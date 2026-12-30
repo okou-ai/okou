@@ -13,12 +13,10 @@ import type { ArtifactDeliveryRecord } from "@okouai/api-contracts/contracts/art
 import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-og";
 import { parseArtifactReference } from "@okouai/api-contracts/contracts/artifact-references";
 import { ARTIFACT_OG_BRAND } from "@okouai/core/artifact-og";
-import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { hostedDeployments, hostedSites } from "@okouai/db/runtime/hosted-site";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { env } from "../../lib/env";
 import { hostedLinkSuffix } from "../../lib/link-layout";
-import { SLACK_PREVIEW_IMAGE_HEIGHT } from "../../lib/slack-preview-image";
 import { slackArtifactPreviewBlocks } from "../../lib/slack-artifact-preview";
 import { db$ } from "../external/db";
 import {
@@ -196,14 +194,12 @@ const defaultSlackMetadata$ = command(
     if (!metadata.available) {
       return null;
     }
-    const imageUrl = new URL(
-      target
+    return {
+      title: metadata.title,
+      imageUrl: target
         ? metadata.imageUrl
-        : r2ImageTransformUrl(metadata.imageUrl, {
-            height: SLACK_PREVIEW_IMAGE_HEIGHT,
-          }),
-    );
-    return { title: metadata.title, imageUrl: imageUrl.href };
+        : slackPreviewImageUrl(metadata.imageUrl),
+    };
   },
 );
 

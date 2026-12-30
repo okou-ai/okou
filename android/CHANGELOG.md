@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.233.0](https://github.com/okou-ai/okou/compare/android-v0.232.0...android-v0.233.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
 ## [0.232.0](https://github.com/okou-ai/okou/compare/android-v0.231.1...android-v0.232.0) (2026-12-30)
 
 

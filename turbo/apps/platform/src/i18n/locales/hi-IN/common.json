@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "कनेक्टर जोड़ें",
         "attention": "ध्यान देना ज़रूरी है",
+        "createMenu": "बनाने के और विकल्प",
         "earlier": "इससे पहले",
         "hide": "साइडबार छिपाएँ",
         "more": "{{name}} के लिए और विकल्प",
+        "newConnector": "नया कनेक्टर",
+        "newDevice": "नया डिवाइस",
+        "newProject": "नया प्रोजेक्ट",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
         "searchChats": "चैट खोजें",
@@ -1854,9 +1858,9 @@
         "newWorkflow": "नया वर्कफ़्लो",
         "okouSkill": "Okou स्किल",
         "personalSkill": "निजी स्किल",
+        "projectSkill": "प्रोजेक्ट स्किल",
         "showMore": "{{total}} और दिखाएँ",
-        "title": "वर्कफ़्लो",
-        "workspaceSkill": "वर्कस्पेस स्किल"
+        "title": "वर्कफ़्लो"
       }
     },
     "computerUse": {
@@ -7276,13 +7280,6 @@
       },
       "description": "बातचीत शुरू करने के लिए किसी भी कार्ड पर क्लिक करें। यह एक ऑन-डिमांड कार्य, एक आवर्ती स्किल, या एक सबएजेंट बन सकता है।"
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "निजी स्किल के रूप में इंपोर्ट की गई।"
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "{{assistantName}} में अपनी चैट, मेमोरी, निर्देश और पहुँच योग्य स्किल्स निर्देश डाउनलोड करें।",
@@ -7978,6 +7975,7 @@
       },
       "filter": "वर्कफ़्लो फ़िल्टर करें",
       "filters": "फ़िल्टर",
+      "importedSkillCopy": "निजी स्किल के रूप में इंपोर्ट की गई।",
       "noResults": "कोई मेल खाता वर्कफ़्लो नहीं",
       "noWorkflows": "कोई वर्कफ़्लो नहीं",
       "open": "{{title}} खोलें",

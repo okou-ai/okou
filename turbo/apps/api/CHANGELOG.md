@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.133.0](https://github.com/okou-ai/okou/compare/api-v3.132.0...api-v3.133.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.129.0
+    * @okouai/core bumped to 8.1068.0
+    * @okouai/db bumped to 3.60.0
+    * @okouai/pi-agent-runtime bumped to 1.59.107
+
 ## [3.132.0](https://github.com/okou-ai/okou/compare/api-v3.131.1...api-v3.132.0) (2026-12-30)
 
 

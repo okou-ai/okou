@@ -988,13 +988,14 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   same space. Plain thread titles keep their text inset when no icon is present.
 - Share the search icon slot, text inset and shortcut alignment between the
   dialog trigger and the directory input. A focus ring must leave the text in place.
-- Keep the first switch on the icon column and the last action on the same
-  center as the collapse control. The active button owns its label and fill.
+- Align the collapse control and first switch on the icon column where the
+  window controls allow. Keep the last action against the right inset.
+  The active button owns its label and fill.
   Use the quiet button's hover and press states for the other switches.
 - On desktop, use the toolbar **content** width. Below `@2xs` compact the
-  interior icon slots. Below `@3xs` put directory creation in the same menu
-  as filtering. Preserve keyboard access to both actions. Mobile directories
-  keep separate 44px actions next to the search input.
+  interior icon slots. Below `@3xs` keep the filter visible and use the
+  header creation menu for devices and connectors. Mobile directories keep
+  separate 44px actions next to the search input.
 - Anchor the account footer to the bottom of the sidebar during loading,
   empty and error states as well as when the list fills its scroll area.
 

@@ -13,6 +13,7 @@
     <string name="composer_slash_workflow">Workflow</string>
     <string name="composer_personal_skill">Personal skill</string>
     <string name="composer_workspace_skill">Workspace skill</string>
+    <string name="composer_project_skill">Project skill</string>
     <string name="composer_skills_loading">Loading skills</string>
     <string name="composer_skills_failed">Couldn’t load skills</string>
     <string name="composer_slash_no_match">No matching workflows or skills</string>

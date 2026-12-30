@@ -179,7 +179,7 @@ function ConnectorRows() {
         );
       })}
       {(search || (!personal.length && !saved.length)) && (
-        <WorkspaceConnectorPicker />
+        <WorkspaceConnectorPicker search />
       )}
     </DirectoryScroll>
   );

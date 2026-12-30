@@ -71,7 +71,7 @@ function SkillSource({
         })
       : source === "workspace"
         ? t(($) => {
-            return $.chat.composer.workflows.workspaceSkill;
+            return $.chat.composer.workflows.projectSkill;
           })
         : t(($) => {
             return $.chat.composer.workflows.okouSkill;

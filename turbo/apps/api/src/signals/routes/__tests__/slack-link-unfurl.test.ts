@@ -6,6 +6,7 @@ import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
 import { integrationsSlackContract } from "@okouai/api-contracts/contracts/integrations-slack";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { ARTIFACT_OG_BRAND } from "@okouai/core/artifact-og";
 import { createStore } from "ccstate";
 import { escapeText } from "entities/escape";
 import { HttpResponse, http } from "msw";
@@ -302,8 +303,10 @@ describe("Slack link previews", () => {
       expect(blocks[0]).toStrictEqual({ type: "divider" });
       expect(sectionTexts(blocks)).toStrictEqual([`*<${page.href}|Okou>*`]);
       const image = imageBlock(blocks);
-      expect(image?.image_url).toContain("height=112");
-      expect(image?.image_url).toContain("okou-og-image");
+      expect(image?.image_url).toContain("width=320,height=112");
+      expect(signedImageSource(image?.image_url).searchParams.get("url")).toBe(
+        ARTIFACT_OG_BRAND.imageUrl,
+      );
     }
     expect(context.mocks.s3.send).not.toHaveBeenCalled();
     expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();

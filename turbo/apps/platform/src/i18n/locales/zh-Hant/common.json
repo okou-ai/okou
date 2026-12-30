@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "新增連接器",
         "attention": "需要處理",
+        "createMenu": "更多新增選項",
         "earlier": "更早",
         "hide": "收合側邊欄",
         "more": "{{name}} 的更多選項",
+        "newConnector": "新增連接器",
+        "newDevice": "新增裝置",
+        "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
         "searchChats": "搜尋聊天",
@@ -1849,9 +1853,9 @@
         "newWorkflow": "新增工作流",
         "okouSkill": "Okou 技能",
         "personalSkill": "個人技能",
+        "projectSkill": "專案技能",
         "showMore": "再顯示 {{total}} 個",
-        "title": "工作流",
-        "workspaceSkill": "工作區技能"
+        "title": "工作流"
       }
     },
     "computerUse": {
@@ -7246,13 +7250,6 @@
       },
       "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的技能，或者一個子智能體。"
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "已匯入為私人技能。"
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "下載你在 {{assistantName}} 中的聊天、記憶、指令及可存取的技能指令。",
@@ -7948,6 +7945,7 @@
       },
       "filter": "篩選工作流程",
       "filters": "篩選",
+      "importedSkillCopy": "已匯入為私人技能。",
       "noResults": "沒有符合的工作流程",
       "noWorkflows": "沒有工作流",
       "open": "開啟{{title}}",

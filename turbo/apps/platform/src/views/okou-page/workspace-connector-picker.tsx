@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
-import { SIDEBAR_ICON_SLOT_CLASS } from "./sidebar-surface.ts";
+import {
+  SIDEBAR_ADD_CLASS,
+  SIDEBAR_ICON_SLOT_CLASS,
+} from "./sidebar-surface.ts";
 import {
   Button,
   Dialog,
@@ -8,7 +10,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
@@ -27,6 +28,7 @@ import {
   pickerKeyword$,
   pickerLimit$,
   changeConnectorPickerOpen$,
+  connectorPickerOpen$,
   searchConnectorPicker$,
   selectPickerCategory$,
   showMorePickerResults$,
@@ -225,32 +227,54 @@ function PickerBody() {
 }
 
 export function WorkspaceConnectorPicker({
-  children,
+  search = false,
 }: {
-  readonly children?: ReactNode;
+  readonly search?: boolean;
 }) {
   const { t } = useTranslation();
   const changeOpen = useSet(changeConnectorPickerOpen$);
+  function open() {
+    changeOpen(true);
+  }
+  return search ? (
+    <Button
+      variant="quiet"
+      size="sm"
+      className="mt-2 justify-start gap-0 pl-0"
+      aria-haspopup="dialog"
+      onClick={open}
+    >
+      <span className={SIDEBAR_ICON_SLOT_CLASS}>
+        <Search aria-hidden />
+      </span>
+      {t(($) => {
+        return $.connectors.catalog.directory.searchAll;
+      })}
+    </Button>
+  ) : (
+    <Button
+      variant="quiet"
+      size="icon-sm"
+      className={SIDEBAR_ADD_CLASS}
+      iconSize="md"
+      aria-label={t(($) => {
+        return $.appShell.sidebar.workspace.addConnector;
+      })}
+      aria-haspopup="dialog"
+      onClick={open}
+      showTooltip
+      tooltipSide="bottom"
+    >
+      <Plus aria-hidden />
+    </Button>
+  );
+}
+
+export function WorkspaceConnectorPickerDialog() {
+  const open = useGet(connectorPickerOpen$);
+  const changeOpen = useSet(changeConnectorPickerOpen$);
   return (
-    <Dialog onOpenChange={changeOpen}>
-      {children ?? (
-        <DialogTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="sm"
-              className="mt-2 justify-start gap-0 pl-0"
-            />
-          }
-        >
-          <span className={SIDEBAR_ICON_SLOT_CLASS}>
-            <Search aria-hidden />
-          </span>
-          {t(($) => {
-            return $.connectors.catalog.directory.searchAll;
-          })}
-        </DialogTrigger>
-      )}
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent
         maxWidth={560}
         height={600}

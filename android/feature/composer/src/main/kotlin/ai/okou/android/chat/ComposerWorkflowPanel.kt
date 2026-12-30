@@ -695,7 +695,11 @@ private fun WorkflowCandidate(
             Text(
                 stringResource(
                     if (match.target.scope == "personal") R.string.composer_personal_skill
-                    else R.string.composer_workspace_skill,
+                    else
+                        workflowLabel(
+                            R.string.composer_workspace_skill,
+                            R.string.composer_project_skill,
+                        ),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,

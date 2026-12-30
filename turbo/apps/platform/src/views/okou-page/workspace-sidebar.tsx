@@ -1,7 +1,6 @@
 import {
   Button,
   cn,
-  DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -11,20 +10,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Kbd,
+  TooltipHint,
+  getShortcutLabel,
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  Check,
-  Ellipsis,
-  ListFilter,
-  Monitor,
-  Package,
-  Plug,
-  Plus,
-  X,
-} from "lucide-react";
+import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IN_VITEST } from "../../env.ts";
+import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
@@ -56,7 +50,7 @@ import {
   sidebarSection$,
 } from "../../signals/route.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
-import { ProjectCreateButton } from "../projects/project-row.tsx";
+import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
@@ -77,6 +71,7 @@ import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
 import {
+  SIDEBAR_ADD_CLASS,
   SIDEBAR_ICON_SLOT_CLASS,
   SIDEBAR_INSET_CLASS,
   SIDEBAR_SEARCH_CLASS,
@@ -115,9 +110,9 @@ function SidebarSwitches() {
       {sidebarSections.map((key, index) => {
         const Icon = icons[key];
         const selected = section === key;
-        return (
+        const shortcut = sidebarSectionShortcuts(index);
+        const trigger = (
           <Button
-            key={key}
             type="button"
             variant="quiet"
             size="sm"
@@ -130,9 +125,7 @@ function SidebarSwitches() {
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
-            aria-keyshortcuts={"Alt+" + String(index + 1)}
-            showTooltip
-            tooltipSide="bottom"
+            aria-keyshortcuts={shortcut.ariaKeyShortcuts}
             onKeyDown={(event) => {
               if (
                 event.altKey ||
@@ -178,6 +171,22 @@ function SidebarSwitches() {
             </span>
             {selected && <span className="truncate">{labels[key]}</span>}
           </Button>
+        );
+        return (
+          <TooltipHint
+            key={key}
+            render={trigger}
+            side="bottom"
+            role="tooltip"
+            delay={IN_VITEST ? 0 : 200}
+          >
+            {labels[key]}
+            {shortcut.desktop && (
+              <kbd className="ms-2 font-sans opacity-70">
+                {getShortcutLabel(shortcut.desktop)}
+              </kbd>
+            )}
+          </TooltipHint>
         );
       })}
     </nav>
@@ -436,144 +445,60 @@ function ArtifactOptions() {
   );
 }
 
-type DirectorySection = Exclude<SidebarSection, "chats">;
-
-function DirectoryFilterItems({
+function DirectoryFilters({
   section,
 }: {
-  readonly section: DirectorySection;
+  readonly section: Exclude<SidebarSection, "chats">;
 }) {
+  const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
   const setFilter = useSet(filterDirectory$);
   const labels = useFilterLabels();
-  return (
-    <>
-      {directoryFilters[section].map((value) => {
-        return (
-          <DropdownMenuItem
-            key={value}
-            onClick={() => {
-              setFilter(value);
-            }}
-          >
-            <span className="flex-1">{labels[value]}</span>
-            {filter === value && <Check size={16} />}
-          </DropdownMenuItem>
-        );
-      })}
-      {section !== "devices" && <DropdownMenuSeparator />}
-      {section === "connectors" && <ConnectorCategories />}
-      {section === "artifacts" && <ArtifactOptions />}
-    </>
-  );
-}
-
-function DirectoryActions({ section }: { readonly section: DirectorySection }) {
-  const { t } = useTranslation();
-  const filter = useGet(directoryFilter$);
   const category = useGet(directoryCategory$);
   const ascending = useGet(directoryAscending$);
-  const addLabel =
-    section === "artifacts"
-      ? null
-      : t(($) => {
-          return section === "connectors"
-            ? $.appShell.sidebar.workspace.addConnector
-            : $.computers.connect;
-        });
-  const active =
-    (filter !== "all" || category || ascending) &&
-    "bg-state-selected text-primary";
-  // The menu is portaled outside the toolbar container. Use the trigger's
-  // payload to include Add only when the compact menu opened it. The dialog
-  // stays mounted after its menu item disappears.
-  const controls = (
-    <>
-      {addLabel && (
-        <DialogTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="icon-sm"
-              iconSize="md"
-              showTooltip
-              tooltipSide="bottom"
-              aria-label={addLabel}
-              className="max-md:size-11 md:@max-3xs:hidden"
-            />
-          }
-        >
-          <Plus aria-hidden />
-        </DialogTrigger>
-      )}
-      <DropdownMenu>
-        {({ payload }) => {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-sm"
+            iconSize="md"
+            showTooltip
+            aria-label={t(($) => {
+              return $.chat.sidebar.filter;
+            })}
+            className={cn(
+              "max-md:size-11",
+              (filter !== "all" || category || ascending) &&
+                "bg-state-selected text-primary",
+            )}
+          />
+        }
+      >
+        <ListFilter />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {directoryFilters[section].map((value) => {
           return (
-            <>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="quiet"
-                    size="icon-sm"
-                    iconSize="md"
-                    showTooltip
-                    aria-label={t(($) => {
-                      return $.chat.sidebar.filter;
-                    })}
-                    className={cn(
-                      active,
-                      "max-md:size-11",
-                      addLabel && "md:@max-3xs:hidden",
-                    )}
-                  />
-                }
-              >
-                <ListFilter />
-              </DropdownMenuTrigger>
-              {addLabel && (
-                <DropdownMenuTrigger
-                  payload="more"
-                  render={
-                    <Button
-                      variant="quiet"
-                      size="icon-sm"
-                      iconSize="md"
-                      showTooltip
-                      aria-label={t(($) => {
-                        return $.settings.shared.moreOptions;
-                      })}
-                      className={cn(active, "max-md:hidden @3xs:hidden")}
-                    />
-                  }
-                >
-                  <Ellipsis />
-                </DropdownMenuTrigger>
-              )}
-              <DropdownMenuContent align="end">
-                {payload === "more" && (
-                  <>
-                    <DropdownMenuItem nativeButton render={<DialogTrigger />}>
-                      <Plus aria-hidden />
-                      {addLabel}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                <DirectoryFilterItems section={section} />
-              </DropdownMenuContent>
-            </>
+            <DropdownMenuItem
+              key={value}
+              onClick={() => {
+                setFilter(value);
+              }}
+            >
+              <span className="flex-1">{labels[value]}</span>
+              {filter === value && <Check size={16} />}
+            </DropdownMenuItem>
           );
-        }}
-      </DropdownMenu>
-    </>
+        })}
+        {section !== "devices" && <DropdownMenuSeparator />}
+        {section === "connectors" && <ConnectorCategories />}
+        {section === "artifacts" && <ArtifactOptions />}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
-  if (section === "connectors") {
-    return <WorkspaceConnectorPicker>{controls}</WorkspaceConnectorPicker>;
-  }
-  if (section === "devices") {
-    return <AddNodeDialog>{controls}</AddNodeDialog>;
-  }
-  return controls;
 }
 
 function ChatFilter() {
@@ -627,12 +552,10 @@ export function WorkspaceSidebar() {
       <div
         className={cn(
           SIDEBAR_INSET_CLASS,
-          "hidden h-14 md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          "hidden md:flex h-14 shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
         )}
       >
-        <div className="min-w-0 flex-1">
-          {!titlebar && <OrgSwitcher sidebar />}
-        </div>
         <ThreeColumnChatListToggle
           hidden={false}
           showTooltip
@@ -640,6 +563,10 @@ export function WorkspaceSidebar() {
             return $.appShell.sidebar.workspace.hide;
           })}
         />
+        <div className="min-w-0 flex-1">
+          {!titlebar && <OrgSwitcher sidebar />}
+        </div>
+        {!mobile && <WorkspaceCreateMenu />}
       </div>
       <DirectoryHeading section={section} />
       <div
@@ -657,12 +584,32 @@ export function WorkspaceSidebar() {
         <SidebarSwitches />
         <div className="flex shrink-0 items-center">
           {section === "chats" ? (
-            <>
-              <ProjectCreateButton />
-              <ChatThreadsListMenu />
-            </>
+            <ChatThreadsListMenu />
           ) : (
-            section !== "workflows" && <DirectoryActions section={section} />
+            <>
+              {section === "connectors" && <WorkspaceConnectorPicker />}
+              {section === "devices" && (
+                <AddNodeDialog
+                  iconOnly
+                  trigger={
+                    <Button
+                      className={SIDEBAR_ADD_CLASS}
+                      variant="quiet"
+                      size="icon-sm"
+                      iconSize="md"
+                      showTooltip
+                      tooltipSide="bottom"
+                      aria-label={t(($) => {
+                        return $.computers.connect;
+                      })}
+                    />
+                  }
+                />
+              )}
+              {section !== "workflows" && (
+                <DirectoryFilters section={section} />
+              )}
+            </>
           )}
         </div>
       </div>
