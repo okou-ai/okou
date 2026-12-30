@@ -233,6 +233,42 @@ fn assistant_message_ids_separate_background_progress_from_the_final_answer() {
 }
 
 #[test]
+fn message_ids_before_visible_text_separate_replies_and_preserve_terminal_errors() {
+    let mut projector = EventProjector::new(MODEL, None);
+    projector.begin_session(SESSION_ID.into());
+    let chunk = |id: &str, content: serde_json::Value| {
+        session_update(json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": id, "content": content,
+        }))
+    };
+    let mut events = Vec::new();
+    for update in [
+        chunk("progress", json!({"type": "text", "text": ""})),
+        agent_text("Waiting."),
+        chunk(
+            "answer",
+            json!({"type": "resource_link", "name": "Report", "uri": "file:///report"}),
+        ),
+        agent_text("Partial answer.\n⚠ Verification Required\n"),
+        chunk("empty", json!({"type": "text", "text": ""})),
+    ] {
+        events.extend(projector.project_notification(&update).unwrap());
+    }
+    events.extend(projector.record_prompt_response(&json!({"stopReason": "end_turn"})));
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["message"]["content"][0]["text"], "Waiting.");
+    assert_eq!(
+        events[1]["message"]["content"][0]["text"],
+        "Partial answer."
+    );
+    let (_, failure) = projector.finish_settled();
+    assert_eq!(
+        failure.unwrap().failure_reason,
+        Some(FailureReason::GoogleAccountVerificationRequired)
+    );
+}
+
+#[test]
 fn tool_call_and_update_project_to_tool_use_and_tool_result() {
     let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());

@@ -277,8 +277,9 @@ pub(super) struct EventProjector<'a> {
     model: &'a str,
     session_id: Option<String>,
     output: Option<SessionOutputSender>,
-    /// Covers both visible text and any suffix still held in `pending_notice`.
-    text_message_id: Option<String>,
+    agent_message_id: Option<String>,
+    /// An ID can arrive before its text. Wait for text before releasing a possible terminal error.
+    text_boundary_pending: bool,
     active_text: Option<ActiveText>,
     next_message_seq: u64,
     tools: HashMap<String, ToolState>,
@@ -302,7 +303,8 @@ impl<'a> EventProjector<'a> {
             model,
             session_id: None,
             output,
-            text_message_id: None,
+            agent_message_id: None,
+            text_boundary_pending: false,
             active_text: None,
             next_message_seq: 0,
             tools: HashMap::new(),
@@ -361,15 +363,17 @@ impl<'a> EventProjector<'a> {
         let mut projected = ProjectedNotification::default();
         match kind {
             "agent_message_chunk" => {
+                if let Some(id) = update.get("messageId").and_then(Value::as_str)
+                    && self.agent_message_id.as_deref() != Some(id)
+                {
+                    self.text_boundary_pending = self.agent_message_id.is_some();
+                    self.agent_message_id = Some(id.to_owned());
+                }
                 if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
-                    if let Some(id) = update.get("messageId").and_then(Value::as_str)
-                        && self.text_message_id.as_deref() != Some(id)
-                    {
-                        if self.text_message_id.is_some() {
-                            self.release_pending_notice();
-                            projected.events.extend(self.flush_active_text());
-                        }
-                        self.text_message_id = Some(id.to_owned());
+                    if self.text_boundary_pending {
+                        self.release_pending_notice();
+                        projected.events.extend(self.take_text_event());
+                        self.text_boundary_pending = false;
                     }
                     projected.activity = self.project_text_delta(delta)?;
                 }
@@ -536,7 +540,12 @@ impl<'a> EventProjector<'a> {
     }
 
     fn flush_active_text(&mut self) -> Option<Value> {
-        self.text_message_id = None;
+        self.agent_message_id = None;
+        self.text_boundary_pending = false;
+        self.take_text_event()
+    }
+
+    fn take_text_event(&mut self) -> Option<Value> {
         let active = self.active_text.take()?;
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
