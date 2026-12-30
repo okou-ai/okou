@@ -159,10 +159,7 @@ import {
 } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
 import { captureDiscordApprovalFragment$ } from "./okou-page/discord-oauth-approval.ts";
-import {
-  mobileChatViewport$,
-  setupPwaNavigation$,
-} from "./okou-page/pwa-navigation.ts";
+import { setupPwaNavigation$ } from "./okou-page/pwa-navigation.ts";
 import { setupPwaMePage$ } from "./okou-page/pwa-me-page-setup.ts";
 import {
   initBootstrapPhaseTiming$,
@@ -215,21 +212,6 @@ function setupAuthSidebarPageWrapper(
 ) {
   return setupAuthPageWrapper(setupSettingsParamAfterStableRoute(setupPage));
 }
-
-const setupAuthenticatedPwaMePage$ =
-  setupAuthSidebarPageWrapper(setupPwaMePage$);
-
-const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(mobileChatViewport$)) {
-    set(stopPanel$);
-  }
-  await set(
-    get(mobileChatViewport$)
-      ? setupAuthenticatedPwaMePage$
-      : setupNotFoundPage$,
-    signal,
-  );
-});
 
 const workspacePanelRoute = {
   setupSidebar$: setupWorkspaceSidebar$,
@@ -429,7 +411,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.me,
     ...workspacePanelRoute,
-    setup: setupPwaMeRoute$,
+    setup: setupAuthSidebarPageWrapper(setupPwaMePage$),
   },
   {
     path: ROUTES.connectorPermissions,

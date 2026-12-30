@@ -31,12 +31,10 @@ import { handleAccountAction$ } from "../../signals/okou-page/nav.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { UserAvatar } from "../components/avatar.tsx";
 import { Link } from "../router/link.tsx";
-import { CodexResetUsageDialog } from "./components/preferences/codex-reset-usage-dialog.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountSessionItems,
   useAccountActions,
-  useAccountCodexReset,
   useAccountProfile,
   useCreditBalance,
 } from "./sidebar-account.tsx";
@@ -52,7 +50,6 @@ import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 
 type AccountProfile = ReturnType<typeof useAccountProfile>;
 type AccountActions = ReturnType<typeof useAccountActions>;
-type AccountReset = ReturnType<typeof useAccountCodexReset>;
 
 function MeAction({
   icon: Icon,
@@ -144,7 +141,7 @@ function MeMenu({
   );
 }
 
-function MeSubscriptions({ reset }: { readonly reset: AccountReset }) {
+function MeSubscriptions() {
   const { loading, rows } = useSubscriptionUsageRows();
   if (!loading && rows.length === 0) {
     return null;
@@ -155,21 +152,13 @@ function MeSubscriptions({ reset }: { readonly reset: AccountReset }) {
       <AccountMenuSubscriptionsPanel
         loading={loading}
         rows={rows}
-        resetPending={reset.actionPending}
-        onResetCodexUsage={reset.handleOpenCodexReset}
         resetControl="button"
       />
     </div>
   );
 }
 
-function MeUsage({
-  actions,
-  reset,
-}: {
-  readonly actions: AccountActions;
-  readonly reset: AccountReset;
-}) {
+function MeUsage({ actions }: { readonly actions: AccountActions }) {
   const { t } = useTranslation();
   const isAdmin = useLastLoadable(isOrgAdmin$);
   const { creditLabel, loading } = useCreditBalance(
@@ -187,7 +176,7 @@ function MeUsage({
       <MeAction icon={Coins} onClick={actions.handleOpenCreditBalance}>
         {loading ? usageLabel : (creditLabel ?? usageLabel)}
       </MeAction>
-      <MeSubscriptions reset={reset} />
+      <MeSubscriptions />
     </section>
   );
 }
@@ -313,7 +302,6 @@ export function PwaMePage() {
   const profile = useAccountProfile();
   const onAccountAction = useSet(handleAccountAction$);
   const actions = useAccountActions(profile, onAccountAction);
-  const reset = useAccountCodexReset();
   const { accountDisplay } = profile;
 
   return (
@@ -348,20 +336,12 @@ export function PwaMePage() {
               <OrgSwitcher />
             </div>
           </section>
-          <MeUsage key={profile.sessionKey} actions={actions} reset={reset} />
+          <MeUsage key={profile.sessionKey} actions={actions} />
           <SidebarUpgradeCard placement="page" />
           <MeNavigation profile={profile} actions={actions} />
           <MeAccounts profile={profile} actions={actions} />
         </div>
       </div>
-      <CodexResetUsageDialog
-        open={reset.resetDialog.open}
-        resetCredits={reset.resetDialog.resetCredits}
-        resetting={reset.actionPending}
-        error={reset.resetError}
-        onOpenChange={reset.handleCodexResetOpenChange}
-        onConfirm={reset.handleConfirmCodexReset}
-      />
     </div>
   );
 }
