@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -90,14 +91,14 @@ class InterruptibleRetryWait {
         val signal = CompletableDeferred<Unit>()
         pending.set(signal)
         return try {
-            var backgrounded = false
+            val backgrounded = AtomicBoolean(false)
             val completed =
                 withTimeoutOrNull(wait) {
                     coroutineScope {
                         val backgroundWatcher =
                             launch(start = CoroutineStart.UNDISPATCHED) {
                                 foreground.first { !it }
-                                backgrounded = true
+                                backgrounded.set(true)
                                 signal.complete(Unit)
                             }
                         signal.await()
@@ -106,7 +107,7 @@ class InterruptibleRetryWait {
                     true
                 }
             when {
-                backgrounded -> WaitOutcome.Backgrounded
+                backgrounded.get() -> WaitOutcome.Backgrounded
                 completed == true -> WaitOutcome.Advanced
                 else -> WaitOutcome.TimedOut
             }

@@ -268,8 +268,16 @@ class ClerkAuthenticationTest {
             ClerkResult.Failure(error = null, throwable = null)
         assertTrue(failureOf(emptyBody) is ApiFailure.Network)
 
-        val captivePortalHtml: ClerkResult<String, Unit> = ClerkResult.httpFailure(200)
+        val captivePortalRedirect: ClerkResult<String, Unit> = ClerkResult.httpFailure(302)
+        assertTrue(failureOf(captivePortalRedirect) is ApiFailure.Network)
+
+        val captivePortalHtml: ClerkResult<String, Unit> =
+            ClerkResult.Failure(error = null, code = 200)
         assertTrue(failureOf(captivePortalHtml) is ApiFailure.Network)
+
+        val structuredApiFailure: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.apiFailure(clerkError)
+        assertTrue(failureOf(structuredApiFailure) is IllegalStateException)
 
         val badRequest: ClerkResult<String, Unit> = ClerkResult.httpFailure(400)
         assertTrue(failureOf(badRequest) is IllegalStateException)

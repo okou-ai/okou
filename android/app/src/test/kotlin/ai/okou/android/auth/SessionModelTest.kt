@@ -353,18 +353,19 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
             val signedIn = auth.state.value
             auth.refreshAction = { throw httpError(503) }
+            step { model.foregroundChanged(true) }
             step { auth.state.value = signedIn.copy(failed = true) }
             step { auth.state.value = signedIn }
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
             assertTrue(model.uiState.value.working)
-            model.foregroundChanged(false)
+            step { model.foregroundChanged(false) }
             step { model.foregroundChanged(true) }
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
             assertTrue(model.uiState.value.working)
 
             auth.refreshAction = {}
             backend.recoverAuthorization()
-            model.foregroundChanged(false)
+            step { model.foregroundChanged(false) }
             step { model.foregroundChanged(true) }
             val ready = model.readyWorkspace()
             val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
