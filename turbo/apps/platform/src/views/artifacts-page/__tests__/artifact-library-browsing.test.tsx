@@ -1,3 +1,8 @@
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   artifactCatalogContract,
   type ArtifactCatalogCategory,
@@ -1050,4 +1055,125 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   ).resolves.toBeInTheDocument();
   expect(getButtonByName("Preview Broken image.png", image)).toBeEnabled();
   expect(within(image).getByText("Broken image.png")).toBeInTheDocument();
+});
+
+test("An enabled library uses no catalog requests on cold start, search, filtering or reconnect", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.ArtifactLocalSync] });
+  });
+  const photo = artifact({
+    id: FIRST_ID,
+    kind: "image",
+    category: "image",
+    title: "Offline photo.png",
+    thumbnail: { url: artifactReferencePath(FIRST_ID, "cover.png") },
+  });
+  const document = artifact({
+    id: SECOND_ID,
+    category: "document",
+    title: "Offline notes.txt",
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    requests.push(query);
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  let renamed = false;
+  const replacement = { ...photo, title: "Renamed photo.png" };
+  const cover = "https://covers.example.test/preview.png";
+  context.mocks.api(artifactLibraryPreviewsContract.resolve, ({ respond }) => {
+    return respond(200, {
+      previews: [
+        {
+          artifactId: FIRST_ID,
+          url: cover,
+          expiresAt: "2099-01-01T00:00:00Z",
+          contentType: "image/png",
+        },
+      ],
+    });
+  });
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const upserts = [];
+    if (query.since === undefined) {
+      upserts.push(
+        { artifact: photo, threadId: null },
+        { artifact: document, threadId: null },
+      );
+    } else if (renamed && Number(query.since) === 2) {
+      upserts.push({ artifact: replacement, threadId: null });
+    }
+    return respond(200, {
+      userId: "test-user-123",
+      orgId: "org_default",
+      throughSeq: renamed ? 3 : 2,
+      more: false,
+      reset: query.since === undefined,
+      upserts,
+      deletes: [],
+    });
+  });
+  await setupLibraryPage();
+  await findArtifactAction(document.title);
+  const card = screen.getByRole("article", { name: photo.title });
+  await expect(
+    within(card).findByTestId("artifact-catalog-thumbnail"),
+  ).resolves.toHaveAttribute("src", cover);
+  const search = screen.getByRole("searchbox", { name: "Search artifacts" });
+  fireEvent.change(search, { target: { value: "PHOTO" } });
+  await waitFor(() => {
+    expect(getCatalogMain()).not.toHaveTextContent(document.title);
+    expect(getCatalogMain()).toHaveTextContent(photo.title);
+  });
+  fireEvent.change(search, { target: { value: "" } });
+  await findArtifactAction(document.title);
+  click(categoryTab("Images"));
+  await findArtifactAction(photo.title);
+  await waitFor(() => {
+    return expect(getCatalogMain()).not.toHaveTextContent(document.title);
+  });
+  renamed = true;
+  window.dispatchEvent(new Event("online"));
+  await findArtifactAction(replacement.title);
+  expect(getCatalogMain()).not.toHaveTextContent(photo.title);
+  expect(requests).toHaveLength(0);
+});
+
+test("Try again recovers a failed first personal sync without a reconnect", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.ArtifactLocalSync] });
+  });
+  const legacyRequests: unknown[] = [];
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    legacyRequests.push(query);
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  let unavailable = true;
+  const recovered = artifact({ id: FIRST_ID, title: "Recovered notes.txt" });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    if (unavailable) {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Directory unavailable" },
+      });
+    }
+    return respond(200, {
+      userId: "test-user-123",
+      orgId: "org_default",
+      throughSeq: 1,
+      reset: true,
+      more: false,
+      upserts: [{ artifact: recovered, threadId: null }],
+      deletes: [],
+    });
+  });
+  await setupLibraryPage();
+  const alert = await screen.findByRole("alert");
+  expect(
+    within(alert).getByText("Couldn't load artifacts."),
+  ).toBeInTheDocument();
+  unavailable = false;
+  click(getButtonByName("Try again", alert));
+  await findArtifactAction(recovered.title);
+  expect(legacyRequests).toHaveLength(0);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

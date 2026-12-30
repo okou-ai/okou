@@ -1,3 +1,4 @@
+import { SIDEBAR_LINE_CLASS } from "../okou-page/sidebar-surface.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -147,8 +148,9 @@ export function ProjectGitSummary({
       )}
       aria-describedby={description}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
-        list ? "h-14 text-base" : "h-8 text-sm",
+        SIDEBAR_LINE_CLASS,
+        "flex w-full gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
+        list ? "h-14 text-base" : "text-sm",
       )}
     >
       <span

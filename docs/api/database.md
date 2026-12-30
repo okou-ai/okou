@@ -331,6 +331,20 @@ The rule is lexical. Dynamically assembled names, standalone SQL, and files
 outside lint scope remain subject to the same policy in review. A lint pass is
 not proof that the final database has no executable advisory acquisition.
 
+## Artifact Writes
+
+Include `artifactMutation()` in the `RETURNING` projection of every insert,
+update and soft deletion of `artifacts`. Use `artifactMutation(true)` on hard
+deletion. The function receives the affected row, serializes the owner's
+sequence within the workspace and records the same projection as the
+snapshot. A skipped conditional write emits no event. The owner can differ
+from the editor. A realtime notification wakes the owner to pull changes.
+
+Keep `packages/db/src/functions/artifact-mutation.sql` and its migration
+aligned. Detach artifacts during thread deletion before the foreign key can
+clear the association without returning the changed rows.
+`api/no-direct-artifact-write` guards Drizzle and SQL write sites.
+
 ## Chat Thread Writes
 
 Use `chatThreadMutation()` from `@okouai/db/operations/chat-thread-mutation`

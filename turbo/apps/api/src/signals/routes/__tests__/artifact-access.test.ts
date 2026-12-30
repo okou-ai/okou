@@ -1,3 +1,7 @@
+import {
+  artifactSyncContract,
+  type ArtifactSyncPage,
+} from "@okouai/api-contracts/contracts/artifact-sync";
 import { createHash, randomUUID } from "node:crypto";
 import { MAX_SINGLE_PUT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
@@ -131,16 +135,19 @@ const { acceptEmails, deliveries } = setupResendHttp();
 
 async function uploadPrivateFileArtifact(
   owner: ApiTestUser,
+  image = false,
 ): Promise<{ readonly artifactId: string; readonly fileId: string }> {
-  const filename = `report-${randomUUID().slice(0, 8)}.pdf`;
+  const filename = `report-${randomUUID().slice(0, 8)}.${image ? "png" : "pdf"}`;
+  const contentType = image ? "image/png" : "application/pdf";
+  const sample = image ? Buffer.from("89504e470d0a1a0a", "hex") : SAMPLE_FILE;
   const headers = signIn(owner);
   const prepared = await accept(
     uploadsClient.prepare({
       headers,
       body: {
         filename,
-        contentType: "application/pdf",
-        size: SAMPLE_FILE.byteLength,
+        contentType,
+        size: sample.byteLength,
         purpose: "artifact",
       },
     }),
@@ -152,10 +159,10 @@ async function uploadPrivateFileArtifact(
   const upload = await fetch(prepared.body.uploadUrl, {
     method: "PUT",
     headers: {
-      "content-type": "application/pdf",
+      "content-type": contentType,
       ...prepared.body.uploadHeaders,
     },
-    body: new Uint8Array(SAMPLE_FILE),
+    body: new Uint8Array(sample),
   });
   expect(upload.status).toBe(200);
   await accept(
@@ -167,6 +174,21 @@ async function uploadPrivateFileArtifact(
   );
   const fileId = prepared.body.id;
   return { artifactId: fileId, fileId };
+}
+
+function expectNewCover(
+  before: ArtifactSyncPage,
+  changed: ArtifactSyncPage,
+  artifactId: string,
+) {
+  const previous = before.upserts.find((row) => {
+    return row.artifact.id === artifactId;
+  })?.artifact;
+  const replacement = changed.upserts[0]?.artifact;
+  expect(previous?.thumbnail?.url).toBeTruthy();
+  expect(replacement?.thumbnail?.url).toBeTruthy();
+  expect(replacement?.thumbnail?.url).not.toBe(previous?.thumbnail?.url);
+  expect(replacement?.sourceUrl).toBe(previous?.sourceUrl);
 }
 
 async function publishPrivateSiteArtifact(
@@ -200,7 +222,7 @@ beforeEach(() => {
 });
 
 describe("Unified artifact access API", () => {
-  it.each(["file", "site"])(
+  it.each(["file", "image", "site"])(
     "rechecks the editor role when publishing staged %s bytes",
     async (kind) => {
       const owner = await seedMember();
@@ -208,8 +230,8 @@ describe("Unified artifact access API", () => {
       const editor = await seedMember(owner.orgId ?? undefined);
       registerClerkDirectory([owner, editor]);
       const { artifactId } =
-        kind === "file"
-          ? await uploadPrivateFileArtifact(owner)
+        kind !== "site"
+          ? await uploadPrivateFileArtifact(owner, kind === "image")
           : await publishPrivateSiteArtifact(owner);
       const visibility = await accept(
         accessClient.getVisibility({
@@ -245,13 +267,16 @@ describe("Unified artifact access API", () => {
         }),
         [200],
       );
-      expect(opened.body.kind).toBe(kind);
+      expect(opened.body.kind).toBe(kind === "image" ? "file" : kind);
       await accept(
         accessClient.getVisibility({ headers: signIn(editor), params }),
         [404],
       );
       if (opened.body.kind === "file") {
-        const bytes = "%PDF-1.7 revised report";
+        const bytes =
+          kind === "image"
+            ? "replacement image bytes"
+            : "%PDF-1.7 revised report";
         const staged = await accept(
           accessClient.prepareContentEdit({
             headers: signIn(editor),
@@ -288,7 +313,48 @@ describe("Unified artifact access API", () => {
         await changeRole("viewer");
         await accept(commit(), [404]);
         await changeRole("editor");
+        const sync = setupApp({ context, routes: artifactCatalogRoutes })(
+          artifactSyncContract,
+        );
+        const before = await accept(
+          sync.read({ headers: signIn(owner), query: {} }),
+          [200],
+        );
         const saved = await accept(commit(), [200]);
+        const changed = await accept(
+          sync.read({
+            headers: signIn(owner),
+            query: { since: before.body.throughSeq },
+          }),
+          [200],
+        );
+        expect(
+          changed.body.upserts.map((row) => {
+            return row.artifact.id;
+          }),
+        ).toStrictEqual([params.artifactId]);
+        if (kind === "image") {
+          expectNewCover(before.body, changed.body, params.artifactId);
+        }
+        const accessible = await accept(
+          sync.read({ headers: signIn(editor), query: {} }),
+          [200],
+        );
+        expect(accessible.body.upserts).toStrictEqual([]);
+        const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
+          artifactCatalogContract,
+        );
+        for (const client of ["App", "iOS", "Android"]) {
+          const list = await accept(
+            catalog.list({
+              headers: signIn(editor),
+              extraHeaders: { "X-Client-Type": client },
+              query: { direction: "desc" },
+            }),
+            [200],
+          );
+          expect(list.body.artifacts).toStrictEqual([]);
+        }
         expect(saved.body.revision).not.toBe(opened.body.revision);
         expect((await accept(commit(), [200])).body).toStrictEqual(saved.body);
         const current = await accept(

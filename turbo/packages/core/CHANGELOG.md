@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1070.1](https://github.com/okou-ai/okou/compare/core-v8.1070.0...core-v8.1070.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** add adaptive block reuse for modified svc:fs transfers ([#61523](https://github.com/okou-ai/okou/issues/61523)) ([2ebc258](https://github.com/okou-ai/okou/commit/2ebc258348e6518a7439bfa5ba8ea13eca2f122d))
+
 ## [8.1070.0](https://github.com/okou-ai/okou/compare/core-v8.1069.0...core-v8.1070.0) (2026-12-30)
 
 

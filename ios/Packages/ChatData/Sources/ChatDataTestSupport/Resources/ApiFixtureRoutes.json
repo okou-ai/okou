@@ -22,7 +22,8 @@
 {
   "operations": [
     {"method":"GET","path":"/api/artifacts/by-url","query":1},
-    {"method":"GET","path":"/api/artifacts/catalog","query":10}
+    {"method":"GET","path":"/api/artifacts/catalog","query":10},
+    {"method":"GET","path":"/api/artifacts/sync","query":12}
   ],
   "rules": [
     {"maxLength":8192,"minLength":1,"types":["string"]},
@@ -35,7 +36,9 @@
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
     {"maxLength":256,"minLength":1,"trim":true,"types":["string"]},
     {"literals":["asc","desc"],"types":["string"]},
-    {"additionalProperties":2,"properties":{"limit":3,"cursor":4,"kind":5,"category":6,"chatThreadId":7,"keyword":8,"direction":9},"types":["object"]}
+    {"additionalProperties":2,"properties":{"limit":3,"cursor":4,"kind":5,"category":6,"chatThreadId":7,"keyword":8,"direction":9},"types":["object"]},
+    {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
+    {"properties":{"since":11},"types":["object"]}
   ]
 },
 {

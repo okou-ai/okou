@@ -119,6 +119,20 @@ export default [
     ],
     rules: { "api/no-direct-chat-thread-write": "error" },
   },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    ignores: [
+      "src/migrations/1078_baseline.sql",
+      "src/migrations/1167_private_artifact_absolute_urls.sql",
+      "src/migrations/1185_attachments_are_not_catalog_artifacts.sql",
+      "src/migrations/1425_artifact_thread_catalog.sql",
+      "src/migrations/1483_repair_web_upload_artifact_threads.sql",
+      "src/migrations/1655_backfill_files_and_artifact_access.sql",
+      "src/migrations/1656_normalize_video_and_repoint_file_references.sql",
+      "src/migrations/1795_repair_hosted_edit_source_urls.sql",
+    ],
+    rules: { "api/no-direct-artifact-write": "error" },
+  },
   // Public package entry points may aggregate implementation modules.
   {
     files: ["src/schema/*.ts"],

@@ -228,7 +228,10 @@ final class WorkspaceSynchronization {
       pending[resource, default: []].insert(change)
     }
     switch change {
+    case .artifactDirectory:
+      workspace?.settingsResources.artifactDirectory.refresh()
     case .startup, .initialSubscriptions, .reconnected, .foregroundResume, .realtimeGap:
+      workspace?.settingsResources.artifactDirectory.refresh()
       for resource in Resource.allCases { add(resource) }
     case .realtimeResume:
       add(.models)

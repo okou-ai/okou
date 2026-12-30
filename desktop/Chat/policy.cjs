@@ -190,11 +190,14 @@ function acceptsIdentity(config, userId, orgId) {
   );
 }
 
-// Swift bounds the initial handoff. Every subsequent document has to prove
-// the same identity, even when navigation succeeded or the window is hidden.
+// Bound every navigation, including a hidden refresh or a resumed session.
 function watchChatPage(contents, origin, config, reset, onFailure) {
   let state = "loading";
-  let timeout;
+  let timeout = setTimeout(fail, 60_000);
+  contents.once("destroyed", () => {
+    clearTimeout(timeout);
+    state = "failed";
+  });
   function fail(reason = "failed") {
     if (state === "failed") return;
     clearTimeout(timeout);
@@ -203,7 +206,8 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
     onFailure(reason);
   }
   contents.on("did-start-navigation", (event) => {
-    if (!event.isMainFrame || event.isSameDocument || state === "failed") return;
+    if (!event.isMainFrame || event.isSameDocument || state === "failed")
+      return;
     state = "loading";
     clearTimeout(timeout);
     timeout = setTimeout(fail, 60_000);
@@ -228,15 +232,15 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
     verify(event, userId, orgId) {
       if (!current(event)) return false;
       if (!acceptsIdentity(config, userId, orgId)) {
-        fail();
+        fail("auth-failed");
         return false;
       }
       clearTimeout(timeout);
       state = "ready";
       return true;
     },
-    authFailed(event) {
-      if (current(event)) fail("auth-failed");
+    failed(event, reason) {
+      if (current(event)) fail(reason === "load" ? "failed" : "auth-failed");
     },
   };
 }

@@ -63,6 +63,10 @@ export const clientDescriptorManifest = [
     contracts: ["artifactReferencesContract"],
   },
   {
+    module: "artifact-sync",
+    contracts: ["artifactSyncContract"],
+  },
+  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
   },

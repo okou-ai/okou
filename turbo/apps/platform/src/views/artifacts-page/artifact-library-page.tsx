@@ -66,7 +66,7 @@ import {
   setArtifactLibraryCollection$,
   loadMoreArtifactCatalog$,
   openArtifactFromTrigger$,
-  reloadArtifactCatalog$,
+  retryArtifactCatalog$,
   scrollArtifactCardIntoViewRef$,
   selectedArtifactCatalogCategory$,
   selectedArtifactCatalogKind$,
@@ -1177,7 +1177,7 @@ function ArtifactLibraryContent({
   const { t } = useTranslation();
   const content = useLastLoadable(artifactLibraryResults$);
   const first = useLoadableState(artifactCatalogFirstPage$);
-  const reload = useSet(reloadArtifactCatalog$);
+  const retry = useSet(retryArtifactCatalog$);
   if (first === "loading" || content.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
@@ -1202,7 +1202,7 @@ function ArtifactLibraryContent({
           size="sm"
           className="mt-4"
           onClick={() => {
-            reload();
+            retry();
           }}
         >
           {t(($) => {

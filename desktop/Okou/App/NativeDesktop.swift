@@ -2,18 +2,63 @@ import AppKit
 import ClerkKit
 import OkouCore
 
+/// Only the trusted Electron main process receives these events. Every chat
+/// operation belongs to one window, including during asynchronous teardown.
+enum DesktopEvent: Encodable {
+  case open(id: UUID, config: DesktopChat.Configuration)
+  case show(id: UUID, settings: Bool)
+  case update(id: UUID, computer: DesktopChat.Computer)
+  case connector(id: UUID, result: DesktopConnectorReturn)
+  case thread(id: UUID, threadId: String)
+  case close(id: UUID)
+  case quit
+  case drained
+}
+
 /// The host owns the application event loop. Keep this instance alive until termination.
 @MainActor
-public final class NativeDesktop {
-  private let requestQuit: @MainActor @Sendable () -> Void
+public final class NativeDesktop: NSObject {
+  private let send: @MainActor @Sendable (DesktopEvent) -> Void
   private var controller: DesktopController?
   private var lockDescriptor: Int32 = -1
 
-  public init(requestQuit: @escaping @MainActor @Sendable () -> Void) {
-    self.requestQuit = requestQuit
+  public init(publish: @escaping @MainActor @Sendable (String) -> Void) {
+    send = { event in
+      do {
+        publish(String(decoding: try JSONEncoder().encode(event), as: UTF8.self))
+      } catch {
+        // Do not expose a sign-in transfer or a preview credential in logs.
+        assertionFailure("Cannot encode a desktop event")
+      }
+    }
+    super.init()
   }
 
-  public func start() {
+  public func receive(_ command: String, value: String) {
+    switch command {
+    case "start": start()
+    case "reopen": controller?.showWindow()
+    case "url":
+      if let url = URL(string: value) { controller?.open([url]) }
+    case "chat": controller?.receiveChat(value)
+    case "shutdown":
+      if let controller {
+        controller.shutdown { [send] in send(.drained) }
+      } else {
+        send(.drained)
+      }
+    case "will-quit":
+      if lockDescriptor >= 0 {
+        close(lockDescriptor)
+        lockDescriptor = -1
+      }
+    default: break
+    }
+  }
+
+  private func requestQuit() { send(.quit) }
+
+  private func start() {
     guard controller == nil, lockDescriptor < 0 else { return }
     // GUI apps inherit a 256-FD soft limit on macOS; raise it early so multiple
     // tunnel sessions and network connections do not hit EMFILE.
@@ -52,17 +97,22 @@ public final class NativeDesktop {
         return
       }
       phase = .profile
-      let desktopModel = try DesktopModel(configuration: configuration, profile: profile)
+      let desktopModel = try DesktopModel(configuration: configuration, profile: profile, send: send)
       phase = .instanceLock
       lockDescriptor = try DesktopInstanceLock.acquire(
         at: profile.directory.appendingPathComponent("native-desktop.lock"))
       // A diagnostic or relaunch must be able to quit without draining an unstarted host.
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
-      let controller = DesktopController(model: desktopModel, requestQuit: requestQuit)
+      let controller = DesktopController(model: desktopModel) { [send] in send(.quit) }
       self.controller = controller
       phase = .updater
       try controller.start()
+      for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(activationChanged), name: name, object: NSApp)
+      }
     } catch {
+      if diagnosticRun { exit(EXIT_FAILURE) }
       // Diagnostic runs return before taking the profile lock.
       if (error as? DesktopFailure)?.code == "already_running",
         case let (other, otherURL)? = otherRunningCopy()
@@ -80,32 +130,16 @@ public final class NativeDesktop {
     }
   }
 
-  public func setActive(_ active: Bool) {
+  @objc private func activationChanged(_ notification: Notification) {
+    let active = notification.name == NSApplication.didBecomeActiveNotification
     DesktopTelemetry.hangs?.setActive(active)
     if active { controller?.activate() }
   }
 
-  public func open(_ urls: [URL]) { controller?.open(urls) }
-
-  public func reopen() { controller?.showWindow() }
-
-  /// Only the first deferred quit receives a reply, after the local host has drained.
-  public func prepareForTermination(
-    reply: @escaping @MainActor () -> Void
-  ) -> NSApplication.TerminateReply {
-    guard let controller else { return .terminateNow }
-    controller.shutdown(completion: reply)
-    return .terminateLater
-  }
-
-  public func releaseInstanceLock() {
-    guard lockDescriptor >= 0 else { return }
-    close(lockDescriptor)
-    lockDescriptor = -1
-  }
-
   private func smokeTest(configuration: DesktopConfiguration) throws {
     guard let identifier = Bundle.main.bundleIdentifier, configuration.product == "okou",
+      let expectedClass = Bundle.main.object(forInfoDictionaryKey: "NSPrincipalClass") as? String,
+      NSStringFromClass(type(of: NSApplication.shared)) == expectedClass,
       FileManager.default.isExecutableFile(atPath: DesktopModel.agentDesktopURL.path),
       FileManager.default.isExecutableFile(atPath: DesktopModel.agentDesktopHelperURL.path)
     else {
@@ -117,7 +151,6 @@ public final class NativeDesktop {
         NSImage(contentsOf: url) != nil
       else { throw DesktopFailure("invalid_package", "Missing Chrome setup artwork for \(step)") }
     }
-    try DesktopChat.smokeTest()
     let proof: JSONValue = .object([
       "bundleId": .string(identifier), "native": .bool(true),
       "version": .string(
@@ -170,8 +203,8 @@ public final class NativeDesktop {
       // once Launch Services has handled the request, whether or not it succeeded.
       NSWorkspace.shared.openApplication(
         at: otherURL, configuration: NSWorkspace.OpenConfiguration()
-      ) { @Sendable [requestQuit] _, _ in
-        Task { @MainActor in requestQuit() }
+      ) { @Sendable [send] _, _ in
+        Task { @MainActor in send(.quit) }
       }
       return
     }

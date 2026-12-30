@@ -18,6 +18,12 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface ArtifactsApi {
+    @GET("/api/artifacts/sync")
+    suspend fun `syncArtifacts`(
+        @Header("Authorization") token: String,
+        @Query("since") `querySince`: Long? = null,
+    ): Response<ArtifactSyncPage>
+
     @GET("/api/artifacts/catalog")
     suspend fun `artifactCatalogWire`(
         @Header("Authorization") token: String,

@@ -1,3 +1,4 @@
+import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { AgentPairingDialog } from "./agent-session-pairing.tsx";
@@ -11,8 +12,10 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn } from "@okouai/ui";
-import { Laptop, Smartphone } from "lucide-react";
+import { Button, cn, TooltipHint } from "@okouai/ui";
+import { Laptop, LockKeyholeOpen, Smartphone } from "lucide-react";
+import { ComputerPresenceBadge } from "./computer-identity.tsx";
+import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { computerUpdates$ } from "../../signals/computer-updates.ts";
 import { ComputerUpdatesDialog } from "./computer-updates-dialog.tsx";
@@ -45,6 +48,8 @@ import {
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
+  deviceAccessExpiry$,
+  mountDeviceExpiry$,
   directoryCategory$,
   directoryFilter$,
   directorySearch$,
@@ -64,7 +69,7 @@ import {
 } from "../artifacts-page/artifact-catalog-cover.tsx";
 import {
   RemoteAccessDialogs,
-  DeviceAccessSummary,
+  remoteDeviceAccessUntilText,
   DeviceSharingScope,
   DeviceOptions,
   useDeviceRow,
@@ -76,9 +81,9 @@ function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
   return (
     <PageScrollArea
-      className={cn(SIDEBAR_INSET_CLASS, "overscroll-contain pb-2")}
+      className={cn(SIDEBAR_INSET_CLASS, "overscroll-contain pt-1 pb-2")}
     >
-      <div className="@container flex min-w-0 flex-col [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
+      <SidebarList className="@container min-w-0 [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
         {children}
         <p
           role="status"
@@ -88,7 +93,7 @@ function DirectoryScroll({ children }: { readonly children: ReactNode }) {
             return $.sidebar.noResults;
           })}
         </p>
-      </div>
+      </SidebarList>
     </PageScrollArea>
   );
 }
@@ -184,6 +189,52 @@ function ConnectorRows() {
   );
 }
 
+function useDeviceGrant(
+  device: RemoteDirectoryDevice,
+  row: ReturnType<typeof useDeviceRow>,
+) {
+  const { t } = useTranslation();
+  const mountExpiry = useSet(mountDeviceExpiry$);
+  if (!row.allowed) {
+    return;
+  }
+  const until = device.services
+    ? controlPolicy(device.services, row.time)?.expiresAt
+    : device.accessExpiresAt;
+  const label = until
+    ? remoteDeviceAccessUntilText(until)
+    : t(($) => {
+        return $.remoteDevices.alwaysAllowed;
+      });
+  const permission = t(($) => {
+    return $.remoteDevices.agentAccess;
+  });
+  return {
+    description: permission + " · " + label,
+    icon: (
+      <TooltipHint
+        key={until}
+        role="tooltip"
+        side="right"
+        delay={200}
+        render={
+          <span
+            ref={until ? mountExpiry : undefined}
+            data-expires-at={until}
+            className="inline-flex shrink-0 text-nav-copy-muted"
+            role="img"
+            aria-label={permission}
+          >
+            <LockKeyholeOpen aria-hidden />
+          </span>
+        }
+      >
+        {label}
+      </TooltipHint>
+    ),
+  };
+}
+
 function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
@@ -193,40 +244,37 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
+  const grant = useDeviceGrant(device, row);
   const online = host?.status === "online";
   const offline = !paired || host?.status === "offline";
   if ((filter === "online" && !online) || (filter === "offline" && !offline)) {
     return null;
   }
   const Icon = paired?.kind === "android" ? Smartphone : Laptop;
+  const presence =
+    online || offline
+      ? t(($) => {
+          return !paired
+            ? $.appShell.sidebar.workspace.unpaired
+            : online
+              ? $.remoteDevices.online
+              : $.remoteDevices.offline;
+        })
+      : undefined;
   return (
     <DirectoryRow
       id={`remote-device-${device.id}`}
-      icon={<Icon size={18} />}
-      title={device.displayName}
-      subtitle={
-        <span className="flex min-w-0 items-center gap-1.5">
-          {(online || offline) && (
-            <>
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  online ? "bg-emerald-500" : "bg-muted-foreground/60",
-                )}
-              />
-              {t(($) => {
-                return !paired
-                  ? $.appShell.sidebar.workspace.unpaired
-                  : online
-                    ? $.remoteDevices.online
-                    : $.remoteDevices.offline;
-              })}
-            </>
-          )}
-          <DeviceAccessSummary row={row} />
+      icon={
+        <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
+          <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
+          {host && <ComputerPresenceBadge online={online} />}
         </span>
       }
+      title={device.displayName}
+      description={
+        [presence, grant?.description].filter(Boolean).join(" · ") || undefined
+      }
+      titlePrefix={grant?.icon}
       actions={
         <>
           <DeviceSharingScope device={device} />
@@ -250,6 +298,7 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
 }
 
 function DeviceRows() {
+  useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
   const list = useLastLoadable(computerCatalog$);
@@ -291,7 +340,7 @@ function DeviceRows() {
         });
         return (
           items.length > 0 && (
-            <div
+            <SidebarList
               key={String(shared)}
               className="[&:not(:has([data-directory-item]))]:hidden"
             >
@@ -312,7 +361,7 @@ function DeviceRows() {
               {items.map((device) => {
                 return <DeviceRow key={device.id} device={device} />;
               })}
-            </div>
+            </SidebarList>
           )
         );
       })}
@@ -332,8 +381,9 @@ function ArtifactRow({
   readonly selected: boolean;
 }) {
   const open = useSet(openDirectoryResource$);
-  const covers = useLastResolved(entry.batch.covers$);
-  const cover = covers?.[artifact.id];
+  const covers = useLoadable(entry.batch.covers$);
+  const cover =
+    covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   const kind = artifactGalleryKind(artifact);
   const label = useArtifactKindLabel(kind);
   return (
@@ -469,10 +519,10 @@ function ArtifactRows() {
     <DirectoryScroll>
       {[...groups].map(([label, rows]) => {
         return (
-          <div key={label}>
+          <SidebarList key={label}>
             {label && <DirectoryGroupHeader>{label}</DirectoryGroupHeader>}
             {rows}
-          </div>
+          </SidebarList>
         );
       })}
       {list.data.nextCursor && (

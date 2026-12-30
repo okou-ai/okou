@@ -339,6 +339,7 @@
     "src/lib/presigned-url-redaction.ts",
     "src/lib/shared-thread-artifact.ts",
     "src/signals/services/artifact-catalog.service.ts",
+    "src/signals/services/artifact-mutation.ts",
     "src/signals/services/artifact-editor-access.ts",
     "src/signals/services/artifact-email-invitations.service.ts",
     "src/signals/services/artifact-delivery.service.ts",

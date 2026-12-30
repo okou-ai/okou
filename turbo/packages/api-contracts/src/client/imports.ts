@@ -116,6 +116,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "artifact-sync",
+    contracts: ["artifactSyncContract"],
+    bindings: [],
+  },
+  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
     bindings: [],
