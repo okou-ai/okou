@@ -1602,7 +1602,7 @@ private fun ComposerInputCard(
                 trailingOpen = modelButton.takeUnless { modelInCapsule },
                 bottomBar = trayBar,
                 bottomBarProgress = metrics.trayProgress,
-                hidesContent = !controls.hasText,
+                hidesContent = !metrics.surfaceOpen || !controls.hasText,
             ) {
                 // Scroll state saved by Compose belongs to this orientation.
                 key(metrics.shortWindow) {

@@ -106,24 +106,37 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     @Test
     fun narrowLargeTextTrayKeepsTargetsInPlaceAndAnnouncesOnlyCountdownThresholds() {
         var seconds by mutableIntStateOf(68)
+        var open by mutableStateOf(false)
         compose.setOkouContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, 2f),
             ) {
-                ComposerVoiceTray(
-                    VoiceTray.Recording(
-                        remember { VoiceWaveform() },
-                        canSend = true,
-                        live = false,
-                        seconds = seconds,
-                        limitSeconds = 130,
-                    ),
-                    onDiscard = {},
-                    onSend = {},
-                    onText = {},
-                    onSaveDraft = {},
-                    modifier = Modifier.width(256.dp),
-                )
+                OkouComposerSurfaceLayout(
+                    expansion = { if (open) 1f else 0f },
+                    open = open,
+                    modifier = Modifier.width(236.dp).testTag("voice-surface"),
+                    leading = {},
+                    trailing = {},
+                    bottomBarProgress = { 1f },
+                    hidesContent = !open,
+                    bottomBar = {
+                        ComposerVoiceTray(
+                            VoiceTray.Recording(
+                                remember { VoiceWaveform() },
+                                canSend = true,
+                                live = false,
+                                seconds = seconds,
+                                limitSeconds = 130,
+                            ),
+                            onDiscard = {},
+                            onSend = {},
+                            onText = {},
+                            onSaveDraft = {},
+                        )
+                    },
+                ) {
+                    Spacer(Modifier.height(if (open) 80.dp else 48.dp).testTag("voice-editor"))
+                }
             }
         }
         fun targets() =
@@ -132,6 +145,8 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val initial = targets()
         val timer = tag("voice-timer")
         val timerBounds = timer.bounds()
+        assertTrue(timerBounds.height > 48.dp)
+        assertTrue(timerBounds.top >= tag("voice-surface").bounds().top)
         timer.assertContentDescriptionEquals("1:08 recorded, 1:02 left")
         assertTrue(initial.first().right <= timerBounds.left)
         assertTrue(timerBounds.right <= initial[1].left)
@@ -143,6 +158,8 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             assertEquals(time == 70 || time == 120, SemanticsProperties.LiveRegion in semantics)
         }
         timer.assertContentDescriptionEquals("2:01 recorded, 0:09 left")
+        onIdle { open = true }
+        assertTrue(timer.bounds().top >= tag("voice-editor").bounds().bottom)
     }
 
     @Test
