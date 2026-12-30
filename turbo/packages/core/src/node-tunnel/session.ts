@@ -55,9 +55,17 @@ export class NodeTunnelError extends Error {
 }
 
 // A peer error frame with the same code is still a protocol refusal.
-export class NodeShutdownError extends NodeTunnelError {
-  constructor(request: "hello" | "reauth") {
-    super("node_shutdown", `Node shut down during ${request}`);
+export class NodeControlClosedError extends NodeTunnelError {
+  constructor(
+    override readonly code: "node_shutdown" | "publication_withdrawn",
+    request: "hello" | "reauth",
+  ) {
+    super(
+      code,
+      code === "node_shutdown"
+        ? `Node shut down during ${request}`
+        : "Publication withdrawn during hello",
+    );
   }
 }
 
@@ -307,7 +315,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private abortOpen?: (error: Error) => void;
   private pending?: PendingControl;
   private draining = false;
-  private starting = true;
+  private phase: "opening" | "hello" | "ready" = "opening";
   private shutdown?: { reason: string; error?: Error };
   private control!: StreamChannel;
 
@@ -342,14 +350,21 @@ class TunnelSessionImpl implements NodeTunnelSession {
     source: { link: string } | { control: string },
   ) {
     if (this.shutdown) return;
-    // The control read or write can observe shutdown before waitClosed.
-    if (this.pending && cause === "node_shutdown") {
-      const error = new NodeShutdownError(this.starting ? "hello" : "reauth");
-      this.close(error.message, "abort", error);
+    // Either control half can observe the close before waitClosed.
+    const hello = this.phase === "hello";
+    if (
+      (cause === "node_shutdown" && (hello || this.pending)) ||
+      (cause === "publication_withdrawn" && hello)
+    ) {
+      const error = new NodeControlClosedError(
+        cause,
+        hello ? "hello" : "reauth",
+      );
+      this.close(hello ? "handshake failed" : error.message, "abort", error);
       this.control.abort(error);
       return;
     }
-    if (this.starting && "link" in source) {
+    if (this.phase !== "ready" && "link" in source) {
       const openFailure = this.abortOpen && this.link.openFailure;
       const stage = this.abortOpen
         ? "while opening the control stream"
@@ -371,7 +386,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
           : "Tunnel link closed after startup";
     // After handoff, a new stream can race the disconnect.
     const error =
-      !this.starting && !this.pending && cause
+      this.phase === "ready" && !this.pending && cause
         ? new NodeTransportClosedError(message, cause)
         : undefined;
     this.close(message, "abort", error);
@@ -390,7 +405,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   handoff(signal: AbortSignal): NodeTunnelSession {
     this.throwIfClosed();
     signal.throwIfAborted();
-    this.starting = false;
+    this.phase = "ready";
     return this;
   }
 
@@ -462,6 +477,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
     this.throwIfClosed();
     signal.throwIfAborted();
+    this.phase = "hello";
     void this.receiveControl().catch((reason: unknown) => {
       this.transportClosed(wasmStreamCause(reason), {
         control: "Control stream closed",

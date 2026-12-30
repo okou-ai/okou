@@ -193,40 +193,53 @@ describe("createIrohWasmDialer", () => {
     });
   }
 
-  it.each(["connection", "read", "write", "read during write"])(
-    "recognizes Node shutdown during hello (%s)",
-    async (first) => {
-      let shutdown!: () => void;
+  it.each(
+    ["node_shutdown", "publication_withdrawn"].flatMap((cause) =>
+      [
+        "connection",
+        "read",
+        "write",
+        "read before write",
+        "read during write",
+      ].map((via) => ({ cause, via })),
+    ),
+  )(
+    "releases the control stream on $cause during hello ($via)",
+    async ({ cause, via }) => {
+      let disconnect!: (reason: string) => void;
       const closed = new Promise<string>((resolve) => {
-        shutdown = () => {
-          resolve("iroh-wasm connection closed: node_shutdown");
-        };
+        disconnect = resolve;
       });
-      let cancel!: (error: Error | string) => void;
-      let resetWrite: ((error: string) => void) | undefined;
+      let failRead!: (reason: string) => void;
+      let resetWrite: ((reason: string) => void) | undefined;
       const read = new Promise<Uint8Array>((_, reject) => {
-        cancel = reject;
+        failRead = reject;
       });
+      const failure = `iroh-wasm stream read error: ${cause}`;
+      if (via === "read before write") failRead(failure);
       const bi = makeMockBiStream([read]);
       const conn = connection({
         ...bi.stream,
         async writeBytes(chunk) {
-          await bi.stream.writeBytes(chunk);
-          if (first === "connection") return shutdown();
-          if (first === "write") {
+          if (bi.resetCodes.length) {
             return Promise.reject(
-              "iroh-wasm stream write error: node_shutdown",
+              "iroh-wasm stream write error: closed_stream",
             );
           }
-          cancel("iroh-wasm stream read error: node_shutdown");
-          if (first === "read during write") {
+          await bi.stream.writeBytes(chunk);
+          if (via === "connection")
+            return disconnect(`iroh-wasm connection closed: ${cause}`);
+          if (via === "write")
+            return Promise.reject(`iroh-wasm stream write error: ${cause}`);
+          failRead(failure);
+          if (via === "read during write") {
             return new Promise<void>((_, reject) => {
               resetWrite = reject;
             });
           }
         },
         async reset(code) {
-          cancel(new Error("stream reset"));
+          failRead("iroh-wasm stream read error: local_reset");
           resetWrite?.("iroh-wasm stream write error: local_reset");
           await bi.stream.reset(code);
         },
@@ -234,8 +247,9 @@ describe("createIrohWasmDialer", () => {
       conn.waitClosed = () => {
         return closed;
       };
-      await expect(connectBrowser(conn)).resolves.toBe("node_shutdown");
+      await expect(connectBrowser(conn)).resolves.toBe(cause);
       expect(bi.resetCodes).toEqual([0]);
+      expect(conn.close).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -249,6 +263,10 @@ describe("createIrohWasmDialer", () => {
     { code: "unauthorized", message: "Ticket is invalid or expired" },
     { code: "policy_denied", message: "No matching publication" },
     { code: "node_shutdown", message: "Node shut down during hello" },
+    {
+      code: "publication_withdrawn",
+      message: "iroh-wasm connection closed: publication_withdrawn",
+    },
   ])(
     "propagates a $code handshake failure after a successful dial",
     async (error) => {

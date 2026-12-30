@@ -48,6 +48,12 @@ interface NodeFsResponse {
   readonly body: unknown;
 }
 
+export type PublicationRejection =
+  | "publication_stale"
+  | "publication_unavailable"
+  | "publication_withdrawn"
+  | "shutdown";
+
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
@@ -55,8 +61,7 @@ interface NodeOptions {
   readonly controlAvailable?: () => boolean;
   readonly publication?: {
     discover: () => string;
-    hello: () =>
-      "publication_stale" | "publication_unavailable" | "shutdown" | undefined;
+    hello: () => PublicationRejection | undefined;
   };
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
@@ -184,6 +189,10 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             const rejection = options.publication?.hello();
             if (rejection === "shutdown") {
               node.close("iroh-wasm connection closed: node_shutdown");
+              return;
+            }
+            if (rejection === "publication_withdrawn") {
+              node.close("iroh-wasm connection closed: publication_withdrawn");
               return;
             }
             if (rejection) {

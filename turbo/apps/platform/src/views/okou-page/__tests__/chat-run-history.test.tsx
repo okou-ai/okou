@@ -22,7 +22,10 @@ import type {
   LiveRunDiagnostics,
   RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import {
+  mockTunnelNode,
+  type PublicationRejection,
+} from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -904,9 +907,7 @@ test.each(dialFailures)(
 
 async function openStatistics(
   epochs: readonly string[],
-  rejections: readonly (
-    "publication_stale" | "publication_unavailable" | "shutdown"
-  )[],
+  rejections: readonly PublicationRejection[],
   changeRun = false,
 ) {
   const run = crypto.randomUUID();
@@ -958,14 +959,23 @@ test("a stale publication refreshes statistics without another event", async () 
   expect(traffic()).toStrictEqual({ discoveries: 2, hellos: 2, active: 1 });
 });
 
-test.each(["publication_unavailable", "shutdown"] as const)(
-  "later events skip a withdrawn publication after %s until the epoch changes",
+test.each([
+  "publication_unavailable",
+  "shutdown",
+  "publication_withdrawn",
+] as const)(
+  "after %s statistics skip another Run and the retired publication",
   async (reason) => {
     const sentry = context.mocks.sentry();
     setupSentryLogger();
     const network = context.mocks.browser.networkState(true);
-    const { panel, traffic } = await openStatistics(["a", "a", "b"], [reason]);
-    for (const discoveries of [1, 2]) {
+    // The first replacement grant belongs to another Run.
+    const { panel, traffic } = await openStatistics(
+      ["a", "b", "a", "b"],
+      [reason],
+      true,
+    );
+    for (const discoveries of [1, 2, 3]) {
       await waitFor(() => {
         expect(traffic()).toStrictEqual({ discoveries, hellos: 1, active: 0 });
       });
@@ -973,7 +983,7 @@ test.each(["publication_unavailable", "shutdown"] as const)(
       network.changeTo(true);
     }
     await panel.findByText("12.0 t/s");
-    expect(traffic()).toStrictEqual({ discoveries: 3, hellos: 2, active: 1 });
+    expect(traffic()).toStrictEqual({ discoveries: 4, hellos: 2, active: 1 });
     expect(sentry.reports).toStrictEqual([]);
   },
 );
