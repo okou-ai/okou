@@ -6,6 +6,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.isConnectorUnavailable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -90,9 +91,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         suspend fun awaitRetry(wait: Long) {
             val visible = MutableStateFlow(true)
             retryVisible = visible
-            delay(wait)
-            visible.first { it }
-            retryVisible = null
+            try {
+                delay(wait)
+                visible.first { it }
+            } finally {
+                retryVisible = null
+            }
         }
     }
 
@@ -177,6 +181,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (read == null) delay(wait) else read.awaitRetry(wait)
             },
         ) {
+            if (reads[id] != null && entries.value[id]?.let { publishRecorded(id, it) } == true) {
+                throw CancellationException("Follow-up receipt recorded")
+            }
             // This attempt covers changes received before dispatch, including during backoff.
             cards.clearPending(id)
             load()
@@ -257,12 +264,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     }
 
     fun activate(id: String, request: ConnectorConversationRequest) {
-        if (!cards.activate(id)) return
+        val entered = cards.activate(id)
         val entry = entries.value[id]
         val retry = reads[id]?.retryVisible
         if (retry != null && entry?.request == request) {
-            retry.value = true
-        } else if (entry?.phase != Phase.Applying) {
+            if (!publishRecorded(id, entry)) retry.value = true
+        } else if (entered && entry?.phase != Phase.Applying) {
             onPrepare(id, request)
         }
     }
@@ -272,6 +279,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         val read = reads[id]
         val retry = read?.retryVisible
         if (retry != null) {
+            val entry = entries.value[id]
+            if (entry != null && publishRecorded(id, entry)) return
             // Returning to the card can refresh status but must not resend a failed follow-up.
             read.purpose = ReadPurpose.Refresh
             retry.value = false
@@ -410,7 +419,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 }
             }
         val evicted = cards.keyToEvict(id, keep) ?: return
-        if (discardRead(evicted)) receiptJobs.remove(evicted)?.cancel()
+        discardRead(evicted)
+        receiptJobs.remove(evicted)?.cancel()
         receipts.remove(evicted)
         var removed: E? = null
         mutable.update { current ->
