@@ -79,35 +79,38 @@ enum ChatInvalidation: Hashable, Sendable {
     case "chatIndicatorsChanged": self = .indicators
     case "chatThreadReadCursorUpdated": self = .readCursor
     default:
-      let draftPrefix = "draftChanged:"
-      if notification.hasPrefix(draftPrefix) {
-        let id = String(notification.dropFirst(draftPrefix.count))
-        guard id == "new" || UUID(uuidString: id) != nil else { return nil }
-        self = .draft(id.lowercased(), DraftVersion.decode(data))
-        return
-      }
-      let mailPrefix = "mailDraftChanged:"
-      if notification.hasPrefix(mailPrefix) {
-        let id = String(notification.dropFirst(mailPrefix.count))
-        guard UUID(uuidString: id) != nil else { return nil }
-        self = .mailDraft(id: id.lowercased())
-        return
-      }
-      let prefixes = [
-        "chatThreadMessageCreated:",
-        "chatThreadDetailChanged:",
-        "chatThreadUsageChanged:",
-        "browserUserActionChanged:"
-      ]
-      guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
-      let id = String(notification.dropFirst(prefix.count))
+      guard let scoped = Self.scopedChange(notification, data: data) else { return nil }
+      self = scoped
+    }
+  }
+
+  private static func scopedChange(_ notification: String, data: Any?) -> Self? {
+    let draftPrefix = "draftChanged:"
+    if notification.hasPrefix(draftPrefix) {
+      let id = String(notification.dropFirst(draftPrefix.count))
+      guard id == "new" || UUID(uuidString: id) != nil else { return nil }
+      return .draft(id.lowercased(), DraftVersion.decode(data))
+    }
+    let mailPrefix = "mailDraftChanged:"
+    if notification.hasPrefix(mailPrefix) {
+      let id = String(notification.dropFirst(mailPrefix.count))
       guard UUID(uuidString: id) != nil else { return nil }
-      switch prefix {
-      case prefixes[0]: self = .history(threadID: id)
-      case prefixes[1]: self = .detail(threadID: id)
-      case prefixes[2]: self = .usage(threadID: id)
-      default: self = .computerAccess
-      }
+      return .mailDraft(id: id.lowercased())
+    }
+    let prefixes = [
+      "chatThreadMessageCreated:",
+      "chatThreadDetailChanged:",
+      "chatThreadUsageChanged:",
+      "browserUserActionChanged:"
+    ]
+    guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
+    let id = String(notification.dropFirst(prefix.count))
+    guard UUID(uuidString: id) != nil else { return nil }
+    switch prefix {
+    case prefixes[0]: return .history(threadID: id)
+    case prefixes[1]: return .detail(threadID: id)
+    case prefixes[2]: return .usage(threadID: id)
+    default: return .computerAccess
     }
   }
 }
