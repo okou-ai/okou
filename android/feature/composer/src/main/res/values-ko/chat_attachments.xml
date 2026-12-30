@@ -10,6 +10,7 @@
     <string name="chat_attachment_remove">%1$s 삭제</string>
     <string name="chat_attachment_reselect">파일 다시 선택</string>
     <string name="chat_attachment_retry">첨부 파일 다시 시도</string>
+    <string name="chat_attachment_unavailable">파일을 사용할 수 없습니다</string>
     <string name="chat_attachment_uploading">업로드 중 %1$d%%</string>
     <string name="chat_attachment_waiting">업로드 대기 중…</string>
 </resources>

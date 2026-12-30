@@ -137,9 +137,10 @@ uploaded animations only when clear of progress or errors.
   in a panel with name, kind, size, explanation, tonal `Save` and filled
   `Open with`. Below `480dp` height move the filename into the header so save
   confirmation leaves it visible.
-- Show `Upload failed` for unreadable files and failed transfers. Offer
-  `Retry attachment` for a failed transfer with a readable copy or `Choose
-  file again` for unreadable or oversized files. Replace the file in place.
+- Show `File unavailable` for unreadable files and `Upload failed` for failed
+  transfers. Offer `Retry attachment` for a failed transfer with a readable
+  copy or `Choose file again` for unreadable or oversized files. Replace the
+  file in place.
 - Failed attachments alone cannot send. With other valid content, ask
   `Skip attachments that didn’t upload?` and list filenames and numbered voice
   messages. `Return to editing` keeps everything. Only `Continue sending` on

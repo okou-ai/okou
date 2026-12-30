@@ -262,7 +262,8 @@ private fun VoiceDraft(
     remove: () -> Unit,
 ) {
     val file = if (clip.staged) model.attachmentFile(clip.key) else null
-    val failed = clip.failure != null
+    val failure = clip.failure
+    val failed = failure != null
     Row(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -274,9 +275,9 @@ private fun VoiceDraft(
             enabled = if (failed) canEdit && clip.canRetryUpload else playable,
             onRetry = if (failed) ({ model.retryAttachment(clip.key) }) else null,
         )
-        if (failed)
+        if (failure != null)
             Text(
-                stringResource(R.string.chat_attachment_failed),
+                stringResource(failure.messageRes()),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelSmall,
             )
