@@ -307,6 +307,53 @@ describe("createIrohWasmDialer", () => {
     expect(bi.resetCodes).toEqual([0]);
   });
 
+  it.each(["publication_withdrawn", "timeout"])(
+    "keeps %s when reading ahead after OPEN resets the request writer",
+    async (reason) => {
+      const { signal } = new AbortController();
+      const bi = makeMockBiStream([frameJson({ type: "opened" })]);
+      const dial = createIrohWasmDialer({
+        loadWasm: async () => {},
+        connectFn: async () => {
+          return connection({
+            ...bi.stream,
+            async readChunk(size) {
+              const frame = await bi.stream.readChunk(size);
+              if (frame) return frame;
+              return Promise.reject(`iroh-wasm stream read error: ${reason}`);
+            },
+            writeBytes(chunk) {
+              if (bi.resetCodes.length) {
+                return Promise.reject(
+                  "iroh-wasm stream write error: closed_stream",
+                );
+              }
+              return bi.stream.writeBytes(chunk);
+            },
+          });
+        },
+      });
+      const { link } = await dial(controllerParams(signal));
+      const channel = await link.open();
+      const target = "svc:agent:context";
+      await channel.sendHeader({ type: "open", target });
+      await channel.readHeader();
+      const writer = channel.body().writable.getWriter();
+      const subscription = createNodeSubscription(target, signal);
+      const result = subscription.open(writer.write(Uint8Array.of(1)));
+      if (reason === "publication_withdrawn") {
+        await expect(result).resolves.toBeNull();
+      } else {
+        await expect(result).rejects.toMatchObject({
+          diagnostics: { phase: "opening", opening_cause: "timeout" },
+        });
+      }
+      writer.releaseLock();
+      expect(link.streamCount).toBe(0);
+      expect(bi.resetCodes).toEqual([0]);
+    },
+  );
+
   it.each([
     ["publication_withdrawn", "publication_withdrawn", "AbortError"],
     ["node_shutdown", "node_shutdown", "AbortError"],

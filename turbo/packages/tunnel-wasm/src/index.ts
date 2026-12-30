@@ -247,6 +247,7 @@ function wrapBiStream(
   let closed = false;
   let readFinished = false;
   let writeFinished = false;
+  let readFailure: unknown;
   const closeListeners: (() => void)[] = [];
   const notifyClosed = () => {
     if (closed) return;
@@ -276,6 +277,7 @@ function wrapBiStream(
         }
         controller.enqueue(chunk);
       } catch (error) {
+        if (!closed) readFailure = error;
         abortStream();
         controller.error(error);
       }
@@ -291,6 +293,15 @@ function wrapBiStream(
         await bi.writeBytes(chunk);
       } catch (error) {
         abortStream();
+        // The reader can fail just after buffering OPEN. Its reset then
+        // cancels a pending write or closes the send half before it starts.
+        if (
+          readFailure !== undefined &&
+          (error === "iroh-wasm stream write error: local_reset" ||
+            error === "iroh-wasm stream write error: closed_stream")
+        ) {
+          throw readFailure;
+        }
         throw error;
       }
     },
