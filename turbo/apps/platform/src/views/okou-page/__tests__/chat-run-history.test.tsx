@@ -668,6 +668,7 @@ function subscriptionReports(sentry: ReturnType<typeof context.mocks.sentry>) {
 
 test.each([
   { reason: "publication_withdrawn", reports: [] },
+  { reason: "node_shutdown", reports: [] },
   {
     reason: "timeout",
     reports: [

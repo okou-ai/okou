@@ -769,39 +769,36 @@ describe("node tunnel session", () => {
   });
 
   it.each([
-    { cause: "publication_withdrawn", quiet: true },
-    { cause: "node_shutdown", quiet: true },
-    { cause: "peer_closed", quiet: false },
-    { cause: "peer_aborted", quiet: false },
-    { cause: "timeout", quiet: false },
-    { cause: "connection_reset", quiet: false },
-    { cause: "connection_lost", quiet: false },
-  ])(
-    "handles $cause before the first diagnostics OPEN",
-    async ({ cause, quiet }) => {
-      const service = "svc:agent:context";
-      const link = fakeNode(undefined, {
-        ...WELCOME,
-        kind: "sandbox",
-        services: [service],
-      });
-      const session = await start(link);
-      link.close(`iroh-wasm connection closed: ${cause}`);
-      await session.closed;
-      const { signal } = new AbortController();
-      const subscription = createNodeSubscription(service, signal);
-      const result = subscription.open(session.openStream(service, { signal }));
-      if (quiet) {
-        await expect(result).resolves.toBeNull();
-      } else {
-        await expect(result).rejects.toMatchObject({
-          name: "NodeSubscriptionError",
-          diagnostics: { phase: "opening", opening_cause: cause },
-        });
-      }
-      expect(link.streamCount).toBe(0);
-    },
-  );
+    ["publication_withdrawn", "AbortError"],
+    ["node_shutdown", "AbortError"],
+    ["peer_closed", "NodeSubscriptionError"],
+    ["peer_aborted", "NodeSubscriptionError"],
+    ["timeout", "NodeSubscriptionError"],
+    ["connection_reset", "NodeSubscriptionError"],
+    ["connection_lost", "NodeSubscriptionError"],
+  ])("handles %s before the first diagnostics OPEN", async (cause, name) => {
+    const service = "svc:agent:context";
+    const link = fakeNode(undefined, {
+      ...WELCOME,
+      kind: "sandbox",
+      services: [service],
+    });
+    const session = await start(link);
+    link.close(`iroh-wasm connection closed: ${cause}`);
+    await session.closed;
+    const { signal } = new AbortController();
+    const subscription = createNodeSubscription(service, signal);
+    const result = subscription.open(session.openStream(service, { signal }));
+    await expect(result).rejects.toMatchObject({
+      name,
+      diagnostics: {
+        phase: "opening",
+        opening_cause: cause,
+        owner_closed: false,
+      },
+    });
+    expect(link.streamCount).toBe(0);
+  });
 
   it("refuses new streams after GOAWAY", async () => {
     const link = fakeNode();

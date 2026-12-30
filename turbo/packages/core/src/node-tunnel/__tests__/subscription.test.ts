@@ -43,12 +43,15 @@ it.each([
   },
 );
 
-it("distinguishes a withdrawn diagnostics publication from cancellation and resource failures", async () => {
+it("distinguishes publisher shutdown from cancellation and resource failures", async () => {
   const owner = new AbortController();
   const agent = createNodeSubscription("svc:agent:context", owner.signal);
   const resources = createNodeSubscription("svc:resources", owner.signal);
   const reason = "iroh-wasm stream write error: node_shutdown";
-  await expect(agent.open(Promise.reject(reason))).resolves.toBeNull();
+  await expect(agent.open(Promise.reject(reason))).rejects.toMatchObject({
+    name: "AbortError",
+    diagnostics: { owner_closed: false, opening_cause: "node_shutdown" },
+  });
   await expect(resources.open(Promise.reject(reason))).rejects.toMatchObject({
     name: "NodeSubscriptionError",
     diagnostics: { opening_cause: "node_shutdown" },
@@ -56,7 +59,7 @@ it("distinguishes a withdrawn diagnostics publication from cancellation and reso
   owner.abort();
   await expect(agent.open(Promise.reject(reason))).rejects.toMatchObject({
     name: "AbortError",
-    diagnostics: { owner_closed: true },
+    diagnostics: { owner_closed: true, opening_cause: "node_shutdown" },
   });
 });
 

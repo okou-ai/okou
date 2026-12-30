@@ -20,7 +20,7 @@ export async function openResourceStream(
         signal,
       }),
     );
-    return response?.status === 200 ? subscription.read(response.body) : null;
+    return response.status === 200 ? subscription.read(response.body) : null;
   } catch (error) {
     if (error instanceof LocalBridgeResponseError) return error;
     throw error;

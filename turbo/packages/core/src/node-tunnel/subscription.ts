@@ -16,13 +16,6 @@ function streamCause(phase: SubscriptionPhase, cause: unknown): StreamCause {
   return wasmCause("stream read error", cause) ?? "unknown";
 }
 
-function publisherClosed(service: SubscriptionService, cause?: StreamCause) {
-  return (
-    service === "svc:agent:context" &&
-    (cause === "publication_withdrawn" || cause === "node_shutdown")
-  );
-}
-
 export class NodeSubscriptionError extends Error {
   constructor(
     readonly diagnostics: {
@@ -35,10 +28,13 @@ export class NodeSubscriptionError extends Error {
   ) {
     super("Node subscription failed");
     // The publisher can stop before the browser learns the Run ended.
-    // Rejecting as an abort still lets the reader pause stale statistics.
+    // Rejecting as an abort still lets the caller pause stale statistics.
+    const cause = diagnostics.opening_cause ?? diagnostics.read_cause;
+    const publisherClosed =
+      diagnostics.service === "svc:agent:context" &&
+      (cause === "publication_withdrawn" || cause === "node_shutdown");
     this.name =
-      diagnostics.owner_closed ||
-      publisherClosed(diagnostics.service, diagnostics.read_cause)
+      diagnostics.owner_closed || publisherClosed
         ? "AbortError"
         : "NodeSubscriptionError";
   }
@@ -50,7 +46,7 @@ export function createNodeSubscription(
   service: SubscriptionService,
   signal: AbortSignal,
 ) {
-  function handleFailure(phase: SubscriptionPhase, cause: unknown) {
+  function failure(phase: SubscriptionPhase, cause: unknown) {
     // A local reset can also reject with a protocol error. Decide ownership
     // here, before releasing the session can trigger another cancellation.
     const ownerClosed = signal.aborted;
@@ -58,16 +54,12 @@ export function createNodeSubscription(
     if (cause instanceof NodeTransportClosedError) {
       kind = cause.closeCause;
     } else if (!ownerClosed && cause instanceof NodeTunnelError) {
-      throw cause;
+      return cause;
     } else {
       kind = streamCause(phase, cause);
     }
-    // The publisher can disappear between welcome and the first request.
-    if (!ownerClosed && phase === "opening" && publisherClosed(service, kind)) {
-      return null;
-    }
     // Never attach the raw rejection to Sentry's linked Error.cause chain.
-    throw new NodeSubscriptionError({
+    return new NodeSubscriptionError({
       service,
       phase,
       owner_closed: ownerClosed,
@@ -80,7 +72,7 @@ export function createNodeSubscription(
       try {
         return await opening;
       } catch (cause) {
-        return handleFailure("opening", cause);
+        throw failure("opening", cause);
       }
     },
     async *read(body: ReadableStream<Uint8Array>) {
@@ -99,7 +91,7 @@ export function createNodeSubscription(
         }
       } catch (cause) {
         ended = true;
-        handleFailure(phase, cause);
+        throw failure(phase, cause);
       } finally {
         reader.releaseLock();
         // Only an early exit by the consumer leaves a live stream to cancel.

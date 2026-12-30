@@ -420,14 +420,20 @@ describe("createIrohWasmDialer", () => {
     const subscription = createNodeSubscription(target, signal);
     await expect(
       subscription.open(channel.sendHeader({ type: "open", target })),
-    ).resolves.toBeNull();
+    ).rejects.toMatchObject({
+      name: "AbortError",
+      diagnostics: { phase: "opening", opening_cause: "node_shutdown" },
+    });
     expect(link.streamCount).toBe(0);
     expect(bi.resetCodes).toEqual([0]);
   });
 
-  it.each(["publication_withdrawn", "timeout"])(
+  it.each([
+    ["publication_withdrawn", "AbortError"],
+    ["timeout", "NodeSubscriptionError"],
+  ])(
     "keeps %s when reading ahead after OPEN resets the request writer",
-    async (reason) => {
+    async (reason, name) => {
       const { signal } = new AbortController();
       const bi = makeMockBiStream([frameJson({ type: "opened" })]);
       const dial = createIrohWasmDialer({
@@ -459,13 +465,10 @@ describe("createIrohWasmDialer", () => {
       const writer = channel.body().writable.getWriter();
       const subscription = createNodeSubscription(target, signal);
       const result = subscription.open(writer.write(Uint8Array.of(1)));
-      if (reason === "publication_withdrawn") {
-        await expect(result).resolves.toBeNull();
-      } else {
-        await expect(result).rejects.toMatchObject({
-          diagnostics: { phase: "opening", opening_cause: "timeout" },
-        });
-      }
+      await expect(result).rejects.toMatchObject({
+        name,
+        diagnostics: { phase: "opening", opening_cause: reason },
+      });
       writer.releaseLock();
       expect(link.streamCount).toBe(0);
       expect(bi.resetCodes).toEqual([0]);
