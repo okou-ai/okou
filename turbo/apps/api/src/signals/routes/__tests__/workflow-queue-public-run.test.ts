@@ -359,6 +359,10 @@ describe("workflow queue public run", () => {
         throw new Error("Expected drained second Run");
       }
       const secondExec = await runsApi.executionInput(secondRunId);
+      expect(
+        firstExec.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS,
+      ).toBeUndefined();
+      expect(secondExec.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS).toBe("1");
 
       for (const [exec, rawBody, marker, item] of [
         [firstExec, firstRaw, "first-event", "workflow"],
