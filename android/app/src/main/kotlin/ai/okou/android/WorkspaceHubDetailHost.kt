@@ -8,6 +8,7 @@ import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorReadFailure
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.remotedevices.ComputerDetailHost
@@ -33,6 +34,7 @@ internal fun WorkspaceDirectConnectorHost(
 ) {
     val models = state.models
     val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
+    val target = ConnectorTarget.Builtin(page.slug)
     DirectConnectorDetailScreen(
         model = models.connectors,
         slug = page.slug,
@@ -41,7 +43,9 @@ internal fun WorkspaceDirectConnectorHost(
         handleSystemBack = false,
         state =
             models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
-                ?: remember(startupFailed) { startupConnectorDetailState(startupFailed) },
+                ?: remember(startupFailed, target) {
+                    startupConnectorDetailState(startupFailed, target)
+                },
         close = state.actions::leaveDirectConnector,
     )
 }
@@ -221,7 +225,9 @@ internal fun WorkspaceHubDetailHost(
                 model = models.connectors,
                 state =
                     models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
-                        ?: remember(startupFailed) { startupConnectorDetailState(startupFailed) },
+                        ?: remember(startupFailed, selectedConnector) {
+                            startupConnectorDetailState(startupFailed, selectedConnector)
+                        },
                 selected = selectedConnector,
                 filter = directory.connectorBrowseFilter,
                 scope = directory.connectorScope,
@@ -316,9 +322,15 @@ internal fun WorkspaceHubDetailHost(
     }
 }
 
-private fun startupConnectorDetailState(startupFailed: Boolean): ConnectorUiState =
+private fun startupConnectorDetailState(
+    startupFailed: Boolean,
+    target: ConnectorTarget?,
+): ConnectorUiState =
     if (startupFailed) {
-        ConnectorUiState(detail = ConnectorRead(failure = ConnectorReadFailure.Sustained))
+        ConnectorUiState(
+            target = target,
+            detail = ConnectorRead(failure = ConnectorReadFailure.Sustained),
+        )
     } else ConnectorUiState()
 
 private fun startupWorkflowDetailState(startupFailed: Boolean): WorkflowState? =

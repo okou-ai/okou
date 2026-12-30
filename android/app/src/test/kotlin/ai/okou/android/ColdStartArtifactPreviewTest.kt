@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.state.ArtifactPageState
 import androidx.compose.runtime.*
@@ -50,6 +51,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 actionsEnabled = false,
                 state =
                     ConnectorUiState(
+                        target = ConnectorTarget.Builtin("github"),
                         detail = ConnectorRead(failure = ConnectorReadFailure.Sustained),
                     ),
                 close = {},
@@ -82,7 +84,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         advanceAndExpect(ContentReadFeedbackDelayMillis + 48) {
             tag("artifact_read_failure").assertIsDisplayed()
         }
-        desc("Back").performClick()
+        desc(compose.activity.getString(ArtifactsR.string.artifact_return_list)).performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
 
