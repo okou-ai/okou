@@ -5,7 +5,7 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { mkdtempSync } = require("node:fs");
+const { mkdtempSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { app, BrowserWindow, Menu } = require("electron");
@@ -13,12 +13,16 @@ const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle) {
   const profile = mkdtempSync(path.join(app.getPath("temp"), "okou-chat-"));
-  const events = ["reopened", "native-menu", "closed"];
-  await checkChat(bundle, profile, "activation", 0, events);
-  await checkChat(bundle, profile, "restart", 0, events);
-  await checkChat(bundle, profile, "auth", 0, ["auth-failed"]);
-  await checkChat(bundle, profile, "renderer", 1, ["failed"]);
-  await checkChat(bundle, profile, "load", 1, ["failed"]);
+  try {
+    const events = ["reopened", "native-menu", "closed"];
+    await checkChat(bundle, profile, "activation", 0, events);
+    await checkChat(bundle, profile, "restart", 0, events);
+    await checkChat(bundle, profile, "auth", 0, ["auth-failed"]);
+    await checkChat(bundle, profile, "renderer", 1, ["failed"]);
+    await checkChat(bundle, profile, "load", 1, ["failed"]);
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
 }
 
 async function checkChat(bundle, profile, scenario, exitCode, expected) {
