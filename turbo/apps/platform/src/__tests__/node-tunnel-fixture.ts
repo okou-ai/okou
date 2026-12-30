@@ -51,6 +51,7 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
+  readonly relayWakeRequested?: boolean;
   readonly controlAvailable?: () => boolean;
   readonly publication?: {
     discover: () => string;
@@ -119,6 +120,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           target: {
             ...target,
             runId: threadRun(),
+            relayWakeRequested: options.relayWakeRequested,
             publicationEpoch: options.publication?.discover() ?? "a".repeat(32),
           },
         });

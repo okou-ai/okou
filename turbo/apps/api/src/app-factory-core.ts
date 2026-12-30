@@ -419,6 +419,7 @@ function recordRequestLifecycle(
         ...axiomRequestLogEvent(context, timing.startedAt),
         type: "request_lifecycle",
         ...currentRequestRuntime()?.dbDiagnostics.failure,
+        ...context.get("sandboxRelay"),
         ...(!timing.handlerFailed &&
           context.res.ok &&
           context.get("artifactUpload")),
