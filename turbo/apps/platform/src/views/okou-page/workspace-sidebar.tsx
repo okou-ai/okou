@@ -190,7 +190,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         className="w-full justify-start bg-state-hover pl-9 pr-14 font-normal hover:bg-state-selected pointer-coarse:h-11"
       >
         <SearchFieldIcon />
-        <span className="truncate leading-[normal]">{labels.chats}</span>
+        <span className="truncate">{labels.chats}</span>
         {keys}
       </Button>
     );
