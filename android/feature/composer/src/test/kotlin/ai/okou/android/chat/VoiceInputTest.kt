@@ -291,6 +291,78 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     }
 
     @Test
+    fun tapSendWaitsForAnEarlierFileAfterTheRecordingUploads() =
+        sendWithUploadingFile(holding = false, fileFirst = false)
+
+    @Test
+    fun holdSendWaitsForTheRecordingAfterAnEarlierFileUploads() =
+        sendWithUploadingFile(holding = true, fileFirst = true)
+
+    private fun sendWithUploadingFile(holding: Boolean, fileFirst: Boolean) =
+        checkAfterFirstUpload(holding, fileFirst) { service, model, last ->
+            completeAndRun(last)
+            val expected = wireMessage(listOf(voicePart(listOf(sampleClip)), notesFile.draftPart()))
+            assertEquals(expected, service.requests.single().userMessage)
+            assertTrue(model.attachments().isEmpty())
+        }
+
+    @Test
+    fun retryingAnEarlierFileDoesNotSendTheUploadedRecording() =
+        checkAfterFirstUpload(holding = true, fileFirst = false) { service, model, file ->
+            runStep { file.completeExceptionally(networkError()) }
+            val failed = model.attachments().single { it.failure != null }
+            assertFalse(failed.voice)
+            service.enableAttachments()
+            model.retryAttachment(failed.key)
+            model.uiState.first { state ->
+                state.attachments(existing).all { it.reference != null }
+            }
+            advanceUntilIdle()
+            assertTrue(service.requests.isEmpty())
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    private fun checkAfterFirstUpload(
+        holding: Boolean,
+        fileFirst: Boolean,
+        finish: suspend TestScope.(Service, ChatComposerModel, CompletableDeferred<Unit>) -> Unit,
+    ) = check { service, store, create ->
+        val fileStarted = service.gate()
+        val clipStarted = service.gate()
+        val file = service.gate()
+        val clip = service.gate()
+        service.setAttachmentService({ _, attachment ->
+            if (attachment.voice) {
+                clipStarted.complete(Unit)
+                clip.await()
+                sampleClip
+            } else {
+                fileStarted.complete(Unit)
+                file.await()
+                notesFile
+            }
+        })
+        val model = openModel(create)
+        val source = store.registerAttachment(notesFile.filename)
+        model.addAttachments(existing.key, existing.key, listOf(source))
+        fileStarted.await()
+        val voice =
+            voiceInput(model, record = waveRecord(VoiceAction.Send)) {
+                model.send(existing)
+                true
+            }
+        voice.start(holding)
+        clipStarted.await()
+        completeAndRun(if (fileFirst) file else clip)
+        assertTrue(service.requests.isEmpty())
+        assertEquals(VoiceTray.Sending, voice.tray())
+
+        finish(service, model, if (fileFirst) clip else file)
+        assertFalse(voice.busy)
+    }
+
+    @Test
     fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
         service.enableAttachments { error("Initial voice upload failed") }
         val model = openModel(create)
