@@ -125,7 +125,7 @@ internal fun ViewModelStore.workspaceEntries(
         }
     val search = workspaceModel {
         WorkspaceSearchModel(
-            owner,
+            owner.search,
             identity,
             searchRecents,
             authorized,

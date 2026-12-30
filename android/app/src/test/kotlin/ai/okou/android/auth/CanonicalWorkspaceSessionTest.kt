@@ -3,9 +3,11 @@ package ai.okou.android.auth
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
+import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.preferences.*
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.*
@@ -134,6 +136,56 @@ class CanonicalWorkspaceSessionTest {
             explicit.getHeader("X-Client-Request-Id"),
             displayed.getHeader("X-Client-Request-Id"),
         )
+    }
+
+    @Test
+    fun messageAndArtifactSearchShareTheSessionAndKeepTheFirstPage() = sessionTest { session ->
+        val thumbnail = "https://example.org/cover.png"
+        val message =
+            """{"chatThreadId":"$CHAT_PERSONAL","role":"user","content":"launch notes","createdAt":"$CHAT_DATE","seqId":23,"runId":null}"""
+        server.enqueueJson(
+            """{"results":[{"chatThreadId":"$CHAT_PERSONAL","matchedMessage":$message,"matchedRanges":[{"start":0,"end":6}]}]}""",
+            """{"artifacts":[{"id":"cover","kind":"image","title":"launch cover","thumbnail":{"url":"$thumbnail"},"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"nextCursor":"more"}""",
+        )
+
+        val search = session.search
+        val hit = search.searchMessages("launch").single()
+        assertEquals(CHAT_PERSONAL, hit.threadId)
+        assertEquals(23L, hit.seqId)
+        val page = search.searchArtifacts("launch")
+        assertEquals(
+            SearchArtifactHit("cover", "launch cover", ArtifactKind.Image, thumbnail),
+            page.hits.single(),
+        )
+        assertEquals("more", page.nextCursor)
+
+        val messages = server.requireRequest("GET", "/api/chat/search?keyword=launch")
+        val catalog = server.requireRequest()
+        val url = checkNotNull(catalog.requestUrl)
+        assertEquals("/api/artifacts/catalog", url.encodedPath)
+        assertEquals("launch", url.queryParameter("keyword"))
+        assertEquals("25", url.queryParameter("limit"))
+        assertNull(url.queryParameter("cursor"))
+        val sessionId = checkNotNull(messages.getHeader("X-Client-Session-Id"))
+        assertEquals(sessionId, catalog.getHeader("X-Client-Session-Id"))
+    }
+
+    @Test
+    fun replacingTheWorkspaceRetiresSearchAndProvidesANewRealtimeService() = runTest {
+        val (search, realtime) = owner().use { it.search to it.realtime }
+        owner(workspaceId = "org-b").use { replacement ->
+            server.enqueueJson("""{"results":[]}""", """{"artifacts":[],"nextCursor":null}""")
+            expectFailure<IllegalStateException> { search.searchMessages("launch") }
+            expectFailure<IllegalStateException> { search.searchArtifacts("launch") }
+            val active = replacement.search
+            val updates = replacement.realtime
+            assertNotSame(realtime, updates)
+            assertTrue(active.searchMessages("launch").isEmpty())
+            assertTrue(active.searchArtifacts("launch").hits.isEmpty())
+            assertSame(active, replacement.search)
+            assertSame(updates, replacement.realtime)
+            assertEquals(2, server.requestCount)
+        }
     }
 
     @Test
