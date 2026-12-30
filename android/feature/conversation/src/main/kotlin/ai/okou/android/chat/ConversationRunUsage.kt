@@ -149,7 +149,10 @@ class ConversationRunUsageStore(
             return
         }
         val thread = threadId ?: return
-        if (terminatedRuns == null || visible.isEmpty() || !authorized()) return
+        val currentRuns = terminatedRuns ?: return
+        if (visible.isEmpty() || !authorized()) return
+        val revision = threadRevisions[thread] ?: globalRevision
+        if (visible.none { it in currentRuns && needsRead(thread, revision, it) }) return
         request =
             scope.launch(start = CoroutineStart.LAZY) {
                 val job = coroutineContext.job
@@ -167,6 +170,9 @@ class ConversationRunUsageStore(
 
     private fun current(job: Job) = request === job && job.isActive && authorized()
 
+    private fun needsRead(thread: String, revision: Long, run: String) =
+        cache[RunKey(thread, run)]?.revision != revision && failures[run] != revision
+
     private suspend fun readVisible(thread: String, job: Job) {
         while (current(job)) {
             val currentRuns = terminatedRuns ?: return
@@ -174,12 +180,7 @@ class ConversationRunUsageStore(
             val batch = mutableListOf<String>()
             var waitMillis: Long? = null
             for (run in visible) {
-                if (
-                    run !in currentRuns ||
-                        cache[RunKey(thread, run)]?.revision == revision ||
-                        failures[run] == revision
-                )
-                    continue
+                if (run !in currentRuns || !needsRead(thread, revision, run)) continue
 
                 val remaining = retries[run]?.let { -it.deadline.elapsedNow() }
                 if (remaining != null && remaining.isPositive()) {
