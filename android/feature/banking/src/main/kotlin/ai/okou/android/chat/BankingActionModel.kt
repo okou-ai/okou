@@ -51,14 +51,22 @@ data class BankingConnectLaunch(
     val url: HttpUrl?,
 )
 
+enum class BankingSelectionSource {
+    Grant,
+    User,
+}
+
 data class BankingEditor(
     val key: BankingCardKey,
     val request: BankingAccessRequest,
     // A null selection shows the summary. Only Change may prefill a selection.
-    val selectedAccountIds: Set<String>? = null,
+    val selection: Map<String, BankingSelectionSource>? = null,
     val duration: BankingGrantDuration = BankingGrantDuration.VALUE_7D,
     val confirmingRevoke: BankingGrant? = null,
-)
+) {
+    val selectedAccountIds: Set<String>?
+        get() = selection?.keys
+}
 
 private val BankingWorkspaceSnapshot?.healthyAccounts
     get() = this?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
@@ -131,6 +139,15 @@ data class BankingState(
 
     fun matches(request: BankingAccessRequest): Boolean =
         activeGrant?.purpose == request.reason && activeGrantAccountIds.isNotEmpty()
+
+    val canSaveEditorGrant: Boolean
+        get() {
+            val selection = editor?.selection ?: return false
+            return !busy &&
+                !disabled &&
+                selection.isNotEmpty() &&
+                (!grantInvalidated || BankingSelectionSource.Grant !in selection.values)
+        }
 
     fun canRevoke(displayed: BankingGrant): Boolean =
         !busy && !disabled && !grantInvalidated && activeGrant == displayed
@@ -266,24 +283,24 @@ class BankingActionModel(
         state: BankingState,
         resetSelection: Boolean = false,
     ): BankingEditor {
-        val matches = state.matches(request)
-        val healthyIds = state.healthyAccountIds
         val nextSelection =
-            when {
-                resetSelection -> if (matches) null else emptySet()
-                selectedAccountIds == null -> if (matches) null else emptySet()
-                else -> selectedAccountIds.filterTo(linkedSetOf()) { it in healthyIds }
+            if (resetSelection || selection == null) {
+                if (state.matches(request)) null else emptyMap()
+            } else {
+                val healthy = state.healthyAccountIds
+                val grant = state.activeGrant?.takeIf { it.purpose == request.reason }
+                val granted = grant?.accountIds.orEmpty().toSet()
+                selection.filter { (id, source) ->
+                    id in healthy && (source == BankingSelectionSource.User || id in granted)
+                }
             }
-        val nextConfirmingRevoke = confirmingRevoke?.takeIf {
-            !resetSelection && !state.disabled && state.activeGrant == it
-        }
-        return if (
-            nextSelection == selectedAccountIds && nextConfirmingRevoke == confirmingRevoke
-        ) {
-            this
-        } else {
-            copy(selectedAccountIds = nextSelection, confirmingRevoke = nextConfirmingRevoke)
-        }
+        return copy(
+            selection = nextSelection,
+            confirmingRevoke =
+                confirmingRevoke?.takeIf {
+                    !resetSelection && !state.disabled && state.activeGrant == it
+                },
+        )
     }
 
     fun openEditor(key: BankingCardKey, request: BankingAccessRequest): Boolean {
@@ -293,14 +310,7 @@ class BankingActionModel(
             opened = false
             if (state.disabled || state.editor != null) return@update state
             opened = true
-            state.copy(
-                editor =
-                    BankingEditor(
-                        key = key,
-                        request = request,
-                        selectedAccountIds = if (state.matches(request)) null else emptySet(),
-                    ),
-            )
+            state.copy(editor = BankingEditor(key, request).reconcile(state))
         }
         return opened
     }
@@ -321,16 +331,12 @@ class BankingActionModel(
     fun beginChange(key: BankingCardKey, displayed: BankingGrant) {
         if (!recheckGrant(displayed)) return
         mutable.update { state ->
-            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            val editor =
+                state.editor?.takeIf { it.key == key && it.selection == null }
+                    ?: return@update state
             if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
-            state.copy(
-                editor =
-                    editor.copy(
-                        selectedAccountIds =
-                            state.activeGrantAccountIds.toCollection(linkedSetOf()),
-                        confirmingRevoke = null,
-                    ),
-            )
+            val initial = state.activeGrantAccountIds.associateWith { BankingSelectionSource.Grant }
+            state.copy(editor = editor.copy(selection = initial, confirmingRevoke = null))
         }
     }
 
@@ -352,15 +358,16 @@ class BankingActionModel(
     }
 
     fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
+        checkExpiry()
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
             if (state.busy || state.disabled) return@update state
-            val healthyIds = state.healthyAccountIds
-            val current =
-                editor.selectedAccountIds.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
+            val current = editor.selection ?: return@update state
             val next =
-                if (checked && accountId in healthyIds) current + accountId else current - accountId
-            state.copy(editor = editor.copy(selectedAccountIds = next))
+                if (checked && accountId in state.healthyAccountIds)
+                    current + (accountId to BankingSelectionSource.User)
+                else current - accountId
+            state.copy(editor = editor.copy(selection = next))
         }
     }
 
@@ -373,7 +380,10 @@ class BankingActionModel(
     }
 
     fun saveEditorGrant(key: BankingCardKey) {
-        val editor = mutable.value.editor?.takeIf { it.key == key } ?: return
+        checkExpiry()
+        val state = mutable.value
+        val editor = state.editor?.takeIf { it.key == key } ?: return
+        if (!state.canSaveEditorGrant) return
         saveGrant(
             editor.request,
             editor.selectedAccountIds.orEmpty(),

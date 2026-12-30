@@ -87,6 +87,55 @@ internal class BankingStatusReadTest {
     }
 
     @Test
+    fun inheritedChecksCannotBeSavedDuringOrAfterRevocation() = runTest {
+        val refresh = SuspendGate()
+        val model = openReview {
+            refresh.hold()
+            revoked
+        }
+        model.beginChange(key, checkNotNull(active.grant))
+        assertEquals(setOf(BANK_ACCOUNT), model.state.value.editor?.selectedAccountIds)
+        completeOnExit(refresh.release) {
+            model.onChatChanges(accessChanged)
+            refresh.started.await()
+            model.saveEditorGrant(key)
+            assertTrue(model.state.value.reading)
+        }
+        advanceUntilIdle()
+        assertEquals(revoked, model.state.value.status)
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+        model.saveEditorGrant(key)
+        advanceUntilIdle()
+        assertEquals(0, continuation.attempts.get())
+    }
+
+    @Test
+    fun refreshNeverRechecksDeselectedOrReturningAccounts() = runTest {
+        val connection = checkNotNull(active.connection)
+        val checking = connection.accounts.single()
+        val savings = checking.copy(id = BANK_REPAIR_ACCOUNT, name = "Savings")
+        var accounts = listOf(checking, savings)
+        val model = openReview { active.copy(connection = connection.copy(accounts = accounts)) }
+        model.beginChange(key, checkNotNull(active.grant))
+        model.toggleAccount(key, checking.id, false)
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+
+        model.toggleAccount(key, checking.id, true)
+        model.toggleAccount(key, savings.id, true)
+        assertEquals(setOf(checking.id, savings.id), model.state.value.editor?.selectedAccountIds)
+        accounts = listOf(checking.copy(repairRequired = true))
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+        accounts = listOf(checking, savings)
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+    }
+
+    @Test
     fun revocationDuringAFailedSendPreventsAStaleRetry() = runTest {
         val send = SuspendGate()
         val refresh = SuspendGate()

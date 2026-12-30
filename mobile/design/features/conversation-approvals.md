@@ -133,8 +133,11 @@ count and local expiry after approval. Offer `Change` to edit the selection. Ask
 available during ordinary refresh; when access changes or the chat resyncs,
 disable `Continue` and `Revoke access` (while keeping `Cancel` available) until
 the grant is re-verified, closing any open confirmation if the grant changed and
-requiring a new tap if unchanged. Clear preselected accounts and return to
-selection on revocation or expiry.
+requiring a new tap if unchanged. While verifying access, disable
+`Allow selected accounts` if any checks still come from the grant. On revocation
+or expiry, return to selection and clear those checks even after `Change`.
+Keep healthy accounts the user checked manually, including ones they unchecked
+and selected again. Check for expiry again when the user saves.
 
 **iOS** offers the card on App Store builds. Show `Purpose`, `Needs repair` with
 `Repair`, `Accounts` and `View on Web`. When access matches, make the list
