@@ -139,35 +139,87 @@ internal fun BrowserUserActionControl.browserDateTimeWireValue(value: String): S
     }
 }
 
-// Blink rounds fractional range values to 15 significant digits, with ties away from zero.
+// Blink parses numbers to 18 digits (including fractional leading zeros), flushes exponents below
+// -1023 to zero, and serializes range values to 15 significant digits with ties away from zero.
+private const val BlinkDecimalMaxDigits = 18
+private const val BlinkDecimalMinExponent = -1023
 private val rangePrecision = MathContext(15, RoundingMode.HALF_UP)
 private val rangeStepToleranceScale = BigDecimal(1 shl 24)
 private val maxCheckedRangeSteps = BigDecimal(1L shl 53)
 
+private fun blinkDecimal(value: String?): BigDecimal? {
+    if (
+        value == null ||
+            !browserDecimal.matches(value) ||
+            value.toDoubleOrNull()?.isFinite() != true
+    ) {
+        return null
+    }
+    var index = 0
+    val negative = value[index] == '-'
+    if (negative) index++
+    val exponentIndex = value.indexOfAny(charArrayOf('e', 'E'), index)
+    val mantissaEnd = if (exponentIndex >= 0) exponentIndex else value.length
+    var accumulator = 0L
+    var digits = 0
+    var exponent = 0
+    var seenDot = false
+    while (index < mantissaEnd) {
+        val ch = value[index++]
+        if (ch == '.') {
+            seenDot = true
+            continue
+        }
+        if (!seenDot && digits == 0 && ch == '0') continue
+        if (digits < BlinkDecimalMaxDigits) {
+            accumulator = accumulator * 10L + (ch - '0')
+            digits++
+            if (seenDot) exponent--
+        } else if (!seenDot) {
+            exponent++
+        }
+    }
+    if (exponentIndex >= 0) {
+        exponent += value.substring(exponentIndex + 1).toInt()
+    }
+    if (accumulator == 0L || exponent < BlinkDecimalMinExponent) return BigDecimal.ZERO
+    return BigDecimal.valueOf(if (negative) -accumulator else accumulator, -exponent)
+}
+
 internal class BrowserRange(control: BrowserUserActionControl) {
-    private val minimum = decimal(control.min) ?: BigDecimal.ZERO
-    private val maximum = (decimal(control.max) ?: BigDecimal(100)).max(minimum)
+    private val minimum = blinkDecimal(control.min) ?: BigDecimal.ZERO
+    private val maximum = (blinkDecimal(control.max) ?: BigDecimal(100)).max(minimum)
     private val span = maximum - minimum
     private val step =
         if (control.step.equals("any", ignoreCase = true)) null
-        else decimal(control.step)?.takeIf { it.signum() > 0 } ?: BigDecimal.ONE
+        else blinkDecimal(control.step)?.takeIf { it.signum() > 0 } ?: BigDecimal.ONE
     // A range without min can use its original value attribute as the step base.
-    private val base = decimal(control.min) ?: decimal(control.rangeValue) ?: minimum
+    private val base = blinkDecimal(control.min) ?: blinkDecimal(control.rangeValue) ?: minimum
 
     fun canonical(value: String): String? {
         val parsed = decimal(value.takeIf { it.length <= 128 }) ?: return null
         if (parsed < minimum || parsed > maximum) return null
-        val stop = snap(parsed) ?: return null
+        val stop = snap(clamp(parsed)) ?: return null
         val rounded = stop.round(rangePrecision)
         // A typed value must name the exact stop or its browser representation.
         if (parsed.compareTo(stop) != 0 && parsed.compareTo(rounded) != 0) return null
-        if (rounded < minimum || rounded > maximum) return null
-        if (rounded.compareTo(stop) != 0 && !validRoundedStep(rounded)) return null
-        return format(rounded)
+        val serialized = format(rounded)
+        val wire =
+            if (step == null) {
+                val reparsed = blinkDecimal(serialized) ?: return null
+                if (reparsed < minimum || reparsed > maximum) return null
+                sanitize(reparsed)
+            } else {
+                serialized
+            }
+        val readback = blinkDecimal(wire) ?: return null
+        if (readback < minimum || readback > maximum) return null
+        if (sanitize(readback) != wire || !validStep(readback)) return null
+        return wire
     }
 
     // Blink checks the serialized value within step / 2^24, up to 2^53 steps from the base.
-    private fun validRoundedStep(value: BigDecimal): Boolean {
+    private fun validStep(value: BigDecimal): Boolean {
         if (step == null) return true
         val offset = (value - base).abs()
         if (offset > step * maxCheckedRangeSteps) return true
@@ -183,23 +235,38 @@ internal class BrowserRange(control: BrowserUserActionControl) {
 
     fun at(fraction: Float): String {
         val point = minimum + span * fraction.toString().toBigDecimal()
-        return format((snap(point) ?: minimum).round(rangePrecision))
+        val candidate = sanitize(point)
+        return blinkDecimal(candidate)?.let(::sanitize) ?: candidate
     }
+
+    private fun sanitize(point: BigDecimal): String =
+        format((snap(clamp(point)) ?: minimum).round(rangePrecision))
+
+    private fun clamp(point: BigDecimal): BigDecimal =
+        when {
+            point <= minimum -> minimum
+            point > maximum -> maximum
+            else -> point
+        }
 
     private fun snap(point: BigDecimal): BigDecimal? {
         if (step == null) return point
         val minimumIndex = (minimum - base).divide(step, 0, RoundingMode.CEILING)
         val maximumIndex = (maximum - base).divide(step, 0, RoundingMode.FLOOR)
         if (minimumIndex > maximumIndex) return null
-        val index = (point - base + step * BigDecimal("0.5")).divide(step, 0, RoundingMode.FLOOR)
-        return base + step * index.coerceIn(minimumIndex, maximumIndex)
+        val index =
+            (point - base + step * BigDecimal("0.5"))
+                .divide(step, 0, RoundingMode.FLOOR)
+                .coerceIn(minimumIndex, maximumIndex)
+        return if (index.signum() == 0) base else base + step * index
     }
 
     private fun format(value: BigDecimal): String {
+        val positiveExponent = value.scale() < 0
         val number = value.stripTrailingZeros()
         if (number.signum() == 0) return "0"
         val magnitude = number.precision() - number.scale() - 1
-        return if (magnitude in -6..20) number.toPlainString()
+        return if (!positiveExponent && magnitude in -6..20) number.toPlainString()
         else number.toString().replace('E', 'e')
     }
 }

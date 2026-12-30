@@ -103,6 +103,103 @@ class BrowserRangeSubmissionTest {
         )
     }
 
+    @Test
+    fun matchesBlink18DigitParsingForPlainConstraintsAndStepUnderflow() {
+        val step = "0.0000003333333333333333"
+        val field = rangeField(step, min = "0", max = "0.000001")
+        val range = BrowserRange(field.control)
+        for ((fraction, expected) in
+            listOf(
+                0.3f to "3.33333333333e-7",
+                0.67f to "6.66666666666e-7",
+                1f to "9.99999999999e-7",
+            )) {
+            val edit = range.at(fraction)
+            assertEquals(expected, edit)
+            assertEquals(
+                Range("level", "0", "0", "0.000001", step, expected),
+                field.submitRange(edit).body.values.single(),
+            )
+        }
+        assertEquals(setOf("level"), field.submitRange("3.33333333333333e-7").invalid)
+
+        val underflowStep = "0.0000000000000000001"
+        val fallbackField = rangeField(underflowStep, min = "0", max = "10")
+        assertEquals("3", BrowserRange(fallbackField.control).at(0.25f))
+        assertEquals(setOf("level"), fallbackField.submitRange("2.5").invalid)
+        assertEquals(
+            Range("level", "0", "0", "10", underflowStep, "3"),
+            fallbackField.submitRange("3").body.values.single(),
+        )
+
+        val truncatedMin =
+            rangeField("0.5", min = "1.0000000000000000001", max = "2", observed = "2")
+        assertEquals(
+            Range("level", "2", "1.0000000000000000001", "2", "0.5", "1"),
+            truncatedMin
+                .submitRange(BrowserRange(truncatedMin.control).at(0f))
+                .body
+                .values
+                .single(),
+        )
+    }
+
+    @Test
+    fun enforcesBlinkReParseForLongPlainFractionsAndTinyExponents() {
+        val anySmall = rangeField("any", min = "0.000001234567", max = "0.000002")
+        val drag = BrowserRange(anySmall.control).at(0.33333334f)
+        assertEquals("0.000001489711338436", drag)
+        assertEquals(
+            Range("level", "0.000001234567", "0.000001234567", "0.000002", "any", drag),
+            anySmall.submitRange(drag).body.values.single(),
+        )
+        assertEquals(
+            Range("level", "0.5", "0", "1", "any", "0"),
+            rangeField("any", observed = "0.5").submitRange("1e-1024").body.values.single(),
+        )
+
+        val tinyStepped = rangeField("3.333333333333333e-14", min = "0.000001", max = "0.000002")
+        assertEquals(setOf("level"), tinyStepped.submitRange("0.00000100000003333333").invalid)
+        assertEquals(
+            Range(
+                "level",
+                "0.000001",
+                "0.000001",
+                "0.000002",
+                "3.333333333333333e-14",
+                "0.0000010000001",
+            ),
+            tinyStepped.submitRange("0.0000010000001").body.values.single(),
+        )
+    }
+
+    @Test
+    fun preservesPositiveExponentNotationForScientificRangeBoundsAndSteps() {
+        val stepped = rangeField("1e3", min = "1e3", max = "1e4", observed = "1e+3")
+        val range = BrowserRange(stepped.control)
+        for ((fraction, expected) in listOf(0f to "1e+3", 0.5f to "6e+3", 1f to "1e+4")) {
+            val edit = range.at(fraction)
+            assertEquals(expected, edit)
+            assertEquals(
+                Range("level", "1e+3", "1e3", "1e4", "1e3", expected),
+                stepped.submitRange(edit).body.values.single(),
+            )
+        }
+        assertEquals(
+            Range("level", "1e+3", "1e3", "1e4", "1e3", "2e+3"),
+            stepped.submitRange("2000").body.values.single(),
+        )
+
+        val anySci = rangeField("any", min = "1e3", max = "1e4", observed = "5000")
+        for ((edit, expected) in
+            listOf("1000" to "1e+3", "1000.0000000000001" to "1e+3", "6000" to "6000")) {
+            assertEquals(
+                Range("level", "5000", "1e3", "1e4", "any", expected),
+                anySci.submitRange(edit).body.values.single(),
+            )
+        }
+    }
+
     private fun rangeField(
         step: String,
         min: String = "0",
