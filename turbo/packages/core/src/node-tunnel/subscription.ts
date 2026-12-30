@@ -30,9 +30,16 @@ export class NodeSubscriptionError extends Error {
     options?: ErrorOptions,
   ) {
     super("Node subscription failed", options);
-    this.name = diagnostics.owner_closed
-      ? "AbortError"
-      : "NodeSubscriptionError";
+    // The publisher can stop before the browser learns the Run ended.
+    // Rejecting as an abort still lets the reader pause stale statistics.
+    const publisherClosed =
+      diagnostics.service === "svc:agent:context" &&
+      (diagnostics.read_cause === "publication_withdrawn" ||
+        diagnostics.read_cause === "node_shutdown");
+    this.name =
+      diagnostics.owner_closed || publisherClosed
+        ? "AbortError"
+        : "NodeSubscriptionError";
   }
 }
 

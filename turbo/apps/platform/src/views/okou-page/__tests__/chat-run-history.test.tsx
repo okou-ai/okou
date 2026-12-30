@@ -1271,7 +1271,7 @@ async function openProgress(enabled: boolean) {
   return { panel, send: await stream.promise, update, user, node };
 }
 
-test("losing a live diagnostics stream pauses statistics but keeps saved tasks until reconnect", async () => {
+async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
   const sentry = context.mocks.sentry();
   initSentry();
   const network = context.mocks.browser.networkState(true);
@@ -1282,12 +1282,35 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
 
-  node.crash();
+  if (cause === "withdrawal") {
+    node.withdrawPublication();
+  } else {
+    node.crash();
+  }
   await panel.findByText("Live updates paused");
   await rail.findByText("Live updates paused");
   expect(rail.getByText("Read source")).toBeInTheDocument();
   expect(panel.queryByText("10.0 t/s")).toBeNull();
   expect(node.activeConnections()).toBe(0);
+  expect(sentry.reports).toHaveLength(cause === "withdrawal" ? 0 : 1);
+
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(false);
+  network.changeTo(true);
+  await panel.findByRole("img", { name: "Output speed" });
+  await rail.findByText("Ada");
+  expect(node.activeConnections()).toBe(1);
+  expect(screen.queryByText("Live updates paused")).toBeNull();
+  return sentry;
+}
+
+test("a withdrawn diagnostics publication pauses live statistics quietly until reconnect", async () => {
+  const sentry = await reconnectDiagnosticsAfter("withdrawal");
+  expect(sentry.reports).toStrictEqual([]);
+});
+
+test("a node crash pauses live statistics and reports the lost stream once", async () => {
+  const sentry = await reconnectDiagnosticsAfter("crash");
   expect(sentry.reports).toHaveLength(1);
   const [report] = sentry.reports;
   const event = await sentry.initializations[0]?.options?.beforeSend?.(
@@ -1300,15 +1323,6 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
     owner_closed: false,
     read_cause: "unknown",
   });
-
-  mockNow(now() + 60_000, context.signal);
-  network.changeTo(false);
-  network.changeTo(true);
-  await panel.findByRole("img", { name: "Output speed" });
-  await rail.findByText("Ada");
-  expect(node.activeConnections()).toBe(1);
-  expect(sentry.reports).toHaveLength(1);
-  expect(screen.queryByText("Live updates paused")).toBeNull();
 });
 
 test("a timeout while reconnecting replaces the pause notice in live statistics", async () => {
