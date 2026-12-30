@@ -1157,14 +1157,19 @@ With 256 to 1,023 descriptors one receiver can reserve 164 slots.
 Concurrent receivers use 68 slots. Below 256 descriptors the limit
 is 68 slots.
 During manifest inspection the receiver drops transient subdirectory scan
-handles on `"leave"` and between windows. Unchanged existing directories whose
-modification times already match the offer recheck their identity and version
-at commit without reopening a write descriptor. New directories and existing
+handles on `"leave"` and between windows, except that it may retain bounded
+read-only directory handles within its slot budget headroom through commit
+verification of skipped files and release them before opening publication waves.
+Unchanged existing directories whose modification times already match the offer
+recheck their identity and version at commit without reopening a write
+descriptor. New directories and existing
 directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
 and close bottom-up as soon as their last operation finishes.
-The sender keeps directory cursors for the current traversal. A nonempty
+The sender keeps directory cursors for the current traversal and may retain
+bounded read-only directory handles for skipped-file verification within the
+window, releasing them before starting the next window. A nonempty
 regular file can be skipped by precise metadata even without read access.
 The sender needs a reliable byte count: probe reported zero lengths for EOF
 before offering the file, rejecting non-empty zero-length sources as

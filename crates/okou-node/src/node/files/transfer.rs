@@ -51,6 +51,14 @@ struct Offer {
 }
 
 impl Offer {
+    fn validate(&self) -> super::Result<()> {
+        if self.mode > 0o777 {
+            return Err(Error::BadRequest("Invalid file permissions"));
+        }
+        let _ = self.stamp.modified()?;
+        Ok(())
+    }
+
     fn attributes(&self) -> super::Result<FileAttributes> {
         if self.mode > 0o777 {
             return Err(Error::BadRequest("Invalid file permissions"));

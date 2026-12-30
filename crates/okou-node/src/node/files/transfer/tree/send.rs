@@ -1,34 +1,368 @@
 use super::{
-    Entry, Error, FileVersion, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests,
-    ResponseFrame, Stats, TransferError, block, check_name, data_batches, delta, files, frame,
-    more_frames, native, stream,
+    Conflict, EntryRef, Error, FileVersion, LeafArena, LeafRef, MAX_DEPTH, MAX_DIRECTORIES,
+    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ResponseFrame, Stats,
+    TransferError, block, check_name, data_batches, delta, files, frame, more_frames, native,
+    stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
-use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, Stat, openat, readlinkat, statat};
+use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, Stat, fstat, openat, readlinkat, statat};
 use std::{
     collections::VecDeque,
+    ffi::CStr,
     fs, io,
     os::fd::{AsFd, BorrowedFd},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
+const GETDENTS_INITIAL_BYTES: usize = 8 * 1024;
+const GETDENTS_MAX_BYTES: usize = 1024 * 1024;
+
+fn sender_verify_dir_limit() -> usize {
+    match crate::config::open_file_limit().map(|limit| limit.rlim_cur) {
+        Some(4096..) => MAX_DIRECTORIES,
+        Some(1024..) => 320,
+        _ => 0,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn encode_file_type(kind: FileType) -> u8 {
+    match kind {
+        FileType::Directory => 1,
+        FileType::RegularFile => 2,
+        FileType::Symlink => 3,
+        _ => 0,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn decode_file_type(tag: u8) -> FileType {
+    match tag {
+        1 => FileType::Directory,
+        2 => FileType::RegularFile,
+        3 => FileType::Symlink,
+        _ => FileType::Unknown,
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct DirEntries {
+    fd: Arc<fs::File>,
+    buf: Vec<u8>,
+    pos: usize,
+    eof: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl DirEntries {
+    fn new(file: fs::File, mut buf: Vec<u8>) -> io::Result<Self> {
+        buf.clear();
+        Ok(Self {
+            fd: Arc::new(file),
+            buf,
+            pos: 0,
+            eof: false,
+        })
+    }
+
+    fn fd(&self) -> io::Result<BorrowedFd<'_>> {
+        Ok(self.fd.as_fd())
+    }
+
+    fn next_entry(
+        &mut self,
+        scratch: &mut Vec<u8>,
+        out_leaf: &mut Vec<u8>,
+    ) -> io::Result<Option<FileType>> {
+        use rustix::{fs::RawDir, io::Errno};
+
+        while self.pos >= self.buf.len() {
+            if self.eof {
+                return Ok(None);
+            }
+            self.buf.clear();
+            self.pos = 0;
+            loop {
+                let need_grow = {
+                    let mut raw = RawDir::new(&*self.fd, scratch.spare_capacity_mut());
+                    match raw.next() {
+                        None => {
+                            self.eof = true;
+                            false
+                        }
+                        Some(Err(Errno::INVAL)) => true,
+                        Some(Err(err)) => return Err(err.into()),
+                        Some(Ok(first)) => {
+                            push_raw_entry(&mut self.buf, &first);
+                            while !raw.is_buffer_empty() {
+                                match raw.next() {
+                                    Some(Ok(entry)) => push_raw_entry(&mut self.buf, &entry),
+                                    Some(Err(err)) => return Err(err.into()),
+                                    None => {
+                                        self.eof = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            false
+                        }
+                    }
+                };
+                if need_grow {
+                    if scratch.capacity() >= GETDENTS_MAX_BYTES {
+                        return Err(Errno::INVAL.into());
+                    }
+                    let next_cap = scratch
+                        .capacity()
+                        .saturating_mul(2)
+                        .clamp(GETDENTS_INITIAL_BYTES, GETDENTS_MAX_BYTES);
+                    scratch.reserve(next_cap.saturating_sub(scratch.len()));
+                    continue;
+                }
+                break;
+            }
+        }
+
+        let tag = *self
+            .buf
+            .get(self.pos)
+            .ok_or_else(|| io::Error::other("Corrupt directory buffer"))?;
+        let rest = self
+            .buf
+            .get(self.pos + 1..)
+            .ok_or_else(|| io::Error::other("Corrupt directory buffer"))?;
+        let nul_rel = rest
+            .iter()
+            .position(|&byte| byte == 0)
+            .ok_or_else(|| io::Error::other("Missing NUL in directory buffer"))?;
+        let name_with_nul = rest
+            .get(..=nul_rel)
+            .ok_or_else(|| io::Error::other("Corrupt directory entry slice"))?;
+        out_leaf.clear();
+        out_leaf.extend_from_slice(name_with_nul);
+        self.pos += 2 + nul_rel;
+        Ok(Some(decode_file_type(tag)))
+    }
+
+    fn share_fd(&self) -> io::Result<Arc<fs::File>> {
+        Ok(self.fd.clone())
+    }
+
+    fn into_parts(self) -> (Vec<u8>, Option<Arc<fs::File>>) {
+        (self.buf, Some(self.fd))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn push_raw_entry(buf: &mut Vec<u8>, entry: &rustix::fs::RawDirEntry<'_>) {
+    let bytes = entry.file_name().to_bytes();
+    if bytes == b"." || bytes == b".." {
+        return;
+    }
+    buf.push(encode_file_type(entry.file_type()));
+    buf.extend_from_slice(bytes);
+    buf.push(0);
+}
+
+#[cfg(not(target_os = "linux"))]
+struct DirEntries {
+    dir: rustix::fs::Dir,
+}
+
+#[cfg(not(target_os = "linux"))]
+impl DirEntries {
+    fn new(file: fs::File, _buf: Vec<u8>) -> io::Result<Self> {
+        Ok(Self {
+            dir: rustix::fs::Dir::new(file)?,
+        })
+    }
+
+    fn fd(&self) -> io::Result<BorrowedFd<'_>> {
+        Ok(self.dir.fd()?)
+    }
+
+    fn next_entry(
+        &mut self,
+        _scratch: &mut Vec<u8>,
+        out_leaf: &mut Vec<u8>,
+    ) -> io::Result<Option<FileType>> {
+        for entry in self.dir.by_ref() {
+            let entry = entry?;
+            let bytes = entry.file_name().to_bytes();
+            if bytes == b"." || bytes == b".." {
+                continue;
+            }
+            out_leaf.clear();
+            out_leaf.extend_from_slice(bytes);
+            out_leaf.push(0);
+            return Ok(Some(entry.file_type()));
+        }
+        Ok(None)
+    }
+
+    fn share_fd(&self) -> io::Result<Arc<fs::File>> {
+        let duplicated = rustix::io::dup(self.dir.fd()?)?;
+        Ok(Arc::new(fs::File::from(duplicated)))
+    }
+
+    fn into_parts(self) -> (Vec<u8>, Option<Arc<fs::File>>) {
+        let retained = self.share_fd().ok();
+        (Vec::new(), retained)
+    }
+}
+
 struct Directory {
-    entries: Dir,
-    path: PathBuf,
+    entries: DirEntries,
+    path: Arc<PathBuf>,
+    dev: u64,
+    ino: u64,
     version: FileVersion,
+    window_dir: Option<u32>,
+}
+
+struct WindowDir {
+    path: Arc<PathBuf>,
+    dev: u64,
+    ino: u64,
+    fd: Option<Arc<fs::File>>,
+    has_children: bool,
+}
+
+#[derive(Default)]
+struct WindowStore {
+    dirs: Vec<WindowDir>,
+    leaves: LeafArena,
+    kept_fds: usize,
+}
+
+impl WindowStore {
+    fn push_dir(&mut self, path: Arc<PathBuf>, dev: u64, ino: u64) -> files::Result<u32> {
+        let idx = u32::try_from(self.dirs.len())
+            .map_err(|_| Error::Internal("Too many window directories".into()))?;
+        self.dirs.push(WindowDir {
+            path,
+            dev,
+            ino,
+            fd: None,
+            has_children: false,
+        });
+        Ok(idx)
+    }
+
+    fn resolve_path(&self, target: &ItemTarget) -> files::Result<PathBuf> {
+        resolve_target_path(&self.dirs, &self.leaves, target)
+    }
+}
+
+fn resolve_target_path(
+    dirs: &[WindowDir],
+    leaves: &LeafArena,
+    target: &ItemTarget,
+) -> files::Result<PathBuf> {
+    match target {
+        ItemTarget::Child { dir, leaf } => {
+            let parent = dirs
+                .get(*dir as usize)
+                .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
+            Ok(parent.path.join(leaves.as_str(*leaf)?))
+        }
+        ItemTarget::Dir(dir) => Ok(dirs
+            .get(*dir as usize)
+            .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?
+            .path
+            .as_ref()
+            .clone()),
+        ItemTarget::Path(path) => Ok(path.clone()),
+    }
+}
+
+fn push_u64(out: &mut Vec<u8>, mut n: u64) {
+    let mut buf = [0u8; 20];
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        if let Some(slot) = buf.get_mut(pos) {
+            *slot = b'0' + (n % 10) as u8;
+        }
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if let Some(slice) = buf.get(pos..) {
+        out.extend_from_slice(slice);
+    }
+}
+
+fn push_i64(out: &mut Vec<u8>, n: i64) {
+    if n < 0 {
+        out.push(b'-');
+    }
+    push_u64(out, n.unsigned_abs());
+}
+
+fn push_offer_entry(
+    out: &mut Vec<u8>,
+    tag: &[u8],
+    name: &str,
+    offer: Offer,
+    fallback: EntryRef<'_>,
+) -> io::Result<()> {
+    if name.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
+        return serde_json::to_writer(out, &fallback).map_err(io::Error::other);
+    }
+    out.extend_from_slice(tag);
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(br#"",["#);
+    push_u64(out, offer.stamp.size);
+    out.push(b',');
+    push_i64(out, offer.stamp.mtime);
+    out.push(b',');
+    push_u64(out, u64::from(offer.stamp.mtime_ns));
+    out.push(b',');
+    push_u64(out, u64::from(offer.mode));
+    out.extend_from_slice(b"]]}");
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum ItemKind {
+    File(Stamp),
+    Directory,
+    Link,
+    Leave,
+}
+
+enum ItemTarget {
+    Child { dir: u32, leaf: LeafRef },
+    Dir(u32),
+    Path(PathBuf),
 }
 
 struct Item {
-    entry: Entry,
+    kind: ItemKind,
+    target: ItemTarget,
+    version: FileVersion,
+}
+
+struct PendingItem {
+    encoded: Vec<u8>,
+    kind: ItemKind,
     path: PathBuf,
     version: FileVersion,
 }
 
-fn open_verified(
+struct CopyItem {
+    path: PathBuf,
+    version: FileVersion,
+}
+
+fn open_verified<P: rustix::path::Arg>(
     parent: BorrowedFd<'_>,
-    path: &Path,
+    path: P,
     version: FileVersion,
 ) -> files::Result<(fs::File, fs::Metadata)> {
     // Never read a replacement file, link or FIFO while waiting for the peer.
@@ -44,27 +378,29 @@ fn open_verified(
     Ok((file, current))
 }
 
-impl Item {
-    async fn source(&self) -> files::Result<LocalFile> {
-        let path = self.path.clone();
-        let version = self.version;
-        tokio::task::spawn_blocking(move || {
-            let (file, meta) = open_verified(CWD, &path, version)?;
-            Ok(LocalFile {
-                file: tokio::fs::File::from_std(file),
-                meta,
-            })
+async fn open_source(path: PathBuf, version: FileVersion) -> files::Result<LocalFile> {
+    tokio::task::spawn_blocking(move || {
+        let (file, meta) = open_verified(CWD, &path, version)?;
+        Ok(LocalFile {
+            file: tokio::fs::File::from_std(file),
+            meta,
         })
-        .await
-        .map_err(io::Error::other)?
-    }
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 
 struct Walk {
     root: Option<PathBuf>,
     stack: Vec<Directory>,
-    pending: Option<Item>,
+    pending: Option<PendingItem>,
     encoded: Vec<u8>,
+    window_wire: Vec<u8>,
+    encoder: ManifestEncoder,
+    getdents_buf: Vec<u8>,
+    leaf_scratch: Vec<u8>,
+    buf_pool: Vec<Vec<u8>>,
+    verify_dir_limit: usize,
 }
 
 impl From<&Stat> for Offer {
@@ -77,106 +413,379 @@ impl From<&Stat> for Offer {
 }
 
 impl Walk {
-    fn next(&mut self) -> files::Result<Option<Item>> {
-        if let Some(item) = self.pending.take() {
-            return Ok(Some(item));
+    fn new(path: PathBuf) -> io::Result<Self> {
+        Ok(Self {
+            root: Some(path),
+            stack: Vec::new(),
+            pending: None,
+            encoded: Vec::with_capacity(16 * 1024),
+            window_wire: Vec::with_capacity(32 * 1024),
+            encoder: ManifestEncoder::new()?,
+            getdents_buf: Vec::with_capacity(GETDENTS_INITIAL_BYTES),
+            leaf_scratch: Vec::with_capacity(256),
+            buf_pool: Vec::new(),
+            verify_dir_limit: sender_verify_dir_limit(),
+        })
+    }
+
+    fn begin_window(&mut self) {
+        for dir in &mut self.stack {
+            dir.window_dir = None;
         }
+    }
+
+    fn take_dir_buf(&mut self) -> Vec<u8> {
+        self.buf_pool.pop().unwrap_or_default()
+    }
+
+    fn recycle_dir_buf(&mut self, mut buf: Vec<u8>) {
+        if self.buf_pool.len() < MAX_DEPTH && buf.capacity() <= 64 * 1024 {
+            buf.clear();
+            self.buf_pool.push(buf);
+        }
+    }
+
+    fn attach_open_dir_fds(&mut self, store: &mut WindowStore) {
+        if self.verify_dir_limit == 0 {
+            return;
+        }
+        for dir in &self.stack {
+            if store.kept_fds >= self.verify_dir_limit {
+                break;
+            }
+            let Some(dir_idx) = dir.window_dir else {
+                continue;
+            };
+            let Some(slot) = store.dirs.get_mut(dir_idx as usize) else {
+                continue;
+            };
+            if slot.has_children
+                && slot.fd.is_none()
+                && let Ok(fd) = dir.entries.share_fd()
+            {
+                slot.fd = Some(fd);
+                store.kept_fds += 1;
+            }
+        }
+    }
+
+    fn next_encoded(&mut self, store: &mut WindowStore) -> files::Result<Option<Item>> {
         if let Some(path) = self.root.take() {
-            return self.open(path, String::new()).map(Some);
+            return self.open_root(path, store).map(Some);
         }
-        let Some(dir) = self.stack.last_mut() else {
+        let Some(top) = self.stack.last_mut() else {
             return Ok(None);
         };
-        for child in dir.entries.by_ref() {
-            let child = child?;
-            let name = child
-                .file_name()
-                .to_str()
-                .map_err(|_| Error::BadRequest("Non-UTF-8 entry name"))?;
-            if matches!(name, "." | "..") {
-                continue;
-            }
-            check_name(name)?;
-            let path = dir.path.join(name);
-            return self.open(path, name.to_owned()).map(Some);
+        let next = top
+            .entries
+            .next_entry(&mut self.getdents_buf, &mut self.leaf_scratch)?;
+        if let Some(d_type) = next {
+            let parent_dir_idx = match top.window_dir {
+                Some(idx) => idx,
+                None => {
+                    let idx = store.push_dir(top.path.clone(), top.dev, top.ino)?;
+                    top.window_dir = Some(idx);
+                    idx
+                }
+            };
+            return self.open_child(parent_dir_idx, d_type, store).map(Some);
         }
         let dir = self.stack.pop().ok_or(Error::NotDirectory)?;
+        let dir_idx = match dir.window_dir {
+            Some(idx) => idx,
+            None => store.push_dir(dir.path.clone(), dir.dev, dir.ino)?,
+        };
+        let (buf, retained_fd) = dir.entries.into_parts();
+        self.recycle_dir_buf(buf);
+        if let Some(slot) = store.dirs.get_mut(dir_idx as usize)
+            && slot.has_children
+            && slot.fd.is_none()
+            && store.kept_fds < self.verify_dir_limit
+            && let Some(fd) = retained_fd
+        {
+            slot.fd = Some(fd);
+            store.kept_fds += 1;
+        }
+        self.encoded.extend_from_slice(br#""leave""#);
         Ok(Some(Item {
-            entry: Entry::Leave,
-            path: dir.path,
+            kind: ItemKind::Leave,
+            target: ItemTarget::Dir(dir_idx),
             version: dir.version,
         }))
     }
 
-    fn open(&mut self, path: PathBuf, name: String) -> files::Result<Item> {
-        let root_parent;
-        let parent = if let Some(dir) = self.stack.last() {
-            dir.entries.fd()?
-        } else {
-            root_parent = native::pin_destination(&path)?;
-            root_parent.as_fd()
-        };
+    fn open_root(&mut self, path: PathBuf, store: &mut WindowStore) -> files::Result<Item> {
+        let root_parent = native::pin_destination(&path)?;
         let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
-        // A path lookup alone could offer a replacement ancestor's children.
-        let meta = statat(parent, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
+        let meta = statat(root_parent.as_fd(), leaf, AtFlags::SYMLINK_NOFOLLOW)?;
         let version = FileVersion::from(&meta);
-        let entry = match FileType::from_raw_mode(meta.st_mode) {
+        match FileType::from_raw_mode(meta.st_mode) {
             FileType::Symlink => {
-                let target = readlinkat(parent, leaf, Vec::new())?
+                let target = readlinkat(root_parent.as_fd(), leaf, Vec::new())?
                     .into_string()
                     .map_err(|_| Error::BadRequest("Non-UTF-8 link target"))?;
-                Entry::Link(name, target)
+                serde_json::to_writer(&mut self.encoded, &EntryRef::Link("", &target))
+                    .map_err(io::Error::other)?;
+                Ok(Item {
+                    kind: ItemKind::Link,
+                    target: ItemTarget::Path(path),
+                    version,
+                })
             }
             FileType::Directory => {
-                if self.stack.len() >= MAX_DEPTH {
-                    return Err(Error::BadRequest("Directory tree exceeds depth limit"));
-                }
-                let (opened, current) = open_verified(parent, Path::new(leaf), version)?;
+                let (opened, current) =
+                    open_verified(root_parent.as_fd(), Path::new(leaf), version)?;
                 native::check_location(&fs::symlink_metadata(&path)?, &current)?;
+                let (dev, ino) = native::stat_id(&meta);
+                let shared_path = Arc::new(path);
+                let dir_idx = store.push_dir(shared_path.clone(), dev, ino)?;
+                let buf = self.take_dir_buf();
                 self.stack.push(Directory {
-                    entries: Dir::new(opened)?,
-                    path: path.clone(),
+                    entries: DirEntries::new(opened, buf)?,
+                    path: shared_path,
+                    dev,
+                    ino,
                     version,
+                    window_dir: Some(dir_idx),
                 });
-                Entry::Directory(name, Offer::from(&meta))
+                let offer = Offer::from(&meta);
+                push_offer_entry(
+                    &mut self.encoded,
+                    br#"{"directory":[""#,
+                    "",
+                    offer,
+                    EntryRef::Directory("", offer),
+                )?;
+                Ok(Item {
+                    kind: ItemKind::Directory,
+                    target: ItemTarget::Dir(dir_idx),
+                    version,
+                })
             }
             FileType::RegularFile => {
                 if meta.st_size == 0 {
-                    let (mut opened, current) = open_verified(parent, Path::new(leaf), version)?;
+                    let (mut opened, current) =
+                        open_verified(root_parent.as_fd(), Path::new(leaf), version)?;
                     native::check_location(&fs::symlink_metadata(&path)?, &current)?;
                     if std::io::Read::read(&mut opened, &mut [0])? != 0 {
                         return Err(Error::Unsupported);
                     }
                 }
-                Entry::File(name, Offer::from(&meta))
+                let offer = Offer::from(&meta);
+                push_offer_entry(
+                    &mut self.encoded,
+                    br#"{"file":[""#,
+                    "",
+                    offer,
+                    EntryRef::File("", offer),
+                )?;
+                Ok(Item {
+                    kind: ItemKind::File(Stamp::from(&meta)),
+                    target: ItemTarget::Path(path),
+                    version,
+                })
             }
-            _ => return Err(Error::BadRequest("Unsupported entry in transfer tree")),
-        };
-        Ok(Item {
-            entry,
-            path,
-            version,
-        })
+            _ => Err(Error::BadRequest("Unsupported entry in transfer tree")),
+        }
     }
 
-    fn frame(&mut self, items: &mut Vec<Item>) -> files::Result<()> {
+    fn open_child(
+        &mut self,
+        parent_dir_idx: u32,
+        d_type: FileType,
+        store: &mut WindowStore,
+    ) -> files::Result<Item> {
+        let leaf_cstr = CStr::from_bytes_with_nul(&self.leaf_scratch)
+            .map_err(|_| Error::BadRequest("Invalid or reserved transfer entry name"))?;
+        let name = leaf_cstr
+            .to_str()
+            .map_err(|_| Error::BadRequest("Non-UTF-8 entry name"))?;
+        check_name(name)?;
+
+        let parent = self
+            .stack
+            .last()
+            .ok_or_else(|| Error::Internal("Missing parent directory on walk stack".into()))?;
+        let parent_fd = parent.entries.fd()?;
+
+        if d_type == FileType::Directory {
+            if self.stack.len() >= MAX_DEPTH {
+                return Err(Error::BadRequest("Directory tree exceeds depth limit"));
+            }
+            match openat(
+                parent_fd,
+                leaf_cstr,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            ) {
+                Ok(opened_fd) => {
+                    let opened = fs::File::from(opened_fd);
+                    let meta = fstat(&opened)?;
+                    let version = FileVersion::from(&meta);
+                    let child_path = Arc::new(parent.path.join(name));
+                    let (dev, ino) = native::stat_id(&meta);
+                    let dir_idx = store.push_dir(child_path.clone(), dev, ino)?;
+                    let offer = Offer::from(&meta);
+                    push_offer_entry(
+                        &mut self.encoded,
+                        br#"{"directory":[""#,
+                        name,
+                        offer,
+                        EntryRef::Directory(name, offer),
+                    )?;
+                    let buf = self.take_dir_buf();
+                    self.stack.push(Directory {
+                        entries: DirEntries::new(opened, buf)?,
+                        path: child_path,
+                        dev,
+                        ino,
+                        version,
+                        window_dir: Some(dir_idx),
+                    });
+                    return Ok(Item {
+                        kind: ItemKind::Directory,
+                        target: ItemTarget::Dir(dir_idx),
+                        version,
+                    });
+                }
+                Err(rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => {
+                    // Entry changed type after readdir; inspect via statat below.
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+
+        // A path lookup alone could offer a replacement ancestor's children.
+        let meta = statat(parent_fd, leaf_cstr, AtFlags::SYMLINK_NOFOLLOW)?;
+        let version = FileVersion::from(&meta);
+        match FileType::from_raw_mode(meta.st_mode) {
+            FileType::RegularFile => {
+                if meta.st_size == 0 {
+                    let path = parent.path.join(name);
+                    let (mut opened, current) = open_verified(parent_fd, leaf_cstr, version)?;
+                    native::check_location(&fs::symlink_metadata(&path)?, &current)?;
+                    if std::io::Read::read(&mut opened, &mut [0])? != 0 {
+                        return Err(Error::Unsupported);
+                    }
+                }
+                let leaf_ref = store.leaves.push_bytes(name.as_bytes())?;
+                if let Some(slot) = store.dirs.get_mut(parent_dir_idx as usize) {
+                    slot.has_children = true;
+                }
+                let offer = Offer::from(&meta);
+                push_offer_entry(
+                    &mut self.encoded,
+                    br#"{"file":[""#,
+                    name,
+                    offer,
+                    EntryRef::File(name, offer),
+                )?;
+                Ok(Item {
+                    kind: ItemKind::File(Stamp::from(&meta)),
+                    target: ItemTarget::Child {
+                        dir: parent_dir_idx,
+                        leaf: leaf_ref,
+                    },
+                    version,
+                })
+            }
+            FileType::Symlink => {
+                let target = readlinkat(parent_fd, leaf_cstr, Vec::new())?
+                    .into_string()
+                    .map_err(|_| Error::BadRequest("Non-UTF-8 link target"))?;
+                let leaf_ref = store.leaves.push_bytes(name.as_bytes())?;
+                if let Some(slot) = store.dirs.get_mut(parent_dir_idx as usize) {
+                    slot.has_children = true;
+                }
+                serde_json::to_writer(&mut self.encoded, &EntryRef::Link(name, &target))
+                    .map_err(io::Error::other)?;
+                Ok(Item {
+                    kind: ItemKind::Link,
+                    target: ItemTarget::Child {
+                        dir: parent_dir_idx,
+                        leaf: leaf_ref,
+                    },
+                    version,
+                })
+            }
+            FileType::Directory => {
+                if self.stack.len() >= MAX_DEPTH {
+                    return Err(Error::BadRequest("Directory tree exceeds depth limit"));
+                }
+                let (opened, _) = open_verified(parent_fd, leaf_cstr, version)?;
+                let child_path = Arc::new(parent.path.join(name));
+                let (dev, ino) = native::stat_id(&meta);
+                let dir_idx = store.push_dir(child_path.clone(), dev, ino)?;
+                let offer = Offer::from(&meta);
+                push_offer_entry(
+                    &mut self.encoded,
+                    br#"{"directory":[""#,
+                    name,
+                    offer,
+                    EntryRef::Directory(name, offer),
+                )?;
+                let buf = self.take_dir_buf();
+                self.stack.push(Directory {
+                    entries: DirEntries::new(opened, buf)?,
+                    path: child_path,
+                    dev,
+                    ino,
+                    version,
+                    window_dir: Some(dir_idx),
+                });
+                Ok(Item {
+                    kind: ItemKind::Directory,
+                    target: ItemTarget::Dir(dir_idx),
+                    version,
+                })
+            }
+            _ => Err(Error::BadRequest("Unsupported entry in transfer tree")),
+        }
+    }
+
+    fn frame(&mut self, items: &mut Vec<Item>, store: &mut WindowStore) -> files::Result<()> {
         let first = items.len();
         self.encoded.clear();
         self.encoded.push(b'[');
+        if let Some(pending) = self.pending.take() {
+            self.encoded.extend_from_slice(&pending.encoded);
+            if self.encoded.len() >= MAX_HEADER_BYTES {
+                return Err(Error::BadRequest("Tree entry too large"));
+            }
+            items.push(Item {
+                kind: pending.kind,
+                target: ItemTarget::Path(pending.path),
+                version: pending.version,
+            });
+        }
         while items.len() - first < MAX_ENTRIES {
-            let Some(item) = self.next()? else { break };
             let start = self.encoded.len();
             if items.len() > first {
                 self.encoded.push(b',');
             }
-            serde_json::to_writer(&mut self.encoded, &item.entry).map_err(io::Error::other)?;
+            let entry_start = self.encoded.len();
+            let Some(item) = self.next_encoded(store)? else {
+                self.encoded.truncate(start);
+                break;
+            };
             // Reserve the closing bracket.
             if self.encoded.len() >= MAX_HEADER_BYTES {
                 if items.len() == first {
                     return Err(Error::BadRequest("Tree entry too large"));
                 }
+                let encoded = self
+                    .encoded
+                    .get(entry_start..)
+                    .ok_or_else(|| Error::Internal("Invalid manifest frame offset".into()))?
+                    .to_vec();
                 self.encoded.truncate(start);
-                self.pending = Some(item);
+                let path = store.resolve_path(&item.target)?;
+                self.pending = Some(PendingItem {
+                    encoded,
+                    kind: item.kind,
+                    path,
+                    version: item.version,
+                });
                 break;
             }
             items.push(item);
@@ -185,12 +794,37 @@ impl Walk {
         Ok(())
     }
 
-    async fn advance(mut self, mut items: Vec<Item>) -> Result<(Self, Vec<Item>), TransferError> {
-        Ok(
-            tokio::task::spawn_blocking(move || self.frame(&mut items).map(|()| (self, items)))
-                .await
-                .map_err(io::Error::other)??,
-        )
+    fn build_window(&mut self) -> files::Result<(Vec<Item>, WindowStore, u64)> {
+        self.begin_window();
+        self.window_wire.clear();
+        let mut items = Vec::new();
+        let mut store = WindowStore::default();
+        let mut frames = 0;
+        loop {
+            let first = items.len();
+            self.frame(&mut items, &mut store)?;
+            self.encoder
+                .append_framed(&self.encoded, &mut self.window_wire)?;
+            frames += 1;
+            let open = !self.stack.is_empty() || self.pending.is_some();
+            if !more_frames(items.len() - first, items.len(), open) {
+                if open {
+                    self.attach_open_dir_fds(&mut store);
+                }
+                return Ok((items, store, frames));
+            }
+        }
+    }
+
+    async fn advance_window(
+        mut self,
+    ) -> Result<(Self, Vec<Item>, WindowStore, u64), TransferError> {
+        Ok(tokio::task::spawn_blocking(move || {
+            self.build_window()
+                .map(|(items, store, frames)| (self, items, store, frames))
+        })
+        .await
+        .map_err(io::Error::other)??)
     }
 }
 
@@ -230,13 +864,13 @@ async fn read_requests(io: &mut (impl AsyncRead + Unpin)) -> Result<Requests, Tr
 
 async fn compare(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    items: &[Item],
+    manifest: &Window,
     requests: Requests,
     stats: &mut Stats,
     reuse_enabled: bool,
 ) -> Result<Vec<Plan>, TransferError> {
-    let files = items.iter().filter_map(|item| match &item.entry {
-        Entry::File(_, offer) => Some((item, offer.stamp)),
+    let files = manifest.items.iter().filter_map(|item| match item.kind {
+        ItemKind::File(stamp) => Some((item, stamp)),
         _ => None,
     });
     let count = files.clone().count();
@@ -249,7 +883,8 @@ async fn compare(
             Plan::Reuse if stamp.size >= delta::MIN_DELTA_BYTES => {}
             Plan::Skip if plan == Plan::Skip => {}
             Plan::Compare if plan == Plan::Compare => {
-                let mut source = item.source().await?;
+                let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
+                let mut source = open_source(path, item.version).await?;
                 let hash = stream::scan_while_connected(
                     io,
                     stream::digest(&mut source.file, source.meta.len()),
@@ -289,7 +924,7 @@ struct BlockScratch {
 }
 
 struct BatchFile {
-    item: Item,
+    item: CopyItem,
     reuse: bool,
 }
 
@@ -300,7 +935,7 @@ enum BlockData {
 }
 
 struct Block {
-    items: Vec<Item>,
+    items: Vec<CopyItem>,
     size: u64,
     data: BlockData,
     encoded_len: u64,
@@ -353,7 +988,7 @@ impl Block {
         batch: Vec<BatchFile>,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
-        let batch: Vec<Item> = batch.into_iter().map(|f| f.item).collect();
+        let batch: Vec<CopyItem> = batch.into_iter().map(|f| f.item).collect();
         let size: u64 = batch.iter().map(|item| item.version.size).sum();
         if !block::packed(size) {
             return Ok((
@@ -463,7 +1098,7 @@ impl Block {
             } else {
                 raw_batch
             };
-            let items: Vec<Item> = batch.into_iter().map(|f| f.item).collect();
+            let items: Vec<CopyItem> = batch.into_iter().map(|f| f.item).collect();
             Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))
         })
         .await
@@ -491,7 +1126,7 @@ impl Block {
         self,
         writer: &mut (impl AsyncWrite + Unpin),
         stats: &mut Stats,
-    ) -> Result<Vec<Item>, TransferError> {
+    ) -> Result<Vec<CopyItem>, TransferError> {
         stats.bytes += self.size;
         match self.data {
             BlockData::Packed(mut data) => {
@@ -500,7 +1135,7 @@ impl Block {
             }
             BlockData::RawCopy => {
                 for item in &self.items {
-                    let source = item.source().await?;
+                    let source = open_source(item.path.clone(), item.version).await?;
                     stats.payload_bytes +=
                         stream::copy(source.file, source.meta.len(), writer).await?;
                 }
@@ -510,7 +1145,7 @@ impl Block {
                     .items
                     .first()
                     .ok_or(Error::BadRequest("Missing delta source file"))?;
-                let source = item.source().await?;
+                let source = open_source(item.path.clone(), item.version).await?;
                 stats.payload_bytes += delta::send_stream(
                     source.file.into_std().await,
                     source.meta.len(),
@@ -526,37 +1161,103 @@ impl Block {
 
 struct Window {
     items: Vec<Item>,
+    dirs: Arc<Vec<WindowDir>>,
+    leaves: Arc<LeafArena>,
     frames: u64,
     next: Option<Walk>,
 }
 
-async fn offer(
-    mut writer: impl AsyncWrite + Unpin,
-    mut walk: Walk,
-) -> Result<Window, TransferError> {
-    let mut items = Vec::new();
-    let mut frames = 0;
-    loop {
-        let first = items.len();
-        (walk, items) = match walk.advance(items).await {
-            Ok(next) => next,
-            Err(error) => {
-                let failure = serde_json::json!({"scanError":error.to_string()});
-                let _ = super::write_manifest(&mut writer, failure.to_string().as_bytes()).await;
-                return Err(error);
+async fn offer(mut writer: impl AsyncWrite + Unpin, walk: Walk) -> Result<Window, TransferError> {
+    let (walk, items, store, frames) = match walk.advance_window().await {
+        Ok(next) => next,
+        Err(error) => {
+            let failure = serde_json::json!({"scanError": error.to_string()});
+            let _ = super::write_manifest(&mut writer, failure.to_string().as_bytes()).await;
+            return Err(error);
+        }
+    };
+    writer.write_all(&walk.window_wire).await?;
+    writer.flush().await?;
+    let open = !walk.stack.is_empty() || walk.pending.is_some();
+    Ok(Window {
+        items,
+        dirs: Arc::new(store.dirs),
+        leaves: Arc::new(store.leaves),
+        frames,
+        next: open.then_some(walk),
+    })
+}
+
+fn verify_commit_items(
+    dirs: &[WindowDir],
+    leaves: &LeafArena,
+    batch: Vec<CopyItem>,
+    skips: Vec<Item>,
+    verified_meta: Vec<Item>,
+) -> files::Result<()> {
+    let mut checked_dirs = vec![false; dirs.len()];
+    let mut deferred_meta = Vec::new();
+
+    // Check directory items by full path first so any dir also referenced by
+    // skipped children only needs one full-path stat per commit.
+    for item in verified_meta {
+        match &item.target {
+            ItemTarget::Dir(dir_idx) => {
+                let idx = *dir_idx as usize;
+                let dir = dirs
+                    .get(idx)
+                    .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
+                let current = statat(CWD, dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
+                verify_version(item.version, &current)?;
+                if let Some(slot) = checked_dirs.get_mut(idx) {
+                    *slot = true;
+                }
             }
-        };
-        super::write_manifest(&mut writer, &walk.encoded).await?;
-        frames += 1;
-        let open = !walk.stack.is_empty() || walk.pending.is_some();
-        if !more_frames(items.len() - first, items.len(), open) {
-            return Ok(Window {
-                items,
-                frames,
-                next: open.then_some(walk),
-            });
+            ItemTarget::Child { .. } | ItemTarget::Path(_) => deferred_meta.push(item),
         }
     }
+
+    for item in batch {
+        super::verify_entry(&item.path, item.version)?;
+    }
+
+    for item in skips.into_iter().chain(deferred_meta) {
+        match item.target {
+            ItemTarget::Child { dir, leaf } => {
+                let idx = dir as usize;
+                let window_dir = dirs
+                    .get(idx)
+                    .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
+                if let Some(fd) = &window_dir.fd {
+                    if !checked_dirs.get(idx).copied().unwrap_or(false) {
+                        let current =
+                            statat(CWD, window_dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
+                        if native::stat_id(&current) != (window_dir.dev, window_dir.ino) {
+                            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+                        }
+                        if let Some(slot) = checked_dirs.get_mut(idx) {
+                            *slot = true;
+                        }
+                    }
+                    super::verify_entry_at(fd.as_fd(), leaves.cstr(leaf)?, item.version)?;
+                } else {
+                    let path = window_dir.path.join(leaves.as_str(leaf)?);
+                    super::verify_entry(&path, item.version)?;
+                }
+            }
+            ItemTarget::Dir(dir_idx) => {
+                let dir = dirs
+                    .get(dir_idx as usize)
+                    .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
+                super::verify_entry(&dir.path, item.version)?;
+            }
+            ItemTarget::Path(path) => {
+                super::verify_entry(&path, item.version)?;
+            }
+        }
+    }
+
+    Ok(())
 }
 
 struct OpenMeta {
@@ -573,7 +1274,14 @@ async fn send_window(
     reuse_enabled: bool,
 ) -> Result<(Option<(Window, Requests)>, BlockScratch), TransferError> {
     stats.manifest_windows += 1;
-    let decisions = compare(io, &manifest.items, requests, stats, reuse_enabled).await?;
+    let decisions = compare(io, &manifest, requests, stats, reuse_enabled).await?;
+    let Window {
+        items,
+        dirs,
+        leaves,
+        next,
+        ..
+    } = manifest;
     let mut copies = Vec::new();
     let mut skipped = Vec::new();
     let mut meta_stack = vec![OpenMeta {
@@ -582,19 +1290,39 @@ async fn send_window(
     }];
     let mut closed_meta = VecDeque::new();
     let mut plans = decisions.into_iter();
-    for (pos, item) in manifest.items.into_iter().enumerate() {
-        match &item.entry {
-            Entry::File(..) => {
+    for (pos, item) in items.into_iter().enumerate() {
+        match item.kind {
+            ItemKind::File(_) => {
                 stats.files += 1;
                 match plans.next() {
                     Some(Plan::Copy) => {
-                        copies.push((pos, BatchFile { item, reuse: false }));
+                        let path = resolve_target_path(&dirs, &leaves, &item.target)?;
+                        copies.push((
+                            pos,
+                            BatchFile {
+                                item: CopyItem {
+                                    path,
+                                    version: item.version,
+                                },
+                                reuse: false,
+                            },
+                        ));
                         for open in &mut meta_stack {
                             open.has_copy = true;
                         }
                     }
                     Some(Plan::Reuse) => {
-                        copies.push((pos, BatchFile { item, reuse: true }));
+                        let path = resolve_target_path(&dirs, &leaves, &item.target)?;
+                        copies.push((
+                            pos,
+                            BatchFile {
+                                item: CopyItem {
+                                    path,
+                                    version: item.version,
+                                },
+                                reuse: true,
+                            },
+                        ));
                         for open in &mut meta_stack {
                             open.has_copy = true;
                         }
@@ -603,18 +1331,18 @@ async fn send_window(
                     _ => return Err(Error::BadRequest("Invalid tree decision").into()),
                 }
             }
-            Entry::Directory(..) => {
+            ItemKind::Directory => {
                 meta_stack.push(OpenMeta {
                     items: vec![item],
                     has_copy: false,
                 });
             }
-            Entry::Link(..) => {
+            ItemKind::Link => {
                 if let Some(open) = meta_stack.last_mut() {
                     open.items.push(item);
                 }
             }
-            Entry::Leave => {
+            ItemKind::Leave => {
                 if meta_stack.len() > 1 {
                     // This window already owns the opening snapshot. A leave
                     // from a previous window still needs its own check below.
@@ -645,6 +1373,8 @@ async fn send_window(
     };
     let (mut block, mut scratch) =
         Block::prepare(io, take_files(batches.next().unwrap_or_default()), scratch).await?;
+    let mut window_dirs = Some(dirs);
+    let mut window_leaves = Some(leaves);
     loop {
         let following = batches.next();
         let cutoff = following
@@ -664,6 +1394,20 @@ async fn send_window(
         if cutoff.is_none() {
             verified_meta.append(&mut tail_meta);
         }
+        // Move the final Arc references into the last commit so all kept verify
+        // descriptors are closed before starting the next window's offer.
+        let commit_dirs = if cutoff.is_none() {
+            window_dirs.take()
+        } else {
+            window_dirs.clone()
+        }
+        .ok_or_else(|| Error::Internal("Missing window directories for commit".into()))?;
+        let commit_leaves = if cutoff.is_none() {
+            window_leaves.take()
+        } else {
+            window_leaves.clone()
+        }
+        .ok_or_else(|| Error::Internal("Missing window leaves for commit".into()))?;
         let payload = async {
             let batch = block.send(&mut writer, stats).await?;
             writer.flush().await?;
@@ -672,10 +1416,7 @@ async fn send_window(
             // commit that can publish or close them.
             let skips = std::mem::take(&mut skipped);
             tokio::task::spawn_blocking(move || {
-                for item in batch.into_iter().chain(skips).chain(verified_meta) {
-                    super::verify_entry(&item.path, item.version)?;
-                }
-                Ok::<_, Error>(())
+                verify_commit_items(&commit_dirs, &commit_leaves, batch, skips, verified_meta)
             })
             .await
             .map_err(io::Error::other)??;
@@ -715,7 +1456,7 @@ async fn send_window(
             }
             continue;
         }
-        if let Some(next) = manifest.next {
+        if let Some(next) = next {
             return stream::commit_then(
                 reader,
                 payload,
@@ -735,12 +1476,7 @@ pub(super) async fn tree(
     path: PathBuf,
     reuse_enabled: bool,
 ) -> Result<Stats, TransferError> {
-    let walk = Walk {
-        root: Some(path),
-        stack: Vec::new(),
-        pending: None,
-        encoded: Vec::new(),
-    };
+    let walk = Walk::new(path)?;
     let mut stats = Stats::default();
     let mut scratch = BlockScratch::default();
     let (mut reader, writer) = tokio::io::split(&mut io);
