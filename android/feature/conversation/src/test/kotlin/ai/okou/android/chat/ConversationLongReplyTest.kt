@@ -339,19 +339,41 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
 
     @Test
     fun appendingBlocksDoesNotResetHorizontalTableScroll() {
-        val wide = "W".repeat(120)
+        checkStreamedTableScroll(append = true)
+    }
+
+    @Test
+    fun returningAfterASingleTableFinishesStreamingRestoresItsScroll() {
+        checkStreamedTableScroll(append = false)
+    }
+
+    private fun checkStreamedTableScroll(append: Boolean) {
+        val wide = "W".repeat(12)
         var body by mutableStateOf("| $wide | $wide | $wide | Last |\n| --- | --- | --- | --- |")
+        var streaming by mutableStateOf(true)
+        val position = LazyListState()
         compose.setOkouContent {
             Timeline(
-                ConversationMessage(testReply(body, streaming = true)),
-                rememberLazyListState(),
+                ConversationMessage(testReply(body, streaming = streaming)),
+                position,
+                olderRowHeight = 640.dp,
             )
         }
         val last = text("Last")
         last.assertIsNotDisplayed()
         last.performScrollTo().assertIsDisplayed()
-        onIdle { body += "\n\nFirst\n\nSecond\n\nThird" }
-        waitExists(hasText("Third"))
+        if (append) {
+            onIdle { body += "\n\nFirst\n\nSecond\n\nThird" }
+            waitExists(hasText("Third"))
+            last.assertIsDisplayed()
+        }
+
+        onIdle { position.requestScrollToItem(2, 160) }
+        last.assertDoesNotExist()
+        onIdle {
+            streaming = false
+            position.requestScrollToItem(0)
+        }
         last.assertIsDisplayed()
     }
 

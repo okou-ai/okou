@@ -885,6 +885,13 @@ private fun MessageBody(
                             Text(block.text, proseModifier, style = style, color = foreground)
                         HistoryBlockKind.Text ->
                             if (markdown != null) {
+                                // Keep the same layout through streaming and re-entry so
+                                // table and code scroll positions keep their saved keys.
+                                val mayHaveMultipleBlocks =
+                                    message.streaming || markdown.parsed[index].size > 1
+                                val useBlockLayout =
+                                    markdownHeight != null &&
+                                        rememberSavedBoolean(mayHaveMultipleBlocks).value
                                 val codeBody =
                                     remember(code, message.id, index, restoreCodeReply) {
                                         code?.let {
@@ -912,7 +919,7 @@ private fun MessageBody(
                                     restoreLinkReply = restoreLinkReply,
                                     proseStartInset = proseStartInset,
                                     externalActions = externalActions,
-                                    measureFromEnd = markdownHeight,
+                                    measureFromEnd = if (useBlockLayout) markdownHeight else null,
                                 )
                             } else
                                 Text(block.text, proseModifier, style = style, color = foreground)

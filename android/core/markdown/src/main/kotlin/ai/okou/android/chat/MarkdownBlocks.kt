@@ -359,8 +359,7 @@ private fun MarkdownLayout(
     measureFromEnd: (() -> Int)?,
     block: @Composable (Int) -> Unit,
 ) {
-    // Keep a stream on the same layout path as it grows so a visible table retains its scroll.
-    if (measureFromEnd == null || remember { blockCount <= 1 }) {
+    if (measureFromEnd == null) {
         Column(modifier) { repeat(blockCount) { block(it) } }
         return
     }
