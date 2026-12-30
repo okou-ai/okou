@@ -117,6 +117,10 @@ Keep draft removal separate. See
 Keep the display awake during recording. After granting permission, start
 a fresh hold. Stop on interruption or leaving the foreground.
 
+Allow slight finger movement when tapping a recording control. Dragging
+off the button cancels the tap. Keep the editor underneath out of reach
+while the recording tray fades.
+
 At start, use the remaining whole seconds in this message. Count all
 voice clips and their known sizes, including pending and failed uploads.
 An empty message allows `13:39`. A five-minute local recording leaves
@@ -145,7 +149,7 @@ give haptic feedback on crossing and keep the release hint clear of the finger.
 
 | Release | Outcome |
 | --- | --- |
-| `Send` | Upload privately and send once if the same draft is still active and unchanged. Upload failure cancels automatic sending, even after retry. |
+| `Send` (tap or hold) | Upload privately. Send once when all attachments are ready and the same draft is active and unchanged. Any upload failure cancels automatic sending, even after retry. |
 | Elsewhere, stop, Back, interruption or time limit | Keep a draft. The time limit overrides a highlighted target. |
 
 Keep one row of `FloatingControl` clips with upload retry. When a tapped
@@ -249,6 +253,8 @@ the composer when composing inside a Project.
 - Accept a suggestion by touch or keyboard and confirm it remains editable.
 - Check microphone denial, interruption and the recording limit. Reopen a
   saved recording, send it once and check retry after an upload failure.
+- On Android, check that tapping or holding to send a recording with a file
+  delivers both together in one message.
 - Edit and remove adjacent quotes in RTL without losing intervening text.
 - Remove a fork’s quote and check the note, source link and Project. Check
   dismissal and retry after an unconfirmed send on each platform.

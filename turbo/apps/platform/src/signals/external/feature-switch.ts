@@ -65,6 +65,9 @@ export const chatReplyLayout$ = computed((get) => {
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
 });
+export const customShortcutsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.CustomShortcuts];
+});
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });

@@ -137,7 +137,7 @@ import { NotFoundPage } from "../views/not-found-page.tsx";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
 
-import { setupThreadNumberShortcuts$ } from "./okou-page/thread-number-shortcuts.ts";
+import { setupShortcutDisplayMode$ } from "./okou-page/shortcut-display-mode.ts";
 import { setupKeyboardShortcutHints$ } from "./keyboard-shortcut-hints.ts";
 import { setupChatThreadFilterShortcut$ } from "./okou-page/chat-thread-filter-selection.ts";
 import { setupChatThreadPinShortcuts$ } from "./chat-page/chat-thread-pin-shortcuts.ts";
@@ -777,6 +777,7 @@ const completeBootstrap$ = command(
     set(markBootstrapLocaleInitCompleted$);
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
+    set(setupShortcutDisplayMode$, signal);
 
     // The entry point must replace the startup screen even when loading
     // switches fails. Leave the rejection intact for the entrance handler.
@@ -809,7 +810,6 @@ const completeBootstrap$ = command(
       set(registerServiceWorker$, signal),
       set(setupNotificationListener$, signal),
 
-      set(setupThreadNumberShortcuts$, signal),
       set(setupKeyboardShortcutHints$, signal),
       set(setupChatThreadFilterShortcut$, signal),
       set(setupChatThreadPinShortcuts$, signal),

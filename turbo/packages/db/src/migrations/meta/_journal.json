@@ -5356,6 +5356,13 @@
       "when": 1798601992348,
       "tag": "1843_thread_recents_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 1844,
+      "version": "7",
+      "when": 1798626348228,
+      "tag": "1844_installed_shortcuts",
+      "breakpoints": true
     }
   ]
 }

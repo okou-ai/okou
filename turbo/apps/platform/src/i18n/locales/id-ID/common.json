@@ -74,7 +74,7 @@
       "allArtifacts": "Semua artefak",
       "gitChanges": "Perubahan Git",
       "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
-      "sidebarDescription": "Klik konektor, perangkat, atau artifact untuk melihatnya di sini.",
+      "sidebarDescription": "Klik perangkat atau artifact untuk melihatnya di sini.",
       "sidebarOpenChat": "Untuk obrolan, tahan {{modifier}} sambil mengeklik.",
       "sidebarTitle": "Buka dari bilah sisi",
       "title": "Buka di panel kanan"
@@ -144,16 +144,19 @@
       "searchWorkspace": "Cari ruang kerja",
       "showChatList": "Tampilkan daftar chat",
       "workspace": {
+        "addConnector": "Tambahkan konektor",
         "attention": "Perlu perhatian",
         "earlier": "Sebelumnya",
         "hide": "Sembunyikan bilah sisi",
-        "notConnected": "Tidak terhubung",
+        "more": "Opsi lainnya untuk {{name}}",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
-        "unavailable": "Tidak tersedia"
+        "unavailable": "Tidak tersedia",
+        "unpaired": "Belum dipasangkan",
+        "updates": "Pembaruan"
       },
       "workspaceSwitcher": {
         "create": "Buat ruang kerja",
@@ -763,6 +766,43 @@
     },
     "homeLink": "Buka beranda {{brandName}}",
     "loading": "Memuat autentikasi",
+    "mcp": {
+      "agents": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan agen pemrograman di proyek toko saya.",
+        "tab": "Agen",
+        "target": "Agen jarak jauh",
+        "title": "Pantau agen dari jarak jauh"
+      },
+      "approveApp": "Anda perlu memberi izin terpisah untuk Vercel.",
+      "approveComputer": "Anda perlu menyetujui koneksi di Mac mini Anda.",
+      "apps": {
+        "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
+        "tab": "6.000+ aplikasi",
+        "target": "Aplikasi Anda",
+        "title": "Gunakan lebih dari 6.000 aplikasi"
+      },
+      "client": "klien MCP Anda",
+      "computer": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga proses yang paling banyak menggunakan CPU.",
+        "tab": "Komputer",
+        "target": "Mac mini",
+        "title": "Kendalikan komputer lain"
+      },
+      "examples": "Contoh tugas",
+      "files": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
+        "tab": "File",
+        "target": "File jarak jauh",
+        "title": "Cari file di komputer lain"
+      },
+      "leave": "Lanjutkan di web",
+      "leaveDescription": "Permintaan koneksi akan berakhir. Anda dapat menyiapkan Okou di web tanpa memberikan akses ke aplikasi.",
+      "leaveTitle": "Lanjutkan di web?",
+      "paste": "Tempel di {{client}} setelah memberi izin",
+      "service": "{{brandName}} MCP",
+      "stay": "Tetap di sini",
+      "web": "Lanjutkan di Okou versi web"
+    },
     "theme": {
       "darkEnabled": "Tema gelap diaktifkan",
       "lightEnabled": "Tema terang diaktifkan"
@@ -6655,6 +6695,27 @@
       "save": "Simpan",
       "saveChanges": "Simpan perubahan",
       "saving": "Menyimpan..."
+    },
+    "shortcuts": {
+      "archive": "Arsipkan atau pulihkan obrolan",
+      "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
+      "description": "Pilih pintasan untuk mengubahnya di {{system}}. Versi web selalu menggunakan pengaturan default.",
+      "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
+      "modified": "Diubah",
+      "navigation": "Navigasi",
+      "record": "Tekan pintasan baru",
+      "remove": "Hapus pintasan",
+      "rename": "Ganti nama obrolan atau proyek",
+      "reset": "Kembalikan {{action}} ke {{binding}}",
+      "resetAll": "Atur ulang semua",
+      "resetBody": "Pintasan default akan dipulihkan di semua perangkat {{system}} Anda.",
+      "resetTitle": "Atur ulang semua pintasan {{system}}?",
+      "search": "Cari pintasan",
+      "sidebar": "Cari di bilah sisi",
+      "title": "Pintasan",
+      "unassigned": "Belum diatur",
+      "unread": "Hanya tampilkan obrolan yang belum dibaca",
+      "web": "Versi web menggunakan pintasan default. Instal Okou di komputer untuk menyesuaikannya."
     },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",

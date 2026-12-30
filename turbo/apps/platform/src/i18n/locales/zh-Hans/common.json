@@ -74,7 +74,7 @@
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
       "openChat": "按住 {{modifier}} 点击左侧的聊天，即可在这里打开。",
-      "sidebarDescription": "点击连接器、设备或成果，就能在这里查看详情。",
+      "sidebarDescription": "点击侧栏中的设备或成果，即可在这里查看。",
       "sidebarOpenChat": "要打开聊天，按住 {{modifier}} 再点击。",
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
@@ -144,16 +144,19 @@
       "searchWorkspace": "搜索工作区",
       "showChatList": "显示聊天列表",
       "workspace": {
+        "addConnector": "添加连接器",
         "attention": "需要处理",
         "earlier": "更早",
         "hide": "收起侧边栏",
-        "notConnected": "未连接",
+        "more": "{{name}} 的更多选项",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",
         "searchChats": "搜索聊天",
         "searchConnectors": "搜索连接器",
         "skills": "技能",
-        "unavailable": "暂不可用"
+        "unavailable": "暂不可用",
+        "unpaired": "未配对",
+        "updates": "有更新"
       },
       "workspaceSwitcher": {
         "create": "创建工作区",
@@ -763,6 +766,43 @@
     },
     "homeLink": "前往 {{brandName}} 首页",
     "loading": "正在加载身份验证",
+    "mcp": {
+      "agents": {
+        "prompt": "用 Okou 连接我的 Mac mini，看看商店项目里的编程智能体正在做什么。",
+        "tab": "智能体",
+        "target": "远程智能体",
+        "title": "查看远程智能体的进度"
+      },
+      "approveApp": "连接 Vercel 时需要单独授权。",
+      "approveComputer": "你还需要在 Mac mini 上确认连接。",
+      "apps": {
+        "prompt": "用 Okou 连接 Vercel，看看最近一次生产环境部署是否成功。",
+        "tab": "6,000+ 应用",
+        "target": "你的应用",
+        "title": "连接 6,000 多款应用"
+      },
+      "client": "你的 MCP 客户端",
+      "computer": {
+        "prompt": "用 Okou 连接我的 Mac mini，看看哪三个进程占用的 CPU 最多。",
+        "tab": "电脑",
+        "target": "Mac mini",
+        "title": "远程控制另一台电脑"
+      },
+      "examples": "任务示例",
+      "files": {
+        "prompt": "用 Okou 连接我的 Mac mini，列出桌面上最新的三张截图。",
+        "tab": "文件",
+        "target": "远程文件",
+        "title": "在另一台电脑上找文件"
+      },
+      "leave": "继续使用网页版",
+      "leaveDescription": "这次连接请求将结束。你可以直接在网页版设置 Okou，无需给该应用授权。",
+      "leaveTitle": "继续使用网页版？",
+      "paste": "授权后，粘贴到 {{client}}",
+      "service": "{{brandName}} MCP",
+      "stay": "留在此页",
+      "web": "继续使用 Okou 网页版"
+    },
     "theme": {
       "darkEnabled": "已开启深色主题",
       "lightEnabled": "已开启浅色主题"
@@ -6655,6 +6695,27 @@
       "save": "保存",
       "saveChanges": "保存更改",
       "saving": "保存中…"
+    },
+    "shortcuts": {
+      "archive": "归档或取消归档对话",
+      "conflict": "“{{action}}”已使用此快捷键，请换一个。",
+      "description": "点击快捷键即可修改 {{system}} 上的设置。网页版始终使用默认快捷键。",
+      "invalid": "此组合键已被保留或暂不支持，请换一个。",
+      "modified": "已修改",
+      "navigation": "导航",
+      "record": "按下新的快捷键",
+      "remove": "移除快捷键",
+      "rename": "重命名对话或项目",
+      "reset": "将“{{action}}”恢复为 {{binding}}",
+      "resetAll": "全部重置",
+      "resetBody": "你的所有 {{system}} 设备都将恢复使用默认快捷键。",
+      "resetTitle": "重置 {{system}} 的所有快捷键？",
+      "search": "搜索快捷键",
+      "sidebar": "搜索侧边栏",
+      "title": "快捷键",
+      "unassigned": "未设置",
+      "unread": "只看未读对话",
+      "web": "网页版始终使用默认快捷键。在电脑上安装 Okou 后即可自定义。"
     },
     "wallet": {
       "actionError": "操作未完成。请检查网络、允许弹出窗口后重试。",

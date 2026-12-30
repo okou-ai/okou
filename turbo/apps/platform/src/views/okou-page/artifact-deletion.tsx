@@ -234,7 +234,7 @@ export function ArtifactDeleteDialog({
   const target = useGet(deletionTarget$);
   if (
     target?.origin !== origin ||
-    (origin !== "row" && target.id !== artifactId)
+    (origin !== "row" && origin !== "workspace" && target.id !== artifactId)
   ) {
     return null;
   }

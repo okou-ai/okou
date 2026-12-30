@@ -201,9 +201,7 @@ interface ComposerModelSignals extends ComposerModelUiSignals {
   /** New chats offer to keep a chat-only model for future chats. */
   readonly temporaryModelNoticeEnabled: boolean;
   readonly modelSelection$: Computed<Promise<ModelProviderSelection | null>>;
-  readonly runningModelSelection$: Computed<
-    Promise<ChatRunModelSelection | null>
-  >;
+  readonly runningModelSelection$: Computed<ChatRunModelSelection | null>;
   readonly selectedModelOauthAvailable$: Computed<Promise<boolean>>;
   readonly setModelSelection$: Command<
     Promise<void>,
@@ -220,7 +218,7 @@ interface ComposerComputerSignals {
 interface ComposerSubmissionSignals extends ReturnType<
   typeof createComposerPrimaryActionSignals
 > {
-  readonly sending$: Computed<Promise<boolean>>;
+  readonly sending$: Computed<boolean>;
   readonly currentInvocation$: Computed<ComposerPrimaryAction | null>;
   /**
    * Sends what the composer currently holds. The second argument is agent-only
@@ -303,7 +301,7 @@ interface CreateComposerSignalsOptions {
   };
   readonly eventSignals: Pick<
     ChatEventProjectionSignals,
-    "sending$" | "hasEvents$" | "queuedEvents$" | "runningModelSelection$"
+    "sending$" | "queuedEvents$" | "runningModelSelection$"
   >;
   /** A thread composer's recommended follow-up; absent outside a thread. */
   readonly followup?: ThreadFollowupSignals;
@@ -738,14 +736,11 @@ function createComposerLifecycleRef({
   voice: ComposerVoiceInputSignals;
 }) {
   const idle$ = command(async ({ get }, signal: AbortSignal) => {
-    const [sending, recording] = await Promise.all([
-      get(options.eventSignals.sending$),
-      get(voice.state$),
-    ]);
+    const recording = await get(voice.state$);
     signal.throwIfAborted();
     const { signals, hasUnsavedChanges$ } = options.draft;
     return (
-      !sending &&
+      !get(options.eventSignals.sending$) &&
       !get(submission.currentInvocation$) &&
       !!hasUnsavedChanges$ &&
       !get(hasUnsavedChanges$) &&
@@ -808,7 +803,7 @@ function pendingAutomationEventText(
 function createComposerChatEventSignals(
   events: CreateComposerSignalsOptions["eventSignals"],
 ) {
-  const { hasEvents$, sending$, runningModelSelection$ } = events;
+  const { sending$, runningModelSelection$ } = events;
   // The thread owns queue selection and ordering; the composer formats labels.
   const pendingEvents$ = computed(
     (get): Promise<readonly ComposerPendingEvent[]> => {
@@ -826,7 +821,6 @@ function createComposerChatEventSignals(
     sending$,
     runningModelSelection$,
     pendingEvents$,
-    hasEvents$,
   };
 }
 
@@ -876,12 +870,11 @@ function createComposerPrimaryActionSignals(args: {
   // Resolve the actions before the next edit so the button and keyboard can
   // select one as soon as the editor changes between empty and nonempty.
   const runActions$ = computed(async (get) => {
-    await get(eventSignals.hasEvents$);
     if ((await get(args.voiceState$)).status !== "idle") {
       return idleActions.blocked;
     }
     const attachments = await get(draft.usableAttachments$);
-    const sending = await get(eventSignals.sending$);
+    const sending = get(eventSignals.sending$);
     const actions = sending ? runningActions : idleActions;
     if (attachments === null) {
       return actions.blocked;

@@ -12,7 +12,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -93,9 +94,10 @@ private data class VoiceEditorSnapshot(
 
 /** What a recording joins. It is sent with the draft it was started from, or stays a draft. */
 private data class VoiceDraftContent(
-    val text: String,
-    val mentions: List<ComposerInlineMention>,
+    val inlineContent: ComposerInlineContent,
     val feedback: List<ComposerFeedbackBlock>,
+    val textGaps: List<ComposerTextGap>,
+    val visualization: VisualizationSelection?,
     val attachments: List<String>,
 )
 
@@ -245,33 +247,29 @@ internal class VoiceInput(
         return key
     }
 
-    private fun ComposerState.draftContent() =
-        VoiceDraftContent(
-            entry(target).text,
-            mentions(target),
-            draft(target)?.feedbackBlocks.orEmpty(),
-            attachments(target).map { it.key },
+    private fun ComposerState.draftContent(): VoiceDraftContent {
+        val draft = draft(target)
+        return VoiceDraftContent(
+            inlineContent(target),
+            draft?.feedbackBlocks.orEmpty(),
+            draft?.textGaps.orEmpty(),
+            visualization(target),
+            draft?.attachments.orEmpty().map { it.key },
         )
+    }
 
     private fun sendAfterUpload(
         key: String,
         input: VoiceEditorSnapshot,
         content: VoiceDraftContent,
     ) {
-        // A single emission can contain both upload completion and a newer draft. Check
-        // the same invariants while waiting and again before handing off to the composer.
-        fun ComposerState.pendingClip(): DraftChatAttachment? {
-            if (
-                draftKey(target) != draftKey ||
-                    (input.destination != null &&
-                        entry(target).destinationFor(target) != input.destination) ||
-                    draftContent() != content.copy(attachments = content.attachments + key)
-            )
-                return null
-            val attachments = attachments(target)
-            if (attachments.any { it.failure != null }) return null
-            return attachments.last()
-        }
+        val expected = content.copy(attachments = content.attachments + key)
+        fun ComposerState.matchesDraft(): Boolean =
+            draftKey(target) == draftKey &&
+                (input.destination == null ||
+                    entry(target).destinationFor(target) == input.destination) &&
+                draftContent() == expected &&
+                attachments(target).none { it.failure != null }
         fun unchanged(): Boolean =
             snapshot()?.let { it.copy(edit = it.edit.copy(selection = input.edit.selection)) } ==
                 input
@@ -279,17 +277,15 @@ internal class VoiceInput(
         pending =
             model.viewModelScope.launch {
                 try {
+                    // Uploads can finish in any order. A changed draft or failure ends this send.
                     val state =
-                        model.uiState.first { state ->
-                            val clip = state.pendingClip()
-                            clip == null || clip.reference != null
-                        }
+                        model.uiState
+                            .takeWhile { it.matchesDraft() }
+                            .firstOrNull { state ->
+                                state.attachments(target).all { it.reference != null }
+                            } ?: return@launch
                     sending = false
-                    if (
-                        state.pendingClip()?.reference != null &&
-                            unchanged() &&
-                            state.canSend(target)
-                    ) {
+                    if (unchanged() && state.canSend(target)) {
                         val _ = send()
                     }
                 } finally {

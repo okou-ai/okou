@@ -75,6 +75,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.CustomShortcuts]: {
+    maintainer: "ethan@okou.ai",
+    description: "Customize keyboard shortcuts in installed desktop apps.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ThreadRecents]: {
     maintainer: "ethan@okou.ai",
     description:

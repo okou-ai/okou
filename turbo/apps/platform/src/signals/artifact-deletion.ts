@@ -32,6 +32,7 @@ import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { toolPanel$ } from "./chat-page/tool-panel.ts";
 import {
   detachedNavigateTo$,
+  panelSearchParams$,
   pathParams$,
   updatePanelParams$,
 } from "./route.ts";
@@ -106,7 +107,7 @@ export const ownedSharedArtifact$ = computed(async (get) => {
     : null;
 });
 
-export type ArtifactDeletionOrigin = "row" | "sidebar" | "page";
+export type ArtifactDeletionOrigin = "row" | "sidebar" | "page" | "workspace";
 
 export type DeletionTarget = Pick<ArtifactSummary, "id" | "title" | "kind"> & {
   readonly origin: ArtifactDeletionOrigin;
@@ -171,6 +172,12 @@ export const deleteArtifact$ = command(
       }),
     );
     set(reloadCatalog$);
+    if (origin === "workspace") {
+      if (get(panelSearchParams$).get("pnl_artifactId") === artifactId) {
+        set(updatePanelParams$, new URLSearchParams());
+      }
+      return;
+    }
     if (origin === "page") {
       set(detachedNavigateTo$, "/artifacts");
       return;

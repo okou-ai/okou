@@ -74,7 +74,7 @@
       "allArtifacts": "Alle Artefakte",
       "gitChanges": "Git-Änderungen",
       "openChat": "Halte {{modifier}} gedrückt und klicke in der Seitenleiste auf einen Chat, um ihn hier zu öffnen.",
-      "sidebarDescription": "Klicke auf eine Integration, ein Gerät oder ein Artefakt, um es hier anzuzeigen.",
+      "sidebarDescription": "Klicke auf ein Gerät oder ein Artefakt, um es hier anzuzeigen.",
       "sidebarOpenChat": "Klicke für Chats mit gedrückter {{modifier}}-Taste.",
       "sidebarTitle": "Über die Seitenleiste öffnen",
       "title": "Im rechten Bereich öffnen"
@@ -144,16 +144,19 @@
       "searchWorkspace": "Arbeitsbereich durchsuchen",
       "showChatList": "Chatliste anzeigen",
       "workspace": {
+        "addConnector": "Konnektor hinzufügen",
         "attention": "Aktion erforderlich",
         "earlier": "Früher",
         "hide": "Seitenleiste ausblenden",
-        "notConnected": "Nicht verbunden",
+        "more": "Weitere Optionen für {{name}}",
         "open": "Seitenleiste einblenden",
         "openInNewTab": "In neuem Tab öffnen",
         "searchChats": "Chats durchsuchen",
         "searchConnectors": "Konnektoren suchen",
         "skills": "Skills",
-        "unavailable": "Nicht verfügbar"
+        "unavailable": "Nicht verfügbar",
+        "unpaired": "Nicht gekoppelt",
+        "updates": "Updates"
       },
       "workspaceSwitcher": {
         "create": "Arbeitsbereich erstellen",
@@ -763,6 +766,43 @@
     },
     "homeLink": "Zur {{brandName}}-Startseite",
     "loading": "Authentifizierung wird geladen",
+    "mcp": {
+      "agents": {
+        "prompt": "Verbinde meinen Mac mini über Okou und prüfe, woran der Coding-Agent in meinem Shop-Projekt gerade arbeitet.",
+        "tab": "Agenten",
+        "target": "Remote-Agent",
+        "title": "Den Fortschritt eines Agenten prüfen"
+      },
+      "approveApp": "Du gibst Vercel separat frei.",
+      "approveComputer": "Du bestätigst die Verbindung auf deinem Mac mini.",
+      "apps": {
+        "prompt": "Verbinde Vercel über Okou und prüfe, ob mein letztes Produktions-Deployment erfolgreich war.",
+        "tab": "6.000+ Apps",
+        "target": "Deine Apps",
+        "title": "Mit über 6.000 Apps arbeiten"
+      },
+      "client": "deinen MCP-Client",
+      "computer": {
+        "prompt": "Verbinde meinen Mac mini über Okou und zeige mir die drei Prozesse mit der höchsten CPU-Auslastung.",
+        "tab": "Computer",
+        "target": "Mac mini",
+        "title": "Deinen anderen Computer steuern"
+      },
+      "examples": "Beispielaufgaben",
+      "files": {
+        "prompt": "Verbinde meinen Mac mini über Okou und liste die drei neuesten Screenshots auf dem Schreibtisch auf.",
+        "tab": "Dateien",
+        "target": "Dateien",
+        "title": "Dateien auf einem anderen Computer finden"
+      },
+      "leave": "Im Browser fortfahren",
+      "leaveDescription": "Damit beendest du die Verbindungsanfrage. Du kannst Okou im Browser einrichten, ohne der App Zugriff zu gewähren.",
+      "leaveTitle": "Im Browser fortfahren?",
+      "paste": "Nach der Freigabe in {{client}} einfügen",
+      "service": "{{brandName}} MCP",
+      "stay": "Hier bleiben",
+      "web": "Okou im Browser nutzen"
+    },
     "theme": {
       "darkEnabled": "Dunkles Design aktiviert",
       "lightEnabled": "Helles Design aktiviert"
@@ -6684,6 +6724,27 @@
       "save": "Speichern",
       "saveChanges": "Änderungen speichern",
       "saving": "Speichern..."
+    },
+    "shortcuts": {
+      "archive": "Chat archivieren oder wiederherstellen",
+      "conflict": "Bereits für „{{action}}“ verwendet. Wähle ein anderes Kürzel.",
+      "description": "Wähle ein Tastenkürzel aus, um es für {{system}} zu ändern. Im Web gelten immer die Standardwerte.",
+      "invalid": "Dieses Kürzel ist reserviert oder wird nicht unterstützt. Wähle ein anderes.",
+      "modified": "Geändert",
+      "navigation": "Navigation",
+      "record": "Neues Tastenkürzel drücken",
+      "remove": "Tastenkürzel entfernen",
+      "rename": "Chat oder Projekt umbenennen",
+      "reset": "{{action}} auf {{binding}} zurücksetzen",
+      "resetAll": "Alle zurücksetzen",
+      "resetBody": "Auf allen deinen Geräten mit {{system}} werden die Standardkürzel wiederhergestellt.",
+      "resetTitle": "Alle Tastenkürzel für {{system}} zurücksetzen?",
+      "search": "Tastenkürzel suchen",
+      "sidebar": "Seitenleiste durchsuchen",
+      "title": "Tastenkürzel",
+      "unassigned": "Nicht zugewiesen",
+      "unread": "Nur ungelesene Chats anzeigen",
+      "web": "Im Web gelten die Standardkürzel. Installiere Okou auf deinem Computer, um sie anzupassen."
     },
     "wallet": {
       "actionError": "Die Aktion konnte nicht abgeschlossen werden. Prüfe deine Verbindung, erlaube Pop-ups und versuche es erneut.",

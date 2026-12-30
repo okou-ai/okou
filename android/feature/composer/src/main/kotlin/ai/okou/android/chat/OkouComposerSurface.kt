@@ -241,12 +241,8 @@ internal fun OkouComposerSurfaceLayout(
             Box(Modifier.layoutId(SurfaceSlot.Trailing)) { trailing() }
             if (bottomBar != null)
                 Box(
-                    Modifier.layoutId(SurfaceSlot.BottomBar).pointerInput(Unit) {
-                        // The controls under the bar are still mounted while it fades.
-                        awaitPointerEventScope {
-                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                        }
-                    },
+                    // Shield the fading controls underneath without consuming button gestures.
+                    Modifier.layoutId(SurfaceSlot.BottomBar).pointerInput(Unit) {},
                     propagateMinConstraints = true,
                 ) {
                     bottomBar()

@@ -9,6 +9,7 @@ export enum FeatureSwitchKey {
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
   WorkspaceMode = "workspaceMode",
+  CustomShortcuts = "customShortcuts",
   ThreadRecents = "threadRecents",
   RealtimeDrafts = "realtimeDrafts",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",

@@ -378,24 +378,38 @@ export function createCatalogSelectionSignals(
 
 // A directory consumes cursor pages only. Its query comes from the URL and
 // its lifetime never owns the Library's cards, viewport, or filter controls.
-export function createArtifactDirectory(keyword$: Computed<Promise<string>>) {
+export function createArtifactDirectory(
+  keyword$: Computed<Promise<string>>,
+  filter$: Computed<
+    ArtifactCatalogCategory | "shared-thread" | "favorites" | null
+  >,
+) {
   const query$ = computed(async (get): Promise<CatalogQuery | null> => {
     if (!get(authenticatedSessionKey$)) {
       return null;
     }
     get(artifactCatalogReload$);
+    const filter = get(filter$);
+    if (filter === "favorites") {
+      get(artifactFavoritesReload$);
+    }
     const keyword = await get(keyword$);
     return {
-      collection: "all",
-      favoritesEnabled: false,
+      collection: filter === "favorites" ? "favorites" : "all",
+      favoritesEnabled: true,
       query: {
         limit: ARTIFACT_CATALOG_PAGE_SIZE,
         direction: "desc",
+        ...(filter === "shared-thread"
+          ? { kind: filter }
+          : filter && filter !== "favorites"
+            ? { category: filter }
+            : {}),
         ...(keyword ? { keyword } : {}),
       },
     };
   });
-  const { list$, loadMore$ } = createCatalogPaging(query$);
+  const { list$, loadMore$ } = createCatalogPaging(query$, true);
   return { list$, loadMore$ };
 }
 

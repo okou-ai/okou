@@ -1,0 +1,1 @@
+ALTER TABLE "org_members_metadata" ADD COLUMN "shortcuts" jsonb DEFAULT '{}'::jsonb NOT NULL;

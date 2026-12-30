@@ -6,6 +6,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import ai.okou.android.runWithManualClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -103,20 +104,81 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     }
 
     @Composable
-    private fun RecordingTray(seconds: Int, modifier: Modifier = Modifier) {
+    private fun RecordingTray(
+        seconds: Int,
+        modifier: Modifier = Modifier,
+        saveOnly: Boolean = false,
+        onAction: (Int) -> Unit = {},
+    ) {
         ComposerVoiceTray(
             VoiceTray.Recording(
                 remember { VoiceWaveform() },
-                canSend = true,
+                canSend = !saveOnly,
                 live = false,
                 seconds = seconds,
                 limitSeconds = 130,
             ),
-            onDiscard = {},
-            onSend = {},
-            onSaveDraft = {},
+            onDiscard = { onAction(R.string.voice_discard) },
+            onSend = { onAction(R.string.voice_send_recording) },
+            onSaveDraft = { onAction(R.string.voice_save_draft) },
             modifier = modifier,
         )
+    }
+
+    @Test
+    fun recordingButtonsAcceptSlightMovementAndCancelDragsOutside() {
+        val actions = mutableListOf<Int>()
+        var saveOnly by mutableStateOf(false)
+        compose.setOkouContent {
+            OkouComposerSurfaceLayout(
+                expansion = { 0f },
+                open = false,
+                leading = {},
+                trailing = {},
+                hidesContent = true,
+                bottomBarProgress = { 1f },
+                bottomBar = { RecordingTray(1, saveOnly = saveOnly) { actions += it } },
+            ) {}
+        }
+        val send = descRes(R.string.voice_send_recording)
+        send.touchDown()
+        send.dragBy(-100, 0, release = true)
+        onIdle { assertTrue(actions.isEmpty()) }
+        fun tap(id: Int) {
+            descRes(id).performTouchInput {
+                down(center)
+                moveTo(center + Offset(1f, 0f))
+                up()
+            }
+            onIdle {
+                assertEquals(listOf(id), actions)
+                actions.clear()
+            }
+        }
+        tap(R.string.voice_send_recording)
+        tap(R.string.voice_discard)
+        onIdle { saveOnly = true }
+        tap(R.string.voice_save_draft)
+    }
+
+    @Test
+    fun fadingTrayBlocksTouchesOnTheEditorBelowTheWaveform() {
+        var tapped = false
+        compose.setOkouContent {
+            OkouComposerSurfaceLayout(
+                expansion = { 0f },
+                open = false,
+                leading = {},
+                trailing = {},
+                hidesContent = true,
+                bottomBarProgress = { 0.5f },
+                bottomBar = { RecordingTray(1) },
+            ) {
+                Box(Modifier.fillMaxWidth().height(48.dp).clickable { tapped = true })
+            }
+        }
+        tag("voice-input-tray").performTouchInput { click(center) }
+        onIdle { assertFalse(tapped) }
     }
 
     @Test

@@ -74,7 +74,7 @@
       "allArtifacts": "모든 아티팩트",
       "gitChanges": "Git 변경 사항",
       "openChat": "{{modifier}} 키를 누른 채 사이드바에서 채팅을 클릭하면 여기에 열립니다.",
-      "sidebarDescription": "커넥터, 기기 또는 아티팩트를 클릭하면 여기에 표시됩니다.",
+      "sidebarDescription": "기기 또는 아티팩트를 클릭하면 여기에 표시됩니다.",
       "sidebarOpenChat": "채팅은 {{modifier}} 키를 누른 채 클릭하세요.",
       "sidebarTitle": "사이드바에서 열기",
       "title": "오른쪽 패널에서 열기"
@@ -144,16 +144,19 @@
       "searchWorkspace": "워크스페이스 검색",
       "showChatList": "채팅 목록 표시",
       "workspace": {
+        "addConnector": "커넥터 추가",
         "attention": "확인 필요",
         "earlier": "이전",
         "hide": "사이드바 숨기기",
-        "notConnected": "연결 안 됨",
+        "more": "{{name}} 추가 옵션",
         "open": "사이드바 표시",
         "openInNewTab": "새 탭에서 열기",
         "searchChats": "채팅 검색",
         "searchConnectors": "커넥터 검색",
         "skills": "스킬",
-        "unavailable": "사용할 수 없음"
+        "unavailable": "사용할 수 없음",
+        "unpaired": "페어링 안 됨",
+        "updates": "업데이트"
       },
       "workspaceSwitcher": {
         "create": "워크스페이스 만들기",
@@ -763,6 +766,43 @@
     },
     "homeLink": "{{brandName}} 홈으로 이동",
     "loading": "인증 중",
+    "mcp": {
+      "agents": {
+        "prompt": "Okou로 내 Mac mini에 연결해서 스토어 프로젝트의 코딩 에이전트가 지금 무슨 작업을 하는지 확인해 줘.",
+        "tab": "에이전트",
+        "target": "원격 에이전트",
+        "title": "원격 에이전트의 진행 상황 확인하기"
+      },
+      "approveApp": "Vercel 연결은 별도로 승인해야 합니다.",
+      "approveComputer": "Mac mini에서도 연결을 승인해야 합니다.",
+      "apps": {
+        "prompt": "Okou로 Vercel에 연결해서 최근 프로덕션 배포가 성공했는지 확인해 줘.",
+        "tab": "6,000+ 앱",
+        "target": "내 앱",
+        "title": "6,000개 이상의 앱과 연동하기"
+      },
+      "client": "사용 중인 MCP 클라이언트",
+      "computer": {
+        "prompt": "Okou로 내 Mac mini에 연결해서 CPU를 가장 많이 사용하는 프로세스 3개를 보여 줘.",
+        "tab": "컴퓨터",
+        "target": "Mac mini",
+        "title": "다른 컴퓨터 원격 제어하기"
+      },
+      "examples": "작업 예시",
+      "files": {
+        "prompt": "Okou로 내 Mac mini에 연결해서 데스크탑에 있는 최신 스크린샷 3개를 나열해 줘.",
+        "tab": "파일",
+        "target": "원격 파일",
+        "title": "다른 컴퓨터에서 파일 찾기"
+      },
+      "leave": "웹에서 계속하기",
+      "leaveDescription": "연결 요청이 종료됩니다. 앱에 접근 권한을 부여하지 않고 웹에서 Okou를 설정할 수 있습니다.",
+      "leaveTitle": "웹에서 계속하시겠어요?",
+      "paste": "승인 후 {{client}}에 붙여넣으세요",
+      "service": "{{brandName}} MCP",
+      "stay": "여기 머무르기",
+      "web": "웹에서 Okou 계속 사용"
+    },
     "theme": {
       "darkEnabled": "어두운 테마가 켜졌습니다",
       "lightEnabled": "밝은 테마가 켜졌습니다"
@@ -6655,6 +6695,27 @@
       "save": "저장",
       "saveChanges": "변경 사항 저장",
       "saving": "저장 중..."
+    },
+    "shortcuts": {
+      "archive": "채팅 보관 또는 보관 취소",
+      "conflict": "‘{{action}}’에서 이미 사용 중입니다. 다른 단축키를 선택하세요.",
+      "description": "단축키를 선택해 {{system}} 설정을 변경하세요. 웹에서는 항상 기본값을 사용합니다.",
+      "invalid": "예약되었거나 지원되지 않는 키입니다. 다른 조합을 선택하세요.",
+      "modified": "변경됨",
+      "navigation": "탐색",
+      "record": "새 단축키를 누르세요",
+      "remove": "단축키 삭제",
+      "rename": "채팅 또는 프로젝트 이름 변경",
+      "reset": "{{action}} 단축키를 {{binding}}로 초기화",
+      "resetAll": "모두 초기화",
+      "resetBody": "모든 {{system}} 기기에서 기본 단축키로 돌아갑니다.",
+      "resetTitle": "{{system}} 단축키를 모두 초기화할까요?",
+      "search": "단축키 검색",
+      "sidebar": "사이드바 검색",
+      "title": "단축키",
+      "unassigned": "미지정",
+      "unread": "읽지 않은 채팅만 표시",
+      "web": "웹에서는 항상 기본 단축키를 사용합니다. 컴퓨터에 Okou를 설치하면 단축키를 변경할 수 있습니다."
     },
     "wallet": {
       "actionError": "작업을 완료하지 못했습니다. 연결을 확인하고 팝업을 허용한 후 다시 시도하세요.",
