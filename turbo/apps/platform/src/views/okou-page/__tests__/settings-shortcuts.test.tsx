@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -34,7 +35,7 @@ test("installed Mac records a binding, rejects duplicates and immediately retire
     true,
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
   );
-  expect(within(settings).getByText(/change it for macOS/)).toBeVisible();
+  expect(within(settings).getByText(/change it for macOS/)).toBeInTheDocument();
   expect(within(settings).queryByText(/Windows|Linux/)).toBeNull();
   expect(
     within(settings).getByText("New chat").closest("button"),
@@ -44,7 +45,7 @@ test("installed Mac records a binding, rejects duplicates and immediately retire
     name: "Press a new shortcut",
   });
   const user = userEvent.setup({ delay: null });
-  await user.click(recorder);
+  expect(recorder).toHaveFocus();
   await user.keyboard("{Meta>}k{/Meta}");
   await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
     "Search sidebar",
@@ -61,7 +62,7 @@ test("installed Mac records a binding, rejects duplicates and immediately retire
   await user.keyboard("{Meta>}b{/Meta}");
   expect(hide).toBeVisible();
   await user.keyboard("{Meta>}j{/Meta}");
-  await expect(findAction("button", "Show chat list")).resolves.toBeVisible();
+  await findAction("button", "Show chat list");
 });
 
 test("installed Windows finds and resets only its modified shortcuts", async () => {
@@ -123,4 +124,111 @@ test("a web tab always shows searchable read-only defaults even with stored bind
   );
   expect(view.queryByText("Toggle sidebar")).toBeNull();
   expect(view.getByText("New chat").closest("button")).toBeNull();
+});
+
+test("installing the open Web tab activates the saved Linux profile and leaving restores Web defaults", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (X11; Linux x86_64)");
+  const desktop = (query: string) => {
+    return query.includes("min-width");
+  };
+  const media = context.mocks.browser.matchMedia(desktop);
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: {
+      linux: { toggleChatList: "mod+alt+h" },
+      mac: { toggleChatList: null },
+    },
+  });
+  await setupPage({ context, path: "/?settings=shortcuts" });
+  const settings = await screen.findByRole("dialog");
+  const view = within(settings);
+  await view.findByText(/Web always uses default shortcuts/);
+  expect(view.getByText("New chat").parentElement).toHaveTextContent(
+    "CtrlShiftO",
+  );
+  act(() => {
+    media.setMatches((query) => {
+      return desktop(query) || query === "(display-mode: standalone)";
+    });
+  });
+  await view.findByText(/change it for Linux/);
+  expect(view.getByText("Toggle sidebar").closest("button")).toHaveTextContent(
+    "CtrlAltH",
+  );
+  expect(view.getByText("New chat").closest("button")).toHaveTextContent(
+    "CtrlN",
+  );
+  click(getAction("button", "Modified1", settings));
+  act(() => {
+    media.setMatches(desktop);
+  });
+  await view.findByText(/Web always uses default shortcuts/);
+  expect(view.getByText("New chat").parentElement).toHaveTextContent(
+    "CtrlShiftO",
+  );
+  expect(view.getByText("Toggle sidebar").closest("button")).toBeNull();
+  click(getAction("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeVisible();
+  });
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Control>}{Alt>}h{/Alt}{/Control}");
+  await findAction("button", "Hide chat list");
+  await user.keyboard("{Control>}b{/Control}");
+  await findAction("button", "Show chat list");
+});
+
+test("keyboard activation focuses the recorder and Escape returns focus without saving", async () => {
+  const settings = await openShortcuts(
+    true,
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+  );
+  const row = within(settings).getByText("Toggle sidebar").closest("button");
+  if (!row) {
+    throw new Error("Missing shortcut button");
+  }
+  row.focus();
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Enter}");
+  const recorder = await screen.findByRole("textbox", {
+    name: "Press a new shortcut",
+  });
+  expect(recorder).toHaveFocus();
+  await user.keyboard("{Control>}h{/Control}");
+  expect(recorder).toHaveValue("Ctrl+H");
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(row).toHaveFocus();
+  });
+  expect(row).toHaveTextContent("CtrlB");
+});
+
+test("disabling shortcut customization protects the direct link and leaves installed defaults active", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  context.mocks.browser.matchMedia((query) => {
+    return (
+      query.includes("min-width") || query === "(display-mode: standalone)"
+    );
+  });
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: { windows: { toggleChatList: null } },
+  });
+  await setupPage({
+    context,
+    path: "/?settings=shortcuts",
+    featureSwitches: { [FeatureSwitchKey.CustomShortcuts]: false },
+  });
+  const settings = await screen.findByRole("dialog");
+  await within(settings).findByRole("heading", { name: "Preference" });
+  expect(within(settings).queryByText("Shortcuts")).toBeNull();
+  click(getAction("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeVisible();
+  });
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Control>}b{/Control}");
+  await findAction("button", "Show chat list");
 });

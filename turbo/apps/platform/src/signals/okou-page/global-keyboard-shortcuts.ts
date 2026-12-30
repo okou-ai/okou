@@ -18,7 +18,6 @@ import {
   type GlobalShortcutBindings,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
-import { isInstalledApp } from "../../lib/global-keyboard-shortcuts.ts";
 import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
   canToggleWorkspacePanel$,
@@ -175,9 +174,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
         },
         newProject: {
           allowInEditableTarget: true,
-          shouldHandle: (event) => {
-            return isInstalledApp() && shouldHandleShortcutPress(event);
-          },
+          shouldHandle: shouldHandleShortcutPress,
           run: actions.newProject,
         },
         searchWorkspace: {

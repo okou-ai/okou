@@ -5,11 +5,6 @@ import {
   type ShortcutOverrides,
   type ShortcutPlatform,
 } from "@okouai/api-contracts/validators/keyboard-shortcuts";
-import { isStandalonePwa } from "./keyboard-dismiss-gesture.ts";
-
-export function isInstalledApp() {
-  return window.okouDesktop !== undefined || isStandalonePwa();
-}
 
 export function shortcutPlatform(): ShortcutPlatform | null {
   const agent = navigator.userAgent;
@@ -23,10 +18,6 @@ export function shortcutPlatform(): ShortcutPlatform | null {
     return "windows";
   }
   return /Linux/u.test(agent) ? "linux" : null;
-}
-
-export function editableShortcutPlatform() {
-  return isInstalledApp() ? shortcutPlatform() : null;
 }
 
 export interface ShortcutHint {
@@ -82,8 +73,8 @@ function ariaShortcut(binding: string) {
     : keys;
 }
 
-export function defaultShortcut(action: ShortcutAction) {
-  if (!isInstalledApp()) {
+function defaultShortcut(action: ShortcutAction, installed: boolean) {
+  if (!installed) {
     if (action === "newChat") {
       return "mod+shift+o";
     }
@@ -94,12 +85,17 @@ export function defaultShortcut(action: ShortcutAction) {
   return installedShortcutDefaults[action];
 }
 
-export function resolveShortcuts(overrides: ShortcutOverrides): Shortcuts {
+export function resolveShortcuts(
+  overrides: ShortcutOverrides,
+  installed: boolean,
+): Shortcuts {
   return Object.fromEntries(
     shortcutActions.map((action) => {
       const override = overrides[action];
       const binding =
-        override === undefined ? defaultShortcut(action) : (override ?? "");
+        override === undefined
+          ? defaultShortcut(action, installed)
+          : (override ?? "");
       return [action, { binding, ariaKeyShortcuts: ariaShortcut(binding) }];
     }),
   ) as Shortcuts;
@@ -111,8 +107,7 @@ const systemNames = {
   linux: "Linux",
 } as const;
 
-export function shortcutSystemName() {
-  const platform = editableShortcutPlatform();
+export function shortcutSystemName(platform: ShortcutPlatform | null) {
   return platform ? systemNames[platform] : null;
 }
 

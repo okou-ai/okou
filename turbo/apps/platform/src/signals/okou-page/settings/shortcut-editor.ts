@@ -5,8 +5,8 @@ import {
   type ShortcutAction,
   type ShortcutOverrides,
 } from "@okouai/api-contracts/validators/keyboard-shortcuts";
-import { editableShortcutPlatform } from "../../../lib/global-keyboard-shortcuts.ts";
 import {
+  editableShortcutPlatform$,
   shortcutOverrides$,
   updateUserPreference$,
 } from "./user-preferences.ts";
@@ -24,7 +24,10 @@ interface Editor {
 const initial = { query: "", modified: false, dialog: null } as const;
 const editor$ = state<Editor>(initial);
 export const shortcutEditor$ = computed((get) => {
-  return get(editor$);
+  const editor = get(editor$);
+  return get(editableShortcutPlatform$)
+    ? editor
+    : { ...initial, query: editor.query };
 });
 export const editShortcuts$ = command(({ set }, change: Partial<Editor>) => {
   set(editor$, (previous) => {
@@ -41,7 +44,7 @@ export const saveShortcut$ = command(
     change: { action: ShortcutAction; binding: string | null } | "reset",
     signal: AbortSignal,
   ) => {
-    const platform = editableShortcutPlatform();
+    const platform = get(editableShortcutPlatform$);
     if (!platform) {
       return;
     }

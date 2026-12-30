@@ -25,7 +25,6 @@ import {
 } from "../../lib/setup-global-shortcut.ts";
 import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
-import { isInstalledApp } from "../../lib/global-keyboard-shortcuts.ts";
 import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 
 type ChatThreadPane = "main" | "side";
@@ -170,9 +169,7 @@ const setupChatPageShortcutActions$ = command(
       createChatPageShortcutBindings({
         canCopyLink: (event) => {
           return (
-            get(hasCurrentChatLink$) &&
-            isInstalledApp() &&
-            isChatPageTarget(root, event.target)
+            get(hasCurrentChatLink$) && isChatPageTarget(root, event.target)
           );
         },
         canToggleThreadState: (event) => {

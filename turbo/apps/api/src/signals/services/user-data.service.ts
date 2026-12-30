@@ -266,13 +266,16 @@ export const updateUserPreferences$ = command(
       })
       .returning({ shortcuts: orgMembersMetadata.shortcuts });
     signal.throwIfAborted();
+    if (!saved) {
+      throw new Error("User preference upsert returned no row");
+    }
 
     return {
       ok: true,
       data: {
         ...existing,
         ...changes,
-        shortcuts: saved?.shortcuts ?? existing.shortcuts,
+        shortcuts: saved.shortcuts,
         debugRunUntil:
           serializeDeadline(debugRunUntil) ?? existing.debugRunUntil,
       },

@@ -72,8 +72,15 @@ const updateUserPreferencesInner$ = command(
       return body.response;
     }
 
-    if (body.data.shortcuts !== undefined && auth.tokenType !== "session") {
-      return badRequestMessage("Keyboard shortcuts require a human session");
+    if (body.data.shortcuts !== undefined) {
+      if (auth.tokenType !== "session") {
+        return badRequestMessage("Keyboard shortcuts require a human session");
+      }
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.CustomShortcuts, switches)) {
+        return badRequestMessage("Keyboard shortcuts are not enabled");
+      }
     }
     if (
       body.data.presentationFormat !== undefined &&

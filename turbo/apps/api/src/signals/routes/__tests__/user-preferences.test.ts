@@ -368,6 +368,22 @@ describe("installed keyboard shortcuts", () => {
       linux: { copyLink: null },
     });
   });
+  it("rejects disabled shortcut writes and preserves the member's overrides", async () => {
+    const actor = { orgId: newOrg(), userId: newUser() };
+    signIn(actor.userId, actor.orgId);
+    await initialize({ locale: "en-US" });
+    await save({
+      shortcuts: { platform: "linux", overrides: { rename: null } },
+    });
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.CustomShortcuts]: false,
+    });
+    await expect(
+      rejectSave({ shortcuts: { platform: "linux", overrides: {} } }),
+    ).resolves.toContain("Keyboard shortcuts");
+    expect((await read()).shortcuts).toStrictEqual({ linux: { rename: null } });
+  });
+
   it("rejects a shortcut update from a CLI token", async () => {
     const userId = newUser();
     const orgId = newOrg();

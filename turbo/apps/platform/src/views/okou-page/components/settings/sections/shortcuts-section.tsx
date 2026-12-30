@@ -28,7 +28,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { ListFilter, RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  editableShortcutPlatform,
   recordShortcut,
   shortcutSystemName,
 } from "../../../../../lib/global-keyboard-shortcuts.ts";
@@ -38,6 +37,7 @@ import {
   shortcutEditor$,
 } from "../../../../../signals/okou-page/settings/shortcut-editor.ts";
 import {
+  editableShortcutPlatform$,
   shortcutOverrides$,
   shortcuts$,
 } from "../../../../../signals/okou-page/settings/user-preferences.ts";
@@ -145,7 +145,7 @@ function ResetAllDialog() {
       })}
     </Button>
   );
-  const system = shortcutSystemName();
+  const system = shortcutSystemName(useGet(editableShortcutPlatform$));
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent maxWidth={440}>
@@ -206,7 +206,6 @@ function ShortcutRecorder({
   });
   return (
     <Input
-      autoFocus
       readOnly
       disabled={saving}
       aria-label={record}
@@ -367,7 +366,7 @@ function ShortcutRow({
   const shortcuts = useGet(shortcuts$);
   const overrides = useGet(shortcutOverrides$);
   const edit = useSet(editShortcuts$);
-  const platform = editableShortcutPlatform();
+  const platform = useGet(editableShortcutPlatform$);
   const { binding } = shortcuts[action];
   const original = installedShortcutDefaults[action];
   const dirty = overrides[action] !== undefined;
@@ -469,7 +468,7 @@ function useShortcutGroups() {
 }
 
 function useVisibleShortcuts(labels: Record<ShortcutAction, string>) {
-  const platform = editableShortcutPlatform();
+  const platform = useGet(editableShortcutPlatform$);
   const { query, modified } = useGet(shortcutEditor$);
   const shortcuts = useGet(shortcuts$);
   const overrides = useGet(shortcutOverrides$);
@@ -488,7 +487,7 @@ function useVisibleShortcuts(labels: Record<ShortcutAction, string>) {
 }
 export function ShortcutsSection() {
   const { t } = useTranslation();
-  const platform = editableShortcutPlatform();
+  const platform = useGet(editableShortcutPlatform$);
   const { query, modified } = useGet(shortcutEditor$);
   const edit = useSet(editShortcuts$);
   const overrides = useGet(shortcutOverrides$);

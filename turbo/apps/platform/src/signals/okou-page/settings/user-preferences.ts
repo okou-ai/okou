@@ -1,5 +1,5 @@
 import {
-  editableShortcutPlatform,
+  shortcutPlatform,
   resolveShortcuts,
 } from "../../../lib/global-keyboard-shortcuts.ts";
 import {
@@ -19,20 +19,25 @@ import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fa
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
 
+import { installedApp$ } from "../shortcut-display-mode.ts";
+import { customShortcutsEnabled$ } from "../../external/feature-switch.ts";
+
 const preferenceReload$ = state(0);
 
-// Keyboard events need a synchronous snapshot to decide whether to preventDefault.
-// Install it before the first render and replace it only after a confirmed write.
-const activeOverrides$ = state<ShortcutOverrides>({});
-function localShortcuts(preferences: UserPreferences) {
-  const platform = editableShortcutPlatform();
-  return platform ? (preferences.shortcuts?.[platform] ?? {}) : {};
-}
-export const shortcutOverrides$ = computed((get) => {
-  return get(activeOverrides$);
+// Keyboard handlers need synchronous bindings. Keep confirmed preferences
+// across display mode changes so installing an open tab needs no reload.
+const savedShortcuts$ = state<UserPreferences["shortcuts"]>(undefined);
+export const editableShortcutPlatform$ = computed((get) => {
+  return get(customShortcutsEnabled$) && get(installedApp$)
+    ? shortcutPlatform()
+    : null;
+});
+export const shortcutOverrides$ = computed((get): ShortcutOverrides => {
+  const platform = get(editableShortcutPlatform$);
+  return platform ? (get(savedShortcuts$)?.[platform] ?? {}) : {};
 });
 export const shortcuts$ = computed((get) => {
-  return resolveShortcuts(get(activeOverrides$));
+  return resolveShortcuts(get(shortcutOverrides$), get(installedApp$));
 });
 
 function initialTimezone(): string {
@@ -84,7 +89,7 @@ export const initializeUserPreferences$ = command(
     const preferences = await get(readPreferences$);
     signal.throwIfAborted();
     if (preferences) {
-      set(activeOverrides$, localShortcuts(preferences));
+      set(savedShortcuts$, preferences.shortcuts);
       return;
     }
     const client = get(apiClient$)(userPreferencesContract);
@@ -97,7 +102,7 @@ export const initializeUserPreferences$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(activeOverrides$, localShortcuts(initialized.body));
+    set(savedShortcuts$, initialized.body.shortcuts);
     set(initialized$, workspacePreferences(initialized.body));
   },
 );
@@ -150,17 +155,17 @@ export const updateUserPreference$ = command(
       throw new Error("Debug logging deadline was not confirmed");
     }
     if (update.shortcuts) {
-      const confirmed = localShortcuts(saved.body);
+      const confirmed = saved.body.shortcuts?.[update.shortcuts.platform];
       const expected = update.shortcuts.overrides;
       if (
         !saved.body.shortcuts ||
         shortcutActions.some((action) => {
-          return confirmed[action] !== expected[action];
+          return confirmed?.[action] !== expected[action];
         })
       ) {
         throw new Error("Shortcut update was not confirmed");
       }
-      set(activeOverrides$, confirmed);
+      set(savedShortcuts$, saved.body.shortcuts);
     }
     set(initialized$, null);
     set(preferenceReload$, (value) => {
