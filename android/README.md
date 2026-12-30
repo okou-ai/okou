@@ -1523,6 +1523,33 @@ Both app Kotlin compile tasks should report `FROM-CACHE` on the second run.
 Check the new `android:versionName` in both merged manifests under
 `app/build/intermediates/merged_manifest/`, then restore `version.txt`.
 
+### Comparing cold R8 builds
+
+Compare JVM settings on the same runner and checkout. After the normal smoke
+build, run the matching command from `android/` in a fresh shell with the same
+SDK, native libraries and smoke job environment. Start with the merge queue
+job's `GRADLE_OPTS` and change only the JVM option under test. Alternate the
+two settings and repeat each at least twice. Each sample starts a fresh JVM
+and forces app Kotlin compilation, R8 and packaging.
+
+```bash
+unset OKOU_GRADLE_REMOTE_CACHE_URL OKOU_GRADLE_REMOTE_CACHE_PUSH
+./gradlew --no-daemon --no-configuration-cache --profile \
+  :app:compileReleaseKotlin --rerun :app:minifyReleaseWithR8 --rerun \
+  :app:packageRelease --rerun :app:assembleRelease
+./gradlew --no-daemon --no-configuration-cache --profile \
+  :app:compilePlayKotlin --rerun :app:minifyPlayWithR8 --rerun \
+  :app:packagePlayBundle --rerun :app:bundlePlay
+```
+
+Use `build/reports/profile/` to confirm the minifier ran and read its duration.
+Parallel task logs can interleave. Compare build and task times separately.
+Reverse the order on a second runner and verify DEX, resources and each package's
+mapping. In the [JDK 21 trials](https://github.com/okou-ai/okou/issues/61411),
+C1-only compilation slowed both variants by over 30% in R8. Reducing JIT
+compiler threads from four to three failed to reproduce the initial speedup
+on a second pair of runners.
+
 ## Distribution builds
 
 Run either command from `android/` with complete Git history.
