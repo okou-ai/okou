@@ -109,30 +109,27 @@ internal class SendMotionTest : CoreUiContentFixture() {
         }
 
     @Test
-    fun farGlideStartsOneScreenAwayWithoutLayingOutTheKnownHiddenRows() {
-        showReverseList(count = 40) { if (it == 0) 16.dp else 60.dp }
+    fun farGlideSkipsHiddenRowsButMeasuresTheEnteringRowBeforeMovement() {
+        // Five rows span one screen. Row four enters on the first moving frame.
+        showReverseList(count = 40, height = 320.dp) { 64.dp }
         val recent = compose.runOnIdle { measured.filterKeys { it <= 4 } }
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
         compose.withManualClock {
-            val offset = state.layoutInfo.viewportSize.height - recent.values.sum()
             compose.runOnIdle {
                 measured.clear()
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
                 assertEquals(5, state.firstVisibleItemIndex)
-                assertEquals(offset, state.firstVisibleItemScrollOffset)
+                assertEquals(0, state.firstVisibleItemScrollOffset)
                 assertTrue(
                     "Initial layout measured ${measured.keys}",
-                    measured.keys.none { it in recent },
-                )
-            }
-            compose.mainClock.advanceTimeUntil { state.firstVisibleItemScrollOffset < offset }
-            compose.runOnIdle {
-                assertEquals(5, state.firstVisibleItemIndex)
-                // The adjacent row may be prefetched as scrolling starts.
-                assertTrue(
-                    "First movement measured ${measured.keys}",
                     measured.keys.none { it < 4 },
                 )
+                measured.clear()
+            }
+            compose.mainClock.advanceTimeUntil { state.firstVisibleItemIndex < 5 }
+            compose.runOnIdle {
+                assertEquals(4, state.firstVisibleItemIndex)
+                assertFalse("First movement measured ${measured.keys}", 4 in measured)
             }
         }
         compose.waitForIdle()
