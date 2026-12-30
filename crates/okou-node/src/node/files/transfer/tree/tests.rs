@@ -1948,3 +1948,218 @@ async fn raw_and_invalid_packed_blocks_respect_the_declared_file_length() {
         }
     }
 }
+
+#[tokio::test]
+async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_open_modes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dst = tmp.path().join("dst");
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (mut peer, io) = duplex(8192);
+    let send = async {
+        // Send a short single-frame window containing a nested empty/link-only
+        // subtree plus a file whose payload truncates before COMMIT.
+        frame::write_json(
+            &mut peer,
+            &vec![
+                directory("", 0o555),
+                directory("empty", 0o755),
+                directory("deep", 0o755),
+                json!({"link": ["sym", "target"]}),
+                json!("leave"),
+                json!("leave"),
+                file("part"),
+                json!("leave"),
+            ],
+        )
+        .await
+        .unwrap();
+        let req: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(req.copy, vec![0]);
+        // Drop the peer before sending payload/COMMIT to cancel after build_plan.
+        drop(peer);
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
+    assert!(result.is_err());
+    // Staging the single-file batch materialized `dst` with temporary owner-write
+    // access. Dropping the aborted plan must not be blocked by an Arc cycle from
+    // `empty`/`deep`, so WriteDirectory::drop must restore mode 0o555 and leave
+    // no staging file behind.
+    let mode = fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o555);
+    assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
+    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Also test aborting after a 0o555 directory has already been opened in an
+    // earlier window while window 2 has deferred nested empty subtrees.
+    let dst2 = tmp.path().join("dst2");
+    let dest2 = Target::pin(dst2.clone()).await.unwrap();
+    let (mut peer, io) = duplex(8192);
+    let send2 = async {
+        frame::write_json(&mut peer, &vec![directory("", 0o555), file("first")])
+            .await
+            .unwrap();
+        let req: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(req.copy, vec![0]);
+        peer.write_all(b"abc").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMITTED
+        );
+        // Window 2 attaches nested deferred subdirectories to the already-open
+        // 0o555 root, then disconnects before sending the file payload.
+        frame::write_json(
+            &mut peer,
+            &vec![
+                directory("empty", 0o755),
+                directory("deep", 0o755),
+                json!("leave"),
+                json!("leave"),
+                file("second"),
+                json!("leave"),
+            ],
+        )
+        .await
+        .unwrap();
+        let req: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(req.copy, vec![0]);
+        drop(peer);
+    };
+    let (result2, ()) = tokio::join!(receive::tree(io, dest2, None, MAX_DIRECTORIES), send2);
+    assert!(result2.is_err());
+    // The already-opened 0o555 root must have been dropped (not pinned by an
+    // Arc cycle), running WriteDirectory::drop and restoring mode 0o555.
+    let mode = fs::metadata(&dst2).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o555);
+    // Restore owner write so tempdir cleanup succeeds.
+    fs::set_permissions(&dst2, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(fs::read(dst2.join("first")).unwrap(), b"abc");
+}
+
+#[tokio::test]
+async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors() {
+    use nix::sys::resource::{Resource, setrlimit};
+    use std::os::unix::fs::MetadataExt;
+
+    const CHILD: &str = "OKOU_TREE_DEFERRED_OPEN_LEAF_FD_LIMIT";
+    const DEPTH: usize = 60;
+    if std::env::var_os(CHILD).is_some() {
+        // Opening all 60 unchanged existing ancestors alongside root and the
+        // already-open leaf exceeds this 64-FD limit; keeping ancestors unopened
+        // stays well below it.
+        setrlimit(Resource::RLIMIT_NOFILE, 64, 64).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path().join("dst");
+        let mut dir_paths = vec![dst.clone()];
+        let mut leaf_dir = dst.clone();
+        for i in 0..DEPTH {
+            leaf_dir = leaf_dir.join(format!("d{i}"));
+            dir_paths.push(leaf_dir.clone());
+        }
+        fs::create_dir_all(&leaf_dir).unwrap();
+        fs::write(leaf_dir.join("leaf"), b"old").unwrap();
+        let stamped_dir = |name: &str, path: &Path| {
+            let meta = fs::metadata(path).unwrap();
+            json!({"directory":[name,[0, meta.mtime(), meta.mtime_nsec() as u32, meta.mode() & 0o7777]]})
+        };
+
+        let file_size = MAX_BYTES + 1;
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let send = async move {
+            // Window 0 enters 60 existing directories and replaces a large file
+            // in the deepest leaf, triggering open_leaf_existing while leaving
+            // d0..d58 unopened.
+            let mut window0 = Vec::with_capacity(DEPTH + 2);
+            window0.push(stamped_dir("", &dir_paths[0]));
+            for (i, path) in dir_paths.iter().enumerate().skip(1) {
+                window0.push(stamped_dir(&format!("d{}", i - 1), path));
+            }
+            window0.push(stamped_file("leaf", file_size, 1710000000, 2));
+            frame::write_json(&mut peer, &window0).await.unwrap();
+            assert_eq!(
+                frame::read_json::<Value>(&mut peer).await.unwrap(),
+                json!({"copy":[0],"compare":[]})
+            );
+            let zeros = vec![0u8; 64 * 1024];
+            let mut remaining = (file_size - 4) as usize;
+            while remaining > 0 {
+                let n = remaining.min(zeros.len());
+                peer.write_all(&zeros[..n]).await.unwrap();
+                remaining -= n;
+            }
+            peer.write_all(b"tail").await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                stream::COMMITTED
+            );
+
+            // Window 1 has no copied files, creates a new empty child inside the
+            // already-open leaf, and leaves all 60 directories + root.
+            let mut window1 = Vec::with_capacity(DEPTH + 3);
+            window1.push(directory("new_empty", 0o755));
+            window1.push(json!("leave"));
+            window1.extend(std::iter::repeat_n(json!("leave"), DEPTH + 1));
+            frame::write_json(&mut peer, &window1).await.unwrap();
+            assert_eq!(
+                frame::read_json::<Value>(&mut peer).await.unwrap(),
+                json!({"copy":[],"compare":[]})
+            );
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                stream::COMMITTED
+            );
+        };
+        let (received, ()) = tokio::join!(receive::tree(io, dest, None, 16), send);
+        let received = received.unwrap();
+        assert_eq!(received.files, 1);
+        assert_eq!(received.manifest_windows, 2);
+        assert!(leaf_dir.join("new_empty").is_dir());
+        let mut f = fs::File::open(leaf_dir.join("leaf")).unwrap();
+        assert_eq!(f.metadata().unwrap().len(), file_size);
+        let mut tail = [0u8; 4];
+        std::io::Seek::seek(&mut f, std::io::SeekFrom::End(-4)).unwrap();
+        std::io::Read::read_exact(&mut f, &mut tail).unwrap();
+        assert_eq!(&tail, b"tail");
+        return;
+    }
+
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "node::files::transfer::tree::tests::deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors",
+        ])
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn scratch_buffer_growth_stays_bounded_by_max_bytes() {
+    let max = MAX_BYTES as usize;
+    let mut buf = Vec::new();
+    ensure_scratch_len(&mut buf, 16 * 1024);
+    assert_eq!(buf.len(), 16 * 1024);
+    assert_eq!(buf.capacity(), 16 * 1024);
+
+    // Growing just under MAX_BYTES and then up to MAX_BYTES must cap at MAX_BYTES
+    // instead of doubling to 2 * MAX_BYTES.
+    ensure_scratch_len(&mut buf, max - 4096);
+    assert_eq!(buf.len(), max - 4096);
+    assert_eq!(buf.capacity(), max - 4096);
+
+    ensure_scratch_len(&mut buf, max);
+    assert_eq!(buf.len(), max);
+    assert_eq!(buf.capacity(), max);
+
+    // Shrinking requests reuse the existing allocation without reallocating.
+    let ptr = buf.as_ptr();
+    ensure_scratch_len(&mut buf, 4096);
+    assert_eq!(buf.as_ptr(), ptr);
+    assert_eq!(buf.capacity(), max);
+}
