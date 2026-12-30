@@ -114,6 +114,34 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
+    fun growingTheViewportWhilePinningTheReplyDoesNotShiftTheReadingOffset() {
+        val body = (1..36).joinToString("\n\n") { "Paragraph $it" }
+        val entry = ConversationMessage(testReply(body))
+        val position = LazyListState(1, 32)
+        var height by mutableStateOf(160.dp)
+        compose.setOkouContent {
+            Box(Modifier.wrapContentHeight().height(height)) { Timeline(entry, position) }
+        }
+        val paragraph = text("Paragraph 34")
+        paragraph.assertIsDisplayed()
+        fun reply() = position.layoutInfo.visibleItemsInfo.single { it.key == entry.key }
+        val (offset, size) =
+            onIdle {
+                val row = reply()
+                position.requestScrollToItem(row.index + 1, -(row.offset + row.size))
+                height = 280.dp
+                row.offset to row.size
+            }
+        paragraph.assertIsDisplayed()
+        onIdle {
+            val row = reply()
+            assertTrue(row.size > size)
+            assertEquals(offset, row.offset)
+        }
+        text("Paragraph 1").assertDoesNotExist()
+    }
+
+    @Test
     fun findCanRevealAnInitiallyDistantBlock() {
         val entry = ConversationMessage(testReply(mixedReply(6)))
         var highlight by mutableStateOf<ConversationFindHighlight?>(null)

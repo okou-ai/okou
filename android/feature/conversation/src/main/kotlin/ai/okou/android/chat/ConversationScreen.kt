@@ -2133,9 +2133,12 @@ internal fun LazyListState.replyHeightFromEnd(
     viewportHeight: Int,
 ): Int {
     val first = firstVisibleItemIndex
-    // Coming from an older message exposes the top first. A negative offset instead pins
-    // the existing top during a resize (see keepReplyTop), so keep the measured suffix.
-    if (first > itemIndex && firstVisibleItemScrollOffset >= 0) return Int.MAX_VALUE
+    // keepReplyTop temporarily anchors the next item at a negative offset. Request only
+    // one pixel so the mounted suffix stays intact. Adding a group during this measure
+    // would move the pinned text. Refill the buffer once the bottom offset is restored.
+    if (first == itemIndex + 1 && firstVisibleItemScrollOffset < 0) return 1
+    // Coming from an older message exposes the top first.
+    if (first > itemIndex) return Int.MAX_VALUE
     val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
     // Grow half a screen at a time, keeping at least half a screen ahead.
     val step = (viewportHeight / 2).coerceAtLeast(1)
