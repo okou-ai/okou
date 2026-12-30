@@ -74,7 +74,7 @@
       "allArtifacts": "全部成果",
       "gitChanges": "Git 變更",
       "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
-      "sidebarDescription": "點選連接器、裝置或成果，就能在這裡查看詳情。",
+      "sidebarDescription": "點選側邊欄中的裝置或成果，即可在這裡查看。",
       "sidebarOpenChat": "要開啟對話，請按住 {{modifier}} 再點選。",
       "sidebarTitle": "從側邊欄開啟",
       "title": "在右側開啟"
@@ -144,20 +144,23 @@
       "searchWorkspace": "搜尋工作區",
       "showChatList": "顯示聊天列表",
       "workspace": {
+        "addConnector": "新增連接器",
         "attention": "需要處理",
         "createMenu": "更多新增選項",
         "earlier": "更早",
         "hide": "收合側邊欄",
+        "more": "{{name}} 的更多選項",
         "newConnector": "新增連接器",
         "newDevice": "新增裝置",
         "newProject": "新增專案",
-        "notConnected": "未連線",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
-        "unavailable": "暫時無法使用"
+        "unavailable": "暫時無法使用",
+        "unpaired": "未配對",
+        "updates": "有更新"
       },
       "workspaceSwitcher": {
         "create": "建立工作區",

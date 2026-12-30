@@ -75,7 +75,7 @@
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",
       "openChat": "Maintenez la touche {{modifier}} enfoncée et cliquez sur une discussion dans la barre latérale pour l’ouvrir ici.",
-      "sidebarDescription": "Cliquez sur un connecteur, un appareil ou un artéfact pour l’afficher ici.",
+      "sidebarDescription": "Cliquez sur un appareil ou un artéfact pour l’afficher ici.",
       "sidebarOpenChat": "Pour les discussions, maintenez {{modifier}} enfoncé pendant le clic.",
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
@@ -145,20 +145,23 @@
       "searchWorkspace": "Rechercher dans l’espace de travail",
       "showChatList": "Afficher la liste des chats",
       "workspace": {
+        "addConnector": "Ajouter un connecteur",
         "attention": "Action requise",
         "createMenu": "Autres options de création",
         "earlier": "Plus tôt",
         "hide": "Masquer la barre latérale",
+        "more": "Plus d’options pour {{name}}",
         "newConnector": "Nouveau connecteur",
         "newDevice": "Nouvel appareil",
         "newProject": "Nouveau projet",
-        "notConnected": "Non connecté",
         "open": "Afficher la barre latérale",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
         "searchChats": "Rechercher des discussions",
         "searchConnectors": "Rechercher des connecteurs",
         "skills": "Compétences",
-        "unavailable": "Indisponible"
+        "unavailable": "Indisponible",
+        "unpaired": "Non jumelé",
+        "updates": "Mises à jour"
       },
       "workspaceSwitcher": {
         "create": "Créer un espace de travail",

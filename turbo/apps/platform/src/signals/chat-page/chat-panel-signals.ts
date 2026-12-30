@@ -74,9 +74,9 @@ export interface MessageListSignals {
   readonly imageNavigation: ThreadImageNavigationSignals;
   readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly subscribeBrowserSessions$: Command<void, [AbortSignal]>;
-  readonly hasEvents$: Computed<Promise<boolean>>;
+  readonly hasEvents$: Computed<boolean>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
-  readonly runFinished$: Computed<Promise<boolean>>;
+  readonly runFinished$: Computed<boolean>;
   readonly donePhrase$: Computed<Promise<string>>;
   /** Call on every transcript scroll; loads once scrolling settles near the top. */
   readonly loadEarlierGroupsAfterScroll$: Command<
@@ -166,9 +166,9 @@ export interface ChatPanelSignals {
   readonly imageNavigation: ThreadImageNavigationSignals;
   readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
 
-  readonly hasEvents$: Computed<Promise<boolean>>;
+  readonly hasEvents$: Computed<boolean>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
-  readonly runFinished$: Computed<Promise<boolean>>;
+  readonly runFinished$: Computed<boolean>;
   /** Call on every transcript scroll; loads once scrolling settles near the top. */
   readonly loadEarlierGroupsAfterScroll$: Command<
     Promise<boolean>,

@@ -603,7 +603,7 @@ Unsigned development and CI apps keep production updates disabled.
 Changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
 input is never replayed after a timeout. Signed builds silently check for optional
-updates when chat becomes available and every six hours thereafter. A missed
+updates when chat becomes available and every 24 hours thereafter. A missed
 check runs once on wake. The sidebar offers the native update dialog. Installing
 an optional release requires local confirmation or an explicit remote request
 from the owner. Remote installs wait for active

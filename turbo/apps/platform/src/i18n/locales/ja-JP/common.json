@@ -74,7 +74,7 @@
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
       "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
-      "sidebarDescription": "コネクター、デバイス、アーティファクトをクリックすると、ここに表示されます。",
+      "sidebarDescription": "デバイスまたはアーティファクトをクリックすると、ここに表示されます。",
       "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
@@ -144,20 +144,23 @@
       "searchWorkspace": "ワークスペースを検索",
       "showChatList": "チャットリストを表示",
       "workspace": {
+        "addConnector": "コネクタを追加",
         "attention": "要確認",
         "createMenu": "その他の作成オプション",
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
+        "more": "{{name}} のその他のオプション",
         "newConnector": "新しいコネクタ",
         "newDevice": "新しいデバイス",
         "newProject": "新しいプロジェクト",
-        "notConnected": "未接続",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
-        "unavailable": "利用できません"
+        "unavailable": "利用できません",
+        "unpaired": "未ペアリング",
+        "updates": "アップデート"
       },
       "workspaceSwitcher": {
         "create": "ワークスペースの作成",

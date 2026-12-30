@@ -16,7 +16,7 @@ import { ChevronDown, Edit, FolderPlus, Monitor, Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import { workspaceNewChatOptions$ } from "../../signals/okou-page/nav.ts";
-import { createSidebarConnector$ } from "../../signals/okou-page/workspace-directory.ts";
+import { changeConnectorPickerOpen$ } from "../../signals/okou-page/workspace-connector-picker.ts";
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
@@ -27,7 +27,7 @@ export function WorkspaceCreateMenu() {
   const { t } = useTranslation();
   const options = useGet(workspaceNewChatOptions$);
   const openProject = useSet(openProjectEditor$);
-  const createConnector = useSet(createSidebarConnector$);
+  const changePickerOpen = useSet(changeConnectorPickerOpen$);
   const { newChat, newProject } = GLOBAL_KEYBOARD_SHORTCUTS;
   const projectShortcut = newProject.isEnabled();
   const chatLabel = t(($) => {
@@ -117,8 +117,9 @@ export function WorkspaceCreateMenu() {
               })}
             </DialogTrigger>
             <DropdownMenuItem
+              aria-haspopup="dialog"
               onClick={() => {
-                createConnector();
+                changePickerOpen(true);
               }}
             >
               <Plug aria-hidden />

@@ -1,3 +1,8 @@
+import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
+import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
+import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
 import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -6,12 +11,14 @@ import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { activeRoute$ } from "../active-route.ts";
 import {
   createArtifactDirectory,
+  catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
+  builtinConnectorsReloadVersion$,
   connectorCatalogStatusBySlug$,
   createDebouncedCatalogKeyword,
   subscribeBuiltinConnectorChanges$,
@@ -34,16 +41,36 @@ import {
 import {
   customConnectors$,
   openCustomConnectorCreateDialog$,
+  setCustomConnectorCreateField$,
 } from "./settings/custom-connectors.ts";
 import {
   desktopWorkspaceMode$,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
+const artifactCatalogFilters = [
+  "favorites",
+  ...catalogCategories,
+  "shared-thread",
+] as const;
 export const directoryFilters = {
-  connectors: ["all", "connected", "attention", "available"],
-  devices: ["all", "online", "offline"],
-  artifacts: ["all", "today", "yesterday", "earlier"],
+  connectors: ["all", "connected", "attention", "custom"],
+  devices: [
+    "all",
+    "mine",
+    "shared",
+    "online",
+    "offline",
+    "unpaired",
+    "updates",
+  ],
+  artifacts: [
+    "all",
+    "today",
+    "yesterday",
+    "earlier",
+    ...artifactCatalogFilters,
+  ],
 } as const satisfies Record<
   Exclude<SidebarSection, "chats">,
   readonly string[]
@@ -54,10 +81,6 @@ type DirectoryFilter =
 
 export const directorySearch$ = computed((get) => {
   return get(sidebarSearchParams$).get("sb_search") ?? "";
-});
-export const connectorLimit$ = computed((get) => {
-  const limit = Number(get(sidebarSearchParams$).get("sb_limit"));
-  return Number.isSafeInteger(limit) && limit > 0 ? limit : 50;
 });
 export const directoryFilter$ = computed((get): DirectoryFilter => {
   const section = get(sidebarSection$);
@@ -75,7 +98,6 @@ export const directoryFilter$ = computed((get): DirectoryFilter => {
 export const filterDirectory$ = command(
   ({ get, set }, filter: DirectoryFilter) => {
     const params = new URLSearchParams(get(sidebarSearchParams$));
-    params.delete("sb_limit");
     if (filter === "all") {
       params.delete("sb_filter");
     } else {
@@ -84,12 +106,6 @@ export const filterDirectory$ = command(
     set(replaceSidebarParams$, params);
   },
 );
-
-export const showMoreConnectors$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(sidebarSearchParams$));
-  params.set("sb_limit", String(get(connectorLimit$) + 50));
-  set(replaceSidebarParams$, params);
-});
 
 const artifactSearch = createDebouncedCatalogKeyword(
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
@@ -101,13 +117,20 @@ const artifactKeyword$ = computed((get) => {
 });
 export const sidebarCatalog = createArtifactDirectory(
   artifactSearch.debouncedFor(artifactKeyword$),
+  computed((get) => {
+    const filter = get(directoryFilter$);
+    return (
+      artifactCatalogFilters.find((key) => {
+        return key === filter;
+      }) ?? null
+    );
+  }),
 );
 
 export const searchDirectory$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const params = new URLSearchParams(get(sidebarSearchParams$));
-    params.delete("sb_limit");
     if (search) {
       params.set("sb_search", search);
     } else {
@@ -159,7 +182,23 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-const sidebarBuiltins$ = computed(async (get) => {
+// Read display identities in one request. Membership and permission checks
+// still use the account inventory, never the label displayed on a row.
+export const directoryAccounts$ = computed(async (get) => {
+  get(builtinConnectorsReloadVersion$);
+  get(customConnectorAccountProjectionVersion$);
+  const { body } = await accept(
+    get(apiClient$)(chatConnectorAccessContract).memberOverview({ query: {} }),
+    [200],
+  );
+  return new Map(
+    body.map(({ target, accounts }) => {
+      return [connectorAccountTargetKey(target), accounts];
+    }),
+  );
+});
+
+export const sidebarBuiltins$ = computed(async (get) => {
   const catalog = await get(connectorCatalogStatusBySlug$);
   return [...catalog.values()];
 });
@@ -187,11 +226,13 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 type Resource =
-  | { type: "connector"; connectorSlug: string }
-  | { type: "connector"; customConnectorId: string }
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
-  | { type: "artifact" | "sharedThread"; artifactId: string };
+  | {
+      type: "artifact" | "sharedThread";
+      artifactId: string;
+      artifactSource?: "favorite";
+    };
 
 export const openDirectoryResource$ = command(
   ({ get, set }, resource: Resource) => {
@@ -208,15 +249,12 @@ export const openDirectoryResource$ = command(
   },
 );
 
-const previewCreatedConnector$ = command(
-  ({ set }, customConnectorId: string) => {
-    set(openDirectoryResource$, { type: "connector", customConnectorId });
-  },
-);
-
-export const createSidebarConnector$ = command(({ set }) => {
+export const createSidebarConnector$ = command(({ set }, name: string) => {
   set(setSidebarDrawerOpen$, false);
-  set(openCustomConnectorCreateDialog$, previewCreatedConnector$);
+  set(openCustomConnectorCreateDialog$, "workspace");
+  if (name.trim()) {
+    set(setCustomConnectorCreateField$, "displayName", name.trim());
+  }
 });
 
 export const directoryPanel$ = computed((get) => {
@@ -225,7 +263,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "connector" || type === "device" || type === "sharedThread"
-    ? type
-    : null;
+  return type === "device" || type === "sharedThread" ? type : null;
 });

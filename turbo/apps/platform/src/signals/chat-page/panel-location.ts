@@ -8,9 +8,8 @@ import { panelRouteParams$, panelSearchParams$, sideChatId } from "../route.ts";
 // or device tab must leave its enclosing panel alive.
 export const panelOwnerKeys = {
   start: [],
-  connector: ["connectorSlug", "customConnectorId"],
   device: ["deviceId"],
-  sharedThread: ["artifactId"],
+  sharedThread: ["artifactId", "artifactSource"],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
   mail: ["threadId"],

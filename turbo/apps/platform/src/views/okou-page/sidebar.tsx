@@ -193,6 +193,7 @@ export function AccountDropdownContainer({
     <AccountDropdown
       onAccountAction={onAccountAction}
       expanded={expanded}
+      afterAccount={expanded && <MacUpdateReminder inline />}
       showSubscriptionEntry
       showKeyboardShortcuts
     />
@@ -247,7 +248,7 @@ function RailItemContent({
   );
 }
 
-export function MacUpdateReminder() {
+function MacUpdateReminder({ inline = false }: { readonly inline?: boolean }) {
   const { t } = useTranslation();
   const version = useGet(availableMacUpdate$);
   const openPanel = useSet(openMacPanel$);
@@ -255,29 +256,43 @@ export function MacUpdateReminder() {
     return null;
   }
 
+  const label = t(($) => {
+    return $.thisMac.update;
+  });
+  const icon = (
+    <>
+      <Download />
+      <span
+        aria-hidden="true"
+        className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary"
+      />
+    </>
+  );
   return (
     <TooltipHint
-      side="right"
+      side={inline ? "top" : "right"}
       delay={200}
       render={
         <Button
+          type="button"
+          aria-label={label}
           variant="quiet"
-          className="group h-auto w-full shrink-0 flex-col gap-0.5 p-0 hover:bg-transparent active:bg-transparent [&_svg]:size-4.75"
+          size={inline ? "icon" : "default"}
+          iconSize="lg"
+          className={
+            inline
+              ? "shrink-0"
+              : "group h-auto w-full shrink-0 flex-col gap-0.5 p-0 hover:bg-transparent active:bg-transparent"
+          }
           onClick={() => {
             openPanel("updates");
           }}
         >
-          <RailItemContent
-            caption={t(($) => {
-              return $.thisMac.update;
-            })}
-          >
-            <Download size={19} className="shrink-0 opacity-70" />
-            <span
-              aria-hidden="true"
-              className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary"
-            />
-          </RailItemContent>
+          {inline ? (
+            icon
+          ) : (
+            <RailItemContent caption={label}>{icon}</RailItemContent>
+          )}
         </Button>
       }
     >

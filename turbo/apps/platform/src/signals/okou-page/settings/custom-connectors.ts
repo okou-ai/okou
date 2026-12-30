@@ -10,7 +10,7 @@ import {
   type AuthorizationWindowAccount,
   type AuthorizationWindowRequest,
 } from "./authorization-window.ts";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { openIsolatedWindow } from "@okouai/ui";
 import {
   authorizeDesktopConnector,
@@ -137,8 +137,12 @@ const finishCustomConnectorMutation$ = command(
     toast.success(args.toastMessage);
     if (get(internalDialog$) === args.dialog) {
       set(closeCustomConnectorDialog$);
-      if (args.createdId && args.dialog.kind === "create") {
-        set(args.dialog.onCreated$, args.createdId);
+      if (
+        args.createdId &&
+        args.dialog.kind === "create" &&
+        args.dialog.origin === "directory"
+      ) {
+        set(showCreatedDirectoryConnector$, args.createdId);
       }
     }
   },
@@ -688,7 +692,7 @@ export const submitCustomConnectorConnection$ = command(
 
 type DialogState =
   | { kind: "none" }
-  | { kind: "create"; onCreated$: Command<void, [string]> }
+  | { kind: "create"; origin: "directory" | "workspace" }
   | { kind: "edit"; connector: CustomConnectorResponse }
   | { kind: "share"; connector: CustomConnectorResponse; mode: AccessMode }
   | { kind: "delete"; connector: CustomConnectorResponse };
@@ -769,13 +773,10 @@ const openCustomConnectorFormDialog$ = command(
 );
 
 export const openCustomConnectorCreateDialog$ = command(
-  (
-    { set },
-    onCreated$: Command<void, [string]> = showCreatedDirectoryConnector$,
-  ) => {
+  ({ set }, origin: "directory" | "workspace" = "directory") => {
     set(
       openCustomConnectorFormDialog$,
-      { kind: "create", onCreated$ },
+      { kind: "create", origin },
       CREATE_FORM_DEFAULTS,
     );
   },
