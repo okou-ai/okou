@@ -130,8 +130,8 @@ function DesktopPrompt({
   }
   return (
     <div className="grid w-full max-w-xs justify-items-center gap-4 text-center">
-      <Monitor className="opacity-70" size={26} aria-hidden />
-      <p role="status" className="text-sm opacity-70">
+      <Monitor className="text-muted-foreground" size={26} aria-hidden />
+      <p role="status" className="text-sm text-muted-foreground">
         {typeof phase === "object"
           ? t(
               ($) => {
@@ -581,14 +581,14 @@ export function RemoteDesktop({
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "absolute inset-0 flex items-center justify-center bg-[#000000] [container-type:size]",
+            "absolute inset-0 flex items-center justify-center [container-type:size]",
             !connected && "invisible",
           )}
         />
         {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-on-filled"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-muted-foreground"
           >
             {t(($) => {
               if (catalog.selected) {

@@ -62,8 +62,13 @@ vi.mock("ghostty-web", () => {
       loadAddon() {}
       private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
-      constructor({ theme }: { theme: { background: string } }) {
+      constructor({
+        theme,
+      }: {
+        theme: { background: string; foreground: string };
+      }) {
         this.canvas.style.backgroundColor = theme.background;
+        this.canvas.style.color = theme.foreground;
       }
       open(element: HTMLElement) {
         this.keyboard.setAttribute("aria-label", "Terminal input");
@@ -3572,9 +3577,15 @@ test("the fullscreen computer panel clears the Mac window controls until restore
   }
 });
 
-test.each(["agent", "terminal"])(
-  "the %s panel centers the unscaled canvas on a matching black background",
-  async (tab) => {
+test.each([
+  ["agent", "light", "#fdf6e3", "#657b83"],
+  ["terminal", "light", "#fdf6e3", "#657b83"],
+  ["agent", "dark", "#002b36", "#839496"],
+  ["terminal", "dark", "#002b36", "#839496"],
+] as const)(
+  "the %s panel centers the unscaled Solarized %s canvas on matching margins",
+  async (tab, theme, backgroundColor, color) => {
+    context.mocks.data.userPreferences({ theme });
     const connectionId = crypto.randomUUID();
     const agent = tab === "agent";
     mockDevice(connectionId, false, agent);
@@ -3593,11 +3604,12 @@ test.each(["agent", "terminal"])(
 
     expect(surface).toHaveStyle({
       display: "flex",
-      backgroundColor: "#000000",
+      backgroundColor,
       paddingBlock: "8px",
     });
     expect(canvas).toHaveStyle({
-      backgroundColor: "#000000",
+      backgroundColor,
+      color,
       margin: "auto",
       flex: "none",
     });

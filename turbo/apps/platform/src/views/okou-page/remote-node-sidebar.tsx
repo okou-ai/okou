@@ -361,11 +361,7 @@ function NodeTabs({
     <TabsList
       aria-label={title}
       variant="plain"
-      className={cn(
-        "h-8 min-w-0 flex-1 justify-start [&>[role=tab]]:px-2 [&>[role=tab]]:text-[13px] [&>[role=tab][data-active]]:bg-transparent [&>[role=tab][data-active]:hover]:bg-state-hover @max-md:[&>[role=tab]]:gap-1 @max-md:[&>[role=tab]]:px-1",
-        tab !== "dashboard" &&
-          "text-on-filled/40 [&>[role=tab]]:text-on-filled/70 [&>[role=tab][data-active]]:text-on-filled [&>[role=tab]:hover]:bg-on-filled/10 [&>[role=tab]:hover]:text-on-filled",
-      )}
+      className="h-8 min-w-0 flex-1 justify-start [&>[role=tab]]:px-2 [&>[role=tab]]:text-[13px] [&>[role=tab][data-active]]:bg-transparent [&>[role=tab][data-active]:hover]:bg-state-hover @max-md:[&>[role=tab]]:gap-1 @max-md:[&>[role=tab]]:px-1"
     >
       <TooltipHint
         delay={300}
@@ -516,8 +512,6 @@ function NodeOverflow({
             variant="quiet"
             className={cn(
               !fullscreen && (connected ? "@xl:hidden" : "@lg:hidden"),
-              (fullscreen || tab !== "dashboard") &&
-                "text-on-filled/70 hover:bg-on-filled/10 hover:text-on-filled",
             )}
             aria-label={t(($) => {
               return $.settings.shared.moreOptions;
@@ -632,9 +626,8 @@ function NodeControls({
     <PanelHeader
       className={cn(
         "z-20 h-11 min-h-11 gap-1 border-divider px-2 py-1 text-foreground @max-md:gap-0 @max-md:px-1",
-        tab !== "dashboard" && "border-on-filled/15",
         fullscreen &&
-          "absolute end-3 top-3 rounded-xl border border-on-filled/15 bg-[#242321]/95 px-1 shadow-md",
+          "absolute end-3 top-3 rounded-xl border bg-background/95 px-1 shadow-md",
       )}
     >
       {!fullscreen && <NodeTabs {...navigation} />}
@@ -655,10 +648,7 @@ function NodeControls({
       {!fullscreen && (
         <div
           className={cn(
-            "@lg:ms-1 @lg:border-s @lg:ps-1",
-            tab === "dashboard"
-              ? "border-divider"
-              : "border-on-filled/15 [&_:is(a,button)]:text-on-filled/70 [&_:is(a,button):hover]:bg-on-filled/10 [&_:is(a,button):hover]:text-on-filled",
+            "border-divider @lg:ms-1 @lg:border-s @lg:ps-1",
             connected
               ? "@max-xl:[&_[data-slot=panel-open-window]]:hidden"
               : "@max-lg:[&_[data-slot=panel-open-window]]:hidden",
@@ -719,10 +709,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           }
         }}
         render={<PanelBody scrollable={false} />}
-        className={cn(
-          "relative flex flex-col",
-          tab !== "dashboard" && "bg-[#000000] text-on-filled",
-        )}
+        className="relative flex flex-col"
       >
         <NodeControls
           popout={popout}

@@ -575,7 +575,6 @@ function CheckAgents({ panel }: Pick<AgentPanelProps, "panel">) {
   return (
     <Button
       variant={canInstall ? "quiet" : "outline"}
-      className={canInstall ? "text-inherit hover:text-inherit" : undefined}
       size="sm"
       pending={checking}
       disabled={installation?.status === "pending"}
@@ -608,7 +607,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
           return $.localAgent.setup;
         })}
       </h2>
-      <p className="mt-1.5 wrap-anywhere opacity-70">
+      <p className="mt-1.5 wrap-anywhere text-muted-foreground">
         {t(
           ($) => {
             return $.localAgent.choose;
@@ -698,7 +697,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
         })}
       </Card>
       {hasMissingAgent && (
-        <div className="mt-4 flex flex-wrap items-center justify-center">
+        <div className="mt-4 flex flex-wrap items-center justify-center text-muted-foreground">
           {agents.length === 0 &&
             t(($) => {
               return $.localAgent.alreadyInstalled;
@@ -763,7 +762,7 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
       ) : (
         phase !== "ready" && (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
-            <p role="status" className="opacity-70">
+            <p role="status" className="text-muted-foreground">
               {info}
             </p>
             {!connecting &&
