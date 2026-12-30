@@ -5086,7 +5086,7 @@
       "appsLabel": "Apps",
       "back": "Zurück zu {{client}}",
       "changeApp": "App wechseln",
-      "changeComputer": "Computer wechseln",
+      "changeComputer": "Gerät wechseln",
       "check": "Schon verbunden? Verbindung prüfen",
       "checkHint": "Öffne die MCP-Einstellungen in {{client}}. Prüfe, ob Okou aktiviert ist und du angemeldet bist, und fahre dann fort.",
       "chooseApp": "Welche App brauchst du?",

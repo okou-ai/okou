@@ -1,6 +1,7 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  surfaceVariants,
   RadioGroup,
   Tabs,
   TabsList,
@@ -12,7 +13,6 @@ import {
   Blocks,
   BriefcaseBusiness,
   CodeXml,
-  ChevronDown,
   Monitor,
   Smartphone,
 } from "lucide-react";
@@ -27,7 +27,12 @@ import {
   navigateDeveloperGuide$,
   type DeveloperClient,
 } from "../../signals/onboarding/developer-guide.ts";
-import { GuideRow, CopyExample, SetUpLater } from "./developer-guide-parts.tsx";
+import {
+  GuideRow,
+  GuideDisclosure,
+  CopyExample,
+  SetUpLater,
+} from "./developer-guide-parts.tsx";
 import {
   emptyChatImg,
   emptyWorkflowImg,
@@ -114,6 +119,9 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
   const select = useSet(selectDeveloperClient$);
   return (
     <Tabs
+      className={surfaceVariants({
+        className: "@container min-w-0 px-5 pt-5 pb-2 sm:px-7 sm:pt-7 sm:pb-3",
+      })}
       value={client}
       onValueChange={(value) => {
         if (value === "codex" || value === "claude" || value === "cursor") {
@@ -132,11 +140,11 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
             <TabsTrigger
               key={key}
               value={key}
-              className="h-auto min-h-8 grow px-2 sm:px-3"
+              className="h-auto min-h-8 grow px-1 @[260px]:px-2 sm:px-3"
             >
               <ClientMark
                 client={key}
-                className="hidden size-4 min-[360px]:inline-flex"
+                className="hidden size-4 @[304px]:inline-flex"
               />
               {t(($) => {
                 return $.onboarding.developer.clients[key];
@@ -145,7 +153,7 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
           );
         })}
       </TabsList>
-      <TabsContent value={client} className="mt-4 grid gap-4 sm:mt-6">
+      <TabsContent value={client} className="mt-4 min-w-0 sm:mt-6">
         <CopyExample
           code
           hint={t(($) => {
@@ -158,35 +166,21 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
           })}
           text={clientCommands[client]}
         />
-        <details className="group">
-          <summary className="flex min-h-10 items-center justify-between gap-3 text-sm font-medium">
-            {t(($) => {
+        <div className="mt-5 sm:mt-6">
+          <GuideDisclosure
+            title={t(($) => {
               return $.onboarding.developer.subscriptionQuestion;
             })}
-            <ChevronDown
-              size={16}
-              className="shrink-0 group-open:rotate-180"
-              aria-hidden
-            />
-          </summary>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          >
             {t(($) => {
               return $.onboarding.developer.subscriptionAnswer;
             })}
-          </p>
-        </details>
-        <details className="group">
-          <summary className="flex min-h-10 items-center justify-between gap-3 text-sm font-medium">
-            {t(($) => {
+          </GuideDisclosure>
+          <GuideDisclosure
+            title={t(($) => {
               return $.onboarding.developer.check;
             })}
-            <ChevronDown
-              size={16}
-              className="shrink-0 group-open:rotate-180"
-              aria-hidden
-            />
-          </summary>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          >
             {t(
               ($) => {
                 return $.onboarding.developer.checkHint;
@@ -197,8 +191,8 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
                 }),
               },
             )}
-          </p>
-        </details>
+          </GuideDisclosure>
+        </div>
       </TabsContent>
     </Tabs>
   );

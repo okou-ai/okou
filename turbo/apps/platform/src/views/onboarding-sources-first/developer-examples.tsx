@@ -18,7 +18,7 @@ import {
   selectTask$,
   showingTaskPreview$,
 } from "../../signals/onboarding/developer-guide.ts";
-import { CopyExample } from "./developer-guide-parts.tsx";
+import { CopyExample, SwitchDevice } from "./developer-guide-parts.tsx";
 import { ClientMark } from "./developer-guide-visual.tsx";
 
 const taskExamples = {
@@ -105,18 +105,20 @@ export function TaskExamples({
         <h2 className="min-w-0 flex-1 text-lg font-medium wrap-anywhere">
           {name}
         </h2>
-        <Button
-          variant="quiet"
-          onClick={() => {
-            choose(null);
-          }}
-        >
-          {t(($) => {
-            return app
-              ? $.onboarding.developer.changeApp
-              : $.onboarding.developer.changeComputer;
-          })}
-        </Button>
+        {app ? (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              choose(null);
+            }}
+          >
+            {t(($) => {
+              return $.onboarding.developer.changeApp;
+            })}
+          </Button>
+        ) : (
+          <SwitchDevice />
+        )}
       </div>
       <Tabs value={active} onValueChange={select}>
         <TabsList
@@ -130,7 +132,7 @@ export function TaskExamples({
               <TabsTrigger
                 value={key}
                 key={key}
-                className="h-auto min-h-8 grow px-2 sm:px-3"
+                className="h-auto min-h-8 grow px-1 min-[360px]:px-2 sm:px-3"
               >
                 {t(($) => {
                   return $.onboarding.developer.labels[key];
@@ -139,7 +141,12 @@ export function TaskExamples({
             );
           })}
         </TabsList>
-        <TabsContent value={active} className="mt-4 sm:mt-6">
+        <TabsContent
+          value={active}
+          className={surfaceVariants({
+            className: "mt-4 min-w-0 p-5 sm:mt-6 sm:p-7",
+          })}
+        >
           <CopyExample
             text={prompt}
             label={t(($) => {
@@ -148,11 +155,6 @@ export function TaskExamples({
           />
         </TabsContent>
       </Tabs>
-      <p className="text-sm leading-6 text-muted-foreground">
-        {t(($) => {
-          return $.onboarding.developer.permission;
-        })}
-      </p>
     </>
   );
 }

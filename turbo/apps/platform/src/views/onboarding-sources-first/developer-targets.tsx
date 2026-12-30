@@ -15,7 +15,7 @@ import {
   TabsContent,
   surfaceVariants,
 } from "@okouai/ui";
-import { Laptop, RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
+import { Laptop, RefreshCw, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RemoteDeviceConnection } from "@okouai/api-contracts/contracts/remote-devices";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -49,7 +49,12 @@ import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.
 import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
 import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
-import { GuideRow, SetUpLater } from "./developer-guide-parts.tsx";
+import {
+  GuideRow,
+  GuideDisclosure,
+  SetUpLater,
+  SwitchDevice,
+} from "./developer-guide-parts.tsx";
 
 function TargetLayout({
   title,
@@ -316,6 +321,7 @@ function PhoneHandoff({ name }: { readonly name: string }) {
             <p className="max-w-full text-xl font-medium wrap-anywhere">
               {name}
             </p>
+            <SwitchDevice disabled={busy} />
           </>
         )}
         <p className="max-w-sm text-sm leading-6 text-muted-foreground sm:text-base">
@@ -375,9 +381,6 @@ function ClientPrompt({
   );
 }
 
-const disclosureClass =
-  "flex min-h-11 items-center justify-between gap-3 py-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
-
 function DeveloperInstall() {
   const { t } = useTranslation();
   return (
@@ -417,23 +420,15 @@ function DeveloperInstall() {
           <LinuxInstall />
         </TabsContent>
       </Tabs>
-      <details className="group border-t border-divider pt-2">
-        <summary className={disclosureClass}>
-          {t(($) => {
-            return $.onboarding.developer.accessQuestion;
-          })}
-          <ChevronDown
-            size={16}
-            aria-hidden
-            className="shrink-0 group-open:rotate-180"
-          />
-        </summary>
-        <p className="pb-2 text-sm leading-6 text-muted-foreground">
-          {t(($) => {
-            return $.onboarding.developer.access;
-          })}
-        </p>
-      </details>
+      <GuideDisclosure
+        title={t(($) => {
+          return $.onboarding.developer.accessQuestion;
+        })}
+      >
+        {t(($) => {
+          return $.onboarding.developer.access;
+        })}
+      </GuideDisclosure>
     </div>
   );
 }
@@ -467,18 +462,20 @@ export function DeveloperComputerStep() {
     </TargetHeader>
   );
   const phoneLink = !phone && (
-    <Button
-      variant="quiet"
-      className="h-auto min-h-11 justify-between gap-3 px-0 py-2 text-left whitespace-normal underline-offset-4 hover:bg-transparent hover:underline"
-      onClick={() => {
-        go("phone");
-      }}
-    >
-      {t(($) => {
-        return $.onboarding.developer.oneComputer;
-      })}
-      <ChevronRight aria-hidden />
-    </Button>
+    <div className="grid min-w-0 border-t border-divider">
+      <Button
+        variant="quiet"
+        className="h-auto min-h-12 max-w-full justify-self-start gap-2 px-0 py-3 text-left whitespace-normal underline-offset-4 hover:bg-transparent hover:underline"
+        onClick={() => {
+          go("phone");
+        }}
+      >
+        <Smartphone aria-hidden className="shrink-0" />
+        {t(($) => {
+          return $.onboarding.developer.oneComputer;
+        })}
+      </Button>
+    </div>
   );
   return (
     <TargetLayout
@@ -501,28 +498,21 @@ export function DeveloperComputerStep() {
             return <ComputerRow key={row.id} {...row} phone={phone} />;
           })}
           <div className="grid min-w-0 grid-cols-1">
-            <details className="group/install">
-              <summary className={disclosureClass}>
-                {t(($) => {
-                  return $.onboarding.developer.addComputer;
-                })}
-                <ChevronDown
-                  aria-hidden
-                  size={16}
-                  className="shrink-0 group-open/install:rotate-180"
-                />
-              </summary>
-              <div className="py-3">
-                <DeveloperInstall />
-              </div>
-            </details>
+            <GuideDisclosure
+              title={t(($) => {
+                return $.onboarding.developer.addComputer;
+              })}
+            >
+              <DeveloperInstall />
+            </GuideDisclosure>
             {phoneLink}
           </div>
         </>
       ) : (
         <div
           className={surfaceVariants({
-            className: "grid min-w-0 grid-cols-1 p-5 sm:p-7",
+            className:
+              "grid min-w-0 grid-cols-1 px-5 pt-5 pb-2 sm:px-7 sm:pt-7 sm:pb-3",
           })}
         >
           <div className="mb-4">{header}</div>

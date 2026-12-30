@@ -5062,7 +5062,7 @@
       "appsLabel": "アプリ",
       "back": "{{client}} に戻る",
       "changeApp": "アプリを変更",
-      "changeComputer": "パソコンを変更",
+      "changeComputer": "デバイスを切り替え",
       "check": "接続済みですか？接続を確認",
       "checkHint": "{{client}} の MCP 設定で Okou が有効でログイン済みであることを確認してから続行してください。",
       "chooseApp": "どのアプリを使いますか？",

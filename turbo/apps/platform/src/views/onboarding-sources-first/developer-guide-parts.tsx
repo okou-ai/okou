@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { useSet } from "ccstate-react";
-import { finishDeveloperGuide$ } from "../../signals/onboarding/developer-guide.ts";
+import {
+  chooseDeveloperTarget$,
+  finishDeveloperGuide$,
+} from "../../signals/onboarding/developer-guide.ts";
 import { useTranslation } from "react-i18next";
 import { Button, CopyButton, surfaceVariants } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { ChevronRight } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronRight } from "lucide-react";
 
 export function GuideRow({
   icon,
@@ -66,11 +69,7 @@ export function CopyExample({
 }) {
   const { t } = useTranslation();
   return (
-    <div
-      className={surfaceVariants({
-        className: "grid min-w-0 gap-4 p-5 sm:gap-5 sm:p-7",
-      })}
-    >
+    <div className="grid min-w-0 gap-4 sm:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium sm:text-lg">{label}</h2>
         <CopyButton
@@ -112,6 +111,46 @@ export function CopyExample({
         <p className="text-base leading-7 wrap-anywhere select-text">{text}</p>
       )}
     </div>
+  );
+}
+
+export function GuideDisclosure({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <details className="border-t border-divider [&[open]>summary>svg]:rotate-180">
+      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+        {title}
+        <ChevronDown size={16} aria-hidden className="shrink-0" />
+      </summary>
+      <div className="pb-4 text-sm leading-6 text-muted-foreground">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+export function SwitchDevice({ disabled }: { readonly disabled?: boolean }) {
+  const { t } = useTranslation();
+  const choose = useSet(chooseDeveloperTarget$);
+  return (
+    <Button
+      variant="neutral"
+      size="sm"
+      disabled={disabled}
+      onClick={() => {
+        choose(null);
+      }}
+    >
+      <ArrowLeftRight aria-hidden className="hidden min-[360px]:block" />
+      {t(($) => {
+        return $.onboarding.developer.changeComputer;
+      })}
+    </Button>
   );
 }
 

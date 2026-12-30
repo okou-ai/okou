@@ -116,6 +116,10 @@ test("developers copy the selected client's setup and choose a real computer aft
   await screen.findByText("Online");
   click(screen.getByText("Studio Mac"));
   await screen.findByRole("heading", { name: "Back to Claude Code" });
+  click(await findAction("button", "Switch device"));
+  await screen.findByText("Connect the other computer");
+  click(await screen.findByText("Studio Mac"));
+  await screen.findByRole("heading", { name: "Back to Claude Code" });
   click(await findAction("button", "Copy prompt"));
   await waitFor(() => {
     expect(clipboard.writes.at(-1)).toContain("Studio Mac");
@@ -146,10 +150,14 @@ test("phone setup skips MCP and opens the phone instructions without granting co
   ).not.toBeInTheDocument();
   click(await findAction("button", "Back"));
   click(await screen.findByText("Studio Mac"));
+  click(await findAction("button", "Switch device"));
+  await screen.findByText("Connect your computer");
+  click(await screen.findByText("Studio Mac"));
   click(await findAction("button", "Finish and show QR code"));
   await expect(
     screen.findByText("https://app.okou.ai/computers"),
   ).resolves.toBeInTheDocument();
+  expect(queryAction("button", "Switch device")).not.toBeInTheDocument();
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");

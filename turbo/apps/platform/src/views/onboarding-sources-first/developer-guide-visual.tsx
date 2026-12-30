@@ -72,6 +72,9 @@ export function GuidePath({
       ? $.onboarding.developer.phoneLabel
       : $.onboarding.developer.clients[client];
   });
+  const switchLabel = t(($) => {
+    return $.onboarding.developer.switchClient;
+  });
   const tile = surfaceVariants({
     className:
       "grid size-[min(3rem,22cqw)] place-items-center sm:size-[min(4rem,22cqw)]",
@@ -92,7 +95,7 @@ export function GuidePath({
         </span>
         <LinkLine />
         <span aria-hidden className={tile}>
-          <OkouLogomark className="size-5 overflow-visible sm:size-7 [&_path]:fill-none [&_path]:stroke-current [&_path]:stroke-[46]" />
+          <OkouLogomark className="size-6 sm:size-8" />
         </span>
         <LinkLine />
         <span aria-hidden className={tile}>
@@ -102,30 +105,7 @@ export function GuidePath({
             <Laptop className="size-6 sm:size-8" />
           )}
         </span>
-        {onSwitch ? (
-          <Button
-            variant="quiet"
-            size="sm"
-            className="-my-1.5 h-auto min-h-8 min-w-0 gap-1 px-1 text-xs whitespace-normal text-foreground sm:text-sm"
-            onClick={onSwitch}
-            showTooltip
-            aria-label={
-              t(($) => {
-                return $.onboarding.developer.switchClient;
-              }) +
-              " · " +
-              origin
-            }
-          >
-            <span className="min-w-0 wrap-anywhere">{origin}</span>
-            <ArrowLeftRight
-              aria-hidden
-              className="size-3.5 text-muted-foreground"
-            />
-          </Button>
-        ) : (
-          <span>{origin}</span>
-        )}
+        <span>{origin}</span>
         <span className="col-start-3">
           {t(($) => {
             return phone
@@ -140,6 +120,18 @@ export function GuidePath({
               : $.remoteDevices.usage.computer;
           })}
         </span>
+        {onSwitch && (
+          <Button
+            variant="neutral"
+            size="sm"
+            className="col-start-1 h-auto min-h-8 max-w-full gap-1 px-2 py-1 whitespace-normal"
+            onClick={onSwitch}
+            aria-label={switchLabel + " · " + origin}
+          >
+            <ArrowLeftRight aria-hidden className="hidden size-3.5 sm:block" />
+            {switchLabel}
+          </Button>
+        )}
       </div>
     </div>
   );
