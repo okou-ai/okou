@@ -140,6 +140,32 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun typingWhileAWrappedSuggestionOpensContinuesFromTheVisibleHeight() {
+        val prompt = "Review the remaining changes in these pull requests and report any blockers."
+        scale.floatValue = 3f
+        withField(FakeComposerConversationHost(followup = prompt)) { _, _ ->
+            val compact = cardHeight()
+            compose.runWithManualClock {
+                editor.performSemanticsAction(SemanticsActions.RequestFocus)
+                advance(432)
+                val before = cardHeight()
+                assertTrue(before > compact)
+                editor.performTextInput("A")
+                advance(32)
+                editor.assertTextEquals("A")
+                val after = cardHeight()
+                assertTrue("Typing shrank the opening card from $before to $after", after >= before)
+                advance(320)
+                assertTrue(cardHeight() > after)
+                desc(compose.activity.getString(R.string.composer_accept_followup))
+                    .assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
     fun aSuggestionBecomesActionableWithoutWaitingForMotionAtZeroScale() {
         scale.floatValue = 0f
         withField(FakeComposerConversationHost(followup = "Next steps")) { _, _ ->

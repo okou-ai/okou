@@ -195,6 +195,39 @@ private enum class SurfaceSlot {
     BottomBar,
 }
 
+/** Measurement history only. A follow-up can disappear on the first keystroke mid-animation. */
+private class SurfaceHeights {
+    var resting = 0
+    private var progress = 0f
+    private var height = 0f
+
+    fun measure(
+        compact: Int,
+        expanded: Int,
+        fraction: Float,
+        hasHint: Boolean,
+        transitionHeight: Int?,
+    ): Int {
+        if (transitionHeight != null || fraction == 0f || fraction == 1f) {
+            progress = 0f
+            return transitionHeight ?: lerp(compact, expanded, fraction)
+        }
+        if (!hasHint && progress == 0f) return lerp(compact, expanded, fraction)
+        // Carry the unrounded height through any change of target or direction. Only the
+        // remaining part of the existing composer animation belongs to the new content.
+        height =
+            when {
+                progress == 0f -> lerp(compact.toFloat(), expanded.toFloat(), fraction)
+                fraction > progress ->
+                    lerp(height, expanded.toFloat(), (fraction - progress) / (1f - progress))
+                fraction < progress -> lerp(compact.toFloat(), height, fraction / progress)
+                else -> height
+            }
+        progress = fraction
+        return height.roundToInt()
+    }
+}
+
 /**
  * Places the composer's `+`, its editor and its trailing actions as the iOS surface does, between
  * the one-line capsule (expansion 0) and the open card (expansion 1).
@@ -233,7 +266,7 @@ internal fun OkouComposerSurfaceLayout(
     content: @Composable () -> Unit,
 ) {
     // Read and written only while measuring, so it needs no snapshot state.
-    val restingHeight = remember { IntArray(1) }
+    val heights = remember { SurfaceHeights() }
     Layout(
         content = {
             Box(Modifier.layoutId(SurfaceSlot.Leading)) { leading() }
@@ -317,12 +350,12 @@ internal fun OkouComposerSurfaceLayout(
         val compactHeight =
             maxOf(
                 OkouControl.composerCompactHeight.roundToPx(),
-                if (open) restingHeight[0] else content.height,
+                if (open) heights.resting else content.height,
                 leading.height,
                 trailing.height,
                 barHeight,
             )
-        if (!open) restingHeight[0] = content.height
+        if (!open) heights.resting = content.height
         // Both hints keep their final line breaks, even when folding reverses mid-frame.
         // Only the open measurement includes the downward extension of the Use target.
         val compactHint =
@@ -346,17 +379,16 @@ internal fun OkouComposerSurfaceLayout(
             )
         val transitionHeight =
             motion?.transition?.measure(open, if (open) openHeight else compactHeight)
+        val measuredHeight =
+            heights.measure(compactHeight, openHeight, fraction, openHint != null, transitionHeight)
+        // A tall keyboard can switch to the capsule while the toolbar is still
+        // below the editor. Keep room for the new text and the remaining insets.
         val height =
-            when {
-                transitionHeight == null -> lerp(compactHeight, openHeight, fraction)
-                open -> transitionHeight
-                // A tall keyboard can switch to the capsule while the toolbar is still
-                // below the editor. Keep room for the new text and the remaining insets.
-                else -> {
+            (if (transitionHeight != null && !open) {
                     val paddedHeight = openTopPx + content.height + openBottomPx
-                    maxOf(transitionHeight, lerp(compactHeight, paddedHeight, fraction))
-                }
-            }.coerceIn(constraints.minHeight, constraints.maxHeight)
+                    maxOf(measuredHeight, lerp(compactHeight, paddedHeight, fraction))
+                } else measuredHeight)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(width, height) {
             motion?.placed(fraction, height)
             val contentY =
