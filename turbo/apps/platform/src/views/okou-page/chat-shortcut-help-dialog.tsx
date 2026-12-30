@@ -24,6 +24,7 @@ type ShortcutLabelId =
   | "movePinDown"
   | "movePinUp"
   | "newChat"
+  | "newProject"
   | "nextThread"
   | "openFirstThread"
   | "previousThread"
@@ -65,7 +66,13 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding,
     labelId: "togglePanel",
   },
-  { key: GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding, labelId: "newChat" },
+  {
+    get key() {
+      return GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding;
+    },
+    labelId: "newChat",
+  },
+  { key: GLOBAL_KEYBOARD_SHORTCUTS.newProject.binding, labelId: "newProject" },
   {
     key: GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding,
     labelId: "searchWorkspace",
@@ -231,6 +238,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     newChat: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.newChat;
     }),
+    newProject: i18n.t(($) => {
+      return $.projects.create;
+    }),
     nextThread: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.nextThread;
     }),
@@ -292,6 +302,9 @@ function localizeShortcutSections(
       title: sectionTitles[section.titleId],
       shortcuts: section.shortcuts
         .filter((shortcut) => {
+          if (shortcut.labelId === "newProject") {
+            return GLOBAL_KEYBOARD_SHORTCUTS.newProject.isEnabled();
+          }
           if (shortcut.labelId === "copyLink") {
             return (
               hasCurrentChatLink &&

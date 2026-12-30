@@ -154,9 +154,10 @@ if (
   });
 
   let menuCommand;
+  let newProject = false;
   let chatList = null;
   const menuState = () =>
-    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList);
+    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList, newProject);
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
@@ -166,8 +167,9 @@ if (
       return () => visibilityListeners.delete(listener);
     },
     applicationMenu: {
-      subscribe: (run) => {
+      subscribe: (run, capabilities) => {
         menuCommand = run;
+        newProject = capabilities?.newProject === true;
         menuState();
         return () => {
           if (menuCommand !== run) return;

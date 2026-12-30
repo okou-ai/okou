@@ -23,6 +23,7 @@ function installApplicationMenu(
 ) {
   const contents = win.webContents;
   let subscribed = false;
+  let canCreateProject = false;
   let list = null;
   let canUpdate = false;
   const active = () =>
@@ -77,7 +78,8 @@ function installApplicationMenu(
     {
       label: "File",
       submenu: [
-        pageItem("newChat", "New Chat", "Shift+Command+O"),
+        pageItem("newChat", "New Chat", "Command+N"),
+        pageItem("newProject", "Create Project…", "Shift+Command+N"),
         // Keep Command-L in the page so a focused terminal or remote
         // desktop can receive it. An explicit menu click copies this URL.
         chatItem("copyLink", {
@@ -175,6 +177,7 @@ function installApplicationMenu(
       "showShortcuts",
     ])
       item(id).enabled = page;
+    item("newProject").enabled = page && canCreateProject;
     item("toggleChatList").enabled = page && list !== null;
     item("toggleChatList").label =
       list === "shown" ? "Hide Chat List" : "Show Chat List";
@@ -203,9 +206,10 @@ function installApplicationMenu(
       update();
     }
   });
-  ipcMain.on("chat:menu-state", (event, listening, state) => {
+  ipcMain.on("chat:menu-state", (event, listening, state, newProject) => {
     if (!trustedFrame(event, contents, origin) || !ready()) return;
     subscribed = listening === true;
+    canCreateProject = newProject === true;
     list = state === "shown" || state === "hidden" ? state : null;
     update();
   });

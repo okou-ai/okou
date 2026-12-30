@@ -207,12 +207,20 @@ async function checkApplicationMenu(win) {
   await wc.executeJavaScript(`
     const menu = window.okouDesktop.applicationMenu;
     const actions = [];
-    const stopMenu = menu.subscribe(action => {
+    const onCommand = action => {
       actions.push(action);
       if (action === "toggleChatList") menu.setChatList("hidden");
-    });
+    };
+    void menu.subscribe(onCommand);
   `);
   await connected;
+  assert.equal(menuItem("newChat").enabled, true);
+  assert.equal(menuItem("newProject").enabled, false);
+  const capable = once(electron.ipcMain, "chat:menu-state");
+  await wc.executeJavaScript(
+    "void menu.subscribe(onCommand, {newProject:true});",
+  );
+  await capable;
   const visible = once(electron.ipcMain, "chat:menu-state");
   await wc.executeJavaScript('menu.setChatList("shown")');
   await visible;
@@ -221,8 +229,11 @@ async function checkApplicationMenu(win) {
   update({ canCheckForUpdates: true });
   assert.equal(menuItem("updates").enabled, true);
   const hidden = once(electron.ipcMain, "chat:menu-state");
+  assert.equal(menuItem("newChat").accelerator, "Command+N");
+  assert.equal(menuItem("newProject").accelerator, "Shift+Command+N");
   const commands = [
     "newChat",
+    "newProject",
     "searchWorkspace",
     "showShortcuts",
     "toggleChatList",
@@ -261,6 +272,7 @@ async function checkApplicationMenu(win) {
   popup.show();
   await focused;
   assert.equal(menuItem("newChat").enabled, false);
+  assert.equal(menuItem("newProject").enabled, false);
   assert.equal(copy.enabled, false);
   assert.equal(menuItem("refresh").enabled, false);
   const closed = once(popup, "closed");

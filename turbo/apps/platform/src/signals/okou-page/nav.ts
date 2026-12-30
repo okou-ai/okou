@@ -3,6 +3,7 @@ import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
+  panelRouteParams$,
   pathParams$,
   sidebarSearchParams$,
   replaceSidebarParams$,
@@ -113,7 +114,18 @@ export function isChatRoute(key: RouteKey | null): boolean {
   );
 }
 
-// Remember only the page. The router carries the current window’s pinned panel.
+// New chat replaces only the main page in the workspace sidebar layout.
+export const workspaceNewChatOptions$ = computed((get) => {
+  if (!get(workspaceSidebar$)) {
+    return undefined;
+  }
+  return {
+    panel: get(panelRouteParams$),
+    searchParams: get(sidebarSearchParams$),
+  };
+});
+
+// Only the original rail returns to a remembered page.
 type ChatRailDestination =
   | {
       readonly pathname: typeof ROUTES.home | typeof ROUTES.forYou;
@@ -137,6 +149,9 @@ const internalLastVisitedChatPage$ = state<ChatRailDestination>({
 });
 
 export const recordLastVisitedChatPage$ = command(({ get, set }) => {
+  if (get(workspaceSidebar$)) {
+    return;
+  }
   const route = get(activeRoute$);
   if (route === "home") {
     set(internalLastVisitedChatPage$, {

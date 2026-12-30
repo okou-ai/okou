@@ -449,8 +449,12 @@ test("Mac menu actions ignore the hidden guide but respect an open search dialog
   let select: ((action: DesktopMenuCommand) => void) | undefined;
   let list: "shown" | "hidden" | null = null;
   const applicationMenu: DesktopApplicationMenu = {
-    subscribe(run) {
-      select = run;
+    subscribe(run, capabilities) {
+      select = (action) => {
+        if (action !== "newProject" || capabilities.newProject) {
+          run(action);
+        }
+      };
       return () => {
         select = undefined;
       };
@@ -497,6 +501,12 @@ test("Mac menu actions ignore the hidden guide but respect an open search dialog
   await waitFor(() => {
     expect(location.pathname).toBe("/");
   });
+  choose("newProject");
+  const project = await screen.findByRole("dialog", { name: "Create Project" });
+  fireEvent.keyDown(project, { key: "Escape" });
+  await waitFor(() => {
+    expect(project).not.toBeInTheDocument();
+  });
   choose("showShortcuts");
   await expect(
     screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
@@ -522,6 +532,67 @@ function macShortcutEnvironment(mode: string) {
     });
   }
 }
+
+test.each(["Desktop", "standalone PWA"])(
+  "%s offers Command-N for chat and Command-Shift-N for project creation",
+  async (mode) => {
+    macShortcutEnvironment(mode);
+    const user = userEvent.setup({ delay: null });
+    const path = completedMarkdownReply(context, "Project notes");
+    await setupPage({ context, path });
+    const editor = await findComposerEditor();
+    const chat = await findFastControl("link", /^New chat/);
+    expect(chat).toHaveTextContent("⌘N");
+    expect(chat).toHaveAttribute(
+      "aria-keyshortcuts",
+      expect.stringContaining("Meta+N"),
+    );
+    const create = await findFastControl("button", "Create Project");
+    await user.hover(create);
+    await expect(
+      screen.findByRole("tooltip", { name: "Create Project ⌘⇧N" }),
+    ).resolves.toBeInTheDocument();
+    await user.click(editor);
+    await user.keyboard("{Meta>}{Shift>}n{/Shift}{/Meta}");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create Project",
+    });
+    expect(within(dialog).getByRole("textbox")).toHaveValue("");
+    expect(location.pathname).toBe(path);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    await user.keyboard("{Meta>}n{/Meta}");
+    await waitFor(() => {
+      expect(location.pathname).toBe("/");
+    });
+    const help = await openShortcutHelp();
+    expect(help.getByText("New chat").parentElement).toHaveTextContent(/⌘N/i);
+    expect(help.getByText("Create Project").parentElement).toHaveTextContent(
+      /⌘⇧N/i,
+    );
+  },
+);
+
+test("A browser tab leaves both new-window shortcuts to the browser", async () => {
+  macShortcutEnvironment("browser tab");
+  await setupPage({ context, path: completedMarkdownReply(context, "Notes") });
+  const editor = await findComposerEditor();
+  for (const shiftKey of [false, true]) {
+    expect(
+      fireEvent.keyDown(editor, {
+        key: "n",
+        code: "KeyN",
+        metaKey: true,
+        shiftKey,
+      }),
+    ).toBeTruthy();
+  }
+  const help = await openShortcutHelp();
+  expect(help.getByText("New chat").parentElement).toHaveTextContent(/⌘⇧O/i);
+  expect(help.queryByText("Create Project")).toBeNull();
+});
 
 test.each(["Desktop", "standalone PWA"])(
   "%s lists Command-L and copies the full page link from the composer",
