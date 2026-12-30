@@ -1606,12 +1606,11 @@ private fun ComposerInputCard(
                 hidesContent = !metrics.surfaceOpen || !controls.hasText(),
                 followup =
                     followup?.let { suggestion ->
-                        { expanded ->
+                        { presentation ->
                             ComposerFollowupHint(
                                 suggestion = suggestion,
                                 style = metrics.textStyle,
-                                expanded = expanded,
-                                open = metrics.surfaceOpen && metrics.shownTray == null,
+                                presentation = presentation,
                                 expansion = metrics.surfaceMotion.expansion,
                                 modifier =
                                     Modifier.heightIn(

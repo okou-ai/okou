@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
@@ -201,6 +203,20 @@ private enum class SurfaceSlot {
     BottomBar,
 }
 
+/** Fully covered actions must leave hit testing and TalkBack. Opaque ones need no fade layer. */
+private fun Placeable.PlacementScope.placeVisible(
+    child: Placeable,
+    x: Int,
+    y: Int,
+    opacity: Float,
+    zIndex: Float = 0f,
+) {
+    when {
+        opacity >= 1f -> child.placeRelative(x, y, zIndex)
+        opacity > 0f -> child.placeRelativeWithLayer(x, y, zIndex) { alpha = opacity }
+    }
+}
+
 /** Clip from the logical start without changing the native editor's line breaks. */
 private class DraftViewport(private val width: Int, private val height: Int) : Shape {
     override fun createOutline(
@@ -287,11 +303,17 @@ internal fun OkouComposerSurfaceLayout(
     bottomBar: (@Composable () -> Unit)? = null,
     bottomBarProgress: () -> Float = { 0f },
     hidesContent: Boolean = false,
-    followup: (@Composable (expanded: Boolean) -> Unit)? = null,
+    followup: (@Composable (FollowupPresentation) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     // Read and written only while measuring, so it needs no snapshot state.
     val heights = remember { SurfaceHeights() }
+    // Only an interactive preview belongs above the editor. A dismissed tray can still be fading.
+    val actionable =
+        followup != null &&
+            open &&
+            bottomBar == null &&
+            remember(expansion) { derivedStateOf { expansion() >= 1f } }.value
     Layout(
         content = {
             Box(Modifier.layoutId(SurfaceSlot.Leading)) { leading() }
@@ -299,8 +321,15 @@ internal fun OkouComposerSurfaceLayout(
                 content()
             }
             if (followup != null) {
-                Box(Modifier.layoutId(SurfaceSlot.CompactHint)) { followup(false) }
-                Box(Modifier.layoutId(SurfaceSlot.OpenHint)) { followup(true) }
+                Box(Modifier.layoutId(SurfaceSlot.CompactHint)) {
+                    followup(FollowupPresentation.Compact)
+                }
+                Box(Modifier.layoutId(SurfaceSlot.OpenHint)) {
+                    followup(
+                        if (actionable) FollowupPresentation.Actionable
+                        else FollowupPresentation.Preview,
+                    )
+                }
             }
             if (trailingOpen != null)
                 Box(Modifier.layoutId(SurfaceSlot.TrailingOpen)) { trailingOpen() }
@@ -430,103 +459,71 @@ internal fun OkouComposerSurfaceLayout(
                     fraction,
                 )
             val trailingX = width - inset - trailing.width
+            val bottom = height - inset
+            val toolbarY = bottom - trailing.height
             val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
             val shown = 1f - covered
-            val toolbarY = height - inset - trailing.height
-            // BasicTextField can draw an edit before the host recomposes. Use the live draft
-            // for both the hint and the editor viewport on that first frame.
-            val textLine = draftLineHeight()
+
+            // BasicTextField can draw an edit before the host recomposes. Decide which text
+            // owns the first line once, from the live draft at placement.
+            val draft = draftLineHeight()
+            val showHint = draft == null && compactHint != null && openHint != null
             val draftLine =
                 if (open && fraction < 1f && bar == null && transitionHeight == null)
-                    textLine?.roundToPx()
+                    draft?.roundToPx()
                 else null
-            val line = draftLine ?: compactHint?.height
-            val y =
+            val line = if (showHint) compactHint.height else draftLine
+            val lineTop =
                 if (line == null) contentY else lerp((compactHeight - line) / 2, hintTop, fraction)
-            fun revealAfter(bottom: Int): Float {
-                val room = openHeight - trailing.height - hintTop - bottom
+            fun revealAfter(textHeight: Int): Float {
+                val room = openHeight - trailing.height - hintTop - textHeight
                 if (room <= 0) return fraction
-                return ((toolbarY + toolbarInset - y - bottom).toFloat() / room).coerceIn(0f, 1f)
+                val clear = toolbarY + toolbarInset - lineTop - textHeight
+                return (clear.toFloat() / room).coerceIn(0f, 1f)
             }
             val modelAlpha = line?.let { revealAfter(it) } ?: fraction
-            if (textLine == null && compactHint != null && openHint != null) {
-                val target = OkouControl.minimumTarget.roundToPx()
+            if (showHint) {
                 // The bottom of the button target is empty. Only its visible line needs clearance.
+                val target = OkouControl.minimumTarget.roundToPx()
                 val lines = openHint.height - (target - compactHint.height).coerceAtLeast(0)
                 val reveal = revealAfter(lines)
-                // A discarded voice tray can still be fading out when the suggestion returns.
-                if (reveal < 1f) {
-                    if (bar == null) compactHint.placeRelative(start, y, zIndex = -2f)
-                    else
-                        compactHint.placeRelativeWithLayer(start, y, zIndex = -2f) { alpha = shown }
-                }
-                if (reveal > 0f) {
-                    // Paint under the caret while blending. Only the settled action takes taps.
-                    if (fraction == 1f && open && bar == null)
-                        openHint.placeRelative(start, y, zIndex = 1f)
-                    else
-                        openHint.placeRelativeWithLayer(start, y, zIndex = -1f) {
-                            alpha = reveal * shown
-                        }
-                }
+                if (reveal < 1f) placeVisible(compactHint, start, lineTop, shown, zIndex = -2f)
+                placeVisible(
+                    openHint,
+                    start,
+                    lineTop,
+                    reveal * shown,
+                    zIndex = if (actionable) 1f else -1f,
+                )
             }
-            if (bar == null) {
-                if (draftLine != null) {
-                    // A paste can replace the hint with several lines in one frame. The first
-                    // line fits between the controls until the toolbar has moved below it.
-                    val top = if (content.height > compactHeight) y - hintPadding else contentY
-                    val firstBottom = y + draftLine
-                    val end =
-                        if (firstBottom > toolbarY) trailingX - OkouSpace.xs.roundToPx()
-                        else width - textInset
-                    val viewport =
-                        DraftViewport(
-                            (end - start).coerceIn(0, content.width),
-                            (maxOf(firstBottom, toolbarY) - top).coerceIn(0, content.height),
-                        )
-                    content.placeRelativeWithLayer(start, top) {
-                        shape = viewport
-                        clip = true
-                    }
-                } else content.placeRelative(start, contentY)
-                leading.placeRelative(inset, height - inset - leading.height)
-                trailing.placeRelative(trailingX, height - inset - trailing.height)
-                if (openOnly != null && modelAlpha > 0f) {
-                    val openOnlyX = trailingX - OkouSpace.xs.roundToPx() - openOnly.width
-                    val openOnlyY = height - inset - openOnly.height
-                    if (modelAlpha < 1f) {
-                        openOnly.placeRelativeWithLayer(openOnlyX, openOnlyY) { alpha = modelAlpha }
-                    } else {
-                        openOnly.placeRelative(openOnlyX, openOnlyY)
-                    }
+            if (draftLine != null) {
+                // Fit the first line between the controls until the toolbar clears it. Reveal
+                // subsequent lines only in the space above the toolbar, without rewrapping.
+                val top = if (content.height > compactHeight) lineTop - hintPadding else contentY
+                val firstBottom = lineTop + draftLine
+                val end =
+                    if (firstBottom > toolbarY) trailingX - OkouSpace.xs.roundToPx()
+                    else width - textInset
+                val viewport =
+                    DraftViewport(
+                        (end - start).coerceIn(0, content.width),
+                        (maxOf(firstBottom, toolbarY) - top).coerceIn(0, content.height),
+                    )
+                content.placeRelativeWithLayer(start, top) {
+                    shape = viewport
+                    clip = true
                 }
-            } else {
-                if (hidesContent) {
-                    content.placeRelativeWithLayer(start, contentY) { alpha = shown }
-                } else {
-                    content.placeRelative(start, contentY)
-                }
-                // Fully covered controls are not placed, so neither touch nor TalkBack finds them.
-                if (shown > 0f) {
-                    leading.placeRelativeWithLayer(inset, height - inset - leading.height) {
-                        alpha = shown
-                    }
-                    trailing.placeRelativeWithLayer(trailingX, height - inset - trailing.height) {
-                        alpha = shown
-                    }
-                    if (openOnly != null && modelAlpha > 0f) {
-                        openOnly.placeRelativeWithLayer(
-                            trailingX - OkouSpace.xs.roundToPx() - openOnly.width,
-                            height - inset - openOnly.height,
-                        ) {
-                            alpha = modelAlpha * shown
-                        }
-                    }
-                }
-                bar.placeRelativeWithLayer(inset, height - inset - bar.height, zIndex = 1f) {
-                    alpha = covered
-                }
+            } else if (bar != null && hidesContent) {
+                content.placeRelativeWithLayer(start, contentY) { alpha = shown }
+            } else content.placeRelative(start, contentY)
+
+            placeVisible(leading, inset, bottom - leading.height, shown)
+            placeVisible(trailing, trailingX, toolbarY, shown)
+            if (openOnly != null) {
+                val x = trailingX - OkouSpace.xs.roundToPx() - openOnly.width
+                placeVisible(openOnly, x, bottom - openOnly.height, modelAlpha * shown)
             }
+            bar?.placeRelativeWithLayer(inset, bottom - bar.height, zIndex = 1f) { alpha = covered }
         }
     }
 }

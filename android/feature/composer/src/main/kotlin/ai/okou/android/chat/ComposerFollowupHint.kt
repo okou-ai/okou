@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,25 +92,29 @@ private fun CompactFollowupHint(
     )
 }
 
-/** The two endpoint layouts of the same placeholder. Only the open one has an action. */
+internal enum class FollowupPresentation {
+    Compact,
+    Preview,
+    Actionable,
+}
+
+/** Preview and Actionable use the same line breaks and reserve the same button target. */
 @Composable
 internal fun ComposerFollowupHint(
     suggestion: ComposerFollowup,
     style: TextStyle,
-    expanded: Boolean,
-    open: Boolean,
+    presentation: FollowupPresentation,
     expansion: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val prompt = suggestion.prompt
     val preview = remember(prompt) { prompt.lineSequence().joinToString(" ").trim() }
-    if (!expanded) {
+    if (presentation == FollowupPresentation.Compact) {
         CompactFollowupHint(preview, style, expansion, modifier)
         return
     }
     val colors = LocalOkouColors.current
-    val settled by remember(expansion) { derivedStateOf { expansion() >= 1f } }
-    val actionable = open && settled
+    val actionable = presentation == FollowupPresentation.Actionable
     val label = stringResource(R.string.composer_use_followup)
     val labelStyle = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()

@@ -220,7 +220,9 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                 draftLineHeight = { if (draft.text.isEmpty()) null else 24.dp },
                 leading = {},
                 trailing = { Spacer(Modifier.size(48.dp)) },
-                followup = { expanded -> Text(if (expanded) "Expanded" else "Compact") },
+                followup = {
+                    Text(if (it == FollowupPresentation.Compact) "Compact" else "Expanded")
+                },
             ) {
                 BasicTextField(state = draft)
             }
@@ -234,6 +236,23 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         text("Expanded").assertIsNotDisplayed()
     }
 
+    private fun assertDraftAboveToolbar() {
+        // The middle of the toolbar is empty between Add and the trailing actions.
+        val send = desc(compose.activity.getString(UiR.string.composer_send))
+        val frame = card.captureToImage().asAndroidBitmap()
+        val toolbar =
+            (send.fetchSemanticsNode().boundsInRoot.top -
+                    card.fetchSemanticsNode().boundsInRoot.top)
+                .roundToInt()
+        val center = frame.width / 2
+        val fill = frame.getPixel(center, 2)
+        fun hasInk(rows: IntRange) = rows.any { y ->
+            (center - 16..center + 16).any { x -> frame.getPixel(x, y) != fill }
+        }
+        assertTrue("Draft should be visible", hasInk(0 until toolbar))
+        assertFalse("Draft overlaps the toolbar", hasInk(toolbar until frame.height))
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
@@ -241,7 +260,6 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         scale.floatValue = 3f
         withField(FakeComposerConversationHost(followup = wrappedPrompt)) { _, _ ->
             val draft = "Review these changes before release. ".repeat(5)
-            val send = desc(compose.activity.getString(UiR.string.composer_send))
             compose.runWithManualClock {
                 editor.performSemanticsAction(SemanticsActions.RequestFocus)
                 advance(336)
@@ -249,24 +267,61 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                 advance(32)
                 editor.assertIsFocused().assertTextEquals(draft)
 
-                // The middle of the toolbar is empty between Add and the trailing actions.
                 val openingHeight = cardHeight()
-                val frame = card.captureToImage().asAndroidBitmap()
-                val toolbar =
-                    (send.fetchSemanticsNode().boundsInRoot.top -
-                            card.fetchSemanticsNode().boundsInRoot.top)
-                        .roundToInt()
-                val center = frame.width / 2
-                val fill = frame.getPixel(center, 2)
-                fun hasInk(rows: IntRange) = rows.any { y ->
-                    (center - 16..center + 16).any { x -> frame.getPixel(x, y) != fill }
-                }
-                assertTrue("Draft should be visible", hasInk(0 until toolbar))
-                assertFalse("Draft overlaps the toolbar", hasInk(toolbar until frame.height))
+                assertDraftAboveToolbar()
 
                 advance(400)
                 assertTrue(cardHeight() > openingHeight)
                 editor.assertIsFocused().assertTextEquals(draft)
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun pastingOnReversalAfterALateSuggestionKeepsTheDraftClearOfTheToolbar() {
+        val host = FakeComposerConversationHost()
+        val draft = "Review these changes before release. ".repeat(5)
+        scale.floatValue = 3f
+        withField(host) { model, target ->
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            val compact = cardHeight()
+            editor.performClick()
+            keyboard(300)
+            val opened = cardHeight()
+            compose.runWithManualClock {
+                keyboard(0)
+                advance(240)
+                val folding = cardHeight()
+                onIdle { host.followup = wrappedPrompt }
+                advance(32)
+                val afterHint = cardHeight()
+                assertTrue(compact < afterHint && afterHint < folding && folding < opened)
+                editor.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                advance(32)
+                accept.assertDoesNotExist()
+                var previous = cardHeight()
+                assertTrue(previous > compact && previous < opened)
+                editor.performTextInput(draft)
+                // Inspect the first frames individually. Switching directly to the new endpoint
+                // would add several lines at once, even at this slowed animation speed.
+                repeat(3) {
+                    compose.mainClock.advanceTimeByFrame()
+                    val height = cardHeight()
+                    assertTrue(
+                        "Paste jumped from $previous to $height",
+                        height >= previous && height < previous + 12.dp,
+                    )
+                    previous = height
+                    editor.assertIsFocused().assertTextEquals(draft)
+                    accept.assertDoesNotExist()
+                    assertDraftAboveToolbar()
+                }
+                advance(680)
+                assertTrue(cardHeight() > opened)
+                editor.assertIsFocused().assertTextEquals(draft)
+                onIdle { assertNull(model.uiState.value.entry(target).pending) }
             }
         }
     }

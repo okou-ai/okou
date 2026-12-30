@@ -262,6 +262,10 @@ the composer when composing inside a Project.
   prompts, including a line that fits without the button. Tap the previous
   line before using the button and confirm only the button fills the draft.
 - Accept a suggestion by touch or keyboard and confirm it remains editable.
+- Let a two-line suggestion arrive while the editor folds. Reopen it before
+  it settles and paste several lines at once. Check that the height stays
+  continuous, the suggestion disappears on the first edit, and the focused
+  draft stays clear of the toolbar without sending.
 - Check microphone denial, interruption and the recording limit. Reopen a
   saved recording, send it once and check retry after an upload failure.
 - On Android, check that tapping or holding to send a recording with a file
