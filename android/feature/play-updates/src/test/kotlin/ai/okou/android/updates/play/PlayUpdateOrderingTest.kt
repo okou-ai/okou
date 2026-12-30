@@ -345,6 +345,13 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
     private val reply = TaskCompletionSource<AppUpdateInfo>()
     private lateinit var snapshot: AppUpdateInfo
 
+    private suspend fun startRetry() {
+        other.refresh(false, PlayTestLauncher, PlayRequest.Download)
+        assertTrue(play.isConfirmationDialogVisible)
+        play.userAcceptsUpdate()
+        play.downloadStarts()
+    }
+
     @Before
     fun startOtherDownload() = runTest {
         play.userCancelsDownload()
@@ -355,10 +362,7 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
         other.observe()
         play.setUpdateAvailable(43)
         other.refresh(false, PlayTestLauncher)
-        other.refresh(false, PlayTestLauncher, PlayRequest.Download)
-        assertTrue(play.isConfirmationDialogVisible)
-        play.userAcceptsUpdate()
-        play.downloadStarts()
+        startRetry()
         snapshot = play.appUpdateInfo.result
         lookup = reply
         deliver()
@@ -395,13 +399,69 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
     fun aRetryCanFinishBeforeTheFirstDownloadIsVerified() = runTest {
         play.downloadFails()
         deliver()
-        other.refresh(false, PlayTestLauncher, PlayRequest.Download)
-        play.userAcceptsUpdate()
-        play.downloadStarts()
+        startRetry()
         play.downloadCompletes()
         deliver()
         completeVerification()
         assertReadyToInstall()
+    }
+
+    @Test
+    fun aRetryAfterCancellationDuringVerificationAppearsInBothWindows() = runTest {
+        play.userCancelsDownload()
+        deliver()
+        startRetry()
+        play.downloadCompletes()
+        deliver()
+        completeVerification()
+        assertReadyToInstall()
+    }
+
+    @Test
+    fun aCanceledRetryDuringVerificationDoesNotReportFailure() = runTest {
+        play.downloadFails()
+        deliver()
+        startRetry()
+        play.userCancelsDownload()
+        deliver()
+        completeVerification()
+        assertEquals(PlayCheck.Available, other.status.step)
+        assertFalse(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun aCanceledRetryAfterDownloadFailureClearsFailureInBothWindows() = runTest {
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+
+        startRetry()
+        val retrySnapshot = play.appUpdateInfo.result
+        val retryReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = retryReply
+        deliver()
+        play.userCancelsDownload()
+        deliver()
+        lookup = null
+        retryReply.setResult(retrySnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        for (window in listOf(other, flow)) {
+            assertEquals(43, window.status.versionCode)
+            assertEquals(PlayCheck.Available, window.status.step)
+            assertFalse(window.status.deliveryFailed)
+        }
+    }
+
+    @Test
+    fun aRetryThatFailsInstallationAfterADownloadFailureOffersRetryCheck() = runTest {
+        play.downloadFails()
+        deliver()
+        startRetry()
+        failInstall()
+        completeVerification()
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
     }
 
     @Test
@@ -446,6 +506,74 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
         deliver()
         completeVerification()
         assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun withdrawalDuringAFollowUpCheckClearsTheBufferedFailure() {
+        deliverFailureBeforeProgress()
+        deliver()
+        play.setUpdateNotAvailable()
+        completeVerification()
+        assertFalse(flow.status.hasUpdate)
+        assertEquals(PlayCheck.Current, flow.status.step)
+    }
+
+    @Test
+    fun aNewerOfferDuringAFollowUpCheckReplacesTheBufferedFailure() {
+        deliverFailureBeforeProgress()
+        deliver()
+        play.setUpdateAvailable(44)
+        completeVerification()
+        assertEquals(44, flow.status.versionCode)
+        assertEquals(PlayCheck.Available, flow.status.step)
+        assertFalse(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun foregroundReconciliationBeforeVerificationReturnsKeepsTheBufferedFailure() = runTest {
+        play.downloadFails()
+        deliver()
+        lookup = null
+        flow.refresh(false, PlayTestLauncher)
+        completeVerification()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun foregroundWithdrawalBeforeVerificationReturnsDoesNotReviveTheFailure() = runTest {
+        play.downloadFails()
+        deliver()
+        play.setUpdateNotAvailable()
+        lookup = null
+        flow.refresh(false, PlayTestLauncher)
+        completeVerification()
+        assertFalse(flow.status.hasUpdate)
+        assertEquals(PlayCheck.Current, flow.status.step)
+    }
+
+    @Test
+    fun foregroundNewOfferBeforeVerificationReturnsDoesNotInheritTheOldFailure() = runTest {
+        play.downloadFails()
+        deliver()
+        play.setUpdateAvailable(44)
+        lookup = null
+        flow.refresh(false, PlayTestLauncher)
+        completeVerification()
+        assertEquals(44, flow.status.versionCode)
+        assertEquals(PlayCheck.Available, flow.status.step)
+        assertFalse(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun explicitCheckBeforeVerificationReturnsSupersedesThePendingFailure() = runTest {
+        play.downloadFails()
+        deliver()
+        lookup = null
+        flow.refresh(false, PlayTestLauncher, PlayRequest.Check)
+        completeVerification()
+        assertEquals(43, flow.status.versionCode)
+        assertEquals(PlayCheck.Available, flow.status.step)
+        assertFalse(flow.status.deliveryFailed)
     }
 
     @Test
