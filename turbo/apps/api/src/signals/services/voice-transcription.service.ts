@@ -20,6 +20,7 @@ import { writeDb$ } from "../external/db";
 import {
   generateOpenRouterVoice,
   OpenRouterVoiceError,
+  VOICE_INPUT_MODEL,
 } from "../external/openrouter-voice";
 import { voiceTranscriptionUsage } from "./voice-transcription-usage";
 import {
@@ -133,7 +134,8 @@ const completeVoiceTranscription$ = command(
       generateOpenRouterVoice(
         key,
         {
-          model: VOICE_TRANSCRIPTION_MODEL,
+          // VOICE_TRANSCRIPTION_MODEL remains the public command and pricing key.
+          model: VOICE_INPUT_MODEL,
           content: recording.content,
           systemPrompt:
             "Faithfully transcribe these audio clips in order in their original languages. Return the speech as text. For silence return an empty transcript.",

@@ -2,10 +2,24 @@ import { array, object, string, unknown as zUnknown } from "zod";
 import { env } from "../../lib/env";
 import { safeJsonParse } from "../utils";
 
-export const OPENROUTER_TEXT_MODEL = "google/gemini-3.1-flash-lite";
-export const OPENROUTER_FOLLOWUP_MODEL = "google/gemini-3.8-flash";
+// OpenRouter presets own the upstream model and its reasoning settings.
+export const OPENROUTER_TEXT_MODEL = "@preset/okou-flash";
+export const OPENROUTER_MEDIA_MODEL = "@preset/okou-multimodal";
 export type AuxiliaryModel =
-  typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_FOLLOWUP_MODEL;
+  typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_MEDIA_MODEL;
+
+export function auxiliaryModelOptions(
+  model: AuxiliaryModel,
+  temperature: number,
+) {
+  return {
+    model,
+    temperature,
+    ...(model === OPENROUTER_TEXT_MODEL && {
+      provider: { zdr: true, require_parameters: true },
+    }),
+  };
+}
 
 const OPENROUTER_DIRECT_ORIGIN = "https://openrouter.ai";
 const OPENROUTER_CHAT_COMPLETIONS_PATH = "/api/v1/chat/completions";
