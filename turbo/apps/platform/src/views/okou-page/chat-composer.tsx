@@ -12,7 +12,10 @@ import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
-import type { ComposerVoiceInputStatus } from "../../signals/okou-page/composer-voice-input.ts";
+import type {
+  ComposerVoiceInputStatus,
+  ComposerVoicePendingAction,
+} from "../../signals/okou-page/composer-voice-input.ts";
 import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
 import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "../../signals/voice-io/voice-draft-pcm.ts";
@@ -99,6 +102,8 @@ import type {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
+import { ApiError } from "../../lib/api-error.ts";
+import { StorageUploadError } from "../../lib/storage-upload-error.ts";
 import {
   COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS,
   COMPOSER_VOICE_INPUT_SHORTCUT,
@@ -2434,27 +2439,23 @@ function micButtonTooltip(starting: boolean): string {
 function MicButton({
   signals,
   shape,
+  starting,
+  onStart,
 }: {
   signals: ComposerSignals;
   shape: ButtonProps["shape"];
+  starting: boolean;
+  onStart: () => void;
 }) {
   const available = useGet(audioInputAvailable$);
   // The last resolved status keeps this control stable while a composer
   // target reads its stored draft; run$ awaits that read before acting.
   const voiceDraftStatus = useLastResolved(signals.voice.state$)?.status;
-  const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const starting = operation.state === "loading";
-
-  const signal = useViewSignal();
   const draftLoading = voiceDraftStatus === undefined;
 
   if (!available) {
     return null;
   }
-
-  const handleClick = () => {
-    detach(runVoice("toggle", signal), Reason.DomCallback);
-  };
 
   return (
     <TooltipHint
@@ -2476,7 +2477,7 @@ function MicButton({
             "disabled:opacity-100": draftLoading && !starting,
           })}
           data-composer-voice-toggle
-          onClick={handleClick}
+          onClick={onStart}
           disabled={starting || draftLoading}
           aria-label={micButtonAriaLabel(starting)}
           aria-busy={starting}
@@ -2581,11 +2582,13 @@ function VoiceDraftSendButton({
 function VoiceDraftRecordedTray({
   recordingAvailable,
   voiceMessage,
+  failure,
   onDiscard,
   onFinishVoice,
 }: {
   recordingAvailable: boolean;
   voiceMessage: string | undefined;
+  failure: string | undefined;
   onDiscard: () => void;
   onFinishVoice: () => void;
 }) {
@@ -2603,6 +2606,7 @@ function VoiceDraftRecordedTray({
         className="min-w-0 flex-1 text-sm text-muted-foreground"
       >
         {voiceMessage ??
+          failure ??
           (recordingAvailable
             ? t(($) => {
                 return $.chat.voice.recordingSaved;
@@ -2786,6 +2790,36 @@ function VoiceDraftLiveTray({
   );
 }
 
+function voiceActionFailureMessage(
+  action: ComposerVoicePendingAction | undefined,
+  error: unknown,
+): string | undefined {
+  // API and storage uploads already present their own errors.
+  if (
+    !action ||
+    error instanceof ApiError ||
+    error instanceof StorageUploadError
+  ) {
+    return undefined;
+  }
+  if (action === "starting") {
+    return error instanceof DOMException && error.name === "NotAllowedError"
+      ? i18n.t(($) => {
+          return $.chat.voice.microphoneAccessDenied;
+        })
+      : i18n.t(($) => {
+          return $.chat.voice.startRecordingFailed;
+        });
+  }
+  return action === "discarding"
+    ? i18n.t(($) => {
+        return $.chat.voice.discardRecordingFailed;
+      })
+    : i18n.t(($) => {
+        return $.chat.voice.finishRecordingFailed;
+      });
+}
+
 function VoiceDraftFooter({
   signals,
   status: draftStatus,
@@ -2799,17 +2833,25 @@ function VoiceDraftFooter({
   recordingAvailable: boolean;
   recordedDurationMs: number;
   voiceMessage: string | undefined;
-  children: ReactNode;
+  children: (onStart: () => void, starting: boolean) => ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
+  const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const [sendOperation, sendRecording] = useLoadableSet(
     signals.submission.sendRecording$,
   );
+  const action = invocation?.action;
+  const current = action === "uploading" ? sendOperation : operation;
+  const failure =
+    current.state === "hasError"
+      ? voiceActionFailureMessage(action, current.error)
+      : undefined;
+  const starting = operation.state === "loading" && action === "starting";
   const status =
     sendOperation.state === "loading"
       ? "sending"
-      : operation.state === "loading"
+      : operation.state === "loading" && !starting
         ? "discarding"
         : draftStatus;
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
@@ -2820,13 +2862,26 @@ function VoiceDraftFooter({
   };
 
   if (status === undefined || status === "idle") {
-    return children;
+    const onStart = () => {
+      detach(runVoice("toggle", signal), Reason.DomCallback);
+    };
+    return (
+      <>
+        {failure && (
+          <span role="alert" className="w-full text-xs text-destructive">
+            {failure}
+          </span>
+        )}
+        {children(onStart, starting)}
+      </>
+    );
   }
   if (status === "recorded" || status === "failed") {
     return (
       <VoiceDraftRecordedTray
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
+        failure={failure}
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
         }}
@@ -3825,7 +3880,9 @@ function ComposerIdleControls({
   actions,
   task,
   shape,
+  microphone,
 }: {
+  microphone: ReactNode;
   signals: ComposerSignals;
   shape: ButtonProps["shape"];
   actions: ComposerActions;
@@ -3869,7 +3926,7 @@ function ComposerIdleControls({
           shape={shape}
           iconOnly={imageMode}
         />
-        <MicButton signals={signals} shape={shape} />
+        {microphone}
         <ComposerSendControl
           signals={signals}
           actions={actions}
@@ -3962,12 +4019,24 @@ function ComposerFooter({
             : undefined
         }
       >
-        <ComposerIdleControls
-          signals={signals}
-          actions={actions}
-          task={task}
-          shape={shape}
-        />
+        {(onStart, starting) => {
+          return (
+            <ComposerIdleControls
+              signals={signals}
+              actions={actions}
+              task={task}
+              shape={shape}
+              microphone={
+                <MicButton
+                  signals={signals}
+                  shape={shape}
+                  starting={starting}
+                  onStart={onStart}
+                />
+              }
+            />
+          );
+        }}
       </VoiceDraftFooter>
     </div>
   );

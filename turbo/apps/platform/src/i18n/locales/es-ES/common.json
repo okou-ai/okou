@@ -3352,7 +3352,6 @@
       "unmuted": "Chat ya no silenciado"
     },
     "voice": {
-      "createRecordingFailed": "No se pudo crear el borrador de voz.",
       "discarding": "Eliminando borrador de voz...",
       "discardRecording": "Descartar grabación",
       "discardRecordingFailed": "No se pudo descartar el borrador de voz.",

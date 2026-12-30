@@ -3352,7 +3352,6 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
       "discarding": "Removendo rascunho de voz...",
       "discardRecording": "Descartar gravação",
       "discardRecordingFailed": "Não foi possível descartar o rascunho de voz.",

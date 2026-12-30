@@ -3312,7 +3312,6 @@
       "unmuted": "Stummschaltung aufgehoben"
     },
     "voice": {
-      "createRecordingFailed": "Der Sprachentwurf konnte nicht erstellt werden.",
       "discarding": "Sprachentwurf wird entfernt...",
       "discardRecording": "Aufnahme verwerfen",
       "discardRecordingFailed": "Der Sprachentwurf konnte nicht verworfen werden.",

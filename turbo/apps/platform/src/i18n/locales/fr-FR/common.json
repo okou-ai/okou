@@ -3352,7 +3352,6 @@
       "unmuted": "Notifications de la discussion réactivées"
     },
     "voice": {
-      "createRecordingFailed": "Impossible de créer le brouillon vocal.",
       "discarding": "Suppression du brouillon vocal...",
       "discardRecording": "Supprimer l'enregistrement",
       "discardRecordingFailed": "Impossible de supprimer le brouillon vocal.",

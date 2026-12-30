@@ -746,7 +746,7 @@ function createComposerLifecycleRef({
       !get(hasUnsavedChanges$) &&
       get(signals.attachments$).length === 0 &&
       get(signals.voiceClipIds$).length === 0 &&
-      !get(voice.invocation$) &&
+      !get(voice.invocation$)?.active &&
       recording.status === "idle"
     );
   });

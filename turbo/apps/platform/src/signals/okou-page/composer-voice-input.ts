@@ -1,16 +1,13 @@
 import { command, computed, state, type Command } from "ccstate";
-import { toast } from "@okouai/ui/components/ui/sonner";
 import { startVoiceUpload } from "../voice-io/voice-upload.ts";
 import { apiClient$ } from "../api-client.ts";
 import { uploadFileToStorage$ } from "./chat-draft.ts";
-import { i18n } from "../../i18n/index.ts";
 import {
   authenticatedIdentity$,
   authenticatedSessionKey$,
   currentWorkspaceIdentity$,
 } from "../auth.ts";
-import { logger } from "../log.ts";
-import { onDomEventFn, onRef, resetSignal, settle } from "../utils.ts";
+import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import {
   readVoiceDraftRecording,
   readVoiceDraftAudio,
@@ -23,10 +20,10 @@ import {
 import { createVoiceDraftCaptureSignals } from "../voice-io/voice-draft-capture.ts";
 import { audioInputAvailable$ } from "../voice-io/microphone.ts";
 
-const L = logger("Composer:VoiceDraft");
 export type ComposerVoiceInputStatus =
   "idle" | "recording" | "recorded" | "failed" | "discarding";
-type ComposerVoicePendingAction = "starting" | "uploading" | "discarding";
+export type ComposerVoicePendingAction =
+  "starting" | "uploading" | "discarding";
 type ComposerVoiceAction = "toggle" | "finish-voice" | "discard";
 type DeliverVoiceInputCommand = Command<Promise<void>, [string, AbortSignal]>;
 interface ComposerVoiceInputState {
@@ -44,23 +41,6 @@ export type ComposerVoiceInputSignals = ReturnType<
 >;
 export interface ComposerVoiceInputOwner {
   readonly signal: AbortSignal;
-}
-
-// Local audio/storage failures need a recovery message. API errors belong to
-// accept and must propagate directly to the action's loadable.
-async function withRecordingFailureToast<T>(
-  operation: Promise<T>,
-  message: string,
-  signal: AbortSignal,
-): Promise<T> {
-  // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-  const result = await settle(operation, signal);
-  if (result.ok) {
-    return result.value;
-  }
-  L.error("Local voice recording operation failed", result.error);
-  toast.error(message);
-  throw result.error;
 }
 
 function createVoiceDraftData(draftTarget: string) {
@@ -207,20 +187,8 @@ function createVoiceDraftDelivery(
     signal.throwIfAborted();
     // Once the draft accepts this clip, a failed cleanup must not duplicate it.
     set(data.releaseRecording$, key);
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const removed = await settle(
-      deleteVoiceDraftRecording(key, recording.id),
-      signal,
-    );
+    await deleteVoiceDraftRecording(key, recording.id);
     signal.throwIfAborted();
-    if (!removed.ok) {
-      L.error("Voice recording cleanup failed", removed.error);
-      toast.error(
-        i18n.t(($) => {
-          return $.chat.voice.discardRecordingFailed;
-        }),
-      );
-    }
     return clipId;
   });
 }
@@ -243,13 +211,7 @@ function createVoiceDraftMutations(
     const key = await get(storageKey$);
     signal.throwIfAborted();
     set(data.discardUpload$, recording.id, signal);
-    await withRecordingFailureToast(
-      deleteVoiceDraftRecording(key, recording.id),
-      i18n.t(($) => {
-        return $.chat.voice.discardRecordingFailed;
-      }),
-      signal,
-    );
+    await deleteVoiceDraftRecording(key, recording.id);
     signal.throwIfAborted();
     set(data.releaseRecording$, key);
   });
@@ -257,13 +219,7 @@ function createVoiceDraftMutations(
     const key = await get(storageKey$);
     signal.throwIfAborted();
     const id = crypto.randomUUID();
-    const recording = await withRecordingFailureToast(
-      createVoiceDraftRecording(key, id),
-      i18n.t(($) => {
-        return $.chat.voice.createRecordingFailed;
-      }),
-      signal,
-    );
+    const recording = await createVoiceDraftRecording(key, id);
     signal.throwIfAborted();
     set(data.adoptRecording$, key, recording);
     if (recording.id !== id) {
@@ -271,42 +227,30 @@ function createVoiceDraftMutations(
     }
     const upload = await set(data.startUpload$, id, signal);
     signal.throwIfAborted();
-    await withRecordingFailureToast(
-      set(
-        capture.start$,
-        {
-          append: async (samples, sequence) => {
-            const appended = await appendVoiceDraftSamples(
-              key,
-              id,
-              sequence,
-              samples,
-            );
-            set(data.samplesAppended$, key, id, appended);
-            upload?.push(samples, appended.sampleCount);
-            signal.throwIfAborted();
-            if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
-              set(capture.cancel$);
-            }
-          },
+    await set(
+      capture.start$,
+      {
+        append: async (samples, sequence) => {
+          const appended = await appendVoiceDraftSamples(
+            key,
+            id,
+            sequence,
+            samples,
+          );
+          set(data.samplesAppended$, key, id, appended);
+          upload?.push(samples, appended.sampleCount);
+          signal.throwIfAborted();
+          if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
+            set(capture.cancel$);
+          }
         },
-        signal,
-      ),
-      i18n.t(($) => {
-        return $.chat.voice.startRecordingFailed;
-      }),
+      },
       signal,
     );
     signal.throwIfAborted();
   });
   const finish$ = command(async ({ set }, signal: AbortSignal) => {
-    await withRecordingFailureToast(
-      set(capture.finish$, signal),
-      i18n.t(($) => {
-        return $.chat.voice.finishRecordingFailed;
-      }),
-      signal,
-    );
+    await set(capture.finish$, signal);
     signal.throwIfAborted();
     return await set(deliver$, signal);
   });
@@ -348,9 +292,11 @@ function createVoiceActionBindings(
   const owner$ = computed((get) => {
     return get(internalOwner$);
   });
+  // The footer uses the last action to explain local recording failures.
   // Only a live invocation should keep Desktop from refreshing.
   const invocation$ = state<{
     readonly action: ComposerVoicePendingAction;
+    readonly active: boolean;
   } | null>(null);
   // The page or forward-target command owns cancellation, independently of
   // whether React currently mounts this composer's controls.
@@ -370,8 +316,9 @@ function createVoiceActionBindings(
           // Flush only to the draft. Sending requires a click.
           get(data.currentUpload$)?.stopStaging();
           await set(capture.finish$, signal);
-        } else if (invocation?.action === "starting") {
+        } else if (invocation?.active && invocation.action === "starting") {
           // Cover both draft setup and a permission prompt that outlives the window.
+          set(invocation$, null);
           set(resetStart$);
         }
       }),
@@ -411,7 +358,7 @@ function createVoiceActionBindings(
       if (pending === "starting" && !get(windowVisible$)) {
         return;
       }
-      const invocation = { action: pending };
+      const invocation = { action: pending, active: true };
       set(invocation$, invocation);
       const operation =
         pending === "discarding"
@@ -421,7 +368,7 @@ function createVoiceActionBindings(
             : set(finish$, signal);
       const clipId = await operation.finally(() => {
         if (get(invocation$) === invocation) {
-          set(invocation$, null);
+          set(invocation$, { action: pending, active: false });
         }
       });
       signal.throwIfAborted();

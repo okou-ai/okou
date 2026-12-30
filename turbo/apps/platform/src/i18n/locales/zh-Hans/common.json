@@ -3292,7 +3292,6 @@
       "unmuted": "已取消静音"
     },
     "voice": {
-      "createRecordingFailed": "无法创建语音草稿。",
       "discarding": "正在删除语音草稿…",
       "discardRecording": "放弃录音",
       "discardRecordingFailed": "无法丢弃语音草稿。",

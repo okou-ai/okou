@@ -3292,7 +3292,6 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "createRecordingFailed": "Draf suara tidak dapat dibuat.",
       "discarding": "Menghapus draf suara...",
       "discardRecording": "Buang rekaman",
       "discardRecordingFailed": "Draf suara tidak dapat dibuang.",

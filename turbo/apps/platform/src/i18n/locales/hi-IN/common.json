@@ -3312,7 +3312,6 @@
       "unmuted": "चैट अनम्यूट की गई"
     },
     "voice": {
-      "createRecordingFailed": "वॉइस ड्राफ़्ट बनाया नहीं जा सका।",
       "discarding": "वॉइस ड्राफ़्ट हटाया जा रहा है...",
       "discardRecording": "रिकॉर्डिंग हटाएं",
       "discardRecordingFailed": "वॉइस ड्राफ़्ट हटाया नहीं जा सका।",

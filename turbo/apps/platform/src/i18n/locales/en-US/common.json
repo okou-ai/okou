@@ -3312,7 +3312,6 @@
       "unmuted": "Chat unmuted"
     },
     "voice": {
-      "createRecordingFailed": "Could not create the voice draft.",
       "discarding": "Removing voice draft...",
       "discardRecording": "Discard recording",
       "discardRecordingFailed": "Could not discard the voice draft.",

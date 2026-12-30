@@ -16,6 +16,7 @@ import {
 export const setupDiscordConnectPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(ownDiscordApprovalRoute$, signal);
+    set(approveDiscordAuthorization$, signal);
     set(updatePage$, createElement(DiscordConnectPage));
     set(
       updateDocumentTitle$,
@@ -30,7 +31,6 @@ export const setupDiscordConnectPage$ = command(
     await Promise.all([
       set(hideAppSkeleton$, signal),
       set(watchDiscordConnection$, signal),
-      set(approveDiscordAuthorization$, signal),
     ]);
   },
 );

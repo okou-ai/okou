@@ -3352,7 +3352,6 @@
       "unmuted": "Notifiche chat riattivate"
     },
     "voice": {
-      "createRecordingFailed": "Impossibile creare la bozza vocale.",
       "discarding": "Rimozione della bozza vocale...",
       "discardRecording": "Elimina registrazione",
       "discardRecordingFailed": "Impossibile eliminare la bozza vocale.",

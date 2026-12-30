@@ -763,6 +763,7 @@ function renderDirectoryCard(connector: PlatformConnectorCatalogStatusItem) {
 /** Only the discovery content builds shelves and category groups. */
 function BuiltinDirectoryPanel() {
   const { t } = useTranslation();
+  const targets = useLastLoadable(connectedConnectorTargetKeys$);
   const catalog = useLoadable(filteredConnectorCatalogItems$);
   const discovery = useLastLoadable(connectorCatalogDiscovery$);
   const search = useGet(connectorsSearch$);
@@ -770,10 +771,19 @@ function BuiltinDirectoryPanel() {
   if (catalog.state !== "hasData") {
     return <ConnectorCardSkeletons />;
   }
+  const items =
+    targets.state === "hasData"
+      ? [...catalog.data].sort((a, b) => {
+          return (
+            Number(targets.data.has(`builtin:${b.slug}`)) -
+            Number(targets.data.has(`builtin:${a.slug}`))
+          );
+        })
+      : catalog.data;
   const categoryCounts = discoveryCategoryCounts(discovery);
   const categoryMetadata = connectorCategoryLabels([
     ...Object.keys(categoryCounts ?? {}),
-    ...catalog.data.map((connector) => {
+    ...items.map((connector) => {
       return connector.category;
     }),
   ]);
@@ -781,7 +791,7 @@ function BuiltinDirectoryPanel() {
     return $.connectors.catalog.otherCategory;
   });
   const browse = buildConnectorsBrowseModel({
-    catalogItems: catalog.data,
+    catalogItems: items,
     categoryMetadata,
     categoryCounts,
     otherCategoryLabel,
@@ -809,7 +819,7 @@ function BuiltinDirectoryPanel() {
     );
   }
   return groupConnectorsByCategory(
-    catalog.data,
+    items,
     categoryMetadata,
     otherCategoryLabel,
   ).map((group) => {

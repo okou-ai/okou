@@ -3292,7 +3292,6 @@
       "unmuted": "ミュートを解除しました"
     },
     "voice": {
-      "createRecordingFailed": "音声の下書きを作成できませんでした。",
       "discarding": "音声の下書きを削除中...",
       "discardRecording": "録音を破棄",
       "discardRecordingFailed": "音声の下書きを破棄できませんでした。",

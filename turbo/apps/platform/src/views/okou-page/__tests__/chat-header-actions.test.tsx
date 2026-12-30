@@ -6,7 +6,6 @@ import {
   chatThreadArchiveContract,
   chatThreadMuteContract,
   chatThreadPinContract,
-  chatThreadUnpinContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
@@ -436,32 +435,22 @@ test("chat-thread-header-actions-007 unmuting from the desktop header clears the
   expect(queryButton("Unmute")).toBeNull();
 });
 
-test("chat-thread-header-actions-014 both failed pin changes release the next mobile action", async () => {
-  const first = context.mocks.deferred<void>();
-  const second = context.mocks.deferred<void>();
+test("chat-thread-header-actions-014 the mobile pin action is available again after a rejected save", async () => {
+  const save = context.mocks.deferred<void>();
   context.mocks.api(chatThreadPinContract.pin, async ({ respond }) => {
-    await first.promise;
+    await save.promise;
     return respond(400, {
       error: { code: "BAD_REQUEST", message: "Pin rejected for cargo review" },
     });
   });
-  context.mocks.api(chatThreadUnpinContract.unpin, async ({ respond }) => {
-    await second.promise;
-    return respond(400, {
-      error: {
-        code: "BAD_REQUEST",
-        message: "Unpin rejected for cargo review",
-      },
-    });
-  });
   await openMobile();
   click(await action("Pin"));
-  click(await action("Unpin"));
-  first.resolve();
+  const pending = await action("Unpin");
+  expect(pending).toHaveAttribute("aria-disabled", "true");
+  save.resolve();
   await screen.findByText(/Pin rejected for cargo review/);
-  second.resolve();
-  await screen.findByText(/Unpin rejected for cargo review/);
-  await expect(action("Pin")).resolves.not.toHaveAttribute(
+  const menu = await screen.findByRole("menu");
+  await expect(findNamedMenuItem("Pin", menu)).resolves.not.toHaveAttribute(
     "aria-disabled",
     "true",
   );

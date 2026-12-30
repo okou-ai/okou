@@ -990,6 +990,13 @@ export function ArtifactDownloadMenu({
   };
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      {downloadLoadable.state === "hasError" && (
+        <span role="alert" className="max-w-56 text-xs text-destructive">
+          {t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          })}
+        </span>
+      )}
       {previewKind === "markdown" && markdown.failed && (
         <span role="alert" className="max-w-56 text-xs text-destructive">
           {t(($) => {
