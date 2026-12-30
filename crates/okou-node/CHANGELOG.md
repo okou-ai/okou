@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.4](https://github.com/okou-ai/okou/compare/okou-node-v1.57.3...okou-node-v1.57.4) (2026-12-30)
+
+
+### Refactoring
+
+* **node:** remove eager sandbox relay binding after API rollout ([#61578](https://github.com/okou-ai/okou/issues/61578)) ([dc37887](https://github.com/okou-ai/okou/commit/dc378871abef88d1925aebfe92945c4bc59810f8)) [#60655](https://github.com/okou-ai/okou/issues/60655)
+
 ## [1.57.3](https://github.com/okou-ai/okou/compare/okou-node-v1.57.2...okou-node-v1.57.3) (2026-12-30)
 
 

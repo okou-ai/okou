@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.21.0](https://github.com/okou-ai/okou/compare/app-worker-v1.20.36...app-worker-v1.21.0) (2026-12-30)
+
+
+### Features
+
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.0
+    * @okouai/core bumped to 8.1071.0
+
 ## [1.20.36](https://github.com/okou-ai/okou/compare/app-worker-v1.20.35...app-worker-v1.20.36) (2026-12-30)
 
 

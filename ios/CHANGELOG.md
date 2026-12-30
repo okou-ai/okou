@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.148.0](https://github.com/okou-ai/okou/compare/ios-v0.147.1...ios-v0.148.0) (2026-12-30)
+
+
+### Features
+
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+
 ## [0.147.1](https://github.com/okou-ai/okou/compare/ios-v0.147.0...ios-v0.147.1) (2026-12-30)
 
 
