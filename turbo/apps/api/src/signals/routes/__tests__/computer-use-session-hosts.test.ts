@@ -1240,7 +1240,7 @@ describe("Native Computer Use session authentication", () => {
       installationId,
       hostKind: "android" as const,
       hostName: "Pixel",
-      appVersion: "0.229.0",
+      appVersion: androidCompatibility.minimumSupportedVersion,
       osVersion: "Android 17",
       supportedCapabilities: [
         "node.tunnel.v3",
@@ -1283,13 +1283,13 @@ describe("Native Computer Use session authentication", () => {
     const old = await accept(
       deviceHost().register({
         headers,
-        body: { ...body, appVersion: "0.228.9" },
+        body: { ...body, appVersion: "0.229.0" },
       }),
       [426],
     );
     expect(old.body).toMatchObject({
       error: { code: "ANDROID_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.229.0",
+      minimumSupportedVersion: androidCompatibility.minimumSupportedVersion,
     });
     await accept(
       deviceHost().register({

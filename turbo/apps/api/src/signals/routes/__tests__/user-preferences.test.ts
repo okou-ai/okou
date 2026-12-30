@@ -124,7 +124,7 @@ describe("/api/user-preferences", () => {
       routes: userPreferencesRoutes,
     });
     const response = await request(userPreferencesContract.get.path, {
-      headers: { "X-Client-Type": "Android", "X-Client-Version": "0.205.0" },
+      headers: { "X-Client-Type": "Android", "X-Client-Version": "0.229.0" },
     });
 
     expect(response.status).toBe(426);

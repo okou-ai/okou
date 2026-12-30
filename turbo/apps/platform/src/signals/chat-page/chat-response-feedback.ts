@@ -1,7 +1,7 @@
 import type {
   ChatResponseFeedbackRating,
   ChatResponseFeedbackReason,
-  ChatResponseFeedbackRequest,
+  ChatResponseFeedback,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { command, computed, state, type Computed } from "ccstate";
 import { timeout } from "signal-timers";
@@ -64,7 +64,7 @@ function createFeedbackStorage(threadId: string) {
     async (
       { get, set },
       runId: string,
-      body: ChatResponseFeedbackRequest | null,
+      body: ChatResponseFeedback | null,
       signal: AbortSignal,
     ) => {
       const owner = await get(owner$);

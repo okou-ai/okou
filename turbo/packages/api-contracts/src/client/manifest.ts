@@ -140,10 +140,6 @@ export const clientDescriptorManifest = [
     contracts: ["chatRemoteAccessContract"],
   },
   {
-    module: "chat-response-feedback",
-    contracts: ["chatResponseFeedbackContract"],
-  },
-  {
     module: "chat-thread-activity-summary",
     contracts: ["chatThreadActivitySummaryContract"],
   },
