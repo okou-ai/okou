@@ -351,7 +351,7 @@ const embeddedWorker = workerModule.createWorker(embeddedShell);
 const worker = embeddedWorker;
 const expectedClerkCoreScript = clerkCoreScript(builtIndexTemplate);
 const expectedClerkBootstrap = clerkBootstrap(builtIndexTemplate);
-const okouBrandImage = "https://www.okou.ai/og/okou-ec83aece7b39.png";
+const okouBrandImage = "https://www.okou.ai/og/okou-a37778bc6c62.png";
 const okouTitle = "AI Teammate for Real Work — More Done, Same Team | Okou";
 const okouDescription =
   "An AI teammate that connects to 4,000+ tools: get the right data, run agentic workflows, and deliver finished work with team-wide context.";
@@ -955,6 +955,8 @@ assert.equal(
   metaContent(okouPage.html, "property", "og:image"),
   okouBrandImage,
 );
+assert.equal(metaContent(okouPage.html, "property", "og:image:width"), "2400");
+assert.equal(metaContent(okouPage.html, "property", "og:image:height"), "1260");
 assert.equal(metaContent(okouPage.html, "name", "twitter:title"), okouTitle);
 assert.equal(
   metaContent(okouPage.html, "name", "twitter:description"),

@@ -11,7 +11,7 @@ export interface ArtifactOgMetadata {
 export const ARTIFACT_OG_BRAND = {
   title: "Okou",
   description: "Okou, your team's shared AI teammate.",
-  imageUrl: "https://www.okou.ai/og/okou-ec83aece7b39.png",
+  imageUrl: "https://www.okou.ai/og/okou-a37778bc6c62.png",
 } as const;
 
 export const GENERIC_ARTIFACT_DESCRIPTION =
