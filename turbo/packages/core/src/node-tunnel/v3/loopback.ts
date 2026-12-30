@@ -296,8 +296,7 @@ function localLink(
           throw new NodeTunnelError("unauthorized", "Local listener changed");
         ws.closed.throwIfAborted();
         ws.ready();
-        lifetime.addEventListener("abort", ws.close, { signal: ws.closed });
-        return channel(ws, control, ack.id);
+        return channel(ws, control, ack.id, lifetime);
       } catch (error) {
         ws.close();
         throw error;
@@ -306,17 +305,45 @@ function localLink(
   };
 }
 
-function channel(ws: LocalSocket, control: LocalSocket, id: string) {
+function channel(
+  ws: LocalSocket,
+  control: LocalSocket,
+  id: string,
+  lifetime: AbortSignal,
+) {
+  // Record cancellation at close time. Cleanup can run after socket loss
+  // but before a pending read resumes.
+  let cancelled = false;
+  function cancel() {
+    if (ws.closed.aborted) return;
+    cancelled = true;
+    ws.disconnect();
+  }
+  lifetime.addEventListener(
+    "abort",
+    () => {
+      cancelled = !(lifetime.reason instanceof NodeTunnelError);
+      ws.close();
+    },
+    { signal: ws.closed },
+  );
   ws.onClose(() => {
     if (ws.disconnected) control.command(id);
   });
   async function* download() {
     let consumed = 0;
     for (;;) {
-      const { value } = await ws.reader.read();
-      if (!(value instanceof ArrayBuffer)) {
+      const { done, value } = await ws.reader.read();
+      if (done) {
+        if (cancelled) ws.closed.throwIfAborted();
+        throw new NodeTunnelError("internal", "Local stream closed before FIN");
+      }
+      if (typeof value === "string") {
         ws.disconnect();
-        throw new Error("Missing local stream FIN");
+        throw new NodeTunnelError(
+          "protocol_error",
+          "Expected binary stream data",
+        );
       }
       if (!value.byteLength) return;
       if (++consumed % (WINDOW / 2) === 0) control.command(`ack:${id}`);
@@ -324,7 +351,7 @@ function channel(ws: LocalSocket, control: LocalSocket, id: string) {
     }
   }
   return new ByteStreamChannel({
-    abort: ws.disconnect,
+    abort: cancel,
     onClose: ws.onClose,
     readable: download(),
     writable: new WritableStream({
@@ -335,7 +362,7 @@ function channel(ws: LocalSocket, control: LocalSocket, id: string) {
       close() {
         return ws.write(new Uint8Array());
       },
-      abort: ws.disconnect,
+      abort: cancel,
     }),
   });
 }

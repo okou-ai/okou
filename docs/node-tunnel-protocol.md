@@ -63,8 +63,10 @@ The initial socket owns the QUIC connection, carries cancellation IDs and
 answers `stats` requests with the selected path, RTT and relay hostnames.
 Each additional socket presents the session handle and verifies a separate
 listener key before carrying one bidirectional stream. Binary messages contain
-up to 64 KiB of stream bytes. An empty binary message closes one direction.
-A reset interrupts both halves even when the data socket is blocked.
+up to 64 KiB of stream bytes. Only an empty binary message signals FIN for
+one direction. A WebSocket close before FIN interrupts the transfer, even
+when the WebSocket closes cleanly. A local reset cancels both halves even
+when the data socket is blocked.
 
 Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends
