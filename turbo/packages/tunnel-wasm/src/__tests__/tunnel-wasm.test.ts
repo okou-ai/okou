@@ -192,8 +192,8 @@ describe("createIrohWasmDialer", () => {
     });
   }
 
-  it.each(["connection", "read", "write"])(
-    "recognizes Node shutdown when the %s fails first during hello",
+  it.each(["connection", "read", "write", "read during write"])(
+    "recognizes Node shutdown during hello (%s)",
     async (first) => {
       let shutdown!: () => void;
       const closed = new Promise<string>((resolve) => {
@@ -202,6 +202,7 @@ describe("createIrohWasmDialer", () => {
         };
       });
       let cancel!: (error: Error | string) => void;
+      let resetWrite: ((error: string) => void) | undefined;
       const read = new Promise<Uint8Array>((_, reject) => {
         cancel = reject;
       });
@@ -210,16 +211,22 @@ describe("createIrohWasmDialer", () => {
         ...bi.stream,
         async writeBytes(chunk) {
           await bi.stream.writeBytes(chunk);
-          if (first === "connection") shutdown();
-          else if (first === "read")
-            cancel("iroh-wasm stream read error: node_shutdown");
-          else
+          if (first === "connection") return shutdown();
+          if (first === "write") {
             return Promise.reject(
               "iroh-wasm stream write error: node_shutdown",
             );
+          }
+          cancel("iroh-wasm stream read error: node_shutdown");
+          if (first === "read during write") {
+            return new Promise<void>((_, reject) => {
+              resetWrite = reject;
+            });
+          }
         },
         async reset(code) {
           cancel(new Error("stream reset"));
+          resetWrite?.("iroh-wasm stream write error: local_reset");
           await bi.stream.reset(code);
         },
       });

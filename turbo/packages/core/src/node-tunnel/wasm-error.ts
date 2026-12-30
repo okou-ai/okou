@@ -30,3 +30,11 @@ export function wasmCause(
     return reason === `iroh-wasm ${operation}: ${kind}`;
   });
 }
+
+// A read that resets a pending write can surface through either callback.
+export function wasmStreamCause(reason: unknown) {
+  return (
+    wasmCause("stream read error", reason) ??
+    wasmCause("stream write error", reason)
+  );
+}

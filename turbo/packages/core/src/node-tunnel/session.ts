@@ -1,5 +1,5 @@
 import { MAX_STREAMS, IROH_CONTROL_VERSION } from "./protocol";
-import { wasmCause, type WasmCause } from "./wasm-error";
+import { wasmCause, wasmStreamCause, type WasmCause } from "./wasm-error";
 
 export type NodeKind = "desktop" | "standalone" | "android" | "sandbox";
 
@@ -423,7 +423,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     const reply = this.nextControl();
     void this.control.sendHeader(value).catch((reason: unknown) => {
-      this.transportClosed(wasmCause("stream write error", reason), {
+      this.transportClosed(wasmStreamCause(reason), {
         control: "Control write failed",
       });
     });
@@ -463,7 +463,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.throwIfClosed();
     signal.throwIfAborted();
     void this.receiveControl().catch((reason: unknown) => {
-      this.transportClosed(wasmCause("stream read error", reason), {
+      this.transportClosed(wasmStreamCause(reason), {
         control: "Control stream closed",
       });
     });

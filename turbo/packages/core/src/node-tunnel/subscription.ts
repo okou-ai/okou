@@ -1,5 +1,5 @@
 import { NodeTransportClosedError, NodeTunnelError } from "./session";
-import { wasmCause, type WasmCause } from "./wasm-error";
+import { wasmCause, wasmStreamCause, type WasmCause } from "./wasm-error";
 
 type SubscriptionService = "svc:agent:context" | "svc:resources";
 type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
@@ -8,16 +8,12 @@ type StreamCause = WasmCause | "unknown";
 
 function streamCause(phase: SubscriptionPhase, cause: unknown): StreamCause {
   // Opening includes reading the OPEN reply before writing the request.
-  const read = wasmCause("stream read error", cause);
-  if (phase !== "opening") {
-    return read ?? "unknown";
+  if (phase === "opening") {
+    return (
+      wasmStreamCause(cause) ?? wasmCause("open_bi failed", cause) ?? "unknown"
+    );
   }
-  return (
-    read ??
-    wasmCause("open_bi failed", cause) ??
-    wasmCause("stream write error", cause) ??
-    "unknown"
-  );
+  return wasmCause("stream read error", cause) ?? "unknown";
 }
 
 function publisherClosed(service: SubscriptionService, cause?: StreamCause) {
