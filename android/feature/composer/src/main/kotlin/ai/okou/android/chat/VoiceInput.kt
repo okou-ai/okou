@@ -109,9 +109,10 @@ private data class VoiceEditorSnapshot(
 
 /** What a recording joins. It is sent with the draft it was started from, or stays a draft. */
 private data class VoiceDraftContent(
-    val text: String,
-    val mentions: List<ComposerInlineMention>,
+    val inlineContent: ComposerInlineContent,
     val feedback: List<ComposerFeedbackBlock>,
+    val textGaps: List<ComposerTextGap>,
+    val visualization: VisualizationSelection?,
     val attachments: List<String>,
 )
 
@@ -296,13 +297,16 @@ internal class VoiceInput(
         return key
     }
 
-    private fun ComposerState.draftContent() =
-        VoiceDraftContent(
-            entry(target).text,
-            mentions(target),
-            draft(target)?.feedbackBlocks.orEmpty(),
-            attachments(target).map { it.key },
+    private fun ComposerState.draftContent(): VoiceDraftContent {
+        val draft = draft(target)
+        return VoiceDraftContent(
+            inlineContent(target),
+            draft?.feedbackBlocks.orEmpty(),
+            draft?.textGaps.orEmpty(),
+            visualization(target),
+            draft?.attachments.orEmpty().map { it.key },
         )
+    }
 
     private fun sendAfterUpload(
         key: String,

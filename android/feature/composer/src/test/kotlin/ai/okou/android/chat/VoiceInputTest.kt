@@ -102,10 +102,11 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         playback: VoicePlayback? = null,
         record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
         voiceOnly: () -> Boolean = { false },
+        blockId: String? = null,
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
-            TextController(editor, model, target),
+            TextController(editor, model, target, blockId),
             model.uiState.value.draftKey(target),
             speech,
             playback,
@@ -323,9 +324,44 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertTrue(model.canSend())
         }
 
+    @Test
+    fun clearingTheVisualizationWhileAFileUploadsKeepsTheRecordingAsADraft() =
+        checkAfterFirstUpload(
+            holding = false,
+            fileFirst = false,
+            prepare = {
+                editVisualization(existing) { VisualizationSelection(VisualizationOutput.Report) }
+            },
+        ) { service, model, file ->
+            assertNotNull(model.uiState.value.visualization(existing))
+            runStep { model.editVisualization(existing) { VisualizationSelection() } }
+            completeAndRun(file)
+            assertTrue(service.requests.isEmpty())
+            assertNull(model.uiState.value.visualization(existing))
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    @Test
+    fun editingTextOutsideTheActiveQuoteWhileAFileUploadsCancelsVoiceSend() =
+        checkAfterFirstUpload(
+            holding = true,
+            fileFirst = false,
+            prepare = { assertTrue(addFeedback(existing, ComposerFeedbackSelection("Quote"))) },
+        ) { service, model, file ->
+            val gap = checkNotNull(model.uiState.value.draft(existing)).textGaps.first()
+            runStep { model.edit(existing, ComposerInlineContent("Revised"), gap.id) }
+            completeAndRun(file)
+            assertTrue(service.requests.isEmpty())
+            assertEquals("Revised", model.uiState.value.draft(existing)?.blockContent(gap.id)?.text)
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
     private fun checkAfterFirstUpload(
         holding: Boolean,
         fileFirst: Boolean,
+        prepare: ChatComposerModel.() -> Unit = {},
         finish: suspend TestScope.(Service, ChatComposerModel, CompletableDeferred<Unit>) -> Unit,
     ) = check { service, store, create ->
         val fileStarted = service.gate()
@@ -343,12 +379,13 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 notesFile
             }
         })
-        val model = openModel(create)
+        val model = openModel(create).apply(prepare)
         val source = store.registerAttachment(notesFile.filename)
         model.addAttachments(existing.key, existing.key, listOf(source))
         fileStarted.await()
+        val blockId = model.uiState.value.draft(existing)?.feedbackBlocks?.lastOrNull()?.id
         val voice =
-            voiceInput(model, record = waveRecord(VoiceAction.Send)) {
+            voiceInput(model, record = waveRecord(VoiceAction.Send), blockId = blockId) {
                 model.send(existing)
                 true
             }
