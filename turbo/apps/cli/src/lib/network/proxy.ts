@@ -60,9 +60,9 @@ export async function configureGlobalProxyFromEnv(): Promise<void> {
   }
 
   try {
-    const { EnvHttpProxyAgent, setGlobalDispatcher } = await import("undici");
-    const dispatcher = new EnvHttpProxyAgent(config);
-    setGlobalDispatcher(dispatcher);
+    const { installEnvProxyDispatcher } =
+      await import("./env-proxy-dispatcher");
+    installEnvProxyDispatcher(config);
     configured = true;
   } catch (error) {
     throw new Error(

@@ -44,6 +44,10 @@ if okou __unsupported-command >"$tmp_dir/okou-error.stdout" 2>"$tmp_dir/okou-err
   exit 1
 fi
 
+assert_clean_success node okou-proxy "$script_dir/smoke-okou-cli-proxy.mjs"
+grep -Fxq "Smoke-tested packaged CLI requests through an HTTP proxy" "$tmp_dir/okou-proxy.stdout"
+cat "$tmp_dir/okou-proxy.stdout"
+
 # The fallback probe mutates its disposable installed copy, so run it last.
 assert_clean_success node image-resize "$script_dir/smoke-okou-cli-image-resize.mjs" "$package_dir"
 grep -Fxq "Smoke-tested packaged Pi image resize worker and fallback" "$tmp_dir/image-resize.stdout"

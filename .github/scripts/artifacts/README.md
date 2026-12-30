@@ -4,14 +4,14 @@ These commands build or consume immutable CLI, App and Desktop artifacts. Run
 them from the repository root; each command documents its arguments through its
 usage output. Keep the phases separate from [release promotion](../release/).
 
-| Phase  | Commands                                                                                               |
-| ------ | ------------------------------------------------------------------------------------------------------ |
-| Build  | `build-okou-cli-artifact.sh`, `build-okou-desktop-artifact.sh`                                         |
-| Upload | `upload-okou-app-artifact.sh`                                                                          |
-| Expire | `cleanup-okou-app-artifacts.py`                                                                        |
-| Fetch  | `fetch-okou-app-artifact.sh`, `fetch-okou-desktop-artifact.sh`                                         |
-| Verify | `verify-okou-app-artifact.sh`, `verify-okou-cli-artifact.sh`, `verify-okou-desktop-artifact.sh`        |
-| Smoke  | `smoke-okou-cli-artifact.sh`, with `smoke-installed-okou-cli.sh` and `smoke-okou-cli-image-resize.mjs` |
+| Phase  | Commands                                                                                                                           |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Build  | `build-okou-cli-artifact.sh`, `build-okou-desktop-artifact.sh`                                                                     |
+| Upload | `upload-okou-app-artifact.sh`                                                                                                      |
+| Expire | `cleanup-okou-app-artifacts.py`                                                                                                    |
+| Fetch  | `fetch-okou-app-artifact.sh`, `fetch-okou-desktop-artifact.sh`                                                                     |
+| Verify | `verify-okou-app-artifact.sh`, `verify-okou-cli-artifact.sh`, `verify-okou-desktop-artifact.sh`                                    |
+| Smoke  | `smoke-okou-cli-artifact.sh`, with `smoke-installed-okou-cli.sh`, `smoke-okou-cli-proxy.mjs` and `smoke-okou-cli-image-resize.mjs` |
 
 CLI build and verification share `read-okou-cli-package-identity.py`, which reads
 the bounded identity of the actual packaged bytes. Its `--verify-package` mode
