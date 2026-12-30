@@ -70,19 +70,17 @@ describe("personal artifact directory", () => {
       }).rows,
     ).toStrictEqual([]);
   });
-  it("persists rows and cursor together, isolates scopes and rejects obsolete covers and writers", async () => {
+  it("persists rows and cursor together, isolates scopes and rejects stale writers", async () => {
     const signal = AbortSignal.any([]);
     const firstTab = artifactCache(scope, signal);
     const second = artifactCache(scope, signal);
     const other = artifactCache({ ...scope, orgId: "other" }, signal);
     const current = replayArtifactPage(scope, undefined, first);
     await firstTab.save(undefined, current);
-    expect((await second.read())?.throughSeq).toBe(3);
+    const restored = await second.read();
+    expect(restored?.throughSeq).toBe(3);
+    expect(restored?.rows).toStrictEqual(expect.arrayContaining(current.rows));
     await expect(other.read()).resolves.toBeUndefined();
-    const url = first.upserts[0]!.artifact.thumbnail.url;
-    const cover = new Blob(["bytes"], { type: "image/png" });
-    await firstTab.saveImage("one", url, cover);
-    await expect(second.image(url)).resolves.toBeDefined();
     const changed = replayArtifactPage(scope, current, {
       ...first,
       reset: false,
@@ -91,8 +89,6 @@ describe("personal artifact directory", () => {
       deletes: ["one", "three"],
     });
     await second.save(current, changed);
-    await firstTab.saveImage("one", url, cover);
-    await expect(second.image(url)).resolves.toBeUndefined();
     await expect(firstTab.save(current, current)).resolves.toStrictEqual(
       changed,
     );

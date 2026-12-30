@@ -29,7 +29,7 @@ const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
 const opening$ = state<Promise<void> | null>(null);
 const initialRead$ = state<Promise<void> | null>(null);
-export const artifactOwner$ = computed((get) => {
+const artifactOwner$ = computed((get) => {
   const current = get(current$);
   return current?.key === get(authenticatedSessionKey$) &&
     get(artifactLocalSyncEnabled$)

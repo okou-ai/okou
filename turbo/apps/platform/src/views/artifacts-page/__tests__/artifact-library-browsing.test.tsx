@@ -1,3 +1,5 @@
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -1064,6 +1066,7 @@ test("An enabled library uses no catalog requests on cold start, search, filteri
     kind: "image",
     category: "image",
     title: "Offline photo.png",
+    thumbnail: { url: artifactReferencePath(FIRST_ID, "cover.png") },
   });
   const document = artifact({
     id: SECOND_ID,
@@ -1077,6 +1080,19 @@ test("An enabled library uses no catalog requests on cold start, search, filteri
   });
   let renamed = false;
   const replacement = { ...photo, title: "Renamed photo.png" };
+  const cover = "https://covers.example.test/preview.png";
+  context.mocks.api(artifactLibraryPreviewsContract.resolve, ({ respond }) => {
+    return respond(200, {
+      previews: [
+        {
+          artifactId: FIRST_ID,
+          url: cover,
+          expiresAt: "2099-01-01T00:00:00Z",
+          contentType: "image/png",
+        },
+      ],
+    });
+  });
   context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
     const upserts = [];
     if (query.since === undefined) {
@@ -1099,6 +1115,10 @@ test("An enabled library uses no catalog requests on cold start, search, filteri
   });
   await setupLibraryPage();
   await findArtifactAction(document.title);
+  const card = screen.getByRole("article", { name: photo.title });
+  await expect(
+    within(card).findByTestId("artifact-catalog-thumbnail"),
+  ).resolves.toHaveAttribute("src", cover);
   const search = screen.getByRole("searchbox", { name: "Search artifacts" });
   fireEvent.change(search, { target: { value: "PHOTO" } });
   await waitFor(() => {

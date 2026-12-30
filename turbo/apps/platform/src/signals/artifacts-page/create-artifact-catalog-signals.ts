@@ -1,11 +1,6 @@
 import { artifactLocalSyncEnabled$ } from "../external/feature-switch.ts";
 import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import type { artifactCache } from "../external/artifact-idb.ts";
-import {
-  localArtifacts$,
-  localArtifactPage,
-  artifactOwner$,
-} from "./owned-artifacts.ts";
+import { localArtifacts$, localArtifactPage } from "./owned-artifacts.ts";
 import { threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -67,7 +62,7 @@ export type CatalogArtifactDetail = ArtifactDetail & {
   readonly isOwner?: boolean;
 };
 
-type CatalogCovers = Computed<Promise<Readonly<Record<string, string | Blob>>>>;
+type CatalogCovers = Computed<Promise<Readonly<Record<string, string>>>>;
 
 export type CatalogArtifact = ArtifactSummary & {
   readonly covers$: CatalogCovers;
@@ -148,121 +143,52 @@ function createCatalogBatch(
   );
   const covers$: CatalogCovers = computed(async (get) => {
     const { artifacts } = "artifacts" in page ? page : await get(page);
-    const owner = get(artifactOwner$);
-    if (owner?.directory && !artifacts[0]?.favoritedAt) {
-      return cachedCovers(get(apiClient$), artifacts, owner.cache);
-    }
-    return readCatalogCovers(get(apiClient$), artifacts, library);
+    return readCatalogCovers(
+      get(apiClient$),
+      artifacts,
+      library,
+      get(artifactLocalSyncEnabled$),
+    );
   });
   return { statuses$, covers$ };
-}
-
-async function cachedCovers(
-  client: ApiClientFactory,
-  entries: readonly CatalogEntry[],
-  cache: ReturnType<typeof artifactCache>,
-) {
-  const urls: Record<string, string | Blob> = {};
-  const misses: { id: string; url: string }[] = [];
-  const legacy: CatalogEntry[] = [];
-  await Promise.all(
-    entries.map(async (entry) => {
-      const { id, artifact } = entry;
-      const url = artifact?.thumbnail?.url;
-      if (!url) {
-        return;
-      }
-      // A legacy mutable alias cannot identify immutable bytes.
-      const reference = parseArtifactReference(url, location.origin);
-      if (!reference || (!reference.id && url === artifact?.sourceUrl)) {
-        legacy.push(entry);
-        return;
-      }
-      const saved = await cache.image(url);
-      if (saved) {
-        urls[id] = saved;
-      } else {
-        misses.push({ id, url });
-      }
-    }),
-  );
-  const fetchMisses = async () => {
-    if (!misses.length) {
-      return;
-    }
-    const response = await accept(
-      client(artifactLibraryPreviewsContract).resolve({
-        body: {
-          artifactIds: misses.map((item) => {
-            return item.id;
-          }),
-          expected: misses,
-        },
-      }),
-      [200],
-      undefined,
-      { showErrorToast: false },
-    );
-    await Promise.allSettled(
-      response.body.previews.map(async (preview) => {
-        const expected = misses.find((item) => {
-          return item.id === preview.artifactId;
-        });
-        if (!expected) {
-          return;
-        }
-        const src = attachmentThumbnailUrl(preview, COVER_SIZE);
-        urls[expected.id] = src;
-        const image = await cache.fetchImage(src);
-        if (
-          !image.ok ||
-          !image.headers.get("content-type")?.startsWith("image/")
-        ) {
-          return;
-        }
-        const blob = await image.blob();
-        urls[expected.id] = blob;
-        await cache.saveImage(expected.id, expected.url, blob);
-      }),
-    );
-  };
-  await Promise.allSettled([
-    fetchMisses(),
-    (async () => {
-      if (legacy.length) {
-        Object.assign(urls, await readCatalogCovers(client, legacy, true));
-      }
-    })(),
-  ]);
-  return urls;
 }
 
 async function readCatalogCovers(
   client: ApiClientFactory,
   entries: readonly CatalogEntry[],
   library: boolean,
+  local: boolean,
 ) {
   const covers: { id: string; url: string }[] = [];
-  const artifactIds: string[] = [];
+  const references: { id: string; url: string }[] = [];
   for (const { id, artifact, favoritedAt } of entries) {
     if (!artifact?.thumbnail) {
       continue;
     }
     const url = publicAttachmentUrl(artifact.thumbnail.url);
-    covers.push({ id, url });
     if (
-      library &&
+      (library || local) &&
       !favoritedAt &&
       parseArtifactReference(url, location.origin)
     ) {
-      artifactIds.push(id);
+      references.push({ id, url: artifact.thumbnail.url });
+      // A stale snapshot must never resolve a newer cover through the old reference.
+      if (local) {
+        continue;
+      }
     }
+    covers.push({ id, url });
   }
   const urls: Record<string, string> = {};
-  if (artifactIds.length) {
+  if (references.length) {
     const result = await accept(
       client(artifactLibraryPreviewsContract).resolve({
-        body: { artifactIds },
+        body: {
+          artifactIds: references.map(({ id }) => {
+            return id;
+          }),
+          expected: local ? references : undefined,
+        },
       }),
       [200],
       undefined,

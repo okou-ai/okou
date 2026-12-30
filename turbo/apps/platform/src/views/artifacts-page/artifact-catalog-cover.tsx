@@ -1,10 +1,9 @@
-import { thumbnailRef$ } from "../../signals/artifacts-page/thumbnail-ref.ts";
 import type { ReactNode } from "react";
 import type {
   ArtifactCatalogKind,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { useLoadable, useSet } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 import {
   File,
   FileText,
@@ -151,7 +150,6 @@ export function ArtifactCatalogCover({
   readonly artifact: ArtifactSummary;
   readonly covers$: CatalogArtifact["covers$"];
 }) {
-  const imageRef = useSet(thumbnailRef$);
   const covers = useLoadable(covers$);
   const thumbnailUrl =
     covers.state === "hasData" ? covers.data[artifact.id] : undefined;
@@ -169,15 +167,8 @@ export function ArtifactCatalogCover({
       <span className={TEMPLATE_TILE_COVER}>
         {thumbnailUrl && (
           <img
-            key={artifact.thumbnail?.url}
-            src={typeof thumbnailUrl === "string" ? thumbnailUrl : undefined}
-            ref={
-              thumbnailUrl instanceof Blob
-                ? (element) => {
-                    return imageRef(element, thumbnailUrl);
-                  }
-                : undefined
-            }
+            key={thumbnailUrl}
+            src={thumbnailUrl}
             alt=""
             aria-hidden="true"
             data-testid="artifact-catalog-thumbnail"
