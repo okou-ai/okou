@@ -99,12 +99,6 @@ export const unifiedBuildHome$ = computed((get) => {
 export const composerImageCategories$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
 });
-export const composerWebsiteCategories$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[
-    FeatureSwitchKey.ComposerWebsiteCategories
-  ];
-});
-
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const pending = get(featureSwitches$);

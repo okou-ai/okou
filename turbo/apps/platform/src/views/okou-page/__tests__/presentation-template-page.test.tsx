@@ -518,7 +518,6 @@ test("slash Create in a thread previews a website and returns to the same draft"
     path: "/chats/" + RUN_THREAD_ID,
     featureSwitches: {
       [FeatureSwitchKey.SlashActions]: true,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: false,
     },
   });
   const editor = await screen.findByLabelText("Message");
@@ -527,12 +526,13 @@ test("slash Create in a thread previews a website and returns to the same draft"
   click(await within(menu).findByText("Create", { exact: true }));
   const types = await screen.findByRole("tablist", { name: "Create" });
   click(await findAction("tab", "Website", types));
-  click(await findAction("button", "Blueprint Grid"));
+  click(await findAction("button", "Court and lesson booking"));
   const modal = await screen.findByRole("dialog");
   expect(editor).not.toHaveTextContent("Blueprint Grid");
-  click(await findAction("button", "Use this template", modal));
+  click(await findAction("button", "Use this example", modal));
   await waitFor(() => {
     expect(editor).toHaveTextContent("Blueprint Grid");
+    expect(editor).toHaveTextContent("book a court");
   });
   click(await findAction("button", "All capabilities"));
   expect(editor).toHaveTextContent("Keep this brief.");
@@ -544,9 +544,6 @@ test("website purpose and search narrow the gallery before using an example", as
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-    },
   });
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Website"));
@@ -595,7 +592,6 @@ async function openOngoingConversation() {
     path: "/chats/" + RUN_THREAD_ID,
     featureSwitches: {
       [FeatureSwitchKey.SlashActions]: true,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
     },
   });
   const reply = await screen.findByText("Your brief is ready.");

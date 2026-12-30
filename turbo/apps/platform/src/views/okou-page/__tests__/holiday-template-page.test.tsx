@@ -22,30 +22,25 @@ import {
 
 const context = testContext();
 
-async function start(
-  enabled: boolean,
-  websiteCategories = false,
-  newYear = false,
-) {
+async function start(enabled: boolean, newYear = false) {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.HolidayTemplates]: enabled,
       [FeatureSwitchKey.NewYear]: newYear,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: websiteCategories,
     },
   });
   return screen.findByRole("region", { name: "Create" });
 }
 
-test("Create still opens the regular Website shelf with holiday templates off", async () => {
+test("Create still opens the regular Website examples with holiday templates off", async () => {
   const card = await start(false);
   expect(queryAction("button", "Christmas Studio")).toBeNull();
   expect(queryAction("button", "New Year Studio")).toBeNull();
   expect(queryAction("button", "Holiday Studio")).toBeNull();
   click(await findAction("button", "Website", card));
-  await findAction("button", "Use template Blueprint Grid");
+  await findAction("button", "Use template Court and lesson booking");
 });
 
 test("the studio shows its featured sites and opens a single card editor without catalog websites", async () => {
@@ -243,7 +238,9 @@ test("a gesture-enabled site keeps its own preview and request after filtering",
 
 function serveHolidayWebsite() {
   const catalog = buildBuiltinTemplatesResponse();
-  const [site] = catalog.websites;
+  const site = catalog.websites.find((item) => {
+    return item.slug === "blueprint-grid";
+  })!;
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
     return respond(200, {
       ...catalog,
@@ -262,7 +259,7 @@ function serveHolidayWebsite() {
   return site;
 }
 
-test("holiday websites can be searched, previewed and applied without changing the ordinary shelf", async () => {
+test("holiday websites can be searched, previewed and applied without changing the regular examples", async () => {
   const site = serveHolidayWebsite();
   await start(true);
   const editor = await screen.findByLabelText("Message");
@@ -286,12 +283,12 @@ test("holiday websites can be searched, previewed and applied without changing t
   });
   click(await findAction("button", "All capabilities", page));
   click(await findAction("button", "Website"));
-  await findAction("button", "Use template " + site.title);
+  await findAction("button", "Use template Court and lesson booking");
 });
 
 test("the holiday page stays separate from the full Website examples page", async () => {
   serveHolidayWebsite();
-  await start(true, true);
+  await start(true);
   click(await findAction("button", "Christmas Studio"));
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   await fill(await within(page).findByLabelText("Search templates"), "dinner");
@@ -356,7 +353,7 @@ test("each website keeps its own request and adds the selected reference to the 
 
 test("New Year alone opens its sites and cards with no season selector or Christmas catalog", async () => {
   serveHolidayWebsite();
-  await start(false, false, true);
+  await start(false, true);
   expect(queryAction("button", "Christmas Studio")).toBeNull();
   click(await findAction("button", "New Year Studio"));
   const page = await screen.findByRole("region", { name: "New Year Studio" });
@@ -404,7 +401,7 @@ test("New Year alone opens its sites and cards with no season selector or Christ
 });
 
 test("one Holiday Studio defaults to New Year and switches sites, cards and search together", async () => {
-  await start(true, false, true);
+  await start(true, true);
   expect(queryAction("button", "Christmas Studio")).toBeNull();
   expect(queryAction("button", "New Year Studio")).toBeNull();
   click(await findAction("button", "Holiday Studio"));
@@ -441,7 +438,7 @@ test("one Holiday Studio defaults to New Year and switches sites, cards and sear
 });
 
 test("shared fireworks keep separate requests per season until Holiday Studio reopens", async () => {
-  await start(true, false, true);
+  await start(true, true);
   async function openStudio() {
     click(await findAction("button", "Holiday Studio"));
     return screen.findByRole("region", { name: "Holiday Studio" });
@@ -482,7 +479,7 @@ test("shared fireworks keep separate requests per season until Holiday Studio re
 });
 
 test("the New Year gallery lists each design once and opens its matching editor", async () => {
-  await start(false, false, true);
+  await start(false, true);
   click(await findAction("button", "New Year Studio"));
   const page = await screen.findByRole("region", { name: "New Year Studio" });
   const gallery = within(page).getByRole("region", { name: "Make a card" });
@@ -637,7 +634,7 @@ function recordAnimations() {
 
 test("the Holiday Studio goose walks for a visitor and the entry still opens at once", async () => {
   const playStates = recordAnimations();
-  await start(true, false, true);
+  await start(true, true);
   const entry = await findAction("button", "Holiday Studio");
   fireEvent.pointerEnter(entry, { pointerType: "mouse" });
   expect(playStates(entry)).toContain("running");
@@ -653,7 +650,7 @@ test("the Holiday Studio entry stays still with reduced motion and still opens",
     );
   });
   const playStates = recordAnimations();
-  await start(true, false, true);
+  await start(true, true);
   const entry = await findAction("button", "Holiday Studio");
   fireEvent.pointerEnter(entry, { pointerType: "mouse" });
   expect(playStates(entry)).toHaveLength(0);
