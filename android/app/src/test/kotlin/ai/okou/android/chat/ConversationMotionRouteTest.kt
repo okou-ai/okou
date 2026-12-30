@@ -186,13 +186,15 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         service.event =
             HistoryEvent.decode(replyEventWire(eventId(32), 32, PlanOptionsFence, run = null))
         open(32)
+        val unavailableCard = tag("conversation_unavailable_action_card")
+        unavailableCard.assertDoesNotExist()
         val original = row(32).bounds().height
         scrollTo(20)
         row(32).assertDoesNotExist()
         onIdle { chatFormsEnabled = true }
 
         val first = jumpStart()
-        tag("conversation_action_unavailable").assertIsDisplayed()
+        unavailableCard.assertIsDisplayed()
         assertNotEquals(original, row(32).bounds().height)
         checkMeasuredReturn(first)
     }
