@@ -23,7 +23,7 @@ pub(super) fn select(path: &Path, out: &mut File, limit: u64) -> Result<()> {
     })?;
     let boundary = latest?;
     let mut history = History::default();
-    let start = if let Some((_, preserved)) = &boundary.preserved {
+    let start = if let Some(preserved) = &boundary.preserved {
         // Resolve only the latest cut. Re-scanning the bounded window avoids
         // indexing every message or retaining its contents in memory.
         reader.seek(SeekFrom::Start(base))?;
@@ -43,12 +43,18 @@ struct Boundary {
     offset: u64,
     end: u64,
     id: Uuid,
-    preserved: Option<(Uuid, Preserved)>,
+    preserved: Option<Preserved>,
 }
 
-enum Preserved {
+struct Preserved {
+    anchor: Uuid,
+    tail: Uuid,
+    records: PreservedRecords,
+}
+
+enum PreservedRecords {
     Messages(HashMap<Uuid, usize>),
-    Segment { head: Uuid, tail: Uuid },
+    Segment { head: Uuid },
 }
 
 fn uuid(record: &Value, key: &str) -> Result<Uuid> {
@@ -83,27 +89,32 @@ impl Boundary {
             let ids = list
                 .get("uuids")
                 .and_then(Value::as_array)
-                .filter(|ids| !ids.is_empty())
                 .ok_or_else(|| skip("invalid_preserved_messages"))?;
             let mut order = HashMap::new();
+            let mut tail = None;
             for (index, raw) in ids.iter().enumerate() {
                 let id = parse_uuid(raw.as_str().ok_or_else(|| skip("invalid_uuid"))?)?;
                 if order.insert(id, index).is_some() {
                     return Err(skip("invalid_preserved_messages"));
                 }
+                tail = Some(id);
             }
-            Some((uuid(list, "anchorUuid")?, Preserved::Messages(order)))
+            Some(Preserved {
+                anchor: uuid(list, "anchorUuid")?,
+                tail: tail.ok_or_else(|| skip("invalid_preserved_messages"))?,
+                records: PreservedRecords::Messages(order),
+            })
         } else if let Some(segment) = record
             .pointer("/compactMetadata/preservedSegment")
             .filter(|v| !v.is_null())
         {
-            Some((
-                uuid(segment, "anchorUuid")?,
-                Preserved::Segment {
+            Some(Preserved {
+                anchor: uuid(segment, "anchorUuid")?,
+                tail: uuid(segment, "tailUuid")?,
+                records: PreservedRecords::Segment {
                     head: uuid(segment, "headUuid")?,
-                    tail: uuid(segment, "tailUuid")?,
                 },
-            ))
+            })
         } else {
             None
         };
@@ -132,11 +143,11 @@ impl Preserved {
             };
             // Claude relinks each listed UUID in list order, independent of file
             // order. For a legacy segment only the head gets a new parent.
-            let position = match self {
-                Self::Messages(order) => order.get(&id).copied(),
-                Self::Segment { head, tail } => match previous {
+            let position = match &self.records {
+                PreservedRecords::Messages(order) => order.get(&id).copied(),
+                PreservedRecords::Segment { head } => match previous {
                     None => (id == *head).then_some(0),
-                    Some(parent) if parent == *tail => None,
+                    Some(parent) if parent == self.tail => None,
                     Some(parent) if uuid(record, "parentUuid")? == parent => Some(matched),
                     Some(_) => return Err(skip("broken_ancestry")),
                 },
@@ -161,9 +172,9 @@ impl Preserved {
             matched += 1;
             history.check_message(record, kind, position + 1)
         })?;
-        let complete = match self {
-            Self::Messages(ids) => matched == ids.len(),
-            Self::Segment { tail, .. } => previous == Some(*tail),
+        let complete = match &self.records {
+            PreservedRecords::Messages(ids) => matched == ids.len(),
+            PreservedRecords::Segment { .. } => previous == Some(self.tail),
         };
         let start = start
             .filter(|_| complete)
@@ -233,11 +244,14 @@ impl History {
                         .ok_or_else(|| skip("missing_summary"))?,
                     "content",
                 )?;
-                if let Some((anchor, _)) = &boundary.preserved
-                    && *anchor != boundary.id
-                    && *anchor != id
-                {
-                    return Err(skip("invalid_preserved_anchor"));
+                if let Some(preserved) = &boundary.preserved {
+                    if preserved.anchor == id {
+                        // After resume Claude can append directly to the relinked
+                        // tail. At a boundary anchor that would bypass the summary.
+                        descendants.insert(preserved.tail, self.parents.len());
+                    } else if preserved.anchor != boundary.id {
+                        return Err(skip("invalid_preserved_anchor"));
+                    }
                 }
                 // The summary has no tool blocks. Both supported anchors put
                 // all preserved messages before its subsequent conversation.

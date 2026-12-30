@@ -175,6 +175,41 @@ fn claude_keeps_preserved_records_and_intervening_metadata_at_the_byte_limit() {
 }
 
 #[test]
+fn claude_keeps_continuations_of_the_preserved_tail_only_after_the_summary() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let prefix = jsonl(&[json!({"type":"file-history-snapshot"})]);
+    let reject = |records: &[Value]| {
+        let bytes = jsonl(records);
+        let input = [prefix.as_slice(), &bytes].concat();
+        skipped(&session, &input, bytes.len());
+    };
+    for legacy in [false, true] {
+        let mut records = claude_preserved();
+        let field = if legacy {
+            records[3]["compactMetadata"]["preservedMessages"] = Value::Null;
+            "preservedSegment"
+        } else {
+            // The last logical message is the first one on disk.
+            records.swap(0, 2);
+            "preservedMessages"
+        };
+        // After --continue, Claude appends to the relinked tail.
+        records[7]["parentUuid"] = json!(PROMPT);
+        let expected = jsonl(&records);
+        let input = [prefix.as_slice(), &expected].concat();
+        assert_eq!(pack(&session, &input, expected.len()).unwrap(), expected);
+
+        records[7]["parentUuid"] = json!(REPLY);
+        reject(&records);
+
+        // At a boundary anchor the tail precedes the summary.
+        records[7]["parentUuid"] = json!(PROMPT);
+        records[3]["compactMetadata"][field]["anchorUuid"] = json!(CODEX_PLAIN_ID);
+        reject(&records);
+    }
+}
+
+#[test]
 fn claude_uses_the_ordered_list_even_when_old_parent_links_are_detached() {
     let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
     let mut records = claude_preserved();
