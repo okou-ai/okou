@@ -18,10 +18,8 @@ import { matchesConnectorSearch } from "../../signals/okou-page/settings/connect
 import {
   directoryFilter$,
   directorySearch$,
-  editDirectory$,
-  mountDirectory$,
+  showMoreConnectors$,
   openDirectoryResource$,
-  restoreDirectoryScroll$,
   sidebarCatalog,
   sidebarConnectorList$,
   sidebarCustomConnectors$,
@@ -95,16 +93,8 @@ function DirectoryRow({
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
-  const restore = useSet(restoreDirectoryScroll$);
-  const edit = useSet(editDirectory$);
   return (
-    <div
-      ref={restore}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-2 [&>button]:shrink-0"
-      onScroll={(event) => {
-        return edit({ offset: event.currentTarget.scrollTop });
-      }}
-    >
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-2 [&>button]:shrink-0">
       {children}
       <p
         role="status"
@@ -144,14 +134,13 @@ function GroupLabel({ children }: { readonly children: ReactNode }) {
 
 function MoreConnectors() {
   const { t } = useTranslation();
-  const limit = useGet(connectorLimit$);
-  const edit = useSet(editDirectory$);
+  const more = useSet(showMoreConnectors$);
   return (
     <Button
       size="sm"
       variant="quiet"
       onClick={() => {
-        return edit({ limit: limit + 50 });
+        more();
       }}
     >
       {t(($) => {
@@ -455,20 +444,15 @@ export function WorkspaceDirectory({
 }) {
   const { t } = useTranslation();
   const create = useSet(createSidebarConnector$);
-  const mount = useSet(mountDirectory$);
-  const filter = useGet(directoryFilter$);
-  const search = useGet(directorySearch$);
   return (
-    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
-      <div key={filter + search} className="contents">
-        {section === "connectors" ? (
-          <ConnectorRows />
-        ) : section === "devices" ? (
-          <DeviceRows />
-        ) : (
-          <ArtifactRows />
-        )}
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {section === "connectors" ? (
+        <ConnectorRows />
+      ) : section === "devices" ? (
+        <DeviceRows />
+      ) : (
+        <ArtifactRows />
+      )}
       {section === "connectors" && (
         <Button
           type="button"

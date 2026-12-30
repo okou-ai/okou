@@ -52,7 +52,7 @@ export const catalogKinds: readonly ArtifactCatalogKind[] = [
 
 // Every page uses the same query and page size for its cursor session.
 const ARTIFACT_CATALOG_PAGE_SIZE = 60;
-const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
+export const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
 const COVER_SIZE = { width: 640 } as const;
 
 export type ArtifactLibraryCollection = "all" | "favorites";
@@ -257,7 +257,7 @@ function withBatch(page: CatalogPage, batch: CatalogRow["batch"]): CatalogList {
 
 // A query owns just its current rows. A late cursor cannot extend a replacement list.
 function createCatalogPaging(
-  query$: Computed<CatalogQuery | null>,
+  query$: Computed<CatalogQuery | null | Promise<CatalogQuery | null>>,
   library = false,
 ) {
   const appended$ = state<{ query: CatalogQuery; list: CatalogList } | null>(
@@ -265,7 +265,7 @@ function createCatalogPaging(
   );
   const resetPaging$ = resetSignal();
   const firstPage$ = computed(async (get): Promise<CatalogPage> => {
-    const query = get(query$);
+    const query = await get(query$);
     return query
       ? await readCatalogPage(get(apiClient$), query)
       : { artifacts: [], nextCursor: null };
@@ -273,19 +273,16 @@ function createCatalogPaging(
   const firstBatch = createCatalogBatch(firstPage$, library);
   const list$ = computed(async (get) => {
     const appended = get(appended$);
-    return appended && appended.query === get(query$)
+    return appended && appended.query === (await get(query$))
       ? appended.list
       : withBatch(await get(firstPage$), firstBatch);
   });
   const loadMore$ = command(async ({ get, set }, parent: AbortSignal) => {
-    const query = get(query$);
-    if (!query) {
-      return;
-    }
     const signal = set(resetPaging$, parent);
-    const list = await get(list$);
+    const current = get(query$);
+    const [query, list] = await Promise.all([current, get(list$)]);
     signal.throwIfAborted();
-    if (!list.nextCursor || get(query$) !== query) {
+    if (!query || !list.nextCursor || get(query$) !== current) {
       return;
     }
     const page = await readCatalogPage(
@@ -297,7 +294,7 @@ function createCatalogPaging(
       signal,
     );
     signal.throwIfAborted();
-    if (get(query$) === query) {
+    if (get(query$) === current) {
       const next = withBatch(page, createCatalogBatch(page, library));
       set(appended$, {
         query,
@@ -379,6 +376,29 @@ export function createCatalogSelectionSignals(
   };
 }
 
+// A directory consumes cursor pages only. Its query comes from the URL and
+// its lifetime never owns the Library's cards, viewport, or filter controls.
+export function createArtifactDirectory(keyword$: Computed<Promise<string>>) {
+  const query$ = computed(async (get): Promise<CatalogQuery | null> => {
+    if (!get(authenticatedSessionKey$)) {
+      return null;
+    }
+    get(artifactCatalogReload$);
+    const keyword = await get(keyword$);
+    return {
+      collection: "all",
+      favoritesEnabled: false,
+      query: {
+        limit: ARTIFACT_CATALOG_PAGE_SIZE,
+        direction: "desc",
+        ...(keyword ? { keyword } : {}),
+      },
+    };
+  });
+  const { list$, loadMore$ } = createCatalogPaging(query$);
+  return { list$, loadMore$ };
+}
+
 export function createArtifactCatalogSignals() {
   const filters$ = state<
     (ArtifactCatalogQuery & { readonly owner: string | null }) | null
@@ -458,12 +478,6 @@ export function createArtifactCatalogSignals() {
         }
       },
     ),
-    appliedSearch$: computed((get) => {
-      const filters = get(filters$);
-      return filters?.owner === get(authenticatedSessionKey$)
-        ? filters.search
-        : null;
-    }),
     initializeQuery$: command(({ get, set }, filters: ArtifactCatalogQuery) => {
       set(clearPages$);
       set(search$, filters.search);

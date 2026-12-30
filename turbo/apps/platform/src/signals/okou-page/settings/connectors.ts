@@ -48,7 +48,7 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalogItemForSlug,
-  createDebouncedConnectorKeyword,
+  createDebouncedCatalogKeyword,
   relatedConnectorCatalog,
   withConnectorCompletion,
   withMemberAccount,
@@ -384,7 +384,7 @@ export const setConnectorsCategoryFilter$ = command(
   },
 );
 
-const connectorsSearchDebounce = createDebouncedConnectorKeyword();
+const connectorsSearchDebounce = createDebouncedCatalogKeyword();
 const debouncedConnectorsSearch$ =
   connectorsSearchDebounce.debouncedFor(connectorsSearch$);
 

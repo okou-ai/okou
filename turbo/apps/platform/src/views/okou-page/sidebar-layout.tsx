@@ -674,7 +674,7 @@ function PageLayout({
       {activeRoute !== "chat" &&
         activeRoute !== "home" &&
         activeRoute !== "project" && (
-          <div className="shrink-0 px-3 pt-2 empty:hidden">
+          <div className="shrink-0 empty:hidden [&_button]:mx-3 [&_button]:mt-2">
             <SidebarReveal />
           </div>
         )}

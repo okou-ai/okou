@@ -65,6 +65,8 @@
 @source "../../../../../packages/ui/src/**/*.{ts,tsx}";
 
 @theme {
+  /* 240px sidebar + 420px editor + 400px panel + the sheet frame and seam. */
+  --breakpoint-workspace-wide: 1079px;
   --animate-locator-landed: okou-locator-landed 1.15s
     cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-reference-landed: okou-reference-landed 1.1s

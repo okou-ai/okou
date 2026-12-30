@@ -23,10 +23,8 @@ import {
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
-import {
-  setSidebarDrawerOpen$,
-  recordLastVisitedChatPage$,
-} from "./okou-page/nav.ts";
+import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
+import { setupWorkspaceSidebar$ } from "./okou-page/workspace-directory.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
@@ -231,6 +229,7 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const workspacePanelRoute = {
+  setupSidebar$: setupWorkspaceSidebar$,
   syncPanel$,
   stopPanel$,
   recordLocation$: recordLastVisitedChatPage$,
@@ -671,7 +670,6 @@ function prepareRouteSetup(
           set(setFriendReferralOpen$, false);
           set(closeComputerCapacityDialog$);
           set(closeSidebarSubscriptionUsage$);
-          set(setSidebarDrawerOpen$, false);
           set(resetConnectorAccountDialogs$);
           set(resetGetStartedMenu$);
         },

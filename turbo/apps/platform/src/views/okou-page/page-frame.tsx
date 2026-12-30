@@ -18,8 +18,6 @@ import {
 import { cn, Sheet, SheetContent, SheetTitle } from "@okouai/ui";
 import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import {
-  sidebarDrawerMode$,
-  sidebarDrawerRef$,
   sidebarDrawerOpen$,
   setSidebarDrawerOpen$,
 } from "../../signals/okou-page/nav.ts";
@@ -203,18 +201,15 @@ function Sidebar({
 }) {
   const { t } = useTranslation();
   const unified = useGet(workspaceSidebar$);
-  const drawer = useGet(sidebarDrawerMode$);
   const open = useGet(sidebarDrawerOpen$);
-  const drawerRef = useSet(sidebarDrawerRef$);
   const setOpen = useSet(setSidebarDrawerOpen$);
   const hidden = useGet(storedChatListHidden$);
   const width = useGet(chatListWidth$);
   const resizing = useGet(workspaceResizing$);
-  if (drawer) {
+  if (open) {
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
-          ref={drawerRef}
           side="left"
           className="gap-0 p-0 [&>[data-slot=sheet-close]]:hidden"
           style={{ width }}
@@ -230,7 +225,13 @@ function Sidebar({
     );
   }
   return (
-    <Collapsible.Root open={!hidden} className="hidden shrink-0 md:flex">
+    <Collapsible.Root
+      open={!hidden}
+      className={cn(
+        "hidden shrink-0",
+        unified && split ? "workspace-wide:flex" : "md:flex",
+      )}
+    >
       <Collapsible.Panel
         render={(props, state) => {
           return (
@@ -296,7 +297,7 @@ function paneClasses(open: boolean, unified: boolean) {
   }
   return unified
     ? {
-        chat: "hidden min-[838px]:flex min-[838px]:basis-0",
+        chat: "hidden min-[838px]:flex min-[838px]:basis-0 md:max-workspace-wide:rounded-l-2xl",
         panel:
           "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border",
       }
@@ -337,7 +338,7 @@ function SplitPane({
   return (
     <div
       // Keep both canvas paints outside cn() so neither displaces the other.
-      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS}`}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS} ${unified && open ? "md:max-workspace-wide:rounded-l-2xl" : ""}`}
       style={style}
     >
       {header}
@@ -397,10 +398,10 @@ function SplitPane({
 export function PageFrame(props: FrameProps) {
   const { sidebar, panel, pwaNavigation, header, children, footer } = props;
   const hidden = useGet(storedChatListHidden$);
-  const drawer = useGet(sidebarDrawerMode$);
   const unified = useGet(workspaceSidebar$);
   const panelHidden = useGet(panelCollapsed$);
-  const collapsed = hidden || drawer;
+  const drawerOpen = useGet(sidebarDrawerOpen$);
+  const collapsed = hidden || drawerOpen;
   const hasLeft = !pwaNavigation && Boolean(sidebar);
   return (
     <div

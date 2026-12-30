@@ -203,7 +203,9 @@ export const openThreadArtifacts$ = command(
 
 export const expandWorkspacePanel$ = command(({ get, set }) => {
   set(prepareNarrowPanelScroll$);
-  set(replacePanelParams$, get(panelSearchParams$));
+  const params = new URLSearchParams(get(panelRouteParams$));
+  params.delete("pnl_collapsed");
+  set(replacePanelParams$, params);
 });
 
 export const openQueuePanel$ = command(({ set }) => {

@@ -22,8 +22,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
-import { activeRoute$ } from "../../signals/active-route.ts";
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { openThreeColumnSearchDialog$ } from "../../signals/okou-page/sidebar-state.ts";
 import {
@@ -33,16 +31,15 @@ import {
 import {
   directoryFilter$,
   directorySearch$,
-  editDirectory$,
+  filterDirectory$,
   searchDirectory$,
-  type DirectoryFilter,
+  directoryFilters,
 } from "../../signals/okou-page/workspace-directory.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   replaceSidebarSection$,
   sidebarSection$,
 } from "../../signals/route.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
@@ -209,10 +206,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         aria-keyshortcuts={shortcut.ariaKeyShortcuts}
         value={search}
         onChange={(event) => {
-          return detach(
-            update(event.currentTarget.value, page),
-            Reason.DomCallback,
-          );
+          update(event.currentTarget.value, page);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -233,7 +227,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
               return $.artifacts.library.clearSearch;
             })}
             onClick={() => {
-              return detach(update("", page), Reason.DomCallback);
+              update("", page);
             }}
           >
             <X />
@@ -245,15 +239,6 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
     </div>
   );
 }
-
-const options: Record<
-  Exclude<SidebarSection, "chats">,
-  readonly DirectoryFilter[]
-> = Object.freeze({
-  connectors: ["all", "connected", "attention", "available"],
-  devices: ["all", "online", "offline"],
-  artifacts: ["all", "today", "yesterday", "earlier"],
-} as const);
 
 function useFilterLabels() {
   const { t } = useTranslation();
@@ -290,7 +275,7 @@ function useFilterLabels() {
 
 function ActiveDirectoryFilter() {
   const filter = useGet(directoryFilter$);
-  const edit = useSet(editDirectory$);
+  const setFilter = useSet(filterDirectory$);
   const labels = useFilterLabels();
   return filter === "all" ? null : (
     <Button
@@ -298,7 +283,7 @@ function ActiveDirectoryFilter() {
       size="xs"
       className="ml-3 self-start bg-state-selected"
       onClick={() => {
-        edit({ filter: "all" });
+        setFilter("all");
       }}
     >
       {labels[filter]}
@@ -314,7 +299,7 @@ function DirectoryFilters({
 }) {
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
-  const edit = useSet(editDirectory$);
+  const setFilter = useSet(filterDirectory$);
   const labels = useFilterLabels();
   return (
     <DropdownMenu>
@@ -336,12 +321,12 @@ function DirectoryFilters({
         <ListFilter />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {options[section].map((value) => {
+        {directoryFilters[section].map((value) => {
           return (
             <DropdownMenuItem
               key={value}
               onClick={() => {
-                return edit({ filter: value });
+                setFilter(value);
               }}
             >
               <span className="flex-1">{labels[value]}</span>
@@ -375,10 +360,11 @@ function ChatFilter() {
 export function WorkspaceSidebar() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
-  const member = useGet(authenticatedSessionKey$);
-  const route = useGet(activeRoute$);
   return (
-    <aside className="flex h-full min-w-0 flex-1 flex-col bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]">
+    <aside
+      data-testid={section === "chats" ? "chat-list-column" : undefined}
+      className="flex h-full min-w-0 flex-1 flex-col bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
+    >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <div className="min-w-0 flex-1">
           <OrgSwitcher />
@@ -415,10 +401,7 @@ export function WorkspaceSidebar() {
       ) : (
         <>
           <ActiveDirectoryFilter />
-          <WorkspaceDirectory
-            key={String(member) + section + String(route)}
-            section={section}
-          />
+          <WorkspaceDirectory section={section} />
         </>
       )}
       <footer className="flex shrink-0 items-center gap-1 border-t border-divider px-3 py-2">

@@ -33,7 +33,7 @@ export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
   return id !== null && Object.hasOwn(panelOwnerKeys, id);
 }
 
-export interface PanelSession {
+interface PanelSession {
   readonly key: string;
   readonly signal: AbortSignal;
   readonly selection: string;

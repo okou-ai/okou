@@ -47,11 +47,9 @@ const share = artifact({
 });
 const documentId = "a0000000-0000-4000-a000-000000000003";
 
-async function openWorkspace(path: string, enabled = true, compact = false) {
+async function openWorkspace(path: string, enabled = true) {
   context.mocks.browser.matchMedia((query) => {
-    return (
-      query.includes("min-width") && !(compact && query.includes("1079px"))
-    );
+    return query.includes("min-width");
   });
   const threads = [first, next, other];
   const { pageOptions } = installContinuityWorkspace(context, {
@@ -176,6 +174,7 @@ test("Switching directories preserves the draft editor, project actions and pinn
   click(await button("Connectors"));
   const search = await screen.findByPlaceholderText("Search connectors");
   await fill(search, "git");
+  expect(query().get("sb_search")).toBe("git");
   await button("GitHub");
   click(await button("Devices"));
   await button("Build Mac");
@@ -188,7 +187,8 @@ test("Switching directories preserves the draft editor, project actions and pinn
   click(await button("Connectors"));
   await expect(
     screen.findByPlaceholderText("Search connectors"),
-  ).resolves.toHaveValue("git");
+  ).resolves.toHaveValue("");
+  expect(query().has("sb_search")).toBeFalsy();
   click(await button("Chats"));
   expect(query().has("sb_type")).toBeFalsy();
   await expect(button("Open chat list menu")).resolves.toBeVisible();
@@ -200,7 +200,9 @@ test("A connector opens in the panel, survives sidebar changes, then yields to a
   click(await button("GitHub"));
   await findFastControl("button", "Connect GitHub", panel());
   click(await button("Enter fullscreen"));
+  expect(query().get("pnl_fullscreen")).toBe("1");
   click(await button("Exit fullscreen"));
+  expect(query().has("pnl_fullscreen")).toBeFalsy();
   expect(query().get("pnl_connectorSlug")).toBe("github");
   click(await button("Toggle right panel"));
   expect(query().get("pnl_collapsed")).toBe("1");
@@ -240,20 +242,97 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
 });
 
 test("The sidebar can be reopened without the rail, including over a split chat and panel", async () => {
-  await openWorkspace(threadPath, true, true);
+  await openWorkspace(threadPath);
   click(await button("Hide sidebar"));
   click(await button("Show sidebar"));
   fireEvent.keyDown(document, { key: "2", code: "Digit2", altKey: true });
   click(await button("GitHub"));
   click(await button("Show sidebar"));
   const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
+  expect(query().get("sb_open")).toBe("1");
   click(await findFastControl("button", "Artifacts", drawer));
+  expect(query().get("sb_open")).toBe("1");
   click(await findFastControl("button", "Release.txt", drawer));
+  expect(query().has("sb_open")).toBeFalsy();
   await expect(
     within(panel()).findByText("Ship the build"),
   ).resolves.toBeVisible();
   click(await button("Toggle right panel"));
   await expect(button("Release.txt")).resolves.toBeVisible();
+});
+
+test("A directory link restores the search and filter independently of the fullscreen panel", async () => {
+  await openWorkspace(
+    threadPath +
+      "?sb_type=devices&sb_search=Spare&sb_filter=offline&pnl_type=connector&pnl_connectorSlug=github&pnl_fullscreen=1&pnl_pinned=1",
+  );
+  click(await button("Exit fullscreen"));
+  expect(query().has("pnl_fullscreen")).toBeFalsy();
+  expect(query().get("pnl_pinned")).toBe("1");
+  const search = await screen.findByPlaceholderText("Search devices");
+  expect(search).toHaveValue("Spare");
+  await expect(button("Spare Mac")).resolves.toBeVisible();
+  expect(queryFastControl("button", "Build Mac")).toBeNull();
+  click(await button("Offline"));
+  expect(query().has("sb_filter")).toBeFalsy();
+  await fill(search, "Build");
+  expect(query().get("sb_search")).toBe("Build");
+  await expect(button("Build Mac")).resolves.toBeVisible();
+  expect(query().get("pnl_connectorSlug")).toBe("github");
+});
+
+test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  await button("Release.txt");
+  const search = await screen.findByPlaceholderText("Search artifacts");
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    if (query.keyword === "launch") {
+      return query.cursor === "second"
+        ? respond(200, {
+            artifacts: [artifact({ id: share.id, title: "Launch plan.txt" })],
+            nextCursor: null,
+          })
+        : respond(200, {
+            artifacts: [
+              artifact({ id: documentId, title: "Launch notes.txt" }),
+            ],
+            nextCursor: "second",
+          });
+    }
+    return respond(200, {
+      artifacts: [artifact({ id: documentId, title: "Release.txt" })],
+      nextCursor: null,
+    });
+  });
+  for (const value of ["la", "lau", "launch"]) {
+    fireEvent.change(search, { target: { value } });
+  }
+  expect(query().get("sb_search")).toBe("launch");
+  await button("Launch notes.txt");
+  click(await button("Load more"));
+  await expect(button("Launch plan.txt")).resolves.toBeVisible();
+  await expect(button("Launch notes.txt")).resolves.toBeVisible();
+  await fill(search, "");
+  expect(query().has("sb_search")).toBeFalsy();
+  await expect(button("Release.txt")).resolves.toBeVisible();
+  expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
+});
+
+test("An artifact renamed while Devices is selected is fresh when returning to Artifacts", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  await button("Release.txt");
+  click(await button("Devices"));
+  await button("Build Mac");
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: [artifact({ id: documentId, title: "Renamed.txt" })],
+      nextCursor: null,
+    });
+  });
+  context.mocks.ably.trigger("artifact:changed", { artifactId: documentId });
+  click(await button("Artifacts"));
+  await expect(button("Renamed.txt")).resolves.toBeVisible();
+  expect(queryFastControl("button", "Release.txt")).toBeNull();
 });
 
 test("Settings retains the links to the Skills and Channels directories", async () => {
@@ -284,11 +363,15 @@ test("Back restores each sidebar choice with its panel, without restarting the c
   await within(panel()).findByText("Acme Search", { selector: "h2" });
   expect(query().get("pnl_customConnectorId")).toBe(customConnector().id);
   click(await button("Devices"));
+  await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
   click(await button("Spare Mac"));
   await within(panel()).findByText("Spare Mac");
   click(await button("Artifacts"));
   window.history.back();
   await within(panel()).findByText("Acme Search", { selector: "h2" });
+  await expect(
+    screen.findByPlaceholderText("Search devices"),
+  ).resolves.toHaveValue("Spare");
   await expect(button("Devices")).resolves.toHaveAttribute(
     "aria-pressed",
     "true",
@@ -296,6 +379,7 @@ test("Back restores each sidebar choice with its panel, without restarting the c
   await expect(findComposerEditor()).resolves.toBe(editor);
   window.history.forward();
   await within(panel()).findByText("Spare Mac");
+  expect(query().has("sb_search")).toBeFalsy();
   await expect(button("Artifacts")).resolves.toHaveAttribute(
     "aria-pressed",
     "true",

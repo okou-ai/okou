@@ -21,6 +21,7 @@ import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   chatRailNavigation$,
   showChatListToggle$,
+  sidebarWithPanel$,
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
@@ -344,10 +345,12 @@ function LabeledRailLink({
 
 export function ThreeColumnChatListToggle({
   hidden,
+  drawer = false,
   size = "icon-sm",
   ...props
 }: ComponentProps<typeof Button> & {
   hidden: boolean;
+  drawer?: boolean;
 }) {
   const onToggle = useSet(toggleSidebarOff$);
   const page = useGet(pageSignal$);
@@ -356,8 +359,9 @@ export function ThreeColumnChatListToggle({
     <Button
       {...props}
       type="button"
+      data-workspace-drawer-trigger={drawer ? "" : undefined}
       onClick={() => {
-        onToggle(page);
+        onToggle(drawer, page);
       }}
       aria-keyshortcuts={
         GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.ariaKeyShortcuts
@@ -628,23 +632,41 @@ export function SidebarChats() {
   );
 }
 
-/** The nav rail and the dialogs it opens; the chat list lives in the sheet. */
 export function SidebarReveal() {
   const { t } = useTranslation();
   const unified = useGet(workspaceSidebar$);
   const hidden = useGet(showChatListToggle$);
-  return unified && hidden ? (
-    <ThreeColumnChatListToggle
-      hidden
-      className="mr-2"
-      showTooltip
-      aria-label={t(($) => {
-        return $.appShell.sidebar.workspace.open;
-      })}
-    />
-  ) : null;
+  const split = useGet(sidebarWithPanel$);
+  if (!unified || (!hidden && !split)) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.appShell.sidebar.workspace.open;
+  });
+  return (
+    <>
+      {split && (
+        <ThreeColumnChatListToggle
+          hidden
+          drawer
+          className="mr-2 workspace-wide:hidden"
+          showTooltip
+          aria-label={label}
+        />
+      )}
+      {hidden && (
+        <ThreeColumnChatListToggle
+          hidden
+          className={cn("mr-2", split && "max-workspace-wide:hidden")}
+          showTooltip
+          aria-label={label}
+        />
+      )}
+    </>
+  );
 }
 
+/** The nav rail and the dialogs it opens; the chat list lives in the sheet. */
 export function Sidebar() {
   const unified = useGet(workspaceSidebar$);
   return (

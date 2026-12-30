@@ -1,14 +1,19 @@
-import { command, computed, state } from "ccstate";
+import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { authenticatedSessionKey$ } from "../auth.ts";
+import { workspaceSidebarEnabled$ } from "../external/feature-switch.ts";
+import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { activeRoute$ } from "../active-route.ts";
-import { createArtifactCatalogSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import {
+  createArtifactDirectory,
+  ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
+} from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
   connectorCatalogStatusBySlug$,
+  createDebouncedCatalogKeyword,
   subscribeBuiltinConnectorChanges$,
   withBuiltinConnectorDefaults,
 } from "../external/connectors.ts";
@@ -16,10 +21,16 @@ import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import {
   panelSearchParams$,
   sidebarSection$,
+  sidebarSearchParams$,
+  replaceSidebarParams$,
   updatePanelParams$,
 } from "../route.ts";
-import { onRef } from "../utils.ts";
-import { setSidebarDrawerOpen$ } from "./nav.ts";
+import { onDomEventFn } from "../utils.ts";
+import {
+  hasDrawerTrigger,
+  sidebarDrawerOpen$,
+  setSidebarDrawerOpen$,
+} from "./nav.ts";
 import {
   customConnectors$,
   openCustomConnectorCreateDialog$,
@@ -29,119 +40,123 @@ import {
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
-export type DirectoryFilter =
-  | "all"
-  | "connected"
-  | "attention"
-  | "available"
-  | "online"
-  | "offline"
-  | "today"
-  | "yesterday"
-  | "earlier";
-interface DirectoryState {
-  readonly search: string;
-  readonly filter: DirectoryFilter;
-  readonly offset: number;
-  readonly limit: number;
-}
-type Directories = Partial<Record<SidebarSection, DirectoryState>>;
-const empty: DirectoryState = Object.freeze({
-  search: "",
-  filter: "all",
-  offset: 0,
-  limit: 50,
-});
-const snapshot$ = state<{ owner: string | null; entries: Directories } | null>(
-  null,
-);
-const directories$ = computed((get): Directories => {
-  const snapshot = get(snapshot$);
-  return snapshot?.owner === get(authenticatedSessionKey$)
-    ? snapshot.entries
-    : {};
-});
-const directory$ = computed((get) => {
-  return get(directories$)[get(sidebarSection$)] ?? empty;
-});
+export const directoryFilters = {
+  connectors: ["all", "connected", "attention", "available"],
+  devices: ["all", "online", "offline"],
+  artifacts: ["all", "today", "yesterday", "earlier"],
+} as const satisfies Record<
+  Exclude<SidebarSection, "chats">,
+  readonly string[]
+>;
+
+type DirectoryFilter =
+  (typeof directoryFilters)[keyof typeof directoryFilters][number];
 
 export const directorySearch$ = computed((get) => {
-  return get(directory$).search;
+  return get(sidebarSearchParams$).get("sb_search") ?? "";
 });
 export const connectorLimit$ = computed((get) => {
-  return get(directory$).limit;
+  const limit = Number(get(sidebarSearchParams$).get("sb_limit"));
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 50;
 });
-export const directoryFilter$ = computed((get) => {
-  return get(directory$).filter;
+export const directoryFilter$ = computed((get): DirectoryFilter => {
+  const section = get(sidebarSection$);
+  if (section === "chats") {
+    return "all";
+  }
+  const value = get(sidebarSearchParams$).get("sb_filter");
+  return (
+    directoryFilters[section].find((filter) => {
+      return filter === value;
+    }) ?? "all"
+  );
 });
 
-export const sidebarCatalog = createArtifactCatalogSignals();
-
-export const editDirectory$ = command(
-  ({ get, set }, change: Partial<DirectoryState>) => {
-    const section = get(sidebarSection$);
-    const current = get(directory$);
-    const entries = get(directories$);
-    const entry =
-      change.search !== undefined || change.filter !== undefined
-        ? { ...current, limit: 50, offset: 0, ...change }
-        : { ...current, ...change };
-    set(snapshot$, {
-      owner: get(authenticatedSessionKey$),
-      entries: { ...entries, [section]: entry },
-    });
+export const filterDirectory$ = command(
+  ({ get, set }, filter: DirectoryFilter) => {
+    const params = new URLSearchParams(get(sidebarSearchParams$));
+    params.delete("sb_limit");
+    if (filter === "all") {
+      params.delete("sb_filter");
+    } else {
+      params.set("sb_filter", filter);
+    }
+    set(replaceSidebarParams$, params);
   },
+);
+
+export const showMoreConnectors$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(sidebarSearchParams$));
+  params.set("sb_limit", String(get(connectorLimit$) + 50));
+  set(replaceSidebarParams$, params);
+});
+
+const artifactSearch = createDebouncedCatalogKeyword(
+  ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
+);
+const artifactKeyword$ = computed((get) => {
+  return get(sidebarSection$) === "artifacts"
+    ? get(directorySearch$).trim()
+    : "";
+});
+export const sidebarCatalog = createArtifactDirectory(
+  artifactSearch.debouncedFor(artifactKeyword$),
 );
 
 export const searchDirectory$ = command(
-  async ({ get, set }, search: string, signal: AbortSignal) => {
-    set(editDirectory$, { search });
-    if (get(sidebarSection$) === "artifacts") {
-      await set(sidebarCatalog.setSearch$, search, signal);
+  ({ get, set }, search: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const params = new URLSearchParams(get(sidebarSearchParams$));
+    params.delete("sb_limit");
+    if (search) {
+      params.set("sb_search", search);
+    } else {
+      params.delete("sb_search");
     }
+    if (get(sidebarSection$) === "artifacts") {
+      if (search.trim()) {
+        set(artifactSearch.scheduleKeyword$, search.trim(), signal);
+      } else {
+        set(artifactSearch.cancel$);
+      }
+    }
+    set(replaceSidebarParams$, params);
   },
 );
 
-export const restoreDirectoryScroll$ = onRef(
-  command(({ get }, element: HTMLDivElement, _signal: AbortSignal) => {
-    element.scrollTop = get(directory$).offset;
-  }),
-);
-
-// A mounted directory owns only its subscription. Its preview and pending
-// authorization are allowed to outlive this particular list.
-export const mountDirectory$ = onRef(
-  command(({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
-    const section = get(sidebarSection$);
-    if (section === "connectors" && get(activeRoute$) !== "connectors") {
+// The workspace keeps both directories fresh even while the other one is
+// visible. Full directory pages already own their corresponding subscription.
+export const setupWorkspaceSidebar$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (!get(workspaceSidebarEnabled$)) {
+      return;
+    }
+    // Dismiss the modal and release focus if its trigger is no longer available.
+    window.addEventListener(
+      "resize",
+      onDomEventFn(() => {
+        if (get(sidebarDrawerOpen$) && !hasDrawerTrigger()) {
+          set(setSidebarDrawerOpen$, false);
+        }
+      }),
+      { signal },
+    );
+    const route = get(activeRoute$);
+    if (route !== "connectors") {
       set(subscribeBuiltinConnectorChanges$, signal);
     }
-    if (section === "artifacts") {
-      const search = get(directory$).search;
-      // Reuse this member's loaded pages on return. A pending debounced
-      // query may have been interrupted by a page navigation.
-      if (get(sidebarCatalog.appliedSearch$) !== search) {
-        set(sidebarCatalog.initializeQuery$, {
-          favoritesEnabled: false,
-          kind: null,
-          category: null,
-          direction: "desc",
-          search,
-        });
-      }
-      if (get(activeRoute$) !== "artifacts") {
-        set(
-          setAblyInvalidationLoop$,
-          {
-            scope: "member",
-            topic: artifactChangedTopic,
-            invalidations: [sidebarCatalog.reload$],
-          },
-          signal,
-        );
-      }
+    if (route !== "artifacts") {
+      set(
+        setAblyInvalidationLoop$,
+        {
+          scope: "member",
+          topic: artifactChangedTopic,
+          invalidations: [reloadCatalog$],
+        },
+        signal,
+      );
     }
-  }),
+  },
 );
 
 const sidebarBuiltins$ = computed(async (get) => {

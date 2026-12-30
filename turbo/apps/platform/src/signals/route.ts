@@ -104,11 +104,12 @@ export const panelPinned$ = computed((get) => {
   );
 });
 
-// A pin only affects navigation. Changing it must not redeliver a live
-// terminal or agent session. Folding still needs to reach the panel owner.
+// Presentation and pin changes do not redeliver an active resource.
+// Folding still needs to reach the panel owner.
 const panelLocationQuery$ = computed((get) => {
   const params = new URLSearchParams(get(panelQuery$));
   params.delete("pnl_pinned");
+  params.delete("pnl_fullscreen");
   return params.toString();
 });
 const panelContentQuery$ = computed((get) => {
@@ -120,20 +121,36 @@ export const panelSearchParams$ = computed((get) => {
   return new URLSearchParams(get(panelContentQuery$));
 });
 
-// The sidebar is a workspace preference in this history entry. Neither the
-// active page nor the panel should observe directory changes as new input.
+// Keep the three query strings independent. In particular typing in the
+// directory must leave both the editor and the current preview untouched.
+function isSidebarParam(key: string) {
+  return key.startsWith("sb_");
+}
+
+function sidebarQuery(params: URLSearchParams) {
+  return new URLSearchParams(
+    [...params].filter(([key]) => {
+      return isSidebarParam(key);
+    }),
+  ).toString();
+}
+
+const sidebarQuery$ = computed((get) => {
+  return get(workspaceSidebar$) ? sidebarQuery(get(locationParams$)) : "";
+});
+export const sidebarSearchParams$ = computed((get) => {
+  return new URLSearchParams(get(sidebarQuery$));
+});
 export const sidebarSection$ = computed((get) => {
-  return get(workspaceSidebar$)
-    ? sidebarSection(get(locationParams$))
-    : "chats";
+  return sidebarSection(get(sidebarSearchParams$));
 });
 
 function pageParams(params: URLSearchParams, sidebar: boolean) {
-  const page = withoutPanel(params);
-  if (sidebar) {
-    page.delete("sb_type");
-  }
-  return page;
+  return new URLSearchParams(
+    [...params].filter(([key]) => {
+      return !isPanelParam(key) && !(sidebar && isSidebarParam(key));
+    }),
+  );
 }
 
 const pageQuery$ = computed((get) => {
@@ -146,14 +163,18 @@ export const searchParams$ = computed((get) => {
 function mergeSearchParams(
   page: URLSearchParams,
   panel: URLSearchParams | null,
-  section: SidebarSection,
+  sidebar: URLSearchParams | null,
 ) {
-  if (!panel && section === "chats") {
+  if (!panel && !sidebar?.size) {
     return page;
   }
   const params = withoutPanel(page);
-  if (section !== "chats" && !params.has("sb_type")) {
-    params.set("sb_type", section);
+  if (!params.has("sb_type")) {
+    for (const [key, value] of sidebar ?? []) {
+      if (isSidebarParam(key)) {
+        params.set(key, value);
+      }
+    }
   }
   for (const [key, value] of panel ?? []) {
     if (isPanelParam(key)) {
@@ -172,13 +193,16 @@ export const panelHref$ = computed((get) => {
   const path = get(pathname$);
   const params = get(searchParams$);
   const fragment = get(hash$);
-  const section = get(sidebarSection$);
+  const sidebar = get(sidebarSearchParams$);
   return (panel: URLSearchParams) => {
-    return routePath(path, mergeSearchParams(params, panel, section), fragment);
+    return routePath(path, mergeSearchParams(params, panel, sidebar), fragment);
   };
 });
 
-function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
+function writeSearchParams(
+  write: typeof pushState,
+  target: "page" | "panel" | "sidebar",
+) {
   return command(
     (
       { get, set },
@@ -186,17 +210,24 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
       historyState: unknown = get(historyState$),
       fragment: string = get(hash$),
     ) => {
+      if (target === "sidebar" && !get(workspaceSidebar$)) {
+        return;
+      }
       const next = mergeSearchParams(
-        target === "panel"
-          ? get(searchParams$)
-          : params.has("sb_type") && get(workspaceSidebar$)
-            ? pageParams(params, true)
-            : params,
-        target === "panel" || panelQuery(params)
+        target === "page"
+          ? pageParams(params, get(workspaceSidebar$))
+          : get(searchParams$),
+        target === "panel" || (target === "page" && panelQuery(params))
           ? params
           : get(panelRouteParams$),
-        get(sidebarSection$),
+        target === "sidebar" ? params : get(sidebarSearchParams$),
       );
+      if (
+        target === "panel" &&
+        (!params.has("pnl_type") || params.get("pnl_collapsed") === "1")
+      ) {
+        next.delete("sb_open");
+      }
       const url = routePath(get(pathname$), next, fragment);
       if (isCurrentLocation(url) && historyState === get(historyState$)) {
         return;
@@ -208,22 +239,22 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
   );
 }
 
+export const replaceSidebarParams$ = writeSearchParams(replaceState, "sidebar");
+
 export const replaceSidebarSection$ = command(
   ({ get, set }, section: SidebarSection) => {
     if (!get(workspaceSidebar$) || get(sidebarSection$) === section) {
       return;
     }
-    const params = mergeSearchParams(
-      get(searchParams$),
-      get(panelRouteParams$),
-      section,
-    );
-    replaceState(
-      get(historyState$),
-      "",
-      routePath(get(pathname$), params, get(hash$)),
-    );
-    set(publishInPlace$);
+    // A search or filter belongs only to the directory that supplied it.
+    const next = new URLSearchParams();
+    if (section !== "chats") {
+      next.set("sb_type", section);
+    }
+    if (get(sidebarSearchParams$).get("sb_open") === "1") {
+      next.set("sb_open", "1");
+    }
+    set(replaceSidebarParams$, next);
   },
 );
 
@@ -276,7 +307,8 @@ export const replacePanelParams$ = command(
 );
 
 export const togglePanelPin$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(panelLocationQuery$));
+  const params = new URLSearchParams(get(panelRouteParams$));
+  params.delete("pnl_pinned");
   set(replacePanel$, get(panelPinned$) ? params : pinPanel(params));
 });
 
@@ -324,6 +356,7 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
+  setupSidebar$?: Command<void, [AbortSignal]>;
   syncPanel$?: Command<void, [AbortSignal]>;
   stopPanel$?: Command<void, []>;
   recordLocation$?: Command<void, []>;
@@ -334,9 +367,9 @@ function isInPlaceSearchChange(
   previousPanel: string,
   next: URLSearchParams,
   route: Route,
-  section: SidebarSection | null,
+  previousSidebar: string | null,
 ): boolean {
-  const page = pageParams(next, section !== null);
+  const page = pageParams(next, previousSidebar !== null);
   const keys = new Set([...previous.keys(), ...page.keys()]);
   const changed = [...keys].filter((key) => {
     const before = previous.getAll(key);
@@ -353,7 +386,7 @@ function isInPlaceSearchChange(
     return Boolean(
       route.syncPanel$ &&
       (panelQuery(next) !== previousPanel ||
-        (section !== null && sidebarSection(next) !== section)),
+        (previousSidebar !== null && sidebarQuery(next) !== previousSidebar)),
     );
   }
   return changed.every((key) => {
@@ -373,7 +406,7 @@ const staysOnPage$ = command(
         get(panelQuery$),
         params,
         route,
-        get(workspaceSidebar$) ? get(sidebarSection$) : null,
+        get(workspaceSidebar$) ? get(sidebarQuery$) : null,
       )
     );
   },
@@ -437,7 +470,9 @@ export const routeHref$ = computed((get) => {
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(panelPinned$);
-  const section = get(sidebarSection$);
+  const sidebar = new URLSearchParams(get(sidebarSearchParams$));
+  // Opening a destination dismisses the temporary sheet.
+  sidebar.delete("sb_open");
   return (
     template: RoutePath,
     options: NavigateToOptions = {},
@@ -466,7 +501,7 @@ export const routeHref$ = computed((get) => {
       options.panel ?? (panelQuery(params) ? params : inherit ? panel : null);
     return routePath(
       path,
-      mergeSearchParams(params, target, workspace ? section : "chats"),
+      mergeSearchParams(params, target, workspace ? sidebar : null),
       options.hash,
     );
   };
@@ -1001,6 +1036,10 @@ export const setupAuthPageWrapper = (
     // Neither window waits for the other's data. In-place URL writes are
     // allowed to synchronize the panel only after this route passed its guards.
     set(workspaceReady$, true);
+    const setupSidebar = get(currentRoute$)?.setupSidebar$;
+    if (setupSidebar) {
+      set(setupSidebar, signal);
+    }
     await set(setup$, signal);
   });
 };

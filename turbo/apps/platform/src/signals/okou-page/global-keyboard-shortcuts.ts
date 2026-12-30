@@ -22,8 +22,7 @@ import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
-  sidebarDrawerMode$,
-  setSidebarDrawerOpen$,
+  hasDrawerTrigger,
   showChatSidebar$,
   chatRailNavigation$,
   desktopChatList$,
@@ -41,13 +40,6 @@ export const desktopMenuChatList$ = computed((get) => {
 
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    const reveal = () => {
-      if (get(sidebarDrawerMode$)) {
-        set(setSidebarDrawerOpen$, true);
-      } else {
-        set(showChatSidebar$, signal);
-      }
-    };
     const canSwitch = (event: KeyboardEvent) => {
       return (
         get(workspaceSidebar$) &&
@@ -61,7 +53,7 @@ export const setupChatListShortcut$ = command(
         const section = sidebarSections[Number(event.key) - 1];
         if (section) {
           set(replaceSidebarSection$, section);
-          reveal();
+          set(showChatSidebar$, signal);
         }
       },
     };
@@ -78,7 +70,7 @@ export const setupChatListShortcut$ = command(
               set(openThreeColumnSearchDialog$);
               return;
             }
-            reveal();
+            set(showChatSidebar$, signal);
             await waitForBrowserPaint(signal);
             signal.throwIfAborted();
             document
@@ -94,7 +86,7 @@ export const setupChatListShortcut$ = command(
             return get(desktopChatList$);
           },
           run: () => {
-            set(toggleSidebarOff$, signal);
+            set(toggleSidebarOff$, hasDrawerTrigger(), signal);
           },
         },
       },
@@ -125,7 +117,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
       },
       toggleChatList: () => {
         if (get(desktopChatList$)) {
-          set(toggleSidebarOff$, signal);
+          set(toggleSidebarOff$, hasDrawerTrigger(), signal);
         }
       },
     };
