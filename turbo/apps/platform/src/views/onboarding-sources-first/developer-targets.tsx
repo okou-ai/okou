@@ -650,7 +650,7 @@ export function DeveloperAppStep() {
             </p>
           </div>
           <OnboardingConnectorSetup
-            variant="sheet"
+            variant="inline"
             catalog$={developerConnectors$}
             connectorSlugs={[slug]}
           />

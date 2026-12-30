@@ -58,12 +58,9 @@ type SourcesConnectorSetupProps = ConnectorSetupBaseProps & {
   readonly variant: "sources";
 };
 
-/**
- * The prompt handoff's sheet: recommended connections and the tools its link
- * names, drawn with the source step's compact cards.
- */
+/** Show compact cards in the handoff sheet or rows inside a permission panel. */
 type ListConnectorSetupProps = ConnectorSetupBaseProps & {
-  readonly variant: "sheet";
+  readonly variant: "sheet" | "inline";
   readonly catalog$?: typeof onboardingMakeConnectorItems$;
 };
 
@@ -86,7 +83,6 @@ interface SourceConnectorCardProps {
   readonly connector: PlatformConnectorCatalogConnectItem;
   readonly connected: boolean;
   readonly busy: boolean;
-  readonly compact?: boolean;
   readonly onActivate?: () => void;
 }
 
@@ -119,16 +115,23 @@ function useSourceActionLabel({
   );
 }
 
-function CompactSourceConnectorCard(props: SourceConnectorCardProps) {
+function CompactSourceConnectorCard(
+  props: SourceConnectorCardProps & { readonly inline?: boolean },
+) {
   const { connectorSlug, connector, connected, busy, onActivate } = props;
   const actionLabel = useSourceActionLabel(props);
   const { t } = useTranslation();
+  const Row = props.inline ? "div" : Card;
   return (
-    <Card
-      data-slot="connector-card"
-      className={surfaceVariants({
-        className: "flex min-h-16 items-center gap-3 p-3 text-left",
-      })}
+    <Row
+      data-slot={props.inline ? "connector-row" : "connector-card"}
+      className={
+        props.inline
+          ? "flex min-w-0 flex-wrap items-center gap-3 border-t border-divider pt-4 text-left"
+          : surfaceVariants({
+              className: "flex min-h-16 items-center gap-3 p-3 text-left",
+            })
+      }
     >
       <ConnectorIcon icon={connector.icon} size={20} />
       <span className="min-w-0 flex-1 whitespace-normal text-sm font-medium">
@@ -162,7 +165,7 @@ function CompactSourceConnectorCard(props: SourceConnectorCardProps) {
           })
         )}
       </Button>
-    </Card>
+    </Row>
   );
 }
 
@@ -173,7 +176,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
   const mobile = useMobileOnboarding();
   const actionLabel = useSourceActionLabel(props);
 
-  if (mobile || props.compact) {
+  if (mobile) {
     return <CompactSourceConnectorCard {...props} />;
   }
 
@@ -496,6 +499,7 @@ function useListConnectHandlers(
 }
 
 function ListConnectorSetup({
+  variant,
   connectorSlugs,
   catalog$ = onboardingMakeConnectorItems$,
 }: ListConnectorSetupProps) {
@@ -559,9 +563,9 @@ function ListConnectorSetup({
           const connecting = busy || pollingDeviceAuthSlug === connectorSlug;
           const connectHandlers = connectHandlersFor(connectorSlug, item);
           return (
-            <SourceConnectorCard
+            <CompactSourceConnectorCard
               key={connectorSlug}
-              compact
+              inline={variant === "inline"}
               connectorSlug={connectorSlug}
               connector={item}
               connected={connected}
