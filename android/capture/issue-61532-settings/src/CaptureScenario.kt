@@ -6,7 +6,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import android.view.*
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.*
@@ -75,7 +74,7 @@ class CaptureScenario {
             }
             val script =
                 """
-                perfetto --txt -c - -o - <<'EOF' &
+                printf '%s' '
                 buffers { size_kb: 49152 fill_policy: RING_BUFFER }
                 duration_ms: 120000
                 data_sources {
@@ -91,7 +90,7 @@ class CaptureScenario {
                 }
                 data_sources { config { name: "android.surfaceflinger.frametimeline" } }
                 data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
-                EOF
+                ' | perfetto --txt -c - -o - &
                 tracer=$!
                 trap 'kill -INT "${'$'}tracer"; wait "${'$'}tracer"' EXIT
                 """
@@ -237,7 +236,11 @@ class CaptureScenario {
                     nav.await(back)
                 }
             } finally {
-                records.forEach { Log.i("OkouSettingsPerf", it) }
+                androidx.test.services.storage
+                    .TestStorage()
+                    .openOutputFile("settings-frames.txt")
+                    .bufferedWriter()
+                    .use { out -> records.forEach { out.appendLine(it) } }
             }
         }
 }
