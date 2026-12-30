@@ -62,11 +62,9 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
-    FeatureSwitchKey.KeepPanelOnNavigation,
-    FeatureSwitchKey.WorkspacePanelToggle,
+    FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
@@ -127,6 +125,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     FeatureSwitchKey.WorkflowAsSkills,
+    FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.ChallengeTemplates,
     FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {

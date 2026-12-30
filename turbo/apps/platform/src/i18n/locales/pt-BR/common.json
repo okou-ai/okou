@@ -6541,10 +6541,16 @@
       }
     },
     "paidTools": {
-      "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
-      "descriptionWithNativeFallback": "Estas ferramentas consomem créditos integrados automaticamente quando necessário. Desative uma para parar de usar a ferramenta do Okou; assinaturas compatíveis ainda podem usar a própria.",
+      "catalogError": "Não foi possível carregar algumas ferramentas.",
+      "covers": "Inclui {{platforms}}",
+      "description": "O Okou usa estas ferramentas automaticamente quando uma tarefa precisa delas. Elas consomem seus créditos.",
       "disabledForCreation": "{{tool}} está desativado para você",
-      "imageGenerationDescription": "Gere imagens com créditos do Okou. Quando desativado, assinaturas compatíveis usam sua própria ferramenta de imagem.",
+      "groups": {
+        "customers": "Clientes e mercados",
+        "everyday": "Dia a dia",
+        "growth": "Crescimento e concorrentes",
+        "more": "Mais ferramentas"
+      },
       "imageModel": {
         "flux": "Fotos de produtos e texturas detalhadas",
         "gptImage": "Layouts complexos e instruções precisas",
@@ -6562,19 +6568,23 @@
       "loadError": "Não foi possível carregar suas configurações.",
       "loading": "Carregando suas configurações…",
       "openSettings": "Abrir configurações",
+      "retry": "Tentar novamente",
       "saveError": "Sua alteração não foi salva.",
       "saving": "Salvando…",
       "title": "Ferramentas integradas",
       "tools": {
         "image-generation": {
           "description": "Crie imagens com modelos integrados.",
-          "name": "Geração de imagens"
+          "name": "Geração de imagens",
+          "offDescription": "Assinaturas compatíveis continuam usando a própria ferramenta de imagem."
         },
         "web-search": {
           "description": "Encontre informações atuais na web.",
-          "name": "Pesquisa na web"
+          "name": "Pesquisa na web",
+          "offDescription": "Assinaturas compatíveis continuam usando a própria pesquisa na web."
         }
-      }
+      },
+      "viewUsage": "Ver uso"
     },
     "preferences": {
       "appearance": {

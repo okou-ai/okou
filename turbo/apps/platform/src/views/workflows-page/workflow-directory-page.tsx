@@ -22,7 +22,7 @@ import { SearchField } from "../okou-page/search-field.tsx";
 
 import { i18n } from "../../i18n/index.ts";
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { brandName$ } from "../../signals/branding.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import {
@@ -483,7 +483,7 @@ function nextWorkflowRun(entries: readonly WorkflowAutomationEntry[]): number {
 
 function useDirectoryLabels() {
   const { t } = useTranslation();
-  const sidebar = useGet(workspaceSidebar$);
+  const sidebar = useGet(desktopWorkspaceMode$);
   if (sidebar) {
     const title = t(($) => {
       return $.appShell.sidebar.workspace.skills;

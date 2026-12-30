@@ -748,7 +748,7 @@ test("The single sidebar keeps the subscription ring beside the user and billing
   await setupPage({
     context,
     path: "/workflows?sb_type=devices",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceSidebar]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
     auth: {
       user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
     },

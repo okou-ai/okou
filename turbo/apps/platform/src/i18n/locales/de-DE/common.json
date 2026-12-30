@@ -6485,10 +6485,16 @@
       }
     },
     "paidTools": {
-      "description": "Diese Tools verbrauchen integrierte Credits, und Okou nutzt sie automatisch bei der Bearbeitung deiner Aufgaben. Wenn du ein Tool deaktivierst, verwendet Okou es nicht.",
-      "descriptionWithNativeFallback": "Diese Tools verbrauchen bei Bedarf automatisch integrierte Credits. Wenn du eines deaktivierst, nutzt Okou dieses Tool nicht mehr; unterstützte Abos können weiterhin ihr eigenes verwenden.",
+      "catalogError": "Einige Tools konnten nicht geladen werden.",
+      "covers": "Umfasst {{platforms}}",
+      "description": "Okou nutzt diese Tools automatisch, wenn eine Aufgabe sie braucht. Sie verbrauchen deine Credits.",
       "disabledForCreation": "{{tool}} ist für dich deaktiviert",
-      "imageGenerationDescription": "Erstelle Bilder mit Okou-Credits. Wenn deaktiviert, nutzen unterstützte Abos ihr eigenes Bild-Tool.",
+      "groups": {
+        "customers": "Kunden und Märkte",
+        "everyday": "Alltag",
+        "growth": "Wachstum und Wettbewerb",
+        "more": "Weitere Tools"
+      },
       "imageModel": {
         "flux": "Produktfotos und feine Texturen",
         "gptImage": "Komplexe Layouts und genaue Vorgaben",
@@ -6506,19 +6512,23 @@
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",
       "loading": "Deine Tool-Einstellungen werden geladen…",
       "openSettings": "Einstellungen öffnen",
+      "retry": "Erneut versuchen",
       "saveError": "Deine Änderung wurde nicht gespeichert.",
       "saving": "Wird gespeichert…",
       "title": "Integrierte Tools",
       "tools": {
         "image-generation": {
           "description": "Bilder mit integrierten Modellen erstellen.",
-          "name": "Bilderzeugung"
+          "name": "Bilderzeugung",
+          "offDescription": "Unterstützte Abos nutzen weiterhin ihr eigenes Bild-Tool."
         },
         "web-search": {
           "description": "Finde aktuelle Informationen im Web.",
-          "name": "Websuche"
+          "name": "Websuche",
+          "offDescription": "Unterstützte Abos nutzen weiterhin ihre eigene Websuche."
         }
-      }
+      },
+      "viewUsage": "Nutzung ansehen"
     },
     "preferences": {
       "appearance": {
