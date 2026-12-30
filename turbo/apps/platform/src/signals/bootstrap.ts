@@ -23,6 +23,10 @@ import {
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
+import {
+  setSidebarDrawerOpen$,
+  recordLastVisitedChatPage$,
+} from "./okou-page/nav.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
@@ -96,7 +100,6 @@ import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
-import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
 import { panelSession$ } from "./chat-page/panel-location.ts";
 import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
@@ -668,6 +671,7 @@ function prepareRouteSetup(
           set(setFriendReferralOpen$, false);
           set(closeComputerCapacityDialog$);
           set(closeSidebarSubscriptionUsage$);
+          set(setSidebarDrawerOpen$, false);
           set(resetConnectorAccountDialogs$);
           set(resetGetStartedMenu$);
         },

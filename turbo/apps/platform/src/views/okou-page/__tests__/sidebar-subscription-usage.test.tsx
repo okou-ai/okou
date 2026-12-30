@@ -736,3 +736,28 @@ test("Exhausted overall Claude weekly quota clamps both 5-hour and model-scoped 
     }),
   ).toHaveAttribute("aria-valuenow", "0");
 });
+
+test("The single sidebar keeps the subscription ring beside the user and billing inside the account menu", async () => {
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [
+        account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: "/workflows?sb_type=devices",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceSidebar]: true },
+    auth: {
+      user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
+    },
+  });
+  const user = await action("Robin");
+  const footer = user.closest("footer");
+  expect(footer).toContainElement(await action(ordinary));
+  expect(footer).toHaveTextContent("Robin");
+  expect(footer).not.toHaveTextContent(/pro|credit/iu);
+  const { panel } = await preview(ordinary);
+  await expect(within(panel).findByText("ChatGPT")).resolves.toBeVisible();
+});

@@ -396,6 +396,7 @@ import {
   ChatResponseFeedbackDialog,
 } from "./chat-response-feedback.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
+import { SidebarReveal } from "./sidebar.tsx";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
@@ -607,6 +608,7 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
       <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
+        {!side && <SidebarReveal />}
         <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
         {!shareOnly && (
           <SettledChatThreadActions thread={thread}>

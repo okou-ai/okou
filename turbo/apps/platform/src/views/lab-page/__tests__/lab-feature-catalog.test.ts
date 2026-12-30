@@ -100,6 +100,7 @@ test.each([
   [FeatureSwitchKey.CollapseLongUserMessages, "Beta"],
   [FeatureSwitchKey.KeepPanelOnNavigation, "Beta"],
   [FeatureSwitchKey.WorkspacePanelToggle, "Beta"],
+  [FeatureSwitchKey.WorkspaceSidebar, "Beta"],
   [FeatureSwitchKey.ThreadRecents, "Beta"],
 ] as const)("Staff see %s enabled by default in %s", async (key, stage) => {
   context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {

@@ -8,6 +8,9 @@ import { panelRouteParams$, panelSearchParams$, sideChatId } from "../route.ts";
 // or device tab must leave its enclosing panel alive.
 export const panelOwnerKeys = {
   start: [],
+  connector: ["connectorSlug", "customConnectorId"],
+  device: ["deviceId"],
+  sharedThread: ["artifactId"],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
   local: ["projectId"],
@@ -30,7 +33,7 @@ export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
   return id !== null && Object.hasOwn(panelOwnerKeys, id);
 }
 
-interface PanelSession {
+export interface PanelSession {
   readonly key: string;
   readonly signal: AbortSignal;
   readonly selection: string;

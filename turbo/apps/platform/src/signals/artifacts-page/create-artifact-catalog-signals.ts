@@ -458,6 +458,12 @@ export function createArtifactCatalogSignals() {
         }
       },
     ),
+    appliedSearch$: computed((get) => {
+      const filters = get(filters$);
+      return filters?.owner === get(authenticatedSessionKey$)
+        ? filters.search
+        : null;
+    }),
     initializeQuery$: command(({ get, set }, filters: ArtifactCatalogQuery) => {
       set(clearPages$);
       set(search$, filters.search);

@@ -140,6 +140,17 @@
       "resizeRecents": "Redimensionner les discussions récentes",
       "searchWorkspace": "Rechercher dans l’espace de travail",
       "showChatList": "Afficher la liste des chats",
+      "workspace": {
+        "attention": "Action requise",
+        "earlier": "Plus tôt",
+        "hide": "Masquer la barre latérale",
+        "notConnected": "Non connecté",
+        "open": "Afficher la barre latérale",
+        "openInNewTab": "Ouvrir dans un nouvel onglet",
+        "searchConnectors": "Rechercher des connecteurs",
+        "skills": "Compétences",
+        "unavailable": "Indisponible"
+      },
       "workspaceSwitcher": {
         "create": "Créer un espace de travail",
         "creating": "Création…",

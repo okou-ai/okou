@@ -139,6 +139,17 @@
       "resizeRecents": "हाल की चैट की ऊँचाई बदलें",
       "searchWorkspace": "वर्कस्पेस खोजें",
       "showChatList": "चैट सूची दिखाएं",
+      "workspace": {
+        "attention": "ध्यान देना ज़रूरी है",
+        "earlier": "इससे पहले",
+        "hide": "साइडबार छिपाएँ",
+        "notConnected": "कनेक्ट नहीं है",
+        "open": "साइडबार दिखाएँ",
+        "openInNewTab": "नए टैब में खोलें",
+        "searchConnectors": "कनेक्टर खोजें",
+        "skills": "स्किल",
+        "unavailable": "उपलब्ध नहीं है"
+      },
       "workspaceSwitcher": {
         "create": "वर्कस्पेस बनाएं",
         "creating": "बनाया जा रहा है...",

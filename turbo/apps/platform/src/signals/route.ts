@@ -31,6 +31,11 @@ import { redactProofUrl } from "../lib/redact-proof-url.ts";
 import { Sentry } from "../lib/sentry.ts";
 import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
+import {
+  sidebarSection,
+  workspaceSidebar$,
+  type SidebarSection,
+} from "./okou-page/workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./okou-page/pwa-navigation.ts";
 import {
   pwaPageTransitionDirection,
@@ -115,16 +120,42 @@ export const panelSearchParams$ = computed((get) => {
   return new URLSearchParams(get(panelContentQuery$));
 });
 
+// The sidebar is a workspace preference in this history entry. Neither the
+// active page nor the panel should observe directory changes as new input.
+export const sidebarSection$ = computed((get) => {
+  return get(workspaceSidebar$)
+    ? sidebarSection(get(locationParams$))
+    : "chats";
+});
+
+function pageParams(params: URLSearchParams, sidebar: boolean) {
+  const page = withoutPanel(params);
+  if (sidebar) {
+    page.delete("sb_type");
+  }
+  return page;
+}
+
 const pageQuery$ = computed((get) => {
-  return withoutPanel(get(locationParams$)).toString();
+  return pageParams(get(locationParams$), get(workspaceSidebar$)).toString();
 });
 export const searchParams$ = computed((get) => {
   return new URLSearchParams(get(pageQuery$));
 });
 
-function mergeSearchParams(page: URLSearchParams, panel: URLSearchParams) {
+function mergeSearchParams(
+  page: URLSearchParams,
+  panel: URLSearchParams | null,
+  section: SidebarSection,
+) {
+  if (!panel && section === "chats") {
+    return page;
+  }
   const params = withoutPanel(page);
-  for (const [key, value] of panel) {
+  if (section !== "chats" && !params.has("sb_type")) {
+    params.set("sb_type", section);
+  }
+  for (const [key, value] of panel ?? []) {
     if (isPanelParam(key)) {
       params.append(key, value);
     }
@@ -141,8 +172,9 @@ export const panelHref$ = computed((get) => {
   const path = get(pathname$);
   const params = get(searchParams$);
   const fragment = get(hash$);
+  const section = get(sidebarSection$);
   return (panel: URLSearchParams) => {
-    return routePath(path, mergeSearchParams(params, panel), fragment);
+    return routePath(path, mergeSearchParams(params, panel, section), fragment);
   };
 });
 
@@ -154,13 +186,17 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
       historyState: unknown = get(historyState$),
       fragment: string = get(hash$),
     ) => {
-      const next =
+      const next = mergeSearchParams(
         target === "panel"
-          ? mergeSearchParams(get(searchParams$), params)
-          : mergeSearchParams(
-              params,
-              panelQuery(params) ? params : get(panelRouteParams$),
-            );
+          ? get(searchParams$)
+          : params.has("sb_type") && get(workspaceSidebar$)
+            ? pageParams(params, true)
+            : params,
+        target === "panel" || panelQuery(params)
+          ? params
+          : get(panelRouteParams$),
+        get(sidebarSection$),
+      );
       const url = routePath(get(pathname$), next, fragment);
       if (isCurrentLocation(url) && historyState === get(historyState$)) {
         return;
@@ -171,6 +207,25 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
     },
   );
 }
+
+export const replaceSidebarSection$ = command(
+  ({ get, set }, section: SidebarSection) => {
+    if (!get(workspaceSidebar$) || get(sidebarSection$) === section) {
+      return;
+    }
+    const params = mergeSearchParams(
+      get(searchParams$),
+      get(panelRouteParams$),
+      section,
+    );
+    replaceState(
+      get(historyState$),
+      "",
+      routePath(get(pathname$), params, get(hash$)),
+    );
+    set(publishInPlace$);
+  },
+);
 
 export const updateSearchParams$ = writeSearchParams(pushState, "page");
 export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
@@ -279,8 +334,9 @@ function isInPlaceSearchChange(
   previousPanel: string,
   next: URLSearchParams,
   route: Route,
+  section: SidebarSection | null,
 ): boolean {
-  const page = withoutPanel(next);
+  const page = pageParams(next, section !== null);
   const keys = new Set([...previous.keys(), ...page.keys()]);
   const changed = [...keys].filter((key) => {
     const before = previous.getAll(key);
@@ -294,7 +350,11 @@ function isInPlaceSearchChange(
   });
   if (!changed.length) {
     // Re-visiting an identical URL explicitly still reloads the page.
-    return Boolean(route.syncPanel$ && panelQuery(next) !== previousPanel);
+    return Boolean(
+      route.syncPanel$ &&
+      (panelQuery(next) !== previousPanel ||
+        (section !== null && sidebarSection(next) !== section)),
+    );
   }
   return changed.every((key) => {
     return route.inPlaceSearchParams?.includes(key);
@@ -308,7 +368,13 @@ const staysOnPage$ = command(
       !!route &&
       path === get(pathname$) &&
       fragment === get(hash$) &&
-      isInPlaceSearchChange(get(searchParams$), get(panelQuery$), params, route)
+      isInPlaceSearchChange(
+        get(searchParams$),
+        get(panelQuery$),
+        params,
+        route,
+        get(workspaceSidebar$) ? get(sidebarSection$) : null,
+      )
     );
   },
 );
@@ -371,6 +437,7 @@ export const routeHref$ = computed((get) => {
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(panelPinned$);
+  const section = get(sidebarSection$);
   return (
     template: RoutePath,
     options: NavigateToOptions = {},
@@ -386,18 +453,20 @@ export const routeHref$ = computed((get) => {
     ) {
       return href(options.panel);
     }
-    const inherit =
+    const workspace =
       panel &&
-      path !== sideChatPath &&
-      (path === current || mode === "in-place" || keepPanel) &&
       config?.some((route) => {
         return route.path === template && !!route.syncPanel$;
       });
+    const inherit =
+      workspace &&
+      path !== sideChatPath &&
+      (path === current || mode === "in-place" || keepPanel);
     const target =
       options.panel ?? (panelQuery(params) ? params : inherit ? panel : null);
     return routePath(
       path,
-      target ? mergeSearchParams(params, target) : params,
+      mergeSearchParams(params, target, workspace ? section : "chats"),
       options.hash,
     );
   };

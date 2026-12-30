@@ -21,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { SearchField } from "../okou-page/search-field.tsx";
 
 import { i18n } from "../../i18n/index.ts";
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { brandName$ } from "../../signals/branding.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import {
@@ -479,6 +480,25 @@ function nextWorkflowRun(entries: readonly WorkflowAutomationEntry[]): number {
   }, Number.POSITIVE_INFINITY);
 }
 
+function useDirectoryLabels() {
+  const { t } = useTranslation();
+  const sidebar = useGet(workspaceSidebar$);
+  if (sidebar) {
+    const title = t(($) => {
+      return $.appShell.sidebar.workspace.skills;
+    });
+    return { title, heading: title };
+  }
+  return {
+    title: t(($) => {
+      return $.workflows.common.workflows;
+    }),
+    heading: t(($) => {
+      return $.workflows.list.title;
+    }),
+  };
+}
+
 function WorkflowFilterBar({
   sortMode,
 }: {
@@ -486,6 +506,7 @@ function WorkflowFilterBar({
 }) {
   const { t } = useTranslation();
   const setSortMode = useSet(setWorkflowSortMode$);
+  const labels = useDirectoryLabels();
   const searchQuery = useGet(workflowSearchQuery$);
   const setSearchQuery = useSet(setWorkflowSearchQuery$);
   const searchLabel = t(($) => {
@@ -495,9 +516,7 @@ function WorkflowFilterBar({
   return (
     <div
       role="group"
-      aria-label={t(($) => {
-        return $.workflows.common.workflows;
-      })}
+      aria-label={labels.title}
       className="@container flex items-center gap-2"
     >
       <SearchField
@@ -569,6 +588,7 @@ function WorkflowEmptyAction({
 export function WorkflowDirectoryPage() {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
+  const labels = useDirectoryLabels();
   const filter = useGet(workflowFilter$);
   const automationFilter = useGet(workflowAutomationFilter$);
   const filtered = filter !== "all" || automationFilter !== "all";
@@ -626,9 +646,7 @@ export function WorkflowDirectoryPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <title>{`${t(($) => {
-        return $.workflows.common.workflows;
-      })} | ${brandName}`}</title>
+      <title>{`${labels.title} | ${brandName}`}</title>
       <main className="flex min-h-0 flex-1 flex-col">
         {/* The header and the filter bar stand above the scroll region, so the
           search and filters stay in reach of a long list without pinning a
@@ -641,9 +659,7 @@ export function WorkflowDirectoryPage() {
                 actions when there is no room for both. */}
               <div className="hidden min-w-0 flex-[1_1_16rem] flex-col gap-2 md:flex">
                 <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                  {t(($) => {
-                    return $.workflows.list.title;
-                  })}
+                  {labels.heading}
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   {t(($) => {

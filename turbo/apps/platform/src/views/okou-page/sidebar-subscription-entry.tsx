@@ -1,4 +1,5 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -21,7 +22,9 @@ import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
 
 export function SidebarSubscriptionUsage({
   resetPending,
+  onOpenSettings,
 }: {
+  readonly onOpenSettings?: () => void;
   readonly resetPending: boolean;
 }) {
   const { t } = useTranslation();
@@ -32,7 +35,21 @@ export function SidebarSubscriptionUsage({
   const openResetDialog = useSet(openSidebarSubscriptionResetDialog$);
   const pageSignal = useGet(pageSignal$);
   if (!usage || usage.rows.length === 0) {
-    return null;
+    return onOpenSettings ? (
+      <Button
+        className="order-last text-muted-foreground"
+        variant="quiet"
+        type="button"
+        size="icon"
+        showTooltip
+        aria-label={t(($) => {
+          return $.settings.accountMenu.settings;
+        })}
+        onClick={onOpenSettings}
+      >
+        <Settings />
+      </Button>
+    ) : null;
   }
   const handleOpenUsage = () => {
     detach(openUsageDialog(pageSignal), Reason.DomCallback);
@@ -57,6 +74,7 @@ export function SidebarSubscriptionUsage({
             variant="quiet"
             size="icon"
             className={cn(
+              onOpenSettings && "order-last",
               "relative size-11 shrink-0 p-1 text-muted-foreground",
               open && "bg-state-hover",
             )}
@@ -67,7 +85,7 @@ export function SidebarSubscriptionUsage({
       </PopoverTrigger>
       <PopoverContent
         initialFocus={false}
-        side="right"
+        side={onOpenSettings ? "top" : "right"}
         align="end"
         sideOffset={10}
         className="max-h-[var(--available-height)] w-[240px] overflow-y-auto p-1"

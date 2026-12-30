@@ -1,10 +1,13 @@
 import { command, computed, state } from "ccstate";
 import { activeRoute$ } from "../active-route.ts";
+import { onRef } from "../utils.ts";
 import { pageLayout$ } from "../react-router.ts";
 import { detachedNavigateTo$, pathParams$ } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
-import { mobileChatViewport$ } from "./pwa-navigation.ts";
+import { panelCollapsed$, panelSession$ } from "../chat-page/panel-location.ts";
+import { workspaceSidebar$ } from "./workspace-sidebar-mode.ts";
+import { compactWorkspace$, mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
   storedChatListHidden$,
@@ -32,15 +35,59 @@ export const navigateToNewChat$ = command(
 );
 
 export const desktopChatList$ = computed((get) => {
-  return get(pageLayout$) === "chat" && !get(mobileChatViewport$);
+  const layout = get(pageLayout$);
+  return (
+    !get(mobileChatViewport$) &&
+    (layout === "chat" || (layout === "sidebar" && get(workspaceSidebar$)))
+  );
 });
 
+// An automatic collapse must never overwrite drag or keyboard preferences.
+export const sidebarDrawerMode$ = computed((get) => {
+  return (
+    get(workspaceSidebar$) &&
+    get(compactWorkspace$) &&
+    !!get(panelSession$) &&
+    !get(panelCollapsed$)
+  );
+});
+const drawerOpen$ = state(false);
+export const sidebarDrawerOpen$ = computed((get) => {
+  return get(sidebarDrawerMode$) && get(drawerOpen$);
+});
+export const setSidebarDrawerOpen$ = command(({ set }, open: boolean) => {
+  set(drawerOpen$, open);
+});
+
+// A sheet removed by a resize does not fire a user dismissal. Leave it
+// closed if the window becomes compact again.
+export const sidebarDrawerRef$ = onRef(
+  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (!get(sidebarDrawerMode$)) {
+          set(setSidebarDrawerOpen$, false);
+        }
+      },
+      { once: true },
+    );
+  }),
+);
+
 export const showChatListToggle$ = computed((get) => {
-  return get(desktopChatList$) && get(storedChatListHidden$);
+  return (
+    get(desktopChatList$) &&
+    (get(storedChatListHidden$) || get(sidebarDrawerMode$))
+  );
 });
 
 export const toggleSidebarOff$ = command(
   ({ get, set }, signal: AbortSignal) => {
+    if (get(sidebarDrawerMode$)) {
+      set(setSidebarDrawerOpen$, !get(sidebarDrawerOpen$));
+      return;
+    }
     set(setStoredChatListHidden$, !get(storedChatListHidden$), signal);
   },
 );

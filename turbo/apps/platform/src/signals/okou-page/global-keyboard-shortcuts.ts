@@ -1,8 +1,16 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
-import { onDomEventFn } from "../utils.ts";
+import {
+  sidebarSections,
+  workspaceSidebar$,
+} from "./workspace-sidebar-mode.ts";
+import {
+  sidebarSection$,
+  replaceSidebarSection$,
+  detachedNavigateTo$,
+} from "../route.ts";
+import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
-import { detachedNavigateTo$ } from "../route.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import {
@@ -14,6 +22,9 @@ import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
+  sidebarDrawerMode$,
+  setSidebarDrawerOpen$,
+  showChatSidebar$,
   chatRailNavigation$,
   desktopChatList$,
   navigateToNewChat$,
@@ -30,8 +41,53 @@ export const desktopMenuChatList$ = computed((get) => {
 
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
+    const reveal = () => {
+      if (get(sidebarDrawerMode$)) {
+        set(setSidebarDrawerOpen$, true);
+      } else {
+        set(showChatSidebar$, signal);
+      }
+    };
+    const canSwitch = (event: KeyboardEvent) => {
+      return (
+        get(workspaceSidebar$) &&
+        get(desktopChatList$) &&
+        shouldHandleShortcutPress(event)
+      );
+    };
+    const switchSection = {
+      shouldHandle: canSwitch,
+      run: (event: KeyboardEvent) => {
+        const section = sidebarSections[Number(event.key) - 1];
+        if (section) {
+          set(replaceSidebarSection$, section);
+          reveal();
+        }
+      },
+    };
     setupGlobalShortcut(
       {
+        "alt+1": switchSection,
+        "alt+2": switchSection,
+        "alt+3": switchSection,
+        "alt+4": switchSection,
+        "mod+k": {
+          shouldHandle: canSwitch,
+          run: async () => {
+            if (get(sidebarSection$) === "chats") {
+              set(openThreeColumnSearchDialog$);
+              return;
+            }
+            reveal();
+            await waitForBrowserPaint(signal);
+            signal.throwIfAborted();
+            document
+              .querySelector<HTMLInputElement>(
+                "[data-workspace-directory-search]",
+              )
+              ?.select();
+          },
+        },
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
           allowInEditableTarget: true,
           shouldHandle: () => {

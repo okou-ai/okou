@@ -80,6 +80,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.WorkspaceSidebar]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Browse chats, connectors, devices and artifacts in a single desktop sidebar. Open details alongside your chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.WorkspacePanelToggle]: {
     maintainer: "ethan@okou.ai",
     description:

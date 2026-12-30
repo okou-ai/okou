@@ -139,6 +139,17 @@
       "resizeRecents": "Resize recents",
       "searchWorkspace": "Search workspace",
       "showChatList": "Show chat list",
+      "workspace": {
+        "attention": "Needs attention",
+        "earlier": "Earlier",
+        "hide": "Hide sidebar",
+        "notConnected": "Not connected",
+        "open": "Show sidebar",
+        "openInNewTab": "Open in a new tab",
+        "searchConnectors": "Search connectors",
+        "skills": "Skills",
+        "unavailable": "Unavailable"
+      },
       "workspaceSwitcher": {
         "create": "Create workspace",
         "creating": "Creating…",

@@ -1,3 +1,8 @@
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
+import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
+import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
+import { DirectoryPanel } from "./workspace-directory-panel.tsx";
 import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
@@ -53,6 +58,7 @@ import type { RouteKey } from "../../signals/route-paths.ts";
 import { Button, cn, Dialog, DialogContent } from "@okouai/ui";
 import {
   ChatListColumn,
+  SidebarReveal,
   Sidebar,
   ThreeColumnSearchDialogContainer,
 } from "./sidebar.tsx";
@@ -82,6 +88,7 @@ import { isOrgAdmin$ } from "../../signals/org.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { CustomConnectorDirectoryDialogs } from "./components/settings/custom-connectors-panel.tsx";
 import { SettingsDialogMount } from "./components/settings/settings-dialog.tsx";
 import {
   InstallBanner,
@@ -372,9 +379,16 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
+  const unified = useGet(workspaceSidebar$);
   return (
     <PageLayout
-      sidebar={hasList ? <ChatListColumn /> : undefined}
+      sidebar={
+        unified ? (
+          <WorkspaceSidebar />
+        ) : hasList ? (
+          <ChatListColumn />
+        ) : undefined
+      }
       panel={panel}
     >
       {children}
@@ -558,6 +572,15 @@ function useWorkspacePanel(): WorkspacePanel {
   const chat = useGet(sideChatId$);
   const queue = useGet(queuePanelOpen$);
   const start = useGet(panelStartOpen$);
+  const directory = useGet(directoryPanel$);
+  const directoryFullscreen = useGet(directoryFullscreen$);
+  if (directory) {
+    return {
+      open: true,
+      fullscreen: directoryFullscreen,
+      content: <DirectoryPanel type={directory} onClose={close} />,
+    };
+  }
   if (start) {
     return {
       open: true,
@@ -648,6 +671,13 @@ function PageLayout({
   const workspaceHeader = (
     <>
       <WorkspaceLoadNotice />
+      {activeRoute !== "chat" &&
+        activeRoute !== "home" &&
+        activeRoute !== "project" && (
+          <div className="shrink-0 px-3 pt-2 empty:hidden">
+            <SidebarReveal />
+          </div>
+        )}
       <InstallBanner />
       <IosInstallModal />
       {pwaNavigation &&
@@ -683,6 +713,8 @@ function PageLayout({
 
 function AppLayoutInner({ children }: { children: ReactNode }) {
   const paletteColorTheme = useGet(paletteColorTheme$);
+  const unified = useGet(workspaceSidebar$);
+  const route = useGet(activeRoute$);
   const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);
 
@@ -703,6 +735,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
     >
       <ProjectDialogs />
       <ConnectorAccountDialogs />
+      {unified && route !== "connectors" && <CustomConnectorDirectoryDialogs />}
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />
       <ChatShortcutHelpDialog />
