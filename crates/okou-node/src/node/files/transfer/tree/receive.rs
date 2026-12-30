@@ -6,7 +6,7 @@ use super::{
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
-    Destination, FileAttributes, Offer, Plan, Stamp, Upload, can_reuse_basis, open_basis,
+    Destination, FileAttributes, Offer, Plan, Stamp, Upload, can_reuse_basis, open_basis_sync,
     verify_version,
 };
 use bytes::Bytes;
@@ -696,24 +696,6 @@ struct CopyFile {
     attrs: FileAttributes,
     size: u64,
     reuse: bool,
-}
-
-fn open_basis_sync(path: &Path, old: &Stat) -> files::Result<Option<fs::File>> {
-    use rustix::fs::{CWD, Mode, OFlags, openat};
-    match openat(
-        CWD,
-        path,
-        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) {
-        Ok(fd) => {
-            let file = fs::File::from(fd);
-            verify_version(old, &file.metadata()?)?;
-            Ok(Some(file))
-        }
-        Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM) => Ok(None),
-        Err(err) => Err(err.into()),
-    }
 }
 
 async fn stage_single_file(
@@ -1418,37 +1400,30 @@ impl Prepared {
                     .existing
                     .ok_or(Error::BadRequest("Missing reuse basis"))?;
                 let sig_path = file.path.clone();
-                let prepared = stream::scan_while_connected(io, async {
-                    let result = async {
-                        match open_basis(&sig_path, &old).await? {
-                            Some(basis_file) => {
-                                let (basis, sig, raw) = delta::compute_signature_blocking(
-                                    basis_file.into_std().await,
-                                    old.st_size as u64,
-                                    Some(FileVersion::from(&old)),
-                                )
-                                .await?;
-                                Ok::<_, Error>((Some(basis), sig, raw))
-                            }
-                            None => {
-                                let sig = delta::Signature::empty();
-                                let mut raw = Vec::new();
-                                sig.encode_into(&mut raw);
-                                Ok((None, sig, raw))
-                            }
+                let (basis, sig, raw_sig) = stream::scan_while_connected(io, async {
+                    native::run_change(move |cancelled| match open_basis_sync(&sig_path, &old)? {
+                        Some(mut basis) => {
+                            let sig = delta::Signature::from_reader(
+                                &mut basis,
+                                old.st_size as u64,
+                                cancelled,
+                            )?;
+                            verify_version(&old, &basis.metadata()?)?;
+                            let mut raw = Vec::new();
+                            sig.encode_into(&mut raw);
+                            Ok((Some(basis), sig, raw))
                         }
-                    }
-                    .await;
-                    Ok(result)
+                        None => {
+                            let sig = delta::Signature::empty();
+                            let mut raw = Vec::new();
+                            sig.encode_into(&mut raw);
+                            Ok((None, sig, raw))
+                        }
+                    })
+                    .await
+                    .map_err(TransferError::from)
                 })
                 .await?;
-                let (basis, sig, raw_sig) = match prepared {
-                    Ok(prepared) => prepared,
-                    Err(err) => {
-                        let _ = delta::write_signature_failure(io, err.details().1.into()).await;
-                        return Err(err.into());
-                    }
-                };
                 delta::write_signature_frame(io, &raw_sig).await?;
                 let (mut stage, deferred_parent, deferred_target) =
                     stage_single_file(&file, fits_single, open_dirs).await?;
@@ -1475,8 +1450,8 @@ impl Prepared {
                         basis_specs.push((file.path.clone(), old));
                     }
                 }
-                let prepared = stream::scan_while_connected(io, async {
-                    let result = native::run_change(move |cancelled| {
+                let (sigs, raw_sigs) = stream::scan_while_connected(io, async {
+                    native::run_change(move |cancelled| {
                         let mut sigs = Vec::with_capacity(basis_specs.len());
                         let mut raw_sigs = Vec::new();
                         for (path, old) in basis_specs {
@@ -1486,6 +1461,7 @@ impl Prepared {
                                     let sig = delta::Signature::from_reader(
                                         &mut basis,
                                         old.st_size as u64,
+                                        cancelled,
                                     )?;
                                     verify_version(&old, &basis.metadata()?)?;
                                     sig
@@ -1497,17 +1473,10 @@ impl Prepared {
                         }
                         Ok((sigs, raw_sigs))
                     })
-                    .await;
-                    Ok(result)
+                    .await
+                    .map_err(TransferError::from)
                 })
                 .await?;
-                let (sigs, raw_sigs) = match prepared {
-                    Ok(prepared) => prepared,
-                    Err(err) => {
-                        let _ = delta::write_signature_failure(io, err.details().1.into()).await;
-                        return Err(err.into());
-                    }
-                };
                 delta::write_signature_frame(io, &raw_sigs).await?;
 
                 let raw_len = io.read_u32().await? as usize;
@@ -1549,25 +1518,23 @@ impl Prepared {
                             let expected_digest: [u8; delta::DIGEST_LEN] = digest_slice
                                 .try_into()
                                 .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
-                            let rebuilt = if sig.is_empty() || !delta::ops_reference_basis(ops) {
-                                delta::apply_buffered(ops, &sig, None, file.size, &expected_digest)?
-                            } else {
-                                let old = file
-                                    .existing
-                                    .as_ref()
-                                    .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                                let mut basis = open_basis_sync(&file.path, old)?
-                                    .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
-                                let bytes = delta::apply_buffered(
-                                    ops,
-                                    &sig,
-                                    Some(&mut basis),
-                                    file.size,
-                                    &expected_digest,
-                                )?;
+                            let (rebuilt, basis) = delta::apply_buffered(
+                                ops,
+                                &sig,
+                                || {
+                                    let old = file
+                                        .existing
+                                        .as_ref()
+                                        .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                                    open_basis_sync(&file.path, old)?
+                                        .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
+                                },
+                                file.size,
+                                &expected_digest,
+                            )?;
+                            if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
                                 verify_version(old, &basis.metadata()?)?;
-                                bytes
-                            };
+                            }
                             files.push((file, Bytes::from(rebuilt)));
                         } else {
                             let raw = delta::take_bytes(&mut cursor, file.size as usize)?;

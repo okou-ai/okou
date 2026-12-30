@@ -2788,3 +2788,83 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
     assert_eq!(fs::read(&file_path).unwrap(), concurrent);
     assert_eq!(fs::read_dir(&dst).unwrap().count(), 1);
 }
+
+#[tokio::test]
+async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_receipts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("item.bin"), pseudo_random(4096, 61)).unwrap();
+
+    // Case 1: basis < 4 KiB violates eligibility gate.
+    // Case 2: huge basis whose raw signature >= source_size / 4 violates eligibility gate.
+    // Case 3: receiver sends standard Receipt::Failure JSON instead of a signature frame.
+    let tiny_sig = {
+        let mut raw = Vec::new();
+        let mut cursor = std::io::Cursor::new(vec![1u8; 1024]);
+        delta::Signature::from_reader(
+            &mut cursor,
+            1024,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .unwrap()
+        .encode_into(&mut raw);
+        raw
+    };
+    let oversized_basis_sig = {
+        let mut raw = Vec::new();
+        let basis_size = 1024 * 1024u64;
+        let bs = delta::block_size(basis_size).unwrap();
+        let count = basis_size.div_ceil(bs as u64) as usize;
+        raw.extend_from_slice(&basis_size.to_be_bytes());
+        raw.extend_from_slice(&(bs as u32).to_be_bytes());
+        raw.extend_from_slice(&(count as u32).to_be_bytes());
+        raw.resize(raw.len() + count * 12, 0);
+        raw
+    };
+
+    for (label, sig_bytes, expected_err) in [
+        ("tiny_basis", Some(tiny_sig), "Ineligible delta signature"),
+        (
+            "oversized_basis",
+            Some(oversized_basis_sig),
+            "Ineligible delta signature",
+        ),
+        ("failure_receipt", None, "version_mismatch"),
+    ] {
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_receiver = async {
+            let _manifest = read_manifest(&mut peer).await.unwrap();
+            frame::write_json(
+                &mut peer,
+                &Requests {
+                    copy: vec![],
+                    compare: vec![],
+                    reuse: vec![0],
+                },
+            )
+            .await
+            .unwrap();
+            if let Some(raw) = sig_bytes {
+                delta::write_signature_frame(&mut peer, &raw).await.unwrap();
+            } else {
+                let failed = Error::PreconditionFailed(Conflict::VersionMismatch)
+                    .details()
+                    .1;
+                frame::write_json(
+                    &mut peer,
+                    &stream::Receipt::Failure {
+                        failed: failed.into(),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+        };
+        let (res, ()) = tokio::join!(send::tree(io, src.clone(), true), mock_receiver);
+        assert!(
+            matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains(expected_err)),
+            "{label}: expected {expected_err}, got {res:?}"
+        );
+    }
+}

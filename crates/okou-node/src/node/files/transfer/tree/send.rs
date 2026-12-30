@@ -320,8 +320,12 @@ impl Block {
         let raw_sigs = delta::read_signature_frame(io).await?;
         let mut sig_slice = raw_sigs.as_slice();
         let mut sigs = Vec::with_capacity(reuse_count);
-        for _ in 0..reuse_count {
-            sigs.push(delta::Signature::decode_from(&mut sig_slice)?);
+        for entry in batch.iter().filter(|f| f.reuse) {
+            let sig = delta::Signature::decode_from(&mut sig_slice)?;
+            if !sig.is_empty() && !delta::eligible(entry.item.version.size, sig.basis_size()) {
+                return Err(Error::BadRequest("Ineligible delta signature").into());
+            }
+            sigs.push(sig);
         }
         if !sig_slice.is_empty() {
             return Err(Error::BadRequest("Trailing bytes in batch signatures").into());

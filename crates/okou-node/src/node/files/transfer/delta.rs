@@ -6,8 +6,9 @@ use std::{
 
 use aws_lc_rs::digest::{Context, SHA256, digest as sha256_digest};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
 
-use super::{FileVersion, TransferError, Upload, block, frame, stream::Receipt, verify_version};
+use super::{TransferError, Upload, block, frame, native, stream::Receipt};
 use crate::node::files::{self, Error};
 
 /// Files smaller than 4 KiB are already cheaper to stream directly in a packed
@@ -30,9 +31,6 @@ const MAX_LITERAL_OP: usize = TARGET_DELTA_CHUNK;
 const COPY_BUFFER: usize = 256 * 1024;
 const STRONG_LEN: usize = 8;
 pub(super) const DIGEST_LEN: usize = 32;
-
-const SIG_TAG_DATA: u8 = 0x00;
-const SIG_TAG_FAILURE: u8 = 0x01;
 
 const OP_COPY_BLOCKS: u8 = 0x01;
 const OP_LITERAL: u8 = 0x02;
@@ -169,7 +167,15 @@ impl Signature {
         self.blocks.is_empty()
     }
 
-    pub(super) fn from_reader(reader: &mut impl Read, basis_size: u64) -> files::Result<Self> {
+    pub(super) fn basis_size(&self) -> u64 {
+        self.basis_size
+    }
+
+    pub(super) fn from_reader(
+        reader: &mut impl Read,
+        basis_size: u64,
+        cancelled: &CancellationToken,
+    ) -> files::Result<Self> {
         if basis_size == 0 {
             return Ok(Self::empty());
         }
@@ -182,6 +188,7 @@ impl Signature {
         let mut blocks = Vec::with_capacity(total);
         let mut buf = vec![0u8; bs];
         for _ in 0..full_blocks {
+            native::check_active(cancelled)?;
             reader.read_exact(&mut buf)?;
             blocks.push(BlockSig {
                 weak: RollingHash::compute(&buf).value(),
@@ -189,6 +196,7 @@ impl Signature {
             });
         }
         if tail_len > 0 {
+            native::check_active(cancelled)?;
             let tail = buf
                 .get_mut(..tail_len)
                 .ok_or_else(|| Error::Internal("Tail signature buffer unavailable".into()))?;
@@ -313,12 +321,15 @@ fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
     Ok(u64::from_be_bytes(arr))
 }
 
+/// Write one length-prefixed signature frame (`[frame_len: u32][raw_len: u32][wire]`).
+/// Because `raw_len <= MAX_SIG_FRAME (0x0020_0000)`, the body's first byte is
+/// always `0x00`, keeping it disjoint from `Receipt::Failure` JSON frames (`b'{'`).
 pub(super) async fn write_signature_frame(
     writer: &mut (impl AsyncWrite + Unpin),
     raw: &[u8],
 ) -> files::Result<()> {
-    if raw.len() > MAX_SIG_FRAME {
-        return Err(Error::BadRequest("Delta signature exceeds limit"));
+    if raw.is_empty() || raw.len() > MAX_SIG_FRAME {
+        return Err(Error::BadRequest("Invalid delta signature frame length"));
     }
     let compressed = if raw.len() >= 1024 {
         let owned = raw.to_vec();
@@ -332,48 +343,24 @@ pub(super) async fn write_signature_frame(
         None
     };
     let wire = compressed.as_deref().unwrap_or(raw);
-    writer.write_u8(SIG_TAG_DATA).await?;
+    writer.write_u32((4 + wire.len()) as u32).await?;
     writer.write_u32(raw.len() as u32).await?;
-    writer.write_u32(wire.len() as u32).await?;
     writer.write_all(wire).await?;
     writer.flush().await?;
     Ok(())
 }
 
-pub(super) async fn write_signature_failure(
-    writer: &mut (impl AsyncWrite + Unpin),
-    failed: serde_json::Value,
-) -> io::Result<()> {
-    writer.write_u8(SIG_TAG_FAILURE).await?;
-    frame::write_json(writer, &Receipt::Failure { failed }).await
-}
-
+/// Read one signature frame or a `Receipt::Failure` JSON frame sent by the receiver.
 pub(super) async fn read_signature_frame(
     reader: &mut (impl AsyncRead + Unpin),
 ) -> Result<Vec<u8>, TransferError> {
-    match reader.read_u8().await? {
-        SIG_TAG_DATA => {
-            let raw_len = reader.read_u32().await? as usize;
-            let wire_len = reader.read_u32().await? as usize;
-            if raw_len > MAX_SIG_FRAME || wire_len > raw_len || (wire_len == 0 && raw_len != 0) {
-                return Err(Error::BadRequest("Invalid delta signature frame length").into());
-            }
-            let mut wire = vec![0u8; wire_len];
-            reader.read_exact(&mut wire).await?;
-            if wire_len == raw_len {
-                return Ok(wire);
-            }
-            let decoded =
-                tokio::task::spawn_blocking(move || zstd::bulk::decompress(&wire, raw_len))
-                    .await
-                    .map_err(io::Error::other)??;
-            if decoded.len() != raw_len {
-                return Err(Error::BadRequest("Incorrect delta signature length").into());
-            }
-            Ok(decoded)
+    let body = frame::read_bytes(reader, 4 + MAX_SIG_FRAME).await?;
+    if body.first() == Some(&b'{') {
+        if body.len() > frame::MAX_HEADER_BYTES {
+            return Err(Error::BadRequest("Invalid delta failure frame").into());
         }
-        SIG_TAG_FAILURE => match frame::read_json::<Receipt>(reader).await? {
-            Receipt::Failure { failed }
+        return match serde_json::from_slice::<Receipt>(&body) {
+            Ok(Receipt::Failure { failed })
                 if failed.get("code").is_some_and(serde_json::Value::is_string)
                     && failed
                         .get("message")
@@ -382,9 +369,30 @@ pub(super) async fn read_signature_frame(
                 Err(TransferError::Rejected(failed.to_string()))
             }
             _ => Err(Error::BadRequest("Invalid delta failure frame").into()),
-        },
-        _ => Err(Error::BadRequest("Invalid delta signature frame tag").into()),
+        };
     }
+    if body.len() < 4 {
+        return Err(Error::BadRequest("Invalid delta signature frame length").into());
+    }
+    let raw_len = read_u32_be(&body, 0)? as usize;
+    let wire = body
+        .get(4..)
+        .ok_or(Error::BadRequest("Invalid delta signature frame length"))?;
+    let wire_len = wire.len();
+    if raw_len == 0 || raw_len > MAX_SIG_FRAME || wire_len == 0 || wire_len > raw_len {
+        return Err(Error::BadRequest("Invalid delta signature frame length").into());
+    }
+    if wire_len == raw_len {
+        return Ok(wire.to_vec());
+    }
+    let wire = wire.to_vec();
+    let decoded = tokio::task::spawn_blocking(move || zstd::bulk::decompress(&wire, raw_len))
+        .await
+        .map_err(io::Error::other)??;
+    if decoded.len() != raw_len {
+        return Err(Error::BadRequest("Incorrect delta signature length").into());
+    }
+    Ok(decoded)
 }
 
 struct DeltaIndex {
@@ -687,6 +695,7 @@ pub(super) async fn send_stream(
         index: DeltaIndex,
         digest: Context,
         encoder: zstd::bulk::Compressor<'static>,
+        cancelled: CancellationToken,
         buf: Vec<u8>,
         valid: usize,
         pos: usize,
@@ -699,6 +708,16 @@ pub(super) async fn send_stream(
     }
 
     impl State {
+        fn check_active(&self) -> io::Result<()> {
+            if self.cancelled.is_cancelled() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Transfer cancelled",
+                ));
+            }
+            Ok(())
+        }
+
         fn flush_chunk(&mut self) -> io::Result<(Vec<u8>, usize)> {
             let raw = self.ops.take_chunk();
             let raw_len = raw.len();
@@ -707,6 +726,7 @@ pub(super) async fn send_stream(
         }
 
         fn refill(&mut self) -> io::Result<()> {
+            self.check_active()?;
             if self.pos > self.lit_start
                 && let Some(lit) = self.buf.get(self.lit_start..self.pos)
             {
@@ -737,6 +757,7 @@ pub(super) async fn send_stream(
             if self.done {
                 return Ok(None);
             }
+            self.check_active()?;
             if self.index.sig.is_empty() {
                 if self.remaining == 0 {
                     self.done = true;
@@ -875,12 +896,15 @@ pub(super) async fn send_stream(
     } else {
         bs.saturating_mul(4).max(COPY_BUFFER)
     };
+    let cancelled = CancellationToken::new();
+    let _stop = cancelled.clone().drop_guard();
     let mut state = State {
         file,
         remaining: source_size,
         index: DeltaIndex::new(sig),
         digest: Context::new(&SHA256),
         encoder: zstd::bulk::Compressor::new(1)?,
+        cancelled,
         buf: vec![0u8; buf_cap],
         valid: 0,
         pos: 0,
@@ -931,44 +955,21 @@ fn compress_delta_chunk(
     block::compress(encoder, raw)
 }
 
-/// Returns true if `ops` contains at least one `OP_COPY_BLOCKS` instruction.
-pub(super) fn ops_reference_basis(mut ops: &[u8]) -> bool {
-    while let Ok(tag_slice) = take_bytes(&mut ops, 1) {
-        let Some(&tag) = tag_slice.first() else {
-            return false;
-        };
-        match tag {
-            OP_COPY_BLOCKS => return true,
-            OP_LITERAL => {
-                let Ok(len_bytes) = take_bytes(&mut ops, 4) else {
-                    return true;
-                };
-                let Ok(len) = read_u32_be(len_bytes, 0) else {
-                    return true;
-                };
-                if take_bytes(&mut ops, len as usize).is_err() {
-                    return true;
-                }
-            }
-            _ => return true,
-        }
-    }
-    false
-}
-
-/// Apply delta ops in memory against an optional open basis file (used for
-/// `<= 8 MiB` packed tree batches). Verifies bounds, length, and SHA-256.
+/// Apply delta ops in memory against a lazily opened basis file (used for
+/// `<= 8 MiB` packed tree batches). Opens the basis only if `ops` actually
+/// references a valid block range; verifies bounds, length, and SHA-256.
 pub(super) fn apply_buffered(
     mut ops: &[u8],
     sig: &Signature,
-    mut basis: Option<&mut fs::File>,
+    mut open_basis: impl FnMut() -> files::Result<fs::File>,
     expected_size: u64,
     expected_digest: &[u8; DIGEST_LEN],
-) -> files::Result<Vec<u8>> {
+) -> files::Result<(Vec<u8>, Option<fs::File>)> {
     let target_len = usize::try_from(expected_size)
         .map_err(|_| Error::BadRequest("Invalid target file size"))?;
     let mut out = Vec::with_capacity(target_len);
     let mut digest = Context::new(&SHA256);
+    let mut basis: Option<fs::File> = None;
     let mut basis_pos: Option<u64> = None;
 
     while !ops.is_empty() {
@@ -988,9 +989,10 @@ pub(super) fn apply_buffered(
                 if new_len > expected_size {
                     return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
                 }
-                let basis_file = basis
-                    .as_deref_mut()
-                    .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
+                let basis_file = match &mut basis {
+                    Some(file) => file,
+                    None => basis.insert(open_basis()?),
+                };
                 if basis_pos != Some(offset) {
                     basis_file.seek(SeekFrom::Start(offset))?;
                 }
@@ -1028,7 +1030,7 @@ pub(super) fn apply_buffered(
     if &finish_digest(digest) != expected_digest {
         return Err(Error::BadRequest("Reconstructed file digest mismatch"));
     }
-    Ok(out)
+    Ok((out, basis))
 }
 
 /// Stream-apply chunked delta frames from `io` directly into `stage`, verifying
@@ -1174,26 +1176,6 @@ pub(super) async fn apply_stream(
     Ok((payload_bytes, basis))
 }
 
-/// Convenience helper for computing a basis signature on a blocking worker.
-pub(super) async fn compute_signature_blocking(
-    mut basis: fs::File,
-    basis_size: u64,
-    expected_version: Option<FileVersion>,
-) -> files::Result<(fs::File, Signature, Vec<u8>)> {
-    tokio::task::spawn_blocking(move || {
-        basis.seek(SeekFrom::Start(0))?;
-        let sig = Signature::from_reader(&mut basis, basis_size)?;
-        if let Some(version) = expected_version {
-            verify_version(version, &basis.metadata()?)?;
-        }
-        let mut raw = Vec::with_capacity(SIG_HEADER_BYTES + sig.blocks.len() * ENTRY_BYTES);
-        sig.encode_into(&mut raw);
-        Ok::<_, Error>((basis, sig, raw))
-    })
-    .await
-    .map_err(io::Error::other)?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1291,7 +1273,12 @@ mod tests {
         ] {
             fs::write(&basis_path, basis_data).unwrap();
             let mut cursor = Cursor::new(basis_data.as_slice());
-            let sig = Signature::from_reader(&mut cursor, basis_data.len() as u64).unwrap();
+            let sig = Signature::from_reader(
+                &mut cursor,
+                basis_data.len() as u64,
+                &CancellationToken::new(),
+            )
+            .unwrap();
             let mut raw_sig = Vec::new();
             sig.encode_into(&mut raw_sig);
             let mut raw_slice = raw_sig.as_slice();
@@ -1307,16 +1294,22 @@ mod tests {
                     target_data.len()
                 );
             }
-            let mut basis_file = fs::File::open(&basis_path).unwrap();
-            let rebuilt = apply_buffered(
+            let mut opened = false;
+            let (rebuilt, _) = apply_buffered(
                 &ops,
                 &decoded_sig,
-                Some(&mut basis_file),
+                || {
+                    opened = true;
+                    Ok(fs::File::open(&basis_path)?)
+                },
                 target_data.len() as u64,
                 &digest,
             )
             .unwrap();
             assert_eq!(rebuilt, *target_data, "mismatch on {label}");
+            if label == "full_replace" {
+                assert!(!opened, "0%-match full_replace must not reopen basis");
+            }
         }
     }
 
@@ -1324,30 +1317,37 @@ mod tests {
     fn empty_signature_falls_back_to_literals_and_rejects_copy_ops() {
         let target = deterministic_bytes(16 * 1024, 3);
         let (ops, digest) = encode_slice(&target, Signature::empty());
-        let rebuilt = apply_buffered(
+        let no_basis = || Err(Error::BadRequest("Unexpected basis open"));
+        let (rebuilt, basis) = apply_buffered(
             &ops,
             &Signature::empty(),
-            None,
+            no_basis,
             target.len() as u64,
             &digest,
         )
         .unwrap();
         assert_eq!(rebuilt, target);
+        assert!(basis.is_none());
 
-        // Forged CopyBlocks against an empty signature must fail closed.
+        // Forged CopyBlocks against an empty signature must fail closed before opening basis.
         let mut forged = vec![OP_COPY_BLOCKS];
         forged.extend_from_slice(&0u32.to_be_bytes());
         forged.extend_from_slice(&1u32.to_be_bytes());
+        let mut opened = false;
         assert!(
             apply_buffered(
                 &forged,
                 &Signature::empty(),
-                None,
+                || {
+                    opened = true;
+                    Err(Error::BadRequest("Unexpected basis open"))
+                },
                 target.len() as u64,
                 &digest
             )
             .is_err()
         );
+        assert!(!opened);
     }
 
     #[test]
@@ -1356,35 +1356,90 @@ mod tests {
         let basis_path = dir.path().join("basis");
         let base = deterministic_bytes(16 * 1024, 4);
         fs::write(&basis_path, &base).unwrap();
-        let sig =
-            Signature::from_reader(&mut Cursor::new(base.as_slice()), base.len() as u64).unwrap();
+        let sig = Signature::from_reader(
+            &mut Cursor::new(base.as_slice()),
+            base.len() as u64,
+            &CancellationToken::new(),
+        )
+        .unwrap();
         let (ops, mut digest) = encode_slice(&base, sig.clone());
+        let open = || Ok(fs::File::open(&basis_path)?);
 
         // 1. Corrupt digest
         digest[0] ^= 0xff;
-        let mut bf = fs::File::open(&basis_path).unwrap();
-        assert!(apply_buffered(&ops, &sig, Some(&mut bf), base.len() as u64, &digest).is_err());
+        assert!(apply_buffered(&ops, &sig, open, base.len() as u64, &digest).is_err());
         digest[0] ^= 0xff;
 
         // 2. Wrong expected length
-        assert!(apply_buffered(&ops, &sig, Some(&mut bf), base.len() as u64 + 1, &digest).is_err());
+        assert!(apply_buffered(&ops, &sig, open, base.len() as u64 + 1, &digest).is_err());
 
-        // 3. Out-of-bounds block index
+        // 3. Out-of-bounds block index (rejected without opening basis)
         let mut oob = vec![OP_COPY_BLOCKS];
         oob.extend_from_slice(&(sig.blocks.len() as u32).to_be_bytes());
         oob.extend_from_slice(&1u32.to_be_bytes());
-        assert!(apply_buffered(&oob, &sig, Some(&mut bf), base.len() as u64, &digest).is_err());
+        let mut opened = false;
+        assert!(
+            apply_buffered(
+                &oob,
+                &sig,
+                || {
+                    opened = true;
+                    open()
+                },
+                base.len() as u64,
+                &digest
+            )
+            .is_err()
+        );
+        assert!(!opened);
 
         // 4. Zero block count
         let mut zero_cnt = vec![OP_COPY_BLOCKS];
         zero_cnt.extend_from_slice(&0u32.to_be_bytes());
         zero_cnt.extend_from_slice(&0u32.to_be_bytes());
-        assert!(
-            apply_buffered(&zero_cnt, &sig, Some(&mut bf), base.len() as u64, &digest).is_err()
-        );
+        assert!(apply_buffered(&zero_cnt, &sig, open, base.len() as u64, &digest).is_err());
 
-        // 5. Unknown opcode
-        assert!(apply_buffered(&[0x99], &sig, Some(&mut bf), base.len() as u64, &digest).is_err());
+        // 5. Unknown opcode (rejected without opening basis)
+        assert!(
+            apply_buffered(
+                &[0x99],
+                &sig,
+                || {
+                    opened = true;
+                    open()
+                },
+                base.len() as u64,
+                &digest
+            )
+            .is_err()
+        );
+        assert!(!opened);
+    }
+
+    #[test]
+    fn signature_from_reader_stops_immediately_when_cancelled() {
+        struct CountingReader {
+            reads: usize,
+            cancel: CancellationToken,
+        }
+        impl Read for CountingReader {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.reads += 1;
+                buf.fill(0x55);
+                if self.reads == 2 {
+                    self.cancel.cancel();
+                }
+                Ok(buf.len())
+            }
+        }
+        let cancel = CancellationToken::new();
+        let mut reader = CountingReader {
+            reads: 0,
+            cancel: cancel.clone(),
+        };
+        let err = Signature::from_reader(&mut reader, 1024 * 1024, &cancel);
+        assert!(err.is_err());
+        assert_eq!(reader.reads, 2);
     }
 
     #[tokio::test]
@@ -1404,13 +1459,15 @@ mod tests {
         fs::write(&source_path, &edited).unwrap();
         fs::write(&dest_path, &base).unwrap();
 
-        let (basis_file, sig, raw_sig) = compute_signature_blocking(
-            fs::File::open(&basis_path).unwrap(),
+        let mut basis_file = fs::File::open(&basis_path).unwrap();
+        let sig = Signature::from_reader(
+            &mut basis_file,
             base.len() as u64,
-            None,
+            &CancellationToken::new(),
         )
-        .await
         .unwrap();
+        let mut raw_sig = Vec::new();
+        sig.encode_into(&mut raw_sig);
         let mut slice = raw_sig.as_slice();
         let peer_sig = Signature::decode_from(&mut slice).unwrap();
 
@@ -1457,13 +1514,15 @@ mod tests {
         fs::write(&source_path, &replacement).unwrap();
         fs::write(&dest_path, &base).unwrap();
 
-        let (basis_file, sig, raw_sig) = compute_signature_blocking(
-            fs::File::open(&basis_path).unwrap(),
+        let mut basis_file = fs::File::open(&basis_path).unwrap();
+        let sig = Signature::from_reader(
+            &mut basis_file,
             base.len() as u64,
-            None,
+            &CancellationToken::new(),
         )
-        .await
         .unwrap();
+        let mut raw_sig = Vec::new();
+        sig.encode_into(&mut raw_sig);
         let mut slice = raw_sig.as_slice();
         let peer_sig = Signature::decode_from(&mut slice).unwrap();
 
@@ -1495,8 +1554,12 @@ mod tests {
     #[tokio::test]
     async fn signature_frame_round_trip_and_failure_propagation() {
         let data = deterministic_bytes(256 * 1024, 5);
-        let sig =
-            Signature::from_reader(&mut Cursor::new(data.as_slice()), data.len() as u64).unwrap();
+        let sig = Signature::from_reader(
+            &mut Cursor::new(data.as_slice()),
+            data.len() as u64,
+            &CancellationToken::new(),
+        )
+        .unwrap();
         let mut raw = Vec::new();
         sig.encode_into(&mut raw);
 
@@ -1508,10 +1571,14 @@ mod tests {
         w_res.unwrap();
         assert_eq!(r_res.unwrap(), raw);
 
+        // Standard Receipt::Failure JSON frame propagates cleanly through read_signature_frame.
         let (mut writer, mut reader) = tokio::io::duplex(4096);
         let err = Error::PreconditionFailed(crate::node::files::Conflict::VersionMismatch);
+        let receipt = Receipt::Failure {
+            failed: err.details().1.into(),
+        };
         let (w_res, r_res) = tokio::join!(
-            write_signature_failure(&mut writer, err.details().1.into()),
+            frame::write_json(&mut writer, &receipt),
             read_signature_frame(&mut reader),
         );
         w_res.unwrap();
@@ -1522,8 +1589,11 @@ mod tests {
 
         // Malformed failure payload (missing code/message strings) must be rejected cleanly.
         let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let bad_receipt = Receipt::Failure {
+            failed: serde_json::json!({"code": "only_code"}),
+        };
         let (w_res, r_res) = tokio::join!(
-            write_signature_failure(&mut writer, serde_json::json!({"code": "only_code"})),
+            frame::write_json(&mut writer, &bad_receipt),
             read_signature_frame(&mut reader),
         );
         w_res.unwrap();

@@ -1100,11 +1100,14 @@ the verified basis fails with permission denied, the receiver sends an empty
 zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
 the sender falls back to literal ops.
 
-Before each delta payload, the receiver sends one tagged signature frame:
-tag `0x00` followed by `[raw_len: u32][wire_len: u32][wire]` (up to 2 MiB raw,
-Zstd-compressed when smaller), or tag `0x01` followed by a framed JSON failure
-receipt (`{"failed":{"code":"…","message":"…"}}`) if basis verification failed.
-Closing the stream during signature computation cancels the scan.
+Before each delta payload, the receiver sends one length-prefixed signature
+frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
+`[raw_len: u32][wire]` (1 B to 2 MiB raw, Zstd-compressed when smaller; because
+`raw_len <= 2 MiB`, its first byte is always `0x00`), whereas a receiver failure
+sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
+first byte `{`). Closing the stream during signature computation cancels the scan.
+The sender rejects any non-empty signature whose `basis_size` violates the
+4 KiB or one-quarter cost gate.
 
 Delta instructions use two opcodes:
 - `0x01` (`CopyBlocks`): `[start_block: u32][block_count: u32]` (`count > 0`,

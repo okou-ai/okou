@@ -132,6 +132,25 @@ async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::
     }
 }
 
+pub(super) fn open_basis_sync(path: &Path, old: &Stat) -> super::Result<Option<std::fs::File>> {
+    use rustix::fs::{CWD, Mode, OFlags, openat};
+    match openat(
+        CWD,
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => {
+            let file = std::fs::File::from(fd);
+            verify_version(old, &file.metadata()?)?;
+            Ok(Some(file))
+        }
+        // A write-only file may still be replaced under normal publication rules.
+        Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM) => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Plan {
     Copy,
