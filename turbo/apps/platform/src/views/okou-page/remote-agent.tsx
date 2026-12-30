@@ -57,6 +57,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { DesktopFolderPicker } from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
+import { TerminalLink } from "./terminal-link.tsx";
 
 type AgentSignals = typeof standaloneAgent;
 
@@ -743,6 +744,7 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
             });
   return (
     <section className="flex min-h-0 flex-1 flex-col h-full">
+      {phase === "ready" && <TerminalLink signals={panel} />}
       <div
         ref={mount}
         className={cn(

@@ -33,13 +33,39 @@ export const revealSession$ = onRef(
   }),
 );
 
-export interface TerminalStream {
+interface TerminalLink {
+  url: URL;
+  x: number;
+  y: number;
+}
+
+interface TerminalSurface {
   element: HTMLDivElement;
+  showLink: (link: TerminalLink | null) => void;
+}
+
+export interface TerminalStream {
+  surface: TerminalSurface;
   stream: NodeTunnelStream;
   session: NodeTunnelSession;
 }
 
 export type StreamPhase = "connecting" | "disconnected" | "denied";
+
+function createTerminalLinks() {
+  const link$ = state<TerminalLink | null>(null);
+  return {
+    link$: computed((get) => {
+      return get(link$);
+    }),
+    setLink$: command(({ set }, link: TerminalLink | null) => {
+      set(link$, link);
+    }),
+    dismissLink$: command(({ set }) => {
+      set(link$, null);
+    }),
+  };
+}
 
 export function createTerminalStream(
   target: "agent" | "terminal",
@@ -53,6 +79,7 @@ export function createTerminalStream(
   // first snapshot, and can replace it without restarting the connection.
   const host$ = state<HTMLDivElement | null>(null);
   const surface$ = state<HTMLDivElement | null>(null);
+  const { link$, setLink$, dismissLink$ } = createTerminalLinks();
   const mount$ = onRef(
     command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
       set(host$, host);
@@ -65,6 +92,7 @@ export function createTerminalStream(
         () => {
           if (get(host$) === host) {
             set(host$, null);
+            set(dismissLink$);
           }
         },
         { once: true },
@@ -131,7 +159,16 @@ export function createTerminalStream(
         }
         const owner = set(resetStream$, signal);
         owner.addEventListener("abort", close, { once: true });
-        const reader = set(run$, { element, ...response.body }, owner);
+        const surface: TerminalSurface = {
+          element,
+          showLink(link) {
+            set(setLink$, link);
+          },
+        };
+        owner.addEventListener("abort", () => {
+          set(dismissLink$);
+        });
+        const reader = set(run$, { surface, ...response.body }, owner);
         if (location === "standalone") {
           await Promise.all([
             reader,
@@ -152,6 +189,8 @@ export function createTerminalStream(
 
   return {
     mount$,
+    link$,
+    dismissLink$,
     opened$: computed((get) => {
       return get(surface$) !== null;
     }),
@@ -273,13 +312,35 @@ const solarizedDark = {
   selectionBackground: "#073642",
 } satisfies ITheme;
 
+// A reattached vt100 screen can retain the printed rows but lose the OSC 8
+// destination. Only offer a link for the user's own full-width selection.
+function selectedTerminalUrl(text: string, cols: number) {
+  if (!/^https?:\/\//iu.test(text) || !text.includes("\n")) {
+    return null;
+  }
+  const lines = text.split("\n");
+  if (
+    lines.some((line, index) => {
+      return (
+        !line ||
+        /\s/u.test(line) ||
+        (index < lines.length - 1 && line.length !== cols) ||
+        (index > 0 && line.includes("://"))
+      );
+    })
+  ) {
+    return null;
+  }
+  return URL.parse(lines.join(""));
+}
+
 function mountScreen(
   {
     Terminal,
     FitAddon,
     ghostty,
   }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
-  element: HTMLDivElement,
+  { element, showLink }: TerminalSurface,
   send: (request: TerminalInput) => void,
   {
     controlledId,
@@ -302,6 +363,22 @@ function mountScreen(
     fontSize: 14,
     cursorBlink: true,
     theme,
+    // OSC 8 labels and individual printed rows can all point at one URL.
+    linkActivation: "click",
+    onLinkActivate(href, event) {
+      if (!active()) {
+        return;
+      }
+      // Keep Ghostty's modifier shortcut for its allowed protocols.
+      if (event.metaKey || event.ctrlKey) {
+        window.open(href, "_blank", "noopener,noreferrer");
+        return;
+      }
+      const url = URL.parse(href);
+      if (url && (url.protocol === "https:" || url.protocol === "http:")) {
+        showLink({ url, x: event.clientX, y: event.clientY });
+      }
+    },
   });
   signal.addEventListener(
     "abort",
@@ -313,6 +390,19 @@ function mountScreen(
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  element.addEventListener(
+    "click",
+    (event) => {
+      if (!active() || !term.hasSelection()) {
+        return;
+      }
+      const url = selectedTerminalUrl(term.getSelection(), term.cols);
+      if (url) {
+        showLink({ url, x: event.clientX, y: event.clientY });
+      }
+    },
+    { signal },
+  );
 
   function resize() {
     if (!active()) {
@@ -373,11 +463,12 @@ function mountScreen(
 }
 
 export function createScreen(
-  element: HTMLDivElement,
+  surface: TerminalSurface,
   send: (request: TerminalInput) => void,
   controlledId: () => string | undefined,
   signal: AbortSignal,
 ) {
+  const { element, showLink } = surface;
   let screen: ReturnType<typeof mountScreen> | undefined;
   const active = () => {
     return (
@@ -398,10 +489,11 @@ export function createScreen(
       runtime: Awaited<ReturnType<typeof loadTerminalRuntime>>,
       { cols, rows }: { cols: number; rows: number },
     ) {
+      showLink(null);
       if (!screen) {
         screen = mountScreen(
           runtime,
-          element,
+          surface,
           send,
           { active, controlledId },
           signal,
@@ -413,6 +505,7 @@ export function createScreen(
       screen.term.clear();
     },
     clear() {
+      showLink(null);
       screen?.term.reset();
       screen?.term.clear();
     },
