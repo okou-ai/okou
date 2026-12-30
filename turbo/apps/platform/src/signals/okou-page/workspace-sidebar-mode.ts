@@ -8,8 +8,8 @@ export const workspaceSidebar$ = computed((get) => {
 
 export const sidebarSections = [
   "chats",
-  "connectors",
   "devices",
+  "connectors",
   "artifacts",
 ] as const;
 export type SidebarSection = (typeof sidebarSections)[number];
