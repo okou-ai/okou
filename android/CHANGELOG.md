@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.231.0](https://github.com/okou-ai/okou/compare/android-v0.230.4...android-v0.231.0) (2026-12-30)
+
+
+### Features
+
+* **android:** let voice recordings use the remaining message capacity ([#61393](https://github.com/okou-ai/okou/issues/61393)) ([ca50f6b](https://github.com/okou-ai/okou/commit/ca50f6b76e3d6c052594179cbeeee3683842ccce))
+* render subscription sign-in with ghostty and release google ai ([#61400](https://github.com/okou-ai/okou/issues/61400)) ([17c4182](https://github.com/okou-ai/okou/commit/17c41824e801514dede69be069af40104d004720))
+
+
+### Bug Fixes
+
+* **android:** preserve reply credit retry delays when a chat resumes ([#61406](https://github.com/okou-ai/okou/issues/61406)) ([de35e7c](https://github.com/okou-ai/okou/commit/de35e7cb296f79f89eddb00eeac6082fee511f7a))
+
+
+### Performance Improvements
+
+* **ci:** stabilize ci runner, cli, and cargo versions to prevent release-please cache busts ([#61414](https://github.com/okou-ai/okou/issues/61414)) ([e057bf0](https://github.com/okou-ai/okou/commit/e057bf05a54975baa505e9a386d0972632b07341))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.230.4](https://github.com/okou-ai/okou/compare/android-v0.230.3...android-v0.230.4) (2026-12-30)
 
 
