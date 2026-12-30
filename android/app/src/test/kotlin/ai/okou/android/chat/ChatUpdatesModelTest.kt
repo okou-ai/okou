@@ -38,6 +38,45 @@ class ChatUpdatesModelTest {
         owner.close()
     }
 
+    @Test
+    fun onlyTheCurrentForegroundObservationCanPublishCatchUp() = runTest {
+        val observers = mutableListOf<suspend (RealtimeSnapshot) -> Unit>()
+        val service =
+            object : RealtimeService {
+                override suspend fun observeRealtime(
+                    target: StateFlow<RunOutputTarget?>,
+                    output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
+                    observe: suspend (RealtimeSnapshot) -> Unit,
+                ): Nothing {
+                    observers += observe
+                    awaitCancellation()
+                }
+            }
+        val changes = mutableListOf<ChatChanges>()
+        val owner =
+            ChatUpdatesModel(service, backgroundScope, { true }, { throw it }) {
+                changes += it
+            }
+        val resync = ChatChanges(resync = true)
+        val ready = RealtimeSnapshot(Phase.Connected, changes = resync)
+        runStep { owner.foreground(true) }
+        val first = observers.single()
+        runStep { owner.foreground(false) }
+        first(ready)
+        assertEquals(Phase.Stopped, owner.phase.value)
+        runStep { owner.foreground(true) }
+        first(ready)
+        assertEquals(Phase.Connecting, owner.phase.value)
+        assertEquals(listOf(resync, resync), changes)
+        val second = observers.last()
+        second(ready)
+        assertEquals(Phase.Connected, owner.phase.value)
+        owner.close()
+        second(ready)
+        assertEquals(Phase.Stopped, owner.phase.value)
+        assertEquals(listOf(resync, resync, resync), changes)
+    }
+
     private class FailingRealtime(
         private val scope: TestScope,
         private val retryAfter: Long? = 9,
