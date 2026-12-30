@@ -35,7 +35,10 @@ import {
   directoryFilters,
 } from "../../signals/okou-page/workspace-directory.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import {
+  macWorkspaceTitlebar$,
+  shouldHandleShortcutPress,
+} from "../../signals/okou-page/nav.ts";
 import { SearchField } from "./search-field.tsx";
 import {
   replaceSidebarSection$,
@@ -360,15 +363,14 @@ function ChatFilter() {
 export function WorkspaceSidebar() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   return (
     <aside
       data-testid={section === "chats" ? "chat-list-column" : undefined}
       className="flex h-full min-w-0 flex-1 flex-col bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
-        <div className="min-w-0 flex-1">
-          <OrgSwitcher />
-        </div>
+        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
         <ThreeColumnChatListToggle
           hidden={false}
           showTooltip

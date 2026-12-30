@@ -20,6 +20,7 @@ import { createSidebarChatThreadLayoutRef } from "../signals/chat-page/chat-list
 import { createChatListNavigation } from "../signals/chat-page/chat-list-navigation.ts";
 import { createSidebarChatThreadItemSignalsRegistry } from "../signals/chat-page/sidebar-chat-thread-item.ts";
 import { desktopMenuChatList$ } from "../signals/okou-page/global-keyboard-shortcuts.ts";
+import { macWorkspaceTitlebar$ } from "../signals/okou-page/nav.ts";
 import { pageSignal$ } from "../signals/page-signal.ts";
 import {
   installVoiceQuotaPlans$,
@@ -88,6 +89,15 @@ export const setupRouter = (
   store.set(installVoiceQuotaPlans$, () => {
     return store.set(openVoiceQuotaPlans$, store.get(pageSignal$));
   });
+  const setTitlebar = window.okouDesktop?.setWorkspaceTitlebar;
+  if (setTitlebar) {
+    const update = () => {
+      setTitlebar(store.get(macWorkspaceTitlebar$));
+    };
+    const stop = store.watch(macWorkspaceTitlebar$, update);
+    signal.addEventListener("abort", stop, { once: true });
+    update();
+  }
   const menu = window.okouDesktop?.applicationMenu;
   if (menu) {
     const update = () => {

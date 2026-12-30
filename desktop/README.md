@@ -38,7 +38,10 @@ Desktop connects this Mac automatically once it verifies your workspace and
 has both macOS permissions. If the connection drops, choose **Reconnect** in
 **App → General** or the menu bar.
 
-Choose a workspace in the upper-left menu to switch directly. Desktop checks
+With the workspace sidebar enabled, the window buttons share the sidebar
+header. Open the avatar menu at the bottom left and choose the current
+workspace to see your other workspaces. The original navigation rail keeps
+its workspace menu at the top left. Desktop checks
 membership, drains the previous host and connects to the verified workspace.
 **Sign out** in the avatar menu signs out of Desktop and closes chat. Neither
 action opens the native settings panel.

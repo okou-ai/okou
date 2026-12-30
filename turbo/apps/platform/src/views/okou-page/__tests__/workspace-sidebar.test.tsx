@@ -171,6 +171,7 @@ test("Switching directories preserves the draft editor, project actions and pinn
       "&pnl_pinned=1#review",
   );
   expect(screen.queryByTestId("labeled-nav-rail")).toBeNull();
+  await expect(button("Switch workspace")).resolves.toBeInTheDocument();
   await fill(await findComposerEditor(), "Review the release draft");
   await within(panel()).findByText("Pending review", {
     selector: '[data-testid="chat-thread-header-title"]',
