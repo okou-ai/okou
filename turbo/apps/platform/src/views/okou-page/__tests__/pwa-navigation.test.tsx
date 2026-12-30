@@ -78,6 +78,24 @@ async function backToList() {
   expect(location.pathname).toBe("/");
 }
 
+test("Command-N opens the composer from the chat list in a narrow standalone PWA", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  mobile(true);
+  await enterMobile();
+  const chat = await findFastControl(
+    "button",
+    "New chat",
+    screen.getByRole("banner"),
+  );
+  expect(chat).toHaveAttribute(
+    "aria-keyshortcuts",
+    expect.stringContaining("Meta+N"),
+  );
+  await userEvent.keyboard("{Meta>}n{/Meta}");
+  await expect(screen.findByLabelText("Message")).resolves.toBeInTheDocument();
+  expect(location.pathname + location.search).toBe("/?compose=1");
+});
+
 test("Returning from a mobile chat shows a For you card delivered while the list was closed", async () => {
   mobile(false);
   let unread = false;

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare, Search, SquarePen } from "lucide-react";
 import { Button } from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
+import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import {
@@ -81,6 +82,7 @@ function PwaChatListHeader() {
           aria-label={t(($) => {
             return $.chat.newChat;
           })}
+          aria-keyshortcuts={GLOBAL_KEYBOARD_SHORTCUTS.newChat.ariaKeyShortcuts}
           onClick={newChat.open}
         >
           <SquarePen aria-hidden="true" />

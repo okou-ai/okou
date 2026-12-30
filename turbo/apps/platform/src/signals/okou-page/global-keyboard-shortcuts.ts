@@ -11,6 +11,8 @@ import {
   detachedNavigateTo$,
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
+import { ROUTES } from "../route-paths.ts";
+import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import {
   type GlobalShortcutBindings,
@@ -31,6 +33,7 @@ import {
   chatRailNavigation$,
   desktopChatList$,
   navigateToNewChat$,
+  workspaceNewChatOptions$,
   shouldHandleShortcutPress,
   toggleSidebarOff$,
 } from "./nav.ts";
@@ -105,11 +108,19 @@ export const setupGlobalKeyboardShortcuts$ = command(
           set(navigateToNewChat$, signal);
           return;
         }
+        const options = get(workspaceNewChatOptions$);
+        if (options) {
+          set(detachedNavigateTo$, ROUTES.home, options);
+          return;
+        }
         const { active, destination } = get(chatRailNavigation$);
         if (active) {
           set(showChatThreadInbox$);
         }
         set(detachedNavigateTo$, destination.pathname, destination.options);
+      },
+      newProject: () => {
+        set(openProjectEditor$);
       },
       searchWorkspace: () => {
         set(openThreeColumnSearchDialog$);
@@ -133,6 +144,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
           return actions[action]();
         }
       }),
+      { newProject: true },
     );
     if (unsubscribe) {
       signal.addEventListener("abort", unsubscribe, { once: true });
@@ -154,6 +166,16 @@ export const setupGlobalKeyboardShortcuts$ = command(
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
           run: actions.newChat,
+        },
+        [GLOBAL_KEYBOARD_SHORTCUTS.newProject.binding]: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              GLOBAL_KEYBOARD_SHORTCUTS.newProject.isEnabled() &&
+              shouldHandleShortcutPress(event)
+            );
+          },
+          run: actions.newProject,
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
           allowInEditableTarget: true,
