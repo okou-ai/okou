@@ -534,7 +534,11 @@ class BankingActionModelTest {
             assertTrue(model.openEditor(key, bankingRequest))
             model.beginChange(key, grant)
             model.toggleAccount(key, BANK_REPAIR_ACCOUNT, true)
-            refresh { it.matches(bankingRequest) }
+
+            val connection = checkNotNull(api.status.connection)
+            val reordered = connection.copy(accounts = connection.accounts.reversed())
+            api.status = api.status.copy(connection = reordered)
+            refresh { it.status == api.status }
             assertEquals(setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
 
             api.status = api.status.copy(grant = grant.copy(status = GrantStatus.EXPIRED))
