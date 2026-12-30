@@ -1865,9 +1865,9 @@
         "newWorkflow": "Nuevo flujo de trabajo",
         "okouSkill": "Skill de Okou",
         "personalSkill": "Skill personal",
+        "projectSkill": "Habilidad del proyecto",
         "showMore": "Mostrar {{total}} más",
-        "title": "Flujos de trabajo",
-        "workspaceSkill": "Skill del espacio de trabajo"
+        "title": "Flujos de trabajo"
       }
     },
     "computerUse": {
@@ -7311,13 +7311,6 @@
       },
       "description": "Haz clic en cualquier tarjeta para iniciar una conversación. Podría convertirse en una tarea bajo demanda, una skill recurrente o un subagente."
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "Importada como skill privada."
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "Descarga tus chats, memoria, instrucciones e instrucciones de skills accesibles en {{assistantName}}.",
@@ -8016,6 +8009,7 @@
       },
       "filter": "Filtrar flujos de trabajo",
       "filters": "Filtros",
+      "importedSkillCopy": "Importada como skill privada.",
       "noResults": "No hay flujos de trabajo coincidentes",
       "noWorkflows": "Sin flujos de trabajo",
       "open": "Abrir {{title}}",

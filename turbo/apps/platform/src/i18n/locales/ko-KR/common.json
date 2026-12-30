@@ -1846,9 +1846,9 @@
         "newWorkflow": "새 워크플로",
         "okouSkill": "Okou 스킬",
         "personalSkill": "개인 스킬",
+        "projectSkill": "프로젝트 스킬",
         "showMore": "{{total}}개 더 보기",
-        "title": "워크플로",
-        "workspaceSkill": "워크스페이스 스킬"
+        "title": "워크플로"
       }
     },
     "computerUse": {
@@ -7222,13 +7222,6 @@
       },
       "description": "카드를 클릭해 대화를 시작하세요. 주문형 작업, 반복 스킬, 하위 에이전트가 될 수 있습니다."
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "비공개 스킬로 가져왔습니다."
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "{{assistantName}}의 채팅, 메모리, 지침 및 접근 가능한 스킬 지침을 다운로드하세요.",
@@ -7924,6 +7917,7 @@
       },
       "filter": "워크플로 필터",
       "filters": "필터",
+      "importedSkillCopy": "비공개 스킬로 가져왔습니다.",
       "noResults": "일치하는 워크플로가 없습니다",
       "noWorkflows": "워크플로가 없습니다",
       "open": "{{title}} 열기",

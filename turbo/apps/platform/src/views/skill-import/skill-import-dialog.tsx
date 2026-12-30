@@ -1,3 +1,4 @@
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 // The import skills dialog, mounted once in the app shell and opened from the
@@ -89,6 +90,7 @@ function SkillImportPromptSection() {
 }
 
 function SkillImportDialogContent() {
+  const asSkills = useGet(workflowAsSkills$);
   const { t } = useTranslation();
   const close = useSet(closeSkillImportDialog$);
   const session = useGet(skillImportDialog.session$);
@@ -117,7 +119,19 @@ function SkillImportDialogContent() {
               the list takes the room once there is one. */}
         {session && (results.state !== "hasData" || count > 0) ? (
           <div className="border-t border-border/60 pt-4">
-            <SkillImportResults signals={skillImportDialog} scroll />
+            <SkillImportResults
+              signals={skillImportDialog}
+              scroll
+              importedCopy={
+                asSkills
+                  ? t(($) => {
+                      return $.workflows.list.importedSkillCopy;
+                    })
+                  : t(($) => {
+                      return $.onboarding.sourcesFirst.skills.importedCopy;
+                    })
+              }
+            />
           </div>
         ) : null}
       </div>

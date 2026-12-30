@@ -13,6 +13,7 @@
     <string name="composer_slash_workflow">Flujo de trabajo</string>
     <string name="composer_personal_skill">Habilidad personal</string>
     <string name="composer_workspace_skill">Habilidad del espacio de trabajo</string>
+    <string name="composer_project_skill">Habilidad del proyecto</string>
     <string name="composer_skills_loading">Cargando habilidades</string>
     <string name="composer_skills_failed">No se pudieron cargar las habilidades</string>
     <string name="composer_slash_no_match">No se encontraron flujos de trabajo ni habilidades</string>

@@ -135,7 +135,15 @@ export function OnboardingSkillsPage() {
               : undefined
           }
         />
-        {session && <SkillImportResults signals={signals} compact={mobile} />}
+        {session && (
+          <SkillImportResults
+            signals={signals}
+            compact={mobile}
+            importedCopy={t(($) => {
+              return $.onboarding.sourcesFirst.skills.importedCopy;
+            })}
+          />
+        )}
       </div>
     </OnboardingStepLayout>
   );

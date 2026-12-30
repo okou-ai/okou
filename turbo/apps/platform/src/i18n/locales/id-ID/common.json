@@ -1846,9 +1846,9 @@
         "newWorkflow": "Alur kerja baru",
         "okouSkill": "Skill Okou",
         "personalSkill": "Skill pribadi",
+        "projectSkill": "Keahlian proyek",
         "showMore": "Tampilkan {{total}} lagi",
-        "title": "Alur kerja",
-        "workspaceSkill": "Skill ruang kerja"
+        "title": "Alur kerja"
       }
     },
     "computerUse": {
@@ -7222,13 +7222,6 @@
       },
       "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, skill berulang, atau subagen."
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "Diimpor sebagai skill pribadi."
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "Unduh chat, memori, instruksi, dan instruksi skill yang dapat diakses di {{assistantName}}.",
@@ -7924,6 +7917,7 @@
       },
       "filter": "Filter alur kerja",
       "filters": "Filter",
+      "importedSkillCopy": "Diimpor sebagai skill pribadi.",
       "noResults": "Tidak ada alur kerja yang cocok",
       "noWorkflows": "Tidak ada alur kerja",
       "open": "Buka {{title}}",

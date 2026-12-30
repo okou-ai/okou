@@ -1851,9 +1851,9 @@
         "newWorkflow": "New workflow",
         "okouSkill": "Okou skill",
         "personalSkill": "Personal skill",
+        "projectSkill": "Project skill",
         "showMore": "Show {{total}} more",
-        "title": "Workflows",
-        "workspaceSkill": "Workspace skill"
+        "title": "Workflows"
       }
     },
     "computerUse": {
@@ -7252,13 +7252,6 @@
       },
       "description": "Click any card to start a conversation. It could become an on-demand task, a skill that runs automatically, or a subagent."
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "Imported as a private skill."
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "Download your chats, memory, instructions, and accessible skill instructions in {{assistantName}}.",
@@ -7954,6 +7947,7 @@
       },
       "filter": "Filter workflows",
       "filters": "Filters",
+      "importedSkillCopy": "Imported as a private skill.",
       "noResults": "No matching workflows",
       "noWorkflows": "No workflows",
       "open": "Open {{title}}",

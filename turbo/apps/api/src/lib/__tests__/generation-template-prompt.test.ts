@@ -1,6 +1,28 @@
+import { WORKFLOW_TEMPLATE_ITEMS } from "@okouai/core/workflow-template-items";
 import { expect, test } from "vitest";
 
 import { buildGenerationTemplatePrompt } from "../generation-template-prompt";
+
+test("built-in skill templates keep the command, identity and confirmation step", () => {
+  for (const template of WORKFLOW_TEMPLATE_ITEMS) {
+    const result = buildGenerationTemplatePrompt(
+      { type: "workflow", selection: { workflowTemplateId: template.id } },
+      { workflowAsSkills: true },
+    );
+    if (result.status !== "resolved") {
+      throw new Error(result.message);
+    }
+    expect(result.prompt).toContain(
+      `built-in skill template: ${template.title} (${template.id})`,
+    );
+    expect(result.prompt).toContain("Run okou workflow guide");
+    expect(result.prompt).toContain("Do not execute an existing skill.");
+    expect(result.prompt).toContain(
+      "Keep the draft without an automation until the user confirms",
+    );
+    expect(result.prompt).not.toContain("workflow draft");
+  }
+});
 
 function websitePrompt(websiteTemplateId: string): string {
   const result = buildGenerationTemplatePrompt({

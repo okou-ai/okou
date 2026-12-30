@@ -13,6 +13,7 @@
     <string name="composer_slash_workflow">Alur kerja</string>
     <string name="composer_personal_skill">Keahlian pribadi</string>
     <string name="composer_workspace_skill">Keahlian ruang kerja</string>
+    <string name="composer_project_skill">Keahlian proyek</string>
     <string name="composer_skills_loading">Memuat keahlian</string>
     <string name="composer_skills_failed">Tidak dapat memuat keahlian</string>
     <string name="composer_slash_no_match">Tidak ada alur kerja atau keahlian yang cocok</string>
