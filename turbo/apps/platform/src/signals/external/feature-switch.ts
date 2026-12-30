@@ -96,6 +96,9 @@ export const presentationColorThemes$ = computed((get) => {
 export const unifiedBuildHome$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });
+export const localCodingAgentsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
+});
 export const composerImageCategories$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
 });
