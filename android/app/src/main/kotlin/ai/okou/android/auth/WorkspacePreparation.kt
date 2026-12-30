@@ -7,6 +7,8 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.preferences.MemberPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +60,8 @@ internal class WorkspacePreparation(
         local.prepareList(scoped)
         val draft = checking?.draftComposer ?: return readStartup { refresh() }
 
-        val gate = CompletableDeferred<Unit>()
+        val gateParent = SupervisorJob(currentCoroutineContext()[Job])
+        val gate = CompletableDeferred<Unit>(gateParent)
         try {
             val prepared = showCached(scoped, known.role, draft, gate)
             val refreshed = read { refresh() }
@@ -78,6 +81,7 @@ internal class WorkspacePreparation(
             return VerifiedWorkspaceAccess(known, prepared)
         } finally {
             if (!gate.isCompleted) gate.cancel()
+            gateParent.complete()
         }
     }
 
