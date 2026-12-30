@@ -268,7 +268,7 @@ fun MarkdownBlocks(
 ) {
     val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
     MarkdownFootnoteHost(notes, htmlBlockScope, links != null, embeds.renderImage) {
-        MarkdownLayout(blocks.size, modifier, measureFromEnd) { indices, columnModifier ->
+        MarkdownLayout(blocks, modifier, measureFromEnd) { indices, columnModifier ->
             MarkdownBlockColumn(
                 blocks,
                 style,
@@ -289,9 +289,18 @@ fun MarkdownBlocks(
     }
 }
 
-// Keep short replies on a single Column. Group adjacent blocks to amortize subcomposition
-// for prose while keeping tables, code, and nested lists intact.
+// Keep the groups anchored at the start so appending text does not move existing blocks.
 private const val BlocksPerColumn = 3
+
+private fun List<MarkdownBlock>.columnStart(last: Int): Int {
+    // A table can contain hundreds of cells. Measure the blocks below it before deciding
+    // whether the viewport needs the table.
+    var start = last
+    while (start > 0 && start % BlocksPerColumn != 0 && this[start - 1] !is MarkdownBlock.Table) {
+        start--
+    }
+    return start
+}
 
 // The reverse list consumes a drag or fling delta before publishing its new offset.
 // If one step can outrun the half-screen buffer, extend the rows before the list
@@ -336,14 +345,14 @@ internal class MeasuredColumns : RemeasurementModifier {
 
 @Composable
 private fun MarkdownLayout(
-    count: Int,
+    blocks: List<MarkdownBlock>,
     modifier: Modifier,
     measureFromEnd: (() -> Int)?,
     column: @Composable (IntRange, Modifier) -> Unit,
 ) {
     // Keep a stream on the same layout path as it grows so a visible table retains its scroll.
-    if (measureFromEnd == null || remember { count <= BlocksPerColumn }) {
-        column(0 until count, modifier)
+    if (measureFromEnd == null || remember { blocks.columnStart(blocks.lastIndex) <= 0 }) {
+        column(blocks.indices, modifier)
         return
     }
     // The reverse timeline anchors the bottom edge. Only add columns above the measured
@@ -366,17 +375,17 @@ private fun MarkdownLayout(
         val columns = mutableListOf<Placeable>()
         var height = 0
         var width = 0
-        for (group in (count - 1) / BlocksPerColumn downTo 0) {
-            if (group < measured.first && height - advance >= required) break
-            val start = group * BlocksPerColumn
+        var last = blocks.lastIndex
+        while (last >= 0) {
+            if (last < measured.first && height - advance >= required) break
+            val indices = blocks.columnStart(last)..last
             val placeable =
-                subcompose(group) {
-                        column(start until minOf(count, start + BlocksPerColumn), Modifier)
-                    }
+                subcompose(indices.first) { column(indices, Modifier) }
                     .single()
                     .measure(childConstraints)
             columns.add(placeable)
-            measured.first = minOf(measured.first, group)
+            measured.first = minOf(measured.first, indices.first)
+            last = indices.first - 1
             height += placeable.height
             width = maxOf(width, placeable.width)
         }

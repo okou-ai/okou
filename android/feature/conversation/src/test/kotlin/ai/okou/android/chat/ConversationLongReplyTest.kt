@@ -79,6 +79,24 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
+    fun addingAPrefaceDoesNotBringADistantTableIntoTheFirstLayout() {
+        val body = mixedReply(1) + "\n\n" + (1..40).joinToString("  \n") { "Line $it" }
+        var preface by mutableStateOf("")
+        compose.setOkouContent {
+            key(preface) {
+                Timeline(ConversationMessage(testReply(preface + body)), rememberLazyListState())
+            }
+        }
+
+        val tail = text("Line 40", substring = true)
+        val bounds = tail.assertIsDisplayed().getUnclippedBoundsInRoot()
+        text("Item 1.0").assertDoesNotExist()
+        onIdle { preface = "Preface\n\n" }
+        assertEquals(bounds, tail.assertIsDisplayed().getUnclippedBoundsInRoot())
+        text("Item 1.0").assertDoesNotExist()
+    }
+
+    @Test
     fun scrollingRevealsEarlierTablesAndReopeningRestoresTheSameCellAndOffset() {
         val entry = ConversationMessage(testReply(mixedReply(6)))
         var position by mutableStateOf(LazyListState())
