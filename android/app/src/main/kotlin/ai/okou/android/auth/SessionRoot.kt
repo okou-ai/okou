@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalWorkflowAsSkills
 import ai.okou.android.LocalWorkspaceFeedbackRequest
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouAppConfig
@@ -269,6 +270,7 @@ internal fun SessionRoot(
                         remember(inbox, request) { request?.let { WorkspaceAppEntry(it, inbox) } }
                     }
                     CompositionLocalProvider(
+                        LocalWorkflowAsSkills provides (switches?.workflowAsSkills == true),
                         LocalWorkspaceAccount provides
                             account?.takeIf { it.userId == identity.userId },
                     ) {

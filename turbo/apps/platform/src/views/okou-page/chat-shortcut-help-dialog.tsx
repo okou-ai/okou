@@ -1,7 +1,10 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
-import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
+import {
+  canTogglePanelPin$,
+  canToggleWorkspacePanel$,
+} from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
@@ -37,6 +40,7 @@ type ShortcutLabelId =
   | "setIcon"
   | "showShortcuts"
   | "togglePanel"
+  | "togglePanelPin"
   | "toggleSidebar"
   | "togglePin"
   | "unreadOnly"
@@ -66,6 +70,10 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
   {
     key: GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding,
     labelId: "togglePanel",
+  },
+  {
+    key: GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin.binding,
+    labelId: "togglePanelPin",
   },
   {
     get key() {
@@ -275,6 +283,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    togglePanelPin: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelPin;
+    }),
     toggleSidebar: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
     }),
@@ -290,12 +301,17 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
   };
 }
 
+interface ShortcutContext {
+  readonly desktopChatList: boolean;
+  readonly workspaceMode: boolean;
+  readonly canTogglePanel: boolean;
+  readonly canTogglePanelPin: boolean;
+  readonly hasCurrentChatLink: boolean;
+}
+
 function localizeShortcutSections(
   sections: readonly ShortcutSectionDefinition[],
-  desktopChatList: boolean,
-  workspaceMode: boolean,
-  canTogglePanel: boolean,
-  hasCurrentChatLink: boolean,
+  context: ShortcutContext,
 ) {
   const sectionTitles = translatedSectionTitles();
   const shortcutLabels = translatedShortcutLabels();
@@ -309,19 +325,24 @@ function localizeShortcutSections(
           }
           if (shortcut.labelId === "copyLink") {
             return (
-              hasCurrentChatLink &&
+              context.hasCurrentChatLink &&
               GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled()
             );
           }
           if (shortcut.labelId === "togglePanel") {
-            return canTogglePanel;
+            return context.canTogglePanel;
           }
-          return desktopChatList || shortcut.labelId !== "toggleSidebar";
+          if (shortcut.labelId === "togglePanelPin") {
+            return context.canTogglePanelPin;
+          }
+          return (
+            context.desktopChatList || shortcut.labelId !== "toggleSidebar"
+          );
         })
         .map((shortcut) => {
           return {
             key:
-              shortcut.labelId === "searchWorkspace" && workspaceMode
+              shortcut.labelId === "searchWorkspace" && context.workspaceMode
                 ? GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar.binding
                 : shortcut.key,
             label: shortcutLabels[shortcut.labelId],
@@ -339,16 +360,17 @@ export function ChatShortcutHelpDialog() {
   const activeRoute = useGet(activeRoute$);
   const hasCurrentChatLink = useGet(hasCurrentChatLink$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
+  const canTogglePanelPin = useGet(canTogglePanelPin$);
   const desktopChatList = useGet(desktopChatList$);
   const workspaceMode = useGet(desktopWorkspaceMode$);
   const shortcutSections = () => {
-    return localizeShortcutSections(
-      shortcutSectionsForRoute(activeRoute),
+    return localizeShortcutSections(shortcutSectionsForRoute(activeRoute), {
       desktopChatList,
       workspaceMode,
       canTogglePanel,
+      canTogglePanelPin,
       hasCurrentChatLink,
-    );
+    });
   };
 
   return (

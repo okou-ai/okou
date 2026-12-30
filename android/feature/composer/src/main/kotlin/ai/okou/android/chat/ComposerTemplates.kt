@@ -5,7 +5,6 @@ import ai.okou.android.api.generated.BuiltinTemplates
 import ai.okou.android.api.generated.BuiltinTemplatesPresentationsItemSupportedFormatsItem as PresentationFormat
 import ai.okou.android.api.generated.UserTemplates
 import ai.okou.android.api.generated.UserTemplatesItemKind
-import ai.okou.android.api.rerunWhileRetriesRemain
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -170,7 +169,6 @@ internal class ComposerTemplateCatalog(
             onSuccess = publish,
             onFailure = { _, _ -> publish(null) },
             onSessionFailure = onSessionFailure,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
         )
 
     private fun result(items: List<ComposerTemplate>?) =

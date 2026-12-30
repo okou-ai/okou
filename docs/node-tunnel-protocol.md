@@ -1125,8 +1125,10 @@ it as unsupported before offering or skipping the file.
   On `false`, continue with the full payload, including when the receiver
   has write access but lacks read permission. Reject an unsupported check
   or malformed reply. Without the header, proceed directly to the payload.
-- The sender streams exactly `size` raw bytes, checks that the source is
-  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
+- The sender streams exactly `size` logical bytes. Send files up to 8 MiB
+  as raw bytes and larger files in [chunks](#large-file-compression).
+  The sender rechecks the source and sends the JSON string `"commit"` or
+  `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of
   stream, incomplete records and source changes discard the unpublished stage.
 - The receiver flushes the stage, sets its modification time, syncs it and
@@ -1144,6 +1146,23 @@ After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
 its local result if the receipt cannot be delivered. A single-file transfer
 never changes transport on failure.
+
+#### Large-file compression
+
+Both `okou-transfer/1` and `okou-tree/1` split each file larger than 8 MiB
+into consecutive 1 MiB chunks. The last chunk can be shorter. Derive each
+chunk's logical length from the remaining file size.
+
+Encode each chunk independently. For chunks of at least 4 KiB, send a
+four-byte big-endian payload length followed by the payload. A length equal
+to the logical length means raw bytes. A smaller positive length means a
+Zstandard frame. Send a tail below 4 KiB as raw bytes without a prefix.
+Count length prefixes as control bytes.
+
+Reject zero or oversized lengths. Bound decoding by the logical length
+and require that many output bytes. Write each chunk to the unpublished
+stage before reading the next. A bad or incomplete chunk aborts the stage.
+The sender verifies the source and commits once per file or tree batch.
 
 #### Native tree transfer
 
@@ -1250,8 +1269,9 @@ four-byte big-endian encoded length followed by the block. If compression
 reduces its size, send a Zstandard frame. Otherwise send the original block.
 A length equal to the expected size means raw bytes. A smaller length means
 Zstandard. Reject zero, larger lengths and decoded sizes that do not match
-exactly. Limit decoding to the expected size. Other batches use the original
-file bytes with no length prefix, including single files over 8 MiB.
+exactly. Limit decoding to the expected size. Batches below 4 KiB use raw
+bytes without a length prefix. A file over 8 MiB follows the
+[large-file rules](#large-file-compression).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the

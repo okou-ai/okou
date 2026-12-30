@@ -1,3 +1,4 @@
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { GmailEnableCard } from "./gmail-trigger.tsx";
@@ -41,7 +42,7 @@ import {
   workflowOwnerProfileIdentity$,
 } from "../../signals/workflows-page/workflow-owner-profile.ts";
 import { i18n } from "../../i18n/index.ts";
-import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
+import { createWorkflowChatPrompt } from "../../signals/chat-page/workflow-prompt-action.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import {
@@ -524,6 +525,7 @@ export function WorkflowsHeaderActions({
 }: {
   readonly onImportSkills: () => void;
 }) {
+  const asSkills = useGet(workflowAsSkills$);
   const { t } = useTranslation();
 
   return (
@@ -544,7 +546,7 @@ export function WorkflowsHeaderActions({
         pathname={ROUTES.home}
         options={{
           searchParams: new URLSearchParams({
-            prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+            prompt: createWorkflowChatPrompt(asSkills),
           }),
         }}
         className={cn(

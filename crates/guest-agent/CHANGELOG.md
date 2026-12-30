@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.146.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.11...guest-agent-v0.146.12) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest-agent:** respect antigravity acp message boundaries ([#61432](https://github.com/okou-ai/okou/issues/61432)) ([8a41463](https://github.com/okou-ai/okou/commit/8a41463b8b33f5626e7df9cd4664bb68eb82b757))
+
 ## [0.146.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.10...guest-agent-v0.146.11) (2026-12-30)
 
 

@@ -119,6 +119,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.ChallengeTemplates,
   ])("keeps %s opt-in for all workspaces", (key) => {

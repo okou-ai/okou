@@ -1,3 +1,4 @@
+use super::block::ensure_scratch_len;
 use super::*;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, duplex};
@@ -1117,6 +1118,17 @@ async fn carried_over_open_branch_closes_before_deep_sibling_branch_within_budge
     assert_eq!(fs::read(dst_b.join("leaf")).unwrap(), b"b");
 }
 
+const LARGE_FILE_SIZE: u64 = MAX_BYTES + 4;
+
+async fn write_large_file(peer: &mut tokio::io::DuplexStream) {
+    let chunk = zstd::bulk::compress(&vec![0; 1024 * 1024], 1).unwrap();
+    for _ in 0..8 {
+        peer.write_u32(chunk.len() as u32).await.unwrap();
+        peer.write_all(&chunk).await.unwrap();
+    }
+    peer.write_all(b"tail").await.unwrap();
+}
+
 #[tokio::test]
 async fn single_file_batches_after_carried_over_branch_respect_directory_limit() {
     use nix::sys::resource::{Resource, setrlimit};
@@ -1146,7 +1158,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                 fs::write(dst_b.join("leaf"), b"old").unwrap();
             }
 
-            let file_size = if large { MAX_BYTES + 1 } else { 4 };
+            let file_size = if large { LARGE_FILE_SIZE } else { 4 };
             let dest = Target::pin(dst.clone()).await.unwrap();
             let (mut peer, io) = duplex(64 * 1024);
             let send = async move {
@@ -1190,14 +1202,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                     json!({"copy":[0],"compare":[]})
                 );
                 if large {
-                    let zeros = vec![0u8; 64 * 1024];
-                    let mut remaining = (file_size - 4) as usize;
-                    while remaining > 0 {
-                        let n = remaining.min(zeros.len());
-                        peer.write_all(&zeros[..n]).await.unwrap();
-                        remaining -= n;
-                    }
-                    peer.write_all(b"tail").await.unwrap();
+                    write_large_file(&mut peer).await;
                 } else {
                     peer.write_all(b"tiny").await.unwrap();
                 }
@@ -1245,7 +1250,6 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
 #[tokio::test]
 async fn source_link_changed_between_data_batches_rejects_final_commit() {
     use std::os::unix::fs::symlink;
-    use tokio::io::AsyncReadExt;
 
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("src");
@@ -1278,14 +1282,10 @@ async fn source_link_changed_between_data_batches_rejects_final_commit() {
         )
         .await
         .unwrap();
-        let drain = async |peer: &mut tokio::io::DuplexStream, mut remaining: u64| {
-            let mut buf = [0u8; 8192];
-            while remaining > 0 {
-                let n = (remaining as usize).min(buf.len());
-                peer.read_exact(&mut buf[..n]).await?;
-                remaining -= n as u64;
-            }
-            io::Result::Ok(())
+        let drain = async |peer: &mut tokio::io::DuplexStream, size| {
+            let dest = native::Destination::inspect(tmp.path().join("copy")).await?;
+            let mut stage = dest.stage(None).await?;
+            stream::read_data(peer, &mut stage, size).await
         };
         // Drain batch 0 (first file), receive its commit, then mutate the
         // enclosing directory's symlink before batch 1 commits.
@@ -1645,6 +1645,7 @@ async fn only_requested_data_splits_the_commit_and_directories_finish_last() {
         receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     for stats in [sent.unwrap(), received.unwrap()] {
+        assert!(stats.payload_bytes < 4096);
         assert_eq!(
             (stats.manifest_frames, stats.manifest_windows, stats.batches),
             (1, 1, 2)
@@ -2065,7 +2066,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
             json!({"directory":[name,[0, meta.mtime(), meta.mtime_nsec() as u32, meta.mode() & 0o7777]]})
         };
 
-        let file_size = MAX_BYTES + 1;
+        let file_size = LARGE_FILE_SIZE;
         let dest = Target::pin(dst.clone()).await.unwrap();
         let (mut peer, io) = duplex(64 * 1024);
         let send = async move {
@@ -2083,14 +2084,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
                 json!({"copy":[0],"compare":[]})
             );
-            let zeros = vec![0u8; 64 * 1024];
-            let mut remaining = (file_size - 4) as usize;
-            while remaining > 0 {
-                let n = remaining.min(zeros.len());
-                peer.write_all(&zeros[..n]).await.unwrap();
-                remaining -= n;
-            }
-            peer.write_all(b"tail").await.unwrap();
+            write_large_file(&mut peer).await;
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             assert_eq!(
                 frame::read_json::<String>(&mut peer).await.unwrap(),

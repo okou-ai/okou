@@ -44,6 +44,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.WorkflowAsSkills]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Show workflows as Skills in the app. Existing workflows and automations keep working.",
+    enabled: false,
+  },
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
     description:

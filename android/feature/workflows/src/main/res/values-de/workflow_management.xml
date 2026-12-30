@@ -24,4 +24,9 @@
     <string name="workflow_replace">Ersetzen</string>
     <string name="workflow_shared_editable">Im Arbeitsbereich geteilt · Bearbeiten erlaubt</string>
     <string name="workflow_edit_unavailable">Bearbeiten ist nicht möglich. Deine Änderungen bleiben erhalten.</string>
+    <string name="skill_delete_file_note">„%1$s“ dauerhaft aus diesem Skill entfernen?</string>
+    <string name="skill_delete_skill">Skill löschen</string>
+    <string name="skill_files_missing">Einige Dateien fehlen. Öffne den Skill vor Änderungen erneut.</string>
+    <string name="skill_sharing_note">Leser können den Skill nutzen. Bearbeiter können auch Anweisungen und Dateien ändern.</string>
+    <string name="skill_unshare_note">Andere Mitglieder verlieren den Zugriff auf diesen Skill.</string>
 </resources>

@@ -146,7 +146,7 @@ final class WorkspaceStore {
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
-    sync: sync, graph: resources.store, didFail: { [weak self] in self?.handle($0) })
+    sync: sync, resources: resources, didFail: { [weak self] in self?.handle($0) })
   /// Previews of results opened from workspace search, which belong to no chat.
   lazy var searchArtifacts = MessageArtifactStore(
     service: commands.artifacts, webURL: webURL, markdown: messageMarkdown,

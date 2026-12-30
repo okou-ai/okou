@@ -6,8 +6,7 @@ import { command, computed, state, type Command } from "ccstate";
 import { animationFrame } from "signal-timers";
 import type { ITheme } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
-import { terminalThemes } from "./terminal-themes.ts";
-import { colorTheme$, theme$ } from "./theme.ts";
+import { terminalTheme$ } from "./terminal-themes.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import {
   remoteDeviceDirectory$,
@@ -280,11 +279,6 @@ export async function loadTerminalRuntime() {
 
 // Shell snapshots share their runtime across redraws.
 export const terminalRuntime$ = computed(loadTerminalRuntime);
-
-const terminalTheme$ = computed((get) => {
-  const mode = get(theme$);
-  return terminalThemes[get(colorTheme$)][mode];
-});
 
 // A reattached vt100 screen can retain the printed rows but lose the OSC 8
 // destination. Only offer a link for the user's own full-width selection.

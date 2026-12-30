@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.146.11"
+version = "0.146.12"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2023,7 +2023,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.14.11"
+version = "0.14.12"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.56.5"
+version = "1.57.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node-android"
-version = "0.4.16"
+version = "0.4.17"
 dependencies = [
  "futures-util",
  "hyper",
@@ -4586,7 +4586,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.288.25"
+version = "0.288.26"
 dependencies = [
  "api-contracts",
  "async-trait",

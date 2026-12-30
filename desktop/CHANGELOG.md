@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.69.1](https://github.com/okou-ai/okou/compare/desktop-v1.69.0...desktop-v1.69.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.69.0](https://github.com/okou-ai/okou/compare/desktop-v1.68.0...desktop-v1.69.0) (2026-12-30)
 
 
