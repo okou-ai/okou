@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1063.0](https://github.com/okou-ai/okou/compare/core-v8.1062.2...core-v8.1063.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add a unified workspace sidebar behind a beta switch ([#61329](https://github.com/okou-ai/okou/issues/61329)) ([f1074a7](https://github.com/okou-ai/okou/commit/f1074a779cdea1725c3dcc11486991e8fcb74a1c))
+
+
+### Refactoring
+
+* remove presentationTemplatePage feature switch ([#61346](https://github.com/okou-ai/okou/issues/61346)) ([f0b566f](https://github.com/okou-ai/okou/commit/f0b566fb9de2390a55637b63331ab98ea63b38d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.2
+
 ## [8.1062.2](https://github.com/okou-ai/okou/compare/core-v8.1062.1...core-v8.1062.2) (2026-12-30)
 
 

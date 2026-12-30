@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.130.2](https://github.com/okou-ai/okou/compare/api-v3.130.1...api-v3.130.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* explain regional restrictions when linking a codex subscription ([#61340](https://github.com/okou-ai/okou/issues/61340)) ([460ca13](https://github.com/okou-ai/okou/commit/460ca13c2f1818cd9ecee64a7250e463e2715a03))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.2
+    * @okouai/core bumped to 8.1063.0
+    * @okouai/db bumped to 3.58.2
+    * @okouai/pi-agent-runtime bumped to 1.59.101
+
 ## [3.130.1](https://github.com/okou-ai/okou/compare/api-v3.130.0...api-v3.130.1) (2026-12-30)
 
 

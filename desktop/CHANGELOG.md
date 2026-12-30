@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.67.3](https://github.com/okou-ai/okou/compare/desktop-v1.67.2...desktop-v1.67.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** keep the chat cache across restarts ([#61341](https://github.com/okou-ai/okou/issues/61341)) ([550bd77](https://github.com/okou-ai/okou/commit/550bd7722543e902546333672d26d70fa1bd2638))
+* **desktop:** recover unverified chat reloads on reopen ([#61332](https://github.com/okou-ai/okou/issues/61332)) ([914f8f1](https://github.com/okou-ai/okou/commit/914f8f179f950e3e250aeff972f0bcf66a14753a))
+* **desktop:** route chat quit through native app shutdown ([#61331](https://github.com/okou-ai/okou/issues/61331)) ([af04b69](https://github.com/okou-ai/okou/commit/af04b69310e550a221c6de6376f37214beac02a8))
+
 ## [1.67.2](https://github.com/okou-ai/okou/compare/desktop-v1.67.1...desktop-v1.67.2) (2026-12-30)
 
 

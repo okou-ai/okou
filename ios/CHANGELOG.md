@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.145.3](https://github.com/okou-ai/okou/compare/ios-v0.145.2...ios-v0.145.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* explain regional restrictions when linking a codex subscription ([#61340](https://github.com/okou-ai/okou/issues/61340)) ([460ca13](https://github.com/okou-ai/okou/commit/460ca13c2f1818cd9ecee64a7250e463e2715a03))
+
 ## [0.145.2](https://github.com/okou-ai/okou/compare/ios-v0.145.1...ios-v0.145.2) (2026-12-30)
 
 

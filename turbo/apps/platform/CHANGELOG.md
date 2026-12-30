@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1395.0](https://github.com/okou-ai/okou/compare/app-v0.1394.1...app-v0.1395.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add a unified workspace sidebar behind a beta switch ([#61329](https://github.com/okou-ai/okou/issues/61329)) ([f1074a7](https://github.com/okou-ai/okou/commit/f1074a779cdea1725c3dcc11486991e8fcb74a1c))
+
+
+### Bug Fixes
+
+* explain regional restrictions when linking a codex subscription ([#61340](https://github.com/okou-ai/okou/issues/61340)) ([460ca13](https://github.com/okou-ai/okou/commit/460ca13c2f1818cd9ecee64a7250e463e2715a03))
+
+
+### Refactoring
+
+* remove presentationTemplatePage feature switch ([#61346](https://github.com/okou-ai/okou/issues/61346)) ([f0b566f](https://github.com/okou-ai/okou/commit/f0b566fb9de2390a55637b63331ab98ea63b38d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.2
+    * @okouai/core bumped to 8.1063.0
+    * @okouai/ui bumped to 1.39.0
+
 ## [0.1394.1](https://github.com/okou-ai/okou/compare/app-v0.1394.0...app-v0.1394.1) (2026-12-30)
 
 
