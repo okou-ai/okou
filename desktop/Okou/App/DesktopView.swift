@@ -97,7 +97,7 @@ struct DesktopView: View {
   @ViewBuilder private var chatPane: some View {
     switch model.chatPane {
     case .opening:
-      ProgressView("Opening Okou…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      EmptyView()
     case .failure:
       ContentUnavailableView {
         Label("Couldn’t open the Okou chat window.", systemImage: "exclamationmark.circle")
@@ -1481,8 +1481,7 @@ private struct WelcomeView: View {
       } else if model.destination == .retry || model.connectionNotice != nil {
         retry
       } else {
-        ProgressView(model.destination == .chat
-          ? String(localized: "Opening Okou…") : String(localized: "Connecting to Okou…"))
+        ProgressView("Connecting to Okou…")
           .controlSize(.small).padding(.top, 24)
       }
     }

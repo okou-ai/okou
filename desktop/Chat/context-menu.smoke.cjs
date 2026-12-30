@@ -63,7 +63,7 @@ async function checkNavigation(win) {
     shell,
   });
   installAppLinks(win, origin, () => true, {
-    ipcMain: electron.ipcMain,
+    ipcMain: wc.ipc,
     shell,
   });
   const links = [
@@ -109,7 +109,7 @@ async function checkNavigation(win) {
     `,
       true,
     );
-    const clicked = once(electron.ipcMain, "chat:open");
+    const clicked = once(wc.ipc, "chat:open");
     const input = { x: 35, y: 20, button: "left", clickCount: 1 };
     wc.sendInputEvent({ ...input, type: "mouseDown" });
     wc.sendInputEvent({ ...input, type: "mouseUp" });
@@ -166,9 +166,9 @@ async function checkWindowVisibility(wc) {
 async function checkSettingActivation(wc) {
   const sent = [];
   const record = (_, request) => sent.push(request);
-  electron.ipcMain.on("chat:setting", record);
+  wc.ipc.on("chat:setting", record);
   const clickSetting = async (action) => {
-    const marker = once(electron.ipcMain, "chat:open");
+    const marker = once(wc.ipc, "chat:open");
     const click = { x: 35, y: 20, button: "left", clickCount: 1 };
     wc.sendInputEvent({ ...click, type: "mouseDown" });
     wc.sendInputEvent({ ...click, type: "mouseUp" });
@@ -218,7 +218,7 @@ async function checkSettingActivation(wc) {
   await clickSetting("reconnect");
   waitingFor("settings reconnect results");
   const attempts = await wc.executeJavaScript("reconnect.remove(); attempts");
-  electron.ipcMain.removeListener("chat:setting", record);
+  wc.ipc.removeListener("chat:setting", record);
   assert.deepEqual(attempts, [false, true, false]);
   assert.deepEqual(sent, [{ action: "goOnline" }]);
 }
@@ -234,7 +234,7 @@ async function checkApplicationMenu(win) {
     updates: () => assert.fail("Updates unavailable in preview"),
     quit: () => assert.fail("Unexpected quit"),
   });
-  const connected = once(electron.ipcMain, "chat:menu-state");
+  const connected = once(wc.ipc, "chat:menu-state");
   waitingFor("application menu subscription");
   await wc.executeJavaScript(`
     const menu = window.okouDesktop.applicationMenu;
@@ -249,14 +249,14 @@ async function checkApplicationMenu(win) {
   await connected;
   assert.equal(menuItem("newChat").enabled, true);
   assert.equal(menuItem("newProject").enabled, false);
-  const capable = once(electron.ipcMain, "chat:menu-state");
+  const capable = once(wc.ipc, "chat:menu-state");
   waitingFor("application menu project subscription");
   await wc.executeJavaScript(
     "void menu.subscribe(onCommand, {newProject:true});",
   );
   waitingFor("application menu project chat:menu-state");
   await capable;
-  const visible = once(electron.ipcMain, "chat:menu-state");
+  const visible = once(wc.ipc, "chat:menu-state");
   waitingFor("application menu setChatList");
   await wc.executeJavaScript('menu.setChatList("shown")');
   waitingFor("application menu shown chat:menu-state");
@@ -265,7 +265,7 @@ async function checkApplicationMenu(win) {
   assert.equal(menuItem("updates").enabled, false);
   update({ canCheckForUpdates: true });
   assert.equal(menuItem("updates").enabled, true);
-  const hidden = once(electron.ipcMain, "chat:menu-state");
+  const hidden = once(wc.ipc, "chat:menu-state");
   assert.ok(!menuItem("searchWorkspace").accelerator);
   for (const id of ["newChat", "newProject", "toggleChatList"]) {
     assert.ok(!menuItem(id).accelerator);
@@ -349,7 +349,7 @@ async function checkSettings(wc) {
     actions.push(action);
     if (action === "logs") clicked.resolve();
   };
-  electron.ipcMain.on("chat:open", record);
+  wc.ipc.on("chat:open", record);
   item.click();
   item.click();
   waitingFor("settings subscription");
@@ -398,7 +398,7 @@ async function checkSettings(wc) {
   // any extra preference changes accidentally sent by the renderer.
   waitingFor("settings chat:open (logs)");
   await clicked.promise;
-  electron.ipcMain.removeListener("chat:open", record);
+  wc.ipc.removeListener("chat:open", record);
   assert.deepEqual(actions, ["allowSleep", "logs"]);
   await checkSettingActivation(wc);
   console.log(
@@ -411,7 +411,7 @@ async function checkAccountMenu(wc) {
   const record = (_, action, target) => {
     requests.push(accountRequest(action, "org_A", target));
   };
-  electron.ipcMain.on("chat:account", record);
+  wc.ipc.on("chat:account", record);
   waitingFor("account menu setup");
   await wc.executeJavaScript(`
     const account = window.okouDesktop.manageAccount;
@@ -437,14 +437,14 @@ async function checkAccountMenu(wc) {
     true;
   `);
   for (let i = 0; i < 2; i++) {
-    const marker = once(electron.ipcMain, "chat:open");
+    const marker = once(wc.ipc, "chat:open");
     const click = { x: 50, y: 20, button: "left", clickCount: 1 };
     wc.sendInputEvent({ ...click, type: "mouseDown" });
     wc.sendInputEvent({ ...click, type: "mouseUp" });
     waitingFor(`account menu chat:open after click ${i + 1}`);
     assert.equal((await marker)[1], "logs");
   }
-  electron.ipcMain.removeListener("chat:account", record);
+  wc.ipc.removeListener("chat:account", record);
   waitingFor("account menu entry removal");
   await wc.executeJavaScript("entry.remove()");
   assert.deepEqual(requests, [
@@ -461,7 +461,7 @@ async function checkAccountMenu(wc) {
 }
 
 async function checkIdle(wc, id, expected) {
-  const idle = once(electron.ipcMain, "chat:idle");
+  const idle = once(wc.ipc, "chat:idle");
   wc.send("chat:check", id);
   waitingFor(`idle refresh chat:idle ${id}`);
   const [, request, safe] = await idle;
@@ -618,7 +618,6 @@ async function run() {
     app,
     clipboard,
     Menu: testMenu,
-    ipcMain: electron.ipcMain,
     ClipboardItem: electron.ClipboardItem,
     dialog: electron.dialog,
   });
