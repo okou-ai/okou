@@ -496,7 +496,7 @@ function useGalleryPanel(dialog: boolean) {
   if (location) {
     const current =
       gallery.state === "hasData" && gallery.data
-        ? selectGalleryEntry(gallery.data, location.imageId, false).current
+        ? selectGalleryEntry(gallery.data, location.imageId).current
         : undefined;
     const content = <ImagePanel location={location} />;
     return dialog

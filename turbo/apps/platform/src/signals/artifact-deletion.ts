@@ -69,7 +69,7 @@ export const ownedAttachment$ = computed(async (get) => {
   const gallery = location ? get(imageGallery$) : null;
   const attachment = location
     ? gallery
-      ? selectGalleryEntry(await gallery, location.imageId, false).current
+      ? selectGalleryEntry(await gallery, location.imageId).current
           ?.artifactReads
       : undefined
     : get(toolPanel$)?.panel.attachment?.reads;

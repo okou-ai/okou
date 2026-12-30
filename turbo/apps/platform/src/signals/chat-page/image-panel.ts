@@ -124,7 +124,6 @@ export const imageFullscreen$ = computed((get) => {
 export function selectGalleryEntry(
   images: Gallery | null | undefined,
   imageId: string,
-  showThumbnails: boolean,
 ) {
   const index =
     images?.findIndex(({ id }) => {
@@ -133,9 +132,7 @@ export function selectGalleryEntry(
   return {
     current: images?.[index]?.ref,
     thumbnails:
-      images && images.length > 1 && index >= 0 && showThumbnails
-        ? { images, index }
-        : undefined,
+      images && images.length > 1 && index >= 0 ? { images, index } : undefined,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
   };
@@ -157,7 +154,7 @@ export const selectGalleryImage$ = command(
     const location = get(imageLocation$);
     const ref =
       location && images
-        ? selectGalleryEntry(images, location.imageId, false).current
+        ? selectGalleryEntry(images, location.imageId).current
         : undefined;
     if (ref) {
       set(

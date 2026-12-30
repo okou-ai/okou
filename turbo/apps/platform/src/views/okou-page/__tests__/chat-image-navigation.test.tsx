@@ -1324,25 +1324,6 @@ test("the panel jumps across a reply and keeps the selected thumbnail in sync wi
   expect(location.search).toBe(selected);
 });
 
-test("opting out of image panel thumbnails restores previous and next navigation buttons", async () => {
-  const files = ["first.png", "second.png"].map((name) => {
-    return artifactFile(name, { contentType: "image/png" });
-  });
-  const sidebar = await openMessageFile(context, files[0]!, {
-    relatedFiles: files.slice(1),
-    featureSwitches: { [FeatureSwitchKey.ImagePanelThumbnails]: false },
-  });
-  const panel = within(sidebar);
-  await panel.findByRole("group", { name: "first.png preview" });
-  expect(queryNamedButton("1 / 2 · first.png", sidebar)).toBeNull();
-  expect(queryNamedButton("Previous image artifact", sidebar)).toBeNull();
-  click(await findNamedButton("Next image artifact", sidebar));
-  await panel.findByRole("group", { name: "second.png preview" });
-  expect(queryNamedButton("Next image artifact", sidebar)).toBeNull();
-  click(await findNamedButton("Previous image artifact", sidebar));
-  await panel.findByRole("group", { name: "first.png preview" });
-});
-
 test("chat-image-navigation-shortcuts-001 the last image bounds arrow navigation", async () => {
   await gallery();
   await userEvent.keyboard("{ArrowRight}");
