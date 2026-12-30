@@ -26,54 +26,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-data class DefaultModelChoice(
-    val id: String,
-    val label: String,
-    val canSelect: Boolean,
-    val efforts: List<ModelEffort>,
-    val defaultEffort: ModelEffort?,
-    val fastMultiplier: Double?,
-    val supportsFast: Boolean = false,
-    val supportsUltrafast: Boolean = false,
-    val reconnectRequired: Boolean = false,
-    val provider: ModelProvider = ModelProvider.BUILT_IN,
-    val providerLabel: String? = null,
-)
-
-data class DefaultModelOptions(
-    val choices: List<DefaultModelChoice>,
-) {
-    fun resolve(id: String?): String? = id?.takeUnless(::isAutoDefaultModel)
-}
-
-private fun modelOptions(response: UserModelCatalog): DefaultModelOptions {
-    val choices =
-        response.models.mapNotNull { model ->
-            if (isAutoDefaultModel(model.id)) {
-                return@mapNotNull null
-            }
-            val canSelect = model.availability != ModelAvailability.PLAN_RESTRICTED
-            val reconnectRequired = model.availability == ModelAvailability.RECONNECT_REQUIRED
-            val efforts = model.efforts.orEmpty()
-            val defaultEffort = model.defaultEffort?.takeIf { it in efforts }
-            val tiers = model.tiers.orEmpty()
-            DefaultModelChoice(
-                model.id,
-                model.name,
-                canSelect,
-                efforts,
-                defaultEffort,
-                fastMultiplier = model.fastMultiplier?.takeIf { it.isFinite() && it > 0 },
-                supportsFast = canSelect && ModelTier.PRIORITY in tiers,
-                supportsUltrafast = ModelTier.ULTRAFAST in tiers,
-                reconnectRequired = reconnectRequired,
-                provider = model.provider,
-                providerLabel = response.providerLabels[model.provider.key],
-            )
-        }
-    return DefaultModelOptions(choices)
-}
-
 enum class DefaultModelNotice {
     SaveRolledBack,
 }
@@ -138,16 +90,14 @@ data class DefaultModelState(
         get() = record?.confirmed?.selectedModel != null || record?.lastRefreshMillis != null
 
     val selected: DefaultModelChoice?
-        get() {
-            val id = options?.resolve(selectedModel)
-            return options?.choices?.firstOrNull { it.id == id }
-        }
+        get() = options?.choice(selectedModel)
 
     val fast: Boolean
         get() =
-            selected?.supportsFast == true &&
+            selected.resolveFast(
                 if (save != null) save.request.serviceTier != null
-                else record?.confirmed?.serviceTier != null
+                else record?.confirmed?.serviceTier != null,
+            )
 
     val effort: ModelEffort?
         get() {
@@ -155,7 +105,7 @@ data class DefaultModelState(
             val current =
                 pending?.modelSettingsPatch?.takeIf { it.model == choice.id }?.effort
                     ?: record?.confirmed?.modelSettings?.get(choice.id)?.effort
-            return current?.takeIf { it in choice.efforts } ?: choice.defaultEffort
+            return choice.resolveEffort(current)
         }
 }
 
@@ -232,10 +182,10 @@ class DefaultModelSettings(
     fun select(id: String?) {
         val value = mutable.value
         val options = value.options ?: return
-        val choice = options.choices.firstOrNull { it.id == id }
+        val choice = options.selectableChoice(id)
         if (id == null) {
             if (isAutoDefaultModel(value.selectedModel)) return
-        } else if (value.selected?.id == id || choice?.canSelect != true) {
+        } else if (value.selectedModel == id || choice == null) {
             return
         }
         submit(choice, fast = false)
@@ -244,7 +194,7 @@ class DefaultModelSettings(
     fun effort(effort: ModelEffort) {
         val value = mutable.value
         val choice = value.selected ?: return
-        if (!choice.canSelect || effort !in choice.efforts || effort == value.effort) return
+        if (!choice.canSelectEffort(effort) || effort == value.effort) return
         submit(choice, value.fast, effort)
     }
 
@@ -464,7 +414,7 @@ class DefaultModelSettings(
         publishConfirmed(
             DefaultModelRecord(preference, nowMillis()),
             current.copy(
-                options = modelOptions(response),
+                options = response.modelOptions(),
                 catalogUnavailable = false,
                 catalogReadStartedAt = null,
                 settingsCatalogRefreshFailure = null,
@@ -559,10 +509,7 @@ class DefaultModelSettings(
     ) {
         val selectedModel = record.confirmed.selectedModel
         val label =
-            state.options?.let { options ->
-                val model = options.resolve(selectedModel)
-                options.choices.firstOrNull { it.id == model }?.label
-            }
+            state.options?.choice(selectedModel)?.label
                 ?: state.record
                     ?.takeIf { it.confirmed.selectedModel == selectedModel }
                     ?.confirmedLabel
