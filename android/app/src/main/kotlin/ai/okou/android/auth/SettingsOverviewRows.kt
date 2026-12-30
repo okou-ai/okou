@@ -3,12 +3,12 @@ package ai.okou.android.auth
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
 import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouAccountRow
-import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
@@ -34,7 +34,7 @@ private const val SecurityUrl = "https://www.okou.ai/en/security"
 @Composable
 internal fun SettingsProfileCard(account: NativeAccount?) {
     val name = account?.name?.takeIf(String::isNotBlank)
-    OkouInsetGroup {
+    SettingsGroup {
         OkouAccountRow(
             title = name ?: account?.email ?: stringResource(R.string.settings_signed_in),
             detail = account?.email.takeIf { name != null },

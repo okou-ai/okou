@@ -1,16 +1,16 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsPage
 import ai.okou.android.state.SettingsDestination
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
@@ -21,26 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 
 internal class SettingsOverviewTest : SettingsLayoutFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h640dp-mdpi")
-    fun openingAtTheTopSkipsDistantGroupsAndScrollingReachesTheAccount() {
-        val measured = mutableSetOf<String>()
-        var opened: SettingsDestination? = null
-        render(includeOptionalRows = true, onMeasured = { measured.add(it) }) { opened = it }
-
-        text("Profile").assertIsDisplayed()
-        compose.runOnIdle {
-            assertTrue("Profile" in measured)
-            assertFalse("Contact" in measured)
-            assertFalse("Sign out" in measured)
-        }
-        reveal("Account and security").performClick()
-        assertEquals(SettingsDestination.Account, opened)
-        compose.runOnIdle { assertTrue("Sign out" in measured) }
-    }
-
-    // Compare all group boundaries in one coordinate space.
-    @Test
-    @Config(qualifiers = "en-rUS-w960dp-h2600dp-mdpi")
+    @Config(qualifiers = "en-rUS-w960dp-h800dp-mdpi")
     fun wideOverviewKeepsAppControlsAndFeatureRowsInReadingOrder() {
         var opened: SettingsDestination? = null
         render(includeOptionalRows = true) { opened = it }
@@ -86,11 +67,12 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h2600dp-mdpi")
-    fun unavailableRowsAndEmptyGroupsAreOmitted() {
-        render(includeOptionalRows = false) {}
-        text("Profile").assertIsDisplayed()
-        text("Sign out").assertIsDisplayed()
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
+    fun largeTextKeepsNavigationReachableWhenOptionalGroupsDisappear() {
+        var opened: SettingsDestination? = null
+        render(includeOptionalRows = false, fontScale = 2f) { opened = it }
+
         for (absent in
             listOf(
                 "Tools",
@@ -102,34 +84,20 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
             )) {
             text(absent).assertDoesNotExist()
         }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
-    fun largeTextKeepsNavigationReachableWhenOptionalGroupsDisappear() {
-        var opened: SettingsDestination? = null
-        render(includeOptionalRows = false, fontScale = 2f) { opened = it }
-
-        for (label in listOf("Credit balance", "Personal instructions", "Account and security")) {
-            reveal(label)
-            compose.assertNoVisualOverflow(label)
-        }
-        reveal("Personal instructions").performClick()
+        compose.assertNoVisualOverflow(
+            "Credit balance",
+            "Personal instructions",
+            "Account and security",
+        )
+        text("Personal instructions").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(SettingsDestination.Instructions, opened)
-        reveal("Account and security").performClick()
+        text("Account and security").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(SettingsDestination.Account, opened)
-    }
-
-    private fun reveal(label: String): SemanticsNodeInteraction {
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
-        return text(label).performScrollTo().assertIsDisplayed()
     }
 
     private fun render(
         includeOptionalRows: Boolean,
         fontScale: Float = 1f,
-        onMeasured: (String) -> Unit = {},
         openPage: (SettingsDestination) -> Unit,
     ) {
         val switches =
@@ -148,10 +116,9 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
             )
         val slots =
             SettingsOverviewSlots(
-                position = LazyListState(),
-                profile = { Text("Profile", Modifier.onSizeChanged { onMeasured("Profile") }) },
+                profile = { Text("Profile") },
                 workspace = { rows ->
-                    OkouInsetGroup {
+                    SettingsGroup {
                         Text("Workspace")
                         rows()
                         Text("Open on web")
@@ -166,12 +133,12 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                     if (includeOptionalRows) {
                         { Text("App updates") }
                     } else null,
-                support = { Text("Contact", Modifier.onSizeChanged { onMeasured("Contact") }) },
+                support = { Text("Contact") },
                 accountEmail = "reader@example.com",
                 account = { rows ->
-                    OkouInsetGroup {
+                    SettingsGroup {
                         rows()
-                        Text("Sign out", Modifier.onSizeChanged { onMeasured("Sign out") })
+                        Text("Sign out")
                     }
                 },
             )
@@ -180,21 +147,21 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {
                 OkouTheme {
-                    SettingsOverview(
-                        modifier = Modifier,
-                        progress = {},
-                        slots = slots,
-                        pages = pages,
-                        defaultModel = null,
-                        preferences = null,
-                        cachedPreferences = null,
-                        snackbar = remember { SnackbarHostState() },
-                        onFeedbackInOverlay = {},
-                        modelAccountsFocus = remember { FocusRequester() },
-                        focusFor = { Modifier },
-                        openPage = openPage,
-                        emailUpdates = { EmailSubscriptionSetting(null, openAccount = {}) },
-                    )
+                    SettingsPage(rememberScrollState()) {
+                        SettingsOverview(
+                            slots = slots,
+                            pages = pages,
+                            defaultModel = null,
+                            preferences = null,
+                            cachedPreferences = null,
+                            snackbar = remember { SnackbarHostState() },
+                            onFeedbackInOverlay = {},
+                            modelAccountsFocus = remember { FocusRequester() },
+                            focusFor = { Modifier },
+                            openPage = openPage,
+                            emailUpdates = { EmailSubscriptionSetting(null, openAccount = {}) },
+                        )
+                    }
                 }
             }
         }

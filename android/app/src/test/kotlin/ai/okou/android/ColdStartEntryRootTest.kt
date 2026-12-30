@@ -128,9 +128,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     fun cachedSettingsOpensInstructionsBeforeAccessLoss() {
         waitTag("chat_$CHAT_PERSONAL")
         desc("Settings").performClick()
-        compose.settingsRow(str(SettingsR.string.settings_model_accounts)).assertEnabledAndClick()
+        text(str(SettingsR.string.settings_model_accounts)).assertEnabledAndClick()
         back()
-        compose.settingsRow(str(SettingsR.string.instructions_title)).assertEnabledAndClick()
+        text(str(SettingsR.string.instructions_title)).assertEnabledAndClick()
         tag("personal_instructions").assertIsDisplayed()
         text(str(UiR.string.instructions_save)).assertIsNotEnabled()
         failAccessCheck(ApiFailure.Unauthenticated())
@@ -178,7 +178,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun emailUpdatesKeepsTheSwitchFailureDeadlineWhenTheSettingsModelArrives() {
         desc("Settings").performClick()
-        compose.settingsRow(str(SettingsR.string.settings_email_updates)).performClick()
+        text(str(SettingsR.string.settings_email_updates)).scrollAndClick()
         val scope = hasText(str(SettingsR.string.settings_email_scope))
         waitExists(scope)
         assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasAnyDescendant(scope)))
@@ -209,7 +209,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     fun accountPageShowsReadFailureWhenPreferencesFailAfterAuthorization() {
         desc("Settings").performClick()
         val title = str(SettingsR.string.settings_account_security)
-        compose.settingsRow(title).performClick()
+        text(title).scrollAndClick()
         authorizeWorkspace()
         onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
         val failure = str(UiR.string.chat_list_first_load_failed)
@@ -228,13 +228,13 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         }
         desc("Settings").performClick()
         val signOut = str(R.string.auth_sign_out)
-        compose.settingsRow(signOut).performClick()
+        text(signOut).scrollAndClick()
         node(hasText(signOut) and hasAnyAncestor(isDialog())).performClick()
         val failure = str(R.string.auth_sign_out_failed)
         awaitLabel(failure).scrollAndAssertDisplayed()
         completeWorkspace()
         text(failure).scrollAndAssertDisplayed()
-        compose.settingsRow(str(SettingsR.string.settings_account_security)).performClick()
+        text(str(SettingsR.string.settings_account_security)).scrollAndClick()
         assertDisplayed("Close profile")
     }
 

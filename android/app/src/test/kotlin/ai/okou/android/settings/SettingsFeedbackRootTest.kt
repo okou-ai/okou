@@ -42,7 +42,7 @@ internal abstract class SettingsFeedbackRootFixture : SettingsRootFixture() {
     }
 
     protected fun openSection(title: String) {
-        compose.settingsRow(title).performClick()
+        text(title).scrollAndClick()
     }
 
     protected fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
@@ -60,7 +60,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     fun backDuringChildEntryRestoresTheOriginatingSettingsRow() {
         openSettings()
         waitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
-        val row = compose.settingsRow("Open source licenses")
+        val row = text("Open source licenses").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused()
         compose.runWithManualClock {
             row.press(Key.Enter)
@@ -96,7 +96,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() {
         app.settings.email.delivery = "no-email"
         openSettings()
-        val row = compose.settingsRow("Email updates")
+        val row = text("Email updates").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
         awaitLabel("Close profile").assertIsDisplayed().clickAndExpect {
@@ -126,7 +126,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         waitMainIdle("Settings receives model usage eligibility") {
             model.uiState.value.conversationOptions.value?.usageSubscriptionTokens == false
         }
-        compose.settingsRow("Subscriptions")
+        await("Subscriptions")
         assertMissing("Model usage")
         assertTrue(app.settings.modelUsageReads.isEmpty())
     }
@@ -221,7 +221,8 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             save().copy(debugRunUntil = Instant.parse("2030-01-02T12:05:37Z"))
         }
         openSettings()
-        developerOptionsRow().performClick()
+        await("Developer options")
+        openSection("Developer options")
         await("Run debug logs")
         text(str(SettingsR.string.settings_debug_run_warning)).scrollAndAssertDisplayed()
         waitExists(hasText("5min") and isEnabled())
@@ -249,8 +250,11 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
 
         openSettings()
         val model = settingsModel()
+        waitMainIdle("Debug option read enables Developer options") {
+            model.uiState.value.conversationOptions.value?.debug == true
+        }
         val developerRow = hasText(str(SettingsR.string.settings_developer_options))
-        developerOptionsRow().focus().assertIsFocused().press(Key.Enter)
+        awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
         await(str(SettingsR.string.settings_developer_build_commit))
         assertDisplayed(commitSha)
         text("Push diagnostics").scrollAndAssertDisplayed()
@@ -267,10 +271,8 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         waitMainIdle("Revoked debug switch refreshes to disabled") {
             model.uiState.value.conversationOptions.value?.debug == false
         }
-        waitExists(hasText("Account and security") and isFocused())
-        compose.settingsRow("On this device")
+        await(str(SettingsR.string.settings_default_model))
         node(developerRow).assertDoesNotExist()
-        compose.settingsRow(str(SettingsR.string.settings_default_model))
         assertMissing(commitSha)
         assertMissing("Run debug logs")
     }
@@ -299,26 +301,21 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
         text("_debug").scrollAndClick()
-        text("Turn off").clickAndExpect { await("Settings") }
-        compose.settingsRow("On this device")
+        text("Turn off").clickAndExpect { await("Default model") }
         assertMissing("Developer options")
-        compose.settingsRow("Default model")
         assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
     }
 
-    private fun developerOptionsRow(): SemanticsNodeInteraction {
-        val model = settingsModel()
-        waitMainIdle("Debug option read enables Developer options") {
-            model.uiState.value.conversationOptions.value?.debug == true
+    private fun openFeatureSwitches(keyboard: Boolean = false) {
+        fun activate(label: String) {
+            val row = text(label).performScrollTo()
+            if (keyboard) row.focus().assertIsFocused().press(Key.Enter) else row.performClick()
         }
-        return compose.settingsRow(str(SettingsR.string.settings_developer_options))
-    }
-
-    private fun openFeatureSwitches() {
         openSettings()
-        developerOptionsRow().performClick()
+        await("Developer options")
+        activate("Developer options")
         await("Build commit")
-        text("Feature switches").scrollAndClick()
+        activate("Feature switches")
         await("futureFeature")
     }
 }

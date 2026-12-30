@@ -194,7 +194,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             waitMainNode(hasContentDescription("Settings"))
             waitMainIdle { widgetStore.latest?.workspaceId == "org-a" }
             compose.openChatListSettings()
-            compose.settingsRow("Appearance")
+            text("Appearance").scrollAndAssertDisplayed()
             sendNewIntent(forwardedOpenChat(THREAD_B, workspaceId = "org-b"))
             waitMainIdle { sdkWorkspace.value == "org-b" }
             val previous = auth.state.value

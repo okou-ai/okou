@@ -27,7 +27,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val auth = app.authentication as TestAuthentication
         onIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
-        compose.settingsRow("Account and security")
+        text("Account and security").performScrollTo()
         assertMissing("other@okou.test")
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
@@ -39,9 +39,9 @@ internal class MainActivityTest : MainActivityComposeFixture {
                 .lineCount
         assertEquals(1, actual)
         // Sign out is on the Settings home page, in the destructive colour, as on iOS.
-        compose.settingsRow("Appearance")
-        val signOut = compose.settingsRow("Sign out")
-        signOut.focus(assertSuccess = false)
+        text("Appearance").assertExists()
+        val signOut = text("Sign out")
+        signOut.performScrollTo().focus(assertSuccess = false)
         signOut.assertIsFocused()
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
@@ -64,7 +64,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
             }
         }
         compose.openChatListSettings()
-        compose.settingsRow("Sign out").performClick()
+        text("Sign out").scrollAndClick()
         text(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
         node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
         waitExists(hasText("Choose a workspace"), 5_000)
@@ -82,7 +82,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
         text(app.getString(UiR.string.okou_retry)).performClick()
         compose.openChatListSettings()
-        compose.settingsRow("Account and security")
+        text("Account and security").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -97,7 +97,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
         retry.performClick()
         compose.openChatListSettings()
-        compose.settingsRow("Account and security")
+        text("Account and security").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -118,7 +118,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
                 }
             }
             compose.openChatListSettings()
-            compose.settingsRow("Sign out").performClick()
+            text("Sign out").scrollAndClick()
             node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             text(signingOut).assertIsDisplayed()
             assertMissing(email, "Sign out")
@@ -126,10 +126,10 @@ internal class MainActivityTest : MainActivityComposeFixture {
             text(signingOut).assertIsDisplayed()
             response.complete(Unit)
             awaitLabel(failed, 5_000).scrollAndAssertDisplayed()
-            compose.settingsRow("Account and security")
+            text("Account and security").scrollAndAssertDisplayed()
             compose.onAllNodesWithText(email)[0].assertExists()
             text("Sign out of Okou?").assertDoesNotExist()
-            compose.settingsRow("Appearance")
+            text("Appearance").assertExists()
         }
     }
 }
