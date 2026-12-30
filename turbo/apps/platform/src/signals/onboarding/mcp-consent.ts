@@ -1,29 +1,13 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { command } from "ccstate";
-import { number, object, string, uuid } from "zod";
-import { now } from "../../lib/time.ts";
+import { computed } from "ccstate";
 import { resolveApiBase } from "../api-base.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { sessionStorageSignals } from "../external/session-storage.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
-import { ROUTES } from "../route-paths.ts";
-import { detachedNavigateTo$ } from "../route.ts";
-import { jsonParseOr } from "../utils.ts";
+import { searchParams$ } from "../route.ts";
 
-const pending = sessionStorageSignals("mcp_onboarding_consent");
-const request = object({
-  id: uuid(),
-  owner: string(),
-  expires: number(),
-  query: string(),
-});
-
-// Only a routing hint. Clerk still validates the request and collects consent.
+// These hints only select examples. Clerk owns request validation and consent.
 function isMcpRequest(params: URLSearchParams): boolean {
-  if (!params.get("client_id") || !params.get("redirect_uri")) {
-    return false;
-  }
   const resources = params.getAll("resource");
   if (resources.length) {
     const api = resolveApiBase();
@@ -42,67 +26,28 @@ function isMcpRequest(params: URLSearchParams): boolean {
   );
 }
 
-export const startMcpOnboarding$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const owner = get(authenticatedSessionKey$);
-    const params = new URLSearchParams(location.search);
-    if (!owner || !isMcpRequest(params)) {
-      return false;
-    }
-    const switches = await get(featureSwitches$);
-    signal.throwIfAborted();
-    if (!switches[FeatureSwitchKey.DeveloperOnboarding]) {
-      return false;
-    }
-    const status = await get(onboardingStatus$);
-    signal.throwIfAborted();
-    if (!status.needsOnboarding) {
-      return false;
-    }
-
-    // Keep OAuth state, PKCE and prompt out of onboarding URLs and drafts.
-    params.delete("__clerk_db_jwt");
-    const id = crypto.randomUUID();
-    set(
-      pending.set$,
-      JSON.stringify({
-        id,
-        owner,
-        expires: now() + 15 * 60_000,
-        query: params.toString(),
-      }),
-    );
-    set(detachedNavigateTo$, ROUTES.onboarding, {
-      searchParams: new URLSearchParams({ flow: "developer", mcpConsent: id }),
-      replace: true,
-    });
-    return true;
-  },
-);
-
-export const resumeMcpConsent$ = command(
-  ({ get, set }, params: URLSearchParams) => {
-    const id = params.get("mcpConsent");
-    if (!id || params.get("flow") !== "developer") {
-      return false;
-    }
-    const saved = request.safeParse(
-      jsonParseOr(set(pending.readFresh$) ?? "null", null),
-    );
-    if (!saved.success || saved.data.id !== id) {
-      return false;
-    }
-    set(pending.clear$);
-    if (
-      saved.data.owner !== get(authenticatedSessionKey$) ||
-      saved.data.expires <= now()
-    ) {
-      return false;
-    }
-    set(detachedNavigateTo$, ROUTES.oauthConsent, {
-      searchParams: new URLSearchParams(saved.data.query),
-      replace: true,
-    });
-    return true;
-  },
-);
+export const mcpConsentRequest$ = computed(async (get) => {
+  const params = get(searchParams$);
+  const oauthClientId = params.get("client_id");
+  const redirectUri = params.get("redirect_uri");
+  if (
+    !oauthClientId ||
+    !redirectUri ||
+    !isMcpRequest(params) ||
+    !get(authenticatedSessionKey$)
+  ) {
+    return null;
+  }
+  const switches = await get(featureSwitches$);
+  if (
+    !switches[FeatureSwitchKey.DeveloperOnboarding] ||
+    !(await get(onboardingStatus$)).needsOnboarding
+  ) {
+    return null;
+  }
+  return {
+    oauthClientId,
+    redirectUri,
+    scope: params.get("scope") ?? undefined,
+  };
+});

@@ -760,6 +760,43 @@
     },
     "homeLink": "Accéder à l'accueil de {{brandName}}",
     "loading": "Chargement de l'authentification",
+    "mcp": {
+      "agents": {
+        "prompt": "Utilise Okou pour connecter mon Mac mini et vérifie sur quoi travaille l’agent de développement de mon projet de boutique.",
+        "tab": "Agents",
+        "target": "Agent distant",
+        "title": "Suivez un agent à distance"
+      },
+      "approveApp": "Vous devrez autoriser Vercel séparément.",
+      "approveComputer": "Vous devrez confirmer la connexion sur votre Mac mini.",
+      "apps": {
+        "prompt": "Utilise Okou pour connecter Vercel et vérifie si mon dernier déploiement en production a réussi.",
+        "tab": "6 000+ apps",
+        "target": "Vos apps",
+        "title": "Travaillez avec plus de 6 000 applications"
+      },
+      "client": "votre client MCP",
+      "computer": {
+        "prompt": "Utilise Okou pour connecter mon Mac mini et affiche les trois processus qui sollicitent le plus le processeur.",
+        "tab": "Ordinateur",
+        "target": "Mac mini",
+        "title": "Contrôlez votre autre ordinateur"
+      },
+      "examples": "Exemples de tâches",
+      "files": {
+        "prompt": "Utilise Okou pour connecter mon Mac mini et liste les trois dernières captures d’écran sur le bureau.",
+        "tab": "Fichiers",
+        "target": "Fichiers distants",
+        "title": "Retrouvez des fichiers à distance"
+      },
+      "leave": "Continuer sur le Web",
+      "leaveDescription": "La demande de connexion prendra fin. Vous pourrez configurer Okou sur le Web sans accorder l’accès à l’application.",
+      "leaveTitle": "Continuer sur le Web ?",
+      "paste": "À coller dans {{client}} après autorisation",
+      "service": "{{brandName}} MCP",
+      "stay": "Rester ici",
+      "web": "Utiliser Okou sur le Web"
+    },
     "theme": {
       "darkEnabled": "Thème sombre activé",
       "lightEnabled": "Thème clair activé"

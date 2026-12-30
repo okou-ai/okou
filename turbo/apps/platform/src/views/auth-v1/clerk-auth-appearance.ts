@@ -86,8 +86,21 @@ export function getClerkAuthAppearance(
 export function getClerkOAuthConsentAppearance(
   homeUrl: string,
   theme: "light" | "dark",
+  embedded = false,
 ): ClerkAppearance {
   const appearance = getClerkAuthAppearance(homeUrl, theme);
+  // The split layout supplies a single frame around the guide and Clerk.
+  if (embedded) {
+    appearance.elements = {
+      ...CLERK_AUTH_APPEARANCE_BASE.elements,
+      rootBox: "flex w-full min-w-0",
+      cardBox: "w-full max-w-full rounded-none border-0 bg-card shadow-none",
+      card: cn(
+        CLERK_AUTH_APPEARANCE_BASE.elements.card,
+        "max-sm:px-4 max-sm:py-5",
+      ),
+    };
+  }
   return {
     ...appearance,
     variables: {

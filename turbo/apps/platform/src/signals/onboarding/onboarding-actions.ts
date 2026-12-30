@@ -3,7 +3,6 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboard
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
-import { resumeMcpConsent$ } from "./mcp-consent.ts";
 import { queueDeveloperGuide$ } from "./onboarding-computer.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
@@ -128,9 +127,6 @@ export const completeOnboarding$ = command(
 
 export const continueToPromptOrHome$ = command(
   ({ set }, searchParams: URLSearchParams) => {
-    if (set(resumeMcpConsent$, searchParams)) {
-      return;
-    }
     const prompt = searchParams.get("prompt")?.trim();
     set(detachedNavigateTo$, prompt ? ROUTES.prompt : ROUTES.home, {
       searchParams: prompt
@@ -160,9 +156,7 @@ const completeAutomaticOnboarding$ = command(
         draft.experienced !== null
       ) {
         set(captureSourceOnboardingCompleted$);
-        if (!params.has("mcpConsent")) {
-          set(queueDeveloperGuide$);
-        }
+        set(queueDeveloperGuide$);
       }
       set(clearSourcesFirstDraft$);
     }

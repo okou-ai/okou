@@ -757,6 +757,43 @@
     },
     "homeLink": "Buka beranda {{brandName}}",
     "loading": "Memuat autentikasi",
+    "mcp": {
+      "agents": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan agen pemrograman di proyek toko saya.",
+        "tab": "Agen",
+        "target": "Agen jarak jauh",
+        "title": "Pantau agen dari jarak jauh"
+      },
+      "approveApp": "Anda perlu memberi izin terpisah untuk Vercel.",
+      "approveComputer": "Anda perlu menyetujui koneksi di Mac mini Anda.",
+      "apps": {
+        "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
+        "tab": "6.000+ aplikasi",
+        "target": "Aplikasi Anda",
+        "title": "Gunakan lebih dari 6.000 aplikasi"
+      },
+      "client": "klien MCP Anda",
+      "computer": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga proses yang paling banyak menggunakan CPU.",
+        "tab": "Komputer",
+        "target": "Mac mini",
+        "title": "Kendalikan komputer lain"
+      },
+      "examples": "Contoh tugas",
+      "files": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
+        "tab": "File",
+        "target": "File jarak jauh",
+        "title": "Cari file di komputer lain"
+      },
+      "leave": "Lanjutkan di web",
+      "leaveDescription": "Permintaan koneksi akan berakhir. Anda dapat menyiapkan Okou di web tanpa memberikan akses ke aplikasi.",
+      "leaveTitle": "Lanjutkan di web?",
+      "paste": "Tempel di {{client}} setelah memberi izin",
+      "service": "{{brandName}} MCP",
+      "stay": "Tetap di sini",
+      "web": "Lanjutkan di Okou versi web"
+    },
     "theme": {
       "darkEnabled": "Tema gelap diaktifkan",
       "lightEnabled": "Tema terang diaktifkan"

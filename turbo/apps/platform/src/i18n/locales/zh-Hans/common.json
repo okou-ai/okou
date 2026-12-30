@@ -757,6 +757,43 @@
     },
     "homeLink": "前往 {{brandName}} 首页",
     "loading": "正在加载身份验证",
+    "mcp": {
+      "agents": {
+        "prompt": "用 Okou 连接我的 Mac mini，看看商店项目里的编程智能体正在做什么。",
+        "tab": "智能体",
+        "target": "远程智能体",
+        "title": "查看远程智能体的进度"
+      },
+      "approveApp": "连接 Vercel 时需要单独授权。",
+      "approveComputer": "你还需要在 Mac mini 上确认连接。",
+      "apps": {
+        "prompt": "用 Okou 连接 Vercel，看看最近一次生产环境部署是否成功。",
+        "tab": "6,000+ 应用",
+        "target": "你的应用",
+        "title": "连接 6,000 多款应用"
+      },
+      "client": "你的 MCP 客户端",
+      "computer": {
+        "prompt": "用 Okou 连接我的 Mac mini，看看哪三个进程占用的 CPU 最多。",
+        "tab": "电脑",
+        "target": "Mac mini",
+        "title": "远程控制另一台电脑"
+      },
+      "examples": "任务示例",
+      "files": {
+        "prompt": "用 Okou 连接我的 Mac mini，列出桌面上最新的三张截图。",
+        "tab": "文件",
+        "target": "远程文件",
+        "title": "在另一台电脑上找文件"
+      },
+      "leave": "继续使用网页版",
+      "leaveDescription": "这次连接请求将结束。你可以直接在网页版设置 Okou，无需给该应用授权。",
+      "leaveTitle": "继续使用网页版？",
+      "paste": "授权后，粘贴到 {{client}}",
+      "service": "{{brandName}} MCP",
+      "stay": "留在此页",
+      "web": "继续使用 Okou 网页版"
+    },
     "theme": {
       "darkEnabled": "已开启深色主题",
       "lightEnabled": "已开启浅色主题"

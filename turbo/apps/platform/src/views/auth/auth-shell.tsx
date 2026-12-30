@@ -44,7 +44,7 @@ export function AuthShell({ authBrand, children }: AuthShellProps) {
           setTheme(nextTheme);
         }}
         className={cn(
-          "fixed z-50 border-border bg-card text-foreground hover:bg-card-hover",
+          "absolute z-20 border-border bg-card text-foreground hover:bg-card-hover",
           "right-safe-offset-6 top-safe-offset-6",
         )}
         aria-label={t(($) => {
@@ -81,7 +81,7 @@ export function AuthShell({ authBrand, children }: AuthShellProps) {
           { brandName: authBrand.brandName },
         )}
         className={cn(
-          "absolute flex items-center gap-2 hover:opacity-75 focus-visible:opacity-75 focus-visible:outline-none",
+          "absolute z-20 flex items-center gap-2 hover:opacity-75 focus-visible:opacity-75 focus-visible:outline-none",
           "left-6 top-6",
         )}
       >

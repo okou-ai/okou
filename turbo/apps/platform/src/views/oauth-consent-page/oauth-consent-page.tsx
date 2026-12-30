@@ -1,10 +1,13 @@
 import { OAuthConsent, Show } from "@clerk/react";
+import { cn, surfaceVariants } from "@okouai/ui";
 import { Loader2 } from "lucide-react";
 import type { Computed } from "ccstate";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { resolveAuthBrandContext } from "../../signals/auth.ts";
+import { mcpConsentRequest$ } from "../../signals/onboarding/mcp-consent.ts";
+import { McpExamples, ContinueOnWeb } from "./mcp-examples.tsx";
 import { theme$ } from "../../signals/theme.ts";
 import { AuthV1LoadError } from "../auth-v1/auth-v1-load-error.tsx";
 import { AuthShell } from "../auth/auth-shell.tsx";
@@ -38,6 +41,12 @@ export function OAuthConsentPage({
   const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
   const theme = useGet(theme$);
   const authBrand = resolveAuthBrandContext();
+  // Optional onboarding data must never hold up the identity check or consent.
+  const guide = useLoadable(mcpConsentRequest$);
+  const request =
+    verification.state === "hasData" && guide.state === "hasData"
+      ? guide.data
+      : null;
 
   if (
     verification.state === "hasError" ||
@@ -50,23 +59,44 @@ export function OAuthConsentPage({
     <AuthShell authBrand={authBrand}>
       <Show when="signed-in">
         <div
-          className="relative flex w-[var(--okou-auth-card-page-width)] max-w-[var(--okou-auth-card-max-width)] shrink-0 flex-col gap-3"
+          className={cn(
+            "relative flex w-[var(--okou-auth-card-page-width)] shrink-0 flex-col gap-3",
+            request
+              ? "max-w-lg min-[52rem]:max-w-[62.25rem]"
+              : "max-w-[var(--okou-auth-card-max-width)]",
+          )}
           data-testid="app-oauth-consent"
           ref={contentReady}
         >
-          {verification.state === "loading" ? (
-            <div ref={loadingRef}>
-              <OAuthConsentLoadingFallback />
-            </div>
-          ) : (
-            <OAuthConsent
-              appearance={getClerkOAuthConsentAppearance(
-                authBrand.homeUrl,
-                theme,
+          <div
+            className={
+              request
+                ? surfaceVariants({
+                    className:
+                      "grid grid-cols-1 overflow-hidden min-[52rem]:grid-cols-[51%_49%]",
+                  })
+                : undefined
+            }
+          >
+            {request && <McpExamples request={request} />}
+            <div className="min-w-0 self-center">
+              {verification.state === "loading" ? (
+                <div ref={loadingRef}>
+                  <OAuthConsentLoadingFallback />
+                </div>
+              ) : (
+                <OAuthConsent
+                  appearance={getClerkOAuthConsentAppearance(
+                    authBrand.homeUrl,
+                    theme,
+                    Boolean(request),
+                  )}
+                  fallback={<OAuthConsentLoadingFallback />}
+                />
               )}
-              fallback={<OAuthConsentLoadingFallback />}
-            />
-          )}
+            </div>
+          </div>
+          {request && <ContinueOnWeb />}
         </div>
       </Show>
     </AuthShell>
