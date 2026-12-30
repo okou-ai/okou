@@ -247,18 +247,15 @@ impl IdlePool {
         ExactIdleTake::Matched(Box::new(ReservedIdleSandbox::parked(entry)))
     }
 
-    /// Remove an otherwise compatible exact entry whose producer differs from
-    /// `expected_source`, allowing callers to retire it and release its Home lock.
+    /// Remove an exact entry at `reuse_key` whose producer differs from
+    /// `expected_source`, allowing callers to retire it and release its Home lock
+    /// even when runtime parameters such as device rate limits also changed.
     pub fn take_source_mismatched_exact(
         &mut self,
         reuse_key: &str,
-        profile_name: &str,
-        device_rate_limits: &Option<DeviceRateLimits>,
         expected_source: RunId,
     ) -> Option<IdleEntry> {
-        let entry = self
-            .compatible_exact_entry(reuse_key, profile_name, device_rate_limits)
-            .ok()?;
+        let entry = self.exact_entries.get(reuse_key)?;
         if entry.metadata.source_run_id == Some(expected_source) {
             return None;
         }

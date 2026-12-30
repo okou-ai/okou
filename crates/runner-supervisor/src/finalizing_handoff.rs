@@ -731,14 +731,9 @@ async fn reserve_fallback_idle(
                 None,
             ),
             Err(miss) => {
-                let (stale_promotion, stale_mutated) = if miss
-                    == ExactIdleReservationMiss::SourceMismatch
-                    && let Some(stale) = pool.take_source_mismatched_exact(
-                        reuse_key,
-                        profile_name,
-                        device_rate_limits,
-                        source_run_id,
-                    ) {
+                let (stale_promotion, stale_mutated) = if let Some(stale) =
+                    pool.take_source_mismatched_exact(reuse_key, source_run_id)
+                {
                     let (promotion, job) = detach_source_mismatch_destroy(stale);
                     spawn_idle_destroy_job(
                         ctx.idle_destroy_tracker,

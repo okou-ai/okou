@@ -9,8 +9,8 @@ use runner_executor::executor::{RunnerPreSpawnPhase, RunnerPreSpawnTiming};
 use runner_host::paths::short_digest;
 use runner_lifecycle::home_image_cache::{HomeImageCache, snapshot::HomeCacheStateSnapshot};
 use runner_lifecycle::idle_pool::{
-    DestroyOutcome, ExactIdleReservationMiss, ExactIdleTake, IdlePoolSnapshot, IdleSandboxKind,
-    IdleUnparkResult, RestoreReservedIdleResult, ReusableIdleSandbox,
+    DestroyOutcome, ExactIdleTake, IdlePoolSnapshot, IdleSandboxKind, IdleUnparkResult,
+    RestoreReservedIdleResult, ReusableIdleSandbox,
 };
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
@@ -216,13 +216,8 @@ pub async fn activate_reserved_idle(
                     }
                     (exact, snapshot, None)
                 }
-                Err(ExactIdleReservationMiss::SourceMismatch) => {
-                    if let Some(stale) = pool.take_source_mismatched_exact(
-                        reuse_key,
-                        profile_name,
-                        device_rate_limits,
-                        expected,
-                    ) {
+                Err(_) => {
+                    if let Some(stale) = pool.take_source_mismatched_exact(reuse_key, expected) {
                         let (promotion, job) = detach_source_mismatch_destroy(stale);
                         spawn_idle_destroy_job(
                             ctx.idle_destroy_tracker,
@@ -237,10 +232,6 @@ pub async fn activate_reserved_idle(
                         drop(pool);
                         (reservation, idle_snapshot, None)
                     }
-                }
-                Err(_) => {
-                    drop(pool);
-                    (reservation, idle_snapshot, None)
                 }
             }
         }

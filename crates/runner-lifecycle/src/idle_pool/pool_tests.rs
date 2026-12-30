@@ -674,7 +674,7 @@ fn pressure_and_source_take_enforce_required_source_run_id() {
         .is_none()
     );
     assert!(
-        pool.take_source_mismatched_exact("thread:source", "vm0/default", &None, source_a)
+        pool.take_source_mismatched_exact("thread:source", source_a)
             .is_none()
     );
     let reserved = pool
@@ -687,9 +687,35 @@ fn pressure_and_source_take_enforce_required_source_run_id() {
     ));
 
     let mismatched = pool
-        .take_source_mismatched_exact("thread:source", "vm0/default", &None, source_b)
+        .take_source_mismatched_exact("thread:source", source_b)
         .expect("different source should be extracted for retirement");
     assert_eq!(mismatched.metadata.sandbox_id, sandbox_id);
+    assert!(pool.is_empty());
+
+    let rate_limited = ParkedIdleCandidateBuilder::new("thread:limits", make_budget_lease(2, 2048))
+        .with_device_rate_limits(sandbox::DeviceRateLimits {
+            block: sandbox::BlockRateLimits {
+                bandwidth_bytes_per_sec: 100 * 1024 * 1024,
+                ops_per_sec: 10_000,
+            },
+            network: sandbox::NetworkRateLimits {
+                rx_bytes_per_sec: 50 * 1024 * 1024,
+                tx_bytes_per_sec: 25 * 1024 * 1024,
+            },
+        })
+        .with_source_run_id(source_a)
+        .build();
+    let rate_limited_id = rate_limited.sandbox_id();
+    assert!(matches!(pool.park(rate_limited), ParkResult::Parked));
+    assert!(
+        pool.take_source_mismatched_exact("thread:limits", source_a)
+            .is_none(),
+        "matching source must not be evicted as source_mismatch even when rate limits differ"
+    );
+    let evicted = pool
+        .take_source_mismatched_exact("thread:limits", source_b)
+        .expect("source-mismatched entry must still be evicted when rate limits differ");
+    assert_eq!(evicted.metadata.sandbox_id, rate_limited_id);
     assert!(pool.is_empty());
 
     let candidate = ParkedIdleCandidateBuilder::new("thread:take", make_budget_lease(2, 2048))

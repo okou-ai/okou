@@ -562,12 +562,7 @@ pub async fn select_idle_entries_for_pressure(
             .required_source_run_id
             .zip(request.reuse_key)
             .and_then(|(expected, reuse_key)| {
-                pool.take_source_mismatched_exact(
-                    reuse_key,
-                    request.profile_name,
-                    request.device_rate_limits,
-                    expected,
-                )
+                pool.take_source_mismatched_exact(reuse_key, expected)
             });
         let (stale_promotion, stale_job) = match stale_exact {
             Some(entry) => {

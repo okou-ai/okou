@@ -216,6 +216,129 @@ async fn mismatched_parked_vm_releases_home_entry_lock_without_promoting_stale_h
 }
 
 #[tokio::test]
+async fn blank_with_changed_device_limits_releases_stale_home_entry_lock() {
+    let execution = MockLifecycleGate::new();
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    overrides.set_wait_process_lifecycle_gate(execution.clone());
+    runner_lifecycle::home_promotion::test_support::add_healthy_cache_preparation_matcher(
+        &overrides,
+    );
+    let mut profiles = test_profiles();
+    profiles.get_mut("vm0/default").unwrap().home_disk_mb = 1;
+    let rootfs_hash = profiles["vm0/default"].rootfs_hash.clone();
+    let rate_limits = sandbox::DeviceRateLimits {
+        block: sandbox::BlockRateLimits {
+            bandwidth_bytes_per_sec: 100 * 1024 * 1024,
+            ops_per_sec: 10_000,
+        },
+        network: sandbox::NetworkRateLimits {
+            rx_bytes_per_sec: 50 * 1024 * 1024,
+            tx_bytes_per_sec: 25 * 1024 * 1024,
+        },
+    };
+    let (mut config, env) =
+        mock_run_config_with_overrides(profiles, 8, 16384, 2, overrides.clone());
+    config.capacity.device_rate_limits = Some(rate_limits.clone());
+    config.provider.provider = Arc::new(SuppliedProvider(config.provider.provider.clone(), None));
+    let budget = config.capacity.budget.clone();
+    let paths = RunnerPaths::new(config.paths.base_dir.clone());
+    let cache = HomeImageCache::shared(paths.clone(), &config.paths.home, &config.runner.group);
+    Arc::get_mut(&mut config.exec_config).unwrap().home_cache = Some(cache.clone());
+
+    let reuse_key = "thread:source-guard-blank-rate-limits";
+    let run_a = RunId::new_v4();
+    let run_b = RunId::new_v4();
+    // Stale A was parked with device_rate_limits=None while holding HomeEntryLock.
+    let stale_a = seed_idle_pool_with_home_promotion_for_run(
+        &env.idle_pool,
+        &budget,
+        &cache,
+        &paths,
+        run_a,
+        HomePromotionSeedSpec {
+            reuse_key,
+            profile_name: "vm0/default",
+            vcpu: 2,
+            memory_mb: 4096,
+            image_size_bytes: IMAGE_BYTES,
+        },
+    )
+    .await;
+
+    // A Blank VM matches C's new device_rate_limits so admission picks Blank directly.
+    let blank_id = SandboxId::new_v4();
+    let blank = ParkedIdleCandidate::blank(
+        Box::new(MockSandbox::with_overrides(
+            blank_id.to_string(),
+            overrides.clone(),
+        )),
+        Arc::new(Box::new(MockSandboxFactory::with_overrides(
+            overrides.clone(),
+        ))),
+        ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap(),
+        blank_id,
+        "vm0/default".into(),
+        rootfs_hash,
+        Some(rate_limits),
+    );
+    assert!(matches!(
+        env.idle_pool.lock().await.park(blank),
+        ParkResult::Parked
+    ));
+
+    let peer = super::super::startup::configure_public_ingress(&mut config).await;
+    let identity = config.runner.identity;
+    let socket = config
+        .paths
+        .home
+        .ingress_dir()
+        .join(format!("{}.sock", identity.runner_id()));
+    let runner = tokio::spawn(run(config));
+    peer.wait_connected().await;
+    peer.allow_health();
+    wait_status_mode(&env._temp_dir.path().join("status.json"), "running", WAIT).await;
+
+    let run_c = RunId::new_v4();
+    let mut body = envelope(&env, identity, run_c);
+    body["executionContext"]["reuseKey"] = json!(reuse_key);
+    body["executionContext"]["continueSession"] = json!(true);
+    body["completedPredecessorRunId"] = json!(run_b);
+
+    assert_eq!(
+        client(&socket, identity, run_c, &body.to_string()).await.2["disposition"],
+        "accepted"
+    );
+    execution.wait_entered(1, WAIT).await.unwrap();
+
+    assert_ne!(blank_id, stale_a);
+    let active_image = paths.active_home_image(&blank_id);
+    tokio::fs::create_dir_all(active_image.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&active_image, vec![0x42; IMAGE_BYTES as usize])
+        .await
+        .unwrap();
+
+    execution.release_one();
+    let completed = env.handle.wait_completion(run_c, WAIT).await.unwrap();
+    assert_eq!(completed.exit_code, 0);
+    assert_eq!(completed.sandbox_id, Some(blank_id));
+
+    peer.shutdown().await;
+    shutdown(&env, runner).await;
+    wait_cancel_token_removed(&env.run_registry, run_c, WAIT).await;
+    wait_budget_count(&budget, 0, WAIT).await;
+
+    let held = cache.held_home_states().await;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].reuse_key, reuse_key);
+    assert_eq!(
+        held[0].home_caches[0].source_run_id, run_c,
+        "Blank selection with changed device_rate_limits must still release stale A's HomeEntryLock"
+    );
+}
+
+#[tokio::test]
 async fn tight_capacity_retires_mismatched_vm_before_unrelated_thread_and_handles_cancellation() {
     let execution = MockLifecycleGate::new();
     let overrides = Arc::new(MockSandboxOverrides::new());
