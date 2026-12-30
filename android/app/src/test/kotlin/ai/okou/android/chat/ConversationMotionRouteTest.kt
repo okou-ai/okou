@@ -101,19 +101,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 compose.activity.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
             }
 
-            fun jumpStart(): Float {
-                val axis =
-                    tag("conversation")
-                        .fetchSemanticsNode()
-                        .config[SemanticsProperties.VerticalScrollAxisRange]
-                val before = axis.value()
-                return compose.runWithManualClockResult {
-                    tag("conversation_jump").performClick()
-                    compose.mainClock.advanceTimeUntil(500) { axis.value() < before }
-                    axis.value()
-                }
-            }
-
             val first = jumpStart()
             assertTrue(first > 0f)
             row(18).assertIsDisplayed()
@@ -125,6 +112,46 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             row(18).assertIsDisplayed()
         } finally {
             TimeZone.setDefault(previousZone)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h480dp")
+    fun farJumpRemeasuresWorkThatLeftTheScreenWhileExpanding() {
+        service.groupedReplies = 17..18
+        open(18)
+        val collapsed = row(18).bounds().height
+        val expanding = compose.runWithManualClockResult {
+            tag("conversation_reply_summary").performClick()
+            advance(96)
+            val height = row(18).bounds().height
+            scrollTo(10)
+            height
+        }
+        row(18).assertDoesNotExist()
+        val first = jumpStart()
+        row(17).assertIsDisplayed()
+        val expanded = row(18).bounds().height
+        assertTrue(
+            "Reply heights: $collapsed, $expanding, $expanded",
+            collapsed < expanding && expanding < expanded,
+        )
+
+        // The next jump has already measured the fully expanded reply.
+        scrollTo(10)
+        assertEquals(jumpStart(), first, 0.01f)
+    }
+
+    private fun jumpStart(): Float {
+        val axis =
+            tag("conversation")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+        val before = axis.value()
+        return compose.runWithManualClockResult {
+            tag("conversation_jump").performClick()
+            compose.mainClock.advanceTimeUntil(500) { axis.value() < before }
+            axis.value()
         }
     }
 
@@ -297,6 +324,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private class HistoryService : RunControlService {
         @Volatile var count = 0
         var promptSequence = 0
+        var groupedReplies = IntRange.EMPTY
         var createdAt: (Int) -> String = { CHAT_DATE }
 
         override suspend fun sendControl(request: SendRequest): AcceptedInput =
@@ -322,7 +350,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                         if (prompt)
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
                         else """{"content":"Reply number $seq"}"""
-                    val run = HISTORY_RUN.takeIf { prompt || completed }
+                    val run = HISTORY_RUN.takeIf { prompt || completed || seq in groupedReplies }
                     testHistoryEvent(
                         eventId(seq),
                         seq.toLong(),

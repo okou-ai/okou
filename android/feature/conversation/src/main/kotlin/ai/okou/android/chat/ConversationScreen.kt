@@ -1507,18 +1507,20 @@ fun ConversationRoute(
                                         Modifier.fillMaxWidth()
                                             .height(endSpacerHeight)
                                             .onSizeChanged {
-                                                recentSizes[TimelineEnd] =
-                                                    RecentRowSize(it.height, null, rowLayout)
+                                                recentSizes[TimelineEnd] = RecentRowSize(it.height)
                                             },
                                     )
                                 }
                                 itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
                                     index,
                                     entry ->
+                                    val resize =
+                                        if (index < MeasuredRecentRows) remember { RowResize() }
+                                        else null
                                     val trackSize =
                                         Modifier.animateItem(null, motion.placement, null)
                                             .then(
-                                                if (index < MeasuredRecentRows) {
+                                                if (resize != null) {
                                                     val layout = rowLayout
                                                     Modifier.onSizeChanged {
                                                         recentSizes[entry.key] =
@@ -1526,6 +1528,7 @@ fun ConversationRoute(
                                                                 it.height,
                                                                 entry,
                                                                 layout,
+                                                                resize,
                                                             )
                                                     }
                                                 } else Modifier,
@@ -1620,8 +1623,9 @@ fun ConversationRoute(
                                             val awaitingFind by
                                                 rememberUpdatedState(awaitingFindPosition)
                                             val beforeEarlierRepliesResize =
-                                                remember(position, entryKey) {
+                                                remember(position, entryKey, resize) {
                                                     {
+                                                        resize?.started = true
                                                         if (
                                                             !awaitingFind &&
                                                                 !position.isScrollInProgress
@@ -1631,8 +1635,9 @@ fun ConversationRoute(
                                                     }
                                                 }
                                             val beforeRichContentResize =
-                                                remember(position, entryKey) {
+                                                remember(position, entryKey, resize) {
                                                     {
+                                                        resize?.started = true
                                                         if (
                                                             !awaitingFind &&
                                                                 position.canScrollBackward &&
@@ -1910,11 +1915,7 @@ fun ConversationRoute(
                                         if (index == 0) currentEndSpacerPx
                                         else
                                             currentTimeline.getOrNull(index - 1)?.let { item ->
-                                                recentSizes[item.key]
-                                                    ?.takeIf {
-                                                        it.row === item && it.layout == rowLayout
-                                                    }
-                                                    ?.height
+                                                recentSizes[item.key]?.jumpHeight(item, rowLayout)
                                             }
                                     }
                                     if (reducedMotion) position.scrollToItem(0)
@@ -2266,11 +2267,21 @@ private data class RecentRowLayout(
     val usage: List<RunUsageResult?>,
 )
 
+// A row can leave composition mid-disclosure. Its saved state restores the final
+// size, so none of that composition's intermediate heights are safe to skip.
+private class RowResize {
+    var started = false
+}
+
 private class RecentRowSize(
     val height: Int,
-    val row: ConversationTimelineRow?,
-    val layout: RecentRowLayout,
-)
+    val row: ConversationTimelineRow? = null,
+    val layout: RecentRowLayout? = null,
+    val resize: RowResize? = null,
+) {
+    fun jumpHeight(item: ConversationTimelineRow, currentLayout: RecentRowLayout): Int? =
+        if (row === item && layout == currentLayout && resize?.started == false) height else null
+}
 
 private fun LazyListState.pastEnd(
     threshold: Int,
