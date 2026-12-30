@@ -103,6 +103,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
     [FeatureSwitchKey.ComposerVoiceOnly, "released"],
     [FeatureSwitchKey.AppStoreConnect, "released"],
+    [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
