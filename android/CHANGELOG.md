@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.234.1](https://github.com/okou-ai/okou/compare/android-v0.234.0...android-v0.234.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **android:** reduce workspace menu window and back handling overhead ([#61535](https://github.com/okou-ai/okou/issues/61535)) ([b484801](https://github.com/okou-ai/okou/commit/b484801f5144cbb527279107fd1631c2a0d8b9b0))
+* **android:** reuse recent chats when switching search categories ([#61536](https://github.com/okou-ai/okou/issues/61536)) ([81d19cc](https://github.com/okou-ai/okou/commit/81d19ccaa180b5ac0056f3e4ac4e7ed83a99b1fb))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.234.0](https://github.com/okou-ai/okou/compare/android-v0.233.2...android-v0.234.0) (2026-12-30)
 
 

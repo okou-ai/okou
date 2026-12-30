@@ -1537,6 +1537,12 @@ The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
 delivers the native libraries for the device's ABI. The Play mapping is
 `app/build/outputs/mapping/play/mapping.txt`.
 
+On Android 10+, an authorized ADB shell can use `simpleperf` to sample the
+official APK distributed through the website, in-app updates and GitHub Releases.
+Both manual formats also allow profiling, even after redistribution. Automatic
+Google Play releases keep shell profiling disabled. All four builds keep release
+optimizations enabled and debugging disabled.
+
 Play installs include all 12 supported app locales so a workspace can switch
 languages offline even when the device uses a different language. This adds
 translations to the initial download. ABI and screen density splits stay
@@ -1716,11 +1722,6 @@ existing `production` approval with read-only repository permissions. The job
 uploads the matching R8 map to Sentry under the package's ProGuard UUID. Its
 summary links to the signed package and separate gzip mapping for one day and
 shows the package SHA-256. It does not publish to Play, R2 or GitHub Releases.
-
-Both manual formats allow shell profiling with `simpleperf` on Android 10+.
-Release optimizations stay enabled and debugging stays disabled. The profiling
-permission follows the package if you distribute it. Automatic website and
-Google Play releases keep shell profiling disabled.
 
 For the first Play Console upload, compare the logged upload certificate SHA-256
 with the registered upload key and select the signed `.aab`. Rebuilding a commit

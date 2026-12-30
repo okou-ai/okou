@@ -42,6 +42,7 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   macWorkspaceTitlebar$,
+  sidebarDrawerOpen$,
   shouldHandleShortcutPress,
 } from "../../signals/okou-page/nav.ts";
 import { SearchField, SearchFieldIcon } from "./search-field.tsx";
@@ -84,6 +85,51 @@ const icons = Object.freeze({
   artifacts: Package,
 });
 
+// Inset the highlight by the collapsed switches on each side. The first
+// slot stays full size and compact rows only have gaps beside the selection.
+const selectionInsets = Object.freeze({
+  chats: "before:left-0 before:right-[calc(var(--end)+2*var(--step))]",
+  devices: "before:left-(--start) before:right-[calc(var(--end)+var(--step))]",
+  connectors:
+    "before:left-[calc(var(--start)+var(--step))] before:right-(--end)",
+  artifacts: "before:left-[calc(var(--start)+2*var(--step))] before:right-0",
+});
+
+const switchMotion = "motion-safe:duration-200 motion-safe:ease-[ease-out]";
+
+function SwitchLabel({
+  label,
+  selected,
+}: {
+  readonly label: string;
+  readonly selected: boolean;
+}) {
+  // Keep the intrinsic width available while collapsing. Show an ellipsis
+  // only if the label still overflows once the switch has opened.
+  return (
+    <span
+      className={cn(
+        "grid min-w-0 overflow-hidden text-left motion-safe:transition-[grid-template-columns,opacity,visibility]",
+        switchMotion,
+        selected
+          ? "grid-cols-[minmax(0,1fr)]"
+          : "invisible grid-cols-[minmax(0,0fr)] opacity-0",
+      )}
+    >
+      <span
+        className={cn(
+          "truncate pr-2.5 mask-r-from-[calc(100%-0.625rem)]",
+          selected
+            ? "motion-safe:transition-[text-overflow] motion-safe:transition-discrete motion-safe:delay-200 motion-safe:duration-0"
+            : "text-clip",
+        )}
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
+
 function SidebarSwitches() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
@@ -102,7 +148,15 @@ function SidebarSwitches() {
   };
   return (
     <nav
-      className="hidden min-w-0 max-w-full items-center justify-self-start md:flex @2xs:gap-0.5"
+      className={cn(
+        "relative isolate hidden min-w-0 max-w-full items-center justify-self-start md:flex @2xs:gap-0.5",
+        "[--start:2.125rem] [--step:var(--start)] [--end:var(--step)] @max-2xs:[--step:1.5rem] @max-2xs:[--end:1.625rem]",
+        section !== "workflows" && [
+          "before:pointer-events-none before:absolute before:inset-y-0 before:-z-10 before:rounded-lg before:bg-state-selected",
+          "motion-safe:before:transition-[left,right] motion-safe:before:duration-200 motion-safe:before:ease-[ease-out]",
+          selectionInsets[section],
+        ],
+      )}
       aria-label={t(($) => {
         return $.appShell.sidebar.ariaLabel;
       })}
@@ -118,10 +172,10 @@ function SidebarSwitches() {
             size="sm"
             iconSize="md"
             className={cn(
-              "gap-0 px-0 transition-none",
-              selected
-                ? "min-w-0 bg-state-selected pr-2.5 text-foreground hover:bg-state-selected @max-2xs:not-first:ml-0.5 @max-2xs:not-last:mr-0.5"
-                : "shrink-0",
+              "justify-start gap-0 px-0 transition-none motion-safe:transition-[color,margin]",
+              switchMotion,
+              selected &&
+                "text-foreground hover:bg-transparent active:bg-transparent @max-2xs:not-first:ml-0.5 @max-2xs:not-last:mr-0.5",
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
@@ -164,12 +218,14 @@ function SidebarSwitches() {
             <span
               className={cn(
                 SIDEBAR_ICON_SLOT_CLASS,
+                "motion-safe:transition-[width]",
+                switchMotion,
                 !selected && index !== 0 && "@max-2xs:w-6",
               )}
             >
               <Icon />
             </span>
-            {selected && <span className="truncate">{labels[key]}</span>}
+            <SwitchLabel label={labels[key]} selected={selected} />
           </Button>
         );
         return (
@@ -531,11 +587,57 @@ function DirectoryHeading({ section }: { readonly section: WorkspaceSection }) {
   );
 }
 
+export function WorkspaceSidebarHeader({
+  pinned = false,
+  hidden = false,
+}: {
+  readonly pinned?: boolean;
+  readonly hidden?: boolean;
+}) {
+  const { t } = useTranslation();
+  const titlebar = useGet(macWorkspaceTitlebar$);
+  const mobile = useGet(mobileChatViewport$);
+  return (
+    <div
+      className={cn(
+        SIDEBAR_INSET_CLASS,
+        "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+        titlebar ? "h-12 justify-between" : "h-14",
+        pinned &&
+          "absolute top-0 inset-x-0 z-1 min-w-max gap-1 [&_a]:[-webkit-user-drag:none]",
+        titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
+      )}
+    >
+      <ThreeColumnChatListToggle
+        hidden={hidden}
+        showTooltip
+        aria-label={
+          hidden
+            ? t(($) => {
+                return $.appShell.sidebar.workspace.open;
+              })
+            : t(($) => {
+                return $.appShell.sidebar.workspace.hide;
+              })
+        }
+      />
+      {!titlebar && (
+        <div className="min-w-0 flex-1">
+          <OrgSwitcher sidebar />
+        </div>
+      )}
+      {!mobile && <WorkspaceCreateMenu />}
+    </div>
+  );
+}
+
 export function WorkspaceSidebar() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
   const titlebar = useGet(macWorkspaceTitlebar$);
   const mobile = useGet(mobileChatViewport$);
+  const drawer = useGet(sidebarDrawerOpen$);
+  const pinned = titlebar && !drawer;
   // Touch rows have their own virtual geometry and scroll anchor.
   if (mobile && section === "chats") {
     return (
@@ -547,28 +649,12 @@ export function WorkspaceSidebar() {
   return (
     <aside
       data-testid={section === "chats" ? "chat-list-column" : undefined}
-      className="flex h-full min-w-0 flex-1 flex-col bg-background md:bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
+      className={cn(
+        "flex h-full min-w-0 flex-1 flex-col bg-background md:bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]",
+        pinned && "min-w-(--chat-list-width) pt-12",
+      )}
     >
-      <div
-        className={cn(
-          SIDEBAR_INSET_CLASS,
-          "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
-          titlebar ? "h-12" : "h-14",
-          titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
-        )}
-      >
-        <ThreeColumnChatListToggle
-          hidden={false}
-          showTooltip
-          aria-label={t(($) => {
-            return $.appShell.sidebar.workspace.hide;
-          })}
-        />
-        <div className="min-w-0 flex-1">
-          {!titlebar && <OrgSwitcher sidebar />}
-        </div>
-        {!mobile && <WorkspaceCreateMenu />}
-      </div>
+      {!pinned && <WorkspaceSidebarHeader />}
       <DirectoryHeading section={section} />
       <div
         className={cn(

@@ -21,7 +21,11 @@ import {
   BuiltinConnectorRow,
   CustomConnectorRow,
 } from "./workspace-connector-actions.tsx";
-import { DirectoryRow, DirectorySkeleton } from "./workspace-directory-row.tsx";
+import {
+  DirectoryGroupHeader,
+  DirectoryRow,
+  DirectorySkeleton,
+} from "./workspace-directory-row.tsx";
 import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -103,14 +107,6 @@ function DirectoryUnavailable() {
   );
 }
 
-function GroupLabel({ children }: { readonly children: ReactNode }) {
-  return (
-    <h3 className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-      {children}
-    </h3>
-  );
-}
-
 function ConnectorRows() {
   const { t } = useTranslation();
   const custom = useLoadable(sidebarCustomConnectors$);
@@ -152,25 +148,25 @@ function ConnectorRows() {
         catalog.state === "hasError" ||
         custom.state === "hasError") && <DirectoryUnavailable />}
       {saved.length > 0 && (
-        <GroupLabel>
+        <DirectoryGroupHeader>
           {t(($) => {
             return filter === "attention"
               ? $.appShell.sidebar.workspace.attention
               : $.connectors.accounts.connected;
           })}{" "}
           {saved.length}
-        </GroupLabel>
+        </DirectoryGroupHeader>
       )}
       {saved.map((item) => {
         return <BuiltinConnectorRow key={item.slug} connector={item} />;
       })}
       {personal.length > 0 && (
-        <GroupLabel>
+        <DirectoryGroupHeader>
           {t(($) => {
             return $.connectors.catalog.directory.custom;
           })}{" "}
           {personal.length}
-        </GroupLabel>
+        </DirectoryGroupHeader>
       )}
       {personal.map((item) => {
         return (
@@ -299,18 +295,20 @@ function DeviceRows() {
               key={String(shared)}
               className="[&:not(:has([data-directory-item]))]:hidden"
             >
-              <div className="flex items-center justify-between gap-1 pt-3 pb-1">
-                <h3 className="min-w-0 truncate px-2 text-xs font-medium text-muted-foreground">
-                  {t(($) => {
-                    return shared
-                      ? $.remoteDevices.sharedWithMe
-                      : $.computers.mine;
-                  })}
-                </h3>
-                {!shared && available.length > 0 && (
-                  <ComputerUpdatesDialog updates={available} />
-                )}
-              </div>
+              <DirectoryGroupHeader
+                action={
+                  !shared &&
+                  available.length > 0 && (
+                    <ComputerUpdatesDialog updates={available} />
+                  )
+                }
+              >
+                {t(($) => {
+                  return shared
+                    ? $.remoteDevices.sharedWithMe
+                    : $.computers.mine;
+                })}
+              </DirectoryGroupHeader>
               {items.map((device) => {
                 return <DeviceRow key={device.id} device={device} />;
               })}
@@ -473,7 +471,7 @@ function ArtifactRows() {
       {[...groups].map(([label, rows]) => {
         return (
           <div key={label}>
-            {label && <GroupLabel>{label}</GroupLabel>}
+            {label && <DirectoryGroupHeader>{label}</DirectoryGroupHeader>}
             {rows}
           </div>
         );

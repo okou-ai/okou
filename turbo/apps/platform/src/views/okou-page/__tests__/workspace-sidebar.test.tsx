@@ -49,6 +49,7 @@ import {
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import sidebarStyles from "./project-row-fixture.css?inline";
 import {
   customConnector,
   customConnectorAccount,
@@ -265,6 +266,19 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   expect(
     within(panel()).getByRole("heading", { name: "Spare Mac" }),
   ).toBeInTheDocument();
+});
+
+test("The Mac sidebar toggle keeps keyboard focus through collapse and reopen", async () => {
+  desktop();
+  await openWorkspace(threadPath);
+  const user = userEvent.setup();
+  const toggle = await button("Hide sidebar");
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  await expect(button("Show sidebar")).resolves.toHaveFocus();
+  await user.keyboard("{Enter}");
+  await expect(button("Hide sidebar")).resolves.toHaveFocus();
+  await expect(button("Search chats")).resolves.toBeInTheDocument();
 });
 
 test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
@@ -576,7 +590,18 @@ test("The standalone PWA keeps Ctrl+2 for the second chat", async () => {
 
 test("Section shortcuts and arrow keys retain keyboard navigation", async () => {
   await openWorkspace(threadPath);
+  const sheet = document.createElement("style");
+  sheet.textContent = sidebarStyles;
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
   const chats = await button("Okou");
+  expect(within(chats).getByText("Okou")).toBeVisible();
   chats.focus();
   expect(fireEvent.keyDown(chats, { key: "2", ctrlKey: true })).toBeTruthy();
   fireEvent.keyDown(chats, { key: "ArrowRight", altKey: true });
@@ -584,8 +609,8 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(chats, { key: "ArrowRight" });
   const devices = await button("Device");
   expect(devices).toHaveFocus();
-  expect(devices).toHaveTextContent("Device");
-  expect(chats).not.toHaveTextContent("Okou");
+  expect(within(devices).getByText("Device")).toBeVisible();
+  expect(within(chats).getByText("Okou")).not.toBeVisible();
   await button("Build Mac");
   fireEvent.keyDown(devices, { key: "ArrowRight" });
   await expect(button("Connector")).resolves.toHaveFocus();
