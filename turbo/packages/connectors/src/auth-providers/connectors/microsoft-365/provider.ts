@@ -56,6 +56,7 @@ export const microsoft365Provider: AuthCodeConnectorAuthProvider<"microsoft-365"
             clientSecret,
             args.inputs.refreshToken,
             signal,
+            args.requestedScopes,
           ),
         );
       },

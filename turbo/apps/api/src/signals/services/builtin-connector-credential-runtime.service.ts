@@ -72,6 +72,7 @@ export interface BuiltinConnectorCredentialConnection {
   readonly externalId: string | null;
   readonly needsReconnect: boolean;
   readonly oauthClientId: string | null;
+  readonly oauthRequestedScopes?: readonly string[];
   readonly oauthScopes: readonly string[] | null;
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly stateRevision: string;
@@ -262,6 +263,10 @@ export function builtinConnectorCredentialConnectionFromRow(
       externalId: row.externalId,
       needsReconnect: row.needsReconnect,
       oauthClientId: row.oauthClientId,
+      oauthRequestedScopes:
+        args.connectorSlug === "microsoft-365"
+          ? (parseOauthScopes(row.oauthScopes) ?? undefined)
+          : undefined,
       oauthScopes: parseOauthScopes(row.oauthGrantedScopes),
       runtimeMethod: access.runtimeMethod,
       stateRevision: row.stateRevision,
@@ -915,21 +920,18 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
     args: BuiltinConnectorCredentialRefreshArgs,
     signal: AbortSignal,
   ): Promise<BuiltinConnectorCredentialRefreshResult> => {
-    if (
-      args.connection.storageVersion !==
-      args.connection.runtimeMethod.method.storage.version
-    ) {
+    const { runtimeMethod, storageVersion, oauthClientId } = args.connection;
+    if (storageVersion !== runtimeMethod.method.storage.version) {
       return { kind: "connection-changed" };
     }
-    const access = args.connection.runtimeMethod.method.access;
+    const { access } = runtimeMethod.method;
     if (access.kind !== "refresh-token") {
       return { kind: "not-refreshable" };
     }
-    const authClient = resolveConnectorOAuthClient(
-      args.connection.runtimeMethod,
-      { oauthClientId: args.connection.oauthClientId },
-    );
-    if (args.connection.runtimeMethod.method.client && !authClient) {
+    const authClient = resolveConnectorOAuthClient(runtimeMethod, {
+      oauthClientId,
+    });
+    if (runtimeMethod.method.client && !authClient) {
       return { kind: "configuration-unavailable" };
     }
     const inputs = await set(loadConnectorRefreshInputs$, args, access, signal);
@@ -945,9 +947,10 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
       refreshConnectorAuthProviderAccessTokenWithMethod(
         {
           oauthSettings: connectorOAuthSettings(),
-          connectorSlug: args.connection.runtimeMethod.connectorSlug,
-          authMethodId: args.connection.runtimeMethod.authMethodId,
-          method: args.connection.runtimeMethod.method,
+          requestedScopes: args.connection.oauthRequestedScopes,
+          connectorSlug: runtimeMethod.connectorSlug,
+          authMethodId: runtimeMethod.authMethodId,
+          method: runtimeMethod.method,
           ...(authClient === undefined ? {} : { authClient }),
           inputs,
         },
@@ -972,7 +975,7 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
       // state; only an upstream provider failure writes one warn.
       log.warn("Connector credential refresh failed", {
         connectorSlug: args.connection.connectorSlug,
-        authMethodId: args.connection.runtimeMethod.authMethodId,
+        authMethodId: runtimeMethod.authMethodId,
         orgId: args.orgId,
         userId: args.userId,
         ...(isFetchNetworkError(refreshed.error)

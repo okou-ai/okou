@@ -183,6 +183,19 @@ function ProviderCardActions({
           onDisconnect={onDisconnect}
           onUninstall={isAdmin && isInstalled ? onUninstall : undefined}
         >
+          {independentIdentity && connectUrl ? (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
+              onClick={() => {
+                openFreshOAuth(connectUrl);
+              }}
+            >
+              {t(($) => {
+                return $.connectors.card.updatePermissions;
+              })}
+            </button>
+          ) : null}
           {needsInstallation && installUrl ? (
             <button
               type="button"

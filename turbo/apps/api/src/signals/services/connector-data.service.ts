@@ -2148,6 +2148,7 @@ export function builtinConnectorScopeDiff(
           oauthRequestMethod(
             connector.runtimeMethod,
             isGmailConnector(args.connectorSlug) && (await get(filters$)),
+            connector.oauthRequestedScopes,
           ),
           connector.oauthRequestedScopes,
         );

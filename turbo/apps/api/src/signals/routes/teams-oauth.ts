@@ -1,17 +1,38 @@
 import { accept } from "@okouai/connectors/accept";
+import {
+  isTeamsFileGrant,
+  teamsFileGrantedScopes,
+  TEAMS_FILE_SCOPES,
+  TEAMS_IDENTITY_SCOPES,
+} from "@okouai/connectors/auth-providers/oauth/microsoft";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
-import { object, string } from "zod";
+import { number, object, string } from "zod";
 
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
 import { request$ } from "../context/hono";
+import { requestIO } from "../context/request-io";
+import { connectorActionResolver } from "../services/connector-action-resolver.service";
+import { resolveConnectorOAuthClient } from "../services/connector-oauth-request.service";
+import { resolveOAuthRequestedScopeSnapshot } from "../services/connector-oauth-scope-snapshot.service";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
+import {
+  connectorConnectionWriteFailureMessage,
+  finalizeBuiltinConnectorTokenConnection$,
+  prepareBuiltinConnectorTokenConnection$,
+  prepareBuiltinConnectorTokenPublication$,
+} from "../services/connector-data.service";
 import { queryOf } from "../context/request";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import {
   buildTeamsInstallUrl,
+  hasStandaloneMicrosoft365$,
   prepareTeamsBotInstallation$,
   publishTeamsChanged$,
   notifyPendingTeamsConnectWelcomes$,
@@ -34,7 +55,7 @@ import {
   createTeamsOAuthState$,
 } from "../services/teams-oauth-state";
 
-import { connectTeamsAccount$ } from "../services/teams-workspace-identity.service";
+import { connectTeamsAccount$ } from "../services/teams-oauth-connection.service";
 
 const L = logger("TeamsOAuth");
 const MICROSOFT_AUTHORIZATION_URL =
@@ -44,12 +65,35 @@ const MICROSOFT_TOKEN_URL =
 const MICROSOFT_ME_URL = "https://graph.microsoft.com/v1.0/me";
 const REDIRECT_STATUS = 307;
 const MAX_PROMPT_STATE_LENGTH = 500;
-const MICROSOFT_TEAMS_CONNECT_SCOPES = [
-  "openid",
-  "profile",
-  "email",
-  "User.Read",
-] as const;
+const microsoftResolver$ = connectorActionResolver(["microsoft-365"]);
+const fileConnector$ = computed(async (get) => {
+  const resolved = (await get(microsoftResolver$)).resolveNewActionMethod({
+    connectorSlug: "microsoft-365",
+    authMethodId: "oauth",
+    expectedGrantKind: "auth-code",
+  });
+  const clientId = env("MICROSOFT_OAUTH_CLIENT_ID");
+  if (
+    !clientId ||
+    !resolved.ok ||
+    resolved.method.access.kind !== "refresh-token" ||
+    !resolveConnectorOAuthClient(resolved.runtimeMethod, {
+      oauthClientId: clientId,
+    })
+  ) {
+    return null;
+  }
+  return resolved;
+});
+
+const fileConsentEnabled$ = command(
+  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
+    return isFeatureEnabled(
+      FeatureSwitchKey.TeamsMicrosoft365,
+      await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
+    );
+  },
+);
 
 interface OAuthState {
   readonly orgId: string | null;
@@ -69,6 +113,12 @@ interface MicrosoftTeamsUserInfo {
 interface MicrosoftTeamsOAuthResult {
   readonly tenantId: string;
   readonly user: MicrosoftTeamsUserInfo;
+  readonly token: {
+    readonly accessToken: string;
+    readonly refreshToken?: string | null;
+    readonly scope?: string;
+    readonly expiresIn?: number;
+  };
 }
 
 interface TeamsOauthAuth {
@@ -186,6 +236,7 @@ async function exchangeMicrosoftTeamsOAuthCode(
     readonly clientSecret: string;
     readonly code: string;
     readonly redirectUri: string;
+    readonly requestedScopes: readonly string[];
   },
   signal: AbortSignal,
 ): Promise<MicrosoftTeamsOAuthResult> {
@@ -200,6 +251,9 @@ async function exchangeMicrosoftTeamsOAuthCode(
         code: args.code,
         redirect_uri: args.redirectUri,
         grant_type: "authorization_code",
+        ...(args.requestedScopes.length
+          ? { scope: args.requestedScopes.join(" ") }
+          : {}),
       }),
     }),
     [200],
@@ -207,6 +261,9 @@ async function exchangeMicrosoftTeamsOAuthCode(
 
   const data = object({
     access_token: string().optional(),
+    refresh_token: string().nullable().optional(),
+    scope: string().optional(),
+    expires_in: number().optional(),
     id_token: string().optional(),
     error: string().optional(),
     error_description: string().optional(),
@@ -231,6 +288,12 @@ async function exchangeMicrosoftTeamsOAuthCode(
   return {
     tenantId,
     user: await fetchMicrosoftMe(data.access_token, signal),
+    token: {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      scope: data.scope,
+      expiresIn: data.expires_in,
+    },
   };
 }
 
@@ -261,6 +324,59 @@ const resolveTeamsOauthStateAuth$ = command(
       orgId: state.orgId,
       orgRole: member.role,
     };
+  },
+);
+
+const startTeamsConsent$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly clientId: string;
+      readonly origin: string;
+      readonly flow?: "connect" | "install";
+      readonly prompt: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { flow } = args;
+    const files =
+      flow !== "install" &&
+      (await set(fileConsentEnabled$, args.orgId, args.userId, signal));
+    if (files && !(await get(fileConnector$))) {
+      return settingsErrorRedirect(
+        "Microsoft 365 is unavailable. Please try again.",
+      );
+    }
+    signal.throwIfAborted();
+    const redirectUri = callbackRedirectUri(args.origin);
+    const state = await set(
+      createTeamsOAuthState$,
+      {
+        purpose: "teams-callback",
+        flow,
+        fileClientId: files ? args.clientId : undefined,
+        orgId: args.orgId,
+        userId: args.userId,
+        redirectUri,
+        prompt: args.prompt,
+      },
+      signal,
+    );
+
+    const authUrl = new URL(MICROSOFT_AUTHORIZATION_URL);
+    authUrl.searchParams.set("client_id", args.clientId);
+    authUrl.searchParams.set("redirect_uri", redirectUri);
+    authUrl.searchParams.set("response_type", "code");
+    authUrl.searchParams.set(
+      "scope",
+      (files ? TEAMS_FILE_SCOPES : TEAMS_IDENTITY_SCOPES).join(" "),
+    );
+    authUrl.searchParams.set("state", state);
+    authUrl.searchParams.set("prompt", "select_account");
+
+    return noStoreRedirect(authUrl.toString());
   },
 );
 
@@ -317,32 +433,96 @@ const connectOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
       return settingsErrorRedirect(actorError);
     }
   }
-  const redirectUri = callbackRedirectUri(origin);
-  const state = await set(
-    createTeamsOAuthState$,
+  return await set(
+    startTeamsConsent$,
     {
-      purpose: "teams-callback",
-      flow: entry?.flow ?? query.flow,
       orgId: auth.orgId,
       userId: auth.userId,
-      redirectUri,
+      clientId: credentials.clientId,
+      origin,
+      flow: entry?.flow ?? query.flow,
       prompt: query.prompt
         ? truncatePrompt(query.prompt)
         : (entry?.prompt ?? null),
     },
     signal,
   );
-
-  const authUrl = new URL(MICROSOFT_AUTHORIZATION_URL);
-  authUrl.searchParams.set("client_id", credentials.clientId);
-  authUrl.searchParams.set("redirect_uri", redirectUri);
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("scope", MICROSOFT_TEAMS_CONNECT_SCOPES.join(" "));
-  authUrl.searchParams.set("state", state);
-  authUrl.searchParams.set("prompt", "select_account");
-
-  return noStoreRedirect(authUrl.toString());
 });
+
+const prepareTeamsFiles$ = command(
+  async (
+    { get, set },
+    auth: TeamsOauthAuth,
+    exchange: MicrosoftTeamsOAuthResult,
+    clientId: string,
+    signal: AbortSignal,
+  ) => {
+    const resolved = await get(fileConnector$);
+    signal.throwIfAborted();
+    if (!resolved) {
+      return settingsErrorRedirect(
+        "Microsoft 365 is unavailable. Please try again.",
+      );
+    }
+    const { user, token } = exchange;
+    const granted = teamsFileGrantedScopes(token.scope);
+    if (!token.refreshToken || !granted) {
+      if (await set(hasStandaloneMicrosoft365$, auth, user.id, signal)) {
+        return null;
+      }
+      return settingsErrorRedirect(
+        "Microsoft did not grant read-only file access. Please connect again.",
+      );
+    }
+    const prepared = await set(
+      prepareBuiltinConnectorTokenConnection$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        runtimeMethod: resolved.runtimeMethod,
+        snapshot: resolved.snapshot,
+        outputs: {
+          accessToken: token.accessToken,
+          refreshToken: token.refreshToken,
+        },
+        expiresIn: token.expiresIn,
+        oauthClientId: clientId,
+        userInfo: {
+          id: user.id,
+          email: user.mail ?? user.userPrincipalName,
+          username: user.displayName,
+        },
+        oauthRequestedScopes: TEAMS_FILE_SCOPES,
+        oauthGrantedScopes: granted,
+        account: { intent: "add" },
+      },
+      signal,
+    );
+    const publication = await set(
+      prepareBuiltinConnectorTokenPublication$,
+      prepared,
+      signal,
+    );
+    if (publication.kind === "rejected") {
+      return settingsErrorRedirect(
+        connectorConnectionWriteFailureMessage(publication.result.status),
+      );
+    }
+    // Keep the existing credentials when this identity already has a working
+    // standalone Microsoft 365 connection.
+    const { existing } = publication;
+    if (
+      existing &&
+      !existing.needsReconnect &&
+      !isTeamsFileGrant(
+        resolveOAuthRequestedScopeSnapshot(existing.oauthScopes, []),
+      )
+    ) {
+      return null;
+    }
+    return { prepared, publication };
+  },
+);
 
 const completeTeamsWorkspaceIdentity$ = command(
   async (
@@ -351,6 +531,7 @@ const completeTeamsWorkspaceIdentity$ = command(
       readonly auth: TeamsOauthAuth;
       readonly exchange: MicrosoftTeamsOAuthResult;
       readonly flow?: "connect" | "install";
+      readonly fileClientId: string | null;
     },
     signal: AbortSignal,
   ) => {
@@ -375,6 +556,12 @@ const completeTeamsWorkspaceIdentity$ = command(
         ? noStoreRedirect(installUrl)
         : teamsPendingInstallationRedirect(exchange.tenantId);
     }
+    const files = args.fileClientId
+      ? await set(prepareTeamsFiles$, auth, exchange, args.fileClientId, signal)
+      : null;
+    if (files instanceof Response) {
+      return files;
+    }
     const connected = await set(
       connectTeamsAccount$,
       {
@@ -384,11 +571,30 @@ const completeTeamsWorkspaceIdentity$ = command(
         aadObjectId: exchange.user.id,
         displayName: exchange.user.displayName,
         principalName: exchange.user.userPrincipalName ?? exchange.user.mail,
+        files: files?.publication,
       },
       signal,
     );
     if (connected.kind !== "ok") {
       return settingsErrorRedirect(connected.message);
+    }
+    if (files && connected.files) {
+      await set(
+        finalizeBuiltinConnectorTokenConnection$,
+        {
+          prepared: files.prepared,
+          connectionResult: connected.files,
+          postCommitAbort: signal.aborted ? signal.reason : null,
+        },
+        signal,
+      );
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          files.publication.publication.getStartedTaskEventId,
+          signal,
+        ),
+      );
     }
     await set(
       publishTeamsChanged$,
@@ -456,6 +662,17 @@ const completeCallbackOauth$ = command(
       return settingsErrorRedirect("Invalid connect state.");
     }
 
+    if (
+      state.oauthClientId !== null &&
+      (state.flow === "install" ||
+        state.oauthClientId !== credentials.clientId ||
+        !isTeamsFileGrant(state.requestedScopes) ||
+        !(await set(fileConsentEnabled$, auth.orgId, auth.userId, signal)))
+    ) {
+      return settingsErrorRedirect(
+        "Microsoft Teams permissions changed. Please connect again.",
+      );
+    }
     const exchange = await tapError(
       exchangeMicrosoftTeamsOAuthCode(
         {
@@ -463,6 +680,7 @@ const completeCallbackOauth$ = command(
           clientSecret: credentials.clientSecret,
           code: query.code,
           redirectUri: state.redirectUri,
+          requestedScopes: state.requestedScopes,
         },
         signal,
       ),
@@ -480,7 +698,7 @@ const completeCallbackOauth$ = command(
 
     return await set(
       completeTeamsWorkspaceIdentity$,
-      { auth, exchange, flow: state.flow },
+      { auth, exchange, flow: state.flow, fileClientId: state.oauthClientId },
       signal,
     );
   },

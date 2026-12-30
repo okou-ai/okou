@@ -1,16 +1,19 @@
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { teamsConnectRoutes } from "../teams-connect";
 import { teamsOauthRoutes } from "../teams-oauth";
+import { createBddApi } from "./helpers/api-bdd";
+import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
@@ -23,6 +26,7 @@ import {
 } from "./helpers/teams-connect";
 
 const context = testContext();
+const connectors = createConnectorBddApi(context);
 const memberships = createStore();
 
 const APP_URL = "https://app.okou.test";
@@ -41,6 +45,8 @@ function setupEnv(): void {
   setupTeamsConnectTestEnv(APP_URL);
   mockEnv("MICROSOFT_OAUTH_CLIENT_ID", "teams-client");
   mockEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "teams-secret");
+  mockOptionalEnv("MICROSOFT_OAUTH_CLIENT_ID", "teams-client");
+  mockOptionalEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "teams-secret");
 }
 
 async function seedMember(
@@ -69,7 +75,10 @@ function profileOf(
 }
 
 /** Microsoft accepts any code and answers with this profile. */
-function serveMicrosoft(profile: MicrosoftProfile): string[] {
+function serveMicrosoft(
+  profile: MicrosoftProfile,
+  grant?: { readonly scope: string; readonly refresh_token?: string },
+): string[] {
   const redirectUris: string[] = [];
   server.use(
     http.post(
@@ -83,6 +92,8 @@ function serveMicrosoft(profile: MicrosoftProfile): string[] {
         return HttpResponse.json({
           access_token: "microsoft-access-token",
           id_token: `e30.${claims}.signature`,
+          expires_in: 3600,
+          ...grant,
         });
       },
     ),
@@ -160,6 +171,249 @@ async function callback(
 }
 
 describe("Teams OAuth API routes", () => {
+  const fileGrant = {
+    scope: "User.Read Files.Read.All",
+    refresh_token: "microsoft-refresh-token",
+  };
+
+  async function fileConnection(fixture = teamsConnectFixture()) {
+    setupEnv();
+    const actor = createBddApi(context).user({
+      orgId: fixture.orgId,
+      userId: fixture.userId,
+    });
+    await seedMember(fixture.orgId, fixture.userId);
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.TeamsMicrosoft365]: true,
+    });
+    return {
+      fixture,
+      actor,
+      accounts: () => {
+        return connectors.listBuiltinConnectorAccounts(actor, "microsoft-365");
+      },
+      start: () => {
+        return startConnect(fixture.userId, fixture.orgId);
+      },
+    };
+  }
+
+  it("uses one personal consent for Teams and read-only Microsoft 365 files, independently of installation", async () => {
+    const { fixture, actor, accounts, start } = await fileConnection();
+    const exchanges = serveMicrosoft(profileOf(fixture), fileGrant);
+    const install = await accept(
+      oauthClient().connect({
+        query: { flow: "install" },
+        extraHeaders: SESSION,
+      }),
+      [307],
+    );
+    expect(locationOf(install).searchParams.get("scope")).toBe(
+      "openid profile email User.Read",
+    );
+    const entry = await readStatus(fixture.userId, fixture.orgId);
+    const opened = await accept(
+      oauthClient().connect({
+        query: {
+          connectState:
+            new URL(entry.connectUrl ?? "").searchParams.get("connectState") ??
+            "",
+        },
+      }),
+      [307],
+    );
+    const url = locationOf(opened);
+    expect(url.searchParams.get("scope")?.split(" ").sort()).toStrictEqual(
+      [
+        "openid",
+        "profile",
+        "email",
+        "User.Read",
+        "offline_access",
+        "Files.Read.All",
+      ].sort(),
+    );
+    const query = {
+      state: url.searchParams.get("state") ?? "",
+      code: "file-consent",
+    };
+    signIn(fixture.userId, fixture.orgId);
+    expect(locationOf(await callback(query)).searchParams.get("status")).toBe(
+      "connected",
+    );
+    expect(locationOf(await callback(query)).searchParams.get("error")).toBe(
+      INVALID_STATE,
+    );
+    expect(exchanges).toHaveLength(1);
+    await expect(
+      readStatus(fixture.userId, fixture.orgId),
+    ).resolves.toMatchObject({
+      isConnected: true,
+      isInstalled: false,
+      connectUrl: null,
+    });
+    const saved = await accounts();
+    expect(saved).toMatchObject([
+      {
+        externalId: fixture.teamsAadObjectId,
+        externalEmail: fixture.teamsUserPrincipalName,
+        connectionStatus: "connected",
+        oauthScopes: ["User.Read", "Files.Read.All"],
+      },
+    ]);
+    await expect(
+      connectors.readBuiltinConnectorAccount(
+        actor,
+        "microsoft-365",
+        saved[0]?.id ?? "",
+      ),
+    ).resolves.toMatchObject({
+      scopeMismatch: false,
+    });
+    const again = await callback({ state: await start(), code: "repeat" });
+    expect(locationOf(again).searchParams.get("status")).toBe("connected");
+    expect(
+      (await accounts()).map(({ id }) => {
+        return id;
+      }),
+    ).toStrictEqual([saved[0]?.id]);
+  });
+
+  it("offers a signed permissions update for an existing Teams-only account without changing the linked identity", async () => {
+    setupEnv();
+    const fixture = teamsConnectFixture();
+    await seedMember(fixture.orgId, fixture.userId);
+    serveMicrosoft(profileOf(fixture));
+    const state = await startConnect(fixture.userId, fixture.orgId);
+    const { accounts } = await fileConnection(fixture);
+    await callback({ state, code: "identity-only" });
+    await expect(accounts()).resolves.toStrictEqual([]);
+    const linked = await readStatus(fixture.userId, fixture.orgId);
+    expect(linked.isConnected).toBeTruthy();
+    const connectState =
+      new URL(linked.connectUrl ?? "").searchParams.get("connectState") ?? "";
+    const opened = await accept(
+      oauthClient().connect({ query: { connectState } }),
+      [307],
+    );
+    serveMicrosoft(profileOf(fixture), fileGrant);
+    signIn(fixture.userId, fixture.orgId);
+    await callback({
+      state: locationOf(opened).searchParams.get("state") ?? "",
+      code: "add-files",
+    });
+    await expect(accounts()).resolves.toHaveLength(1);
+    await expect(
+      readStatus(fixture.userId, fixture.orgId),
+    ).resolves.toMatchObject({
+      linkedAccounts: linked.linkedAccounts,
+      connectUrl: null,
+    });
+  });
+
+  it.each([
+    ["denied", null],
+    ["missing file scope", { ...fileGrant, scope: "User.Read" }],
+    [
+      "unexpected write access",
+      { ...fileGrant, scope: "User.Read Files.Read.All Files.ReadWrite.All" },
+    ],
+    ["missing refresh token", { scope: fileGrant.scope }],
+  ] as const)(
+    "does not save either account on incomplete consent (%s)",
+    async (_, grant) => {
+      const { fixture, accounts, start } = await fileConnection();
+      serveMicrosoft(profileOf(fixture), grant ?? undefined);
+      const state = await start();
+      const response = await callback(
+        grant
+          ? { state, code: "incomplete" }
+          : { state, error: "access_denied" },
+      );
+      expect(locationOf(response).searchParams.get("error")).toBeTruthy();
+      await expectDisconnected(fixture.userId, fixture.orgId);
+      await expect(accounts()).resolves.toStrictEqual([]);
+    },
+  );
+
+  it("does not link Microsoft 365 for someone else's Teams identity", async () => {
+    const { fixture, start } = await fileConnection();
+    serveMicrosoft(profileOf(fixture), fileGrant);
+    await callback({ state: await start(), code: "original" });
+    const other = await fileConnection(
+      teamsConnectFixture({ orgId: fixture.orgId }),
+    );
+    const response = await callback({
+      state: await other.start(),
+      code: "conflict",
+    });
+    expect(locationOf(response).searchParams.get("error")).toContain(
+      "Disconnect",
+    );
+    await expect(other.accounts()).resolves.toStrictEqual([]);
+    await expectDisconnected(other.fixture.userId, fixture.orgId);
+  });
+
+  it.each([
+    { identity: "same", scope: fileGrant.scope },
+    { identity: "same", scope: "User.Read Files.Read.All Files.ReadWrite.All" },
+    { identity: "different", scope: fileGrant.scope },
+  ])(
+    "preserves the full Microsoft 365 grant and default for a $identity identity when Teams receives $scope",
+    async ({ identity, scope }) => {
+      const { fixture, actor, start, accounts } = await fileConnection();
+      const original =
+        identity === "same" ? fixture.teamsAadObjectId : randomUUID();
+      serveMicrosoft(profileOf(fixture, { aadObjectId: original }), {
+        ...fileGrant,
+        scope: "User.Read Files.ReadWrite.All Sites.ReadWrite.All",
+      });
+      const oauth = await connectors.startOauth(
+        actor,
+        "microsoft-365",
+        "oauth",
+      );
+      const url = new URL(oauth.authorizationUrl);
+      expect(url.searchParams.get("scope")).toContain("Files.ReadWrite.All");
+      const result = await connectors.completeOauthCallbackResult(
+        "microsoft-365",
+        {
+          code: "standalone",
+          state: url.searchParams.get("state") ?? "",
+        },
+      );
+      expect(result.body.status).toBe("success");
+      const before = await accounts();
+      expect(before).toHaveLength(1);
+      serveMicrosoft(profileOf(fixture), { ...fileGrant, scope });
+      const response = await callback({ state: await start(), code: "teams" });
+      expect(locationOf(response).searchParams.get("status")).toBe("connected");
+      const saved = await accounts();
+      expect(saved).toContainEqual(before[0]);
+      expect(saved).toHaveLength(identity === "same" ? 1 : 2);
+      expect(saved).toContainEqual(
+        expect.objectContaining({
+          externalId: fixture.teamsAadObjectId,
+          isDefault: identity === "same",
+        }),
+      );
+    },
+  );
+
+  it("does not consume the file grant if rollout stops mid-consent", async () => {
+    const { fixture, actor, accounts, start } = await fileConnection();
+    const exchanges = serveMicrosoft(profileOf(fixture), fileGrant);
+    const state = await start();
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.TeamsMicrosoft365]: false,
+    });
+    const response = await callback({ state, code: "disabled" });
+    expect(locationOf(response).searchParams.get("error")).toBeTruthy();
+    expect(exchanges).toStrictEqual([]);
+    await expect(accounts()).resolves.toStrictEqual([]);
+    await expectDisconnected(fixture.userId, fixture.orgId);
+  });
+
   it("teams-oauth-001 sends a signed-out browser to sign in before a legacy connect link", async () => {
     setupEnv();
     const fixture = teamsConnectFixture();

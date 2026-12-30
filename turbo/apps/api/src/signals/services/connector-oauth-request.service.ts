@@ -5,6 +5,10 @@ import {
 } from "@okouai/core/feature-switch";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
 import {
+  isTeamsFileGrant,
+  TEAMS_FILE_SCOPES,
+} from "@okouai/connectors/auth-providers/oauth/microsoft";
+import {
   FeatureSwitchKey,
   googleRemediationSwitch,
 } from "@okouai/core/feature-switch-key";
@@ -118,8 +122,24 @@ export function gmailFilterScopeEnabled(
 export function oauthRequestMethod(
   { connectorSlug, authMethodId, method }: ConnectorRuntimeMethod,
   requestFilters: boolean,
+  storedScopes?: readonly string[] | null,
 ): ConnectorRuntimeMethod["method"] {
   const { client, grant } = method;
+  // An intentional file-only connection is current. A standalone Microsoft 365
+  // authorization still requests the full catalog grant.
+  if (
+    connectorSlug === "microsoft-365" &&
+    authMethodId === "oauth" &&
+    grant.kind === "auth-code" &&
+    client &&
+    isTeamsFileGrant(storedScopes)
+  ) {
+    return {
+      ...method,
+      client,
+      grant: { ...grant, scopes: [...TEAMS_FILE_SCOPES] },
+    };
+  }
   if (
     !requestFilters ||
     !isGmailConnector(connectorSlug) ||

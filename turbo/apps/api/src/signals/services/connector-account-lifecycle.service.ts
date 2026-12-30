@@ -304,6 +304,7 @@ function builtinConnection(
       connectorSlug: parsedSlug.data,
     },
   });
+  const requestedScopes = scopeCheck ? parseOauthScopes(row.oauthScopes) : null;
   return {
     id: row.id,
     target,
@@ -317,8 +318,12 @@ function builtinConnection(
     ...(scopeCheck && runtimeMethod
       ? {
           scopeMismatch: !connectorAuthMethodHasRequiredScopes(
-            oauthRequestMethod(runtimeMethod, scopeCheck.gmailFilters),
-            parseOauthScopes(row.oauthScopes),
+            oauthRequestMethod(
+              runtimeMethod,
+              scopeCheck.gmailFilters,
+              requestedScopes,
+            ),
+            requestedScopes,
           ),
         }
       : {}),

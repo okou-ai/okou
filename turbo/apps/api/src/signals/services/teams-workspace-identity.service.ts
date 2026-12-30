@@ -1,12 +1,11 @@
 import { command, computed, type Computed } from "ccstate";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db$, writeDb$ } from "../external/db";
-import { isUniqueViolation } from "../../lib/pg-errors";
-import { settle } from "../utils";
-interface TeamsAccountOwner {
+
+export interface TeamsAccountOwner {
   readonly orgId: string;
   readonly userId: string;
 }
@@ -42,87 +41,6 @@ export function teamsAccountConnection(
     return rows.length === 1 ? rows[0] : undefined;
   });
 }
-
-/** Only call with the tenant and object ID verified by Microsoft OAuth. */
-export const connectTeamsAccount$ = command(
-  async (
-    { set },
-    args: TeamsAccountOwner & {
-      readonly tenantId: string;
-      readonly aadObjectId: string;
-      readonly displayName: string | null;
-      readonly principalName: string | null;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const current = await db
-      .select()
-      .from(teamsOrgConnections)
-      .where(
-        or(
-          and(
-            eq(teamsOrgConnections.teamsTenantId, args.tenantId),
-            eq(teamsOrgConnections.teamsAadObjectId, args.aadObjectId),
-          ),
-          teamsAccountOwnerCondition(args),
-        ),
-      );
-    signal.throwIfAborted();
-    const message =
-      "Disconnect your current Teams account before connecting another identity or organization.";
-    if (
-      current.some((row) => {
-        return (
-          row.userId !== args.userId ||
-          row.orgId !== args.orgId ||
-          row.teamsTenantId !== args.tenantId ||
-          row.teamsAadObjectId !== args.aadObjectId
-        );
-      })
-    ) {
-      return { kind: "forbidden", message } as const;
-    }
-    const written = await settle(
-      db
-        .insert(teamsOrgConnections)
-        .values({
-          orgId: args.orgId,
-          userId: args.userId,
-          teamsTenantId: args.tenantId,
-          teamsAadObjectId: args.aadObjectId,
-          teamsUserDisplayName: args.displayName,
-          teamsUserPrincipalName: args.principalName,
-        })
-        .onConflictDoUpdate({
-          target: [
-            teamsOrgConnections.teamsAadObjectId,
-            teamsOrgConnections.teamsTenantId,
-          ],
-          targetWhere: isNotNull(teamsOrgConnections.teamsAadObjectId),
-          set: {
-            orgId: args.orgId,
-            teamsUserDisplayName: args.displayName,
-            teamsUserPrincipalName: args.principalName,
-          },
-          setWhere: teamsAccountOwnerCondition(args),
-        })
-        .returning({ id: teamsOrgConnections.id }),
-      signal,
-    );
-    if (!written.ok) {
-      if (isUniqueViolation(written.error, "idx_teams_org_connections_owner")) {
-        return { kind: "forbidden", message } as const;
-      }
-      throw written.error;
-    }
-    const [connection] = written.value;
-    if (!connection) {
-      return { kind: "forbidden", message } as const;
-    }
-    return { kind: "ok" } as const;
-  },
-);
 
 /** Account-owned connections survive installation removal. */
 export const removeTeamsInstallation$ = command(

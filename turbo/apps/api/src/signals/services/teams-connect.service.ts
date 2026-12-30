@@ -1,4 +1,8 @@
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectors } from "@okouai/db/runtime/connector";
+import { isTeamsFileGrant } from "@okouai/connectors/auth-providers/oauth/microsoft";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
 import { command, computed, type Computed } from "ccstate";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -20,12 +24,15 @@ import {
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { settle } from "../utils";
 import { nowDate } from "../../lib/time";
+import { createUserFeatureSwitchContext } from "./feature-switches.service";
+import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import {
   createPendingConnectWelcomeDeliverer,
   publishOrgAdminSignal$,
 } from "./integration-oauth-callback";
 
 import {
+  type TeamsAccountOwner,
   teamsAccountConnection,
   teamsAccountOwnerCondition,
   removeTeamsInstallation$,
@@ -247,6 +254,39 @@ function independentTeamsStatus(
   };
 }
 
+function activeTeamsFileAccount(owner: TeamsAccountOwner, objectId: string) {
+  return and(
+    eq(connectors.orgId, owner.orgId),
+    eq(connectors.userId, owner.userId),
+    eq(connectors.connectorSlug, "microsoft-365"),
+    eq(connectors.authMethod, "oauth"),
+    eq(connectors.externalId, objectId),
+    eq(connectors.needsReconnect, false),
+  );
+}
+
+// Microsoft can return previously consented scopes on a personal sign-in.
+// Only the existing standalone connection can supply file access in that case.
+export const hasStandaloneMicrosoft365$ = command(
+  async (
+    { get },
+    owner: TeamsAccountOwner,
+    objectId: string,
+    signal: AbortSignal,
+  ) => {
+    const [account] = await get(db$)
+      .select({ scopes: connectors.oauthScopes })
+      .from(connectors)
+      .where(activeTeamsFileAccount(owner, objectId))
+      .limit(1);
+    signal.throwIfAborted();
+    return (
+      account &&
+      !isTeamsFileGrant(resolveOAuthRequestedScopeSnapshot(account.scopes, []))
+    );
+  },
+);
+
 export function teamsConnectStatus(
   args$: Computed<{
     readonly orgId: string;
@@ -255,6 +295,7 @@ export function teamsConnectStatus(
   }>,
 ): Computed<Promise<TeamsConnectStatus>> {
   const account$ = teamsAccountConnection(args$);
+  const features$ = createUserFeatureSwitchContext(args$);
   return computed(async (get) => {
     const args = get(args$);
     const db = get(db$);
@@ -264,7 +305,26 @@ export function teamsConnectStatus(
       .where(eq(teamsOrgInstallations.orgId, args.orgId))
       .limit(1);
 
-    return independentTeamsStatus(args, await get(account$), installation);
+    const account = await get(account$);
+    const status = independentTeamsStatus(args, account, installation);
+    const objectId = account?.connection.teamsAadObjectId;
+    if (
+      !objectId ||
+      !isFeatureEnabled(
+        FeatureSwitchKey.TeamsMicrosoft365,
+        await get(features$),
+      )
+    ) {
+      return status;
+    }
+    const [files] = await db
+      .select({ id: connectors.id })
+      .from(connectors)
+      .where(activeTeamsFileAccount(args, objectId))
+      .limit(1);
+    return files
+      ? status
+      : { ...status, connectUrl: buildTeamsOauthConnectUrl(args) };
   });
 }
 

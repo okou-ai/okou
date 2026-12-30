@@ -1839,6 +1839,25 @@ test("integrations-teams-006 the preview installation keeps the prompt and acces
   expect(location.pathname).toBe("/works");
 });
 
+test("a connected Teams member can grant file access without disconnecting", async () => {
+  mockTeams(context, {
+    isInstalled: true,
+    isConnected: true,
+    isAdmin: false,
+    installUrl: null,
+    connectUrl: "/api/teams/oauth/connect?connectState=update-files",
+  });
+  const browser = context.mocks.browser.open();
+  await setupIntegrationsPage(context);
+  const card = getIntegrationCard("Microsoft Teams");
+  click(await findAction("button", "More Microsoft Teams options", card));
+  click(await findAction("button", "Update permissions"));
+  const href = new URL(browser.calls.at(-1)?.url ?? "", location.href);
+  expect(href.pathname).toBe("/api/teams/oauth/connect");
+  expect(href.searchParams.get("connectState")).toBe("update-files");
+  expect(card).toHaveTextContent("Connected");
+});
+
 test("integrations-teams-009 the independent tenant stays connected while installation starts", async () => {
   mockTeams(context, {
     isInstalled: false,
