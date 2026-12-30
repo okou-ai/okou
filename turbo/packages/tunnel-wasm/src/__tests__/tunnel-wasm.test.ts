@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { openResourceStream } from "@okouai/core/node-tunnel/resources";
 import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import {
@@ -169,7 +170,7 @@ describe("createIrohWasmDialer", () => {
     },
   );
 
-  function connectDiagnostics(conn: WasmConnectionLike) {
+  function connectBrowser(conn: WasmConnectionLike) {
     const { target, ticket, signal } = controllerParams(
       new AbortController().signal,
     );
@@ -233,7 +234,7 @@ describe("createIrohWasmDialer", () => {
       conn.waitClosed = () => {
         return closed;
       };
-      await expect(connectDiagnostics(conn)).resolves.toBe("node_shutdown");
+      await expect(connectBrowser(conn)).resolves.toBe("node_shutdown");
       expect(bi.resetCodes).toEqual([0]);
     },
   );
@@ -254,9 +255,9 @@ describe("createIrohWasmDialer", () => {
       const { stream } = makeMockBiStream([
         frameJson({ type: "error", ...error }),
       ]);
-      await expect(
-        connectDiagnostics(connection(stream)),
-      ).rejects.toMatchObject(error);
+      await expect(connectBrowser(connection(stream))).rejects.toMatchObject(
+        error,
+      );
     },
   );
 
@@ -296,27 +297,28 @@ describe("createIrohWasmDialer", () => {
     expect(link.streamCount).toBe(0);
   });
 
+  function welcome(kind: "desktop" | "sandbox") {
+    return frameJson({
+      type: "welcome",
+      version: 3,
+      nodeId: "node-1",
+      endpointId: ENDPOINT_ID,
+      kind,
+      nodeVersion: "test",
+      sessionId: "session",
+      ticketExp: 1_900_000_000,
+      services: [kind === "desktop" ? "svc:control" : "svc:agent:context"],
+      limits: { maxStreams: 8 },
+    });
+  }
+
   it("keeps a timeout when the control reader fails before the first OPEN", async () => {
     let failRead!: (reason: string) => void;
     const read = new Promise<Uint8Array>((_, reject) => {
       failRead = reject;
     });
     const service = "svc:agent:context";
-    const control = makeMockBiStream([
-      frameJson({
-        type: "welcome",
-        version: 3,
-        nodeId: "node-1",
-        endpointId: ENDPOINT_ID,
-        kind: "sandbox",
-        nodeVersion: "test",
-        sessionId: "session",
-        ticketExp: 1_900_000_000,
-        services: [service],
-        limits: { maxStreams: 8 },
-      }),
-      read,
-    ]);
+    const control = makeMockBiStream([welcome("sandbox"), read]);
     const conn = connection(control.stream);
     let close!: (reason: string) => void;
     const closed = new Promise<string>((resolve) => {
@@ -329,7 +331,7 @@ describe("createIrohWasmDialer", () => {
       close(reason);
       return Promise.resolve();
     };
-    const session = await connectDiagnostics(conn);
+    const session = await connectBrowser(conn);
     if (typeof session === "string") throw new Error(session);
     failRead("iroh-wasm stream read error: timeout");
     await session.closed;
@@ -342,6 +344,42 @@ describe("createIrohWasmDialer", () => {
       diagnostics: { phase: "opening", opening_cause: "timeout" },
     });
     expect(control.resetCodes).toEqual([0]);
+  });
+
+  it("keeps a failed resource GET when its reset interrupts the OPEN reply", async () => {
+    const control = makeMockBiStream([
+      welcome("desktop"),
+      new Promise<Uint8Array>(() => {}),
+    ]);
+    const conn = connection(control.stream);
+    const session = await connectBrowser(conn);
+    if (typeof session === "string") throw new Error(session);
+    let cancelRead!: (reason: string) => void;
+    const reply = new Promise<Uint8Array>((_, reject) => {
+      cancelRead = reject;
+    });
+    const request = makeMockBiStream([reply]);
+    conn.openBiStream = async () => {
+      return {
+        ...request.stream,
+        writeBytes(chunk) {
+          if (!request.written.length) return request.stream.writeBytes(chunk);
+          return Promise.reject("iroh-wasm stream write error: stream_stopped");
+        },
+        reset(code) {
+          cancelRead("iroh-wasm stream read error: local_reset");
+          return request.stream.reset(code);
+        },
+      };
+    };
+    await expect(
+      openResourceStream(session, new AbortController().signal),
+    ).rejects.toMatchObject({
+      name: "NodeSubscriptionError",
+      diagnostics: { phase: "opening", opening_cause: "stream_stopped" },
+    });
+    expect(request.resetCodes).toEqual([0]);
+    session.close();
   });
 
   it("releases a failed OPEN write without waiting for connection close", async () => {
