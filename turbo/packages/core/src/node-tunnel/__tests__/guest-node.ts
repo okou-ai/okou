@@ -17,7 +17,10 @@ const binary = fileURLToPath(
 );
 
 // A local API and Ably peer drive the native host through real admission.
-export async function startGuest(runId: string, onDemandRelayUrl?: string) {
+export async function startGuest(
+  runId: string,
+  relayUrl = "https://127.0.0.1:1",
+) {
   const threadId = randomUUID();
   const assignment = {
     orgId: "org",
@@ -68,8 +71,8 @@ export async function startGuest(runId: string, onDemandRelayUrl?: string) {
               nodeId: threadId,
               subject: "org:user",
               v3Channel: channel,
-              ...(onDemandRelayUrl ? { relayOnDemand: true } : {}),
-              irohRelays: [onDemandRelayUrl ?? "https://127.0.0.1:1"],
+              relayOnDemand: true,
+              irohRelays: [relayUrl],
               irohRelayToken: "local-test",
             }),
           );
