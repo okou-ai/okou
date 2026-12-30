@@ -2,7 +2,6 @@ package ai.okou.android.remotedevices
 
 import android.content.ContentResolver
 import android.content.Intent
-import android.content.UriPermission
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -29,17 +28,6 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
-
-@Implements(ContentResolver::class)
-class CountingDocumentResolver : ShadowContentResolver() {
-    var queries = 0
-
-    @Implementation
-    override fun getPersistedUriPermissions(): List<UriPermission> {
-        queries++
-        return super.getPersistedUriPermissions()
-    }
-}
 
 // Lose the grant while the provider holds the read, before it returns a positive byte count.
 @Implements(ParcelFileDescriptor.AutoCloseInputStream::class)
