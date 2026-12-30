@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 
@@ -187,6 +188,8 @@ internal fun composerTextAlignment(expansion: () -> Float) = Alignment { size, s
 private enum class SurfaceSlot {
     Leading,
     Content,
+    CompactHint,
+    OpenHint,
     TrailingOpen,
     Trailing,
     BottomBar,
@@ -226,6 +229,7 @@ internal fun OkouComposerSurfaceLayout(
     bottomBar: (@Composable () -> Unit)? = null,
     bottomBarProgress: () -> Float = { 0f },
     hidesContent: Boolean = false,
+    followup: (@Composable (expanded: Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     // Read and written only while measuring, so it needs no snapshot state.
@@ -235,6 +239,10 @@ internal fun OkouComposerSurfaceLayout(
             Box(Modifier.layoutId(SurfaceSlot.Leading)) { leading() }
             Box(Modifier.layoutId(SurfaceSlot.Content), propagateMinConstraints = true) {
                 content()
+            }
+            if (followup != null) {
+                Box(Modifier.layoutId(SurfaceSlot.CompactHint)) { followup(false) }
+                Box(Modifier.layoutId(SurfaceSlot.OpenHint)) { followup(true) }
             }
             if (trailingOpen != null)
                 Box(Modifier.layoutId(SurfaceSlot.TrailingOpen)) { trailingOpen() }
@@ -286,10 +294,9 @@ internal fun OkouComposerSurfaceLayout(
                 (barHeight - OkouControl.minimumTarget.roundToPx()).coerceAtLeast(0)
         // Measure the editor at its target width (matching iOS OkouComposerSurface) so open/fold
         // animations do not relayout BasicTextField on every frame.
-        val contentWidth =
-            (if (open) width - textInset * 2 else width - compactStart - compactEnd).coerceAtLeast(
-                0,
-            )
+        val compactWidth = (width - compactStart - compactEnd).coerceAtLeast(0)
+        val openWidth = (width - textInset * 2).coerceAtLeast(0)
+        val contentWidth = if (open) openWidth else compactWidth
         val contentMaxHeight =
             if (constraints.hasBoundedHeight) {
                 val verticalChrome = if (open) openTopPx + openBottomPx else 0
@@ -316,12 +323,26 @@ internal fun OkouComposerSurfaceLayout(
                 barHeight,
             )
         if (!open) restingHeight[0] = content.height
+        // Both hints keep their final line breaks, even when folding reverses mid-frame.
+        // Only the open measurement includes the downward extension of the Use target.
+        val compactHint =
+            slot(SurfaceSlot.CompactHint)?.measure(loose.copy(maxWidth = compactWidth))
+        val hintTop = OkouComposerSurfaceDefaults.OpenTop.roundToPx()
+        val hintPadding = hintTop - openTopPx
+        val openHint =
+            slot(SurfaceSlot.OpenHint)
+                ?.measure(
+                    loose
+                        .copy(maxWidth = openWidth)
+                        .offset(vertical = -(hintTop + openBottomPx + hintPadding)),
+                )
         val openHeight =
             maxOf(
                 OkouComposerSurfaceDefaults.OpenMinHeight.roundToPx(),
                 openTopPx +
                     maxOf(content.height, openContentHeightPx.coerceAtMost(contentMaxHeight)) +
                     openBottomPx,
+                if (openHint == null) 0 else hintTop + openHint.height + openBottomPx + hintPadding,
             )
         val transitionHeight =
             motion?.transition?.measure(open, if (open) openHeight else compactHeight)
@@ -345,15 +366,40 @@ internal fun OkouComposerSurfaceLayout(
                     fraction,
                 )
             val trailingX = width - inset - trailing.width
+            var modelAlpha = fraction
+            if (compactHint != null && openHint != null) {
+                val line = compactHint.height
+                val y = lerp((compactHeight - line) / 2, hintTop, fraction)
+                val toolbarY = height - inset - trailing.height
+                val target = OkouControl.minimumTarget.roundToPx()
+                // The bottom of the button target is empty. Only its visible line needs clearance.
+                val lines = openHint.height - (target - line).coerceAtLeast(0)
+                fun revealAfter(bottom: Int): Float {
+                    val room = openHeight - trailing.height - hintTop - bottom
+                    if (room <= 0) return fraction
+                    return ((toolbarY + toolbarInset - y - bottom).toFloat() / room).coerceIn(
+                        0f,
+                        1f,
+                    )
+                }
+                val reveal = revealAfter(lines)
+                modelAlpha = revealAfter(line)
+                if (reveal < 1f) compactHint.placeRelative(start, y, zIndex = -2f)
+                if (reveal > 0f) {
+                    // Paint under the caret while blending. Only the settled action takes taps.
+                    if (fraction == 1f && open) openHint.placeRelative(start, y, zIndex = 1f)
+                    else openHint.placeRelativeWithLayer(start, y, zIndex = -1f) { alpha = reveal }
+                }
+            }
             if (bar == null) {
                 content.placeRelative(start, contentY)
                 leading.placeRelative(inset, height - inset - leading.height)
                 trailing.placeRelative(trailingX, height - inset - trailing.height)
-                if (openOnly != null && fraction > 0f) {
+                if (openOnly != null && modelAlpha > 0f) {
                     val openOnlyX = trailingX - OkouSpace.xs.roundToPx() - openOnly.width
                     val openOnlyY = height - inset - openOnly.height
-                    if (fraction < 1f) {
-                        openOnly.placeRelativeWithLayer(openOnlyX, openOnlyY) { alpha = fraction }
+                    if (modelAlpha < 1f) {
+                        openOnly.placeRelativeWithLayer(openOnlyX, openOnlyY) { alpha = modelAlpha }
                     } else {
                         openOnly.placeRelative(openOnlyX, openOnlyY)
                     }
@@ -374,12 +420,12 @@ internal fun OkouComposerSurfaceLayout(
                     trailing.placeRelativeWithLayer(trailingX, height - inset - trailing.height) {
                         alpha = shown
                     }
-                    if (openOnly != null && fraction > 0f) {
+                    if (openOnly != null && modelAlpha > 0f) {
                         openOnly.placeRelativeWithLayer(
                             trailingX - OkouSpace.xs.roundToPx() - openOnly.width,
                             height - inset - openOnly.height,
                         ) {
-                            alpha = fraction * shown
+                            alpha = modelAlpha * shown
                         }
                     }
                 }

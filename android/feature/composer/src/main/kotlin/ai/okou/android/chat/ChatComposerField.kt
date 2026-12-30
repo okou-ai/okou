@@ -371,14 +371,13 @@ private class ComposerCardControls(
     val hasText: Boolean,
     val draftEmpty: Boolean,
     val placeholder: String,
-    val suggestion: String?,
+    val suggestion: ComposerFollowup?,
     val editorDescription: String,
     val voice: VoiceControls?,
     val voiceBusy: Boolean,
     val micEnabled: Boolean,
     val primaryRole: ComposerPrimaryRole,
     val sendEnabled: Boolean,
-    val onAcceptFollowup: (() -> Unit)?,
     val stopping: Boolean,
     val interactive: Boolean,
     val imeVisible: Boolean,
@@ -1014,16 +1013,15 @@ fun ChatComposerField(
             hasText = hasText,
             draftEmpty = draftEmpty,
             placeholder = placeholder,
-            suggestion = suggestion,
             editorDescription = editorDescription,
             voice = voice,
             voiceBusy = voiceBusy,
             micEnabled = micEnabled,
             primaryRole = primaryRole,
             sendEnabled = sendEnabled,
-            onAcceptFollowup =
+            suggestion =
                 suggestion?.let { prompt ->
-                    {
+                    ComposerFollowup(prompt) {
                         val editor = latestActiveInputState.value
                         if (
                             editor.text.isEmpty() &&
@@ -1573,9 +1571,9 @@ private fun ComposerInputCard(
                 )
             }
         } else {
-            val accept = controls.onAcceptFollowup.takeIf { metrics.surfaceOpen }
+            val followup = controls.suggestion.takeIf { metrics.canOpen }
             val bottom =
-                if (accept != null) {
+                if (followup != null) {
                     // The last line includes the button's touch target down to the toolbar gap.
                     OkouComposerSurfaceDefaults.openToolbarInset +
                         OkouControl.minimumTarget +
@@ -1597,6 +1595,23 @@ private fun ComposerInputCard(
                 bottomBar = trayBar,
                 bottomBarProgress = metrics.trayProgress,
                 hidesContent = !metrics.surfaceOpen || !controls.hasText,
+                followup =
+                    followup?.let { suggestion ->
+                        { expanded ->
+                            ComposerFollowupHint(
+                                suggestion = suggestion,
+                                style = metrics.textStyle,
+                                expanded = expanded,
+                                open = metrics.surfaceOpen,
+                                expansion = metrics.surfaceMotion.expansion,
+                                modifier =
+                                    Modifier.heightIn(
+                                            max = availableTextHeight - metrics.textPadding * 2,
+                                        )
+                                        .sendHint(wiring.sendMotion),
+                            )
+                        }
+                    },
             ) {
                 // Scroll state saved by Compose belongs to this orientation.
                 key(metrics.shortWindow) {
@@ -1604,7 +1619,9 @@ private fun ComposerInputCard(
                         editorKey = wiring.editorKey,
                         controller = wiring.controller,
                         mentions = wiring.mentions,
-                        placeholder = controls.suggestion ?: controls.placeholder,
+                        placeholder =
+                            if (followup != null) null
+                            else controls.suggestion?.prompt ?: controls.placeholder,
                         textPadding = metrics.textPadding,
                         modifier =
                             Modifier.fillMaxWidth()
@@ -1642,7 +1659,6 @@ private fun ComposerInputCard(
                         endPadding = 0.dp,
                         alignment = metrics.textAlignment,
                         placeholderModifier = Modifier.sendHint(wiring.sendMotion),
-                        onAcceptFollowup = accept,
                         editorModifier = { scroll ->
                             Modifier.sendSource(
                                 wiring.sendMotion,

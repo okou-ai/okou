@@ -52,6 +52,11 @@ placeholder text. Accepting it inserts editable text without sending.
 
 - In the compact capsule, show only the single-line suggestion. Tapping the
   text area opens an empty editor when the window allows expansion.
+- Move the shared first line with the caret throughout the
+  [composer transition](../shared/motion.md#shared-mobile-motion-tokens).
+  Fade in the remaining text and `Use` as the toolbar clears them. On fold,
+  retire the action immediately and reverse the motion from the visible
+  height. Typing replaces the hint immediately.
 - In the expanded editor, place a localized `Use` button after the last
   visible word. Leave the first line full width when the preview wraps.
   Move text with the button if it would otherwise sit on its own line.

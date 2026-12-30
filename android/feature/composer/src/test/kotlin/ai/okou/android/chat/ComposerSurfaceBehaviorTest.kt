@@ -6,14 +6,17 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import android.graphics.Insets
 import android.view.WindowInsets
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @Config(
     sdk = [35],
@@ -21,6 +24,12 @@ import org.robolectric.annotation.Config
     shadows = [NoOpMagnifierShadow::class],
 )
 internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
+    private val scale = mutableFloatStateOf(1f)
+    @get:Rule
+    override val compose =
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(TestMotionDurationScale(scale)),
+        )
 
     private val card
         get() = tag("chat_input_card")
@@ -50,7 +59,9 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         val target = ComposerTarget()
         compose.runOnUiThread { model.open(target) }
         compose.setSystemThemedContent {
-            ChatComposerField(model, target, conversationHost = conversationHost)
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                ChatComposerField(model, target, conversationHost = conversationHost)
+            }
         }
         test(model, target)
     }
@@ -83,6 +94,63 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
             editor.performTextInput("My own reply")
             accept.assertDoesNotExist()
             editor.assertTextEquals("My own reply")
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun aWrappedSuggestionFoldsFromItsVisibleHeightAndCanReverse() {
+        val prompt = "Review the remaining changes in these pull requests and report any blockers."
+        withField(FakeComposerConversationHost(followup = prompt)) { _, _ ->
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            val compact = cardHeight()
+            editor.performClick()
+            keyboard(300)
+            accept.assertIsDisplayed()
+            val opened = cardHeight()
+            compose.runWithManualClock {
+                keyboard(0)
+                advance(48)
+                accept.assertDoesNotExist()
+                // The old target swap dropped a full line before the fold had even started.
+                assertTrue(cardHeight() > opened - 12.dp)
+                advance(80)
+                val folding = cardHeight()
+                assertTrue(folding > compact && folding < opened)
+                editor.performClick()
+                advance(128)
+                accept.assertDoesNotExist()
+                editor.assertTextEquals("")
+                assertTrue(cardHeight() >= folding && cardHeight() < opened)
+                advance(240)
+                assertEquals(opened, cardHeight())
+                accept.assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun aSuggestionBecomesActionableWithoutWaitingForMotionAtZeroScale() {
+        scale.floatValue = 0f
+        withField(FakeComposerConversationHost(followup = "Next steps")) { _, _ ->
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            compose.runWithManualClock {
+                editor.performClick()
+                advance(64)
+                accept.assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h440dp")
+    fun aShortWindowKeepsTheSuggestionInTheCapsule() {
+        withField(FakeComposerConversationHost(followup = "Next steps")) { _, _ ->
+            val compact = cardHeight()
+            editor.performClick().assertIsFocused().assertTextEquals("")
+            desc(compose.activity.getString(R.string.composer_accept_followup)).assertDoesNotExist()
+            assertEquals(compact, cardHeight())
         }
     }
 
