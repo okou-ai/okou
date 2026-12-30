@@ -336,13 +336,19 @@ class CreditBalanceSettings(
     }
 
     fun refreshOnCreditInvalidation(billing: Boolean) {
-        if (roleCheck?.result?.isCompleted == true) roleCheck = null
         // Both cards belong to the same refresh even when one must wait for an earlier read.
         val dismissedAtStart = mutable.value.dismissedOrder
         if (canReadUsagePack()) {
             usagePackDismissedOrder = dismissedAtStart
             usagePackRead.refresh()
         }
+
+        // Keep the directory's last role check until a new admin read needs one.
+        val refreshBalance =
+            canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)
+        if (!billing && !refreshBalance) return
+
+        if (roleCheck?.result?.isCompleted == true) roleCheck = null
         if (billing) {
             billingRevision++
             // A running directory read can outlive the balance page. Queue its own follow-up
@@ -353,7 +359,7 @@ class CreditBalanceSettings(
                 refreshOrgMembers(dismissedAtStart)
             }
         }
-        if (canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)) {
+        if (refreshBalance) {
             workspaceDismissedOrder = dismissedAtStart
             workspaceCreditsRead.refresh()
         }

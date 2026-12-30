@@ -367,21 +367,26 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
 
     @Test
     fun lastDirectoryFailureSharesTheBalanceRoleRetryBudget() {
-        for (finishBalanceFirst in listOf(false, true)) {
-            checkRoleRetries(listOf(6_000L, 15_000L, 24_000L), finishBalanceFirst)
-        }
-    }
-
-    @Test
-    fun lastDirectoryFailureWaitsForTheScheduledBalanceRetry() {
+        val attempts = listOf(6_000L, 15_000L, 24_000L)
+        checkRoleRetries(attempts)
+        checkRoleRetries(attempts) { advanceUntilIdle() }
         // Billing used its first attempt before the resync. The directory exhausted at 6 s.
         checkRoleRetries(listOf(9_000L, 18_000L), billingInBackoff = true)
     }
 
+    @Test
+    fun usageChangeCannotRestartAnExhaustedRoleCheckWhileTheDirectoryIsPending() {
+        checkRoleRetries(listOf(6_000L, 15_000L, 24_000L)) { model ->
+            showAndRun(model, Dest.MemberCreditBalances)
+            advanceUntilIdle()
+            invalidate(usage)
+        }
+    }
+
     private fun checkRoleRetries(
         expected: List<Long>,
-        finishBalanceFirst: Boolean = false,
         billingInBackoff: Boolean = false,
+        beforeDirectoryFailure: suspend TestScope.(WorkspaceSettingsModel) -> Unit = {},
     ) = withSettingsApi { api, _ ->
         val service = CreditService(api.service)
         val attempts = mutableListOf<Long>()
@@ -400,7 +405,7 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         duringLastDirectoryRead(service) {
             roleUnavailable = true
             invalidate(resync)
-            if (finishBalanceFirst) advanceUntilIdle()
+            beforeDirectoryFailure(model)
         }
         advanceUntilIdle()
 
@@ -408,7 +413,10 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         assertEquals(2, service.billingReads)
         assertEquals(4, service.directoryReads)
         assertTrue(balance.value.showMemberCreditBalances)
-        assertTrue(balance.value.workspaceCredits.unavailable)
+        assertEquals(
+            balance.value.destination == Dest.CreditBalance,
+            balance.value.workspaceCredits.unavailable,
+        )
         assertTrue(balance.value.orgMembers.unavailable)
 
         roleUnavailable = false
