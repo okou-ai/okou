@@ -6392,6 +6392,7 @@
           "signIn": "ChatGPT के साथ साइन इन करें"
         },
         "planUsageNotice": "इस प्लान से चलाए गए काम इसकी उपयोग सीमा में गिने जाते हैं और Okou क्रेडिट खर्च नहीं करते।",
+        "subscriptionScopeNotice": "आपकी सदस्यता का इस्तेमाल सिर्फ़ आपके Okou क्लाउड कंप्यूटर पर आपके काम पूरे करने के लिए किया जाता है।",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },

@@ -6392,6 +6392,7 @@
           "signIn": "Sign in with ChatGPT"
         },
         "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits.",
+        "subscriptionScopeNotice": "Your subscription is used only to run your tasks on your Okou cloud computer.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },

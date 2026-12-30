@@ -6446,6 +6446,7 @@
           "signIn": "Se connecter avec ChatGPT"
         },
         "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou.",
+        "subscriptionScopeNotice": "Votre abonnement sert uniquement à exécuter vos tâches sur votre ordinateur cloud Okou.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },

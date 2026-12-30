@@ -6392,6 +6392,7 @@
           "signIn": "Melden Sie sich mit ChatGPT an"
         },
         "planUsageNotice": "Aufgaben, die über dieses Abo laufen, zählen zu dessen Nutzungslimit und verbrauchen keine Okou-Credits.",
+        "subscriptionScopeNotice": "Dein Abo wird nur für deine eigenen Aufgaben auf deinem Okou-Cloud-Computer verwendet.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
