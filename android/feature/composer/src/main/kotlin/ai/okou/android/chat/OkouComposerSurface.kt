@@ -195,29 +195,35 @@ private enum class SurfaceSlot {
     BottomBar,
 }
 
-/** Measurement history only. A follow-up can disappear on the first keystroke mid-animation. */
+/** Keep the measured height continuous when a suggestion arrives or disappears in motion. */
 private class SurfaceHeights {
     var resting = 0
     private var progress = 0f
     private var height = 0f
+    private var followingHint = false
 
     fun measure(
         compact: Int,
         expanded: Int,
         fraction: Float,
+        open: Boolean,
         hasHint: Boolean,
         transitionHeight: Int?,
     ): Int {
-        if (transitionHeight != null || fraction == 0f || fraction == 1f) {
+        if (transitionHeight != null || fraction == 0f) {
             progress = 0f
-            return transitionHeight ?: lerp(compact, expanded, fraction)
+            followingHint = false
+            return transitionHeight ?: compact
         }
-        if (!hasHint && progress == 0f) return lerp(compact, expanded, fraction)
-        // Carry the unrounded height through any change of target or direction. Only the
-        // remaining part of the existing composer animation belongs to the new content.
+        // Record ordinary frames too. A late suggestion must start from the visible height,
+        // including the first frame of a fold while the fraction is still one.
+        val settled = open && fraction == 1f
+        followingHint = hasHint || (followingHint && !settled)
         height =
             when {
-                progress == 0f -> lerp(compact.toFloat(), expanded.toFloat(), fraction)
+                settled -> expanded.toFloat()
+                !followingHint || progress == 0f ->
+                    lerp(compact.toFloat(), expanded.toFloat(), fraction)
                 fraction > progress ->
                     lerp(height, expanded.toFloat(), (fraction - progress) / (1f - progress))
                 fraction < progress -> lerp(compact.toFloat(), height, fraction / progress)
@@ -380,7 +386,14 @@ internal fun OkouComposerSurfaceLayout(
         val transitionHeight =
             motion?.transition?.measure(open, if (open) openHeight else compactHeight)
         val measuredHeight =
-            heights.measure(compactHeight, openHeight, fraction, openHint != null, transitionHeight)
+            heights.measure(
+                compactHeight,
+                openHeight,
+                fraction,
+                open = open,
+                hasHint = openHint != null,
+                transitionHeight = transitionHeight,
+            )
         // A tall keyboard can switch to the capsule while the toolbar is still
         // below the editor. Keep room for the new text and the remaining insets.
         val height =

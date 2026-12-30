@@ -26,6 +26,9 @@ import org.robolectric.annotation.GraphicsMode
 )
 internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     private val scale = mutableFloatStateOf(1f)
+    private val wrappedPrompt =
+        "Review the remaining changes in these pull requests and report any blockers."
+
     @get:Rule
     override val compose =
         createAndroidComposeRule<ComponentActivity>(
@@ -102,8 +105,7 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
     fun aWrappedSuggestionFoldsFromItsVisibleHeightAndCanReverse() {
-        val prompt = "Review the remaining changes in these pull requests and report any blockers."
-        withField(FakeComposerConversationHost(followup = prompt)) { _, _ ->
+        withField(FakeComposerConversationHost(followup = wrappedPrompt)) { _, _ ->
             val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
             val compact = cardHeight()
             editor.performClick()
@@ -142,10 +144,44 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
-    fun typingWhileAWrappedSuggestionOpensContinuesFromTheVisibleHeight() {
-        val prompt = "Review the remaining changes in these pull requests and report any blockers."
+    fun aLateWrappedSuggestionDoesNotReopenTheFoldingCard() {
+        val host = FakeComposerConversationHost()
         scale.floatValue = 3f
-        withField(FakeComposerConversationHost(followup = prompt)) { _, _ ->
+        withField(host) { _, _ ->
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            val compact = cardHeight()
+            editor.performClick()
+            keyboard(300)
+            val opened = cardHeight()
+            compose.runWithManualClock {
+                keyboard(0)
+                advance(192)
+                val folding = cardHeight()
+                assertTrue(folding > compact && folding < opened)
+                // Deliver the response early in the fold, while a second line could grow the card.
+                onIdle { host.followup = wrappedPrompt }
+                advance(32)
+                val after = cardHeight()
+                assertTrue(
+                    "Late suggestion grew the folding card from $folding to $after",
+                    after < folding,
+                )
+                accept.assertDoesNotExist()
+                advance(560)
+                assertEquals(compact, cardHeight())
+            }
+            editor.performClick()
+            accept.assertIsDisplayed()
+            assertTrue(cardHeight() > opened)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun typingWhileAWrappedSuggestionOpensContinuesFromTheVisibleHeight() {
+        scale.floatValue = 3f
+        withField(FakeComposerConversationHost(followup = wrappedPrompt)) { _, _ ->
             val compact = cardHeight()
             compose.runWithManualClock {
                 editor.performSemanticsAction(SemanticsActions.RequestFocus)

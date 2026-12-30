@@ -56,7 +56,8 @@ placeholder text. Accepting it inserts editable text without sending.
   [composer transition](../shared/motion.md#shared-mobile-motion-tokens).
   Fade in the remaining text and `Use` as the toolbar clears them. On fold,
   retire the action immediately and reverse the motion from the visible
-  height. Typing replaces the hint immediately. If the editor is still
+  height. A suggestion arriving during a fold must not make the frame
+  grow again. Typing replaces the hint immediately. If the editor is still
   opening, continue from its visible height to the draft height over the
   remaining time.
 - In the expanded editor, place a localized `Use` button after the last
