@@ -90,6 +90,19 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
+    fun choosingQwenImage35SavesTheSamePreferenceAsEarlierVersions() {
+        val model = render(ToolFixture(), qwenImage35 = true)
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").performClick()
+        text("Qwen Image 3.5").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals("alibaba/qwen-image-3/text-to-image", model.state.value.confirmedImage)
+        }
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").assertIsSelected()
+    }
+
+    @Test
     fun replacementCatalogKeepsTheHiddenSavedModelInTheValueOnly() {
         render(ToolFixture("fal-ai/flux-2-pro"))
         text("FLUX.2 Pro").assertIsDisplayed()

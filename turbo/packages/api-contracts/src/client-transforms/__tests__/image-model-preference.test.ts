@@ -82,30 +82,6 @@ describe("image preference compatibility for iOS", () => {
     );
   });
 
-  it("keeps the Qwen selection readable by installed iOS clients", () => {
-    const body = {
-      preference: {
-        ...preference,
-        selectedExpandedImageModel: "alibaba/qwen-image-3.5",
-      },
-      models: [],
-    };
-    const transforms = selectClientResponseTransforms({
-      transforms: iosResponseTransforms,
-      client: "iOS",
-      version: "0.122.1",
-      method: "GET",
-      path: "/api/v2/models",
-      status: 200,
-    });
-    const compatible = transforms.reduce<unknown>((current, entry) => {
-      return entry.transform(current);
-    }, body);
-    expect(previousModelsSchema.parse(compatible)).toMatchObject({
-      preference: { selectedImageModel: "alibaba/qwen-image-3/text-to-image" },
-    });
-  });
-
   it("preserves a previously supported expanded model", () => {
     const body = {
       ...preference,

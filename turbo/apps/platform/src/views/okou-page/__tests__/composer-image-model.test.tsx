@@ -114,6 +114,22 @@ test("The composer lists available image models by vendor priority", async () =>
 
 test("Image model guidance lets users select a model by its description", async () => {
   configureChatModel();
+  const writes: (string | null)[] = [];
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    ({ body, respond }) => {
+      writes.push(body.selectedImageModel);
+      const saved = {
+        selectedModel: "gpt-5.6-sol",
+        serviceTier: null,
+        modelSettings: {},
+        ...imageModelPreferenceFieldsFor(body.selectedImageModel),
+        updatedAt: nowDate().toISOString(),
+      };
+      context.mocks.data.userModelPreference(saved);
+      return respond(200, saved);
+    },
+  );
   await setupPage({
     context,
     path: "/",
@@ -137,6 +153,7 @@ test("Image model guidance lets users select a model by its description", async 
   expect(list.getAllByRole("option", { name: /Qwen Image/u })).toHaveLength(1);
   click(list.getByText("Chinese text, posters and graphics"));
   await waitFor(() => {
+    expect(writes).toStrictEqual(["alibaba/qwen-image-3/text-to-image"]);
     expect(picker).toHaveTextContent("Qwen Image 3.5");
   });
   click(picker);

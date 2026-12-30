@@ -21,9 +21,8 @@ import type {
 } from "@okouai/api-contracts/contracts/user-model-preference";
 import { isCatalogModelRunnable, modelCatalog$ } from "./model-catalog.service";
 import {
-  isQwenImageModel,
-  qwenImageModel,
   imageModelPreferenceFieldsFor,
+  imageModelPreferenceId,
   currentImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
 import {
@@ -33,9 +32,6 @@ import {
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { and, eq, sql } from "drizzle-orm";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { userFeatureSwitchContext } from "./feature-switches.service";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { isValidTimeZone } from "../utils";
@@ -144,14 +140,7 @@ export function userModelPreference({
     // A model retired from the catalog reads as unset rather than throwing:
     // the column is not re-validated when the catalog changes.
     const imagePreference = imageModelPreferenceFieldsFor(
-      isQwenImageModel(row?.selectedImageModel)
-        ? qwenImageModel(
-            isFeatureEnabled(
-              FeatureSwitchKey.QwenImage35,
-              await get(userFeatureSwitchContext(orgId, userId)),
-            ),
-          )
-        : row?.selectedImageModel,
+      row?.selectedImageModel,
     );
     const modelSettings = modelSettingsSchema.parse(row?.modelSettings ?? {});
     return {
@@ -278,7 +267,8 @@ export const updateUserPreferences$ = command(
 function userModelPreferenceColumns(
   preference: ModelPreferenceWrite,
 ): Partial<typeof orgMembersMetadata.$inferInsert> {
-  const selectedImageModel = currentImageModelId(preference.selectedImageModel);
+  const current = currentImageModelId(preference.selectedImageModel);
+  const selectedImageModel = current && imageModelPreferenceId(current);
   if (!("selectedModel" in preference)) {
     return { selectedImageModel };
   }

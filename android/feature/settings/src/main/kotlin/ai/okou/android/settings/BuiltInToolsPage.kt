@@ -204,11 +204,9 @@ private fun ToolSwitch(
 }
 
 private fun ImageToolOption.forQwenRollout(enabled: Boolean): ImageToolOption {
-    val previous = "alibaba/qwen-image-3/text-to-image"
-    val replacement = "alibaba/qwen-image-3.5"
-    if (id != previous && id != replacement) return this
-    val target = if (enabled) replacement else previous
-    return imageToolOptions.single { it.id == target }
+    if (!enabled || id != "alibaba/qwen-image-3/text-to-image") return this
+    val upgrade = imageToolOptions.single { it.id == "alibaba/qwen-image-3.5" }
+    return copy(title = upgrade.title, price = upgrade.price)
 }
 
 @Composable

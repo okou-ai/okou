@@ -13,6 +13,7 @@ import {
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
 import {
   imageModelPickerOptions,
+  imageModelPreferenceId,
   isQwenImageModel,
   qwenImageModel,
 } from "@okouai/api-contracts/contracts/image-models";
@@ -404,7 +405,7 @@ function useImageModelSelection({
       showUpgrade();
       return;
     }
-    onSelect(model);
+    onSelect(imageModelPreferenceId(model));
   };
   return { current, unavailable, isRestricted, handleChange, setUpgrading };
 }

@@ -13,6 +13,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -24,6 +25,7 @@ import { imageIoGenerateRoutes } from "../image-io-generate";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createImageIoTestApp,
@@ -676,6 +678,32 @@ test(
     ]);
     await image.settle(fromRun.body.generationId, successfulImage());
     await image.settle(fromMember.body.generationId, successfulImage());
+  },
+);
+
+test(
+  "a dispatched Qwen Run keeps its provider and price after the workspace switches to 3.5",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const model = "alibaba/qwen-image-3/text-to-image";
+    const image = await activeImage(model, 0);
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(
+      image.actor,
+      {
+        qwenImage35: true,
+      },
+    );
+    mockEnv("DASHSCOPE_API_KEY", undefined);
+    const fromMember = await accept(image.submit({}, image.session()), [503]);
+    expect(fromMember.body.error.code).toBe("NOT_CONFIGURED");
+    const { body } = await accept(image.submit(), [202]);
+    await image.settle(body.generationId, successfulImage());
+    await expect(
+      readGeneration(image, body.generationId),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: { model, provider: "fal", creditsCharged: 40 },
+    });
   },
 );
 

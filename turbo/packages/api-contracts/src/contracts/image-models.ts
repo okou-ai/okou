@@ -7,7 +7,6 @@ export const QWEN_IMAGE_3 = "alibaba/qwen-image-3/text-to-image";
 export const QWEN_IMAGE_35 = "alibaba/qwen-image-3.5";
 
 export const EXPANDED_IMAGE_MODELS = [
-  QWEN_IMAGE_35,
   "recraft/recraft-v4.1-vector",
   "bytedance-seed/seedream-5-5",
   "krea/krea-2-large",
@@ -43,6 +42,7 @@ const LEGACY_IMAGE_MODEL_IDS = [
 
 export const IMAGE_MODEL_IDS = [
   ...LEGACY_IMAGE_MODEL_IDS,
+  QWEN_IMAGE_35,
   ...EXPANDED_IMAGE_MODELS,
 ] as const;
 
@@ -88,6 +88,11 @@ export function qwenImageModel(enabled: boolean) {
   return enabled ? QWEN_IMAGE_35 : QWEN_IMAGE_3;
 }
 
+/** Qwen has one preference across rollouts. Only executions pin the version. */
+export function imageModelPreferenceId(model: ImageModelId) {
+  return model === QWEN_IMAGE_35 ? QWEN_IMAGE_3 : model;
+}
+
 /** Keep the preference field readable by installed native clients. */
 export const imageModelPreferenceFields = {
   selectedImageModel: zEnum(LEGACY_IMAGE_MODEL_IDS).nullable(),
@@ -97,7 +102,8 @@ export const imageModelPreferenceFields = {
 export function imageModelPreferenceFieldsFor(
   model: string | null | undefined,
 ) {
-  const selected = currentImageModelId(model);
+  const current = currentImageModelId(model);
+  const selected = current && imageModelPreferenceId(current);
   return selected !== null && isExpandedImageModel(selected)
     ? { selectedImageModel: null, selectedExpandedImageModel: selected }
     : { selectedImageModel: selected, selectedExpandedImageModel: undefined };
@@ -239,6 +245,7 @@ export function imageModelPickerOptions(
 ) {
   const models: readonly ImageModelId[] = [
     ...PUBLIC_IMAGE_MODELS,
+    QWEN_IMAGE_35,
     ...EXPANDED_IMAGE_MODELS,
   ];
   const withCurrent =

@@ -25,10 +25,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
-import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
-import { env, mockEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
@@ -1364,10 +1362,9 @@ describe("POST /api/image-io/generate", () => {
         pref.get({ headers: signIn(admin) }),
         [200],
       );
-      expect(preference.body).toMatchObject({
-        selectedImageModel: null,
-        selectedExpandedImageModel: "alibaba/qwen-image-3.5",
-      });
+      expect(preference.body.selectedImageModel).toBe(
+        "alibaba/qwen-image-3/text-to-image",
+      );
       mockEnv("DASHSCOPE_WORKSPACE_ID", "ws-image-tests");
       mockEnv("DASHSCOPE_API_KEY", "qwen-test-key");
       const storage = installStorageTracker();
@@ -1486,19 +1483,7 @@ describe("POST /api/image-io/generate", () => {
         [404],
       );
       expect(polls).toBe(0);
-      if (count) {
-        // A CLI that only requested a receipt must not strand an accepted task.
-        const cron = setupApp({
-          context,
-          routes: cronProcessBackgroundJobsRoutes,
-        })(cronProcessBackgroundJobsContract);
-        await accept(
-          cron.process({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
-      } else {
+      if (!count) {
         // The queue uses the database clock. Advance past one defer interval
         // without waiting on a real timer in the test.
         mockNow(new Date(now() - 10_000));
@@ -1508,14 +1493,18 @@ describe("POST /api/image-io/generate", () => {
         );
         expect(pending.body.status).toBe("running");
         await expect(readBalance(admin)).resolves.toBe(1000);
-        await accept(jobs.reconcile({ headers: signIn(admin), params }), [200]);
       }
+      await accept(jobs.reconcile({ headers: signIn(admin), params }), [200]);
+      const result = parseCompletedResult(
+        await readGeneration(admin, generationId),
+      );
+      await expect(readBalance(admin)).resolves.toBe(1000 - credits);
       const writes = [...storage.putKeys];
       const replay = await accept(
         jobs.reconcile({ headers: signIn(admin), params }),
         [200],
       );
-      const result = parseCompletedResult(replay.body);
+      expect(parseCompletedResult(replay.body)).toStrictEqual(result);
       expect(result).toMatchObject({
         provider: "dashscope",
         model: "alibaba/qwen-image-3.5",
