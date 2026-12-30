@@ -104,6 +104,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
+    [FeatureSwitchKey.ComposerVoiceOnly, "released"],
     [FeatureSwitchKey.AppStoreConnect, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
@@ -126,7 +127,6 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
-    FeatureSwitchKey.ComposerVoiceOnly,
     FeatureSwitchKey.ChallengeTemplates,
     FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {

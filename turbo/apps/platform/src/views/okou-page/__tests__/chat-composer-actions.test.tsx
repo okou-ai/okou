@@ -25,6 +25,7 @@ import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
+import { withDictation } from "./chat-capability-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import {
   composerModelTrigger,
@@ -270,7 +271,7 @@ test("A workspace switch hides the saved recording and ignores the previous work
       error: { code: "PROVIDER_UNAVAILABLE", message: unavailable },
     });
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   await started.promise;
   click(await findEnabledButton("Voice input"));
   click(await findEnabledButton("Transcribe"));
