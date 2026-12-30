@@ -79,7 +79,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
-    fun distantTablesListsAndQuotesStayDeferredUntilScrolledIntoView() {
+    fun aTallFinalParagraphDefersEveryEarlierBlockUntilScroll() {
         val section = mixedReply(1)
         val lines = (1..40).joinToString("  \n") { "Line $it" }
         var earlier by mutableStateOf(section)
@@ -95,7 +95,16 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         val tail = text("Line 40", substring = true)
         val bounds = tail.assertIsDisplayed().getUnclippedBoundsInRoot()
         val list = (0..7).joinToString("\n") { "- Item 1.$it" }
-        for (prefix in listOf(section, "Preface\n\n$section", section.prependIndent("> "), list)) {
+        val prefixes =
+            listOf(
+                section,
+                "Item 1.0",
+                "First\n\nSecond\n\nThird\n\nItem 1.0",
+                "Preface\n\n$section",
+                section.prependIndent("> "),
+                list,
+            )
+        for (prefix in prefixes) {
             onIdle { earlier = prefix }
             assertEquals(bounds, tail.assertIsDisplayed().getUnclippedBoundsInRoot())
             text("Item 1.0").assertDoesNotExist()
