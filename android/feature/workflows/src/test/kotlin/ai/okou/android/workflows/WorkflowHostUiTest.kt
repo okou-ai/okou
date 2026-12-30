@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileIt
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 internal fun testWorkflowDetail(
@@ -480,12 +482,22 @@ class WorkflowHostUiTest {
                         ),
                     scheduleSummary = "Daily at 18:00",
                 )
-            deliverRules(daily, sibling)
-            compose.runOnIdle { assertTrue(staleDelete()) }
+            compose.mainClock.autoAdvance = false
+            try {
+                installRules(daily, sibling)
+                compose.runOnUiThread { model.realtimeChanged(resync = true) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.state.value.detail?.automations == listOf(daily, sibling)
+                }
+                compose.runOnUiThread { assertTrue(staleDelete()) }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            dialog.assertDoesNotExist()
             assertTrue(deleted.isEmpty())
             assertFalse(model.state.value.writing)
             assertNull(model.state.value.issue)
-            dialog.assertDoesNotExist()
             compose.onNodeWithText("Daily at 18:00").assertExists()
 
             // Event condition changes under the same rule ID also invalidate an open dialog.
