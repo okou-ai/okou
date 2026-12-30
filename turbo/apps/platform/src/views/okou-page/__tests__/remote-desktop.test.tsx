@@ -63,6 +63,7 @@ vi.mock("ghostty-web", () => {
       private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
       private url?: string;
+      cols = 0;
       constructor(options: ITerminalOptions) {
         this.canvas.style.backgroundColor = options.theme?.background ?? "";
         this.canvas.style.color = options.theme?.foreground ?? "";
@@ -90,23 +91,33 @@ vi.mock("ghostty-web", () => {
         this.keyboard.focus();
       }
       hasSelection() {
-        return false;
+        return this.getSelection() !== "";
+      }
+      getSelection() {
+        const selection = window.getSelection();
+        return selection?.anchorNode &&
+          this.canvas.contains(selection.anchorNode)
+          ? selection.toString()
+          : "";
       }
       // Simulate a hit on the OSC 8 label supplied by the test peer.
       write(data: Uint8Array) {
-        const [url, label] =
-          new TextDecoder().decode(data).split("\x1b]8;;")[1]?.split("\x07") ??
-          [];
+        const text = new TextDecoder().decode(data);
+        const [url, label] = text.split("\x1b]8;;")[1]?.split("\x07") ?? [];
         if (url && label) {
           this.canvas.textContent = label;
           this.url = url;
+        } else {
+          this.canvas.textContent = text;
         }
       }
       reset() {
         this.canvas.textContent = "";
         this.url = undefined;
       }
-      resize() {}
+      resize(cols: number) {
+        this.cols = cols;
+      }
       clear() {}
       dispose() {}
     },
@@ -3637,6 +3648,41 @@ test.each([
     });
   },
 );
+
+test("a reattached terminal copies all selected URL rows without hard line breaks", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  arrangeDesktop({
+    ids: [crypto.randomUUID()],
+    requests: [],
+    onStream: stream.resolve,
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  await screen.findByLabelText("Terminal input");
+  const publish = await stream.promise;
+  const rows = [
+    "https://login.example.test/auth?state=".padEnd(80, "a"),
+    "b".repeat(80),
+    "end",
+  ];
+  await publish({ type: "output", data: btoa(rows.join("\n")) });
+  const printed = await screen.findByText(rows.join(" "));
+  window.getSelection()?.selectAllChildren(printed);
+  click(printed);
+  const menu = await screen.findByRole("dialog", {
+    name: "login.example.test",
+  });
+  click(await findFastControl("button", "Copy link", menu));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([rows.join("")]);
+  });
+});
 
 test.each(["agent", "terminal"])(
   "the %s panel offers the full destination behind a terminal link",

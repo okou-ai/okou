@@ -47,7 +47,7 @@ patchedDependencies:
     hash: 82080105f6adaf176f58b0ec2d5017702df2a069e46194cd9e1b0054f392a8bf
     path: patches/@testing-library__jest-dom@6.9.1.patch
   ghostty-web@0.4.0-next.42.gd38d376:
-    hash: b41cc480e8e95706015aa7ee033a155e36b0f2d333999ab954146a63dcc76174
+    hash: e9527cd01bddbd7134ab7c18f9e043196b4cc84384e73d386415b346f894150b
     path: patches/ghostty-web@0.4.0-next.42.gd38d376.patch
   pandoc-wasm@1.1.0:
     hash: d5af0cc10b199f0db5762e0800306f6118ec6c99491042346e127e8ff89ee6dd
@@ -914,7 +914,7 @@ importers:
         version: 0.8.3
       ghostty-web:
         specifier: 0.4.0-next.42.gd38d376
-        version: 0.4.0-next.42.gd38d376(patch_hash=b41cc480e8e95706015aa7ee033a155e36b0f2d333999ab954146a63dcc76174)
+        version: 0.4.0-next.42.gd38d376(patch_hash=e9527cd01bddbd7134ab7c18f9e043196b4cc84384e73d386415b346f894150b)
       hast-util-to-jsx-runtime:
         specifier: ^2.3.6
         version: 2.3.6
@@ -14697,7 +14697,7 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
-  ghostty-web@0.4.0-next.42.gd38d376(patch_hash=b41cc480e8e95706015aa7ee033a155e36b0f2d333999ab954146a63dcc76174): {}
+  ghostty-web@0.4.0-next.42.gd38d376(patch_hash=e9527cd01bddbd7134ab7c18f9e043196b4cc84384e73d386415b346f894150b): {}
 
   git-raw-commits@5.0.1(conventional-commits-parser@6.3.0):
     dependencies:
