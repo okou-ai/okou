@@ -166,7 +166,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 activeSession.uiState.value.ready != null
             }
             compose.openChatListSettings()
-            awaitLabel("Account and security", 5_000)
+            awaitLabel("Credit balance", 5_000)
             val ready = checkNotNull(activeSession.uiState.value.ready)
             waitMainIdle("Settings overview reads settle") {
                 ready.settings.defaultModel.state.value.let {
@@ -234,7 +234,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     @KeyboardInput
     fun settingsOverviewSignOutCancelCoversAllInputModesAndConfirmRetires() {
         withSettingsSession { focus, setMode, _, _ ->
-            val signOut = text("Sign out").performScrollTo()
+            val signOut = compose.settingsRow("Sign out")
             val signOutBounds = signOut.assertIsDisplayed().bounds()
             for ((openMode, returnMode) in modeCombinations) {
                 activateRow(focus, openMode, setMode, signOut)
@@ -284,7 +284,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         settings.enabledFeatureSwitches = listOf("_debug")
         withSettingsSession { focus, setMode, _, replaceSession ->
             val enabledReads = settings.featureSwitchReads.get()
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(
+                focus,
+                InputMode.Keyboard,
+                setMode,
+                compose.settingsRow("Developer options"),
+            )
             activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Feature switches", 5_000))
             awaitLabel("futureFeature", 5_000)
             assertEquals(enabledReads, settings.featureSwitchReads.get())
@@ -319,7 +324,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun restoredDeveloperOptionsWaitsForAccessAndReturnsToAccountOnRevocation() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         withSettingsSession { focus, setMode, _, replaceSession ->
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(
+                focus,
+                InputMode.Keyboard,
+                setMode,
+                compose.settingsRow("Developer options"),
+            )
             awaitLabel("Feature switches", 5_000)
 
             val loading = desc("Refreshing feature switches")
@@ -344,7 +354,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun restoredModelUsageKeepsLoadingUntilDataArrivesAndReturnsToSubscriptionsOnCheckFailure() {
         app.settings.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
         withSettingsSession { focus, setMode, _, replaceSession ->
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Model usage", 5_000))
+            activateRow(focus, InputMode.Keyboard, setMode, compose.settingsRow("Model usage"))
             awaitLabel("170K", 5_000)
 
             val loading = desc("Refreshing model usage")
@@ -390,7 +400,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         }
         withSettingsSession(pushDiagnostics = pushDiagnostics) { _, setMode, _, replaceSession ->
             onIdle { setMode(InputMode.Touch) }
-            val developerRow = awaitLabel("Developer options", 5_000).performScrollTo()
+            val developerRow = compose.settingsRow("Developer options")
             val overviewAnchorTop = text("Time zone").displayedBounds().top
             developerRow.performClick()
             awaitLabel("Push diagnostics", 5_000)
@@ -449,7 +459,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         }
         withSettingsSession { _, setMode, _, replaceSession ->
             onIdle { setMode(InputMode.Touch) }
-            val usageRow = awaitLabel("Model usage", 5_000).performScrollTo()
+            val usageRow = compose.settingsRow("Model usage")
             val overviewAnchorTop = text("Subscriptions").displayedBounds().top
             usageRow.performClick()
             awaitLabel("Model 01", 5_000)
@@ -563,7 +573,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             text("Credit usage").assertIsNotFocused()
 
             // Switching accounts inside Profile retires the workspace and its pending return.
-            activateRow(focus, InputMode.Touch, setMode, text("Account and security"))
+            activateRow(
+                focus,
+                InputMode.Touch,
+                setMode,
+                compose.settingsRow("Account and security"),
+            )
             awaitLabel("Close profile", 5_000)
             onIdle {
                 val auth = app.authentication as TestAuthentication

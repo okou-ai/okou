@@ -252,7 +252,11 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     }
 
     @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
+    // Compare the same top and bottom rows across the pending-to-ready handoff.
+    @Config(
+        application = FreshWorkspaceAccessApplication::class,
+        qualifiers = "en-rUS-w400dp-h2600dp",
+    )
     fun coldStartShowsLocalControlsAndCachedContentBeforeWorkspaceReads() {
         val avatar = desc("Switch workspace", substring = true)
         val filter = desc("Filter")
