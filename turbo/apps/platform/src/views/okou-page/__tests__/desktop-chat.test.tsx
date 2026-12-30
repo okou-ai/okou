@@ -75,6 +75,7 @@ import {
   acme,
   design,
   directory,
+  invited,
   switchButton,
   switchMenu,
 } from "./switcher-directory-fixture.ts";
@@ -87,6 +88,7 @@ test("the Mac window sends the selected workspace to its verified owner", async 
     return Promise.resolve();
   });
   const menu = await switchMenu();
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(false);
   expect(bridge.verify).toHaveBeenCalledWith("taylor", acme.id);
   click(await findFastControl("menuitem", design.name, menu));
   expect(bridge.manageAccount.mock.calls).toStrictEqual([
@@ -97,6 +99,36 @@ test("the Mac window sends the selected workspace to its verified owner", async 
   expect(
     within(trigger).getByRole("img", { name: acme.name }),
   ).toBeInTheDocument();
+});
+
+test("the Mac workspace sidebar keeps the window buttons in place and switches workspaces from the account menu", async () => {
+  const bridge = desktop();
+  await directory(
+    context,
+    () => {
+      return Promise.resolve();
+    },
+    { workspaceSidebar: true },
+  );
+  click(await findFastControl("button", "Hide sidebar"));
+  click(await findFastControl("button", "Show sidebar"));
+  const account = await findFastControl("button", "Taylor");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  expect(screen.queryByLabelText("Switch workspace")).toBeNull();
+  expect(
+    within(account).getByTestId("pending-invitations-badge"),
+  ).toBeInTheDocument();
+  click(account);
+  const workspace = await findFastControl("menuitem", "Switch workspace");
+  expect(workspace).toHaveTextContent(acme.name);
+  click(workspace);
+  await expect(screen.findByText(invited.name)).resolves.toBeInTheDocument();
+  expect(screen.getByText("Join")).toBeInTheDocument();
+  click(await findFastControl("menuitem", design.name));
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([
+    ["switchWorkspace", design.id],
+  ]);
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
 });
 
 test("Sign out from the avatar menu signs out the Mac instead of the embedded session", async () => {

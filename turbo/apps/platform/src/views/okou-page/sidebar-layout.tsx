@@ -80,7 +80,10 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { queuePanelOpen$ } from "../../signals/queue-page/queue-panel-state.ts";
 import { QueuePlanUpgradeDialog } from "../queue-page/queue-plan-upgrade-dialog.tsx";
 import { QueuePanel } from "../queue-page/queue-panel.tsx";
-import { isChatRoute } from "../../signals/okou-page/nav.ts";
+import {
+  isChatRoute,
+  macWorkspaceTitlebar$,
+} from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
 import { Link } from "../router/link.tsx";
@@ -674,7 +677,7 @@ function PageLayout({
       {activeRoute !== "chat" &&
         activeRoute !== "home" &&
         activeRoute !== "project" && (
-          <div className="shrink-0 empty:hidden [&_button]:mx-3 [&_button]:mt-2">
+          <div className="shrink-0 empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&_button]:mx-3 [&_button]:mt-2">
             <SidebarReveal />
           </div>
         )}
@@ -712,6 +715,7 @@ function PageLayout({
 }
 
 function AppLayoutInner({ children }: { children: ReactNode }) {
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const paletteColorTheme = useGet(paletteColorTheme$);
   const unified = useGet(workspaceSidebar$);
   const route = useGet(activeRoute$);
@@ -724,6 +728,9 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       data-slot="app-shell"
       className={cn(
         "box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-background pb-0",
+        // Fill the root's padding box. Portals and fullscreen panels still
+        // need the native safe area to keep their controls clear.
+        titlebar && "absolute inset-0",
         // The workspace's ground is the whole rail, not a thin frame, so it
         // sits one stop below the sheet in either theme.
         "md:bg-workspace-ground",

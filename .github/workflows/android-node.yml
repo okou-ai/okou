@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      ci_stable_version:
+        description: Stabilize CI-only Cargo workspace versions to 999.0.0 before hashing and building
+        required: false
+        type: boolean
+        default: false
     secrets:
       R2_ACCESS_KEY_ID:
         required: false
@@ -55,6 +60,17 @@ jobs:
             android/scripts
             crates
           persist-credentials: false
+      - name: Set stable Rust CI versions
+        if: inputs.ci_stable_version
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            echo "ci_stable_version requires source_sha to match github.sha" >&2
+            exit 2
+          fi
+          python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
       - name: Hash native sources and locked dependencies
         id: node-inputs
         if: >-

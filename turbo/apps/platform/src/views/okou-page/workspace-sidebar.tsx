@@ -12,7 +12,6 @@ import { useGet, useSet } from "ccstate-react";
 import {
   Check,
   ListFilter,
-  MessageCircle,
   Monitor,
   Package,
   Plug,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { openThreeColumnSearchDialog$ } from "../../signals/okou-page/sidebar-state.ts";
 import {
@@ -35,12 +35,16 @@ import {
   directoryFilters,
 } from "../../signals/okou-page/workspace-directory.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import {
+  macWorkspaceTitlebar$,
+  shouldHandleShortcutPress,
+} from "../../signals/okou-page/nav.ts";
 import { SearchField } from "./search-field.tsx";
 import {
   replaceSidebarSection$,
   sidebarSection$,
 } from "../../signals/route.ts";
+import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
@@ -56,9 +60,9 @@ import {
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
 
 const icons = Object.freeze({
-  chats: MessageCircle,
-  connectors: Plug,
+  chats: OkouLogomark,
   devices: Monitor,
+  connectors: Plug,
   artifacts: Package,
 });
 
@@ -67,22 +71,29 @@ function SidebarSwitches() {
   const section = useGet(sidebarSection$);
   const select = useSet(replaceSidebarSection$);
   const labels = {
-    chats: t(($) => {
-      return $.appShell.pwaNavigation.chats;
+    chats: ASSISTANT_NAME,
+    devices: t(($) => {
+      return $.agentContext.activity.computers;
     }),
     connectors: t(($) => {
-      return $.appShell.sidebar.navigation.connectors;
-    }),
-    devices: t(($) => {
-      return $.computers.devices;
+      return $.agentContext.activity.connectors;
     }),
     artifacts: t(($) => {
-      return $.appShell.sidebar.navigation.artifacts;
+      return $.artifacts.sidebar.singularTitle;
     }),
   };
+  // Three collapsed buttons and their gaps leave exactly the width of the
+  // selection, even while one label is closing and the next is opening.
   return (
     <nav
-      className="flex min-w-0 items-center gap-0.5"
+      className={cn(
+        "relative isolate flex min-w-0 items-center gap-0.5 [--step:2.125rem] @max-[16.5rem]:[--step:1.75rem] [--icon-slot:calc(var(--step)-0.125rem)]",
+        "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:-z-10 before:w-[calc(100%-3*var(--step))] before:rounded-lg before:bg-state-selected",
+        "has-[button:nth-of-type(2)[aria-pressed=true]]:before:translate-x-(--step)",
+        "has-[button:nth-of-type(3)[aria-pressed=true]]:before:translate-x-[calc(2*var(--step))]",
+        "has-[button:nth-of-type(4)[aria-pressed=true]]:before:translate-x-[calc(3*var(--step))]",
+        "motion-safe:before:transition-[translate] motion-safe:before:duration-200 motion-safe:before:ease-[ease-out]",
+      )}
       aria-label={t(($) => {
         return $.appShell.sidebar.ariaLabel;
       })}
@@ -95,13 +106,13 @@ function SidebarSwitches() {
             key={key}
             type="button"
             variant="quiet"
-            size={selected ? "sm" : "icon-sm"}
+            size="sm"
             iconSize="md"
             className={cn(
-              "text-muted-foreground",
-              selected
-                ? "min-w-0 shrink gap-1 bg-state-selected px-2 text-foreground"
-                : "shrink-0",
+              "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
+              "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
+              "aria-pressed:text-foreground hover:bg-transparent active:bg-transparent",
+              "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
@@ -144,7 +155,14 @@ function SidebarSwitches() {
             }}
           >
             <Icon />
-            {selected && <span className="truncate">{labels[key]}</span>}
+            <span
+              className={cn(
+                "min-w-0 justify-self-stretch overflow-hidden pe-1.5 text-left mask-r-from-[calc(100%-0.375rem)]",
+                !selected && "invisible",
+              )}
+            >
+              {labels[key]}
+            </span>
           </Button>
         );
       })}
@@ -160,7 +178,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
   const page = useGet(pageSignal$);
   const labels = {
     chats: t(($) => {
-      return $.appShell.sidebar.searchWorkspace;
+      return $.appShell.sidebar.workspace.searchChats;
     }),
     connectors: t(($) => {
       return $.appShell.sidebar.workspace.searchConnectors;
@@ -357,15 +375,14 @@ function ChatFilter() {
 export function WorkspaceSidebar() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   return (
     <aside
       data-testid={section === "chats" ? "chat-list-column" : undefined}
       className="flex h-full min-w-0 flex-1 flex-col bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
-        <div className="min-w-0 flex-1">
-          <OrgSwitcher />
-        </div>
+        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
         <ThreeColumnChatListToggle
           hidden={false}
           showTooltip
@@ -377,9 +394,14 @@ export function WorkspaceSidebar() {
       <div className="px-3">
         <SidebarSearch section={section} />
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-1 px-2 py-2">
+      <div className="@container flex shrink-0 items-center justify-between gap-1 px-2 py-2">
         <SidebarSwitches />
-        <div className="flex shrink-0 items-center">
+        <div
+          className={cn(
+            "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
+            section === "chats" ? "w-16" : "w-8",
+          )}
+        >
           {section === "chats" ? (
             <>
               <ProjectCreateButton />

@@ -35,13 +35,15 @@ const preferences = {
   webviewTag: false,
   devTools: false,
 };
-// Keep the workspace switcher at 46 pt. By default Electron mirrors the
-// buttons' top inset below them, moving the switcher when the inset changes.
+// Keep the safe area stable when the workspace sheet takes over the title bar.
 const chatTitleBar = {
   titleBarStyle: "hidden",
   titleBarOverlay: { height: 46 },
   trafficLightPosition: { x: 10, y: 19 },
 };
+// Align the 14 pt buttons with the first row after the sheet's 8 pt margin,
+// 1 pt border and 56 pt header. The leading edge matches the old logo.
+const workspaceButtons = { x: 29, y: 30 };
 let exiting = false;
 
 function finish(event) {
@@ -185,6 +187,14 @@ async function openChat(config, lines) {
     });
   }
   const connector = connectorHandoff(shell);
+  let workspaceTitlebar = false;
+  function setWorkspaceTitlebar(enabled) {
+    if (enabled === workspaceTitlebar || win.isDestroyed()) return;
+    workspaceTitlebar = enabled;
+    win.setWindowButtonPosition(
+      enabled ? workspaceButtons : chatTitleBar.trafficLightPosition,
+    );
+  }
   let wantsWindow = false;
   let wantsSettings = false;
   let pendingThread;
@@ -195,6 +205,7 @@ async function openChat(config, lines) {
     config,
     () => {
       connector.reset();
+      setWorkspaceTitlebar(false);
       setVersion(null);
     },
     (reason) => {
@@ -339,6 +350,10 @@ async function openChat(config, lines) {
   });
   ipcMain.on("chat:failed", (event) => {
     if (!exiting) page.authFailed(event);
+  });
+  ipcMain.on("chat:workspace-titlebar", (event, enabled) => {
+    if (isReady() && trusted(event) && typeof enabled === "boolean")
+      setWorkspaceTitlebar(enabled);
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
     if (!isReady() || !trusted(event)) return;

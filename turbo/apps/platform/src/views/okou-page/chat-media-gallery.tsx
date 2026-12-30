@@ -248,9 +248,9 @@ function ImagePreviewActions({
   const { t } = useTranslation();
   const previewEnabled = useGet(imagePreviewModeEnabled$);
   const buttonClass =
-    "pointer-events-auto hidden size-8 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
+    "pointer-events-auto hidden size-8 shrink-0 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
   return (
-    <div className="pointer-events-none absolute inset-x-2 top-2">
+    <div className="@container/image-actions pointer-events-none absolute inset-x-2 top-2">
       <ButtonGroup
         aria-label={label}
         className="ml-auto max-w-full gap-px [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100"
@@ -261,7 +261,7 @@ function ImagePreviewActions({
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-8 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
+            "grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
             previewEnabled && "xl:hidden",
           )}
         >

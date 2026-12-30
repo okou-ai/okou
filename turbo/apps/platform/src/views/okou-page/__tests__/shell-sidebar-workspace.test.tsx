@@ -202,7 +202,7 @@ test("org-switcher-002 Workspaces with placeholder logos show the default textur
     () => {
       return Promise.resolve();
     },
-    false,
+    { hasImage: false },
   );
   const trigger = await switchButton();
   const current = await within(trigger).findByRole("img", { name: acme.name });

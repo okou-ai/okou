@@ -132,7 +132,7 @@ fi
 binary_input_digest=$(
   {
     printf '%s\0%s\0' "$RUNNER_BINARY_INPUT_SCHEMA_VERSION" "$target"
-    "${SCRIPT_DIR}/context.sh" inventory "$REPO_ROOT" "$revision" || exit 1
+    "${SCRIPT_DIR}/context.sh" normalized-inventory "$REPO_ROOT" "$revision" || exit 1
     if [ -n "$cli_package" ]; then
       # Package identity contributes its actual SHA and compiled versions.
       printf 'bundled-cli\0%s\0%s\0' "$cli_sha256" "$cli_identity"
