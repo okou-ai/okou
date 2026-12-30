@@ -1,5 +1,5 @@
 import {
-  NodeShutdownError,
+  NodeControlClosedError,
   NodeTunnelError,
   type NativeTunnelLink,
   type IrohNetworkStats,
@@ -248,6 +248,7 @@ function wrapBiStream(
   let readFinished = false;
   let writeFinished = false;
   let resetCause: unknown;
+  let input!: ReadableStreamDefaultController<Uint8Array>;
   const closeListeners: (() => void)[] = [];
   const notifyClosed = () => {
     if (closed) return;
@@ -282,15 +283,20 @@ function wrapBiStream(
   };
 
   const readable = new ReadableStream<Uint8Array>({
+    start(controller) {
+      input = controller;
+    },
     async pull(controller) {
       // A failed write can reset the receive half between fragments of OPEN.
       // Reading the removed half would turn the failure into a clean EOF.
       if (resetCause !== undefined) {
+        readFinished = true;
         controller.error(resetCause);
         return;
       }
       try {
         const chunk = await bi.readChunk(DEFAULT_READ_CHUNK_BYTES);
+        if (readFinished) return;
         if (chunk === undefined) {
           readFinished = true;
           if (writeFinished) notifyClosed();
@@ -299,7 +305,7 @@ function wrapBiStream(
         }
         controller.enqueue(chunk);
       } catch (error) {
-        controller.error(failStream(error));
+        if (!readFinished) controller.error(failStream(error));
       }
     },
     cancel() {
@@ -333,6 +339,22 @@ function wrapBiStream(
   return {
     readable,
     writable,
+    readAhead: {
+      get end() {
+        return resetCause ?? (readFinished ? null : undefined);
+      },
+      finish(error) {
+        if (closed) return;
+        resetCause = error;
+        // A settled readChunk can still have its enqueue microtask pending.
+        // Drain it before closing the queue, without waiting for a blocked read.
+        queueMicrotask(() => {
+          if (closed || readFinished) return;
+          readFinished = true;
+          input.close();
+        });
+      },
+    },
     abort() {
       abortStream();
     },
@@ -470,6 +492,7 @@ export async function tryConnectBrowserSession(
   | "timed-out"
   | "peer-refused"
   | "node_shutdown"
+  | "publication_withdrawn"
   | "publication_stale"
   | "publication_unavailable"
 > {
@@ -487,7 +510,7 @@ export async function tryConnectBrowserSession(
     ) {
       return "peer-refused";
     }
-    if (error instanceof NodeShutdownError) return "node_shutdown";
+    if (error instanceof NodeControlClosedError) return error.code;
     if (
       error instanceof NodeTunnelError &&
       (error.code === "publication_stale" ||

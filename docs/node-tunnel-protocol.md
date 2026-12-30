@@ -1597,14 +1597,17 @@ rejection, Web waits for the next demand event. It skips the last rejected
 publication while the view stays open. Web never retries a generic
 `policy_denied` based on its message.
 
-A Node can close QUIC with application code 403 while a client awaits
-`welcome` or `reauthOk`. The reason `shutdown` ends the session and its
-pending control read. The same code with `access_revoked` indicates
-revocation. When the Node shuts down during hello, Web treats the diagnostics
-publication as withdrawn. A later demand requires a fresh grant for the same
-Thread and Run with a changed endpoint or epoch.
+While Web waits for `welcome` and until it takes ownership of the session,
+the QUIC application closes `(403, shutdown)` and `(0, publication_withdrawn)`
+retire the diagnostics publication. Web releases the session and waits for
+new demand. It then requires a fresh grant for the same Thread and Run with
+a changed endpoint or epoch.
 
-After `welcome`, the publisher can disappear while Web opens the Context
+Shutdown during `reauth` also ends the session and its pending control read.
+Code 403 with `access_revoked` indicates revocation. A protocol `error` reply
+retains its meaning even if its code or message matches a transport close.
+
+After handoff, the publisher can disappear while Web opens the Context
 stream or writes the initial request. Only the exact QUIC application closes
 `(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
 at this stage. Web pauses live updates until the next demand. The same
