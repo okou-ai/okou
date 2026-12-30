@@ -63,10 +63,12 @@ export function useSourcesFirstFlow(
       goTo(next);
     } else if (developer && step === "ready") {
       // Finish through the existing completion and retry page, without a task.
+      const mcpConsent = searchParams.get("mcpConsent");
       navigate(ROUTES.onboarding, {
         searchParams: new URLSearchParams({
           flow: "developer",
           skipOnboarding: "true",
+          ...(mcpConsent ? { mcpConsent } : {}),
         }),
         replace: true,
       });

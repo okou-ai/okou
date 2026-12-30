@@ -8,6 +8,7 @@ import { enableViewportZoom } from "../lib/viewport-pinch.ts";
 import { OAuthConsentPage } from "../views/oauth-consent-page/oauth-consent-page.tsx";
 import { AuthV1LoadError } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { clerk$, clerkUser$, ensureClerkUiLoaded$ } from "./auth.ts";
+import { startMcpOnboarding$ } from "./onboarding/mcp-consent.ts";
 import { logger } from "./log.ts";
 import { updatePage$ } from "./react-router.ts";
 import { createDeferredPromise, settle } from "./utils.ts";
@@ -51,6 +52,11 @@ export const setupOAuthConsentPage$ = command(
       );
       return;
     }
+
+    if (await set(startMcpOnboarding$, signal)) {
+      return;
+    }
+    signal.throwIfAborted();
 
     // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
     const uiLoad = await settle(set(ensureClerkUiLoaded$, signal), signal);
