@@ -23,7 +23,9 @@ struct ChatApprovalCard: View {
     case "approved": return String(localized: "Approved")
     case "denied": return String(localized: "Denied")
     case "expired": return String(localized: "Expired")
-    case "completed": return String(localized: "Completed")
+    case "completed":
+      return view.isConnectorAuthorization
+        ? String(localized: "Connected") : String(localized: "Completed")
     default: return String(localized: "Cancelled")
     }
   }

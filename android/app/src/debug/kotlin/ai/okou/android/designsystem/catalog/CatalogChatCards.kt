@@ -2,6 +2,7 @@ package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.R
 import ai.okou.android.chat.ApprovalSummary
 import ai.okou.android.chat.ConversationActionButtons
 import ai.okou.android.chat.ConversationActionCard
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
@@ -120,8 +122,8 @@ internal fun CatalogChatCards() {
                         },
                     status =
                         when (action.id.last()) {
-                            '4' -> "Expired"
-                            '5' -> "Completed"
+                            '4' -> stringResource(R.string.chat_approval_expired)
+                            '5' -> stringResource(R.string.chat_approval_completed)
                             else -> null
                         },
                 )
