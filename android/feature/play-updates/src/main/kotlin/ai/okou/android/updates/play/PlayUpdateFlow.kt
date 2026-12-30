@@ -157,6 +157,7 @@ private class PlayLookup {
     private var afterOutcome: PlayUpdateStatus? = null
     var result: AppUpdateInfo? = null
     var completed = false
+    var stale = false
     var expectedVersion: Int? = null
 
     val sawTransfer
@@ -231,10 +232,13 @@ private fun PlayUpdateStatus.failureFor(version: Int) = delivery?.takeIf {
 
 private fun PlayUpdateStatus.confirmedTransfer(
     info: AppUpdateInfo,
-    check: PlayCheck = PlayCheck.Available,
+    preserveBlocker: Boolean = false,
 ): PlayUpdateStatus? {
     val step = transferStep(info.activeInstall() ?: return null) ?: return null
     val version = info.availableVersionCode()
+    val offerCheck =
+        if (preserveBlocker && versionCode == version && check.blocksDownload) check
+        else PlayCheck.Available
     val delivery =
         if (step == PlayDelivery.Downloaded && failureFor(version) == PlayDelivery.InstallFailed)
             PlayDelivery.InstallFailed
@@ -243,7 +247,7 @@ private fun PlayUpdateStatus.confirmedTransfer(
         if (step == PlayDelivery.Downloading)
             UpdateProgress(info.bytesDownloaded(), info.totalBytesToDownload())
         else null
-    return PlayUpdateStatus(check, version, delivery, progress)
+    return PlayUpdateStatus(offerCheck, version, delivery, progress)
 }
 
 private fun PlayUpdateStatus.passiveOffer(
@@ -336,8 +340,9 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val current = status.delivery
         val step = transferStep(state.installStatus())
         if (current == null || current.failed) {
-            if (lookup != null || recovery != null) {
-                lookup?.record(state, step)
+            val activeLookup = lookup?.takeUnless { it.stale }
+            if (activeLookup != null || recovery != null) {
+                activeLookup?.record(state, step)
                 recovery?.record(state, step)
             } else if (step != null) {
                 recoverTransfer()
@@ -369,6 +374,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             }
             else -> return
         }
+        lookup?.stale = true
         pendingInstall = null
     }
 
@@ -401,12 +407,9 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     }
 
     private fun finishRecovery(query: PlayLookup, info: AppUpdateInfo?) {
-        val check =
-            if (query.expectedVersion != null && status.check.blocksDownload) status.check
-            else PlayCheck.Available
         val transfer =
             info
-                ?.let { status.confirmedTransfer(it, check) }
+                ?.let { status.confirmedTransfer(it, preserveBlocker = true) }
                 ?.takeIf {
                     query.expectedVersion == null || query.expectedVersion == it.versionCode
                 }
@@ -534,8 +537,8 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 next.versionCode == before.versionCode &&
                 next.check != PlayCheck.Current
         ) {
-            recovery = null
             status = status.advance(next)
+            if (status.delivery?.failed != false) settleRecovery() else recovery = null
             return
         }
         val effective = if (usePassive && next.canFinish(passive.outcome)) passive else query
