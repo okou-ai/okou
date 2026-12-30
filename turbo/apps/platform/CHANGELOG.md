@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.2.0](https://github.com/okou-ai/okou/compare/app-v1.1.2...app-v1.2.0) (2026-12-30)
+
+
+### Features
+
+* update selected devices from the workspace sidebar ([#61514](https://github.com/okou-ai/okou/issues/61514)) ([e0636f5](https://github.com/okou-ai/okou/commit/e0636f5e2e21f51c76ec3854d033f2b6f59db97b))
+
+
+### Bug Fixes
+
+* **app:** make the mac titlebar create buttons transparent at rest ([#61518](https://github.com/okou-ai/okou/issues/61518)) ([d50e985](https://github.com/okou-ai/okou/commit/d50e985bbad311ac4a74d84a8607125424cc2423))
+* **app:** match workspace loading skeletons to directory rows ([#61508](https://github.com/okou-ai/okou/issues/61508)) ([c5ef9c1](https://github.com/okou-ai/okou/commit/c5ef9c15e288d9beeb5fa361fef5921d10c7d1b7))
+* **app:** preserve spacing around the selected sidebar label ([#61512](https://github.com/okou-ai/okou/issues/61512)) ([67a519e](https://github.com/okou-ai/okou/commit/67a519edb270fe95ad8576b6b668d772f10d49a4))
+* **app:** remove footer notices from model sign-in dialogs ([#61513](https://github.com/okou-ai/okou/issues/61513)) ([52fff6c](https://github.com/okou-ai/okou/commit/52fff6c38701aef366ec039409a0209a9c01e4a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.130.0
+    * @okouai/core bumped to 8.1069.0
+    * @okouai/ui bumped to 1.40.3
+
 ## [1.1.2](https://github.com/okou-ai/okou/compare/app-v1.1.1...app-v1.1.2) (2026-12-30)
 
 
