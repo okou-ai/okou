@@ -86,7 +86,9 @@ function weekday(): Extract<WorkflowAutomationSummary, { kind: "schedule" }> {
 }
 
 test("Skills introduces the rename once and opens the same saved workflow", async () => {
-  const { base } = directory();
+  const { base, sales } = directory();
+  const schedule = weekday();
+  sales.automations = [schedule];
   await setupPage({
     context,
     path: "/workflows",
@@ -105,6 +107,12 @@ test("Skills introduces the rename once and opens the same saved workflow", asyn
   await waitFor(() => {
     expect(location.pathname).toBe(base + "/automations");
   });
+  const run = await findAction("button", "Run now");
+  expect(run).toBeEnabled();
+  expect(run.closest("[data-automation-id]")).toHaveAttribute(
+    "data-automation-id",
+    schedule.id,
+  );
   click(await findAction("link", "Skills"));
   await screen.findByText(/A skill tells Okou how to do a task/);
   expect(screen.getByText("Sales Research")).toBeInTheDocument();
