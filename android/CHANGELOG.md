@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.229.1](https://github.com/okou-ai/okou/compare/android-v0.229.0...android-v0.229.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** accept zero-padded exponents in cloud browser inputs ([#61227](https://github.com/okou-ai/okou/issues/61227)) ([7532906](https://github.com/okou-ai/okou/commit/753290647423c671548fca5674660be8ce5e6c37))
+* **android:** respect presentation template formats in the composer ([#61229](https://github.com/okou-ai/okou/issues/61229)) ([7ae9c7c](https://github.com/okou-ai/okou/commit/7ae9c7c4a208011fa2e25414877abfa82a8fc271))
+* **android:** stop queued detail refreshes from restarting exhausted retries ([#61226](https://github.com/okou-ai/okou/issues/61226)) ([d833723](https://github.com/okou-ai/okou/commit/d8337230597888046f8f7d7d016e19b39277abb0))
+
+
+### Performance Improvements
+
+* **android:** bound chat title matches in the all search preview ([#61228](https://github.com/okou-ai/okou/issues/61228)) ([d09a370](https://github.com/okou-ai/okou/commit/d09a3702732b349772eeb9a81fa8fe2dc955387a))
+* **android:** limit chat resources lookups to referenced conversations ([#61236](https://github.com/okou-ai/okou/issues/61236)) ([49d308a](https://github.com/okou-ai/okou/commit/49d308ae1ce30ed4efcb0f585f4787b32ac03ed9))
+* **android:** reuse the workspace storage key across draft edits ([#61234](https://github.com/okou-ai/okou/issues/61234)) ([64c3583](https://github.com/okou-ai/okou/commit/64c35835000f90cabb7224ed7faf75cc5a763b30))
+
 ## [0.229.0](https://github.com/okou-ai/okou/compare/android-v0.228.3...android-v0.229.0) (2026-12-29)
 
 

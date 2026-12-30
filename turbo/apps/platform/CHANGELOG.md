@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1391.2](https://github.com/okou-ai/okou/compare/app-v0.1391.1...app-v0.1391.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **app:** close the mac title bar drag gap at the workspace border ([#61251](https://github.com/okou-ai/okou/issues/61251)) ([a27d55d](https://github.com/okou-ai/okou/commit/a27d55dc79c929e337df139f67cd7e2bac3bad22))
+
 ## [0.1391.1](https://github.com/okou-ai/okou/compare/app-v0.1391.0...app-v0.1391.1) (2026-12-29)
 
 

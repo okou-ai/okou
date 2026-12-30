@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.8](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.7...desktop-browser-extension-v0.3.8) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop-browser-extension:** retire old runner page commands ([#61252](https://github.com/okou-ai/okou/issues/61252)) ([f7feb20](https://github.com/okou-ai/okou/commit/f7feb20b59ca568898d70529784ee7643f9fbdef))
+
 ## [0.3.7](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.6...desktop-browser-extension-v0.3.7) (2026-12-29)
 
 
