@@ -1290,6 +1290,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal.throwIfAborted();
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
+      set(registries.chatActions.subscribe$, signal);
       set(registries.artifactCardSignals.subscribe$, signal);
       set(registries.elicitationActionCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);

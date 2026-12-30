@@ -161,7 +161,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun imagesInHistoricalLinksOpenOnlyTheImageWithoutAnApproval() {
+    fun imagesInHistoricalLinksOpenTheirOrdinaryWebDestination() {
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
         val pngBytes = testPngBytes()
         val openedImages = mutableListOf<String>()
@@ -219,8 +219,15 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 val tableImage = hasContentDescription("Table banner") and hasClickAction()
                 waitExists(tableImage, 5_000)
                 assertUnavailableCards(0)
-                node(tableImage).clickAndExpect { assertTrue(openedLinks.isEmpty()) }
-                assertEquals(listOf(imageRef, imageRef), openedImages)
+                node(tableImage).clickAndExpect {
+                    assertEquals(2, openedLinks.size)
+                    openedLinks.forEach { link ->
+                        val url = (link as ConversationLink.Web).url
+                        assertEquals("/connectors/github/connect", url.encodedPath)
+                        assertEquals("threadId=$otherThreadId", url.encodedQuery)
+                    }
+                    assertTrue(openedImages.isEmpty())
+                }
                 val passages =
                     conversationMarkdownFindPassages(
                         source = paragraph,

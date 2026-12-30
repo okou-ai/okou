@@ -361,6 +361,40 @@ test.each([{ status: 200 }, { status: 404 }] as const)(
   },
 );
 
+test("Two occurrences of a verified mail action share the batch read and review", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchOutlookDraft(2)],
+  ]);
+  const batchId = "b0000000-0000-4000-a000-000000000001";
+  const stored = installBatchRefApi(
+    context,
+    [[batchId, { mailDraftIds: [first, second], title: "Repeated review" }]],
+    mailbox.drafts,
+  );
+  const url = batchMailRefUrl(context, batchId);
+  const wire = await streamingBatchChat();
+  wire.chunk(`${url}\n\nPlease check again.\n\n`);
+  await screen.findByText("Repeated review");
+  expect(stored.reads).toStrictEqual([batchId]);
+  wire.chunk(`[Review again](${url})\n\n`);
+  await waitFor(() => {
+    expect(screen.getAllByText("Repeated review")).toHaveLength(2);
+  });
+  const cards = screen.getAllByTestId("mail-draft-batch-card-shell");
+  for (const card of cards) {
+    await within(card).findByText("2 emails");
+  }
+  expect(stored.reads).toStrictEqual([batchId]);
+  const panel = await openBatch(cards[1]!);
+  await findBatchSendButton(panel, "Send 2 emails");
+  await closeBatch(panel);
+  expect(stored.reads).toStrictEqual([batchId, batchId]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("A short batch link reads its stored batch once and becomes the same review card while an unavailable one cannot open a review", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);

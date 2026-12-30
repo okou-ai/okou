@@ -66,9 +66,9 @@ test.each(["denied", "expired", "cancelled", "completed"] as const)(
       context,
       actionLink + "\n\nSame request\n\n" + actionLink,
     );
-    const copies = await screen.findAllByText(
-      new RegExp("^" + status + "$", "iu"),
-    );
+    const copies = await screen.findAllByText((text) => {
+      return text.toLowerCase() === status;
+    });
     expect(copies).toHaveLength(2);
     expect(screen.queryByText(/1 hour/i)).toBeNull();
     expect(screen.queryByLabelText(/more options/i)).toBeNull();

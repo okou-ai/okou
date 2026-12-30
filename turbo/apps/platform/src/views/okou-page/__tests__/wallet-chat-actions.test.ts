@@ -145,7 +145,9 @@ test.each(["expired", "cancelled", "denied", "completed"] as const)(
     await chatWithActions(context, actionLink);
     const card = await approvalCard(view.dialog.title);
     expect(
-      card.getByText(new RegExp("^" + status + "$", "iu")),
+      card.getByText((text) => {
+        return text.toLowerCase() === status;
+      }),
     ).toBeInTheDocument();
     expect(card.queryByText("Review")).toBeNull();
     expect(card.queryByText(/Task queued/u)).toBeNull();

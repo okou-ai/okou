@@ -1,4 +1,4 @@
-import { onRef } from "../utils.ts";
+import { detach, Reason } from "../utils.ts";
 import {
   createMailDraftCardSignalsRegistry,
   type MailDraftSignals,
@@ -112,42 +112,42 @@ function createMailReview(
   view$: Computed<Promise<ChatActionView | null>>,
 ) {
   const mail$ = state<Review | null>(null);
-  const bindMail$ = onRef(
-    command(
-      async ({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
-        const view = await get(view$);
-        signal.throwIfAborted();
-        if (
-          !descriptor.threadId ||
-          view?.status !== "pending" ||
-          view.request.actionType !== "email.review"
-        ) {
-          return;
-        }
-        const args = view.request.arguments;
-        const drafts = createMailDraftCardSignalsRegistry(descriptor.threadId);
-        if ("batchId" in args) {
-          const batches = createMailDraftBatchCardSignalsRegistry(
-            descriptor.threadId,
-            drafts,
-          );
-          const batch = set(batches.register$, args.batchId);
-          set(batches.subscribe$, signal);
-          set(mail$, { batch });
-        } else {
-          const draft = set(drafts.register$, {
-            mailDraftId: args.draftId,
-            originalUrl: descriptor.originalUrl,
-            href: descriptor.originalUrl,
-          });
-          set(drafts.subscribe$, signal);
-          set(mail$, { draft });
-        }
-      },
-    ),
-  );
+  const prepare$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const view = await get(view$);
+    signal.throwIfAborted();
+    if (
+      !descriptor.threadId ||
+      view?.status !== "pending" ||
+      view.request.actionType !== "email.review"
+    ) {
+      return;
+    }
+    const args = view.request.arguments;
+    const drafts = createMailDraftCardSignalsRegistry(descriptor.threadId);
+    if ("batchId" in args) {
+      const batches = createMailDraftBatchCardSignalsRegistry(
+        descriptor.threadId,
+        drafts,
+      );
+      const batch = set(batches.register$, args.batchId);
+      set(batches.subscribe$, signal);
+      set(mail$, { batch });
+    } else {
+      const draft = set(drafts.register$, {
+        mailDraftId: args.draftId,
+        originalUrl: descriptor.originalUrl,
+        href: descriptor.originalUrl,
+      });
+      set(drafts.subscribe$, signal);
+      set(mail$, { draft });
+    }
+  });
   return {
-    bindMail$,
+    // The thread registry owns a single subscription even if the same
+    // action is mounted in multiple messages or in both panes.
+    subscribeMail$: command(({ set }, signal: AbortSignal) => {
+      detach(set(prepare$, signal), Reason.Deferred);
+    }),
     mail$: computed((get) => {
       return get(mail$);
     }),
@@ -172,6 +172,7 @@ function createApprovalIcon(view$: Computed<Promise<ChatActionView | null>>) {
 function guardDecision(
   send$: Command<Promise<void>, [ChatActionDecision, object, AbortSignal]>,
 ) {
+  // Exclude competing choices across separate occurrences of this action.
   const saving$ = state(false);
   const submit$ = command(
     async (
@@ -333,7 +334,13 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
 }
 export type ChatActionSignals = ReturnType<typeof createChatActionSignals>;
 export function createChatActionRegistry() {
-  return createCardSignalsRegistry((d: ActionDescriptor) => {
-    return d.actionId;
-  }, createChatActionSignals);
+  return createCardSignalsRegistry(
+    (d: ActionDescriptor) => {
+      return d.actionId;
+    },
+    createChatActionSignals,
+    (signals) => {
+      return signals.subscribeMail$;
+    },
+  );
 }

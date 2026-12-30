@@ -88,7 +88,6 @@ export function ApprovalCard({
     decide,
     view,
   } = state;
-  const bindMail = useSet(signals.bindMail$);
   const mail = useGet(signals.mail$);
   if (
     signals.threadId &&
@@ -96,7 +95,7 @@ export function ApprovalCard({
     view.request.actionType === "email.review"
   ) {
     return (
-      <div ref={bindMail}>
+      <div>
         {mail &&
           ("draft" in mail ? (
             <MailDraftCard signals={mail.draft} />
