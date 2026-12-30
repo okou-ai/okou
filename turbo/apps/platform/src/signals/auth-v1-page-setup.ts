@@ -1,15 +1,20 @@
 import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../i18n/index.ts";
+import { managedByDesktop } from "../lib/desktop-chat.ts";
 import { enableViewportZoom } from "../lib/viewport-pinch.ts";
 import {
   AuthV1Page,
   type AuthV1PageMode,
 } from "../views/auth-v1/auth-v1-page.tsx";
 import {
+  buildSignInRedirectUrl,
   clerk$,
+  clerkUser$,
   ensureClerkUiLoaded$,
   readActiveSessionContinuation,
+  resolveAppAuthUrl,
+  resolveAppUrl,
   resolveAuthBrandContext,
 } from "./auth.ts";
 import { updateDocumentTitle$ } from "./document-title.ts";
@@ -81,3 +86,35 @@ function setupAuthV1Page(mode: AuthV1PageMode) {
 
 export const setupSignInV1Page$ = setupAuthV1Page("sign-in");
 export const setupSignUpV1Page$ = setupAuthV1Page("sign-up");
+
+// Remove this redirect once senders have stopped issuing the old links and
+// outstanding links have drained. Only the validated destination survives.
+export const redirectLegacySignIn$ = command(
+  async ({ get }, signal: AbortSignal) => {
+    const target = buildSignInRedirectUrl(location.search, location.hash);
+    // Clear the credential before a same-origin navigation can send it as the referrer.
+    window.history.replaceState(window.history.state, "", location.pathname);
+    if (managedByDesktop()) {
+      return;
+    }
+
+    const path = new URL(target).pathname.toLowerCase().replace(/\/+$/, "");
+    const redirectUrl =
+      path === ROUTES.legacySignInToken ? resolveAppUrl() : target;
+    const [clerk, user] = await Promise.all([get(clerk$), get(clerkUser$)]);
+    signal.throwIfAborted();
+    const session = clerk.session;
+    if (user && session?.status === "active" && !session.currentTask) {
+      window.location.replace(redirectUrl);
+      return;
+    }
+    window.location.replace(
+      resolveAppAuthUrl(
+        session?.currentTask
+          ? `/sign-in/tasks/${session.currentTask.key}`
+          : ROUTES.signIn,
+        { redirectUrl },
+      ),
+    );
+  },
+);
