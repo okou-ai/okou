@@ -710,6 +710,10 @@ test("Searching from a pinned dashboard switches computers without changing the 
     screen.findByText("No matching devices"),
   ).resolves.toBeInTheDocument();
   await fill(search, "MAC");
+  // Filtering can move the shorter list away from a stationary pointer.
+  const match = screen.getByRole("option", { name: /Studio Mac/ });
+  await user.hover(match);
+  await user.unhover(match);
   await user.keyboard("{Enter}");
   await expect(
     findFastControl("tab", "Studio Mac · Dashboard"),

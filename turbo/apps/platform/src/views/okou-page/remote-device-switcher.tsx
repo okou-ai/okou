@@ -97,6 +97,7 @@ function DeviceList({ currentId }: { readonly currentId: string }) {
       inline
       open
       autoHighlight
+      keepHighlight
       items={devices}
       itemToStringValue={(device) => {
         return device.displayName;
