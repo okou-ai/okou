@@ -602,6 +602,8 @@ const syncCurrentChatThreadDocumentTitle$ = command(
   },
 );
 
+export const discardOptimisticChatThreadEvent$ = threadEdits.discard$;
+
 export const registerOptimisticChatThreadEvent$ = command(
   ({ get, set }, input: OptimisticChatThreadEventInput) => {
     const event: OptimisticChatThreadEvent = {
