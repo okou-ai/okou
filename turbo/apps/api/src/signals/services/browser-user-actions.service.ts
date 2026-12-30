@@ -1453,10 +1453,7 @@ function submittedValueMatchesField(
   return (
     "value" in entry &&
     !("observedValue" in entry) &&
-    !("observedColor" in entry) &&
-    (!("targets" in field) ||
-      entry.value === "" ||
-      Array.from(entry.value).length === field.targets.length)
+    !("observedColor" in entry)
   );
 }
 
@@ -1474,17 +1471,26 @@ function submittedValues(
       return [entry.key, entry];
     }),
   );
-  if (
-    input.values.some((entry) => {
-      const field = allowed.get(entry.key);
-      return !field || !submittedValueMatchesField(field, entry);
-    })
-  ) {
-    return failure(
-      400,
-      "BROWSER_USER_ACTION_INVALID_VALUES",
-      "Submitted values do not match the requested fields",
-    );
+  for (const entry of input.values) {
+    const field = allowed.get(entry.key);
+    if (!field || !submittedValueMatchesField(field, entry)) {
+      return failure(
+        400,
+        "BROWSER_USER_ACTION_INVALID_VALUES",
+        "Submitted values do not match the requested fields",
+      );
+    }
+    if (
+      "targets" in field &&
+      "value" in entry &&
+      entry.value !== "" &&
+      Array.from(entry.value).length !== field.targets.length
+    ) {
+      return conflict(
+        `Enter exactly ${field.targets.length} characters for this field.`,
+        "BROWSER_USER_ACTION_INVALID_VALUE",
+      );
+    }
   }
   if (
     payload.target.fields.some((field) => {

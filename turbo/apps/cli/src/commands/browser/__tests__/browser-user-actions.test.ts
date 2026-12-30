@@ -368,6 +368,30 @@ describe("okou browser user-action commands", () => {
     expect(JSON.stringify(sent)).not.toContain("@e");
   });
 
+  it.each([
+    { key: "", target: "#private", property: "key" },
+    { key: "name", target: "  ", property: "target" },
+  ])(
+    "reports the invalid $property on a single field following a group",
+    async ({ key, target, property }) => {
+      await expect(
+        requestFields(
+          { ...codeField, targets: ["@e1", "@e2"] },
+          { key, label: "Name", fieldKind: "text", required: true, target },
+        ),
+      ).rejects.toThrow("process.exit called");
+      const output = consoleError.mock.calls.flat().join("\n");
+      expect(JSON.parse(output)).toMatchObject({
+        error: {
+          code: "BROWSER_INPUT_INVALID_FIELD",
+          message: expect.stringContaining(`--field 2: ${property} must be`),
+        },
+      });
+      expect(output).not.toContain("#private");
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("explains how to use individual controls when grouping is disabled", async () => {
     server.use(
       http.get("*/api/feature-switches/enabled", () => {

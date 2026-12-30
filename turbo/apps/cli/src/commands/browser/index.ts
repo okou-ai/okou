@@ -118,6 +118,10 @@ const browserInputFieldsOptionSchema = array(browserInputFieldOptionSchema)
   .min(1)
   .max(BROWSER_USER_ACTION_MAX_FIELDS)
   .superRefine((fields, context) => {
+    // Zod skips target normalization on fields with string validation errors.
+    if (context.issues.length > 0) {
+      return;
+    }
     const keys = new Set<string>();
     let count = 0;
     for (const [index, field] of fields.entries()) {

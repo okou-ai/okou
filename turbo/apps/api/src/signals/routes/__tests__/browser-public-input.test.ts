@@ -605,8 +605,21 @@ test("fills one code across six exact controls alongside an independent field", 
   });
   expect(verified.fields[1]?.control.maxLength).toBe(40);
   expect(JSON.stringify(verified)).not.toContain("backendNodeId");
-  await accept(current.apply([{ key: "code", value: "12345" }]), [400]);
-  await accept(current.apply([{ key: "code", value: "1234567" }]), [400]);
+  const mismatch = await accept(
+    current.apply([{ key: "code", checked: true, observedChecked: false }]),
+    [400],
+  );
+  expect(mismatch.body.error.code).toBe("BROWSER_USER_ACTION_INVALID_VALUES");
+  for (const value of ["12345", "1234567"]) {
+    const invalid = await accept(
+      current.apply([{ key: "code", value }]),
+      [409],
+    );
+    expect(invalid.body.error).toMatchObject({
+      code: "BROWSER_USER_ACTION_INVALID_VALUE",
+      message: "Enter exactly 6 characters for this field.",
+    });
+  }
   expect(page.events).toStrictEqual([]);
   const result = await accept(
     current.apply([
