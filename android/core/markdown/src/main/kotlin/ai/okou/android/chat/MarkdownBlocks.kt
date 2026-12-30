@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,7 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
@@ -288,8 +293,45 @@ fun MarkdownBlocks(
 // for prose while keeping tables, code, and nested lists intact.
 private const val BlocksPerColumn = 3
 
-private class MeasuredColumns {
+// The reverse list consumes a drag or fling delta before publishing its new offset.
+// If one step can outrun the half-screen buffer, extend the rows before the list
+// uses a partial height to advance to the previous message.
+class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnection {
+    internal val mounted = mutableSetOf<MeasuredColumns>()
+    internal var advance = 0
+        private set
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (available.y > viewportHeight / 2) {
+            advance = available.y.toInt()
+            for (columns in mounted) columns.extendIfPartial()
+        }
+        return Offset.Zero
+    }
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        advance = 0
+        return Offset.Zero
+    }
+}
+
+val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
+
+internal class MeasuredColumns : RemeasurementModifier {
     var first = Int.MAX_VALUE
+    private lateinit var layout: Remeasurement
+
+    override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
+        layout = remeasurement
+    }
+
+    fun extendIfPartial() {
+        if (first in 1 until Int.MAX_VALUE) layout.forceRemeasure()
+    }
 }
 
 @Composable
@@ -309,15 +351,23 @@ private fun MarkdownLayout(
     val measured = remember { MeasuredColumns() }
     val demand = remember(measureFromEnd) { derivedStateOf(measureFromEnd) }
     val footnotes = LocalMarkdownFootnotes.current
-    SubcomposeLayout(modifier) { constraints ->
+    val scroll = LocalMarkdownScrollAhead.current
+    if (scroll != null) {
+        DisposableEffect(scroll, measured) {
+            scroll.mounted.add(measured)
+            onDispose { scroll.mounted.remove(measured) }
+        }
+    }
+    SubcomposeLayout(modifier.then(measured)) { constraints ->
         // The reference itself handles the return request, so it must be composed first.
         val required = if (footnotes?.returnTo != null) Int.MAX_VALUE else demand.value
+        val advance = scroll?.advance ?: 0
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val columns = mutableListOf<Placeable>()
         var height = 0
         var width = 0
         for (group in (count - 1) / BlocksPerColumn downTo 0) {
-            if (group < measured.first && height >= required) break
+            if (group < measured.first && height - advance >= required) break
             val start = group * BlocksPerColumn
             val placeable =
                 subcompose(group) {

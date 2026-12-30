@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,21 +26,29 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         position: LazyListState,
         highlight: ConversationFindHighlight? = null,
         links: ConversationLinkActions? = null,
+        olderRowHeight: Dp = 16.dp,
     ) {
         CompositionLocalProvider(LocalInputModeManager provides touch) {
             BoxWithConstraints(Modifier.width(320.dp).height(280.dp)) {
                 val height = constraints.maxHeight
-                LazyColumn(state = position, reverseLayout = true) {
+                val scrollAhead = remember(height) { MarkdownScrollAhead(height) }
+                LazyColumn(
+                    Modifier.nestedScroll(scrollAhead),
+                    state = position,
+                    reverseLayout = true,
+                ) {
                     item { Spacer(Modifier.height(16.dp)) }
                     item(key = entry.key) {
-                        ConversationMessageRow(
-                            entry,
-                            findHighlight = highlight,
-                            links = links,
-                            measureFromEnd = { position.replyHeightFromEnd(1, height) },
-                        )
+                        CompositionLocalProvider(LocalMarkdownScrollAhead provides scrollAhead) {
+                            ConversationMessageRow(
+                                entry,
+                                findHighlight = highlight,
+                                links = links,
+                                measureFromEnd = { position.replyHeightFromEnd(1, height) },
+                            )
+                        }
                     }
-                    item { Spacer(Modifier.height(16.dp)) }
+                    item { Spacer(Modifier.height(olderRowHeight)) }
                 }
             }
         }
@@ -82,6 +93,32 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
                 LazyListState(position.firstVisibleItemIndex, position.firstVisibleItemScrollOffset)
         }
         assertEquals(bounds, cell.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun oneLargeDragDoesNotSkipTheUnmeasuredPartOfTheReply() {
+        val body = (1..90).joinToString("\n\n") { "Paragraph $it" }
+        val entry = ConversationMessage(testReply(body))
+        val position = LazyListState(1)
+        compose.setOkouContent {
+            Box(Modifier.height(160.dp)) { Timeline(entry, position, olderRowHeight = 640.dp) }
+        }
+        text("Paragraph 90").assertIsDisplayed()
+        text("Paragraph 1").assertDoesNotExist()
+        val list = compose.onNode(hasScrollAction())
+        list.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, height / 3f))
+        }
+        val start = onIdle { position.firstVisibleItemScrollOffset }
+        val distance = onIdle { position.layoutInfo.viewportSize.height * 3 }
+        list.performTouchInput { moveBy(Offset(0f, distance.toFloat())) }
+        onIdle {
+            assertEquals(1, position.firstVisibleItemIndex)
+            assertEquals(start + distance, position.firstVisibleItemScrollOffset)
+        }
+        list.performTouchInput { cancel() }
+        text("Paragraph 1").assertDoesNotExist()
     }
 
     @Test

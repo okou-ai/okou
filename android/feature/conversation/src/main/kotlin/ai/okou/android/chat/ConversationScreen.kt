@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1421,6 +1422,8 @@ fun ConversationRoute(
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         val viewportHeight = constraints.maxHeight
+                        val scrollAhead =
+                            remember(viewportHeight) { MarkdownScrollAhead(viewportHeight) }
                         val emptyViewport =
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
@@ -1429,6 +1432,7 @@ fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,
                             LocalHtmlViewport provides htmlViewport,
+                            LocalMarkdownScrollAhead provides scrollAhead,
                             LocalMarkdownTableWidthCache provides tableWidthCache,
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
@@ -1444,6 +1448,7 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
+                                    .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
                                     .focusable()
