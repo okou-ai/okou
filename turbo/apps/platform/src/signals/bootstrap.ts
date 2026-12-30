@@ -24,7 +24,10 @@ import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
-import { setupWorkspaceSidebar$ } from "./okou-page/workspace-directory.ts";
+import {
+  revealHomeDirectory$,
+  setupWorkspaceSidebar$,
+} from "./okou-page/workspace-directory.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
@@ -137,7 +140,7 @@ import { NotFoundPage } from "../views/not-found-page.tsx";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
 
-import { setupThreadNumberShortcuts$ } from "./okou-page/thread-number-shortcuts.ts";
+import { setupShortcutDisplayMode$ } from "./okou-page/shortcut-display-mode.ts";
 import { setupKeyboardShortcutHints$ } from "./keyboard-shortcut-hints.ts";
 import { setupChatThreadFilterShortcut$ } from "./okou-page/chat-thread-filter-selection.ts";
 import { setupChatThreadPinShortcuts$ } from "./chat-page/chat-thread-pin-shortcuts.ts";
@@ -156,10 +159,7 @@ import {
 } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
 import { captureDiscordApprovalFragment$ } from "./okou-page/discord-oauth-approval.ts";
-import {
-  mobileChatViewport$,
-  setupPwaNavigation$,
-} from "./okou-page/pwa-navigation.ts";
+import { setupPwaNavigation$ } from "./okou-page/pwa-navigation.ts";
 import { setupPwaMePage$ } from "./okou-page/pwa-me-page-setup.ts";
 import {
   initBootstrapPhaseTiming$,
@@ -212,21 +212,6 @@ function setupAuthSidebarPageWrapper(
 ) {
   return setupAuthPageWrapper(setupSettingsParamAfterStableRoute(setupPage));
 }
-
-const setupAuthenticatedPwaMePage$ =
-  setupAuthSidebarPageWrapper(setupPwaMePage$);
-
-const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(mobileChatViewport$)) {
-    set(stopPanel$);
-  }
-  await set(
-    get(mobileChatViewport$)
-      ? setupAuthenticatedPwaMePage$
-      : setupNotFoundPage$,
-    signal,
-  );
-});
 
 const workspacePanelRoute = {
   setupSidebar$: setupWorkspaceSidebar$,
@@ -426,7 +411,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.me,
     ...workspacePanelRoute,
-    setup: setupPwaMeRoute$,
+    setup: setupAuthSidebarPageWrapper(setupPwaMePage$),
   },
   {
     path: ROUTES.connectorPermissions,
@@ -628,6 +613,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     ...workspacePanelRoute,
+    onNavigate$: revealHomeDirectory$,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 
@@ -761,10 +747,6 @@ export const startup$ = computed((get) => {
   return get(initialLoad$);
 });
 
-export const retryStartup$ = command(() => {
-  location.reload();
-});
-
 const completeBootstrap$ = command(
   async (
     { set },
@@ -777,6 +759,7 @@ const completeBootstrap$ = command(
     set(markBootstrapLocaleInitCompleted$);
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
+    set(setupShortcutDisplayMode$, signal);
 
     // The entry point must replace the startup screen even when loading
     // switches fails. Leave the rejection intact for the entrance handler.
@@ -809,7 +792,6 @@ const completeBootstrap$ = command(
       set(registerServiceWorker$, signal),
       set(setupNotificationListener$, signal),
 
-      set(setupThreadNumberShortcuts$, signal),
       set(setupKeyboardShortcutHints$, signal),
       set(setupChatThreadFilterShortcut$, signal),
       set(setupChatThreadPinShortcuts$, signal),

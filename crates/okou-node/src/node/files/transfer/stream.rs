@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 use super::{
-    Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, frame, verify,
+    Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, block, frame, verify,
     verify_version,
 };
 use crate::node::files::{Error, native::HostUpload};
@@ -17,6 +17,7 @@ use crate::node::files::{Error, native::HostUpload};
 mod tests;
 
 pub(super) const BUFFER: usize = 256 * 1024;
+const CHUNK: usize = 1024 * 1024;
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
 // literal JSON string authorizes publication in okou-transfer/1.
@@ -67,15 +68,15 @@ pub(super) async fn digest(
 // is reading, and the receiver needs no stage until it finds a difference.
 pub(super) async fn destination_digest(
     path: &std::path::Path,
-    existing: Option<&std::fs::Metadata>,
+    existing: Option<&rustix::fs::Stat>,
 ) -> Result<Option<[u8; 32]>, TransferError> {
     let Some(old) = existing else {
         return Ok(None);
     };
-    let Some(mut file) = super::open_basis(path, Some(old)).await? else {
+    let Some(mut file) = super::open_basis(path, old).await? else {
         return Ok(None);
     };
-    Ok(Some(digest(&mut file, old.len()).await?))
+    Ok(Some(digest(&mut file, old.st_size as u64).await?))
 }
 
 pub(super) async fn receive_checked(
@@ -145,9 +146,9 @@ pub(super) async fn receive_checked(
 async fn confirm_source(
     writer: &mut (impl AsyncWrite + Unpin),
     path: &Path,
-    source: &LocalFile,
+    meta: &std::fs::Metadata,
 ) -> Result<(), TransferError> {
-    if let Err(error) = verify(path, &source.meta).await {
+    if let Err(error) = verify(path, meta).await {
         frame::write_json(writer, &SOURCE_CHANGED).await?;
         return Err(error.into());
     }
@@ -167,7 +168,7 @@ pub(super) async fn send(
         io.write_all(&hash).await?;
         io.flush().await?;
         if frame::read_json::<bool>(&mut io).await? {
-            confirm_source(&mut io, path, &source).await?;
+            confirm_source(&mut io, path, &source.meta).await?;
             frame::write_json(&mut io, &UNCHANGED).await?;
             return Ok(Outcome::Skipped);
         }
@@ -175,8 +176,8 @@ pub(super) async fn send(
     }
     let (reader, mut writer) = tokio::io::split(io);
     commit(reader, async {
-        copy(&mut source, &mut writer).await?;
-        confirm_source(&mut writer, path, &source).await?;
+        copy(source.file, size, &mut writer).await?;
+        confirm_source(&mut writer, path, &source.meta).await?;
         Ok(writer)
     })
     .await?;
@@ -184,18 +185,69 @@ pub(super) async fn send(
 }
 
 pub(super) async fn copy(
-    source: &mut LocalFile,
+    file: tokio::fs::File,
+    size: u64,
     writer: &mut (impl AsyncWrite + Unpin),
-) -> Result<(), TransferError> {
-    let size = source.meta.len();
+) -> Result<u64, TransferError> {
+    if size > block::MAX_BYTES {
+        return send_chunks(file.into_std().await, size, writer).await;
+    }
     if size != 0 {
         let capacity = size.min(BUFFER as u64) as usize;
-        let mut data = BufReader::with_capacity(capacity, (&mut source.file).take(size));
+        let mut data = BufReader::with_capacity(capacity, file.take(size));
         if tokio::io::copy_buf(&mut data, writer).await? != size {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Source truncated").into());
         }
     }
-    Ok(())
+    Ok(size)
+}
+
+// Read and compress just one chunk on a blocking worker. The next read waits
+// for the write, and commit_then can still interrupt either await on failure.
+async fn send_chunks(
+    mut file: std::fs::File,
+    mut left: u64,
+    writer: &mut (impl AsyncWrite + Unpin),
+) -> Result<u64, TransferError> {
+    let mut raw = vec![0; CHUNK];
+    let mut encoder = zstd::bulk::Compressor::new(1)?;
+    let mut payload = 0;
+    while left > 0 {
+        let len = left.min(CHUNK as u64);
+        let encoded;
+        (file, raw, encoder, encoded) = tokio::task::spawn_blocking(move || {
+            let (data, _) = raw.split_at_mut(len as usize);
+            std::io::Read::read_exact(&mut file, data)?;
+            let encoded = compress_chunk(&mut encoder, data)?;
+            Ok::<_, io::Error>((file, raw, encoder, encoded))
+        })
+        .await
+        .map_err(io::Error::other)??;
+        let data = encoded.as_deref().unwrap_or(raw.split_at(len as usize).0);
+        if block::packed(len) {
+            writer.write_u32(data.len() as u32).await?;
+        }
+        writer.write_all(data).await?;
+        payload += data.len() as u64;
+        left -= len;
+    }
+    Ok(payload)
+}
+
+fn compress_chunk(
+    encoder: &mut zstd::bulk::Compressor<'_>,
+    data: &[u8],
+) -> io::Result<Option<Vec<u8>>> {
+    if !block::packed(data.len() as u64) {
+        return Ok(None);
+    }
+    // A noisy prefix only skips its own chunk on mixed files.
+    if let Some(sample) = data.get(..16 * 1024)
+        && block::compress(encoder, sample)?.is_none()
+    {
+        return Ok(None);
+    }
+    block::compress(encoder, data)
 }
 
 enum Phase {
@@ -287,8 +339,21 @@ fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> TransferError {
 pub(super) async fn read_data(
     io: &mut (impl AsyncRead + Unpin),
     stage: &mut Upload,
-    mut left: u64,
-) -> crate::node::files::Result<()> {
+    size: u64,
+) -> crate::node::files::Result<u64> {
+    let mut left = size;
+    if size > block::MAX_BYTES {
+        let mut decoder = block::Decoder::default();
+        let mut payload = 0;
+        while left > 0 {
+            let len = left.min(CHUNK as u64);
+            let (data, encoded) = decoder.read(io, len as usize).await?;
+            stage.write(&data).await?;
+            payload += encoded;
+            left -= len;
+        }
+        return Ok(payload);
+    }
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {
         let (chunk, _) = buf.split_at_mut(left.min(BUFFER as u64) as usize);
@@ -296,7 +361,7 @@ pub(super) async fn read_data(
         stage.write(chunk).await?;
         left -= chunk.len() as u64;
     }
-    Ok(())
+    Ok(size)
 }
 
 // The receiver knows the local outcome even if the sender has gone away.

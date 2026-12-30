@@ -1,5 +1,6 @@
 //! Streaming transfers over an authenticated svc:fs upgrade.
 
+mod block;
 mod stream;
 pub mod tree;
 
@@ -16,6 +17,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::header::{HeaderName, HeaderValue};
 use hyper::{Method, StatusCode, Version};
 use hyper_util::rt::TokioIo;
+use rustix::fs::Stat;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -96,6 +98,16 @@ impl From<&Metadata> for Stamp {
     }
 }
 
+impl From<&Stat> for Stamp {
+    fn from(meta: &Stat) -> Self {
+        Self {
+            size: meta.st_size as u64,
+            mtime: meta.st_mtime,
+            mtime_ns: meta.st_mtime_nsec as u32,
+        }
+    }
+}
+
 impl Stamp {
     fn modified(self) -> super::Result<SystemTime> {
         if self.mtime_ns >= 1_000_000_000 {
@@ -130,13 +142,7 @@ impl Stamp {
 }
 
 /// Existing contents are optional and only need to support sequential reads.
-async fn open_basis(
-    path: &Path,
-    existing: Option<&Metadata>,
-) -> super::Result<Option<tokio::fs::File>> {
-    let Some(old) = existing else {
-        return Ok(None);
-    };
+async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::File>> {
     match tokio::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -159,7 +165,7 @@ impl Destination {
         let stamp = Stamp::from(meta);
         // A direct copy saves a round trip for small files, but replacing
         // a read-only file would fail even when its contents match.
-        if stamp.mtime_ns == 0 && stamp.size <= 4096 && !meta.permissions().readonly() {
+        if stamp.mtime_ns == 0 && stamp.size <= 4096 && meta.st_mode & 0o222 != 0 {
             return None;
         }
         Some(stamp)
@@ -406,8 +412,11 @@ async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {
     verify_version(before, &tokio::fs::metadata(path).await?)
 }
 
-fn verify_version(before: &Metadata, current: &Metadata) -> super::Result<()> {
-    if FileVersion::from(current) != FileVersion::from(before) {
+fn verify_version(
+    before: impl Into<FileVersion>,
+    current: impl Into<FileVersion>,
+) -> super::Result<()> {
+    if current.into() != before.into() {
         return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
     Ok(())

@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.233.0](https://github.com/okou-ai/okou/compare/android-v0.232.0...android-v0.233.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+## [0.232.0](https://github.com/okou-ai/okou/compare/android-v0.231.1...android-v0.232.0) (2026-12-30)
+
+
+### Features
+
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+
+
+### Bug Fixes
+
+* **android:** keep queued refreshes within the shared read retry budget ([#61391](https://github.com/okou-ai/okou/issues/61391)) ([5753d5c](https://github.com/okou-ai/okou/commit/5753d5c5cf094e7bdde8349e42cfd6bfcaebd31a))
+* **android:** keep voice sends responsive and wait for all attachments ([#61467](https://github.com/okou-ai/okou/issues/61467)) ([3f8af8f](https://github.com/okou-ai/okou/commit/3f8af8fd7902471a3e1a8753a2b35195ba21e0c6))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.231.1](https://github.com/okou-ai/okou/compare/android-v0.231.0...android-v0.231.1) (2026-12-30)
 
 

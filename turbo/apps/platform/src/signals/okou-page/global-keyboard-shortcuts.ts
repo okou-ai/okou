@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
+import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
@@ -19,7 +20,7 @@ import {
   type GlobalShortcutBindings,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
   canTogglePanelPin$,
   canToggleWorkspacePanel$,
@@ -47,6 +48,14 @@ export const desktopMenuChatList$ = computed((get) => {
   return get(storedChatListHidden$) ? "hidden" : "shown";
 });
 
+// Remote desktop and terminal sessions own their keyboard input.
+function sessionOwnsKeyboard(event: KeyboardEvent) {
+  return (
+    event.target instanceof HTMLCanvasElement ||
+    event.target instanceof HTMLTextAreaElement
+  );
+}
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
@@ -58,18 +67,26 @@ export const setupChatListShortcut$ = command(
     };
     const sectionBindings: GlobalShortcutBindings = {};
     for (const [index, section] of sidebarSections.entries()) {
-      sectionBindings["alt+" + String(index + 1)] = {
-        shouldHandle: canSwitch,
-        run: () => {
-          set(replaceSidebarSection$, section);
-          set(showChatSidebar$, signal);
-        },
+      const { alt, desktop } = sidebarSectionShortcuts(index);
+      const run = () => {
+        set(replaceSidebarSection$, section);
+        set(showChatSidebar$, signal);
       };
+      sectionBindings[alt] = { shouldHandle: canSwitch, run };
+      if (desktop) {
+        sectionBindings[desktop] = {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return canSwitch(event) && !sessionOwnsKeyboard(event);
+          },
+          run,
+        };
+      }
     }
     setupGlobalShortcut(
       {
         ...sectionBindings,
-        [GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar.binding]: {
+        searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
           run: async () => {
@@ -87,7 +104,7 @@ export const setupChatListShortcut$ = command(
             search?.select();
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
+        toggleChatList: {
           allowInEditableTarget: true,
           shouldHandle: () => {
             return get(desktopChatList$);
@@ -98,6 +115,11 @@ export const setupChatListShortcut$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );
@@ -153,7 +175,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
     }
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding]: {
+        toggleWorkspacePanel: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return (
@@ -164,15 +186,13 @@ export const setupGlobalKeyboardShortcuts$ = command(
             return set(toggleWorkspacePanel$, signal);
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin.binding]: {
+        togglePanelPin: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return (
               shouldHandleShortcutPress(event) &&
               !(event.ctrlKey && event.getModifierState("AltGraph")) &&
-              // Remote desktop and terminal sessions own their keyboard input.
-              !(event.target instanceof HTMLCanvasElement) &&
-              !(event.target instanceof HTMLTextAreaElement) &&
+              !sessionOwnsKeyboard(event) &&
               get(canTogglePanelPin$)
             );
           },
@@ -180,22 +200,17 @@ export const setupGlobalKeyboardShortcuts$ = command(
             set(togglePanelPin$);
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
+        newChat: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
           run: actions.newChat,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.newProject.binding]: {
+        newProject: {
           allowInEditableTarget: true,
-          shouldHandle: (event) => {
-            return (
-              GLOBAL_KEYBOARD_SHORTCUTS.newProject.isEnabled() &&
-              shouldHandleShortcutPress(event)
-            );
-          },
+          shouldHandle: shouldHandleShortcutPress,
           run: actions.newProject,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
+        searchWorkspace: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return (
@@ -204,11 +219,16 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: actions.searchWorkspace,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding]: {
+        showShortcuts: {
           run: actions.showShortcuts,
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

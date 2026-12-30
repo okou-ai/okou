@@ -1,3 +1,4 @@
+import { SIDEBAR_ICON_SLOT_CLASS } from "./sidebar-surface.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Edit, HandHeart } from "lucide-react";
@@ -7,8 +8,7 @@ import {
   agentChatPageActive$,
 } from "../../signals/active-route.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { workspaceNewChatOptions$ } from "../../signals/okou-page/nav.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { Link } from "../router/link.tsx";
 import {
   forYouSummary$,
@@ -50,16 +50,15 @@ function RestingShortcutHint({ label }: { label: string | null }) {
 
 /** New chat leads the conversation list; suggestions have their own entry. */
 export function OkouChatListRow() {
+  const shortcuts = useGet(shortcuts$);
   const active = useGet(agentChatPageActive$);
-  const options = useGet(workspaceNewChatOptions$);
   const { t } = useTranslation();
 
-  const newChat = GLOBAL_KEYBOARD_SHORTCUTS.newChat;
+  const newChat = shortcuts.newChat;
   const shortcutLabel = getShortcutLabel(newChat.binding);
   return (
     <Link
       pathname={ROUTES.home}
-      options={options}
       aria-current={active ? "page" : undefined}
       aria-keyshortcuts={newChat.ariaKeyShortcuts}
       className={cn(
@@ -68,7 +67,7 @@ export function OkouChatListRow() {
         active ? "bg-state-selected font-medium" : "hover:bg-state-hover",
       )}
     >
-      <span className="flex w-8 shrink-0 items-center justify-center px-2">
+      <span className={SIDEBAR_ICON_SLOT_CLASS}>
         {/* The rail entry carries the Okou mark, so New chat reads as an action. */}
         <Edit aria-hidden className="size-4 shrink-0 opacity-70" />
       </span>
@@ -77,7 +76,7 @@ export function OkouChatListRow() {
           return $.chat.newChat;
         })}
       </span>
-      <RestingShortcutHint label={shortcutLabel} />
+      {shortcutLabel && <RestingShortcutHint label={shortcutLabel} />}
     </Link>
   );
 }
@@ -112,7 +111,7 @@ export function ForYouChatListRow({
         touch && "min-h-11 px-3",
       )}
     >
-      <span className="flex w-8 shrink-0 items-center justify-center px-2">
+      <span className={SIDEBAR_ICON_SLOT_CLASS}>
         <HandHeart
           aria-hidden
           className="size-4 shrink-0 text-nav-copy-muted"

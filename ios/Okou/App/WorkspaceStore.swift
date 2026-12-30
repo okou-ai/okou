@@ -142,12 +142,11 @@ final class WorkspaceStore {
     client: client, didFail: { [weak self] in self?.handle($0) })
   lazy var composerTemplates = ComposerTemplateSource(
     commands: commands, store: resources.store,
-    switches: resources.featureSnapshot.confirmedValue,
     didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
-    sync: sync, graph: resources.store, didFail: { [weak self] in self?.handle($0) })
+    sync: sync, resources: resources, didFail: { [weak self] in self?.handle($0) })
   /// Previews of results opened from workspace search, which belong to no chat.
   lazy var searchArtifacts = MessageArtifactStore(
     service: commands.artifacts, webURL: webURL, markdown: messageMarkdown,
@@ -339,7 +338,6 @@ final class WorkspaceStore {
     let composer = ComposerDraftStore(
       target: .workspace, commands: commands, graph: resources.store,
       repository: draftRepository, storage: draftStorage, localDraft: localDraft,
-      featureSwitches: resources.featureSnapshot.confirmedValue,
       didFail: { [weak self] in self?.handle($0) }, voiceCapture: voiceCapture?(.workspace),
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     // Preserve input entered before the workspace composer was prepared.

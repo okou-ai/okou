@@ -393,6 +393,7 @@ enum class UpdateDefaultModelPreferenceSelectedImageModel {
     FAL_AI_BYTEDANCE_SEEDREAM_V4_TEXT_TO_IMAGE,
     @SerialName("fal-ai/nano-banana-2") FAL_AI_NANO_BANANA_2,
     @SerialName("google/nano-banana-2-lite") GOOGLE_NANO_BANANA_2_LITE,
+    @SerialName("alibaba/qwen-image-3.5") ALIBABA_QWEN_IMAGE_3_5,
     @SerialName("recraft/recraft-v4.1-vector") RECRAFT_RECRAFT_V4_1_VECTOR,
     @SerialName("bytedance-seed/seedream-5-5") BYTEDANCE_SEED_SEEDREAM_5_5,
     @SerialName("krea/krea-2-large") KREA_KREA_2_LARGE,
@@ -426,6 +427,7 @@ enum class UpdateImageModelPreferenceSelectedImageModel {
     FAL_AI_BYTEDANCE_SEEDREAM_V4_TEXT_TO_IMAGE,
     @SerialName("fal-ai/nano-banana-2") FAL_AI_NANO_BANANA_2,
     @SerialName("google/nano-banana-2-lite") GOOGLE_NANO_BANANA_2_LITE,
+    @SerialName("alibaba/qwen-image-3.5") ALIBABA_QWEN_IMAGE_3_5,
     @SerialName("recraft/recraft-v4.1-vector") RECRAFT_RECRAFT_V4_1_VECTOR,
     @SerialName("bytedance-seed/seedream-5-5") BYTEDANCE_SEED_SEEDREAM_5_5,
     @SerialName("krea/krea-2-large") KREA_KREA_2_LARGE,
@@ -1184,6 +1186,7 @@ data class UserPreferences(
     val `timezone`: String?,
     val `locale`: UserPreferencesLocale?,
     val `supportedLocales`: List<UserPreferencesSupportedLocalesItem>,
+    val `shortcuts`: Map<String, Map<String, String?>>? = null,
     val `sendMode`: UserPreferencesSendMode,
     val `cloudBrowserEnabledByDefault`: Boolean,
     val `theme`: UserPreferencesTheme?,
@@ -1235,6 +1238,19 @@ enum class UpdatePreferencesRequestLocale {
 }
 
 @Serializable
+enum class UpdatePreferencesRequestShortcutsPlatform {
+    @SerialName("mac") MAC,
+    @SerialName("windows") WINDOWS,
+    @SerialName("linux") LINUX,
+}
+
+@Serializable
+data class UpdatePreferencesRequestShortcuts(
+    val `platform`: UpdatePreferencesRequestShortcutsPlatform,
+    val `overrides`: Map<String, String?>,
+)
+
+@Serializable
 enum class UpdatePreferencesRequestSendMode {
     @SerialName("enter") ENTER,
     @SerialName("cmd-enter") CMD_ENTER,
@@ -1278,6 +1294,7 @@ enum class UpdatePreferencesRequestDebugRunDuration {
 data class UpdatePreferencesRequest(
     val `timezone`: String? = null,
     val `locale`: UpdatePreferencesRequestLocale? = null,
+    val `shortcuts`: UpdatePreferencesRequestShortcuts? = null,
     val `sendMode`: UpdatePreferencesRequestSendMode? = null,
     val `cloudBrowserEnabledByDefault`: Boolean? = null,
     val `theme`: UpdatePreferencesRequestTheme? = null,

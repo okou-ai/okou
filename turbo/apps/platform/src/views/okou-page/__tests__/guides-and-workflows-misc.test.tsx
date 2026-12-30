@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
   computerUseHostSchema,
@@ -715,9 +716,10 @@ test("A prefetched feature guide renders without fetching and route navigation d
 const standup =
   "Set up a daily standup report that pulls data from GitHub, Sentry, Axiom, and Plausible every morning, generates a pptx, and posts it to #team-updates";
 
-async function visitIdeas(path: string) {
+async function visitIdeas(path: string, asSkills = false) {
   const available = [
     "github",
+    "gitlab",
     "sentry",
     "axiom",
     "plausible",
@@ -754,7 +756,12 @@ async function visitIdeas(path: string) {
       }),
     });
   });
-  await setupPage({ context, path, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
+  });
   return await screen.findByRole("searchbox");
 }
 
@@ -772,6 +779,28 @@ async function activeDraft(prompt: string) {
     expect(window.location.pathname).toBe("/");
   });
 }
+
+test.each([
+  { enabled: false, noun: "workflow" },
+  { enabled: true, noun: "skill" },
+])(
+  "the GitLab idea prepares an Okou $noun and keeps Zapier terminology",
+  async ({ enabled, noun }) => {
+    const search = await visitIdeas("/ideas", enabled);
+    await fill(search, "Zapier");
+    const zapier = await ideaCard("Zapier → Okou migration");
+    expect(new URL(zapier.href).searchParams.get("prompt")).toContain(
+      "Zapier workflows",
+    );
+    await fill(search, "GitLab");
+    click(await ideaCard("GitLab to GitHub migration helper"));
+    await activeDraft(
+      "Set up a " +
+        noun +
+        " that mirrors GitLab issues to GitHub issues and notifies on Slack when new items are synced",
+    );
+  },
+);
 
 test("ideas-page-009 the standup card opens its exact prompt with Enter", async () => {
   const search = await visitIdeas("/ideas");

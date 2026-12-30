@@ -50,11 +50,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Let new web users choose a developer task and set up computers, phone access or apps.",
     enabled: false,
   },
-  [FeatureSwitchKey.DeveloperOnboarding]: {
-    maintainer: "ming@okou.ai",
+  [FeatureSwitchKey.WorkflowAsSkills]: {
+    maintainer: "lancy@okou.ai",
     description:
-      "Offer subscription and local computer setup on the developer onboarding link.",
-    enabled: true,
+      "Show workflows as Skills in the app. Existing workflows and automations keep working.",
+    enabled: false,
   },
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
@@ -69,11 +69,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.TerminalColorThemes]: {
-    maintainer: "ethan@okou.ai",
-    description: "Match Terminal and Agent colors to your workspace theme.",
-    enabled: true,
-  },
   [FeatureSwitchKey.LocalCodingAgents]: {
     maintainer: "ethan@okou.ai",
     description: "Show Agent sessions above the home composer.",
@@ -86,6 +81,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.CustomShortcuts]: {
+    maintainer: "ethan@okou.ai",
+    description: "Customize keyboard shortcuts in installed desktop apps.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ThreadRecents]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -93,23 +93,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.SmoothMailDraftExpansion]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Wait for each email draft to load before expanding its row in a batch.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ComposerVoiceOnly]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Keep recordings as audio and hide transcription in the chat composer.",
-    enabled: true,
-  },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.QwenImage35]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
+    enabled: false,
   },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
@@ -118,27 +112,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerImageCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Browse posters, illustrations and custom image templates by category in the composer.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChallengeTemplates]: {
     maintainer: "scarlettx@okou.ai",
     description:
       "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
     enabled: false,
-  },
-  [FeatureSwitchKey.HolidayTemplates]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Open Christmas templates from the Create card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.NewYear]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Open New Year templates from the Create card.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
@@ -293,12 +271,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
-  [FeatureSwitchKey.PresentationColorThemes]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Preview presentation templates from card color swatches, remember confirmed themes in local storage, and sync template card covers, swatches, and direct selection.",
-    enabled: true,
-  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -315,12 +287,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description: "Enable the DocuSign e-signature connector",
     enabled: false,
-  },
-  [FeatureSwitchKey.AppStoreConnect]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Manage Apple app listings, TestFlight builds, reviews and releases.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChromeWebStoreOAuth]: {
     maintainer: "lancy@okou.ai",

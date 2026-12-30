@@ -14,7 +14,11 @@ import {
   type ChatEventUserMessage,
 } from "@okouai/db/schema/chat-event";
 import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tools";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
 import { and, eq } from "drizzle-orm";
 
@@ -334,6 +338,10 @@ const materializeActiveInputPrompt$ = command(
     const templatePrompt = resolveThreadGenerationTemplates({
       explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
+      workflowAsSkills: isFeatureEnabled(
+        FeatureSwitchKey.WorkflowAsSkills,
+        args.featureSwitchContext,
+      ),
       includeManagedImageInstructions: disabledImageGeneration === undefined,
     });
     const prompt = integration ? integration.prompt : projection.agentPrompt;

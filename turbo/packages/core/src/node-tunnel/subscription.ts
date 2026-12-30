@@ -1,23 +1,20 @@
-import { NodeTunnelError } from "./session";
+import { NodeTransportClosedError, NodeTunnelError } from "./session";
+import { wasmCause, wasmStreamCause, type WasmCause } from "./wasm-error";
 
 type SubscriptionService = "svc:agent:context" | "svc:resources";
 type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
 
-// Match only complete readChunk rejections from okou-tunnel-wasm. Other
-// transports can reject with arbitrary messages, including peer-supplied text.
-const readCauses = [
-  "publication_withdrawn",
-  "node_shutdown",
-  "peer_closed",
-  "timeout",
-  "local_close",
-  "connection_reset",
-  "connection_lost",
-  "stream_reset",
-  "closed_stream",
-  "zero_rtt_rejected",
-  "local_reset",
-] as const;
+type StreamCause = WasmCause | "unknown";
+
+function streamCause(phase: SubscriptionPhase, cause: unknown): StreamCause {
+  // Opening includes reading the OPEN reply before writing the request.
+  if (phase === "opening") {
+    return (
+      wasmStreamCause(cause) ?? wasmCause("open_bi failed", cause) ?? "unknown"
+    );
+  }
+  return wasmCause("stream read error", cause) ?? "unknown";
+}
 
 export class NodeSubscriptionError extends Error {
   constructor(
@@ -25,17 +22,17 @@ export class NodeSubscriptionError extends Error {
       service: SubscriptionService;
       phase: SubscriptionPhase;
       owner_closed: boolean;
-      read_cause?: (typeof readCauses)[number] | "unknown";
+      opening_cause?: StreamCause;
+      read_cause?: StreamCause;
     },
-    options?: ErrorOptions,
   ) {
-    super("Node subscription failed", options);
+    super("Node subscription failed");
     // The publisher can stop before the browser learns the Run ended.
-    // Rejecting as an abort still lets the reader pause stale statistics.
+    // Rejecting as an abort still lets the caller pause stale statistics.
+    const cause = diagnostics.opening_cause ?? diagnostics.read_cause;
     const publisherClosed =
       diagnostics.service === "svc:agent:context" &&
-      (diagnostics.read_cause === "publication_withdrawn" ||
-        diagnostics.read_cause === "node_shutdown");
+      (cause === "publication_withdrawn" || cause === "node_shutdown");
     this.name =
       diagnostics.owner_closed || publisherClosed
         ? "AbortError"
@@ -53,20 +50,20 @@ export function createNodeSubscription(
     // A local reset can also reject with a protocol error. Decide ownership
     // here, before releasing the session can trigger another cancellation.
     const ownerClosed = signal.aborted;
-    if (!ownerClosed && cause instanceof NodeTunnelError) {
+    let kind: StreamCause;
+    if (cause instanceof NodeTransportClosedError) {
+      kind = cause.closeCause;
+    } else if (!ownerClosed && cause instanceof NodeTunnelError) {
       return cause;
+    } else {
+      kind = streamCause(phase, cause);
     }
-    const diagnostics = { service, phase, owner_closed: ownerClosed };
-    if (phase === "opening") {
-      return new NodeSubscriptionError(diagnostics, { cause });
-    }
-    // Keep raw read errors out of Sentry's linked Error.cause chain too.
-    const readCause = readCauses.find((kind) => {
-      return cause === `iroh-wasm stream read error: ${kind}`;
-    });
+    // Never attach the raw rejection to Sentry's linked Error.cause chain.
     return new NodeSubscriptionError({
-      ...diagnostics,
-      read_cause: readCause ?? "unknown",
+      service,
+      phase,
+      owner_closed: ownerClosed,
+      ...(phase === "opening" ? { opening_cause: kind } : { read_cause: kind }),
     });
   }
 

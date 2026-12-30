@@ -1125,8 +1125,10 @@ it as unsupported before offering or skipping the file.
   On `false`, continue with the full payload, including when the receiver
   has write access but lacks read permission. Reject an unsupported check
   or malformed reply. Without the header, proceed directly to the payload.
-- The sender streams exactly `size` raw bytes, checks that the source is
-  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
+- The sender streams exactly `size` logical bytes. Send files up to 8 MiB
+  as raw bytes and larger files in [chunks](#large-file-compression).
+  The sender rechecks the source and sends the JSON string `"commit"` or
+  `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of
   stream, incomplete records and source changes discard the unpublished stage.
 - The receiver flushes the stage, sets its modification time, syncs it and
@@ -1144,6 +1146,23 @@ After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
 its local result if the receipt cannot be delivered. A single-file transfer
 never changes transport on failure.
+
+#### Large-file compression
+
+Both `okou-transfer/1` and `okou-tree/1` split each file larger than 8 MiB
+into consecutive 1 MiB chunks. The last chunk can be shorter. Derive each
+chunk's logical length from the remaining file size.
+
+Encode each chunk independently. For chunks of at least 4 KiB, send a
+four-byte big-endian payload length followed by the payload. A length equal
+to the logical length means raw bytes. A smaller positive length means a
+Zstandard frame. Send a tail below 4 KiB as raw bytes without a prefix.
+Count length prefixes as control bytes.
+
+Reject zero or oversized lengths. Bound decoding by the logical length
+and require that many output bytes. Write each chunk to the unpublished
+stage before reading the next. A bad or incomplete chunk aborts the stage.
+The sender verifies the source and commits once per file or tree batch.
 
 #### Native tree transfer
 
@@ -1176,28 +1195,33 @@ directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
 and close bottom-up as soon as their last operation finishes.
-The sender only keeps directory cursors for the current traversal and
-opens regular files as needed. Before reading a digest or file data,
-reopen without following a replacement link and verify the open file
-against the offered version.
+The sender keeps directory cursors for the current traversal. A nonempty
+regular file can be skipped by precise metadata even without read access.
+Probe reported zero lengths for EOF before offering the file. For every
+digest or copy, open without following a replacement link and verify the
+open file against the offered version before reading. A denied read fails
+the transfer.
 
-After upgrade the source streams depth-first arrays of up to 256 entries
-in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
+After upgrade the source streams the manifest in depth-first order. Each
+manifest frame starts with a four-byte big-endian compressed length followed
+by a Zstd frame containing up to 64 KiB of UTF-8 JSON. Bound the compressed
+length by `ZSTD_compressBound(65536)` before allocating. Enforce the decoded
+limit during decompression, even for frames without a content size.
+
+Each array contains 1 to 256 entries. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
 than 2,048 entries and the root directory is still open. A short array ends
-the window, including when the next entry would exceed the frame size.
+the window, including when the next entry would exceed the decoded size.
 Reject frames exceeding the frame or window entry limits before preparing
 them, and reject depth, name, or attribute errors during manifest preparation
 before requesting file data or mutating the destination.
-Never send an empty array. Offered file sizes do not limit the manifest.
+Offered file sizes do not limit the manifest.
 
 Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
 the same units, numeric ranges and validation as single-file offers.
-`{"sameAttrs":["next",12]}` offers a 12-byte file using the modification
-time and mode of the preceding regular file in the same array. The first
-regular file in every array must carry its own attributes. A link
-contains a name and literal UTF-8 target. The string `"leave"` closes one
-directory. For example, a directory containing a file and a link is one array.
+A link contains a name and literal UTF-8 target. The string `"leave"` closes
+one directory. A decoded manifest for a directory with a file and a link
+looks like this.
 
 ```json
 [
@@ -1218,8 +1242,9 @@ empty directories. Never descend through child links. Create a symbolic link
 only if its name was absent at inspection and is still free at commit. Skip
 an existing link only if its version and literal target still match. Reject
 other conflicts. Source hard links are copied as independent files. A source
-enumeration failure can send `{"scanError":"…"}` in place of
-the next array. EOF before the root is complete indicates interruption.
+enumeration failure can send `{"scanError":"…"}` in the next compressed
+manifest frame in place of the array. EOF before the root is complete
+indicates interruption.
 
 Reject known destination conflicts before requesting any file data for the
 window. This includes a link offered over a non-link or a different literal
@@ -1250,8 +1275,9 @@ four-byte big-endian encoded length followed by the block. If compression
 reduces its size, send a Zstandard frame. Otherwise send the original block.
 A length equal to the expected size means raw bytes. A smaller length means
 Zstandard. Reject zero, larger lengths and decoded sizes that do not match
-exactly. Limit decoding to the expected size. Other batches use the original
-file bytes with no length prefix, including single files over 8 MiB.
+exactly. Limit decoding to the expected size. Batches below 4 KiB use raw
+bytes without a length prefix. A file over 8 MiB follows the
+[large-file rules](#large-file-compression).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
@@ -1577,6 +1603,13 @@ pending control read. The same code with `access_revoked` indicates
 revocation. When the Node shuts down during hello, Web treats the diagnostics
 publication as withdrawn. A later demand requires a fresh grant for the same
 Thread and Run with a changed endpoint or epoch.
+
+After `welcome`, the publisher can disappear while Web opens the Context
+stream or writes the initial request. Only the exact QUIC application closes
+`(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
+at this stage. Web pauses live updates until the next demand. The same
+two closes during snapshot reads also pause updates quietly. Other
+connection losses remain reportable.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

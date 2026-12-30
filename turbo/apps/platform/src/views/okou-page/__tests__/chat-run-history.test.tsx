@@ -652,6 +652,63 @@ test("dismissing statistics during the handshake releases the tunnel and allows 
   expect(sentry.reports).toStrictEqual([]);
 });
 
+function subscriptionReports(sentry: ReturnType<typeof context.mocks.sentry>) {
+  return Promise.all(
+    sentry.reports.map(async (report) => {
+      const event = await sentry.initializations[0]?.options?.beforeSend?.(
+        { type: undefined },
+        {
+          originalException: report.type === "exception" ? report.error : null,
+        },
+      );
+      return event?.contexts?.node_subscription;
+    }),
+  );
+}
+
+test.each([
+  { reason: "publication_withdrawn", reports: [] },
+  { reason: "node_shutdown", reports: [] },
+  {
+    reason: "timeout",
+    reports: [
+      {
+        service: "svc:agent:context",
+        phase: "opening",
+        owner_closed: false,
+        opening_cause: "timeout",
+      },
+    ],
+  },
+])(
+  "statistics pause and can reconnect after $reason while waiting for OPEN",
+  async ({ reason, reports }) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    const network = context.mocks.browser.networkState(true);
+    const run = crypto.randomUUID();
+    const node = mockLiveDiagnostics(run, speedSample(24));
+    const opening = node.stallNextDiagnosticsOpen();
+    await show(
+      [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+      [run],
+    );
+    const pane = transcript(await screen.findByText("Reading order"));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    const panel = within(await screen.findByRole("dialog"));
+    opening.reject(`iroh-wasm stream read error: ${reason}`);
+    await panel.findByText("Live updates paused");
+    expect(node.activeConnections()).toBe(0);
+
+    mockNow(now() + 60_000, context.signal);
+    network.changeTo(false);
+    network.changeTo(true);
+    await panel.findByText("24.0 t/s");
+    await expect(subscriptionReports(sentry)).resolves.toStrictEqual(reports);
+  },
+);
+
 function speedSample(value: number) {
   return {
     liveRates: {
@@ -1345,18 +1402,14 @@ test("a withdrawn diagnostics publication pauses live statistics quietly until r
 
 test("a node crash pauses live statistics and reports the lost stream once", async () => {
   const sentry = await reconnectDiagnosticsAfter("crash");
-  expect(sentry.reports).toHaveLength(1);
-  const [report] = sentry.reports;
-  const event = await sentry.initializations[0]?.options?.beforeSend?.(
-    { type: undefined },
-    { originalException: report?.type === "exception" ? report.error : null },
-  );
-  expect(event?.contexts?.node_subscription).toStrictEqual({
-    service: "svc:agent:context",
-    phase: "streaming",
-    owner_closed: false,
-    read_cause: "unknown",
-  });
+  await expect(subscriptionReports(sentry)).resolves.toStrictEqual([
+    {
+      service: "svc:agent:context",
+      phase: "streaming",
+      owner_closed: false,
+      read_cause: "unknown",
+    },
+  ]);
 });
 
 test("a timeout while reconnecting replaces the pause notice in live statistics", async () => {

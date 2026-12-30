@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomUUID } from "node:crypto";
 
 import type { ChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
@@ -320,6 +322,12 @@ describe("workflow queue public run", () => {
         await cleanupDispatchedRuns(setup.actor, setup.runnerGroup);
       });
 
+      await createAuthDeviceSupportApi(context).updateFeatureSwitches(
+        setup.actor,
+        {
+          [FeatureSwitchKey.WorkflowAsSkills]: true,
+        },
+      );
       const queuedHook = await setup.postSignedWebhook(secondRaw, 1);
       expect(queuedHook).toStrictEqual({ success: true, duplicate: false });
 
@@ -352,15 +360,15 @@ describe("workflow queue public run", () => {
       }
       const secondExec = await runsApi.executionInput(secondRunId);
 
-      for (const [exec, rawBody, marker] of [
-        [firstExec, firstRaw, "first-event"],
-        [secondExec, secondRaw, "second-event"],
+      for (const [exec, rawBody, marker, item] of [
+        [firstExec, firstRaw, "first-event", "workflow"],
+        [secondExec, secondRaw, "second-event", "skill"],
       ] as const) {
         expect(exec.platformEnvironment.OKOU_SANDBOX_NODE).toBeUndefined();
         expect(exec.prompt).toContain(`/${WORKFLOW_NAME}`);
         expect(exec.prompt).toContain("Type: webhook-received");
         expect(exec.prompt).toContain(
-          "Summary: signed workflow webhook received",
+          `Summary: signed ${item} webhook received`,
         );
         expect(exec.prompt).toContain(marker);
         expect(exec.prompt).not.toContain(setup.webhookSecret);

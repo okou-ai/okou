@@ -109,6 +109,7 @@ type GenerationTemplateGuidanceResult =
 
 interface GenerationTemplatePromptOptions {
   readonly includeManagedImageInstructions?: boolean;
+  readonly workflowAsSkills?: boolean;
 }
 
 export function buildGenerationTemplatePrompt(
@@ -156,7 +157,10 @@ function resolveGenerationTemplateGuidance(
     );
   }
   if (generationTemplate.type === "workflow") {
-    return buildWorkflowGenerationTemplatePrompt(generationTemplate);
+    return buildWorkflowGenerationTemplatePrompt(
+      generationTemplate,
+      options.workflowAsSkills === true,
+    );
   }
   if (generationTemplate.type === "document") {
     return buildDocumentGenerationTemplatePrompt(generationTemplate);
@@ -190,7 +194,10 @@ function resolveGenerationTemplateGuidance(
 
 function stripGenerationTemplateContext(prompt: string): string {
   const lines = prompt.split("\n");
-  if (lines[0] === "# Workflow Template Context") {
+  if (
+    lines[0] === "# Workflow Template Context" ||
+    lines[0] === "# Skill Template Context"
+  ) {
     return lines.slice(lines[1] === "" ? 2 : 1).join("\n");
   }
   if (lines[0] !== "# Artifact Template Context") {
@@ -287,6 +294,7 @@ function templateFraming(artifactNoun: string): readonly string[] {
 
 function buildWorkflowGenerationTemplatePrompt(
   generationTemplate: WorkflowGenerationTemplateInput,
+  asSkills: boolean,
 ): GenerationTemplateGuidanceResult {
   const template = findWorkflowTemplateItem(
     generationTemplate.selection.workflowTemplateId,
@@ -297,7 +305,17 @@ function buildWorkflowGenerationTemplatePrompt(
   return {
     status: "resolved",
     render: () => {
-      return template.promptGuidance;
+      if (!asSkills) {
+        return template.promptGuidance;
+      }
+      // Only the built-in catalog supplies this text. Keep the CLI command
+      // and template ID intact, and never process the member's message.
+      return template.promptGuidance
+        .replace("# Workflow Template Context", "# Skill Template Context")
+        .replaceAll(
+          /\bworkflow\b(?!-template:| guide\b| or trigger command\b)/g,
+          "skill",
+        );
     },
   };
 }

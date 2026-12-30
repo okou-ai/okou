@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   SKILL_IMPORT_LIMITS,
   skillImportSessionsContract,
@@ -38,7 +39,10 @@ import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
 const context = testContext();
 const skillImportRoute = "/workflows?source=skill-import";
 
-async function openSkillImportPage(expiresAt = "2099-01-01T00:00:00.000Z") {
+async function openSkillImportPage(
+  expiresAt = "2099-01-01T00:00:00.000Z",
+  asSkills = false,
+) {
   const uploads: WorkflowDetailResponse[] = [];
   serveWorkflows(context, () => {
     return uploads;
@@ -56,7 +60,11 @@ async function openSkillImportPage(expiresAt = "2099-01-01T00:00:00.000Z") {
   context.mocks.api(skillImportSessionsContract.listSkills, ({ respond }) => {
     return respond(200, uploads);
   });
-  await setupPage({ context, path: skillImportRoute });
+  await setupPage({
+    context,
+    path: skillImportRoute,
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
+  });
   const trigger = await findFastControl("button", "Import skills");
   return {
     trigger,
@@ -377,6 +385,17 @@ test("switching workspaces closes skill import and resets the selected tool and 
   ).resolves.toHaveTextContent("vm0_skillimport_claudeCode_local");
 });
 
+test("the skills dialog labels an arriving import as a private skill", async () => {
+  const { trigger, upload } = await openSkillImportPage(undefined, true);
+  const dialog = await openImportDialog(trigger);
+  await readyFeed();
+  upload("evening-review", "Evening review");
+  await within(dialog).findByText("Evening review");
+  expect(
+    within(dialog).getByText("Imported as a private skill."),
+  ).toBeInTheDocument();
+});
+
 test("skill-import-dialog-005 Modified and auxiliary workflow-link activations preserve the live import session", async () => {
   const { trigger, upload } = await openSkillImportPage();
   const dialog = await openImportDialog(trigger);
@@ -403,6 +422,7 @@ test("skill-import-dialog-005 Modified and auxiliary workflow-link activations p
   }
   upload("evening-review", "Evening review");
   await d.findByText("Evening review");
+  expect(d.getByText("Imported as an Okou workflow.")).toBeInTheDocument();
   await expect(d.findByRole("status")).resolves.toHaveTextContent(
     "1 imported · listening for more",
   );

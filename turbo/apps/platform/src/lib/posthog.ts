@@ -371,11 +371,8 @@ export function captureArtifactAction(properties: ArtifactAction): void {
   });
 }
 
-export type ChatThreadMetadataShortcutOutcome =
-  "hit" | "not-found" | "transport-failure";
-
 export const captureChatThreadMetadataShortcut$ = command(
-  (_, outcome: ChatThreadMetadataShortcutOutcome): void => {
+  (_, outcome: "hit" | "not-found"): void => {
     runPostHog(() => {
       posthog.capture("chat_thread_metadata_shortcut", { outcome });
     });

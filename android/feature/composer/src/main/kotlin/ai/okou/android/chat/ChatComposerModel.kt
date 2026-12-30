@@ -74,7 +74,6 @@ class ChatComposerModel(
     val skillWorkspaces: ComposerSkillWorkspaces? = null,
     skillInvalidations: Flow<ChatChanges> = emptyFlow(),
     foreground: StateFlow<Boolean> = MutableStateFlow(true),
-    templateImageCategories: suspend () -> Boolean = { false },
 ) : ViewModel() {
     val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
@@ -110,7 +109,6 @@ class ChatComposerModel(
                 viewModelScope,
                 connection::current,
                 onFailure,
-                templateImageCategories,
             )
         }
 

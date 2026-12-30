@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.147.0](https://github.com/okou-ai/okou/compare/ios-v0.146.0...ios-v0.147.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+## [0.146.0](https://github.com/okou-ai/okou/compare/ios-v0.145.4...ios-v0.146.0) (2026-12-30)
+
+
+### Features
+
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+
 ## [0.145.4](https://github.com/okou-ai/okou/compare/ios-v0.145.3...ios-v0.145.4) (2026-12-30)
 
 

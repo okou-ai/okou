@@ -3,7 +3,7 @@ import { PanelRight, Pin } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn, PanelAction, PanelClose, ShortcutTooltipGroup } from "@okouai/ui";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import {
   chatPanelToggle$,
   toggleWorkspacePanel$,
@@ -20,6 +20,7 @@ export function WorkspacePanelToggle({
 }: {
   readonly pressed: boolean;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const toggle = useSet(toggleWorkspacePanel$);
   const page = useGet(pageSignal$);
@@ -27,7 +28,7 @@ export function WorkspacePanelToggle({
   if (action !== (pressed ? "hide" : "show")) {
     return null;
   }
-  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel;
+  const shortcut = shortcuts.toggleWorkspacePanel;
   return (
     <ShortcutTooltipGroup
       items={[
@@ -61,13 +62,13 @@ export function WorkspacePanelToggle({
 
 function WorkspacePanelPin() {
   const { t } = useTranslation();
+  const shortcut = useGet(shortcuts$).togglePanelPin;
   const enabled = useGet(desktopWorkspaceMode$);
   const pinned = useGet(panelPinned$);
   const toggle = useSet(togglePanelPin$);
   if (!enabled) {
     return null;
   }
-  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin;
   const label = t(($) => {
     return $.appShell.pinPanel;
   });

@@ -1,3 +1,6 @@
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
+import { useGet } from "ccstate-react";
+import { useTranslation } from "react-i18next";
 import type { ComponentProps, ReactNode, Ref } from "react";
 // Slash-workflow domain helpers and the suggestion menu's popover shell, shared
 // by the chat composer. Kept in its own module so the TipTap workflow composer
@@ -42,15 +45,55 @@ export function scrollSlashWorkflowIntoView(
   });
 }
 
+export function useShowSkillSources(
+  workflows: readonly ComposerSlashWorkflow[],
+) {
+  const asSkills = useGet(workflowAsSkills$);
+  return (
+    asSkills &&
+    workflows.some((item) => {
+      return item.workspaceSkill !== undefined;
+    })
+  );
+}
+
+function SkillSource({
+  workflow,
+}: {
+  readonly workflow: ComposerSlashWorkflow;
+}) {
+  const { t } = useTranslation();
+  const source = workflow.workspaceSkill?.scope;
+  const label =
+    source === "personal"
+      ? t(($) => {
+          return $.chat.composer.workflows.personalSkill;
+        })
+      : source === "workspace"
+        ? t(($) => {
+            return $.chat.composer.workflows.projectSkill;
+          })
+        : t(($) => {
+            return $.chat.composer.workflows.okouSkill;
+          });
+  return (
+    <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">
+      {label}
+    </span>
+  );
+}
+
 /**
  * The name with the typed query emphasized. Shared with the slash panel so both
  * menus show the same match feedback while typing.
  */
 export function SlashWorkflowName({
   workflow,
+  showSource,
   className,
 }: {
   readonly workflow: ComposerSlashWorkflowMatch;
+  readonly showSource: boolean;
   readonly className?: string;
 }) {
   return (
@@ -75,6 +118,7 @@ export function SlashWorkflowName({
         ];
       })}
       {workflow.name.slice(workflow.matchRanges.at(-1)?.end ?? 0)}
+      {showSource && <SkillSource workflow={workflow} />}
       {workflow.workspaceSkill?.argumentHint && (
         <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">
           {workflow.workspaceSkill.argumentHint}

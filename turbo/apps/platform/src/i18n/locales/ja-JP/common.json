@@ -74,7 +74,7 @@
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
       "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
-      "sidebarDescription": "コネクター、デバイス、アーティファクトをクリックすると、ここに表示されます。",
+      "sidebarDescription": "デバイスまたはアーティファクトをクリックすると、ここに表示されます。",
       "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
@@ -144,16 +144,23 @@
       "searchWorkspace": "ワークスペースを検索",
       "showChatList": "チャットリストを表示",
       "workspace": {
+        "addConnector": "コネクタを追加",
         "attention": "要確認",
+        "createMenu": "その他の作成オプション",
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
-        "notConnected": "未接続",
+        "more": "{{name}} のその他のオプション",
+        "newConnector": "新しいコネクタ",
+        "newDevice": "新しいデバイス",
+        "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
-        "unavailable": "利用できません"
+        "unavailable": "利用できません",
+        "unpaired": "未ペアリング",
+        "updates": "アップデート"
       },
       "workspaceSwitcher": {
         "create": "ワークスペースの作成",
@@ -763,6 +770,43 @@
     },
     "homeLink": "{{brandName}} のホームに移動",
     "loading": "認証を読み込み中",
+    "mcp": {
+      "agents": {
+        "prompt": "Okou で自分の Mac mini に接続して、ストアのプロジェクトでコーディングエージェントが何をしているか確認して。",
+        "tab": "エージェント",
+        "target": "リモートエージェント",
+        "title": "別のパソコンで動くエージェントの進捗を確認"
+      },
+      "approveApp": "Vercel への接続には別途承認が必要です。",
+      "approveComputer": "Mac mini 側でも接続の承認が必要です。",
+      "apps": {
+        "prompt": "Okou で Vercel に接続して、直近の本番デプロイが成功したか確認して。",
+        "tab": "6,000+ アプリ",
+        "target": "アプリ",
+        "title": "6,000 以上のアプリと連携"
+      },
+      "client": "お使いの MCP クライアント",
+      "computer": {
+        "prompt": "Okou で自分の Mac mini に接続して、CPU 使用率が高い順にプロセスを 3 つ教えて。",
+        "tab": "パソコン",
+        "target": "Mac mini",
+        "title": "別のパソコンを遠隔操作"
+      },
+      "examples": "タスクの例",
+      "files": {
+        "prompt": "Okou で自分の Mac mini に接続して、デスクトップにある最新のスクリーンショットを 3 つリストアップして。",
+        "tab": "ファイル",
+        "target": "リモートファイル",
+        "title": "別のパソコンのファイルを検索"
+      },
+      "leave": "ウェブ版に進む",
+      "leaveDescription": "この接続リクエストは終了します。アプリにアクセスを許可せずに、ウェブ版で Okou を設定できます。",
+      "leaveTitle": "ウェブ版に進みますか？",
+      "paste": "承認後に {{client}} に貼り付けてください",
+      "service": "{{brandName}} MCP",
+      "stay": "このページに戻る",
+      "web": "ウェブ版 Okou に進む"
+    },
     "theme": {
       "darkEnabled": "ダークテーマを有効にしました",
       "lightEnabled": "ライトテーマを有効にしました"
@@ -1473,6 +1517,7 @@
       },
       "lastRun": "最後の実行",
       "loadFailed": "オートメーションを読み込めませんでした",
+      "manualStart": "このスキルの手動実行がリクエストされました。",
       "match": "一致",
       "matchSummary": {
         "allInboundMessages": "すべての受信メッセージ",
@@ -1506,6 +1551,7 @@
       "runsIn": "{{timezone}} で実行",
       "save": "オートメーションの保存",
       "schedule": "スケジュール",
+      "scheduledStart": "このスキルはスケジュールどおりに開始されました。",
       "starting": "開始中...",
       "status": "ステータス",
       "title": "オートメーション",
@@ -1805,6 +1851,9 @@
         "loading": "ワークフローを読み込んでいます...",
         "manage": "ワークフローを管理",
         "newWorkflow": "新しいワークフロー",
+        "okouSkill": "Okou スキル",
+        "personalSkill": "個人スキル",
+        "projectSkill": "プロジェクトスキル",
         "showMore": "さらに {{total}} 件を表示",
         "title": "ワークフロー"
       }
@@ -2085,7 +2134,6 @@
           "title": "ミッドナイト・ピンボール 2027"
         }
       },
-      "newYearTitle": "新年工房",
       "open": "サイトを開く",
       "reference": "「{{title}}」（{{url}}）を参考にサイトを作ってください。",
       "request": "ご要望",
@@ -2095,7 +2143,6 @@
         "sample": "子ども向けの鏡のパズルを作って。ランタンが点灯するたびに違う動物が現れるようにして。",
         "title": "ティンセルミラー"
       },
-      "title": "クリスマス工房",
       "together": {
         "description": "雪にメッセージを書いて、二人でツリーを点灯。",
         "sample": "妹と遊べる雪の広場を作って。二人で同時に長押しすると、子どもの頃に住んでいた家に明かりがつくようにして。",
@@ -2798,6 +2845,8 @@
       },
       "workflows": {
         "browse": "ワークフローを見る",
+        "inboxSkillPrompt": "Gmail の受信メールを緊急度順に整理し、返信が必要なメールには下書きを用意してください。内容の確認と送信は私が行います。有効にする前に、対象メールの範囲と振り分けルールを私に確認してください。",
+        "invoicesSkillPrompt": "Gmail でメールに請求書用のラベルを付けたら、請求書を Google Drive に保存してください。Google Sheets にも記録するかどうかを私に聞いてください。有効にする前に、使用するラベル、保存先フォルダ、ファイル名のルールを私に確認してください。",
         "items": {
           "competitors": {
             "description": "価格や機能、訴求内容の変化を出典リンク付きで確認できます。",
@@ -3243,22 +3292,12 @@
       "unmuted": "ミュートを解除しました"
     },
     "voice": {
-      "cleanupFailed": "テキストは追加されましたが、保存済みの録音を削除できませんでした。",
-      "createRecordingFailed": "音声の下書きを作成できませんでした。",
-      "detectionFailed": "音声検出を利用できません。録音は保存されています。",
       "discarding": "音声の下書きを削除中...",
       "discardRecording": "録音を破棄",
       "discardRecordingFailed": "音声の下書きを破棄できませんでした。",
       "finishRecordingFailed": "録音を終了できませんでした。",
       "input": "音声入力",
-      "inputLimitReached": "音声入力の制限に達しました。より高い制限を得るには、Pro または Team にアップグレードしてください。",
-      "inputLimitReachedMember": "音声入力の制限に達しました。より高い制限を得るには、ワークスペース管理者にアップグレードを依頼してください。",
-      "inputLimitReachedPro": "音声入力の制限に達しました。より高い制限を得るには、Team にアップグレードしてください。",
-      "inputLimitReachedProMember": "音声入力の制限に達しました。より高い制限を得るには、ワークスペース管理者に Team へのアップグレードを依頼してください。",
-      "inputLimitReachedReset": "音声入力の制限に達しました。制限がリセットされるまでお待ちください。",
-      "insertVoiceRecording": "音声としてメッセージに添付",
       "microphoneAccessDenied": "マイクへのアクセスが拒否されました。マイクへのアクセスを許可して、再試行してください。",
-      "noSpeechDetected": "発話が検出されませんでした。もう一度録音してください。",
       "openingMicrophone": "マイクを開いて...",
       "recordingSaved": "録音を保存しました。",
       "removeDraft": "音声の下書きを削除",
@@ -3268,12 +3307,7 @@
       "starting": "音声入力を開始する",
       "startRecordingFailed": "録音を開始できませんでした。",
       "storageFailed": "音声を保存できませんでした。この端末に保存済みの音声のみ利用できます。",
-      "textOption": "文字起こし",
-      "timeLeft": "残り {{time}}",
-      "transcribeToText": "編集できるテキストに変換",
-      "transcribing": "文字起こし",
-      "uploadingRecording": "録音をアップロード中…",
-      "voiceOption": "音声を添付"
+      "timeLeft": "残り {{time}}"
     },
     "walletAction": {
       "approvalApproved": "承認済み、続行を待っています",
@@ -6782,6 +6816,27 @@
       "saveChanges": "変更を保存する",
       "saving": "保存中..."
     },
+    "shortcuts": {
+      "archive": "チャットをアーカイブまたは復元",
+      "conflict": "「{{action}}」で使用中です。別の組み合わせをお試しください。",
+      "description": "ショートカットを選択すると {{system}} の設定を変更できます。Web 版では常に初期設定が使われます。",
+      "invalid": "予約済みまたは非対応のキーです。別の組み合わせをお試しください。",
+      "modified": "変更済み",
+      "navigation": "ナビゲーション",
+      "record": "新しいショートカットを押してください",
+      "remove": "ショートカットを削除",
+      "rename": "チャットまたはプロジェクトの名前を変更",
+      "reset": "「{{action}}」を {{binding}} に戻す",
+      "resetAll": "すべてリセット",
+      "resetBody": "すべての {{system}} デバイスで初期設定に戻ります。",
+      "resetTitle": "{{system}} のショートカットをすべてリセットしますか？",
+      "search": "ショートカットを検索",
+      "sidebar": "サイドバーを検索",
+      "title": "ショートカット",
+      "unassigned": "未設定",
+      "unread": "未読チャットのみ表示",
+      "web": "Web 版では常に初期設定が使われます。変更するにはパソコンに Okou をインストールしてください。"
+    },
     "wallet": {
       "actionError": "操作を完了できませんでした。接続を確認し、ポップアップを許可して再試行してください。",
       "cards": {
@@ -7205,6 +7260,233 @@
     "retry": "再接続",
     "title": "ターミナル",
     "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。"
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "スキル"
+        },
+        "rail": {
+          "workflows": "スキル"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "チーム共有スキルと Webhook 起動"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "このオートメーションを編集します。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "高度なスキル"
+          },
+          "summary": "タスクを再利用または自動化",
+          "triggers": {
+            "eventPrompt": "{{source}} を使って「{{task}}」を設定してください。流れ：{{event}} → {{action}} → {{result}}。対象のソース、絞り込み条件、出力先を確認し、スキルの下書きを作成してください。設定を確認してから有効にしてください。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "操作やスキルを検索…"
+        },
+        "workflows": {
+          "loading": "スキルを読み込んでいます...",
+          "manage": "スキルを管理",
+          "newWorkflow": "新しいスキル",
+          "title": "スキル"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "スキル"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "スキル"
+        },
+        "removeWorkflow": "スキル テンプレート {{title}} を削除します"
+      },
+      "workflows": {
+        "named": "スキル {{title}}",
+        "open": "スキル {{title}} を開く"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "他のメンバーはアクセスできなくなり、スキルが停止する場合があります。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "スキルに戻る"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "スキルに戻る"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily ウェブリサーチパイプライン"
+            }
+          }
+        }
+      },
+      "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なスキル、またはサブエージェントになる可能性があります。"
+    },
+    "settings": {
+      "export": {
+        "description": "{{assistantName}} のチャット、メモリー、指示、アクセス可能なスキルの指示をダウンロードします。",
+        "scope": {
+          "filesExcluded": "アーティファクト、添付ファイル、スキルの補助ファイルは含まれません。",
+          "workflowInstructions": "アクセス可能なスキルの指示"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "スキルを見る"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Google Calendar イベントがキャンセルされたときに、このスキルを実行します。",
+          "addDescriptionCreated": "新しい Google Calendar イベントが作成されたときに、このスキルを実行します。",
+          "addDescriptionUpdated": "Google Calendar イベントが更新されたときにこのスキルを実行します。"
+        },
+        "chat": {
+          "addDescription": "監視されているチャット スレッドの実行が終了したら、このスキルを実行します。",
+          "runFinishedDescription": "チャット スレッドの 1 つでの実行が終了したときに実行します。"
+        },
+        "common": {
+          "chooseAutomation": "このスキルを開始するにはオートメーションを選択してください。",
+          "noAutomationsDescription": "オートメーションを追加して、指定した日時やイベントの発生時にこのスキルを実行します。"
+        },
+        "forms": {
+          "addDescription": "選択した Google フォームに新しい回答が届いたときに、このスキルを実行します。"
+        },
+        "github": {
+          "addWebhookDescription": "一致する GitHub Webhook イベントが到着したときに、このスキルを実行します。",
+          "addWorkflowDescription": "一致する GitHub Actions ワークフローの実行が完了したら、このスキルを実行します。"
+        },
+        "gmail": {
+          "addLabelDescription": "名前付き Gmail ラベルが適用されるときに、このスキルを実行します。",
+          "addMessageDescription": "一致するメッセージが到着したら、このスキルを実行します。",
+          "newMessageDescription": "一致するメールからこのスキルを実行します。"
+        },
+        "meet": {
+          "addDescription": "Google Meet が、接続されている Google Meet アカウントによって開催された会議のトランスクリプトの生成を完了したときに、このスキルを実行します。"
+        },
+        "notion": {
+          "childPageDialogDescription": "直接の子ページが Notion ページの下に作成されるときに、このスキルを実行します。",
+          "contentUpdatedDialogDescription": "Notion ページ コンテンツの更新が完了したら、このスキルを実行します。",
+          "databaseItemDialogDescription": "ページが Notion データベースに追加されるときに、このスキルを実行します。"
+        },
+        "schedule": {
+          "addIntervalDescription": "このスキルを実行する頻度を選択します。",
+          "addOnceDescription": "このスキルを 1 回実行する日時を選択します。",
+          "addScheduleDescription": "このスキルをいつ実行するかを選択します。",
+          "frequencyIntervalDescription": "このスキルは一定の間隔で実行します。",
+          "frequencyOnceDescription": "このスキルは、指定した日時に 1 回実行します。",
+          "frequencyScheduleDescription": "このスキルを時間ルールから実行します。"
+        },
+        "webhook": {
+          "addDescription": "このスキルの署名付きエンドポイントを作成します。",
+          "createDescription": "このスキルは署名付き POST から実行します。",
+          "upgrade": {
+            "benefitDescription": "外部システムからスキルを開始する署名付きエンドポイントを作成します。",
+            "benefitTitle": "安全な受信スキルのオートメーション"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "スキルの削除",
+        "workflow": "スキル",
+        "workflows": "スキル"
+      },
+      "detail": {
+        "access": {
+          "help": "このスキルを使用・編集できるユーザーを選択します。",
+          "ownerHelp": "アクセス権の変更と削除ができるのは自分だけです。",
+          "sharedHelp": "アクセス権の変更と削除ができるのは所有者だけです。"
+        },
+        "delete": {
+          "dangerDescription": "このスキルとそのオートメーションを削除します。この操作は元に戻すことができません。",
+          "description": "これは危険な操作です。このスキルを削除すると、他のユーザーが作成したオートメーションを含む、スキルにバインドされているすべてのオートメーションも削除されます。",
+          "title": "スキルの削除"
+        },
+        "files": {
+          "aria": "スキルファイル",
+          "fileContent": "スキルファイルの内容",
+          "instruction": "スキルの指示",
+          "instructionPlaceholder": "スキルの指示を書きます...",
+          "uploadAria": "スキルファイルをアップロードする"
+        },
+        "metadata": {
+          "aria": "スキルメタデータ",
+          "nameHelp": "スキル リストおよびスキルの選択時に表示されます。",
+          "namePlaceholder": "スキル名",
+          "saved": "スキルが保存されました",
+          "slugHelp": "小文字、数字、および - のみ。このスキルを使用するには、チャットで {{command}} を使用します。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "スキルが見つかりません。",
+        "sectionNavigation": "スキル詳細セクション",
+        "visibility": {
+          "confirmDescription": "これは危険な操作です。このスキルは非公開ですが、その上に構築された他のメンバーのオートメーションは実行を停止します。",
+          "confirmTitle": "このスキルを非公開にしますか？"
+        }
+      },
+      "editor": {
+        "footer": "このスキルの指示を編集します。",
+        "placeholder": "このスキルの指示を入力…"
+      },
+      "list": {
+        "directoryDescription": "スキルは、タスクの進め方を Okou に伝えます。必要なときに実行することも、オートメーションで実行のタイミングを指定することもできます。",
+        "empty": {
+          "all": "チャットでタスクを説明するか、うまくいった手順をスキルとして保存するよう Okou に頼んでください。"
+        },
+        "filter": "スキルを絞り込む",
+        "noResults": "一致するスキルがありません",
+        "noWorkflows": "スキルなし",
+        "search": "スキルを検索…",
+        "sort": {
+          "label": "スキルの並べ替え"
+        },
+        "title": "スキル"
+      },
+      "skillImport": {
+        "description": "スキルを保存しているアプリでこのプロンプトを実行してください。インポートしたスキルは初期設定では非公開です。",
+        "viewWorkflows": "スキルを表示"
+      },
+      "workspace": {
+        "copyDescription": "このワークスペースに自分専用の非公開スキルを作成します。コピーされるのは自分のオートメーションのみです。",
+        "copyExists": "同じ名前の非公開スキルが既にあります。開いて作業を続けてください。",
+        "descriptionHelp": "このスキルを使うタイミングを Okou に伝えてください。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "プルリクエストが開かれたときに、レビュー用のチェックリストを作るスキルを実行できます。"
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7763,6 +8045,7 @@
       },
       "filter": "ワークフローを絞り込む",
       "filters": "フィルター",
+      "importedSkillCopy": "非公開のスキルとしてインポートしました。",
       "noResults": "一致するワークフローがありません",
       "noWorkflows": "ワークフローなし",
       "open": "{{title}} を開く",
@@ -7770,6 +8053,7 @@
       "ownerLoading": "作成者を読み込み中…",
       "ownerUnavailable": "作成者情報を取得できません",
       "search": "ワークフローを検索…",
+      "skillsIntroduction": "ワークフローは「スキル」に名称が変わりました。既存の内容や自動化はそのままです。スキルはいつでも実行でき、スケジュールやイベントに合わせて自動化できます。",
       "sort": {
         "alphabetical": "アルファベット順",
         "created": "作成日時が新しい順",

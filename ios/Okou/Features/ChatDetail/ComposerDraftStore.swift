@@ -80,17 +80,6 @@ final class ComposerDraftStore {
     ComposerDraftRules.canEditDocument(signals.snapshot, signals.statusSnapshot)
   }
 
-  func insertVoiceText(_ text: String, id: UUID, at target: ComposerEditor.VoiceInsertion) -> Bool {
-    guard canEditVoice else { return false }
-    if consumedVoiceID == id { return true }
-    let previous = consumedVoiceID
-    consumedVoiceID = id
-    guard editor.insertVoiceText(text, at: target) else {
-      consumedVoiceID = previous
-      return false
-    }
-    return true
-  }
   var error: String? { localError ?? syncError }
   var hasLocalFailure: Bool { localError != nil }
   var canRetryLocalSave: Bool { !localReadFailed }
@@ -182,8 +171,6 @@ final class ComposerDraftStore {
     repository: ChatDraftRepository? = nil,
     storage: ChatDraftStorage? = nil, localDraft: LocalRead? = nil,
     voiceStorage: VoiceDraftStorage? = nil,
-    allowsVoiceMessages: Bool = true,
-    featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     voiceCapture: (any VoiceAudioCapture)? = nil,
     syncSleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -210,8 +197,7 @@ final class ComposerDraftStore {
       ComposerVoiceInputStore(
         client: commands.voiceInput, storage: $0,
         capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
-        lifecycleTasks: lifecycleTasks, allowsVoiceMessages: allowsVoiceMessages,
-        featureSwitches: featureSwitches, didRequireUpgrade: didFail)
+        lifecycleTasks: lifecycleTasks, didRequireUpgrade: didFail)
     }
     self.voice = voice
     let attachments = AttachmentDraftStore(commands: commands, store: store, didFail: didFail)

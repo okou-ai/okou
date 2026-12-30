@@ -4,31 +4,36 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Kbd,
+  TooltipHint,
+  getShortcutLabel,
   getShortcutParts,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
-import {
-  Check,
-  ListFilter,
-  Monitor,
-  Package,
-  Plug,
-  Search,
-  X,
-} from "lucide-react";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
+import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { IN_VITEST } from "../../env.ts";
+import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { openThreeColumnSearchDialog$ } from "../../signals/okou-page/sidebar-state.ts";
 import {
   sidebarSections,
   type SidebarSection,
+  type WorkspaceSection,
 } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import {
   directoryFilter$,
+  directoryCategory$,
+  directoryAscending$,
+  setDirectoryOption$,
+  sidebarBuiltins$,
   directorySearch$,
   filterDirectory$,
   searchDirectory$,
@@ -39,17 +44,16 @@ import {
   macWorkspaceTitlebar$,
   shouldHandleShortcutPress,
 } from "../../signals/okou-page/nav.ts";
-import { SearchField } from "./search-field.tsx";
+import { SearchField, SearchFieldIcon } from "./search-field.tsx";
 import {
   replaceSidebarSection$,
   sidebarSection$,
 } from "../../signals/route.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
-import { ProjectCreateButton } from "../projects/project-row.tsx";
+import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
-  MacUpdateReminder,
   SidebarChats,
   ThreeColumnChatListToggle,
 } from "./sidebar.tsx";
@@ -57,7 +61,21 @@ import {
   ChatThreadsListMenu,
   useChatThreadsFilterLabel,
 } from "./sidebar-threads.tsx";
+import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
+import { PwaChatListPage } from "./pwa-chat-list-page.tsx";
+import { PwaBackToParent, usePwaLabels } from "./pwa-navigation.tsx";
+import { useCategoryOptions } from "../artifacts-page/artifact-categories.ts";
+import { connectorCategoryLabels } from "./components/settings/connector-category-labels.ts";
+import { WorkflowSidebar } from "../workflows-page/workflow-directory-page.tsx";
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
+import {
+  SIDEBAR_ADD_CLASS,
+  SIDEBAR_ICON_SLOT_CLASS,
+  SIDEBAR_INSET_CLASS,
+  SIDEBAR_SEARCH_CLASS,
+} from "./sidebar-surface.ts";
 
 const icons = Object.freeze({
   chats: OkouLogomark,
@@ -82,18 +100,9 @@ function SidebarSwitches() {
       return $.artifacts.sidebar.singularTitle;
     }),
   };
-  // Three collapsed buttons and their gaps leave exactly the width of the
-  // selection, even while one label is closing and the next is opening.
   return (
     <nav
-      className={cn(
-        "relative isolate flex min-w-0 items-center gap-0.5 [--step:2.125rem] @max-[16.5rem]:[--step:1.75rem] [--icon-slot:calc(var(--step)-0.125rem)]",
-        "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:-z-10 before:w-[calc(100%-3*var(--step))] before:rounded-lg before:bg-state-selected",
-        "has-[button:nth-of-type(2)[aria-pressed=true]]:before:translate-x-(--step)",
-        "has-[button:nth-of-type(3)[aria-pressed=true]]:before:translate-x-[calc(2*var(--step))]",
-        "has-[button:nth-of-type(4)[aria-pressed=true]]:before:translate-x-[calc(3*var(--step))]",
-        "motion-safe:before:transition-[translate] motion-safe:before:duration-200 motion-safe:before:ease-[ease-out]",
-      )}
+      className="hidden min-w-0 max-w-full items-center justify-self-start md:flex @2xs:gap-0.5"
       aria-label={t(($) => {
         return $.appShell.sidebar.ariaLabel;
       })}
@@ -101,24 +110,22 @@ function SidebarSwitches() {
       {sidebarSections.map((key, index) => {
         const Icon = icons[key];
         const selected = section === key;
-        return (
+        const shortcut = sidebarSectionShortcuts(index);
+        const trigger = (
           <Button
-            key={key}
             type="button"
             variant="quiet"
             size="sm"
             iconSize="md"
             className={cn(
-              "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
-              "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
-              "aria-pressed:text-foreground hover:bg-transparent active:bg-transparent",
-              "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
+              "gap-0 px-0 transition-none",
+              selected
+                ? "min-w-0 bg-state-selected pr-1.5 text-foreground hover:bg-state-selected"
+                : "shrink-0",
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
-            aria-keyshortcuts={"Alt+" + String(index + 1)}
-            showTooltip
-            tooltipSide="bottom"
+            aria-keyshortcuts={shortcut.ariaKeyShortcuts}
             onKeyDown={(event) => {
               if (
                 event.altKey ||
@@ -154,16 +161,32 @@ function SidebarSwitches() {
               return select(key);
             }}
           >
-            <Icon />
             <span
               className={cn(
-                "min-w-0 justify-self-stretch overflow-hidden pe-1.5 text-left mask-r-from-[calc(100%-0.375rem)]",
-                !selected && "invisible",
+                SIDEBAR_ICON_SLOT_CLASS,
+                index !== 0 && "@max-2xs:w-6",
               )}
             >
-              {labels[key]}
+              <Icon />
             </span>
+            {selected && <span className="truncate">{labels[key]}</span>}
           </Button>
+        );
+        return (
+          <TooltipHint
+            key={key}
+            render={trigger}
+            side="bottom"
+            role="tooltip"
+            delay={IN_VITEST ? 0 : 200}
+          >
+            {labels[key]}
+            {shortcut.desktop && (
+              <kbd className="ms-2 font-sans opacity-70">
+                {getShortcutLabel(shortcut.desktop)}
+              </kbd>
+            )}
+          </TooltipHint>
         );
       })}
     </nav>
@@ -171,6 +194,7 @@ function SidebarSwitches() {
 }
 
 function SidebarSearch({ section }: { readonly section: SidebarSection }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const open = useSet(openThreeColumnSearchDialog$);
   const search = useGet(directorySearch$);
@@ -190,9 +214,12 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
       return $.artifacts.library.search;
     }),
   };
-  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar;
+  const shortcut = shortcuts.searchSidebar;
   const keys = (
-    <span className="pointer-events-none flex shrink-0 gap-0.5" aria-hidden>
+    <span
+      className="pointer-events-none absolute inset-y-0 right-1.5 hidden items-center gap-0.5 text-muted-foreground md:flex"
+      aria-hidden
+    >
       {getShortcutParts(shortcut.binding).map((part) => {
         return <Kbd key={part}>{part}</Kbd>;
       })}
@@ -208,12 +235,10 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         }}
         aria-keyshortcuts={shortcut.ariaKeyShortcuts}
         aria-label={labels.chats}
-        className="w-full justify-start gap-2 rounded-lg bg-state-hover px-2.5 text-sm font-normal text-muted-foreground hover:bg-state-selected"
+        className={cn(SIDEBAR_SEARCH_CLASS, "w-full justify-start font-normal")}
       >
-        <Search />
-        <span className="min-w-0 flex-1 truncate text-left">
-          {labels.chats}
-        </span>
+        <SearchFieldIcon className={SIDEBAR_ICON_SLOT_CLASS} />
+        <span className="truncate">{labels.chats}</span>
         {keys}
       </Button>
     );
@@ -222,6 +247,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
     <div className="relative">
       <SearchField
         id="workspace-directory-search"
+        iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
         type="search"
         label={labels[section]}
         value={search}
@@ -231,8 +257,10 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         inputProps={{
           autoComplete: "off",
           "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
-          className:
-            "border-transparent bg-state-hover pr-14 hover:bg-state-selected focus:bg-input",
+          className: cn(
+            SIDEBAR_SEARCH_CLASS,
+            "focus:bg-input focus:inset-ring focus:inset-ring-primary",
+          ),
           onKeyDown: (event) => {
             if (
               event.key === "Enter" &&
@@ -246,11 +274,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           },
         }}
       />
-      {!search && (
-        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground">
-          {keys}
-        </div>
-      )}
+      {!search && keys}
     </div>
   );
 }
@@ -264,8 +288,23 @@ function useFilterLabels() {
     connected: t(($) => {
       return $.connectors.accounts.connected;
     }),
-    available: t(($) => {
-      return $.appShell.sidebar.workspace.notConnected;
+    custom: t(($) => {
+      return $.connectors.catalog.directory.custom;
+    }),
+    mine: t(($) => {
+      return $.computers.mine;
+    }),
+    shared: t(($) => {
+      return $.remoteDevices.sharedWithMe;
+    }),
+    unpaired: t(($) => {
+      return $.appShell.sidebar.workspace.unpaired;
+    }),
+    "shared-thread": t(($) => {
+      return $.artifacts.kinds.sharedConversation;
+    }),
+    updates: t(($) => {
+      return $.appShell.sidebar.workspace.updates;
     }),
     attention: t(($) => {
       return $.appShell.sidebar.workspace.attention;
@@ -275,6 +314,9 @@ function useFilterLabels() {
     }),
     offline: t(($) => {
       return $.remoteDevices.offline;
+    }),
+    favorites: t(($) => {
+      return $.artifacts.favorites.title;
     }),
     today: t(($) => {
       return $.artifacts.library.today;
@@ -307,6 +349,102 @@ function ActiveDirectoryFilter() {
   );
 }
 
+function CategoryMenu({
+  label,
+  options,
+}: {
+  readonly label: string;
+  readonly options: readonly { value: string; label: string }[];
+}) {
+  const category = useGet(directoryCategory$) ?? "all";
+  const update = useSet(setDirectoryOption$);
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        {options.map((option) => {
+          return (
+            <DropdownMenuItem
+              key={option.value}
+              onClick={() => {
+                update("sb_category", option.value);
+              }}
+            >
+              <span className="flex-1">{option.label}</span>
+              {category === option.value && <Check size={16} />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+function ConnectorCategories() {
+  const { t } = useTranslation();
+  const items = useLastResolved(sidebarBuiltins$);
+  const { categories } = connectorCategoryLabels(
+    (items ?? []).map((item) => {
+      return item.category;
+    }),
+  );
+  const options = categories.map(({ id, menuLabel }) => {
+    return {
+      value: id,
+      label: menuLabel,
+    };
+  });
+  return (
+    <CategoryMenu
+      label={t(($) => {
+        return $.connectors.catalog.filterCategory;
+      })}
+      options={[
+        {
+          value: "all",
+          label: t(($) => {
+            return $.chat.sidebar.all;
+          }),
+        },
+        ...options,
+      ]}
+    />
+  );
+}
+
+function ArtifactOptions() {
+  const { t } = useTranslation();
+  const options = useCategoryOptions();
+  const ascending = useGet(directoryAscending$);
+  const update = useSet(setDirectoryOption$);
+  const filter = useGet(directoryFilter$);
+  return (
+    <>
+      <CategoryMenu
+        label={t(($) => {
+          return $.artifacts.library.type;
+        })}
+        options={options}
+      />
+      {filter !== "favorites" && (
+        <DropdownMenuItem
+          onClick={() => {
+            update("sb_direction", ascending ? null : "asc");
+          }}
+        >
+          {ascending
+            ? t(($) => {
+                return $.artifacts.library.sortDescending;
+              })
+            : t(($) => {
+                return $.artifacts.library.sortAscending;
+              })}
+        </DropdownMenuItem>
+      )}
+    </>
+  );
+}
+
 function DirectoryFilters({
   section,
 }: {
@@ -316,6 +454,8 @@ function DirectoryFilters({
   const filter = useGet(directoryFilter$);
   const setFilter = useSet(filterDirectory$);
   const labels = useFilterLabels();
+  const category = useGet(directoryCategory$);
+  const ascending = useGet(directoryAscending$);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -329,7 +469,11 @@ function DirectoryFilters({
             aria-label={t(($) => {
               return $.chat.sidebar.filter;
             })}
-            className={cn(filter !== "all" && "bg-state-selected text-primary")}
+            className={cn(
+              "max-md:size-11",
+              (filter !== "all" || category || ascending) &&
+                "bg-state-selected text-primary",
+            )}
           />
         }
       >
@@ -349,6 +493,9 @@ function DirectoryFilters({
             </DropdownMenuItem>
           );
         })}
+        {section !== "devices" && <DropdownMenuSeparator />}
+        {section === "connectors" && <ConnectorCategories />}
+        {section === "artifacts" && <ArtifactOptions />}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -372,17 +519,43 @@ function ChatFilter() {
   ) : null;
 }
 
+function DirectoryHeading({ section }: { readonly section: WorkspaceSection }) {
+  const labels = usePwaLabels();
+  return (
+    <div className="flex min-h-12 shrink-0 items-center gap-2 px-3 md:hidden">
+      {section === "workflows" && <PwaBackToParent />}
+      <h1 className="min-w-0 flex-1 truncate font-semibold">
+        {labels[section]}
+      </h1>
+    </div>
+  );
+}
+
 export function WorkspaceSidebar() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
   const titlebar = useGet(macWorkspaceTitlebar$);
+  const mobile = useGet(mobileChatViewport$);
+  // Touch rows have their own virtual geometry and scroll anchor.
+  if (mobile && section === "chats") {
+    return (
+      <div className="min-w-0 flex-1">
+        <PwaChatListPage />
+      </div>
+    );
+  }
   return (
     <aside
       data-testid={section === "chats" ? "chat-list-column" : undefined}
-      className="flex h-full min-w-0 flex-1 flex-col bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
+      className="flex h-full min-w-0 flex-1 flex-col bg-background md:bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
-        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
+      <div
+        className={cn(
+          SIDEBAR_INSET_CLASS,
+          "hidden md:flex h-14 shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
+        )}
+      >
         <ThreeColumnChatListToggle
           hidden={false}
           showTooltip
@@ -390,29 +563,66 @@ export function WorkspaceSidebar() {
             return $.appShell.sidebar.workspace.hide;
           })}
         />
+        <div className="min-w-0 flex-1">
+          {!titlebar && <OrgSwitcher sidebar />}
+        </div>
+        {!mobile && <WorkspaceCreateMenu />}
       </div>
-      <div className="px-3">
-        <SidebarSearch section={section} />
-      </div>
-      <div className="@container flex shrink-0 items-center justify-between gap-1 px-2 py-2">
+      <DirectoryHeading section={section} />
+      <div
+        className={cn(
+          SIDEBAR_INSET_CLASS,
+          "@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 pb-2 md:gap-y-2",
+          section === "workflows" && "max-md:hidden",
+        )}
+      >
+        {section !== "workflows" && (
+          <div className="min-w-0 md:col-span-2">
+            <SidebarSearch section={section} />
+          </div>
+        )}
         <SidebarSwitches />
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
-            section === "chats" ? "w-16" : "w-8",
-          )}
-        >
+        <div className="flex shrink-0 items-center">
           {section === "chats" ? (
-            <>
-              <ProjectCreateButton />
-              <ChatThreadsListMenu />
-            </>
+            <ChatThreadsListMenu />
           ) : (
-            <DirectoryFilters section={section} />
+            <>
+              {section === "connectors" && <WorkspaceConnectorPicker />}
+              {section === "devices" && (
+                <AddNodeDialog
+                  iconOnly
+                  trigger={
+                    <Button
+                      className={SIDEBAR_ADD_CLASS}
+                      variant="quiet"
+                      size="icon-sm"
+                      iconSize="md"
+                      showTooltip
+                      tooltipSide="bottom"
+                      aria-label={t(($) => {
+                        return $.computers.connect;
+                      })}
+                    />
+                  }
+                />
+              )}
+              {section !== "workflows" && (
+                <DirectoryFilters section={section} />
+              )}
+            </>
           )}
         </div>
       </div>
-      {section === "chats" ? (
+      {section === "workflows" ? (
+        <>
+          <h2 className="hidden px-3 pb-2 font-semibold md:block">
+            {t(($) => {
+              return $.appShell.sidebar.workspace.skills;
+            })}
+          </h2>
+          <WorkflowSidebar />
+        </>
+      ) : section === "chats" ? (
         <>
           <ChatFilter />
           <SidebarChats />
@@ -423,8 +633,12 @@ export function WorkspaceSidebar() {
           <WorkspaceDirectory section={section} />
         </>
       )}
-      <footer className="flex shrink-0 items-center gap-1 border-t border-divider px-3 py-2">
-        <MacUpdateReminder />
+      <footer
+        className={cn(
+          SIDEBAR_INSET_CLASS,
+          "mt-auto hidden md:flex shrink-0 items-center gap-1 border-t border-divider py-2",
+        )}
+      >
         <AccountDropdownContainer expanded />
       </footer>
     </aside>

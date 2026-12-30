@@ -37,7 +37,11 @@ class MailRefreshConcurrencyTest {
 
     @Test
     fun resyncDoesNotRestartAnExhaustedRetryAfterBudget() = mailTest {
-        beforeEachRead { throw httpError(429, retryAfter = 9) }
+        val last = CompletableDeferred<Unit>()
+        beforeEachRead { attempt ->
+            if (attempt == 3) last.await()
+            throw httpError(429, retryAfter = 9)
+        }
         activateWithBatch(firstMailId)
         advanceTimeBy(1_000)
         resync()
@@ -49,6 +53,9 @@ class MailRefreshConcurrencyTest {
         advanceTimeBy(9_000)
         assertEquals(2 to 2, readCounts())
         runCurrent()
+        assertEquals(3 to 3, readCounts())
+        resync()
+        step { last.complete(Unit) }
         assertEquals(MailDraftModel.Error.RateLimited, errorOf(firstMailId))
         assertTrue(model.batches.value.getValue(mailBatchId).failed)
         advanceUntilIdle()

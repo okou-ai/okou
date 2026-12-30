@@ -1,5 +1,37 @@
 # Changelog
 
+## [11.72.0](https://github.com/okou-ai/okou/compare/cli-v11.71.15...cli-v11.72.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.129.0
+    * @okouai/core bumped to 8.1068.0
+    * @okouai/pi-agent-runtime bumped to 1.59.107
+
+## [11.71.15](https://github.com/okou-ai/okou/compare/cli-v11.71.14...cli-v11.71.15) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** continue chrome forms after a manual choice ([#61463](https://github.com/okou-ai/okou/issues/61463)) ([a64420d](https://github.com/okou-ai/okou/commit/a64420d0d4ad60cedf95a38a1fefb8f2db13f2ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.128.0
+    * @okouai/core bumped to 8.1067.0
+    * @okouai/pi-agent-runtime bumped to 1.59.106
+
 ## [11.71.14](https://github.com/okou-ai/okou/compare/cli-v11.71.13...cli-v11.71.14) (2026-12-30)
 
 

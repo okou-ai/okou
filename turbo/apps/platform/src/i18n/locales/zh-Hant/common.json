@@ -74,7 +74,7 @@
       "allArtifacts": "全部成果",
       "gitChanges": "Git 變更",
       "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
-      "sidebarDescription": "點選連接器、裝置或成果，就能在這裡查看詳情。",
+      "sidebarDescription": "點選側邊欄中的裝置或成果，即可在這裡查看。",
       "sidebarOpenChat": "要開啟對話，請按住 {{modifier}} 再點選。",
       "sidebarTitle": "從側邊欄開啟",
       "title": "在右側開啟"
@@ -144,16 +144,23 @@
       "searchWorkspace": "搜尋工作區",
       "showChatList": "顯示聊天列表",
       "workspace": {
+        "addConnector": "新增連接器",
         "attention": "需要處理",
+        "createMenu": "更多新增選項",
         "earlier": "更早",
         "hide": "收合側邊欄",
-        "notConnected": "未連線",
+        "more": "{{name}} 的更多選項",
+        "newConnector": "新增連接器",
+        "newDevice": "新增裝置",
+        "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
-        "unavailable": "暫時無法使用"
+        "unavailable": "暫時無法使用",
+        "unpaired": "未配對",
+        "updates": "有更新"
       },
       "workspaceSwitcher": {
         "create": "建立工作區",
@@ -763,6 +770,43 @@
     },
     "homeLink": "前往 {{brandName}} 首頁",
     "loading": "正在載入身份驗證",
+    "mcp": {
+      "agents": {
+        "prompt": "用 Okou 連接我的 Mac mini，看看商店專案裡的程式設計代理正在做什麼。",
+        "tab": "代理程式",
+        "target": "遠端代理程式",
+        "title": "查看遠端代理程式的進度"
+      },
+      "approveApp": "連接 Vercel 時需要另外授權。",
+      "approveComputer": "你還需要在 Mac mini 上確認連線。",
+      "apps": {
+        "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
+        "tab": "6,000+ 應用",
+        "target": "你的應用程式",
+        "title": "串接超過 6,000 款應用程式"
+      },
+      "client": "你的 MCP 用戶端",
+      "computer": {
+        "prompt": "用 Okou 連接我的 Mac mini，看看哪三個程序占用最多 CPU。",
+        "tab": "電腦",
+        "target": "Mac mini",
+        "title": "遠端控制另一台電腦"
+      },
+      "examples": "任務範例",
+      "files": {
+        "prompt": "用 Okou 連接我的 Mac mini，列出桌面上最新的三張螢幕截圖。",
+        "tab": "檔案",
+        "target": "遠端檔案",
+        "title": "在另一台電腦上找檔案"
+      },
+      "leave": "繼續使用網頁版",
+      "leaveDescription": "這次連線要求將結束。你可以直接在網頁版設定 Okou，無需授權給這個應用程式。",
+      "leaveTitle": "繼續使用網頁版？",
+      "paste": "授權後，貼到 {{client}}",
+      "service": "{{brandName}} MCP",
+      "stay": "留在此頁",
+      "web": "繼續使用 Okou 網頁版"
+    },
     "theme": {
       "darkEnabled": "已開啟深色主題",
       "lightEnabled": "已開啟淺色主題"
@@ -1473,6 +1517,7 @@
       },
       "lastRun": "上次執行",
       "loadFailed": "無法載入自動化",
+      "manualStart": "已要求手動執行此技能。",
       "match": "匹配條件",
       "matchSummary": {
         "allInboundMessages": "所有收到的郵件",
@@ -1506,6 +1551,7 @@
       "runsIn": "按 {{timezone}} 執行",
       "save": "儲存自動化",
       "schedule": "定時任務",
+      "scheduledStart": "此技能已依排程開始執行。",
       "starting": "正在啟動…",
       "status": "狀態",
       "title": "自動化",
@@ -1805,6 +1851,9 @@
         "loading": "正在載入工作流…",
         "manage": "管理工作流",
         "newWorkflow": "新增工作流",
+        "okouSkill": "Okou 技能",
+        "personalSkill": "個人技能",
+        "projectSkill": "專案技能",
         "showMore": "再顯示 {{total}} 個",
         "title": "工作流"
       }
@@ -2085,7 +2134,6 @@
           "title": "午夜彈珠台 2027"
         }
       },
-      "newYearTitle": "新年創作工廠",
       "open": "開啟網站",
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",
@@ -2095,7 +2143,6 @@
         "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
         "title": "彩帶魔鏡"
       },
-      "title": "聖誕創作工廠",
       "together": {
         "description": "在雪地留言，和朋友一起點亮聖誕樹。",
         "sample": "做一個我和妹妹的雪地樂園。兩人一起長按時，點亮我們小時候住過的小屋。",
@@ -2798,6 +2845,8 @@
       },
       "workflows": {
         "browse": "瀏覽工作流",
+        "inboxSkillPrompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
+        "invoicesSkillPrompt": "當我給 Gmail 郵件打上發票標籤時，幫我把發票歸檔到 Google Drive，並可選在 Google Sheets 裡記錄。開啟之前，幫我確定標籤、目標資料夾和檔案命名規則。",
         "items": {
           "competitors": {
             "description": "追蹤定價、產品和對外表述的變化，並附上來源連結。",
@@ -3243,22 +3292,12 @@
       "unmuted": "已取消靜音"
     },
     "voice": {
-      "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
-      "createRecordingFailed": "無法建立語音草稿。",
-      "detectionFailed": "語音偵測暫時無法使用。",
       "discarding": "正在刪除語音草稿…",
       "discardRecording": "放棄錄音",
       "discardRecordingFailed": "無法捨棄語音草稿。",
       "finishRecordingFailed": "無法結束錄音。",
       "input": "語音輸入",
-      "inputLimitReached": "語音輸入額度已用完。升級到 Pro 或 Team 可獲得更高額度。",
-      "inputLimitReachedMember": "語音輸入額度已用完。請讓工作區管理員升級以獲得更高額度。",
-      "inputLimitReachedPro": "語音輸入額度已用完。升級到 Team 可獲得更高額度。",
-      "inputLimitReachedProMember": "語音輸入額度已用完。請讓工作區管理員升級到 Team 以獲得更高額度。",
-      "inputLimitReachedReset": "語音輸入額度已用完。請等待額度重置。",
-      "insertVoiceRecording": "以語音形式附在訊息中",
       "microphoneAccessDenied": "麥克風權限被拒絕。請允許使用麥克風後重試。",
-      "noSpeechDetected": "未偵測到語音，請重新錄音。",
       "openingMicrophone": "正在開啟麥克風…",
       "recordingSaved": "錄音已儲存。",
       "removeDraft": "刪除語音草稿",
@@ -3268,12 +3307,7 @@
       "starting": "正在啟動語音輸入",
       "startRecordingFailed": "無法開始錄音。",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
-      "textOption": "轉成文字",
-      "timeLeft": "剩餘 {{time}}",
-      "transcribeToText": "轉成可編輯的文字",
-      "transcribing": "正在轉寫",
-      "uploadingRecording": "正在上傳錄音…",
-      "voiceOption": "附上語音"
+      "timeLeft": "剩餘 {{time}}"
     },
     "walletAction": {
       "approvalApproved": "審批已通過，等待接續",
@@ -6782,6 +6816,27 @@
       "saveChanges": "儲存更改",
       "saving": "儲存中…"
     },
+    "shortcuts": {
+      "archive": "封存對話或取消封存",
+      "conflict": "「{{action}}」已使用此快速鍵，請換一個。",
+      "description": "按一下快速鍵即可修改 {{system}} 上的設定。網頁版一律使用預設快速鍵。",
+      "invalid": "此組合鍵已保留或尚不支援，請換一個。",
+      "modified": "已修改",
+      "navigation": "導覽",
+      "record": "按下新的快速鍵",
+      "remove": "移除快速鍵",
+      "rename": "重新命名對話或專案",
+      "reset": "將「{{action}}」還原為 {{binding}}",
+      "resetAll": "全部重設",
+      "resetBody": "你所有的 {{system}} 裝置都會還原為預設快速鍵。",
+      "resetTitle": "重設 {{system}} 的所有快速鍵？",
+      "search": "搜尋快速鍵",
+      "sidebar": "搜尋側邊欄",
+      "title": "快速鍵",
+      "unassigned": "未設定",
+      "unread": "只顯示未讀對話",
+      "web": "網頁版一律使用預設快速鍵。在電腦上安裝 Okou 後即可自訂。"
+    },
     "wallet": {
       "actionError": "操作未完成。請檢查網路、允許彈出視窗後重試。",
       "cards": {
@@ -7205,6 +7260,233 @@
     "retry": "重新連線",
     "title": "終端機",
     "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。"
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "技能"
+        },
+        "rail": {
+          "workflows": "技能"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "團隊共用技能與 Webhook 觸發"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "編輯此自動化。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "進階技能"
+          },
+          "summary": "重複使用，或讓它自動執行",
+          "triggers": {
+            "eventPrompt": "請幫我用 {{source}} 設定{{task}}。步驟為 {{event}} → {{action}} → {{result}}。先問我使用哪個來源、篩選條件和輸出位置。建立技能草稿，啟用自動化前先跟我確認設定。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "搜尋操作或技能…"
+        },
+        "workflows": {
+          "loading": "正在載入技能…",
+          "manage": "管理技能",
+          "newWorkflow": "新增技能",
+          "title": "技能"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "技能"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "技能"
+        },
+        "removeWorkflow": "移除技能模板 {{title}}"
+      },
+      "workflows": {
+        "named": "技能 {{title}}",
+        "open": "開啟技能 {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "其他成員將失去存取權限，相關技能可能無法執行。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "返回技能"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "返回技能"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily 網頁調研流水線"
+            }
+          }
+        }
+      },
+      "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的技能，或者一個子智能體。"
+    },
+    "settings": {
+      "export": {
+        "description": "下載你在 {{assistantName}} 中的聊天、記憶、指令及可存取的技能指令。",
+        "scope": {
+          "filesExcluded": "不包含成果、附件和技能的相關檔案。",
+          "workflowInstructions": "你可訪問的技能指令"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "瀏覽技能"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "當 Google Calendar 日程被取消時執行此技能。",
+          "addDescriptionCreated": "當 Google Calendar 建立新日程時執行此技能。",
+          "addDescriptionUpdated": "當 Google Calendar 日程更新時執行此技能。"
+        },
+        "chat": {
+          "addDescription": "指定對話中的任務結束後，自動執行此技能。",
+          "runFinishedDescription": "指定對話中的任務結束後，自動執行此技能。"
+        },
+        "common": {
+          "chooseAutomation": "選擇一個用於啟動此技能的自動化。",
+          "noAutomationsDescription": "新增自動化，讓技能依排程執行，或在特定事件發生時執行。"
+        },
+        "forms": {
+          "addDescription": "當所選 Google Forms 表單收到新回覆時執行此技能。"
+        },
+        "github": {
+          "addWebhookDescription": "當收到匹配的 GitHub webhook 事件時執行此技能。",
+          "addWorkflowDescription": "當符合條件的 GitHub Actions 工作流執行完畢時，執行此技能。"
+        },
+        "gmail": {
+          "addLabelDescription": "當指定的 Gmail 標籤被新增時執行此技能。",
+          "addMessageDescription": "當收到匹配的郵件時執行此技能。",
+          "newMessageDescription": "由匹配的郵件觸發此技能。"
+        },
+        "meet": {
+          "addDescription": "當 Google Meet 為所連線帳號組織的會議生成好轉錄時執行此技能。"
+        },
+        "notion": {
+          "childPageDialogDescription": "當某個 Notion 頁面下建立下一級子頁面時執行此技能。",
+          "contentUpdatedDialogDescription": "當 Notion 頁面內容更新完成後執行此技能。",
+          "databaseItemDialogDescription": "當有頁面被新增到 Notion 資料庫時執行此技能。"
+        },
+        "schedule": {
+          "addIntervalDescription": "選擇此技能的執行頻率。",
+          "addOnceDescription": "選擇此技能單次執行的日期和時間。",
+          "addScheduleDescription": "選擇此技能的執行時間。",
+          "frequencyIntervalDescription": "按固定間隔執行此技能。",
+          "frequencyOnceDescription": "在指定的日期和時間執行此技能一次。",
+          "frequencyScheduleDescription": "按時間規則執行此技能。"
+        },
+        "webhook": {
+          "addDescription": "為此技能建立一個帶簽名的接入地址。",
+          "createDescription": "透過帶簽名的 POST 請求執行此技能。",
+          "upgrade": {
+            "benefitDescription": "建立帶簽名的介面地址，讓外部系統觸發技能。",
+            "benefitTitle": "安全地從外部觸發技能"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "刪除技能",
+        "workflow": "技能",
+        "workflows": "技能"
+      },
+      "detail": {
+        "access": {
+          "help": "選擇誰可以使用和編輯此技能。",
+          "ownerHelp": "只有你可以變更存取權限或刪除此技能。",
+          "sharedHelp": "只有擁有者可以變更存取權限或刪除此技能。"
+        },
+        "delete": {
+          "dangerDescription": "刪除這個技能及其自動化。此操作無法撤銷。",
+          "description": "這是危險操作。刪除這個技能，會同時刪除綁定在它上面的所有自動化，包括其他使用者建立的自動化。",
+          "title": "刪除技能"
+        },
+        "files": {
+          "aria": "技能檔案",
+          "fileContent": "技能檔案內容",
+          "instruction": "技能指令",
+          "instructionPlaceholder": "寫下技能指令…",
+          "uploadAria": "上傳技能檔案"
+        },
+        "metadata": {
+          "aria": "技能資訊",
+          "nameHelp": "會顯示在技能列表中，以及選擇技能時。",
+          "namePlaceholder": "技能名稱",
+          "saved": "技能已儲存",
+          "slugHelp": "只能包含小寫字母、數字和連字元 -。在對話中輸入{{command}}就能使用這個技能。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "未找到該技能。",
+        "sectionNavigation": "技能詳情欄目",
+        "visibility": {
+          "confirmDescription": "這是危險操作。技能設為私有後，其他成員基於它建立的自動化會停止執行。",
+          "confirmTitle": "把這個技能設為私有？"
+        }
+      },
+      "editor": {
+        "footer": "編輯這個技能的指令。",
+        "placeholder": "為這個技能撰寫指令…"
+      },
+      "list": {
+        "directoryDescription": "技能告訴 Okou 如何完成一項任務。你可以隨時使用，也可以新增自動化，讓它定時執行或在特定事件發生時執行。",
+        "empty": {
+          "all": "在對話中描述任務，或請 Okou 把這次的做法儲存為技能。"
+        },
+        "filter": "篩選技能",
+        "noResults": "沒有符合的技能",
+        "noWorkflows": "沒有技能",
+        "search": "搜尋技能…",
+        "sort": {
+          "label": "技能排序"
+        },
+        "title": "技能"
+      },
+      "skillImport": {
+        "description": "在儲存技能的應用程式中執行這段提示詞。匯入的技能預設只有你能查看。",
+        "viewWorkflows": "查看技能"
+      },
+      "workspace": {
+        "copyDescription": "在此工作區建立你自己的私有技能。只會複製你自己的自動化。",
+        "copyExists": "你已有同名私有技能，可開啟它繼續編輯。",
+        "descriptionHelp": "告訴 Okou 何時使用這個技能。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "有人建立提取要求時，執行技能，準備一份程式碼審查清單。"
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7763,6 +8045,7 @@
       },
       "filter": "篩選工作流程",
       "filters": "篩選",
+      "importedSkillCopy": "已匯入為私人技能。",
       "noResults": "沒有符合的工作流程",
       "noWorkflows": "沒有工作流",
       "open": "開啟{{title}}",
@@ -7770,6 +8053,7 @@
       "ownerLoading": "正在載入作者…",
       "ownerUnavailable": "無法獲取作者",
       "search": "搜尋工作流程…",
+      "skillsIntroduction": "工作流程已更名為技能，既有內容和自動化保持不變。你可以隨時執行技能，也可以新增自動化，依時間或事件觸發。",
       "sort": {
         "alphabetical": "按名稱",
         "created": "最近建立",

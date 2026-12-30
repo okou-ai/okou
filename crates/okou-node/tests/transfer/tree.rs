@@ -73,7 +73,59 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
 }
 
 #[tokio::test]
-async fn helper_rejects_an_old_daemon_before_sending_paths_or_contents() -> TestResult {
+async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestResult {
+    with_file_grant(Vec::new(), async |session, home| {
+        const MIB: usize = 1024 * 1024;
+        let source = home.join("source");
+        let copy = home.join("copy");
+        let download = home.join("download");
+        let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
+        let write_source = |data: &[u8]| -> std::io::Result<()> {
+            fs::write(&source, data)?;
+            fs::File::open(&source)?.set_modified(time)
+        };
+
+        // Keep the manifest length fixed so only the tail's length prefix changes.
+        let mut data = vec![7; 8 * MIB + 4095];
+        aws_lc_rs::rand::fill(data.split_at_mut(MIB).0).unwrap();
+        write_source(&data)?;
+        let short = session.transfer_tree(Upload, &source, "~/copy").await?;
+        assert_eq!(fs::read(&copy)?, data);
+
+        data.push(7);
+        write_source(&data)?;
+        let size = data.len() as u64;
+        let up = session.transfer_tree(Upload, &source, "~/copy").await?;
+        let down = session.transfer_tree(Download, &download, "~/copy").await?;
+        for stats in [&up, &down] {
+            assert_eq!((stats.bytes, stats.batches), (size, 1));
+            assert!((MIB as u64..2 * MIB as u64).contains(&stats.payload_bytes));
+            assert_eq!(stats.control_bytes, short.control_bytes + 4);
+        }
+        assert_eq!(up.payload_bytes, down.payload_bytes);
+        assert_eq!(fs::read(&copy)?, data);
+        assert_eq!(fs::read(&download)?, data);
+
+        // Same whole-second stamp and size force a digest comparison, then a
+        // full replacement over the independent single-file upgrade.
+        *data.last_mut().unwrap() = 9;
+        write_source(&data)?;
+        let before = session.connection().stats();
+        let copied = Outcome::Transferred(size);
+        assert_eq!(session.upload_file(&source, "~/copy").await?, copied);
+        assert_eq!(session.download_file("~/copy", &download).await?, copied);
+        let after = session.connection().stats();
+        assert!(after.udp_tx.bytes - before.udp_tx.bytes < size / 2);
+        assert!(after.udp_rx.bytes - before.udp_rx.bytes < size / 2);
+        assert_eq!(fs::read(copy)?, data);
+        assert_eq!(fs::read(download)?, data);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn helper_requires_the_tree_protocol_before_sending_paths_or_contents() -> TestResult {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("local");
@@ -130,7 +182,8 @@ async fn relayed_trees() -> TestResult {
 #[tokio::test]
 async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        use okou_node::node::frame::{read_json, write_json};
+        use okou_node::node::frame::read_json;
+        use tokio::io::AsyncWriteExt;
 
         fs::create_dir(home.join("first"))?;
         fs::create_dir(home.join("second"))?;
@@ -151,7 +204,10 @@ async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult
             {"directory":["",[0,1,0,493]]},
             "leave"
         ]);
-        write_json(&mut io, &entries).await?;
+        let wire = zstd::bulk::compress(&serde_json::to_vec(&entries)?, -1)?;
+        io.write_u32(wire.len() as u32).await?;
+        io.write_all(&wire).await?;
+        io.flush().await?;
         let reply: Value = read_json(&mut io).await?;
         assert!(
             reply["failed"]["message"]

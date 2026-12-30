@@ -6,6 +6,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import ai.okou.android.runWithManualClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -34,7 +35,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         )
     private var recording by mutableStateOf<VoiceCapture?>(null)
     private val requests = mutableListOf<Boolean>()
-    private var voiceOnly = false
     private var hides = 0
     private var inset by mutableIntStateOf(0)
     private val keyboard =
@@ -80,7 +80,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
-            if (accepted) recording = VoiceCapture(hold, mode, MaxVoiceSeconds) { voiceOnly }
+            if (accepted) recording = VoiceCapture(hold, mode, MaxVoiceSeconds)
         }
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -104,21 +104,81 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     }
 
     @Composable
-    private fun RecordingTray(seconds: Int, modifier: Modifier = Modifier) {
+    private fun RecordingTray(
+        seconds: Int,
+        modifier: Modifier = Modifier,
+        saveOnly: Boolean = false,
+        onAction: (Int) -> Unit = {},
+    ) {
         ComposerVoiceTray(
             VoiceTray.Recording(
                 remember { VoiceWaveform() },
-                canSend = true,
+                canSend = !saveOnly,
                 live = false,
                 seconds = seconds,
                 limitSeconds = 130,
             ),
-            onDiscard = {},
-            onSend = {},
-            onText = {},
-            onSaveDraft = {},
+            onDiscard = { onAction(R.string.voice_discard) },
+            onSend = { onAction(R.string.voice_send_recording) },
+            onSaveDraft = { onAction(R.string.voice_save_draft) },
             modifier = modifier,
         )
+    }
+
+    @Test
+    fun recordingButtonsAcceptSlightMovementAndCancelDragsOutside() {
+        val actions = mutableListOf<Int>()
+        var saveOnly by mutableStateOf(false)
+        compose.setOkouContent {
+            OkouComposerSurfaceLayout(
+                expansion = { 0f },
+                open = false,
+                leading = {},
+                trailing = {},
+                hidesContent = true,
+                bottomBarProgress = { 1f },
+                bottomBar = { RecordingTray(1, saveOnly = saveOnly) { actions += it } },
+            ) {}
+        }
+        val send = descRes(R.string.voice_send_recording)
+        send.touchDown()
+        send.dragBy(-100, 0, release = true)
+        onIdle { assertTrue(actions.isEmpty()) }
+        fun tap(id: Int) {
+            descRes(id).performTouchInput {
+                down(center)
+                moveTo(center + Offset(1f, 0f))
+                up()
+            }
+            onIdle {
+                assertEquals(listOf(id), actions)
+                actions.clear()
+            }
+        }
+        tap(R.string.voice_send_recording)
+        tap(R.string.voice_discard)
+        onIdle { saveOnly = true }
+        tap(R.string.voice_save_draft)
+    }
+
+    @Test
+    fun fadingTrayBlocksTouchesOnTheEditorBelowTheWaveform() {
+        var tapped = false
+        compose.setOkouContent {
+            OkouComposerSurfaceLayout(
+                expansion = { 0f },
+                open = false,
+                leading = {},
+                trailing = {},
+                hidesContent = true,
+                bottomBarProgress = { 0.5f },
+                bottomBar = { RecordingTray(1) },
+            ) {
+                Box(Modifier.fillMaxWidth().height(48.dp).clickable { tapped = true })
+            }
+        }
+        tag("voice-input-tray").performTouchInput { click(center) }
+        onIdle { assertFalse(tapped) }
     }
 
     @Test
@@ -131,7 +191,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             OkouComposerSurfaceLayout(
                 expansion = { if (open) 1f else 0f },
                 open = open,
-                modifier = Modifier.width(236.dp).testTag("voice-surface"),
+                modifier = Modifier.width(184.dp).testTag("voice-surface"),
                 leading = {},
                 trailing = {},
                 bottomBarProgress = { 1f },
@@ -142,8 +202,9 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             }
         }
         fun targets() =
-            listOf(R.string.voice_discard, R.string.voice_send_recording, R.string.voice_transcribe)
-                .map { descRes(it).assertIsDisplayed().bounds() }
+            listOf(R.string.voice_discard, R.string.voice_send_recording).map {
+                descRes(it).assertIsDisplayed().bounds()
+            }
         val initial = targets()
         val timer = tag("voice-timer")
         val timerBounds = timer.bounds()
@@ -169,7 +230,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aLongCountdownLabelGetsRoomAboveTheControlsBeforeTheCountdownStarts() {
         var seconds by mutableIntStateOf(68)
-        compose.setOkouContent { RecordingTray(seconds, Modifier.width(236.dp)) }
+        compose.setOkouContent { RecordingTray(seconds, Modifier.width(184.dp)) }
         val timer = tag("voice-timer")
         val send = descRes(R.string.voice_send_recording)
         val before = timer.assertIsDisplayed().bounds()
@@ -242,34 +303,23 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     }
 
     @Test
-    fun voiceOnlyLeavesTheSendTargetAndSavesWhenReleasedOverTheFormerTextTarget() {
-        voiceOnly = true
+    fun movingOffSendBeforeReleaseKeepsTheDraft() {
         val mic = holdMic()
         shown(UiR.string.composer_send, R.string.voice_release_draft)
         mic.dragBy(-28, -132)
         shown(R.string.voice_release_send)
         mic.dragBy(-132, -28)
-        absent(R.string.voice_text, R.string.voice_release_text)
         shown(R.string.voice_release_draft)
         mic.touchUp()
         assertHoldState(VoiceAction.Draft)
     }
 
     @Test
-    fun directionReleasesToTextWithoutMessageTargets() {
-        val mic = holdMic(mode = VoiceMode.Dictation)
-        shown(R.string.voice_release_text)
-        absent(R.string.voice_text, UiR.string.composer_send)
-        mic.touchUp()
-        assertHoldState(VoiceAction.Text)
-    }
-
-    @Test
-    fun pendingMessageKeepsToTextAndDisarmsTheSendArea() {
+    fun pendingMessageSavesADraftAcrossTheSendArea() {
         val mic = holdMic(mode = VoiceMode.Draft)
         absent(UiR.string.composer_send)
         mic.dragBy(-132, -28)
-        shown(R.string.voice_release_text)
+        shown(R.string.voice_release_draft)
         mic.dragBy(-28, -132, release = true)
         assertHoldState(VoiceAction.Draft)
     }

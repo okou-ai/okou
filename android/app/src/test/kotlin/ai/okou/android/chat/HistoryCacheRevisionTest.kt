@@ -398,6 +398,45 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     @Test
+    fun refreshKeepsAnOlderAnchorWhenAnotherWriterReplacesHistoryAtTheSameCursor() =
+        sessionTest { lease, service, model ->
+            // The first message and last read boundary are on different pages. Usage advances
+            // the cursor without moving the read boundary.
+            val middle = history(2..129).rows
+            val anchor = ConversationAnchor(middle.first().id, 28f)
+            val tail = row("usage", 131, type = "usage.recorded", payload = "null")
+            fun snapshot(version: String): Checkpoint {
+                val end = row("$version-end", 130, type = "run.completed", payload = "null")
+                val rows = listOf(row("$version-start", 1)) + middle + end + tail
+                return Checkpoint(CHAT_PERSONAL, rows, tail.cursor())
+            }
+
+            lease.save(snapshot("old"))
+            lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
+            val refresh = SuspendGate()
+            service.rowsRead = { _, cursor ->
+                refresh.hold()
+                emptyHistoryPage(cursor)
+            }
+            completeOnExit(refresh.release) {
+                model.open(thread())
+                refresh.started.await()
+                val cached = model.st()
+                assertEquals(ChatListSource.Cache, cached.source)
+                assertEquals(anchor, model.anchor())
+                assertEquals(listOf("old-start", anchor.eventId), cached.ids().take(2))
+                assertEquals("old-end", cached.cachedConfirmation?.readBoundary?.eventId)
+
+                lease.save(snapshot("new").copy(replaced = true), 2345)
+                refresh.release.complete(Unit)
+                val ready = model.awaitPhase(Ready)
+                assertEquals(listOf("new-start", anchor.eventId), ready.ids().take(2))
+                assertEquals("new-end", ready.confirmation?.readBoundary?.eventId)
+                assertEquals(anchor, model.anchor())
+            }
+        }
+
+    @Test
     fun aFreshPageConfirmsAccessWithoutReplacingANewerPrefixAtTheSameCursor() = runTest {
         val root = temporary.newFolder()
         val initial = history(37..37)

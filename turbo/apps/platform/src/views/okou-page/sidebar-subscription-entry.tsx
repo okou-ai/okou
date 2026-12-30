@@ -14,33 +14,30 @@ import {
   sidebarSubscriptionOpen$,
   previewSidebarSubscriptionUsage$,
   openSidebarSubscriptionUsageDialog$,
-  openSidebarSubscriptionResetDialog$,
 } from "../../signals/okou-page/sidebar-subscription-entry.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
 
 export function SidebarSubscriptionUsage({
-  resetPending,
   onOpenSettings,
 }: {
   readonly onOpenSettings?: () => void;
-  readonly resetPending: boolean;
 }) {
   const { t } = useTranslation();
   const usage = useLastResolved(sidebarSubscriptionUsage$);
   const open = useGet(sidebarSubscriptionOpen$);
   const previewUsage = useSet(previewSidebarSubscriptionUsage$);
   const openUsageDialog = useSet(openSidebarSubscriptionUsageDialog$);
-  const openResetDialog = useSet(openSidebarSubscriptionResetDialog$);
   const pageSignal = useGet(pageSignal$);
   if (!usage || usage.rows.length === 0) {
     return onOpenSettings ? (
       <Button
-        className="order-last text-muted-foreground"
+        className="shrink-0"
         variant="quiet"
         type="button"
-        size="icon"
+        size="icon-sm"
+        iconSize="md"
         showTooltip
         aria-label={t(($) => {
           return $.settings.accountMenu.settings;
@@ -74,7 +71,6 @@ export function SidebarSubscriptionUsage({
             variant="quiet"
             size="icon"
             className={cn(
-              onOpenSettings && "order-last",
               "relative size-11 shrink-0 p-1 text-muted-foreground",
               open && "bg-state-hover",
             )}
@@ -95,9 +91,7 @@ export function SidebarSubscriptionUsage({
           loading={false}
           rows={usage.rows}
           resetControl="button"
-          resetPending={resetPending}
           onOpenUsage={handleOpenUsage}
-          onResetCodexUsage={openResetDialog}
         />
       </PopoverContent>
     </Popover>

@@ -1,3 +1,5 @@
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { AgentSessionMenu } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
@@ -23,6 +25,7 @@ import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
   serviceSummary,
+  ServiceChoices,
   ServicePermissionButton,
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
@@ -52,6 +55,7 @@ import {
   Button,
   Dialog,
   DialogBody,
+  DialogFlow,
   DialogClose,
   DialogContent,
   DialogStep,
@@ -120,6 +124,7 @@ import {
   deleteRemoteDevice$,
   finishRemoteDeviceRenameClose$,
   invalidateRemoteDeviceDirectory$,
+  type DeviceMenuSurface,
   mountRemoteDeviceRename$,
   mountInlineDeviceRename$,
   openRemoteDeviceRename$,
@@ -136,6 +141,7 @@ import {
 } from "../../signals/remote-devices.ts";
 import {
   closeRemoteResource$,
+  remoteResource$,
   remoteResourceSearchParams,
 } from "../../signals/remote-resource-detail.ts";
 import {
@@ -412,7 +418,9 @@ function RemoteDeviceConnectionRow({
 
 function RenameRemoteDevice({
   device,
+  surface = "directory",
 }: {
+  readonly surface?: DeviceMenuSurface;
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
@@ -431,7 +439,9 @@ function RenameRemoteDevice({
     name !== device.displayName;
   return (
     <Dialog
-      open={draft?.deviceId === device.id && draft.open}
+      open={
+        draft?.deviceId === device.id && draft.surface === surface && draft.open
+      }
       onOpenChange={(open, details) => {
         if (open) {
           return;
@@ -547,7 +557,9 @@ interface DeviceOptionsProps {
 }
 function DeviceMenuTrigger({
   device,
+  surface = "directory",
 }: {
+  readonly surface?: DeviceMenuSurface;
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
@@ -556,6 +568,7 @@ function DeviceMenuTrigger({
     <DropdownMenuTrigger
       ref={mount}
       data-device-id={device.id}
+      data-menu-surface={surface}
       render={
         <Button
           variant="quiet"
@@ -586,14 +599,16 @@ function sharingScopeLabel(scope: RemoteAudience["scope"]) {
   });
 }
 
-function SharingScopeIcon({
-  name,
-  scope,
+export function DeviceSharingScope({
+  device,
 }: {
-  readonly name: string;
-  readonly scope: RemoteAudience["scope"];
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
+  if (device.sharedWithMe || !device.sharing) {
+    return null;
+  }
+  const { scope } = device.sharing;
   const Icon =
     scope === "private"
       ? UserRound
@@ -611,7 +626,7 @@ function SharingScopeIcon({
         delay={200}
         render={
           <IconButton
-            aria-label={`${name} · ${title} · ${label}`}
+            aria-label={`${device.displayName} · ${title} · ${label}`}
             className="relative -m-1 size-6 shrink-0 text-muted-foreground hover:text-foreground"
           />
         }
@@ -679,13 +694,20 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   );
 }
 
-function DeviceOptions({ device, row }: DeviceOptionsProps) {
+export function DeviceOptions({
+  device,
+  row,
+  surface = "directory",
+}: DeviceOptionsProps & { readonly surface?: DeviceMenuSurface }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const policy = useDevicePolicy(device);
   const history = useDeviceHistoryItem(device);
   const hasActions =
-    !device.services || !device.sharedWithMe || !!device.sharing;
+    surface !== "directory" ||
+    !device.services ||
+    !device.sharedWithMe ||
+    !!device.sharing;
   const openRename = useSet(openRemoteDeviceRename$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
@@ -701,13 +723,20 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       }}
     >
       <DropdownMenu>
-        <DeviceCardContent device={device} row={row} />
+        {surface === "directory" ? (
+          <DeviceCardContent device={device} row={row} />
+        ) : (
+          <DeviceMenuTrigger device={device} surface={surface} />
+        )}
         <DropdownMenuContent
           align="end"
           className="min-w-48 max-w-[var(--available-width)]"
         >
           {history}
           {hasActions && <DropdownMenuSeparator />}
+          {surface !== "directory" && device.services && (
+            <ServiceChoices device={device} />
+          )}
           {!device.services && (
             <DevicePermissions
               pending={policy.pending}
@@ -724,7 +753,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
               )}
               <DropdownMenuItem
                 onClick={() => {
-                  openRename(device.id);
+                  openRename(device.id, surface);
                 }}
               >
                 <Pencil size={14} aria-hidden />
@@ -786,7 +815,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           {policy.error}
         </p>
       )}
-      <RenameRemoteDevice device={device} />
+      <RenameRemoteDevice device={device} surface={surface} />
     </Dialog>
   );
 }
@@ -1250,26 +1279,18 @@ function DevicePresence({
   );
 }
 
-function DeviceAccessSummary({ device, row }: DeviceOptionsProps) {
+export function DeviceAccessSummary({ row }: { readonly row: DeviceRow }) {
   const { t } = useTranslation();
   const Lock = row.allowed ? LockKeyholeOpen : LockKeyhole;
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
-      <span className="inline-flex min-w-0 items-center gap-1">
-        <Lock className="size-3 shrink-0" aria-hidden />
-        <span className="sr-only">
-          {t(($) => {
-            return $.remoteDevices.agentAccess;
-          })}{" "}
-        </span>
-        {row.summary}
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <Lock className="size-3 shrink-0" aria-hidden />
+      <span className="sr-only">
+        {t(($) => {
+          return $.remoteDevices.agentAccess;
+        })}{" "}
       </span>
-      {!device.sharedWithMe && device.sharing && (
-        <SharingScopeIcon
-          name={device.displayName}
-          scope={device.sharing.scope}
-        />
-      )}
+      {row.summary}
     </span>
   );
 }
@@ -1336,7 +1357,10 @@ export function DeviceListIdentity({
               online={online}
               sharedWithMe={compact && !!device.sharedWithMe}
             />
-            <DeviceAccessSummary device={device} row={row} />
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <DeviceAccessSummary row={row} />
+              <DeviceSharingScope device={device} />
+            </span>
           </div>
         </div>
       </div>
@@ -1729,6 +1753,7 @@ function ConnectFirstDevice() {
 }
 
 export function RemoteDeviceDirectory() {
+  const unified = useGet(workspaceModeEnabled$);
   const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
@@ -1746,7 +1771,7 @@ export function RemoteDeviceDirectory() {
         return $.remoteDevices.title;
       })}
     >
-      <RemoteSharingDialog />
+      {!unified && <RemoteSharingDialog />}
       {loading ? (
         <Skeleton className="w-full h-40 rounded-surface" />
       ) : load.state === "hasError" ? (
@@ -1842,7 +1867,36 @@ function PairedConnectionDetails({
   );
 }
 
-export function SelectedRemoteDevice({
+export function RemoteAccessDialogs({
+  directoryFocusId = "remote-directory-add",
+}: {
+  readonly directoryFocusId?: string;
+}) {
+  const session = useGet(authenticatedSessionKey$);
+
+  const resource = useGet(remoteResource$);
+  const deviceId = useGet(selectedRemoteDeviceId$);
+  if (deviceId) {
+    return (
+      <DialogFlow
+        key={session}
+        maxWidth="xl"
+        height={600}
+        finalFocus={() => {
+          return (
+            document.getElementById(`remote-device-${deviceId}`) ??
+            document.getElementById(directoryFocusId)
+          );
+        }}
+      >
+        <SelectedRemoteDevice connection={resource} />
+      </DialogFlow>
+    );
+  }
+  return null;
+}
+
+function SelectedRemoteDevice({
   connection,
 }: {
   readonly connection?: PairedConnection;

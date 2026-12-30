@@ -30,11 +30,7 @@ import {
 import { attachmentDownloadSource$ } from "./attachment-download-source.ts";
 import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-dialog.ts";
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
-import { logger } from "./log.ts";
-import { settle } from "./utils.ts";
 import { saveAttachmentBlob$ } from "./attachment-lifetime.ts";
-
-const log = logger("okou-attachment-download");
 
 type AttachmentDownload = {
   readonly filename: string;
@@ -287,109 +283,94 @@ const downloadHostedPublication$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const attempt = await settle(
-      (async () => {
-        const site = await set(
-          hostedPublication$,
-          args.attachment,
-          args.siteUrl,
-          args.audience,
-          signal,
-        );
-        if (!site) {
-          throw new Error("Hosted publication is unavailable");
-        }
-
-        const requestedFile = requestedHostedMember(site, args.siteUrl);
-
-        const publicationUrl = site.artifactUrl
-          ? hostedPublicationUrl(site.artifactUrl)
-          : null;
-        // Pin public aliases to the listed deployment. Private references and
-        // shared aliases retain their authorized delivery URL.
-        const resourceUrl =
-          args.siteUrl &&
-          publicationUrl?.hostname.startsWith(`dpl-${site.deploymentId}.`)
-            ? publicationUrl.href
-            : args.resourceUrl;
-        let current = site;
-        let members = new Map(
-          current.files.map((file) => {
-            return [file.path, file];
-          }),
-        );
-        const originalPaths = new Map(
-          site.files.map((file) => {
-            return [memberUrl(file), file.path];
-          }),
-        );
-        // Concurrent readers share the same in-flight reauthorization.
-        let renewal: Promise<void> | undefined;
-        const read = async (
-          url: string | URL,
-          owner: AbortSignal,
-        ): Promise<Response> => {
-          if (Date.parse(current.downloadExpiresAt) <= now() + 30_000) {
-            renewal ??= (async () => {
-              const renewed = await set(
-                hostedPublication$,
-                args.attachment,
-                args.siteUrl,
-                args.audience,
-                owner,
-              );
-              if (!renewed || !samePublication(site, renewed)) {
-                throw new Error(
-                  "Hosted publication changed or is no longer available",
-                );
-              }
-              current = renewed;
-              members = new Map(
-                current.files.map((file) => {
-                  return [file.path, file];
-                }),
-              );
-            })().finally(() => {
-              renewal = undefined;
-            });
-            await renewal;
-          }
-          const path = originalPaths.get(String(url));
-          const file = path ? members.get(path) : undefined;
-          if (!file) {
-            throw new Error("Hosted download member is unavailable");
-          }
-          return await fetchResource(
-            memberUrl(file),
-            { cache: "reload", mode: "cors" },
-            owner,
-          );
-        };
-        await saveHostedPublication(
-          {
-            site,
-            requestedFile,
-            filename: args.attachment.filename,
-            onProgress: args.attachment.onProgress,
-            save: args.save,
-            resourceUrl,
-            read,
-          },
-          signal,
-        );
-      })(),
+    const site = await set(
+      hostedPublication$,
+      args.attachment,
+      args.siteUrl,
+      args.audience,
       signal,
     );
-    if (!attempt.ok) {
-      // Signed URLs and provider errors must not enter diagnostics.
-      log.error("Hosted publication download failed");
-      toast.error(
-        i18n.t(($) => {
-          return $.artifacts.toasts.downloadFailed;
-        }),
-      );
+    if (!site) {
+      throw new Error("Hosted publication is unavailable");
     }
+
+    const requestedFile = requestedHostedMember(site, args.siteUrl);
+
+    const publicationUrl = site.artifactUrl
+      ? hostedPublicationUrl(site.artifactUrl)
+      : null;
+    // Pin public aliases to the listed deployment. Private references and
+    // shared aliases retain their authorized delivery URL.
+    const resourceUrl =
+      args.siteUrl &&
+      publicationUrl?.hostname.startsWith(`dpl-${site.deploymentId}.`)
+        ? publicationUrl.href
+        : args.resourceUrl;
+    let current = site;
+    let members = new Map(
+      current.files.map((file) => {
+        return [file.path, file];
+      }),
+    );
+    const originalPaths = new Map(
+      site.files.map((file) => {
+        return [memberUrl(file), file.path];
+      }),
+    );
+    // Concurrent readers share the same in-flight reauthorization.
+    let renewal: Promise<void> | undefined;
+    const read = async (
+      url: string | URL,
+      owner: AbortSignal,
+    ): Promise<Response> => {
+      if (Date.parse(current.downloadExpiresAt) <= now() + 30_000) {
+        renewal ??= (async () => {
+          const renewed = await set(
+            hostedPublication$,
+            args.attachment,
+            args.siteUrl,
+            args.audience,
+            owner,
+          );
+          if (!renewed || !samePublication(site, renewed)) {
+            throw new Error(
+              "Hosted publication changed or is no longer available",
+            );
+          }
+          current = renewed;
+          members = new Map(
+            current.files.map((file) => {
+              return [file.path, file];
+            }),
+          );
+          renewal = undefined;
+        })();
+        await renewal;
+        owner.throwIfAborted();
+      }
+      const path = originalPaths.get(String(url));
+      const file = path ? members.get(path) : undefined;
+      if (!file) {
+        throw new Error("Hosted download member is unavailable");
+      }
+      return await fetchResource(
+        memberUrl(file),
+        { cache: "reload", mode: "cors" },
+        owner,
+      );
+    };
+    await saveHostedPublication(
+      {
+        site,
+        requestedFile,
+        filename: args.attachment.filename,
+        onProgress: args.attachment.onProgress,
+        save: args.save,
+        resourceUrl,
+        read,
+      },
+      signal,
+    );
   },
 );
 

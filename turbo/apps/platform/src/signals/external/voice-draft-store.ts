@@ -1,6 +1,5 @@
 import { MAX_TOTAL_AUDIO_BYTES } from "@okouai/api-contracts/contracts/voice-clips";
 import { openDB, type DBSchema } from "idb";
-import type { VoiceIoTranscribeContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { observeClientOperation } from "../../lib/client-telemetry.ts";
 import { encodeVoiceDraftPcmWav } from "../voice-io/voice-draft-pcm.ts";
 import { runIndexedDbTransaction } from "./indexeddb-client.ts";
@@ -10,26 +9,8 @@ export const MAX_VOICE_MESSAGE_SAMPLES = (MAX_TOTAL_AUDIO_BYTES - 44) / 2;
 
 export interface VoiceDraftRecordingRecord {
   readonly id: string;
-  readonly asVoiceMessage?: boolean;
   readonly sampleCount: number;
   readonly chunkCount: number;
-  readonly progress?: VoiceDraftProgress;
-}
-
-export interface VoiceDraftSegment {
-  readonly startSample: number;
-  readonly endSample: number;
-  readonly final: boolean;
-  readonly transcript?: string;
-  /** Only locally skipped silence has a policy version. */
-  readonly vadPolicyVersion?: string;
-}
-
-export interface VoiceDraftProgress {
-  readonly revision: number;
-  readonly context: VoiceIoTranscribeContext;
-  readonly segments: readonly VoiceDraftSegment[];
-  readonly text?: string;
 }
 
 interface VoiceDraftRecordingDatabase extends DBSchema {
@@ -52,8 +33,7 @@ async function openVoiceDraftRecordingDatabase() {
         2,
         {
           upgrade(database, oldVersion) {
-            // The split transcription/polish pipeline deliberately discards the
-            // former combined-finalization recordings, not unrelated App data.
+            // Version 1 used an incompatible recording format.
             if (oldVersion > 0) {
               database.deleteObjectStore("drafts");
               database.deleteObjectStore("chunks");
@@ -118,7 +98,6 @@ export async function createVoiceDraftRecording(
       }
       const recording = {
         id,
-        asVoiceMessage: true,
         sampleCount: 0,
         chunkCount: 0,
       };
@@ -153,9 +132,10 @@ export async function appendVoiceDraftSamples(
       if (recording?.id !== id || recording.chunkCount !== sequence) {
         throw new Error("Voice recording ownership or chunk sequence changed");
       }
-      const batch = recording.asVoiceMessage
-        ? samples.slice(0, MAX_VOICE_MESSAGE_SAMPLES - recording.sampleCount)
-        : samples.slice();
+      const batch = samples.slice(
+        0,
+        MAX_VOICE_MESSAGE_SAMPLES - recording.sampleCount,
+      );
       await track(
         transaction
           .objectStore("chunks")
@@ -172,38 +152,6 @@ export async function appendVoiceDraftSamples(
   );
   database.close();
   return appended;
-}
-
-/** Commit a checkpoint without overwriting audio appended during transcription. */
-export async function saveVoiceDraftProgress(
-  key: string,
-  id: string,
-  progress: VoiceDraftProgress,
-): Promise<void> {
-  const database = await openVoiceDraftRecordingDatabase();
-  await runIndexedDbTransaction(
-    {
-      database: "voice_drafts",
-      template: "voice_drafts.checkpoint",
-      transaction_mode: "readwrite",
-    },
-    () => {
-      return database.transaction("drafts", "readwrite");
-    },
-    async (transaction, track) => {
-      const current = await track(transaction.store.get(key));
-      if (
-        current?.id !== id ||
-        (current.progress?.revision ?? 0) + 1 !== progress.revision
-      ) {
-        throw new Error(
-          "Voice recording ownership or transcription checkpoint changed",
-        );
-      }
-      await track(transaction.store.put({ ...current, progress }, key));
-    },
-  );
-  database.close();
 }
 
 export async function readVoiceDraftAudio(

@@ -8,7 +8,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.freshestMemorySnapshotMark
@@ -199,7 +198,6 @@ class ConnectorModel(
                 }
             },
             read = { service.discover(null, null) },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { data ->
                 val confirmedAt = snapshotClock.markNow()
                 mutableState.update { state ->
@@ -248,7 +246,6 @@ class ConnectorModel(
                 }
             },
             read = service::customConnectors,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { list ->
                 if (!customConnectorsRead.pending)
                     applyCustomDefinitions(CustomConnectorSource.Directory, list)
@@ -293,7 +290,6 @@ class ConnectorModel(
                 overviewAttempt = OverviewAttempt()
                 service.connected()
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { incoming ->
                 if (connectedRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -343,7 +339,6 @@ class ConnectorModel(
             scope = viewModelScope,
             canRead = { canLoad() && pendingInspection != null },
             read = { pendingInspection?.let { service.inspect(it) } },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { statuses ->
                 if (inspectionRead.pending) return@CoalescedRead
                 mutableState.update { state ->
@@ -378,7 +373,6 @@ class ConnectorModel(
                 markMatchesStarted(selected)
                 service.discover(selected.keyword, selected.category)
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { data ->
                 val selected = filter ?: return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -435,7 +429,6 @@ class ConnectorModel(
                 val target = mutableState.value.target ?: return@CoalescedRead null
                 service.detail(target)
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { data ->
                 if (detailRead.pending) return@CoalescedRead
                 val target = mutableState.value.target ?: return@CoalescedRead
@@ -528,7 +521,6 @@ class ConnectorModel(
                 val target = mutableState.value.target ?: return@CoalescedRead null
                 readAccounts(target) { overviewAttempt?.accountListStarted = true }
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
                 val state = mutableState.value
@@ -569,7 +561,6 @@ class ConnectorModel(
                 val id = state.impact?.accountId ?: return@CoalescedRead null
                 ConnectorImpact.Confirmed(id, service.impact(target, id))
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { impact ->
                 if (!impactRead.pending) mutableState.update { it.copy(impact = impact) }
             },

@@ -376,26 +376,60 @@ export function createCatalogSelectionSignals(
   };
 }
 
+function catalogRequest(filters: ArtifactCatalogQuery): CatalogQuery {
+  const { kind, category, direction, collection = "all" } = filters;
+  const keyword = filters.search.trim();
+  return {
+    collection,
+    favoritesEnabled: filters.favoritesEnabled,
+    query: {
+      limit: ARTIFACT_CATALOG_PAGE_SIZE,
+      ...(kind ? { kind } : {}),
+      ...(category ? { category } : {}),
+      direction,
+      ...(keyword ? { keyword } : {}),
+    },
+  };
+}
+
 // A directory consumes cursor pages only. Its query comes from the URL and
 // its lifetime never owns the Library's cards, viewport, or filter controls.
-export function createArtifactDirectory(keyword$: Computed<Promise<string>>) {
+export function createArtifactDirectory(
+  keyword$: Computed<Promise<string>>,
+  filters: {
+    readonly category$: Computed<string | null>;
+    readonly kind$: Computed<string | null>;
+    readonly ascending$: Computed<boolean>;
+    readonly favorites$: Computed<boolean>;
+  },
+) {
   const query$ = computed(async (get): Promise<CatalogQuery | null> => {
     if (!get(authenticatedSessionKey$)) {
       return null;
     }
     get(artifactCatalogReload$);
-    const keyword = await get(keyword$);
-    return {
-      collection: "all",
-      favoritesEnabled: false,
-      query: {
-        limit: ARTIFACT_CATALOG_PAGE_SIZE,
-        direction: "desc",
-        ...(keyword ? { keyword } : {}),
-      },
-    };
+    const favorites = get(filters.favorites$);
+    if (favorites) {
+      get(artifactFavoritesReload$);
+    }
+    const category = get(filters.category$);
+    const kind = get(filters.kind$);
+    const selectedCategory = catalogCategories.find((item) => {
+      return item === category;
+    });
+    const selectedKind = catalogKinds.find((item) => {
+      return item === kind;
+    });
+    return catalogRequest({
+      collection: favorites ? "favorites" : "all",
+      favoritesEnabled: true,
+      category: selectedCategory ?? null,
+      kind: selectedCategory ? null : (selectedKind ?? null),
+      direction: get(filters.ascending$) ? "asc" : "desc",
+      search: await get(keyword$),
+    });
   });
-  const { list$, loadMore$ } = createCatalogPaging(query$);
+  const { list$, loadMore$ } = createCatalogPaging(query$, true);
   return { list$, loadMore$ };
 }
 
@@ -410,23 +444,11 @@ export function createArtifactCatalogSignals() {
     if (!filters?.owner || filters.owner !== get(authenticatedSessionKey$)) {
       return null;
     }
-    const { kind, category, direction, collection = "all" } = filters;
     get(artifactCatalogReload$);
-    if (collection === "favorites") {
+    if (filters.collection === "favorites") {
       get(artifactFavoritesReload$);
     }
-    const keyword = filters.search.trim();
-    return {
-      collection,
-      favoritesEnabled: filters.favoritesEnabled,
-      query: {
-        limit: ARTIFACT_CATALOG_PAGE_SIZE,
-        ...(kind ? { kind } : {}),
-        ...(category ? { category } : {}),
-        direction,
-        ...(keyword ? { keyword } : {}),
-      },
-    };
+    return catalogRequest(filters);
   });
   const { firstPage$, list$, loadMore$, clearPages$ } = createCatalogPaging(
     query$,

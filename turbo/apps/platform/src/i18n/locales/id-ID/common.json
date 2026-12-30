@@ -74,7 +74,7 @@
       "allArtifacts": "Semua artefak",
       "gitChanges": "Perubahan Git",
       "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
-      "sidebarDescription": "Klik konektor, perangkat, atau artifact untuk melihatnya di sini.",
+      "sidebarDescription": "Klik perangkat atau artifact untuk melihatnya di sini.",
       "sidebarOpenChat": "Untuk obrolan, tahan {{modifier}} sambil mengeklik.",
       "sidebarTitle": "Buka dari bilah sisi",
       "title": "Buka di panel kanan"
@@ -144,16 +144,23 @@
       "searchWorkspace": "Cari ruang kerja",
       "showChatList": "Tampilkan daftar chat",
       "workspace": {
+        "addConnector": "Tambahkan konektor",
         "attention": "Perlu perhatian",
+        "createMenu": "Opsi pembuatan lainnya",
         "earlier": "Sebelumnya",
         "hide": "Sembunyikan bilah sisi",
-        "notConnected": "Tidak terhubung",
+        "more": "Opsi lainnya untuk {{name}}",
+        "newConnector": "Konektor baru",
+        "newDevice": "Perangkat baru",
+        "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
-        "unavailable": "Tidak tersedia"
+        "unavailable": "Tidak tersedia",
+        "unpaired": "Belum dipasangkan",
+        "updates": "Pembaruan"
       },
       "workspaceSwitcher": {
         "create": "Buat ruang kerja",
@@ -763,6 +770,43 @@
     },
     "homeLink": "Buka beranda {{brandName}}",
     "loading": "Memuat autentikasi",
+    "mcp": {
+      "agents": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan agen pemrograman di proyek toko saya.",
+        "tab": "Agen",
+        "target": "Agen jarak jauh",
+        "title": "Pantau agen dari jarak jauh"
+      },
+      "approveApp": "Anda perlu memberi izin terpisah untuk Vercel.",
+      "approveComputer": "Anda perlu menyetujui koneksi di Mac mini Anda.",
+      "apps": {
+        "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
+        "tab": "6.000+ aplikasi",
+        "target": "Aplikasi Anda",
+        "title": "Gunakan lebih dari 6.000 aplikasi"
+      },
+      "client": "klien MCP Anda",
+      "computer": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga proses yang paling banyak menggunakan CPU.",
+        "tab": "Komputer",
+        "target": "Mac mini",
+        "title": "Kendalikan komputer lain"
+      },
+      "examples": "Contoh tugas",
+      "files": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
+        "tab": "File",
+        "target": "File jarak jauh",
+        "title": "Cari file di komputer lain"
+      },
+      "leave": "Lanjutkan di web",
+      "leaveDescription": "Permintaan koneksi akan berakhir. Anda dapat menyiapkan Okou di web tanpa memberikan akses ke aplikasi.",
+      "leaveTitle": "Lanjutkan di web?",
+      "paste": "Tempel di {{client}} setelah memberi izin",
+      "service": "{{brandName}} MCP",
+      "stay": "Tetap di sini",
+      "web": "Lanjutkan di Okou versi web"
+    },
     "theme": {
       "darkEnabled": "Tema gelap diaktifkan",
       "lightEnabled": "Tema terang diaktifkan"
@@ -1473,6 +1517,7 @@
       },
       "lastRun": "Eksekusi terakhir",
       "loadFailed": "Tidak dapat memuat otomatisasi",
+      "manualStart": "Ada permintaan untuk menjalankan skill ini secara manual.",
       "match": "Cocokkan",
       "matchSummary": {
         "allInboundMessages": "Semua pesan masuk",
@@ -1506,6 +1551,7 @@
       "runsIn": "Eksekusi di {{timezone}}",
       "save": "Simpan otomatisasi",
       "schedule": "Jadwal",
+      "scheduledStart": "Skill ini mulai berjalan sesuai jadwal.",
       "starting": "Memulai...",
       "status": "Status",
       "title": "Otomatisasi",
@@ -1805,6 +1851,9 @@
         "loading": "Memuat alur kerja...",
         "manage": "Kelola alur kerja",
         "newWorkflow": "Alur kerja baru",
+        "okouSkill": "Skill Okou",
+        "personalSkill": "Skill pribadi",
+        "projectSkill": "Keahlian proyek",
         "showMore": "Tampilkan {{total}} lagi",
         "title": "Alur kerja"
       }
@@ -2085,7 +2134,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
@@ -2095,7 +2143,6 @@
         "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
         "title": "Cermin tinsel"
       },
-      "title": "Studio Natal",
       "together": {
         "description": "Tulis di salju dan nyalakan pohon bersama teman.",
         "sample": "Buat taman salju untukku dan adikku. Saat kami berdua menahan tombol, nyalakan lampu rumah masa kecil kami.",
@@ -2798,6 +2845,8 @@
       },
       "workflows": {
         "browse": "Jelajahi workflow",
+        "inboxSkillPrompt": "Urutkan email masuk di Gmail berdasarkan urgensi dan siapkan draf balasan untuk email yang perlu dijawab. Saya sendiri yang akan meninjau dan mengirim balasannya. Sebelum mengaktifkan otomatisasi, konfirmasikan email yang perlu disertakan dan aturan pengurutannya dengan saya.",
+        "invoicesSkillPrompt": "Saat saya memberi label faktur pada email di Gmail, simpan fakturnya ke Google Drive. Tanyakan apakah saya juga ingin mencatatnya di Google Sheets. Sebelum mengaktifkan otomatisasi, konfirmasikan label, folder tujuan, dan aturan penamaan file dengan saya.",
         "items": {
           "competitors": {
             "description": "Lacak perubahan harga, fitur, dan pesan pemasaran beserta tautan sumbernya.",
@@ -3243,22 +3292,12 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
-      "createRecordingFailed": "Draf suara tidak dapat dibuat.",
-      "detectionFailed": "Deteksi ucapan tidak tersedia. Rekaman Anda tetap disimpan.",
       "discarding": "Menghapus draf suara...",
       "discardRecording": "Buang rekaman",
       "discardRecordingFailed": "Draf suara tidak dapat dibuang.",
       "finishRecordingFailed": "Perekaman tidak dapat diakhiri.",
       "input": "Input suara",
-      "inputLimitReached": "Batas input suara tercapai. Upgrade ke Pro atau Team untuk batas yang lebih tinggi.",
-      "inputLimitReachedMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade agar mendapatkan batas yang lebih tinggi.",
-      "inputLimitReachedPro": "Batas input suara tercapai. Upgrade ke Team untuk batas yang lebih tinggi.",
-      "inputLimitReachedProMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade ke Team agar mendapatkan batas yang lebih tinggi.",
-      "inputLimitReachedReset": "Batas input suara tercapai. Tunggu hingga batas Anda direset.",
-      "insertVoiceRecording": "Lampirkan ke pesan Anda sebagai audio",
       "microphoneAccessDenied": "Akses mikrofon ditolak. Izinkan akses mikrofon dan coba lagi.",
-      "noSpeechDetected": "Tidak ada ucapan yang terdeteksi. Silakan rekam lagi.",
       "openingMicrophone": "Membuka mikrofon...",
       "recordingSaved": "Rekaman Anda telah disimpan.",
       "removeDraft": "Hapus draf suara",
@@ -3268,12 +3307,7 @@
       "starting": "Memulai input suara",
       "startRecordingFailed": "Perekaman tidak dapat dimulai.",
       "storageFailed": "Audio tidak dapat disimpan. Hanya audio yang sudah tersimpan di perangkat ini yang tersedia.",
-      "textOption": "Transkripsikan",
-      "timeLeft": "Sisa {{time}}",
-      "transcribeToText": "Ubah menjadi teks yang dapat diedit",
-      "transcribing": "Mentranskripsi",
-      "uploadingRecording": "Mengunggah rekaman…",
-      "voiceOption": "Lampirkan audio"
+      "timeLeft": "Sisa {{time}}"
     },
     "walletAction": {
       "approvalApproved": "Disetujui; menunggu untuk melanjutkan",
@@ -6782,6 +6816,27 @@
       "saveChanges": "Simpan perubahan",
       "saving": "Menyimpan..."
     },
+    "shortcuts": {
+      "archive": "Arsipkan atau pulihkan obrolan",
+      "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
+      "description": "Pilih pintasan untuk mengubahnya di {{system}}. Versi web selalu menggunakan pengaturan default.",
+      "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
+      "modified": "Diubah",
+      "navigation": "Navigasi",
+      "record": "Tekan pintasan baru",
+      "remove": "Hapus pintasan",
+      "rename": "Ganti nama obrolan atau proyek",
+      "reset": "Kembalikan {{action}} ke {{binding}}",
+      "resetAll": "Atur ulang semua",
+      "resetBody": "Pintasan default akan dipulihkan di semua perangkat {{system}} Anda.",
+      "resetTitle": "Atur ulang semua pintasan {{system}}?",
+      "search": "Cari pintasan",
+      "sidebar": "Cari di bilah sisi",
+      "title": "Pintasan",
+      "unassigned": "Belum diatur",
+      "unread": "Hanya tampilkan obrolan yang belum dibaca",
+      "web": "Versi web menggunakan pintasan default. Instal Okou di komputer untuk menyesuaikannya."
+    },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",
       "cards": {
@@ -7205,6 +7260,233 @@
     "retry": "Hubungkan lagi",
     "title": "Terminal",
     "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan."
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "Skill"
+        },
+        "rail": {
+          "workflows": "Skill"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "Skill tim & pemicu webhook"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "Edit otomatisasi ini."
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "Skill lanjutan"
+          },
+          "summary": "Gunakan kembali atau otomatisasi tugas",
+          "triggers": {
+            "eventPrompt": "Bantu saya menyiapkan {{task}} menggunakan {{source}}. Alur: {{event}} → {{action}} → {{result}}. Tanyakan sumber, filter, dan tujuan hasil. Siapkan draf skill dan konfirmasi pengaturan sebelum mengaktifkannya."
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "Cari tindakan dan skill…"
+        },
+        "workflows": {
+          "loading": "Memuat skill...",
+          "manage": "Kelola skill",
+          "newWorkflow": "Skill baru",
+          "title": "Skill"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "Skill"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "Skill"
+        },
+        "removeWorkflow": "Hapus template skill {{title}}"
+      },
+      "workflows": {
+        "named": "Skill {{title}}",
+        "open": "Buka skill {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "Anggota lain akan kehilangan akses. Skill mereka mungkin terhenti."
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "Kembali ke skill"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "Kembali ke skill"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Alur riset web Tavily"
+            }
+          }
+        }
+      },
+      "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, skill berulang, atau subagen."
+    },
+    "settings": {
+      "export": {
+        "description": "Unduh chat, memori, instruksi, dan instruksi skill yang dapat diakses di {{assistantName}}.",
+        "scope": {
+          "filesExcluded": "Artefak, lampiran, dan file pendukung skill tidak disertakan.",
+          "workflowInstructions": "Instruksi skill yang dapat Anda akses"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "Jelajahi skill"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Jalankan skill ini saat acara Google Calendar dibatalkan.",
+          "addDescriptionCreated": "Jalankan skill ini saat acara Google Calendar baru dibuat.",
+          "addDescriptionUpdated": "Jalankan skill ini saat acara Google Calendar diperbarui."
+        },
+        "chat": {
+          "addDescription": "Jalankan skill ini saat eksekusi di utas chat yang dipantau selesai.",
+          "runFinishedDescription": "Jalankan saat eksekusi di salah satu utas chat Anda selesai."
+        },
+        "common": {
+          "chooseAutomation": "Pilih otomatisasi untuk memulai skill ini.",
+          "noAutomationsDescription": "Tambahkan otomatisasi untuk menjalankan skill ini sesuai jadwal atau ketika terjadi peristiwa tertentu."
+        },
+        "forms": {
+          "addDescription": "Jalankan skill ini saat Google Form yang dipilih menerima respons baru."
+        },
+        "github": {
+          "addWebhookDescription": "Jalankan skill ini saat event webhook GitHub yang cocok diterima.",
+          "addWorkflowDescription": "Jalankan skill ini saat eksekusi workflow GitHub Actions yang cocok selesai."
+        },
+        "gmail": {
+          "addLabelDescription": "Jalankan skill ini saat label Gmail bernama diterapkan.",
+          "addMessageDescription": "Jalankan skill ini saat pesan yang cocok masuk.",
+          "newMessageDescription": "Jalankan skill ini untuk email yang cocok."
+        },
+        "meet": {
+          "addDescription": "Jalankan skill ini saat Google Meet selesai membuat transkrip untuk rapat yang diselenggarakan oleh akun Google Meet yang terhubung."
+        },
+        "notion": {
+          "childPageDialogDescription": "Jalankan skill ini saat halaman anak langsung dibuat di bawah halaman Notion.",
+          "contentUpdatedDialogDescription": "Jalankan skill ini saat pembaruan konten halaman Notion selesai.",
+          "databaseItemDialogDescription": "Jalankan skill ini saat halaman ditambahkan ke basis data Notion."
+        },
+        "schedule": {
+          "addIntervalDescription": "Pilih seberapa sering skill ini harus dijalankan.",
+          "addOnceDescription": "Pilih tanggal dan waktu agar skill ini dijalankan sekali.",
+          "addScheduleDescription": "Pilih kapan skill ini harus dijalankan.",
+          "frequencyIntervalDescription": "Jalankan skill ini pada interval tetap.",
+          "frequencyOnceDescription": "Jalankan skill ini sekali pada tanggal dan waktu tertentu.",
+          "frequencyScheduleDescription": "Jalankan skill ini dari aturan waktu."
+        },
+        "webhook": {
+          "addDescription": "Buat endpoint bertanda tangan untuk skill ini.",
+          "createDescription": "Jalankan skill ini dari POST bertanda tangan.",
+          "upgrade": {
+            "benefitDescription": "Buat endpoint bertanda tangan yang memulai skill dari sistem eksternal.",
+            "benefitTitle": "Otomatisasi skill masuk yang aman"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "Hapus skill",
+        "workflow": "Skill",
+        "workflows": "Skill"
+      },
+      "detail": {
+        "access": {
+          "help": "Pilih siapa yang dapat menggunakan dan mengedit skill ini.",
+          "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus skill ini.",
+          "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus skill ini."
+        },
+        "delete": {
+          "dangerDescription": "Hapus skill ini dan otomatisasinya. Tindakan ini tidak dapat dibatalkan.",
+          "description": "Ini adalah operasi berbahaya. Menghapus skill ini juga menghapus setiap otomatisasi yang terikat padanya, termasuk otomatisasi yang dibuat pengguna lain.",
+          "title": "Hapus skill"
+        },
+        "files": {
+          "aria": "Berkas skill",
+          "fileContent": "Konten berkas skill",
+          "instruction": "Instruksi skill",
+          "instructionPlaceholder": "Tulis instruksi skill...",
+          "uploadAria": "Unggah berkas skill"
+        },
+        "metadata": {
+          "aria": "Metadata skill",
+          "nameHelp": "Ditampilkan di daftar skill dan saat memilih skill.",
+          "namePlaceholder": "Nama skill",
+          "saved": "Skill disimpan",
+          "slugHelp": "Hanya huruf kecil, angka, dan - . Gunakan {{command}} di chat untuk menggunakan skill ini.",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "Skill tidak ditemukan.",
+        "sectionNavigation": "Bagian detail skill",
+        "visibility": {
+          "confirmDescription": "Ini adalah operasi berbahaya. Saat skill ini bersifat pribadi, otomatisasi yang dibuat anggota lain di atasnya berhenti berjalan.",
+          "confirmTitle": "Jadikan skill ini privat?"
+        }
+      },
+      "editor": {
+        "footer": "Edit instruksi untuk skill ini.",
+        "placeholder": "Tulis instruksi untuk skill ini…"
+      },
+      "list": {
+        "directoryDescription": "Skill memberi tahu Okou cara mengerjakan suatu tugas. Jalankan saat dibutuhkan atau tambahkan otomatisasi untuk menentukan kapan tugas dijalankan.",
+        "empty": {
+          "all": "Jelaskan tugas di chat atau minta Okou menyimpan langkah yang berhasil sebagai skill."
+        },
+        "filter": "Filter skill",
+        "noResults": "Tidak ada skill yang cocok",
+        "noWorkflows": "Tidak ada skill",
+        "search": "Cari skill…",
+        "sort": {
+          "label": "Urutkan skill"
+        },
+        "title": "Skill"
+      },
+      "skillImport": {
+        "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Secara default, skill yang diimpor bersifat pribadi.",
+        "viewWorkflows": "Lihat skill"
+      },
+      "workspace": {
+        "copyDescription": "Buat skill pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
+        "copyExists": "Anda sudah memiliki skill pribadi dengan nama ini. Buka untuk melanjutkan.",
+        "descriptionHelp": "Beri tahu Okou kapan menggunakan skill ini."
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "Saat pull request dibuka, jalankan skill untuk menyiapkan daftar periksa peninjauan."
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7763,6 +8045,7 @@
       },
       "filter": "Filter alur kerja",
       "filters": "Filter",
+      "importedSkillCopy": "Diimpor sebagai skill pribadi.",
       "noResults": "Tidak ada alur kerja yang cocok",
       "noWorkflows": "Tidak ada alur kerja",
       "open": "Buka {{title}}",
@@ -7770,6 +8053,7 @@
       "ownerLoading": "Memuat penulis…",
       "ownerUnavailable": "Penulis tidak tersedia",
       "search": "Cari alur kerja…",
+      "skillsIntroduction": "Alur kerja kini bernama skill. Instruksi dan otomatisasi Anda tetap sama. Jalankan skill kapan saja atau otomatisasikan berdasarkan jadwal atau peristiwa.",
       "sort": {
         "alphabetical": "Alfabetis",
         "created": "Terbaru dibuat",

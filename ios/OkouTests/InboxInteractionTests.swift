@@ -101,6 +101,32 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertTrue(try app.graph.get(app.sidebar.presentation).chats.threadIDs.contains(item.id))
   }
 
+  func testSearchBeforeOpeningAChatUsesSkillLabelsAndInsertsTheSavedCommand() async throws {
+    let api = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
+        return ChatHTTPResponse(body: #"{"enabled":["workflowAsSkills"]}"#)
+      }
+      if matchesChatRequest(request, method: "GET", path: "/api/workflows") {
+        return ChatHTTPResponse(
+          body: """
+            [{"id":"95ad59d0-faf9-43b5-a9b8-5be53c3e8af6","name":"weekly-review","displayName":"Weekly review"}]
+            """)
+      }
+      throw URLError(.unsupportedURL)
+    }
+    let app = api.workspace()
+    defer { app.close() }
+    app.search.present()
+    let switches = try await app.graph.get(app.search.featureSwitches).value
+    XCTAssertTrue(switches.workflowAsSkills)
+    let matches = try await app.graph.get(app.search.workflowsValue).value
+    let saved = try XCTUnwrap(matches.first { $0.title == "Weekly review" })
+    app.search.dismiss()
+    app.newChatDraft = "Keep my draft"
+    app.useWorkflow(named: saved.name)
+    XCTAssertEqual(app.newChatDraft, "/weekly-review Keep my draft")
+  }
+
   func testSearchDeliversAPersistedMessageAndNavigatesToItsConversation() async throws {
     let fixture = SearchUnreadFixture()
     let app = fixture.workspace()

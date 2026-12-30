@@ -1,4 +1,4 @@
-import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -2029,6 +2029,52 @@ test("Mac Desktop only connects again on request when access returns", async () 
   expect(screen.queryByLabelText("Remote input")).toBeNull();
 });
 
+test("choosing a workspace preserves the open shell and sets the next terminal's folder", async () => {
+  const connectionId = crypto.randomUUID();
+  const local = { ...project("Docs"), connectionId, path: "/Users/dev/docs" };
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const id = crypto.randomUUID();
+  arrangeDesktop({
+    ids: [id],
+    requests,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: { branch: "docs-edit", oid: "abcd1234", files: [] },
+        };
+      }
+      return { status: 404, body: {} };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  await screen.findByLabelText("Terminal input");
+  await findFastControl("tab", "Build");
+  click(await findFastControl("tab", "Projects"));
+  click(await findFastControl("button", /Docs.*docs/u));
+  await screen.findByText("docs-edit");
+  click(await findFastControl("tab", "Terminal"));
+  const shell = await findFastControl("tab", "Build");
+  expect(shell).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(id);
+  fireEvent.input(await screen.findByLabelText("Terminal input"), {
+    target: { value: "pwd" },
+  });
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "input", id, data: "pwd" });
+  });
+  click(shell);
+  click(await findFastControl("menuitem", "New terminal"));
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "create", cwd: local.path });
+  });
+});
+
 test.each(["project", "chat", "Mac chat"])(
   "new terminals from the %s composer start in the bound folder",
   async (entry) => {
@@ -3633,33 +3679,17 @@ test.each([
     "agent",
     "light",
     "deep-lagoon",
-    true,
     { backgroundColor: "#f4fbf9", color: "#183b37" },
   ],
   [
     "terminal",
     "dark",
     "cotton-sky",
-    true,
     { backgroundColor: "#252331", color: "#e1dcf3" },
   ],
-  [
-    "agent",
-    "dark",
-    "deep-lagoon",
-    false,
-    { backgroundColor: "#002b36", color: "#839496" },
-  ],
-  [
-    "terminal",
-    "light",
-    "cotton-sky",
-    false,
-    { backgroundColor: "#fdf6e3", color: "#657b83" },
-  ],
 ] as const)(
-  "the %s panel centers the unscaled %s %s canvas on matching margins (workspace colors: %s)",
-  async (tab, theme, colorTheme, enabled, { backgroundColor, color }) => {
+  "the %s panel centers the unscaled %s %s canvas on matching margins",
+  async (tab, theme, colorTheme, { backgroundColor, color }) => {
     context.mocks.data.userPreferences({ theme, colorTheme });
     const connectionId = crypto.randomUUID();
     const agent = tab === "agent";
@@ -3672,7 +3702,6 @@ test.each([
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
       featureSwitches: {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-        [FeatureSwitchKey.TerminalColorThemes]: enabled,
       },
     });
     const keyboard = await screen.findByLabelText("Terminal input");
@@ -3720,7 +3749,6 @@ test.each(["terminal", "agent"])(
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}&settings=preference`,
       featureSwitches: {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-        [FeatureSwitchKey.TerminalColorThemes]: true,
       },
     });
     await screen.findByLabelText("Terminal input");
@@ -4050,7 +4078,8 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     path: "/computers?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findFastControl("link", "Terminal"));
+  click(await findFastControl("button", "Build Mac"));
+  click(await findFastControl("tab", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
   const label = "Pin panel";
   const pin = await findFastControl("button", label);
@@ -4062,7 +4091,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
       shell,
     );
   });
-  await openWorkspaceSkills();
+  await openWorkspaceChannels();
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
@@ -4079,8 +4108,8 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     expect(location.pathname + location.search).toBe("/" + unpinned);
   });
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
-  await openWorkspaceSkills();
-  expect(location.search).toBe("");
+  await openWorkspaceChannels();
+  expect(location.search).toBe("?sb_type=devices");
   expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
 

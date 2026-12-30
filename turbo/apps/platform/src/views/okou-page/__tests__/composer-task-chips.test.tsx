@@ -57,7 +57,6 @@ async function exerciseTaskMenus(task: "Image" | "Presentation") {
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
-      [FeatureSwitchKey.ComposerImageCategories]: true,
     },
   });
   const editor = await findComposerEditor();

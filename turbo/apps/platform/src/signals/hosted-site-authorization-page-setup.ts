@@ -14,7 +14,6 @@ import {
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { searchParams$ } from "./route.ts";
-import { settle } from "./utils.ts";
 
 const requestSchema = object({
   siteId: uuid(),
@@ -42,25 +41,16 @@ export const setupHostedSiteAuthorizationPage$ = command(
     }
     const { siteId, origin, state, codeChallenge } = input.data;
     const body = { origin, state, codeChallenge };
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const result = await settle(
-      accept(
-        get(apiClient$)(hostContract).authorizeSiteSession({
-          params: { siteId },
-          body,
-          fetchOptions: { signal },
-        }),
-        [200, 401, 403, 500],
-        signal,
-      ),
+    const response = await accept(
+      get(apiClient$)(hostContract).authorizeSiteSession({
+        params: { siteId },
+        body,
+        fetchOptions: { signal },
+      }),
+      [200, 401, 403, 500],
       signal,
     );
     signal.throwIfAborted();
-    if (!result.ok) {
-      window.location.replace(hostedSiteRecoveryUrl(target, "unavailable"));
-      return;
-    }
-    const response = result.value;
     if (response.status !== 200) {
       window.location.replace(
         hostedSiteRecoveryUrl(

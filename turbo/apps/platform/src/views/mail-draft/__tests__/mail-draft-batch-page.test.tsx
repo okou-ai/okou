@@ -35,20 +35,13 @@ const context = testContext();
 const UNAVAILABLE = "This email is no longer available.";
 const STORED_BATCH_ID = "b0000000-0000-4000-a000-000000000003";
 
-async function openPage(
-  path: string,
-  smoothExpansion = false,
-): Promise<HTMLElement> {
+async function openPage(path: string): Promise<HTMLElement> {
   const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path,
     host: "app.okou.ai",
     ...fixture,
-    featureSwitches: {
-      ...fixture.featureSwitches,
-      [FeatureSwitchKey.SmoothMailDraftExpansion]: smoothExpansion,
-    },
   });
   return await screen.findByTestId("mail-draft-batch-panel");
 }
@@ -650,7 +643,7 @@ test("Expand all opens ready emails independently and a pending row can be colla
     }
     return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
   });
-  const panel = await openPage(batchMailPath(context, ids), true);
+  const panel = await openPage(batchMailPath(context, ids));
   await within(panel).findByText("Proposal 2");
   const first = batchRow(panel, slow);
   const second = batchRow(panel, ids[1]!);
@@ -709,7 +702,7 @@ test("A failed read and a Gmail access prompt both open in a batch", async () =>
       ),
     );
   });
-  const panel = await openPage(batchMailPath(context, ids), true);
+  const panel = await openPage(batchMailPath(context, ids));
   click(await findMailButton("Expand all", panel));
   await within(panel).findByText("Unable to load emails");
   await expect(findMailButton("Review access", panel)).resolves.toBeEnabled();

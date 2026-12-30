@@ -1,3 +1,5 @@
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 import { panelRouteParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
@@ -8,6 +10,7 @@ import {
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
+import { ProjectTab, ProjectWorkspace } from "../projects/project-git.tsx";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
@@ -36,6 +39,7 @@ import {
   ChevronDown,
   Ellipsis,
   ExternalLink,
+  FolderOpen,
   Laptop,
   type LucideIcon,
   Minimize,
@@ -56,6 +60,7 @@ import {
 } from "../../signals/remote-device-directory.ts";
 import {
   nodePanel,
+  isNodeTab,
   remotePanel$,
   type NodeTab,
 } from "../../signals/remote-node.ts";
@@ -312,15 +317,6 @@ export function RemoteNodeSidebar(props: SidebarProps) {
   ) : null;
 }
 
-function isNodeTab(value: unknown): value is NodeTab {
-  return (
-    value === "dashboard" ||
-    value === "terminal" ||
-    value === "agent" ||
-    value === "desktop"
-  );
-}
-
 interface Navigation {
   readonly title: string;
   readonly Device: LucideIcon;
@@ -390,6 +386,7 @@ function NodeTabs({
       {tab !== "dashboard" && <span aria-hidden>/</span>}
       {tab === "terminal" && <TerminalTab />}
       {tab === "agent" && <AgentTab />}
+      {tab === "project" && <ProjectTab />}
       {tab === "desktop" &&
         (connected ? (
           <DropdownMenu>
@@ -422,7 +419,7 @@ function NodeTabs({
                 <span
                   className={cn(
                     "max-w-24 truncate",
-                    connected ? "hidden @4xl:block" : "hidden @2xl:block",
+                    connected ? "hidden @5xl:block" : "hidden @3xl:block",
                   )}
                 >
                   {label}
@@ -553,6 +550,7 @@ function NodeOverflow({
             <DropdownMenuSeparator />
             {tab === "terminal" && <TerminalTab menuOnly />}
             {tab === "agent" && <AgentTab menuOnly />}
+            {tab === "project" && <ProjectTab menuOnly />}
             {desktopMenu}
           </>
         )}
@@ -608,9 +606,16 @@ function NodeControls({
         return $.localAgent.title;
       }),
     },
+    {
+      value: "project",
+      Icon: FolderOpen,
+      label: t(($) => {
+        return $.projects.projects;
+      }),
+    },
   ] as const;
   const others = views.filter(({ value }) => {
-    return node[value] && tab !== value;
+    return tab !== value && (value === "project" || node[value]);
   });
   const desktopMenu = connected && (
     <DesktopMenu
@@ -662,12 +667,19 @@ function NodeControls({
 }
 
 function NodePanel({ connectionId, onClose }: SidebarProps) {
+  const unified = useGet(workspaceModeEnabled$);
   const node = useNode(connectionId);
   const { title, terminal, desktop, agent, device, native } = node;
   const requested = useGet(nodePanel.tab$);
   const agentOpen = useGet(nodePanel.agentOpen$);
   const select = useSet(nodePanel.select$);
-  const supported = { dashboard: true, agent, desktop, terminal };
+  const supported = {
+    dashboard: true,
+    project: true,
+    agent,
+    desktop,
+    terminal,
+  };
   // The URL identifies the window before the directory responds. The
   // actual terminal, desktop and agent still require confirmed capability.
   const tab =
@@ -719,7 +731,20 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           onClose={onClose}
         />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
+          {unified && device && (
+            <div className="px-4 pt-4">
+              <WorkspaceDeviceControls
+                device={device}
+                connection={device.connections.find((connection) => {
+                  return connection.id === connectionId;
+                })}
+              />
+            </div>
+          )}
           <Dashboard name={title} supported={!!device?.supportsResources} />
+        </TabsContent>
+        <TabsContent value="project" className="flex min-h-0 flex-1 flex-col">
+          <ProjectWorkspace />
         </TabsContent>
         {agent && agentOpen && (
           <TabsContent value="agent" className="min-h-0 flex-1">

@@ -77,6 +77,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
+import { RefreshButton } from "../components/refresh-button.tsx";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
   runUsagePopoverOpenRunId$,
@@ -215,13 +216,14 @@ import type enUSCommon from "../../i18n/locales/en-US/common.json";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { MessageMediaPreview } from "./chat-body-cards.tsx";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
   ChatConversationLandingHighlight,
   ChatConversationLocator,
 } from "./chat-conversation-locator.tsx";
 import {
   chatReplyLayout$,
+  workflowAsSkills$,
   featureSwitches$,
   workspaceModeEnabled$,
 } from "../../signals/external/feature-switch.ts";
@@ -2299,7 +2301,7 @@ function useRunStatusRow(
     useLastResolved(
       thread?.thinkingIndicatorsShown$ ?? idleThinkingIndicatorsShown$,
     ) ?? true;
-  const runFinished = useLastResolved(thread?.runFinished$ ?? idleRunFinished$);
+  const runFinished = useGet(thread?.runFinished$ ?? idleRunFinished$);
   if (!thread) {
     return undefined;
   }
@@ -2365,9 +2367,7 @@ function ChatThreadRenderedEventGroups({
 
 function ChatThreadEmptyState({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const initialEventsReady = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  if (!initialEventsReady || hasEvents !== false) {
+  if (!useEmptyThreadReady(thread)) {
     return null;
   }
   return (
@@ -2416,9 +2416,7 @@ function ChatThreadNextRunModelNotice({
 }: {
   thread: ChatPanelSignals;
 }) {
-  const runningSelection = useLastResolved(
-    thread.composer.model.runningModelSelection$,
-  );
+  const runningSelection = useGet(thread.composer.model.runningModelSelection$);
   return runningSelection ? (
     <ActiveRunModelNotice thread={thread} runningSelection={runningSelection} />
   ) : null;
@@ -3018,8 +3016,30 @@ export function ChatThreadFeedbackSlot({
 
 function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
   const exists = useGet(thread.threadExists$);
+  const ready = useGet(thread.initialEventsReady$);
+  const events = useLoadable(thread.initialEventsRequest$);
+  const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
+  const { t } = useTranslation();
   if (!exists) {
     return <ChatThreadNotFound />;
+  }
+  // Rows can be ready before the read receipt checks thread indicators.
+  // A workspace switch also cancels the old archive while the new draft loads.
+  if (!ready && events.state === "hasError" && !isAbortError(events.error)) {
+    return (
+      <main
+        ref={contentReady}
+        role="alert"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+      >
+        <h1 className="text-lg font-semibold">
+          {t(($) => {
+            return $.global.errors.loadFailed;
+          })}
+        </h1>
+        <RefreshButton />
+      </main>
+    );
   }
 
   return <ChatThreadBody thread={thread} />;
@@ -3027,8 +3047,8 @@ function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
 
 function useEmptyThreadReady(thread: ChatPanelSignals) {
   const ready = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  return ready && hasEvents === false;
+  const hasEvents = useGet(thread.hasEvents$);
+  return ready && !hasEvents;
 }
 
 function ChatThreadMainContent({
@@ -6592,6 +6612,26 @@ function UserMessageTextActions({
   );
 }
 
+// These two fixed summaries are emitted by workflow-automation-context.service.
+// Only translate them on the automation card. Never rewrite chat text or briefs.
+function automationDisplayText(t: TFunction<"common">, text: string | null) {
+  switch (text) {
+    case "This workflow started on schedule.": {
+      return t(($) => {
+        return $.chat.automations.scheduledStart;
+      });
+    }
+    case "A manual run of this workflow was requested.": {
+      return t(($) => {
+        return $.chat.automations.manualStart;
+      });
+    }
+    default: {
+      return text;
+    }
+  }
+}
+
 function WorkflowUserMessage({
   event,
   thread,
@@ -6601,6 +6641,8 @@ function WorkflowUserMessage({
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
   const { avatarColumn } = useGet(chatReplyLayout$);
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
@@ -6609,8 +6651,9 @@ function WorkflowUserMessage({
     return null;
   }
   const { part } = renderPart;
+  const text = messageDocumentToDisplayText(event.userMessage);
   const workflowBody =
-    messageDocumentToDisplayText(event.userMessage)?.trim() ||
+    (asSkills ? automationDisplayText(t, text) : text)?.trim() ||
     part.automationBrief?.trim();
   const body = workflowBody ? (
     <ChatUserMessageBubble className="whitespace-pre-wrap transition-colors duration-150">

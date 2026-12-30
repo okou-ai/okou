@@ -45,7 +45,6 @@ import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import {
   HolidayTemplatePage,
   HolidayTemplateEntry,
-  useHolidayTemplates,
 } from "./holiday-template-page.tsx";
 import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
@@ -482,15 +481,11 @@ function homeContainerClassName({
 function CapabilityHomeOverview({
   signals,
   heading,
-  holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly heading?: ReactNode;
-  readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
-  const holidayEntry = holidayTemplates && (
-    <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
-  );
+  const holidayEntry = <HolidayTemplateEntry signals={signals} />;
   return (
     <div
       className={cn(
@@ -500,7 +495,7 @@ function CapabilityHomeOverview({
     >
       {heading === undefined ? (
         // The entry grows to the left, so it needs the row's right end here too.
-        holidayEntry && <div className="flex justify-end">{holidayEntry}</div>
+        <div className="flex justify-end">{holidayEntry}</div>
       ) : (
         // The holiday entry shares the greeting's line, so it takes no height
         // of its own.
@@ -535,10 +530,8 @@ export function CapabilityHomeContent({
   const selected = useGet(signals.taskChips.home.task$);
   const swap = useHomeSwap(signals);
   const open = selected !== null;
-  const holidayTemplates = useHolidayTemplates();
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
-  const holidayPage =
-    holidayTemplates !== undefined && holidayOpen && selected === "website";
+  const holidayPage = holidayOpen && selected === "website";
   const createPage = isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
@@ -595,17 +588,9 @@ export function CapabilityHomeContent({
         )}
       >
         {holidayPage ? (
-          <HolidayTemplatePage
-            signals={signals}
-            mode={holidayTemplates}
-            closeButton={closeButton}
-          />
+          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
         ) : selected === null ? (
-          <CapabilityHomeOverview
-            signals={signals}
-            heading={heading}
-            holidayTemplates={holidayTemplates}
-          />
+          <CapabilityHomeOverview signals={signals} heading={heading} />
         ) : isCreateTask(selected) ? null : (
           <>
             {heading !== undefined && (

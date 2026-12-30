@@ -1,15 +1,15 @@
 use super::{
     Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats, TransferError,
-    check_location, check_name, data_batches, files, frame, more_frames, native, stream,
+    block, check_location, check_name, data_batches, files, frame, more_frames, native, stream,
 };
+use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
     Destination, FileAttributes, Offer, Plan, Stamp, Upload, verify_version,
 };
 use bytes::Bytes;
 use futures_util::future::join_all;
-use rustix::fs::{Mode, readlinkat, symlinkat};
-use serde::Deserialize;
+use rustix::fs::{FileType, Mode, Stat, readlinkat, symlinkat};
 use std::{
     collections::{HashSet, VecDeque},
     fs, io,
@@ -22,16 +22,6 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Batch {
-    Entries(Vec<Entry>),
-    Failure {
-        #[serde(rename = "scanError")]
-        scan_error: String,
-    },
-}
 
 enum DirParent {
     RootParent(Arc<WriteDirectory>),
@@ -84,8 +74,7 @@ fn open_existing_child(
             return Err(err);
         }
     };
-    check_location(path, &wd.handle)?;
-    verify_existing_dir(initial, &wd.handle.metadata()?)?;
+    verify_existing_dir(initial, &check_location(path, &wd.handle)?)?;
     Ok(wd)
 }
 
@@ -149,11 +138,11 @@ impl DeferredSubtree {
             }
             native::check_active(cancelled)?;
             open_dirs.fetch_sub(1, Ordering::Relaxed);
-            check_location(&self.path, &wd.handle)?;
+            let current = check_location(&self.path, &wd.handle)?;
             if self.needs_finish {
                 wd.finish(self.modified)?;
             } else if let DirKind::Existing { initial, .. } = &self.kind {
-                verify_existing_dir(initial, &wd.handle.metadata()?)?;
+                verify_existing_dir(initial, &current)?;
             }
         } else {
             for child in self.deferred_children {
@@ -551,9 +540,9 @@ impl DeferredDir {
             match prior {
                 DirState::Open(dir) => {
                     open_dirs.fetch_sub(1, Ordering::Relaxed);
-                    check_location(&self.path, &dir.handle)?;
+                    let current = check_location(&self.path, &dir.handle)?;
                     if let Some(initial) = self.initial() {
-                        verify_existing_dir(initial, &dir.handle.metadata()?)?;
+                        verify_existing_dir(initial, &current)?;
                     }
                     drop(dir);
                 }
@@ -610,7 +599,7 @@ impl Target {
 
     fn inspect(path: PathBuf, parent: Arc<WriteDirectory>) -> files::Result<Self> {
         let entry = Destination::inspect_in(path, parent)?;
-        let directory = if entry.existing.as_ref().is_some_and(fs::Metadata::is_dir) {
+        let directory = if entry.file_type() == Some(FileType::Directory) {
             let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
             Some(entry.directory.open_child(leaf, None)?)
         } else {
@@ -629,7 +618,7 @@ impl Target {
                 .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
             return Ok(PreparedFile::Skip {
                 path: dest.path,
-                existing,
+                existing: FileVersion::from(&existing),
             });
         }
         Ok(PreparedFile::Active {
@@ -647,7 +636,7 @@ impl Target {
             return Ok(None);
         };
         let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
-        if !old.is_symlink()
+        if dest.file_type() != Some(FileType::Symlink)
             || readlinkat(&dest.directory.handle, name, Vec::new())?.as_bytes() != target.as_bytes()
         {
             return Err(Error::Conflict(Conflict::AlreadyExists));
@@ -655,7 +644,7 @@ impl Target {
         let pmeta = dest.directory.handle.metadata()?;
         Ok(Some(SkippedLink {
             path: dest.path.clone(),
-            existing: old.clone(),
+            existing: FileVersion::from(old),
             parent_id: (pmeta.dev(), pmeta.ino()),
         }))
     }
@@ -675,12 +664,12 @@ enum FileParent {
 enum PreparedFile {
     Skip {
         path: PathBuf,
-        existing: fs::Metadata,
+        existing: FileVersion,
     },
     Active {
         path: PathBuf,
         parent: FileParent,
-        existing: Option<fs::Metadata>,
+        existing: Option<Stat>,
         attrs: FileAttributes,
         size: u64,
         decision: Plan,
@@ -690,14 +679,14 @@ enum PreparedFile {
 struct CopyFile {
     path: PathBuf,
     parent: FileParent,
-    existing: Option<fs::Metadata>,
+    existing: Option<Stat>,
     attrs: FileAttributes,
     size: u64,
 }
 
 struct SkippedLink {
     path: PathBuf,
-    existing: fs::Metadata,
+    existing: FileVersion,
     parent_id: (u64, u64),
 }
 
@@ -712,7 +701,7 @@ impl SkippedLink {
             return Err(Error::Conflict(Conflict::DirectoryChanged));
         }
         // The literal target matched during preparation. Only the original link can be skipped.
-        verify_version(&self.existing, &fs::symlink_metadata(self.path)?)
+        super::verify_entry(&self.path, self.existing)
     }
 }
 
@@ -875,22 +864,9 @@ impl Tree {
         directory_limit: usize,
         cancelled: &CancellationToken,
     ) -> files::Result<()> {
-        let mut previous = None;
-        for entry in frame {
+        let mut frame = frame.into_iter().peekable();
+        while let Some(entry) = frame.next() {
             native::check_active(cancelled)?;
-            let entry = match entry {
-                Entry::File(name, offer) => {
-                    previous = Some(offer);
-                    Entry::File(name, offer)
-                }
-                Entry::SameAttrs(name, size) => {
-                    let mut offer =
-                        previous.ok_or(Error::BadRequest("Missing tree file attributes"))?;
-                    offer.stamp.size = size;
-                    Entry::File(name, offer)
-                }
-                other => other,
-            };
             match entry {
                 Entry::Directory(name, offer) => {
                     let attrs = offer.attributes()?;
@@ -900,8 +876,7 @@ impl Tree {
                     if let Some(root) = self.take_root(&name)? {
                         let dir = match root.directory {
                             Some(wd) => {
-                                check_location(&root.entry.path, &wd.handle)?;
-                                let initial = wd.handle.metadata()?;
+                                let initial = check_location(&root.entry.path, &wd.handle)?;
                                 DeferredDir::existing(
                                     DirParent::RootParent(root.entry.directory),
                                     root.entry.path,
@@ -941,9 +916,9 @@ impl Tree {
                         .ok_or(Error::BadRequest("Unexpected second root"))?
                         .dir
                         .clone();
-                    let (dir, scan_handle) = if parent_dir.is_existing() {
+                    let (dir, scan_handle) = if let Some(pinned) = parent_dir.initial() {
                         let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
-                        check_location(&parent_dir.path, &parent_wd.handle)?;
+                        native::check_location(&fs::symlink_metadata(&parent_dir.path)?, pinned)?;
                         if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count()
                             >= directory_limit
                         {
@@ -952,8 +927,7 @@ impl Tree {
                         let target = Target::inspect(path, parent_wd)?;
                         match target.directory {
                             Some(wd) => {
-                                check_location(&target.entry.path, &wd.handle)?;
-                                let initial = wd.handle.metadata()?;
+                                let initial = check_location(&target.entry.path, &wd.handle)?;
                                 let dir = DeferredDir::existing(
                                     DirParent::Dir(parent_dir),
                                     target.entry.path,
@@ -1017,9 +991,9 @@ impl Tree {
                         .ok_or(Error::BadRequest("Unexpected second root"))?
                         .dir
                         .clone();
-                    if parent_dir.is_existing() {
+                    if let Some(pinned) = parent_dir.initial() {
                         let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
-                        check_location(&parent_dir.path, &parent_wd.handle)?;
+                        native::check_location(&fs::symlink_metadata(&parent_dir.path)?, pinned)?;
                         let dest = Destination::inspect_in(path, parent_wd)?;
                         if let Some(skipped) = Target::check_existing_link(&dest, &target)? {
                             batch.skipped_links.push(skipped);
@@ -1046,12 +1020,21 @@ impl Tree {
                         .ok_or(Error::BadRequest("Unexpected second root"))?
                         .dir
                         .clone();
-                    let file = if parent_dir.is_existing() {
+                    let file = if let Some(pinned) = parent_dir.initial() {
                         let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
-                        check_location(&parent_dir.path, &parent_wd.handle)?;
                         let dest = Destination::inspect_in(path, parent_wd)?;
                         let file =
                             Target::file_in(dest, FileParent::Dir(parent_dir.clone()), offer)?;
+                        // Consecutive skips inspect the same pinned directory. Check its
+                        // location before leaving this run or making any active request.
+                        if !matches!(file, PreparedFile::Skip { .. })
+                            || !matches!(frame.peek(), Some(Entry::File(..)))
+                        {
+                            native::check_location(
+                                &fs::symlink_metadata(&parent_dir.path)?,
+                                pinned,
+                            )?;
+                        }
                         if matches!(
                             file,
                             PreparedFile::Active {
@@ -1075,9 +1058,6 @@ impl Tree {
                     };
                     batch.files.push(file);
                 }
-                Entry::SameAttrs(..) => {
-                    return Err(Error::Internal("Unexpanded tree file attributes".into()));
-                }
             }
         }
         Ok(())
@@ -1085,7 +1065,7 @@ impl Tree {
 }
 
 struct WindowPlan {
-    skipped: Vec<(PathBuf, fs::Metadata)>,
+    skipped: Vec<(PathBuf, FileVersion)>,
     copies: Vec<CopyFile>,
     early_finish_dirs: Vec<Arc<DeferredDir>>,
     skipped_links: Vec<SkippedLink>,
@@ -1115,12 +1095,12 @@ impl Prepared {
             if *decision == Plan::Copy
                 && let Some(old) = existing
             {
-                if old.permissions().readonly() {
+                if old.st_mode & 0o222 == 0 {
                     return Err(Error::PermissionDenied);
                 }
                 // Replacing either name changes the inode's ctime, invalidating
                 // the version captured for the other name in this batch.
-                if old.nlink() > 1 && !linked.insert((old.dev(), old.ino())) {
+                if old.st_nlink > 1 && !linked.insert((old.st_dev, old.st_ino)) {
                     return Err(Error::Conflict(Conflict::InvalidReplacement));
                 }
             }
@@ -1150,7 +1130,7 @@ impl Prepared {
                     if decision == Plan::Skip {
                         let existing =
                             existing.ok_or(Error::BadRequest("Cannot skip a missing file"))?;
-                        skipped.push((path, existing));
+                        skipped.push((path, FileVersion::from(&existing)));
                     } else {
                         if let FileParent::Dir(dir) = &parent {
                             dir.mark_mutated();
@@ -1281,8 +1261,8 @@ impl Prepared {
         ctx: &ReceiveContext<'_>,
         stats: &mut Stats,
         stack_dirs: &[Arc<DeferredDir>],
-        mut scratch: BlockScratch,
-    ) -> Result<BlockScratch, TransferError> {
+        decoder: &mut block::Decoder,
+    ) -> Result<(), TransferError> {
         let caches = ctx.caches;
         let directory_limit = ctx.directory_limit;
         let open_dirs = ctx.open_dirs;
@@ -1328,7 +1308,7 @@ impl Prepared {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
             let fits_single = match batch.first() {
-                Some(file) if count == 1 && !super::packed(size) => {
+                Some(file) if count == 1 && !block::packed(size) => {
                     let unopened = match &file.parent {
                         FileParent::RootParent(_) => 0,
                         FileParent::Dir(parent) => parent.unopened_chain(&HashSet::new()).len(),
@@ -1338,7 +1318,7 @@ impl Prepared {
                 _ => false,
             };
             let pending =
-                if count == 1 && !super::packed(size) && (fits_single || size > super::MAX_BYTES) {
+                if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES) {
                     let file = batch
                         .into_iter()
                         .next()
@@ -1387,8 +1367,7 @@ impl Prepared {
                         }
                     };
                     let mut stage = dest.stage(None).await?;
-                    stream::read_data(io, &mut stage, file.size).await?;
-                    stats.payload_bytes += size;
+                    stats.payload_bytes += stream::read_data(io, &mut stage, file.size).await?;
                     Pending::Single(
                         Box::new(stage),
                         file.attrs,
@@ -1398,12 +1377,7 @@ impl Prepared {
                 } else {
                     let (mut data, encoded_len) = match prefetched.take() {
                         Some(block) => block,
-                        None => {
-                            let (data, encoded_len, returned) =
-                                read_block(io, size as usize, scratch).await?;
-                            scratch = returned;
-                            (data, encoded_len)
-                        }
+                        None => decoder.read(io, size as usize).await?,
                     };
                     stats.payload_bytes += encoded_len;
                     let files = batch
@@ -1455,91 +1429,27 @@ impl Prepared {
                 let (mut reader, mut writer) = tokio::io::split(&mut *io);
                 // Receiving a block never authorizes its publication. Finish
                 // and acknowledge this commit even if reading ahead fails.
-                let ((), (returned, received)) = tokio::try_join!(
+                let ((), received) = tokio::try_join!(
                     async {
                         commit.publish(caches, stats).await?;
                         frame::write_json(&mut writer, &stream::COMMITTED).await?;
                         Ok::<_, TransferError>(())
                     },
                     async {
-                        Ok::<_, TransferError>(if super::packed(next_size) {
-                            match read_block(&mut reader, next_size as usize, scratch).await {
-                                Ok((data, encoded_len, returned)) => {
-                                    (returned, Some(Ok((data, encoded_len))))
-                                }
-                                Err(err) => (BlockScratch::new(), Some(Err(err))),
-                            }
+                        Ok::<_, TransferError>(if block::packed(next_size) {
+                            Some(decoder.read(&mut reader, next_size as usize).await)
                         } else {
-                            (scratch, None)
+                            None
                         })
                     }
                 )?;
-                scratch = returned;
                 prefetched = received.transpose()?;
             } else {
                 commit.publish(caches, stats).await?;
             }
         }
-        Ok(scratch)
+        Ok(())
     }
-}
-
-struct BlockScratch {
-    wire: Vec<u8>,
-    decompressor: Option<zstd::bulk::Decompressor<'static>>,
-}
-
-impl BlockScratch {
-    fn new() -> Self {
-        Self {
-            wire: Vec::new(),
-            decompressor: None,
-        }
-    }
-}
-
-async fn read_block(
-    io: &mut (impl AsyncRead + Unpin),
-    expected: usize,
-    mut scratch: BlockScratch,
-) -> Result<(Bytes, u64, BlockScratch), TransferError> {
-    let size = if super::packed(expected as u64) {
-        io.read_u32().await? as usize
-    } else {
-        expected
-    };
-    if (size == 0 && expected != 0) || size > expected {
-        return Err(Error::BadRequest("Invalid tree block size").into());
-    }
-    if size == expected {
-        let mut wire = vec![0; size];
-        io.read_exact(&mut wire).await?;
-        return Ok((wire.into(), size as u64, scratch));
-    }
-    super::ensure_scratch_len(&mut scratch.wire, size);
-    let Some(buf) = scratch.wire.get_mut(..size) else {
-        return Err(io::Error::other("Wire transfer block buffer unavailable").into());
-    };
-    io.read_exact(buf).await?;
-    let (bytes, scratch) = tokio::task::spawn_blocking(move || {
-        let decompressor = match &mut scratch.decompressor {
-            Some(decompressor) => decompressor,
-            None => scratch
-                .decompressor
-                .insert(zstd::bulk::Decompressor::new()?),
-        };
-        let Some(wire) = scratch.wire.get(..size) else {
-            return Err(io::Error::other("Wire transfer block buffer unavailable"));
-        };
-        let bytes = decompressor.decompress(wire, expected)?;
-        Ok::<_, io::Error>((bytes, scratch))
-    })
-    .await
-    .map_err(io::Error::other)??;
-    if bytes.len() != expected {
-        return Err(Error::BadRequest("Incorrect tree block length").into());
-    }
-    Ok((bytes.into(), size as u64, scratch))
 }
 
 enum Pending {
@@ -1773,7 +1683,7 @@ struct Commit {
     open_dirs: Arc<AtomicUsize>,
     early_finish_dirs: Vec<Arc<DeferredDir>>,
     pending: Pending,
-    skipped: Vec<(PathBuf, fs::Metadata)>,
+    skipped: Vec<(PathBuf, FileVersion)>,
     skipped_links: Vec<SkippedLink>,
     tail_links: Vec<TailLink>,
     tail_dirs: Vec<Arc<DeferredDir>>,
@@ -1789,7 +1699,7 @@ impl Commit {
         if !self.skipped.is_empty() {
             tokio::task::spawn_blocking(move || {
                 for (path, old) in self.skipped {
-                    verify_version(&old, &fs::symlink_metadata(path)?)?;
+                    super::verify_entry(&path, old)?;
                 }
                 Ok::<_, Error>(())
             })
@@ -1864,7 +1774,7 @@ async fn receive(
         open_dirs: &open_dirs,
     };
     let mut stats = Stats::default();
-    let mut scratch = BlockScratch::new();
+    let mut decoder = block::Decoder::default();
     loop {
         let mut total = 0;
         let mut prepared = Prepared {
@@ -1872,10 +1782,7 @@ async fn receive(
             ..Default::default()
         };
         loop {
-            let frame = match frame::read_json(io).await? {
-                Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
-                Batch::Entries(entries) => entries,
-            };
+            let frame = super::read_manifest(io).await?;
             let len = frame.len();
             if len == 0 || len > MAX_ENTRIES || total + len > MAX_WINDOW {
                 return Err(Error::BadRequest("Invalid tree batch size").into());
@@ -1901,8 +1808,8 @@ async fn receive(
         stats.manifest_windows += 1;
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
-        scratch = prepared
-            .transfer(io, &ctx, &mut stats, &stack_dirs, scratch)
+        prepared
+            .transfer(io, &ctx, &mut stats, &stack_dirs, &mut decoder)
             .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;

@@ -247,6 +247,7 @@ function wrapBiStream(
   let closed = false;
   let readFinished = false;
   let writeFinished = false;
+  let resetCause: unknown;
   const closeListeners: (() => void)[] = [];
   const notifyClosed = () => {
     if (closed) return;
@@ -263,9 +264,31 @@ function wrapBiStream(
       // ignore stream already reset/closed
     });
   };
+  const failStream = (error: unknown) => {
+    // Either half can fail first while OPEN and the request overlap.
+    // Only replace errors caused by our own reset of the other half.
+    if (!closed) {
+      resetCause = error;
+      abortStream();
+    } else if (
+      resetCause !== undefined &&
+      (error === "iroh-wasm stream read error: local_reset" ||
+        error === "iroh-wasm stream write error: local_reset" ||
+        error === "iroh-wasm stream write error: closed_stream")
+    ) {
+      return resetCause;
+    }
+    return error;
+  };
 
   const readable = new ReadableStream<Uint8Array>({
     async pull(controller) {
+      // A failed write can reset the receive half between fragments of OPEN.
+      // Reading the removed half would turn the failure into a clean EOF.
+      if (resetCause !== undefined) {
+        controller.error(resetCause);
+        return;
+      }
       try {
         const chunk = await bi.readChunk(DEFAULT_READ_CHUNK_BYTES);
         if (chunk === undefined) {
@@ -276,8 +299,7 @@ function wrapBiStream(
         }
         controller.enqueue(chunk);
       } catch (error) {
-        abortStream();
-        controller.error(error);
+        controller.error(failStream(error));
       }
     },
     cancel() {
@@ -290,8 +312,7 @@ function wrapBiStream(
       try {
         await bi.writeBytes(chunk);
       } catch (error) {
-        abortStream();
-        throw error;
+        throw failStream(error);
       }
     },
     async close() {

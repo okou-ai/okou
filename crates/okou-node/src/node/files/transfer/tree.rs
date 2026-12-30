@@ -17,7 +17,8 @@ use std::{
 };
 use tokio_util::io::{InspectReader, InspectWriter};
 
-use super::{Error, Native, Offer, TransferError, native, stream};
+use super::block::{self, MAX_BYTES};
+use super::{Error, FileVersion, Native, Offer, TransferError, native, stream, verify_version};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
     files::{self, Conflict},
@@ -31,7 +32,6 @@ pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
 const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
 const MIN_DIRECTORIES: usize = MAX_DEPTH + 4;
@@ -90,7 +90,6 @@ struct Open {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
     File(String, #[serde(with = "attributes")] Offer),
-    SameAttrs(String, u64),
     Directory(String, #[serde(with = "attributes")] Offer),
     Link(String, String),
     Leave,
@@ -129,6 +128,34 @@ mod attributes {
     }
 }
 
+// The header limit applies to the decoded JSON. Allow Zstd's worst-case
+// expansion on the wire, including tiny offers and scan errors.
+async fn write_manifest(
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    json: &[u8],
+) -> io::Result<()> {
+    let wire = zstd::bulk::compress(json, -1)?;
+    frame::write_bytes(writer, &wire, zstd::compress_bound(MAX_HEADER_BYTES)).await
+}
+
+async fn read_manifest(
+    reader: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> Result<Vec<Entry>, TransferError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Failure {
+        scan_error: String,
+    }
+
+    let wire = frame::read_bytes(reader, zstd::compress_bound(MAX_HEADER_BYTES)).await?;
+    let json = zstd::bulk::decompress(&wire, MAX_HEADER_BYTES)?;
+    if json.trim_ascii_start().starts_with(b"{") {
+        let failure: Failure = serde_json::from_slice(&json).map_err(io::Error::from)?;
+        return Err(TransferError::Rejected(failure.scan_error));
+    }
+    Ok(serde_json::from_slice(&json).map_err(io::Error::from)?)
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Requests {
@@ -162,30 +189,6 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     batches
 }
 
-// Group ordinary files into one bounded block. A very large file streams
-// directly, and short writes avoid compression setup and length framing.
-fn packed(size: u64) -> bool {
-    (4096..=MAX_BYTES).contains(&size)
-}
-
-// Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
-// past MAX_BYTES when consecutive blocks creep closer to the 8 MiB ceiling.
-fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
-    if buf.len() >= len {
-        return;
-    }
-    if buf.capacity() < len {
-        let cap = buf
-            .capacity()
-            .saturating_mul(2)
-            .min(MAX_BYTES as usize)
-            .max(len);
-        *buf = Vec::new();
-        buf.reserve_exact(cap);
-    }
-    buf.resize(len, 0);
-}
-
 #[derive(Default, Debug, Serialize)]
 pub struct Stats {
     pub files: u64,
@@ -206,8 +209,17 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
-fn check_location(path: &Path, handle: &fs::File) -> files::Result<()> {
-    native::check_location(&fs::symlink_metadata(path)?, handle)
+fn verify_entry(path: &Path, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, CWD, statat};
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn check_location(path: &Path, handle: &fs::File) -> files::Result<fs::Metadata> {
+    let current = fs::symlink_metadata(path)?;
+    let pinned = handle.metadata()?;
+    native::check_location(&current, &pinned)?;
+    Ok(pinned)
 }
 
 fn root(path: &Path) -> files::Result<PathBuf> {

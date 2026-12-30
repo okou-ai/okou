@@ -423,7 +423,6 @@ fun ChatComposerField(
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
     horizontalInset: Dp = composerHorizontalInset(currentWindowSizeDp()),
-    onVoiceBusy: (Boolean) -> Unit = {},
     conversationHost: ComposerConversationHost? = null,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
@@ -685,7 +684,7 @@ fun ChatComposerField(
         if (!direct || anyEditorFocused) focus.clearFocus()
         keyboard?.hide()
     }
-    // Read the live input in callbacks. A recording or conversion can start between frames.
+    // Read the live input in callbacks. A recording can start between frames.
     var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
     // Opening the sheet can dismiss the IME and switch to the inline layout.
@@ -824,8 +823,6 @@ fun ChatComposerField(
             send = { send(null) },
         )
     val voiceBusy = voice?.input?.busy == true
-    val latestVoiceBusy by rememberUpdatedState(onVoiceBusy)
-    LaunchedEffect(voiceBusy) { latestVoiceBusy(voiceBusy) }
     SideEffect { voiceInput = voice?.input }
     val recordingInPlace = voice?.input?.capture?.holding == false
     LaunchedEffect(recordingInPlace) { if (recordingInPlace) haptics(OkouHaptic.RecordStart) }
@@ -1424,9 +1421,7 @@ private fun ComposerDraftAttachmentsSection(
     }
     if (sheetOpen) {
         ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
-            VoiceDrafts(voiceInput, model, clips, controls.editingEnabled, target.key) {
-                attachmentsOpen.value = false
-            }
+            VoiceDrafts(voiceInput, model, clips, controls.editingEnabled, target.key)
             if (attachments.isNotEmpty()) attachmentContent()
         }
     }
@@ -1508,7 +1503,6 @@ private fun ComposerInputCard(
                     shown,
                     onDiscard = { controls.voice?.input?.capture?.discard() },
                     onSend = { controls.voice?.input?.capture?.finish(VoiceAction.Send) },
-                    onText = { controls.voice?.input?.capture?.finish(VoiceAction.Text) },
                     onSaveDraft = { controls.voice?.input?.capture?.finish(VoiceAction.Draft) },
                     enabled = metrics.tray != null && controls.interactive,
                 )
@@ -1615,7 +1609,6 @@ private fun ComposerInputCard(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .heightIn(max = availableTextHeight)
-                                .voiceEditorMotion(controls.voice?.input)
                                 .focusRequester(wiring.editorFocus)
                                 .onFocusChanged { wiring.onInputFocusChanged(it.isFocused) }
                                 .onPreviewKeyEvent { event ->

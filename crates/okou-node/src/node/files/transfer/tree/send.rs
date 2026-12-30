@@ -1,10 +1,11 @@
 use super::{
-    Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests, ResponseFrame, Stats,
-    TransferError, check_name, data_batches, files, frame, more_frames, native, stream,
+    Entry, Error, FileVersion, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests,
+    ResponseFrame, Stats, TransferError, block, check_name, data_batches, files, frame,
+    more_frames, native, stream,
 };
-use crate::node::files::transfer::{LocalFile, Plan, verify_version};
+use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
-use rustix::fs::{CWD, Dir, Mode, OFlags, openat, readlinkat};
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, Stat, openat, readlinkat, statat};
 use std::{
     collections::VecDeque,
     fs, io,
@@ -16,20 +17,20 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 struct Directory {
     entries: Dir,
     path: PathBuf,
-    meta: fs::Metadata,
+    version: FileVersion,
 }
 
 struct Item {
     entry: Entry,
     path: PathBuf,
-    meta: fs::Metadata,
+    version: FileVersion,
 }
 
 fn open_verified(
     parent: BorrowedFd<'_>,
     path: &Path,
-    meta: &fs::Metadata,
-) -> files::Result<fs::File> {
+    version: FileVersion,
+) -> files::Result<(fs::File, fs::Metadata)> {
     // Never read a replacement file, link or FIFO while waiting for the peer.
     let file: fs::File = openat(
         parent,
@@ -38,16 +39,17 @@ fn open_verified(
         Mode::empty(),
     )?
     .into();
-    verify_version(meta, &file.metadata()?)?;
-    Ok(file)
+    let current = file.metadata()?;
+    verify_version(version, &current)?;
+    Ok((file, current))
 }
 
 impl Item {
     async fn source(&self) -> files::Result<LocalFile> {
         let path = self.path.clone();
-        let meta = self.meta.clone();
+        let version = self.version;
         tokio::task::spawn_blocking(move || {
-            let file = open_verified(CWD, &path, &meta)?;
+            let (file, meta) = open_verified(CWD, &path, version)?;
             Ok(LocalFile {
                 file: tokio::fs::File::from_std(file),
                 meta,
@@ -62,6 +64,16 @@ struct Walk {
     root: Option<PathBuf>,
     stack: Vec<Directory>,
     pending: Option<Item>,
+    encoded: Vec<u8>,
+}
+
+impl From<&Stat> for Offer {
+    fn from(meta: &Stat) -> Self {
+        Self {
+            stamp: Stamp::from(meta),
+            mode: (meta.st_mode & 0o777) as _,
+        }
+    }
 }
 
 impl Walk {
@@ -92,7 +104,7 @@ impl Walk {
         Ok(Some(Item {
             entry: Entry::Leave,
             path: dir.path,
-            meta: dir.meta,
+            version: dir.version,
         }))
     }
 
@@ -104,73 +116,78 @@ impl Walk {
             root_parent = native::pin_destination(&path)?;
             root_parent.as_fd()
         };
-        let meta = fs::symlink_metadata(&path)?;
         let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
-        let entry = if meta.is_symlink() {
-            let target = readlinkat(parent, leaf, Vec::new())?
-                .into_string()
-                .map_err(|_| Error::BadRequest("Non-UTF-8 link target"))?;
-            Entry::Link(name, target)
-        } else if meta.is_dir() || meta.is_file() {
-            let opened = open_verified(parent, Path::new(leaf), &meta)?;
-            super::check_location(&path, &opened)?;
-            let offer = Offer::from(&meta);
-            if meta.is_dir() {
+        // A path lookup alone could offer a replacement ancestor's children.
+        let meta = statat(parent, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
+        let version = FileVersion::from(&meta);
+        let entry = match FileType::from_raw_mode(meta.st_mode) {
+            FileType::Symlink => {
+                let target = readlinkat(parent, leaf, Vec::new())?
+                    .into_string()
+                    .map_err(|_| Error::BadRequest("Non-UTF-8 link target"))?;
+                Entry::Link(name, target)
+            }
+            FileType::Directory => {
                 if self.stack.len() >= MAX_DEPTH {
                     return Err(Error::BadRequest("Directory tree exceeds depth limit"));
                 }
+                let (opened, current) = open_verified(parent, Path::new(leaf), version)?;
+                native::check_location(&fs::symlink_metadata(&path)?, &current)?;
                 self.stack.push(Directory {
                     entries: Dir::new(opened)?,
                     path: path.clone(),
-                    meta: meta.clone(),
+                    version,
                 });
-                Entry::Directory(name, offer)
-            } else {
-                if meta.len() == 0 && std::io::Read::read(&mut &opened, &mut [0])? != 0 {
-                    return Err(Error::Unsupported);
-                }
-                Entry::File(name, offer)
+                Entry::Directory(name, Offer::from(&meta))
             }
-        } else {
-            return Err(Error::BadRequest("Unsupported entry in transfer tree"));
+            FileType::RegularFile => {
+                if meta.st_size == 0 {
+                    let (mut opened, current) = open_verified(parent, Path::new(leaf), version)?;
+                    native::check_location(&fs::symlink_metadata(&path)?, &current)?;
+                    if std::io::Read::read(&mut opened, &mut [0])? != 0 {
+                        return Err(Error::Unsupported);
+                    }
+                }
+                Entry::File(name, Offer::from(&meta))
+            }
+            _ => return Err(Error::BadRequest("Unsupported entry in transfer tree")),
         };
-        Ok(Item { entry, path, meta })
+        Ok(Item {
+            entry,
+            path,
+            version,
+        })
     }
 
-    fn frame(&mut self) -> files::Result<Vec<Item>> {
-        let mut items = Vec::new();
-        let mut previous = None;
-        let mut control = 2;
-        while items.len() < MAX_ENTRIES {
-            let Some(mut item) = self.next()? else { break };
-            // Size the full record first. A pending file starts a new frame
-            // and must carry its own attributes.
-            let len = serde_json::to_vec(&item.entry)
-                .map_err(io::Error::other)?
-                .len();
-            control += len + usize::from(!items.is_empty());
-            if control > MAX_HEADER_BYTES {
-                if items.is_empty() {
+    fn frame(&mut self, items: &mut Vec<Item>) -> files::Result<()> {
+        let first = items.len();
+        self.encoded.clear();
+        self.encoded.push(b'[');
+        while items.len() - first < MAX_ENTRIES {
+            let Some(item) = self.next()? else { break };
+            let start = self.encoded.len();
+            if items.len() > first {
+                self.encoded.push(b',');
+            }
+            serde_json::to_writer(&mut self.encoded, &item.entry).map_err(io::Error::other)?;
+            // Reserve the closing bracket.
+            if self.encoded.len() >= MAX_HEADER_BYTES {
+                if items.len() == first {
                     return Err(Error::BadRequest("Tree entry too large"));
                 }
+                self.encoded.truncate(start);
                 self.pending = Some(item);
                 break;
             }
-            if let Entry::File(name, offer) = &mut item.entry {
-                let stamp = offer.stamp;
-                let attrs = (stamp.mtime, stamp.mtime_ns, offer.mode);
-                if previous.replace(attrs) == Some(attrs) {
-                    item.entry = Entry::SameAttrs(std::mem::take(name), stamp.size);
-                }
-            }
             items.push(item);
         }
-        Ok(items)
+        self.encoded.push(b']');
+        Ok(())
     }
 
-    async fn advance(mut self) -> Result<(Self, Vec<Item>), TransferError> {
+    async fn advance(mut self, mut items: Vec<Item>) -> Result<(Self, Vec<Item>), TransferError> {
         Ok(
-            tokio::task::spawn_blocking(move || self.frame().map(|items| (self, items)))
+            tokio::task::spawn_blocking(move || self.frame(&mut items).map(|()| (self, items)))
                 .await
                 .map_err(io::Error::other)??,
         )
@@ -204,21 +221,21 @@ async fn read_requests(io: &mut (impl AsyncRead + Unpin)) -> Result<Requests, Tr
     }
 }
 
-fn entries(items: &[Item]) -> Vec<&Entry> {
-    items.iter().map(|item| &item.entry).collect()
-}
-
 async fn compare(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     items: &[Item],
     requests: Requests,
     stats: &mut Stats,
 ) -> Result<Vec<Plan>, TransferError> {
-    let count = items.iter().filter(|i| i.meta.is_file()).count();
+    let files = items.iter().filter_map(|item| match &item.entry {
+        Entry::File(_, offer) => Some((item, offer.stamp)),
+        _ => None,
+    });
+    let count = files.clone().count();
     let decisions = requests.decisions(count)?;
     let mut hashes = Vec::new();
-    for (item, decision) in items.iter().filter(|i| i.meta.is_file()).zip(&decisions) {
-        let plan = Offer::from(&item.meta).stamp.on_match();
+    for ((item, stamp), decision) in files.zip(&decisions) {
+        let plan = stamp.on_match();
         match decision {
             Plan::Copy => {}
             Plan::Skip if plan == Plan::Skip => {}
@@ -251,18 +268,10 @@ async fn compare(
     Ok(checked)
 }
 
+#[derive(Default)]
 struct BlockScratch {
     raw: Vec<u8>,
     compressor: Option<zstd::bulk::Compressor<'static>>,
-}
-
-impl BlockScratch {
-    fn new() -> Self {
-        Self {
-            raw: Vec::new(),
-            compressor: None,
-        }
-    }
 }
 
 struct Block {
@@ -277,43 +286,42 @@ impl Block {
         batch: Vec<Item>,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
-        let size: u64 = batch.iter().map(|item| item.meta.len()).sum();
-        if !super::packed(size) {
+        let size: u64 = batch.iter().map(|item| item.version.size).sum();
+        if !block::packed(size) {
             return Ok((
                 Self {
                     items: batch,
                     size,
                     packed: None,
-                    encoded_len: size,
+                    encoded_len: 0,
                 },
                 scratch,
             ));
         }
         let (items, data, scratch) = tokio::task::spawn_blocking(move || {
             let size_usize = size as usize;
-            super::ensure_scratch_len(&mut scratch.raw, size_usize);
+            block::ensure_scratch_len(&mut scratch.raw, size_usize);
             let Some(mut remaining) = scratch.raw.get_mut(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
                 )));
             };
             for item in &batch {
-                let mut file = open_verified(CWD, &item.path, &item.meta)?;
-                let (chunk, rest) = remaining.split_at_mut(item.meta.len() as usize);
+                let (mut file, _) = open_verified(CWD, &item.path, item.version)?;
+                let (chunk, rest) = remaining.split_at_mut(item.version.size as usize);
                 std::io::Read::read_exact(&mut file, chunk)?;
                 remaining = rest;
             }
-            let compressor = match &mut scratch.compressor {
-                Some(compressor) => compressor,
-                None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
-            };
             let Some(data) = scratch.raw.get(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
                 )));
             };
-            let encoded = compressor.compress(data)?;
-            let payload = if encoded.len() < size_usize {
+            let compressor = match &mut scratch.compressor {
+                Some(compressor) => compressor,
+                None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
+            };
+            let payload = if let Some(encoded) = block::compress(compressor, data)? {
                 encoded
             } else {
                 let mut raw = std::mem::take(&mut scratch.raw);
@@ -345,13 +353,13 @@ impl Block {
         stats: &mut Stats,
     ) -> Result<Vec<Item>, TransferError> {
         stats.bytes += self.size;
-        stats.payload_bytes += self.encoded_len;
         if let Some(mut data) = self.packed {
+            stats.payload_bytes += self.encoded_len;
             writer.write_all_buf(&mut data).await?;
         } else {
             for item in &self.items {
-                let mut source = item.source().await?;
-                stream::copy(&mut source, writer).await?;
+                let source = item.source().await?;
+                stats.payload_bytes += stream::copy(source.file, source.meta.len(), writer).await?;
             }
         }
         Ok(self.items)
@@ -371,21 +379,19 @@ async fn offer(
     let mut items = Vec::new();
     let mut frames = 0;
     loop {
-        let frame;
-        (walk, frame) = match walk.advance().await {
+        let first = items.len();
+        (walk, items) = match walk.advance(items).await {
             Ok(next) => next,
             Err(error) => {
                 let failure = serde_json::json!({"scanError":error.to_string()});
-                let _ = frame::write_json(&mut writer, &failure).await;
+                let _ = super::write_manifest(&mut writer, failure.to_string().as_bytes()).await;
                 return Err(error);
             }
         };
-        frame::write_json(&mut writer, &entries(&frame)).await?;
+        super::write_manifest(&mut writer, &walk.encoded).await?;
         frames += 1;
-        let len = frame.len();
-        items.extend(frame);
         let open = !walk.stack.is_empty() || walk.pending.is_some();
-        if !more_frames(len, items.len(), open) {
+        if !more_frames(items.len() - first, items.len(), open) {
             return Ok(Window {
                 items,
                 frames,
@@ -418,21 +424,20 @@ async fn send_window(
     let mut closed_meta = VecDeque::new();
     let mut plans = decisions.into_iter();
     for (pos, item) in manifest.items.into_iter().enumerate() {
-        if item.meta.is_file() {
-            stats.files += 1;
-            match plans.next() {
-                Some(Plan::Copy) => {
-                    copies.push((pos, item));
-                    for open in &mut meta_stack {
-                        open.has_copy = true;
-                    }
-                }
-                Some(Plan::Skip) => skipped.push(item),
-                _ => return Err(Error::BadRequest("Invalid tree decision").into()),
-            }
-            continue;
-        }
         match &item.entry {
+            Entry::File(..) => {
+                stats.files += 1;
+                match plans.next() {
+                    Some(Plan::Copy) => {
+                        copies.push((pos, item));
+                        for open in &mut meta_stack {
+                            open.has_copy = true;
+                        }
+                    }
+                    Some(Plan::Skip) => skipped.push(item),
+                    _ => return Err(Error::BadRequest("Invalid tree decision").into()),
+                }
+            }
             Entry::Directory(..) => {
                 meta_stack.push(OpenMeta {
                     items: vec![item],
@@ -446,8 +451,9 @@ async fn send_window(
             }
             Entry::Leave => {
                 if meta_stack.len() > 1 {
-                    if let Some(mut frame) = meta_stack.pop() {
-                        frame.items.push(item);
+                    // This window already owns the opening snapshot. A leave
+                    // from a previous window still needs its own check below.
+                    if let Some(frame) = meta_stack.pop() {
                         if frame.has_copy {
                             closed_meta.push_back((pos, frame.items));
                         } else if let Some(parent) = meta_stack.last_mut() {
@@ -461,7 +467,6 @@ async fn send_window(
                     closed_meta.push_back((pos, items));
                 }
             }
-            Entry::File(..) | Entry::SameAttrs(..) => {}
         }
     }
     let mut tail_meta = Vec::new();
@@ -469,7 +474,7 @@ async fn send_window(
         tail_meta.extend(open.items);
     }
     stats.skipped += skipped.len() as u64;
-    let mut batches = data_batches(copies, |(_, item)| item.meta.len()).into_iter();
+    let mut batches = data_batches(copies, |(_, item)| item.version.size).into_iter();
     let take_items = |batch: Vec<(usize, Item)>| -> Vec<Item> {
         batch.into_iter().map(|(_, item)| item).collect()
     };
@@ -495,16 +500,15 @@ async fn send_window(
             verified_meta.append(&mut tail_meta);
         }
         let payload = async {
-            let mut batch = block.send(&mut writer, stats).await?;
+            let batch = block.send(&mut writer, stats).await?;
             writer.flush().await?;
             // Skips are checked before the first publication. Each directory
             // and its deferred links/subtrees are verified right before the
             // commit that can publish or close them.
-            batch.append(&mut skipped);
-            batch.append(&mut verified_meta);
+            let skips = std::mem::take(&mut skipped);
             tokio::task::spawn_blocking(move || {
-                for item in batch {
-                    verify_version(&item.meta, &fs::symlink_metadata(item.path)?)?;
+                for item in batch.into_iter().chain(skips).chain(verified_meta) {
+                    super::verify_entry(&item.path, item.version)?;
                 }
                 Ok::<_, Error>(())
             })
@@ -564,9 +568,10 @@ pub(super) async fn tree(
         root: Some(path),
         stack: Vec::new(),
         pending: None,
+        encoded: Vec::new(),
     };
     let mut stats = Stats::default();
-    let mut scratch = BlockScratch::new();
+    let mut scratch = BlockScratch::default();
     let (mut reader, writer) = tokio::io::split(&mut io);
     let mut exchange = Some(tokio::try_join!(
         offer(writer, walk),

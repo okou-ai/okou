@@ -61,13 +61,14 @@ export async function openAccountMenu(): Promise<HTMLElement> {
   return screen.findByRole("menu");
 }
 
-export async function openWorkspaceSkills(userName = "Test User") {
+// Channels leaves the current page while keeping the workspace and its panel mounted.
+export async function openWorkspaceChannels(userName = "Test User") {
   click(await screen.findByLabelText(userName));
   const menu = await screen.findByRole("menu");
   click(within(menu).getByText("Settings"));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  click(await within(settings).findByText("Skills"));
-  await screen.findByRole("heading", { name: "Skills" });
+  click(await within(settings).findByText("Channels"));
+  await screen.findByRole("heading", { name: "Other channels" });
   await waitFor(() => {
     expect(settings).not.toBeInTheDocument();
   });

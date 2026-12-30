@@ -19,10 +19,7 @@ export const developerTasksEnabled$ = computed(async (get) => {
     return false;
   }
   const switches = await get(featureSwitches$);
-  return (
-    switches[FeatureSwitchKey.DeveloperOnboarding] &&
-    switches[FeatureSwitchKey.DeveloperTaskOnboarding]
-  );
+  return switches[FeatureSwitchKey.DeveloperTaskOnboarding];
 });
 
 export const developerApps = ["github", "slack", "vercel"] as const;

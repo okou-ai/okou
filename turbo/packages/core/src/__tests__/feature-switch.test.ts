@@ -97,13 +97,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.GooglePostmasterConnector, "released"],
     [FeatureSwitchKey.ImagePreviewMode, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.ComposerImageCategories, "released"],
-    [FeatureSwitchKey.HolidayTemplates, "released"],
-    [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.PresentationColorThemes, "released"],
-    [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
-    [FeatureSwitchKey.ComposerVoiceOnly, "released"],
-    [FeatureSwitchKey.AppStoreConnect, "released"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
@@ -126,6 +119,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.ChallengeTemplates,
     FeatureSwitchKey.DeveloperTaskOnboarding,
@@ -357,9 +351,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.ChatForms].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
-    );
-    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
-      "released",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");

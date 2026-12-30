@@ -4,7 +4,12 @@ import { initSentry } from "../../../lib/sentry.ts";
 import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  setupPage,
+  startPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { RUN_PATH, RUN_THREAD_ID } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -77,4 +82,47 @@ test("chat-expected-failures-003 the user can retry a reported microphone denial
       expect.objectContaining({ type: "exception", error: denial }),
     );
   });
+});
+
+test.each(["AbortError", "NotReadableError"])(
+  "A waveform startup %s releases the microphone and preserves the message",
+  async (name) => {
+    const stopped = vi.fn<() => void>();
+    const closed = vi.fn<() => void>();
+    context.mocks.browser.voiceInput({
+      rms: 0.3,
+      onTrackStop: stopped,
+      onAudioContextClose: closed,
+    });
+    vi.spyOn(AudioContext.prototype, "createAnalyser").mockImplementationOnce(
+      () => {
+        throw new DOMException("Waveform unavailable", name);
+      },
+    );
+    mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+    await setupPage({ context, path: RUN_PATH });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Draft before recording");
+    click(await findFastControl("button", "Voice input"));
+    await screen.findByText("Could not start recording.");
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledTimes(2);
+    expect(editor).toHaveTextContent("Draft before recording");
+  },
+);
+
+test("A failed transcript load offers refresh instead of an empty conversation", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  context.mocks.http.get("*/api/chat-threads/:threadId/event-rows", () => {
+    return HttpResponse.json(
+      { error: { code: "SERVICE_UNAVAILABLE", message: "Unavailable" } },
+      { status: 503 },
+    );
+  });
+  const page = await startPage({ context, path: RUN_PATH });
+  await expect(page.ready).rejects.toMatchObject({ status: 503 });
+  await screen.findByText("Loading failed");
+  click(await findFastControl("button", "Refresh"));
+  expect(reload).toHaveBeenCalledTimes(1);
 });

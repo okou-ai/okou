@@ -1,4 +1,8 @@
 import {
+  shortcutPreferencesSchema,
+  shortcutUpdateSchema,
+} from "../validators/keyboard-shortcuts";
+import {
   array,
   boolean,
   iso,
@@ -49,6 +53,7 @@ export const userPreferencesSchema = object({
   timezone: string().nullable(),
   locale: userLocaleSchema.nullable(),
   supportedLocales: array(userLocaleSchema),
+  shortcuts: shortcutPreferencesSchema.optional(),
   sendMode: sendModeSchema,
   cloudBrowserEnabledByDefault: boolean(),
   theme: themePreferenceSchema.nullable(),
@@ -72,6 +77,7 @@ export const USER_PREFERENCES_UNINITIALIZED =
 export const updateUserPreferencesRequestSchema = object({
   timezone: string().min(1).optional(),
   locale: userLocaleSchema.optional(),
+  shortcuts: shortcutUpdateSchema.optional(),
   sendMode: sendModeSchema.optional(),
   cloudBrowserEnabledByDefault: boolean().optional(),
   theme: themePreferenceSchema.optional(),
