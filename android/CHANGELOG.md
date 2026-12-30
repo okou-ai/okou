@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.230.0](https://github.com/okou-ai/okou/compare/android-v0.229.4...android-v0.230.0) (2026-12-30)
+
+
+### Features
+
+* **app:** remember sidebar recents per workspace member ([#61296](https://github.com/okou-ai/okou/issues/61296)) ([32a7a7e](https://github.com/okou-ai/okou/commit/32a7a7e4f2c0703da55fd4221cda83a4c2f2edd7))
+
+
+### Bug Fixes
+
+* **android:** bound conversation input and gmail attachment status reads ([#61301](https://github.com/okou-ai/okou/issues/61301)) ([e229356](https://github.com/okou-ai/okou/commit/e229356e3b9bac9de1a911dc41efe8b0249d940a))
+* **android:** expose range step base for cloud browser ranges without min ([#61317](https://github.com/okou-ai/okou/issues/61317)) ([c4d8741](https://github.com/okou-ai/okou/commit/c4d87414f639c40f51363c60eb02ea0b2084349c))
+* **android:** honor chat list and indicator retry-after across visits ([#61241](https://github.com/okou-ai/okou/issues/61241)) ([3b15511](https://github.com/okou-ai/okou/commit/3b15511b1f7120b72585fda3b29a1d94fdb3b9d3))
+* **android:** invalidate automation delete confirmation when trigger changes ([#61299](https://github.com/okou-ai/okou/issues/61299)) ([034f690](https://github.com/okou-ai/okou/commit/034f6906633e845c6ba773e423bc0b42ea90a526))
+* **android:** negotiate native google consent with server ([#61306](https://github.com/okou-ai/okou/issues/61306)) ([d694cbc](https://github.com/okou-ai/okou/commit/d694cbc59e631b01ef71925c4a3d79c3298402b5))
+* **android:** preserve play update failures across windows during verification ([#61232](https://github.com/okou-ai/okou/issues/61232)) ([6acfb42](https://github.com/okou-ai/okou/commit/6acfb42bc58390f6aecb2c503bbfe7aa1dd6d1fe))
+* **android:** preserve queued chat resource withdrawals across workspace retirement ([#61312](https://github.com/okou-ai/okou/issues/61312)) ([8f1484f](https://github.com/okou-ai/okou/commit/8f1484f5d7f347a3b16e13964724be9a23b1790a))
+* **android:** preserve scroll position when restoring gated settings pages ([#61307](https://github.com/okou-ai/okou/issues/61307)) ([1de425c](https://github.com/okou-ai/okou/commit/1de425c1d0017f6c64cb6cda36f162c0191ae61c))
+* **android:** remove withdrawn chats from search results during ime composition ([#61313](https://github.com/okou-ai/okou/issues/61313)) ([1e913b1](https://github.com/okou-ai/okou/commit/1e913b1d932c99776cd7877a3403e8bef1a1befb))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.229.4](https://github.com/okou-ai/okou/compare/android-v0.229.3...android-v0.229.4) (2026-12-30)
 
 

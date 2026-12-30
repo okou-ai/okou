@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.2](https://github.com/okou-ai/okou/compare/okou-node-v1.56.1...okou-node-v1.56.2) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** budget tree manifest windows by pinned directories ([#61248](https://github.com/okou-ai/okou/issues/61248)) ([577a9df](https://github.com/okou-ai/okou/commit/577a9df25b8d56294c06df5762b9cb9401448afb))
+
 ## [1.56.1](https://github.com/okou-ai/okou/compare/okou-node-v1.56.0...okou-node-v1.56.1) (2026-12-30)
 
 

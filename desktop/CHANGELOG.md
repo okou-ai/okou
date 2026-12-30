@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.67.1](https://github.com/okou-ai/okou/compare/desktop-v1.67.0...desktop-v1.67.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** return expired chat sessions to sign-in ([#61311](https://github.com/okou-ai/okou/issues/61311)) ([40868cd](https://github.com/okou-ai/okou/commit/40868cdbbccd3bbfeeb55753c40913233212b86a))
+* **desktop:** return to the official Clerk 1.8.2 release ([#61297](https://github.com/okou-ai/okou/issues/61297)) ([196af05](https://github.com/okou-ai/okou/commit/196af056eb394073c9f5fa7be0640d4861c9d857))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.67.0](https://github.com/okou-ai/okou/compare/desktop-v1.66.1...desktop-v1.67.0) (2026-12-30)
 
 
