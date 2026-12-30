@@ -77,6 +77,50 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun returningToAGrowingReplyRestoresHorizontalScrollToTheOriginalTable() {
+        val wide = "W".repeat(12)
+        fun table(label: String) = "| $wide | $wide | $wide | $label |\n| --- | --- | --- | --- |"
+        val initial = "Intro\n\n${table("First")}"
+        var blocks by mutableStateOf(markdownBlocks(initial))
+        val position = LazyListState()
+        compose.setContent {
+            OkouTheme {
+                val height = with(LocalDensity.current) { 240.dp.roundToPx() }
+                LazyColumn(
+                    Modifier.width(240.dp).height(240.dp),
+                    state = position,
+                    reverseLayout = true,
+                ) {
+                    item("reply") {
+                        MarkdownBlocks(
+                            blocks,
+                            MaterialTheme.typography.bodyLarge,
+                            "reply",
+                            measureFromEnd = { height * 2 },
+                        )
+                    }
+                    items(10) { Spacer(Modifier.height(240.dp)) }
+                }
+            }
+        }
+        val first = compose.onNodeWithText("First")
+        val second = compose.onNodeWithText("Second")
+        first.assertIsNotDisplayed()
+        first.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { blocks = markdownBlocks("$initial\n\n${table("Second")}") }
+        first.assertIsDisplayed()
+        second.assertIsNotDisplayed()
+
+        // Re-entering the reply composes the new bottom table first.
+        compose.runOnIdle { position.requestScrollToItem(10) }
+        first.assertDoesNotExist()
+        compose.runOnIdle { position.requestScrollToItem(0) }
+        first.assertIsDisplayed()
+        second.assertIsNotDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun scrollingWithinTheRetainedReplyDoesNotRemeasureIt() {
         val position = LazyListState()
         val blocks = markdownBlocks((1..24).joinToString("\n\n") { "Line $it" })

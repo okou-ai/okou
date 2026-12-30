@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -387,8 +388,10 @@ private fun MarkdownLayout(
         var width = 0
         for (index in blockCount - 1 downTo 0) {
             if (index < measured.first && height - advance >= required) break
+            // The slot ID tracks the layout. Give saveable state the block index too, since
+            // returning to a growing reply can compose its tables in a different order.
+            val children = subcompose(index) { key(index) { block(index) } }
             // A block can emit several children or none, as with a gallery continuation.
-            val children = subcompose(index) { block(index) }
             for (childIndex in children.indices.reversed()) {
                 val child = children[childIndex].measure(childConstraints)
                 placeables.add(child)
