@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
+import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import { onDomEventFn } from "../utils.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import { detachedNavigateTo$ } from "../route.ts";
@@ -77,7 +78,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
       onDomEventFn((action: DesktopMenuCommand) => {
         if (
           !signal.aborted &&
-          !document.querySelector('[role="dialog"]') &&
+          !hasOpenDialog(document) &&
           !document.activeElement?.closest("[data-browser-session-cdp-viewer]")
         ) {
           return actions[action]();

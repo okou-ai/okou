@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import { currentChatThreadListIds$ } from "../chat-thread-list.ts";
 import { currentLeftThread$ } from "../chat-page/chat-thread-panes.ts";
 import { loadLeftThread$ } from "../chat-page/chat-thread-pane-navigation.ts";
@@ -12,11 +13,12 @@ export const setThreadListNumberShortcutRoot$ = onRef(
     doc.addEventListener(
       "keydown",
       onDomEventFn(async (event: KeyboardEvent) => {
-        if (doc.querySelector('[role="dialog"], [role="menu"]')) {
-          return;
-        }
         const index = set(threadNumberShortcutIndex$, event);
-        if (index === undefined) {
+        if (
+          index === undefined ||
+          hasOpenDialog(doc) ||
+          doc.querySelector('[role="menu"]')
+        ) {
           return;
         }
         event.preventDefault();

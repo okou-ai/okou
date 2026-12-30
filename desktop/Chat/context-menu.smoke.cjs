@@ -335,18 +335,33 @@ async function checkAccountMenu(wc) {
   );
 }
 
+async function checkIdle(wc, id, expected) {
+  const idle = once(electron.ipcMain, "chat:idle");
+  wc.send("chat:check", id);
+  const [, request, safe] = await idle;
+  assert.equal(request, id);
+  assert.equal(safe, expected);
+}
+
 async function checkRefresh(wc) {
   const item = menuItem("refresh");
   assert.equal(item.accelerator, "Command+R");
   await wc.executeJavaScript(`
-    document.body.insertAdjacentHTML("beforeend", '<div role="dialog" hidden></div>');
-    window.okouDesktop.onRefreshCheck(async () => false);
+    const guide = document.body.appendChild(document.createElement("div"));
+    guide.setAttribute("role", "dialog");
+    guide.hidden = true;
+    window.okouDesktop.onRefreshCheck(async () => draft.value === "");
     true;
   `);
-  const idle = once(electron.ipcMain, "chat:idle");
-  wc.send("chat:check", 1);
-  const [, , safe] = await idle;
-  assert.equal(safe, false);
+  await checkIdle(wc, 1, false);
+  await wc.executeJavaScript('draft.value = ""');
+  await checkIdle(wc, 2, true);
+  await wc.executeJavaScript("guide.hidden = false");
+  await checkIdle(wc, 3, false);
+  await wc.executeJavaScript("guide.hidden = true");
+  await checkIdle(wc, 4, true);
+  await wc.executeJavaScript('draft.value = "unsent"');
+  await checkIdle(wc, 5, false);
 
   const loaded = once(wc, "did-finish-load");
   item.click();

@@ -127,7 +127,7 @@ if (
         navigator.onLine &&
         !composing &&
         !document.querySelector(
-          '[role="dialog"], [aria-modal="true"], [role="alertdialog"]',
+          ':is([role="dialog"], [aria-modal="true"], [role="alertdialog"]):not([hidden], [hidden] *)',
         ) &&
         !Array.from(document.querySelectorAll("audio, video")).some(
           (media) => !media.paused && !media.muted,
