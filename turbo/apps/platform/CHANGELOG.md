@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1392.0](https://github.com/okou-ai/okou/compare/app-v0.1391.3...app-v0.1392.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add ten website templates with motion previews ([#61193](https://github.com/okou-ai/okou/issues/61193)) ([2c7252f](https://github.com/okou-ai/okou/commit/2c7252f8fa8cacb4a66c1900c1d679c78fe2c390))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1061.0
+    * @okouai/ui bumped to 1.38.34
+
 ## [0.1391.3](https://github.com/okou-ai/okou/compare/app-v0.1391.2...app-v0.1391.3) (2026-12-30)
 
 
