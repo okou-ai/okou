@@ -70,6 +70,7 @@
     "total": "Token 总数"
   },
   "appShell": {
+    "keepPanelOpen": "切换对话或页面时保留面板",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",

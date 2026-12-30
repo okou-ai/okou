@@ -89,11 +89,25 @@ export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
 });
 
-// Navigation carries the whole panel URL. Content subscribers only see
-// changes to the destination, so folding a panel keeps its selection alive.
+export const panelPinEnabled$ = computed((get) => {
+  return get(keepPanelOnNavigation$) && !get(mobileChatViewport$);
+});
+
+export const panelPinned$ = computed((get) => {
+  return (
+    get(panelPinEnabled$) && get(panelRouteParams$).get("pnl_pinned") === "1"
+  );
+});
+
+// A pin only affects navigation. Changing it must not redeliver a live
+// terminal or agent session. Folding still needs to reach the panel owner.
+const panelLocationQuery$ = computed((get) => {
+  const params = new URLSearchParams(get(panelQuery$));
+  params.delete("pnl_pinned");
+  return params.toString();
+});
 const panelContentQuery$ = computed((get) => {
-  const query = get(panelQuery$);
-  const params = new URLSearchParams(query);
+  const params = new URLSearchParams(get(panelLocationQuery$));
   params.delete("pnl_collapsed");
   return params.toString();
 });
@@ -160,8 +174,56 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
 
 export const updateSearchParams$ = writeSearchParams(pushState, "page");
 export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
-export const updatePanelParams$ = writeSearchParams(pushState, "panel");
-export const replacePanelParams$ = writeSearchParams(replaceState, "panel");
+const pushPanel$ = writeSearchParams(pushState, "panel");
+const replacePanel$ = writeSearchParams(replaceState, "panel");
+
+function pinPanel(params: URLSearchParams) {
+  const result = new URLSearchParams(params);
+  result.set("pnl_pinned", "1");
+  return result;
+}
+
+// Apply defaults only when opening new content. A copied URL, history entry
+// or in-panel edit must respect an explicit unpin (the flag is absent).
+export const withDefaultPanelPin$ = computed((get) => {
+  const enabled = get(panelPinEnabled$);
+  return (params: URLSearchParams) => {
+    const type = params.get("pnl_type");
+    return enabled &&
+      (type === "chat" ||
+        type === "local" ||
+        type === "terminal" ||
+        type === "desktop" ||
+        type === "agent")
+      ? pinPanel(params)
+      : params;
+  };
+});
+
+export const updatePanelParams$ = command(
+  ({ get, set }, params: URLSearchParams) => {
+    set(pushPanel$, get(withDefaultPanelPin$)(params));
+  },
+);
+
+export const replacePanelParams$ = command(
+  ({ get, set }, params: URLSearchParams) => {
+    const current = get(panelRouteParams$);
+    if (params.get("pnl_type") !== current.get("pnl_type")) {
+      set(replacePanel$, get(withDefaultPanelPin$)(params));
+      return;
+    }
+    set(
+      replacePanel$,
+      current.get("pnl_pinned") === "1" ? pinPanel(params) : params,
+    );
+  },
+);
+
+export const togglePanelPin$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(panelLocationQuery$));
+  set(replacePanel$, get(panelPinned$) ? params : pinPanel(params));
+});
 
 export const captureArtifactReferral$ = command(
   ({ get, set }, signal: AbortSignal) => {
@@ -297,7 +359,7 @@ export function sideChatId(params: URLSearchParams) {
   return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;
 }
 
-// In-place edits keep the current panel. Only the beta carries it to another
+// In-place edits keep the current panel. Only a pin carries it to another
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouter$)?.routes;
@@ -308,7 +370,7 @@ export const routeHref$ = computed((get) => {
     threadId && generateRouterPath(ROUTES.chat, { threadId });
   const current = get(pathname$);
   const href = get(panelHref$);
-  const keepPanel = get(keepPanelOnNavigation$);
+  const keepPanel = get(panelPinned$);
   return (
     template: RoutePath,
     options: NavigateToOptions = {},
@@ -366,7 +428,7 @@ export function createRouter(
     }
     const key = JSON.stringify([
       get(authenticatedSessionKey$),
-      get(panelQuery$),
+      get(panelLocationQuery$),
       // The same retained guide URL can be active on Home and dormant on
       // Workflows. Recheck its eligibility without redelivering live panels.
       get(panelRouteParams$).get("pnl_type") === "start" && route.path,

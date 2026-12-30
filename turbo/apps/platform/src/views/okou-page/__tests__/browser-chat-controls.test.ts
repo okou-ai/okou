@@ -419,6 +419,12 @@ test("a direct Browser stays connected when the main page changes and history on
     keepPanel: true,
   });
   const input = await remoteBrowserInput();
+  click(
+    await findFastControl(
+      "button",
+      "Keep panel open when switching chats or pages",
+    ),
+  );
   const query = location.search;
   const link = await findFastControl("link", "Workflows");
   expect(link).toHaveAttribute("href", "/workflows" + query);

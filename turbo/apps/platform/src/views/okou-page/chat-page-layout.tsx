@@ -58,11 +58,9 @@ export function ChatPageLayout({
 
 export function ChatPageActions({
   children,
-  disabled,
   onClose,
 }: {
   readonly children: ReactNode;
-  readonly disabled?: boolean;
   readonly onClose?: () => void;
 }) {
   const { t } = useTranslation();
@@ -75,9 +73,6 @@ export function ChatPageActions({
           <PanelControls
             close={
               <WorkspacePanelClose
-                disabled={disabled}
-                focusableWhenDisabled
-                aria-busy={disabled}
                 aria-label={t(($) => {
                   return $.actions.close;
                 })}
@@ -87,7 +82,7 @@ export function ChatPageActions({
           />
         </>
       ) : (
-        <WorkspacePanelToggle pressed={false} disabled={disabled} />
+        <WorkspacePanelToggle pressed={false} />
       )}
     </PanelActions>
   );

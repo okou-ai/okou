@@ -70,6 +70,7 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "keepPanelOpen": "チャットやページを切り替えてもパネルを開いたままにする",
     "panelStart": {
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",

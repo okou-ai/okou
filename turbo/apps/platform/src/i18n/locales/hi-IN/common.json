@@ -70,6 +70,7 @@
     "total": "कुल टोकन"
   },
   "appShell": {
+    "keepPanelOpen": "चैट या पेज बदलते समय पैनल खुला रखें",
     "panelStart": {
       "allArtifacts": "सभी आर्टिफ़ैक्ट",
       "gitChanges": "Git के बदलाव",

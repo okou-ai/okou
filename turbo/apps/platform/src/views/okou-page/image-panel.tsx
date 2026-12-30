@@ -24,7 +24,10 @@ import {
 } from "../../signals/chat-page/image-panel.ts";
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { ArtifactSidebarContent } from "./artifact-sidebar.tsx";
+import {
+  PendingArtifactPanel,
+  ArtifactSidebarContent,
+} from "./artifact-sidebar.tsx";
 import { SCROLL_FADE_X_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
@@ -45,9 +48,21 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
     showThumbnails,
   );
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
+  if (!current && loading) {
+    return (
+      <PendingArtifactPanel
+        image
+        attachmentId={location.imageId}
+        onClose={close}
+        fullscreenState={{ active: fullscreen, toggle }}
+      >
+        <PanelBody scrollable={false} />
+      </PendingArtifactPanel>
+    );
+  }
   if (!current) {
     return (
-      <Panel aria-busy={loading}>
+      <Panel aria-busy={false}>
         <ThreadPanelHeader
           image
           title={t(($) => {
@@ -56,13 +71,11 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
           onClose={close}
         />
         <PanelBody scrollable={false} className="flex">
-          {!loading && (
-            <p className="m-auto text-sm text-muted-foreground">
-              {t(($) => {
-                return $.artifacts.sidebar.unavailable;
-              })}
-            </p>
-          )}
+          <p className="m-auto text-sm text-muted-foreground">
+            {t(($) => {
+              return $.artifacts.sidebar.unavailable;
+            })}
+          </p>
         </PanelBody>
       </Panel>
     );
@@ -72,7 +85,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
       artifactRef={current}
       threadId={location.threadId}
       item={detail.state === "hasData" ? detail.data : undefined}
-      actionsPending={detail.state === "loading"}
       readOwner$={readImageOwner$}
       imageCanvasSignals={imagePanelCanvas}
       imageThumbnails={

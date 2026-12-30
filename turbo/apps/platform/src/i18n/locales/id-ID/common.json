@@ -70,6 +70,7 @@
     "total": "Total token"
   },
   "appShell": {
+    "keepPanelOpen": "Biarkan panel terbuka saat beralih obrolan atau halaman",
     "panelStart": {
       "allArtifacts": "Semua artefak",
       "gitChanges": "Perubahan Git",

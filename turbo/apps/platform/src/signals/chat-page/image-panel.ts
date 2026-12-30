@@ -61,7 +61,7 @@ const readGalleryCandidates$ = command(
   },
 );
 
-const readGallery$ = command(
+export const readGallery$ = command(
   async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
     const gallery = await set(readGalleryCandidates$, location, signal);
     signal.throwIfAborted();

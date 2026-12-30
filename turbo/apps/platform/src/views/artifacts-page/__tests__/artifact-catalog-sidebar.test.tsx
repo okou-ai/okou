@@ -15,6 +15,7 @@ import { findNamedMenuItem } from "../../okou-page/__tests__/chat-attachment-tes
 import {
   click,
   setupPage,
+  startPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
@@ -380,7 +381,7 @@ test("Switching catalog websites keeps a late domain read from changing the sele
   click(await findArtifactAction(first.title));
   const preview = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
-    expect(getButtonByName("Share artifact", preview)).toBeVisible();
+    expect(getButtonByName("Share artifact", preview)).toBeEnabled();
   });
   click(getButtonByName("Share artifact", preview));
   const firstMenu = await screen.findByRole("dialog", {
@@ -400,7 +401,7 @@ test("Switching catalog websites keeps a late domain read from changing the sele
   const selectedPreview = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
     expect(within(selectedPreview).getByText(second.title)).toBeInTheDocument();
-    expect(getButtonByName("Share artifact", selectedPreview)).toBeVisible();
+    expect(getButtonByName("Share artifact", selectedPreview)).toBeEnabled();
   });
   click(getButtonByName("Share artifact", selectedPreview));
   const secondMenu = await screen.findByRole("dialog", {
@@ -473,6 +474,21 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
   const loading = await screen.findByRole("complementary", {
     name: "Artifact",
   });
+  expect(getButtonByName("Share artifact", loading)).toBeDisabled();
+  for (const name of [
+    "Download artifact",
+    "More artifact actions",
+    "Enter fullscreen",
+  ]) {
+    expect(getButtonByName(name, loading)).toBeEnabled();
+  }
+  const [popout] = queryAllByRoleFast("link", loading);
+  expect(popout).toHaveAccessibleName("Open in a new window");
+  expect(popout).toHaveAttribute("target", "_blank");
+  expect(popout).toHaveAttribute(
+    "href",
+    "/artifact-window?pnl_type=artifact&pnl_artifactId=" + summary.id,
+  );
   click(getButtonByName("Close artifact", loading));
   await waitFor(() => {
     expect(loading).not.toBeInTheDocument();
@@ -485,6 +501,59 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
   const frame = await screen.findByTestId("artifact-sidebar-body-pdf");
   expect(frame).toHaveAttribute("src", `${url}#navpanes=0`);
 });
+
+test("A catalog pop-out resolves the file in its own window", async () => {
+  const summary = artifact({ title: "report.pdf" });
+  const { detail } = storedFile(summary, "report.pdf", "application/pdf");
+  const redirects = context.mocks.browser.locationReplace();
+  context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
+    expect(params.artifactId).toBe(summary.id);
+    return respond(200, detail);
+  });
+  await startPage({
+    context,
+    path: "/artifact-window?pnl_type=artifact&pnl_artifactId=" + summary.id,
+  });
+  await waitFor(() => {
+    expect(redirects.calls).toStrictEqual([
+      location.origin + "/artifacts/a000000000004000a000000000000e99.pdf",
+    ]);
+  });
+});
+
+test.each([
+  ["Download artifact", "Download"],
+  ["More artifact actions", "Delete"],
+])(
+  "A pending preview keeps fullscreen and the open %s menu",
+  async (trigger, item) => {
+    const summary = artifact({ title: "report.pdf" });
+    serveCatalog(summary);
+    const { detail } = storedFile(summary, "report.pdf", "application/pdf");
+    const release = context.mocks.deferred<void>();
+    context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
+      await release.promise;
+      return respond(200, detail);
+    });
+    await openCatalog();
+    click(await findArtifactAction(summary.title));
+    const loading = await screen.findByRole("complementary", {
+      name: "Artifact",
+    });
+    click(getButtonByName("Enter fullscreen", loading));
+    expect(getButtonByName("Exit fullscreen", loading)).toBeVisible();
+    click(getButtonByName(trigger, loading));
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveTextContent("Loading artifacts");
+    release.resolve();
+    await expect(findNamedMenuItem(item)).resolves.toBeEnabled();
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    const panel = await screen.findByTestId("artifact-sidebar");
+    expect(getButtonByName("Exit fullscreen", panel)).toBeVisible();
+    click(getButtonByName("Exit fullscreen", panel));
+    expect(getButtonByName("Enter fullscreen", panel)).toBeEnabled();
+  },
+);
 
 test("Reopening a private website after its preview expires requests a fresh address", async () => {
   const title = "Private release";
@@ -720,7 +789,7 @@ test("Sharing follows a changed website URL from a publication notification", as
   click(await findArtifactAction(summary.title));
   const panel = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
-    expect(getButtonByName("Share artifact", panel)).toBeVisible();
+    expect(getButtonByName("Share artifact", panel)).toBeEnabled();
   });
   slug = "after-audit";
   await act(() => {
@@ -735,7 +804,7 @@ test("Sharing follows a changed website URL from a publication notification", as
   });
   const current = screen.getByTestId("artifact-sidebar");
   await waitFor(() => {
-    expect(getButtonByName("Share artifact", current)).toBeVisible();
+    expect(getButtonByName("Share artifact", current)).toBeEnabled();
   });
   click(getButtonByName("Share artifact", current));
   await expect(

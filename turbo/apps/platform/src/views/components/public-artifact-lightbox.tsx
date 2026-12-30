@@ -208,7 +208,7 @@ function PublicArtifactActions({
             />
           )
         }
-        openWindow={downloadAvailable && <ArtifactWindowAction url={url} />}
+        openWindow={<ArtifactWindowAction url={url} />}
         close={
           <PanelClose
             aria-label={t(($) => {

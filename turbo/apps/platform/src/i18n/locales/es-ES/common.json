@@ -71,6 +71,7 @@
     "total": "Tokens totales"
   },
   "appShell": {
+    "keepPanelOpen": "Mantener el panel abierto al cambiar de chat o de página",
     "panelStart": {
       "allArtifacts": "Todos los artefactos",
       "gitChanges": "Cambios de Git",

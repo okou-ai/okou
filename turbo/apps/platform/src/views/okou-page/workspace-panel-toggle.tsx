@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { PanelRight } from "lucide-react";
+import { PanelRight, Pin } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn, PanelAction, PanelClose, ShortcutTooltipGroup } from "@okouai/ui";
@@ -9,16 +9,19 @@ import {
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
+import {
+  panelPinEnabled$,
+  panelPinned$,
+  togglePanelPin$,
+} from "../../signals/route.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
 
 export function WorkspacePanelToggle({
   pressed,
-  disabled,
 }: {
   readonly pressed: boolean;
-  readonly disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const toggle = useSet(toggleWorkspacePanel$);
@@ -46,8 +49,6 @@ export function WorkspacePanelToggle({
                 "shrink-0 aria-pressed:hover:bg-primary/15",
               )}
               iconSize="md"
-              disabled={disabled}
-              focusableWhenDisabled
               onClick={() => {
                 detach(toggle(page), Reason.DomCallback);
               }}
@@ -61,6 +62,30 @@ export function WorkspacePanelToggle({
   );
 }
 
+export function WorkspacePanelPin() {
+  const { t } = useTranslation();
+  const enabled = useGet(panelPinEnabled$);
+  const pinned = useGet(panelPinned$);
+  const toggle = useSet(togglePanelPin$);
+  if (!enabled) {
+    return null;
+  }
+  return (
+    <PanelAction
+      aria-label={t(($) => {
+        return $.appShell.keepPanelOpen;
+      })}
+      aria-pressed={pinned}
+      className={CHAT_HEADER_OPEN_CLASS}
+      onClick={() => {
+        toggle();
+      }}
+    >
+      <Pin fill={pinned ? "currentColor" : "none"} />
+    </PanelAction>
+  );
+}
+
 // Image previews also reuse the panel header inside a dismissible dialog.
 export function WorkspacePanelClose({
   image,
@@ -68,8 +93,13 @@ export function WorkspacePanelClose({
 }: ComponentProps<typeof PanelClose> & { readonly image?: boolean }) {
   const action = useGet(chatPanelToggle$);
   const preview = useGet(imagePreviewMode$);
-  if (!action || (image && preview === "dialog")) {
+  if (image && preview === "dialog") {
     return <PanelClose {...props} />;
   }
-  return <WorkspacePanelToggle pressed disabled={props.disabled} />;
+  return (
+    <>
+      <WorkspacePanelPin />
+      {action ? <WorkspacePanelToggle pressed /> : <PanelClose {...props} />}
+    </>
+  );
 }

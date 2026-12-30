@@ -573,14 +573,13 @@ test("markdown-mermaid-001 A finished diagram opens from its inline image and re
     return respond(200, chatEventRowsResponse([], query));
   });
   click(screen.getAllByLabelText("View diagram")[0]!);
-  const close = await findFastControl("button", "Close artifact");
-  const side = screen.getByTestId("artifact-sidebar");
+  const side = await screen.findByTestId("artifact-sidebar");
   const image = await within(side).findByRole("img");
   const url = image.getAttribute("src");
   expect(url).toMatch(/^blob:/);
   expect(reads).toBe(0);
   const revoked = vi.spyOn(URL, "revokeObjectURL");
-  click(close);
+  click(await findFastControl("button", "Close artifact", side));
   await waitFor(() => {
     return expect(revoked).toHaveBeenCalledWith(url);
   });

@@ -70,6 +70,7 @@
     "total": "총 토큰 수"
   },
   "appShell": {
+    "keepPanelOpen": "채팅이나 페이지를 전환할 때 패널 열어 두기",
     "panelStart": {
       "allArtifacts": "모든 아티팩트",
       "gitChanges": "Git 변경 사항",

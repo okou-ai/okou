@@ -32,7 +32,11 @@ import { artifactLibraryViewport } from "../../signals/artifacts-page/artifact-l
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ArtifactActionTooltip } from "./artifact-actions.tsx";
+import {
+  ArtifactActionTooltip,
+  ArtifactMenuLoading,
+  useArtifactPanelMenu,
+} from "./artifact-actions.tsx";
 import {
   artifactFavoriteScope,
   emptyArtifactFavoriteTarget$,
@@ -45,11 +49,13 @@ function actionId(origin: ArtifactDeletionOrigin, id: string) {
 
 export function ArtifactMoreMenu({
   target,
+  open,
   origin = "row",
   onOpenChange,
   children,
 }: {
   readonly target?: ArtifactSummary;
+  readonly open?: boolean;
   readonly origin?: ArtifactDeletionOrigin;
   readonly onOpenChange?: ComponentProps<typeof DropdownMenu>["onOpenChange"];
   readonly children?: ReactNode;
@@ -61,7 +67,7 @@ export function ArtifactMoreMenu({
     return $.artifacts.actions.more;
   });
   return (
-    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
+    <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
       <ArtifactActionTooltip label={label}>
         <DropdownMenuTrigger
           id={target && actionId(origin, target.id)}
@@ -114,9 +120,13 @@ function usePreviewFavorite(
   const target = useLoadable(
     matches ? scope.target$ : emptyArtifactFavoriteTarget$,
   );
-  return target.state === "hasData" && target.data
-    ? { ...target.data, toggle$: scope.toggle$ }
-    : null;
+  return {
+    pending: matches && target.state === "loading",
+    favorite:
+      target.state === "hasData" && target.data
+        ? { ...target.data, toggle$: scope.toggle$ }
+        : null,
+  };
 }
 
 export function ArtifactLightboxFavoriteMenu({
@@ -124,10 +134,14 @@ export function ArtifactLightboxFavoriteMenu({
 }: {
   readonly url: string;
 }) {
-  const favorite = usePreviewFavorite("dialog", undefined, url);
-  return favorite ? (
+  const { favorite, pending } = usePreviewFavorite("dialog", undefined, url);
+  return favorite || pending ? (
     <ArtifactMoreMenu>
-      <ArtifactFavoriteMenuItem {...favorite} />
+      {favorite ? (
+        <ArtifactFavoriteMenuItem {...favorite} />
+      ) : (
+        <ArtifactMenuLoading />
+      )}
     </ArtifactMoreMenu>
   ) : null;
 }
@@ -151,18 +165,26 @@ export function ArtifactDeleteButton({
   artifactId,
   favoriteUrl,
   origin = "sidebar",
+  pending,
   target,
 }: {
   readonly artifactId?: string;
   readonly favoriteUrl: string;
   readonly origin?: "sidebar" | "page";
+  readonly pending?: boolean;
   readonly target?: ArtifactSummary;
 }) {
   const { t } = useTranslation();
-  const favorite = usePreviewFavorite(origin, artifactId, favoriteUrl);
+  const { favorite, pending: favoritePending } = usePreviewFavorite(
+    origin,
+    artifactId,
+    favoriteUrl,
+  );
   const request = useSet(requestArtifactDeletion$);
   const signal = useViewSignal();
-  if (!target && !favorite) {
+  const menu = useArtifactPanelMenu("more");
+  const loading = origin === "sidebar" && (pending || favoritePending);
+  if (!target && !favorite && !loading) {
     return null;
   }
   return (
@@ -186,7 +208,12 @@ export function ArtifactDeleteButton({
           <Trash2 />
         </Button>
       ) : (
-        <ArtifactMoreMenu target={target} origin={origin}>
+        <ArtifactMoreMenu
+          target={target}
+          origin={origin}
+          {...(origin === "sidebar" ? menu : {})}
+        >
+          {!target && !favorite && <ArtifactMenuLoading />}
           {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
         </ArtifactMoreMenu>
       )}

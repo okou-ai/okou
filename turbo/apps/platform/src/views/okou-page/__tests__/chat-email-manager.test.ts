@@ -389,6 +389,7 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await manage();
   await started.promise;
   const emails = list();
+  await press("Keep panel open when switching chats or pages", emails);
   click(await findFastControl("link", "Workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
   expect(emails).toBeInTheDocument();

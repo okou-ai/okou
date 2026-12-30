@@ -1852,7 +1852,7 @@ test("switching away from the desktop shortcut releases control without discardi
   );
 });
 
-test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {
+test("Mac pop-out opens the requested shell even before its snapshot arrives", async () => {
   const connectionId = crypto.randomUUID();
   const { open, update } = macComputer();
   mockDevice(connectionId);
@@ -1879,13 +1879,20 @@ test("Mac pop-out keeps the selected terminal mounted and sends only its confirm
   click(await findFastControl("tab", "Build"));
   click(await findFastControl("menuitem", "Logs"));
   await switching.promise;
+  // Older Macs cannot target a specific shell. Do not open a generic one.
   expect(queryFastControl("button", "Open in a new window")).toBeNull();
+  update({ supportsTerminalSession: true });
+  click(await findFastControl("button", "Open in a new window"));
+  expect(open).toHaveBeenCalledExactlyOnceWith(
+    "terminal",
+    connectionId,
+    ids[1],
+  );
   release.resolve();
   await waitFor(() => {
     expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
   });
-  expect(queryFastControl("button", "Open in a new window")).toBeNull();
-  update({ supportsTerminalSession: true });
+  open.mockClear();
   const input = await screen.findByLabelText("Terminal input");
   const before = location.href;
   click(await findFastControl("button", "Enter fullscreen"));
@@ -1902,6 +1909,37 @@ test("Mac pop-out keeps the selected terminal mounted and sends only its confirm
   expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
 });
 
+test("A Mac terminal URL waits for a gesture while the window controls work", async () => {
+  const connectionId = crypto.randomUUID();
+  const session = crypto.randomUUID();
+  const { open } = macComputer({ supportsTerminalSession: true });
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, { devices: [] });
+  });
+  try {
+    await setupPage({
+      context,
+      path:
+        "/?pnl_type=terminal&pnl_connectionId=" +
+        connectionId +
+        "&pnl_sessionId=" +
+        session,
+    });
+    const popout = await findFastControl("button", "Open in a new window");
+    expect(screen.queryByLabelText("Terminal input")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    click(popout);
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      "terminal",
+      connectionId,
+      session,
+    );
+  } finally {
+    gate.resolve();
+  }
+});
 test("Mac Terminal needs a fresh click after viewer access is withdrawn and restored", async () => {
   const connectionId = crypto.randomUUID();
   const { update } = macComputer();
@@ -2582,6 +2620,13 @@ test("an Agent instance link opens once its computer supplies the directory", as
   );
   await connected;
   const viewer = await peer.subscribe();
+  await expect(
+    findFastControl("link", "Open in a new window"),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&agentRef=${instanceId}`,
+  );
+  expect(requests).toStrictEqual([]);
   await viewer.update(1, {
     kind: "snapshot",
     sessions: [
@@ -2603,6 +2648,53 @@ test("an Agent instance link opens once its computer supplies the directory", as
   });
 });
 
+test.each([
+  ["terminal", "terminal"],
+  ["agent", "localAgent"],
+  ["desktop", "desktop"],
+] as const)(
+  "%s window and layout actions work before device discovery",
+  async (type, key) => {
+    const id = crypto.randomUUID();
+    const gate = context.mocks.deferred<void>();
+    context.mocks.browser.matchMedia((query) => {
+      return query.includes("min-width");
+    });
+    context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+      await gate.promise;
+      return respond(200, { devices: [] });
+    });
+    try {
+      await setupPage({
+        context,
+        path: "/?pnl_type=" + type + "&pnl_connectionId=" + id,
+        featureSwitches: {
+          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+        },
+      });
+      const popout = "Open in a new window";
+      await expect(findFastControl("link", popout)).resolves.toHaveAttribute(
+        "href",
+        "/connectors?scope=remote-control&" + key + "=" + id,
+      );
+      click(await findFastControl("button", "Enter fullscreen"));
+      const exit = await findFastControl("button", "More options");
+      fireEvent.keyDown(exit, { key: "Escape" });
+      click(
+        await findFastControl(
+          "button",
+          "Keep panel open when switching chats or pages",
+        ),
+      );
+      click(await findFastControl("button", "Toggle right panel"));
+      expect(location.search).toContain("pnl_pinned=1");
+      expect(location.search).toContain("pnl_collapsed=1");
+    } finally {
+      gate.resolve();
+    }
+  },
+);
 test("Agent deep links stay on the dashboard without host capability", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, false);
@@ -3697,6 +3789,45 @@ test("the standalone Agent requires host capability", async () => {
   });
   await screen.findByText("Access denied.");
   expect(requests).toStrictEqual([]);
+});
+
+test("the terminal keeps its selected shell across pages until unpinned", async () => {
+  const connectionId = crypto.randomUUID();
+  const shell = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  arrangeDesktop({ ids: [shell], requests: [] });
+  await setupPage({
+    context,
+    path: "/computers?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+  });
+  click(await findFastControl("link", "Terminal"));
+  const input = await screen.findByLabelText("Terminal input");
+  const label = "Keep panel open when switching chats or pages";
+  const pin = await findFastControl("button", label);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
+      shell,
+    );
+  });
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
+  click(await findFastControl("button", label));
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
+  click(await findFastControl("link", "Okou"));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/");
+    expect(input).not.toBeInTheDocument();
+  });
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {

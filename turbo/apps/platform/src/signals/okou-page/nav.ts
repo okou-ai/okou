@@ -1,12 +1,7 @@
 import { command, computed, state } from "ccstate";
-import { keepPanelOnNavigation$ } from "../external/feature-switch.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
-import {
-  detachedNavigateTo$,
-  pathParams$,
-  panelRouteParams$,
-} from "../route.ts";
+import { detachedNavigateTo$, pathParams$ } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
@@ -64,23 +59,22 @@ export function isChatRoute(key: RouteKey | null): boolean {
   );
 }
 
+// Remember only the page. The router carries the current window’s pinned panel.
 type ChatRailDestination =
   | {
       readonly pathname: typeof ROUTES.home | typeof ROUTES.forYou;
-      readonly options?: { readonly panel: URLSearchParams };
+      readonly options?: never;
     }
   | {
       readonly pathname: typeof ROUTES.chat;
       readonly options: {
         readonly pathParams: { readonly threadId: string };
-        readonly panel: URLSearchParams;
       };
     }
   | {
       readonly pathname: typeof ROUTES.project;
       readonly options: {
         readonly pathParams: { readonly projectId: string };
-        readonly panel: URLSearchParams;
       };
     };
 
@@ -93,14 +87,12 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   if (route === "home") {
     set(internalLastVisitedChatPage$, {
       pathname: ROUTES.home,
-      options: { panel: get(panelRouteParams$) },
     });
     return;
   }
   if (route === "forYou") {
     set(internalLastVisitedChatPage$, {
       pathname: ROUTES.forYou,
-      options: { panel: get(panelRouteParams$) },
     });
     return;
   }
@@ -111,7 +103,6 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
         pathname: ROUTES.project,
         options: {
           pathParams: { projectId },
-          panel: get(panelRouteParams$),
         },
       });
     }
@@ -124,7 +115,6 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
         pathname: ROUTES.chat,
         options: {
           pathParams: { threadId },
-          panel: get(panelRouteParams$),
         },
       });
     }
@@ -136,15 +126,6 @@ export const chatRailNavigation$ = computed((get) => {
   const destination: ChatRailDestination = active
     ? { pathname: ROUTES.home }
     : get(internalLastVisitedChatPage$);
-  if (!get(keepPanelOnNavigation$)) {
-    return {
-      active,
-      destination: {
-        ...destination,
-        options: { ...destination.options, panel: new URLSearchParams() },
-      },
-    };
-  }
   return { active, destination };
 });
 

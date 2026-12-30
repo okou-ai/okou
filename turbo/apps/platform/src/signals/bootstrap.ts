@@ -63,6 +63,7 @@ import {
   setupFeishuSetupPage$,
 } from "./okou-page/feishu-settings-page.ts";
 import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback-page.ts";
+import { setupArtifactWindow$ } from "./artifacts-page/artifact-window.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
@@ -232,6 +233,11 @@ const workspacePanelRoute = {
   recordLocation$: recordLastVisitedChatPage$,
 } as const;
 const ROUTE_CONFIG = [
+  {
+    path: ROUTES.artifactWindow,
+    setup: setupAuthPageWrapper(setupArtifactWindow$),
+    analytics: false,
+  },
   {
     path: ROUTES.attachmentDownload,
     setup: setupAuthPageWrapper(setupAttachmentNavigation$),

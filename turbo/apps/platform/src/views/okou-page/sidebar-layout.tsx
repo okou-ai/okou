@@ -21,9 +21,11 @@ import {
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
 import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
-import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
-import { panelStartOpen$ } from "../../signals/chat-page/panel-location.ts";
+import {
+  panelStartOpen$,
+  sideChatId$,
+} from "../../signals/chat-page/panel-location.ts";
 import { WorkspacePanelStart } from "./workspace-panel-start.tsx";
 import { ImagePanel } from "./image-panel.tsx";
 import {
@@ -553,7 +555,7 @@ function useWorkspacePanel(): WorkspacePanel {
   const git = useGet(gitProjectId$);
   const close = useClosePanel(closeWorkspacePanel$);
 
-  const chat = useGet(sideChatVisible$);
+  const chat = useGet(sideChatId$);
   const queue = useGet(queuePanelOpen$);
   const start = useGet(panelStartOpen$);
   if (start) {

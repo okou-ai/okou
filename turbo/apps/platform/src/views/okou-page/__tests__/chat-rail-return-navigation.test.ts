@@ -25,6 +25,7 @@ import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   artifactSummary,
   fileArtifactDetail,
+  openResourceArtifact,
 } from "./chat-navigation-artifact-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import {
@@ -51,6 +52,7 @@ const archived = chatListThread(31, "Archived context", { archived: true });
 const projectId = "77777777-0000-4000-8000-000000000031";
 const timestamp = "2026-06-02T11:30:00Z";
 const sideChatQuery = `?pnl_type=chat&pnl_threadId=${incident.id}`;
+const pinnedChatQuery = sideChatQuery + "&pnl_pinned=1";
 
 function mockLaunchProject(folder?: { connectionId: string; path: string }) {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
@@ -134,6 +136,8 @@ function menuChoice(label: string) {
     return opt!;
   });
 }
+
+const pinLabel = "Keep panel open when switching chats or pages";
 
 function panelKey() {
   return { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
@@ -370,7 +374,7 @@ test("Returning home restores the guide after reloading Workflows with a retaine
   });
   await setupPage({
     context,
-    path: "/workflows?pnl_type=start",
+    path: "/workflows?pnl_type=start&pnl_pinned=1",
     featureSwitches: {
       [FeatureSwitchKey.KeepPanelOnNavigation]: true,
       [FeatureSwitchKey.WorkspacePanelToggle]: true,
@@ -382,17 +386,20 @@ test("Returning home restores the guide after reloading Workflows with a retaine
     name: "Open in the right panel",
   });
   await findFastControl("button", "All artifacts", guide);
-  expect(location.pathname + location.search).toBe("/?pnl_type=start");
+  expect(location.pathname + location.search).toBe(
+    "/?pnl_type=start&pnl_pinned=1",
+  );
 });
 
 test("A retained guide leaves the shortcut alone on Workflows", async () => {
   await openChatWorkspace([release], "/", true);
   click(await findFastControl("button", "Toggle right panel"));
   await screen.findByRole("heading", { name: "Open in the right panel" });
+  click(await findFastControl("button", pinLabel));
   await goToWorkflows();
   const user = userEvent.setup();
   await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
-  expect(location.search).toBe("?pnl_type=start");
+  expect(location.search).toBe("?pnl_type=start&pnl_pinned=1");
   click(railLink("Okou"));
   await screen.findByRole("heading", { name: "Open in the right panel" });
 });
@@ -409,6 +416,7 @@ test("A guide carried home from a chat opens all artifacts without the previous 
   fireEvent.keyDown(document, panelKey());
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
   await findFastControl("button", "Cloud browser", panel);
+  click(await findFastControl("button", pinLabel, panel));
   click(railLink("Okou"));
   const all = await findFastControl("button", "All artifacts", panel);
   expect(queryFastControl("button", "Cloud browser", panel)).toBeNull();
@@ -467,7 +475,7 @@ test.each(["/", "/projects/" + projectId])(
     await within(panel).findByText("Incident notes", {
       selector: '[data-testid="chat-thread-header-title"]',
     });
-    expect(location.pathname + location.search).toBe(path + sideChatQuery);
+    expect(location.pathname + location.search).toBe(path + pinnedChatQuery);
     expect(draft).toBeInTheDocument();
     expect(draft).toHaveTextContent("Keep this unsent draft");
     const link = await findFastControl("link", "Incident notes");
@@ -509,7 +517,7 @@ test("A folded device list can be reopened from its own chat action", async () =
 
 test("an inherited folded URL stays folded across chats until the same panel is explicitly opened", async () => {
   const next = chatListThread(34, "Planning");
-  const query = `?pnl_type=chat&pnl_threadId=${incident.id}`;
+  const query = pinnedChatQuery;
   const folded = query + "&pnl_collapsed=1";
   await openChatWorkspace(
     [release, incident, next],
@@ -556,6 +564,7 @@ test("The guide opens artifacts for the current chat after switching chats", asy
     "Hold Alt and click a chat in the sidebar to open it here.",
   );
   await findFastControl("button", "Git changes", panel);
+  click(await findFastControl("button", pinLabel, panel));
   click(await findFastControl("link", "Incident notes"));
   await waitFor(() => {
     expect(location.pathname).toBe("/chats/" + incident.id);
@@ -606,7 +615,7 @@ test.each([
   { result: "keeps the side chat when the beta is enabled", keepPanel: true },
 ])("switching the main chat $result", async ({ keepPanel }) => {
   const next = chatListThread(34, "Planning");
-  const query = "?pnl_type=chat&pnl_threadId=" + incident.id;
+  const query = pinnedChatQuery;
   await openChatWorkspace(
     [release, incident, next],
     "/chats/" + release.id + query,
@@ -628,6 +637,33 @@ test.each([
       selector: '[data-testid="chat-thread-header-title"]',
     }),
   ).toBe(keepPanel ? side : null);
+});
+
+test("opening an artifact replaces a pinned side chat and switching chats clears the preview", async () => {
+  const report = mockReportPreview();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [report], nextCursor: null });
+  });
+  await openChatWorkspace([release, incident], "/chats/" + release.id, true);
+  fireEvent.click(await findFastControl("link", "Incident notes"), {
+    altKey: true,
+  });
+  const pin = await findFastControl("button", pinLabel);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  await openResourceArtifact(report.title);
+  const preview = await screen.findByTestId("artifact-sidebar");
+  await expect(
+    findFastControl("button", pinLabel, preview),
+  ).resolves.toHaveAttribute("aria-pressed", "false");
+  click(await findFastControl("link", "Incident notes"));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/chats/" + incident.id);
+    expect(preview).not.toBeInTheDocument();
+  });
+  click(await findFastControl("link", "Release plan"));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/chats/" + release.id);
+  });
 });
 
 test("switching chats preserves the selected slide in a pinned presentation", async () => {
@@ -666,6 +702,12 @@ test("switching chats preserves the selected slide in a pinned presentation", as
   click(within(frame.contentDocument!.body).getByLabelText("Slide 2"));
 
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  const pin = await findFastControl("button", pinLabel, panel);
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  const entries = window.history.length;
+  click(pin);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  expect(window.history).toHaveLength(entries);
   click(await findFastControl("button", "Toggle right panel", panel));
   await waitFor(() => {
     expect(presentation).not.toBeVisible();
@@ -716,7 +758,7 @@ test.each([true, false])(
   "the rail remembers a side chat toggled in place from open=%s",
   async (open) => {
     const path = "/chats/" + release.id;
-    const split = path + "?pnl_type=chat&pnl_threadId=" + incident.id;
+    const split = path + pinnedChatQuery;
     await openChatWorkspace([release, incident], open ? split : path, true);
     const primary = await screen.findByText("Release plan", {
       selector: '[data-testid="chat-thread-header-title"]',
@@ -734,9 +776,24 @@ test.each([true, false])(
   },
 );
 
+test("unpinning outside chat also clears the pin on the return link", async () => {
+  const path = "/chats/" + release.id;
+  await openChatWorkspace([release, incident], path + pinnedChatQuery, true);
+  await goToWorkflows();
+  const pin = await findFastControl("button", pinLabel);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  click(pin);
+  expect(railLink("Okou")).toHaveAttribute("href", path);
+  click(railLink("Okou"));
+  await screen.findByText("Release plan", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(location.pathname + location.search).toBe(path);
+});
+
 test("the Okou rail keeps the side chat on the last thread and at home with the beta enabled", async () => {
-  const expectedReturn = `/chats/${release.id}${sideChatQuery}`;
-  const home = `/${sideChatQuery}`;
+  const expectedReturn = `/chats/${release.id}${pinnedChatQuery}`;
+  const home = `/${pinnedChatQuery}`;
   await openChatWorkspace(
     [release, incident],
     `${expectedReturn}#event-00000000-0000-4000-8000-000000000001`,
@@ -793,7 +850,7 @@ test("Cmd+Shift+O closes the side chat when going home by default", async () => 
 
 test("Cmd+Shift+O keeps the side chat from Workflows through the inbox with the beta enabled", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  const splitChat = `/chats/${release.id}${sideChatQuery}`;
+  const splitChat = `/chats/${release.id}${pinnedChatQuery}`;
   await openChatWorkspace([release, incident, archived], splitChat, true);
   click(await findFastControl("button", "Open chat list menu"));
   click(await menuChoice("All"));
@@ -813,7 +870,7 @@ test("Cmd+Shift+O keeps the side chat from Workflows through the inbox with the 
   expect(location.pathname + location.search).toBe(splitChat);
   fireEvent.keyDown(document, shortcut);
   await waitFor(() => {
-    expect(location.pathname + location.search).toBe(`/${sideChatQuery}`);
+    expect(location.pathname + location.search).toBe(`/${pinnedChatQuery}`);
     expect(sidebarThreadTitles()).toStrictEqual([
       "Release plan",
       "Incident notes",
@@ -828,11 +885,14 @@ test("Cmd+Shift+O keeps the side chat from Workflows through the inbox with the 
 
 test("Okou rail returns to the last visited project page from a non-chat tab", async () => {
   const projectPath = `/projects/${projectId}`;
-  const preview = projectPath + "?pnl_type=queue";
+  const preview = projectPath + "?pnl_type=queue&pnl_pinned=1";
   mockLaunchProject();
   await openChatWorkspace([release], preview, true);
   expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
-  expect(railLink("Okou")).toHaveAttribute("href", "/?pnl_type=queue");
+  expect(railLink("Okou")).toHaveAttribute(
+    "href",
+    "/?pnl_type=queue&pnl_pinned=1",
+  );
 
   await goToWorkflows();
   expect(railLink("Okou")).toHaveAttribute("href", preview);
@@ -845,7 +905,7 @@ test("Okou rail returns to the last visited project page from a non-chat tab", a
   click(railLink("Okou"));
   await waitFor(() => {
     expect(window.location.pathname + window.location.search).toBe(
-      "/?pnl_type=queue",
+      "/?pnl_type=queue&pnl_pinned=1",
     );
   });
 });

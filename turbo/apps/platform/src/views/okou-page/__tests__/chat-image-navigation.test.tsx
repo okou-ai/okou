@@ -154,6 +154,34 @@ test("a cold gallery link loads the selected upload and its neighbor without mou
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
 });
 
+test("an independent gallery window resolves its own selected image without putting the grant in the address", async () => {
+  const groupId = crypto.randomUUID();
+  twoImageChat(groupId);
+  const src = "https://media.example.test/photos/harbor.png?revision=2";
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(200, {
+      url: src,
+      downloadUrl: src,
+      expiresAt: "2099-01-01T00:00:00Z",
+      publicUrl: null,
+    });
+  });
+  const params = new URLSearchParams({
+    pnl_type: "image",
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_groupId: groupId,
+    pnl_imageId: "file:harbor.png",
+  });
+  const path = "/artifact-window?" + params.toString();
+  await setupPage({ context, path });
+  await expect(screen.findByAltText("harbor.png")).resolves.toHaveAttribute(
+    "src",
+    src,
+  );
+  expect(location.pathname + location.search).toBe(path);
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+});
+
 test("a missing gallery stays unavailable after one catch-up", async () => {
   const requests = watchGalleryReads();
   const path =
@@ -669,7 +697,7 @@ test("artifact-image-viewer-002 keeps keyboard focus through the next photo's UR
       url,
       downloadUrl: url,
       expiresAt: "2099-01-01T00:00:00Z",
-      publicUrl: null,
+      publicUrl: "https://a.okou.io/" + query.file_id,
     });
   });
   vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
@@ -698,6 +726,12 @@ test("artifact-image-viewer-002 keeps keyboard focus through the next photo's UR
   expect(
     within(next).getByRole("status", { name: "Loading artifacts" }),
   ).toBeVisible();
+  const popout = await findFastControl("link", "Open in a new window", viewer);
+  expect(popout).toHaveAttribute("target", "_blank");
+  const address = new URL(popout.getAttribute("href")!, location.origin);
+  expect(address.pathname).toBe("/artifact-window");
+  expect(address.searchParams.get("pnl_imageId")).toBe("file:harbor.png");
+  expect(getNamedButton("Enter fullscreen", viewer)).toBeEnabled();
   secondUrl.resolve();
   const photo = await waitFor(() => {
     const image = within(viewer).getByTestId("artifact-sidebar-body-image");
@@ -708,6 +742,9 @@ test("artifact-image-viewer-002 keeps keyboard focus through the next photo's UR
     return image;
   });
   expect(photo).not.toBeVisible();
+  expect(
+    queryFastControl("link", "Open in a new window", viewer),
+  ).toHaveAttribute("href", "https://a.okou.io/harbor.png");
   secondDecode.resolve();
   await waitFor(() => {
     return expect(photo).toBeVisible();
@@ -737,7 +774,8 @@ test("The sidebar applies continuous zoom for buttons and modified wheel gesture
   click(increase);
   expect(zoom.getByText("112%")).toBeInTheDocument();
   const original = location.href;
-  expect(queryFastControl("link", "Open in a new window", viewer)).toBeNull();
+  const reader = await findFastControl("link", "Open in a new window", viewer);
+  expect(reader.getAttribute("href")).toContain("pnl_imageId=file%3Aquay.png");
   click(getNamedButton("Enter fullscreen", viewer));
   expect(zoom.getByAltText("quay.png")).toBe(photo);
   expect(zoom.getByText("112%")).toBeInTheDocument();
