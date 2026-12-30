@@ -300,6 +300,32 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   }
 
   @MainActor
+  func testNativeSignInWaitsForDismissalBeforeOpeningTheVerifiedWorkspace() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+
+    // A cancelled sign-in can leave an unfinished session in the SDK.
+    try await coordinator.transition { source.change(signedInSnapshot(active: false)) }
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+
+    try await coordinator.transition {
+      source.change(signedInSnapshot())
+      // The OAuth return activates the app while Clerk still owns the sheet.
+      await coordinator.synchronize()
+      XCTAssertEqual(coordinator.state.destination, .signIn)
+      XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 0)
+    }
+    XCTAssertEqual(coordinator.state.webChatIdentity?.organizationId, "org_a")
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    await coordinator.stop()
+  }
+
+  @MainActor
   func testSignInWithoutAWorkspaceWaitsForSelectionBeforeReadingSwitches() async throws {
     SessionURLProtocol.boundary.set { connection in
       XCTAssertEqual(connection.request.url?.path, "/api/auth/me")
