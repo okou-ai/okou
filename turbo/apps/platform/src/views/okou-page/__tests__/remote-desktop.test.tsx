@@ -1,3 +1,4 @@
+import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -1819,7 +1820,7 @@ test("the desktop toolbar folds and restores the panel in view-only mode without
   await setupPage({
     context,
     path: `/?pnl_type=desktop&pnl_connectionId=${connectionId}`,
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelToggle]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   const input = await within(panel).findByLabelText("Remote input");
@@ -2735,8 +2736,7 @@ test.each([
         context,
         path: "/?pnl_type=" + type + "&pnl_connectionId=" + id,
         featureSwitches: {
-          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+          [FeatureSwitchKey.WorkspaceMode]: true,
         },
       });
       const popout = "Open in a new window";
@@ -4061,7 +4061,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   await setupPage({
     context,
     path: "/computers?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await findFastControl("link", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
@@ -4073,14 +4073,18 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
       shell,
     );
   });
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await openWorkspaceSkills();
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
-  click(await findFastControl("link", "Okou"));
+  fireEvent.keyDown(document, {
+    key: "O",
+    code: "KeyO",
+    ctrlKey: true,
+    shiftKey: true,
+  });
   await waitFor(() => {
     expect(location.pathname + location.search).toBe("/");
     expect(input).not.toBeInTheDocument();

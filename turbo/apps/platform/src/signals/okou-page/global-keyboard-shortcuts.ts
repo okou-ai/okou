@@ -3,7 +3,7 @@ import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
-  workspaceSidebar$,
+  desktopWorkspaceMode$,
 } from "./workspace-sidebar-mode.ts";
 import {
   sidebarSection$,
@@ -46,7 +46,7 @@ export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
       return (
-        get(workspaceSidebar$) &&
+        get(desktopWorkspaceMode$) &&
         get(desktopChatList$) &&
         shouldHandleShortcutPress(event)
       );
@@ -158,7 +158,9 @@ export const setupGlobalKeyboardShortcuts$ = command(
         [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
-            return !get(workspaceSidebar$) && shouldHandleShortcutPress(event);
+            return (
+              !get(desktopWorkspaceMode$) && shouldHandleShortcutPress(event)
+            );
           },
           run: actions.searchWorkspace,
         },

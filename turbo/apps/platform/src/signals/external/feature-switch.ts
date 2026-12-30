@@ -73,14 +73,8 @@ export const smoothMailDraftExpansion$ = computed((get) => {
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });
-export const keepPanelOnNavigation$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
-});
-export const workspaceSidebarEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceSidebar];
-});
-export const workspacePanelToggleEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelToggle];
+export const workspaceModeEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceMode];
 });
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];

@@ -37,7 +37,7 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { workspaceSidebar$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
 import { Link } from "../../../router/link.tsx";
 import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
@@ -468,7 +468,7 @@ function SettingsDialogSession() {
 
 function WorkspaceDirectoryLinks() {
   const { t } = useTranslation();
-  const enabled = useGet(workspaceSidebar$);
+  const enabled = useGet(desktopWorkspaceMode$);
   return enabled ? (
     <>
       <Link

@@ -10,7 +10,7 @@ import {
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
 import { panelCollapsed$, panelSession$ } from "../chat-page/panel-location.ts";
-import { workspaceSidebar$ } from "./workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "./workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
@@ -42,7 +42,7 @@ export const desktopChatList$ = computed((get) => {
   const layout = get(pageLayout$);
   return (
     !get(mobileChatViewport$) &&
-    (layout === "chat" || (layout === "sidebar" && get(workspaceSidebar$)))
+    (layout === "chat" || (layout === "sidebar" && get(desktopWorkspaceMode$)))
   );
 });
 
@@ -52,13 +52,13 @@ export const macWorkspaceTitlebar$ = computed((get) => {
   return (
     !!window.okouDesktop?.setWorkspaceTitlebar &&
     get(desktopChatList$) &&
-    get(workspaceSidebar$)
+    get(desktopWorkspaceMode$)
   );
 });
 
 export const sidebarWithPanel$ = computed((get) => {
   return (
-    get(workspaceSidebar$) && !!get(panelSession$) && !get(panelCollapsed$)
+    get(desktopWorkspaceMode$) && !!get(panelSession$) && !get(panelCollapsed$)
   );
 });
 

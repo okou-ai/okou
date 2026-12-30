@@ -16,7 +16,7 @@ import {
   ViewLifetime,
 } from "@okouai/ui/components/ui/view-lifetime";
 import { cn, Sheet, SheetContent, SheetTitle } from "@okouai/ui";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import {
   macWorkspaceTitlebar$,
   sidebarDrawerOpen$,
@@ -136,7 +136,7 @@ function RightResizeSeam({
 }) {
   const { t } = useTranslation();
   const handle = useResizeHandle(workspacePanelResizeHandle);
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
 
   // Rendered after the panel and placed on its leading edge, so ordinary
   // paint order puts the target above both panes without a z-index. The
@@ -201,7 +201,7 @@ function Sidebar({
   readonly split: boolean;
 }) {
   const { t } = useTranslation();
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const open = useGet(sidebarDrawerOpen$);
   const setOpen = useSet(setSidebarDrawerOpen$);
   const hidden = useGet(storedChatListHidden$);
@@ -321,7 +321,7 @@ function SplitPane({
   sidebar,
   panel,
 }: FrameProps & { readonly panel: WorkspacePanel }) {
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const titlebar = useGet(macWorkspaceTitlebar$);
   const session = useGet(panelSession$);
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
@@ -404,7 +404,7 @@ function SplitPane({
 export function PageFrame(props: FrameProps) {
   const { sidebar, panel, pwaNavigation, header, children, footer } = props;
   const hidden = useGet(storedChatListHidden$);
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const panelHidden = useGet(panelCollapsed$);
   const split = !!panel?.open && !panel.overlay && !panelHidden;
   const titlebar = useGet(macWorkspaceTitlebar$);
