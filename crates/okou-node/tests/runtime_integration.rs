@@ -34,7 +34,7 @@ async fn shutdown_before_discovery_skips_registration() {
 }
 
 #[tokio::test]
-async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
+async fn standalone_uses_a_fresh_in_memory_identity_on_restart() {
     use okou_node::node::iroh::identity::IrohTransportRegistration;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
     use tokio_util::sync::CancellationToken;
@@ -48,9 +48,8 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     let home = tempfile::tempdir().unwrap();
     let config_dir = home.path().join("config");
     std::fs::create_dir(&config_dir).unwrap();
-    let config_path = config_dir.join("node.json");
-    let legacy_key = config_dir.join("iroh-identity.key");
-    std::fs::write(&legacy_key, b"legacy-plaintext-key").unwrap();
+    let key = config_dir.join("iroh-identity.key");
+    let installation_id = Uuid::new_v4().to_string();
 
     let api = MockServer::start_async().await;
     let seen_endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -70,52 +69,24 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     })
     .await;
 
-    let make_options = || NodeRuntimeOptions {
-        config_path: config_path.clone(),
-        api_url: api.base_url(),
-        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
-        installation_id: Uuid::new_v4().to_string(),
-        host_name: "local-test".into(),
-        home_dir: home.path().into(),
-    };
-
-    assert!(
-        run_node_service(make_options(), CancellationToken::new(), None)
+    for _ in 0..2 {
+        let options = NodeRuntimeOptions {
+            config_path: config_dir.join("node.json"),
+            api_url: api.base_url(),
+            token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+            installation_id: installation_id.clone(),
+            host_name: "local-test".into(),
+            home_dir: home.path().into(),
+        };
+        let error = run_node_service(options, CancellationToken::new(), None)
             .await
-            .is_err()
-    );
-    assert!(
-        !legacy_key.exists(),
-        "legacy plaintext key file must be removed on standalone startup"
-    );
-
-    #[cfg(unix)]
-    let symlink_target = {
-        let target = home.path().join("keep-target.txt");
-        std::fs::write(&target, b"keep-me").unwrap();
-        std::os::unix::fs::symlink(&target, &legacy_key).unwrap();
-        target
-    };
-
-    assert!(
-        run_node_service(make_options(), CancellationToken::new(), None)
-            .await
-            .is_err()
-    );
-
-    #[cfg(unix)]
-    {
+            .unwrap_err();
+        assert_eq!(error, okou_node::api::ApiError::Forbidden.to_string());
         assert!(
-            std::fs::symlink_metadata(&legacy_key)
-                .unwrap()
-                .file_type()
-                .is_symlink(),
-            "legacy cleanup must not delete symlinks"
+            !key.try_exists().unwrap(),
+            "standalone must not persist its private key"
         );
-        assert_eq!(std::fs::read(&symlink_target).unwrap(), b"keep-me");
     }
-    #[cfg(not(unix))]
-    assert!(!legacy_key.exists());
 
     let endpoints = seen_endpoints.lock().unwrap();
     assert_eq!(endpoints.len(), 2);
