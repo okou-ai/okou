@@ -41,6 +41,7 @@ import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import { externalProtocolHandler } from "../../../test/mocks/external-protocol-handler.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import {
   findAction,
   getAction,
@@ -578,7 +579,9 @@ test.each([
     await expect(
       screen.findByText("Connected to Discord"),
     ).resolves.toBeInTheDocument();
-    await expect(findAction("link", "Open Discord")).resolves.toHaveAttribute(
+    const discordLink = await findAction("link", "Open Discord");
+    expect(discordLink).toHaveAttribute("data-mac-app-link");
+    expect(discordLink).toHaveAttribute(
       "href",
       "discord://-/channels/" + harbor.guild,
     );
@@ -1409,6 +1412,18 @@ test.each([
     expect(slack).toStrictEqual(["slack://open", "slack://open"]);
   },
 );
+
+test("Mac chat waits for Open Slack even when the workspace is already connected", async () => {
+  desktop();
+  mockSlackOrganization(slackConnectedStatus);
+  const slack = externalProtocolHandler("slack:");
+  await setupPage(slackPageOptions(slackSettingsPath));
+  const link = await findAction("link", "Open Slack");
+  expect(slack).toStrictEqual([]);
+  expect(link).toHaveAttribute("data-mac-app-link");
+  click(link);
+  expect(slack).toStrictEqual(["slack://open"]);
+});
 
 test("slack-connect-page-010 A linked identity can install its missing workspace bot", async () => {
   externalProtocolHandler("slack:");

@@ -234,7 +234,9 @@ test("agentphone-connect-page-010 A live phone connection replaces the code dial
     "data-sms-href",
     sms + "?body=" + agentPhoneCode.code,
   );
-  click(dialog.getByText("Open Messages"));
+  const messagesLink = dialog.getByText("Open Messages", { selector: "a" });
+  expect(messagesLink).toHaveAttribute("data-mac-app-link");
+  click(messagesLink);
   expect(messages).toStrictEqual([sms + "?body=" + agentPhoneCode.code]);
   linkedAgentPhone(agentPhoneRequested);
   context.mocks.ably.trigger("agentphone:changed");
@@ -622,7 +624,9 @@ test("adds an email from the Works card with a short code and updates the open d
   await expect(
     within(dialog).findByText("33334444"),
   ).resolves.toBeInTheDocument();
-  expect(emailControl("link", "Open email", dialog)).toHaveAttribute(
+  const emailLink = emailControl("link", "Open email", dialog);
+  expect(emailLink).toHaveAttribute("data-mac-app-link");
+  expect(emailLink).toHaveAttribute(
     "href",
     `mailto:${OKOU_ADDRESS}?subject=33334444&body=33334444`,
   );
