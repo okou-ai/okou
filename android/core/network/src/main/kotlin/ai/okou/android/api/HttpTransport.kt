@@ -27,6 +27,8 @@ import okio.buffer
 
 const val FALLBACK_BINARY_MIME_TYPE = "application/octet-stream"
 
+const val SESSION_TOKEN_EXPIRED_HEADER = "X-Okou-Session-Token-Expired"
+
 val DEFAULT_CALL_TIMEOUT = 30.seconds
 
 class ResponseLimitExceeded : IOException("Response exceeds the supported size")
@@ -37,6 +39,7 @@ class HttpRejection(
     val retryAfter: String?,
     val envelope: String?,
     val contentRange: String? = null,
+    val sessionTokenExpired: Boolean = false,
 ) : ProtocolException("HTTP $status")
 
 fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
@@ -122,6 +125,7 @@ fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Build
                     response.header("Retry-After"),
                     envelope,
                     response.header("Content-Range"),
+                    response.header(SESSION_TOKEN_EXPIRED_HEADER) == "1",
                 )
             }
             response

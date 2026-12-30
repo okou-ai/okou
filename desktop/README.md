@@ -29,17 +29,21 @@ Dock entry, and macOS controls menu bar visibility in full screen. Command-Q
 in chat quits just the chat window. Use **Quit Okou** in the status menu to
 stop the host as well.
 
+Desktop connects this Mac automatically once it verifies your workspace and
+has both macOS permissions. If the connection drops, choose **Reconnect** in
+**App → General** or the menu bar.
+
 Choose a workspace in the upper-left menu to switch directly. Desktop checks
-membership, drains the previous host and opens the verified workspace. A Mac
-that was manually offline stays offline. **Sign out** in the avatar menu signs
-out of Desktop and closes chat. Neither action opens the native settings panel.
+membership, drains the previous host and connects to the verified workspace.
+**Sign out** in the avatar menu signs out of Desktop and closes chat. Neither
+action opens the native settings panel.
 
 Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
 chat account menu. The first visit opens **App → General** just below
 **Personal**. Later visits resume the last section in the same chat session.
 
-- **General** shows this Mac’s status, online and offline controls, the
-  keep-awake switch, command logs, version and updates.
+- **General** shows this Mac’s status, the keep-awake switch, command logs,
+  version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
   registration. The access menu uses the same device policy and identity
   checks as Remote devices.
@@ -53,7 +57,7 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Confirm going online or offline and stopping Chrome tasks inside Settings.
+Confirm reconnection and stopping Chrome tasks inside Settings.
 Electron requires a trusted activation of the matching control and profile.
 Older chat clients still request a native prompt. Account actions require a
 trusted activation of the matching menu item. Only a trusted click can change
@@ -72,8 +76,8 @@ and refresh policy. The packaged smoke test starts the sandbox offline.
 
 When the signed Mac app is online and has both Screen Recording and
 Accessibility permissions, you and authorized sharing recipients can view and
-control the main display through ScreenCaptureKit. Go offline or revoke either
-system permission to stop native access.
+control the main display through ScreenCaptureKit. Choose **Quit Okou** in
+the menu bar or revoke either system permission to stop native access.
 The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
 
 ### Connect to another computer
@@ -185,8 +189,8 @@ Earlier Desktop builds can still use their matching direct Worker URL.
 
 ## Okou Chrome Extension
 
-1. Install Desktop in Applications, sign in, grant Screen Recording and
-   Accessibility, and go online. The `okouChromeExtension` beta is on by
+1. Install Desktop in Applications, sign in and grant Screen Recording and
+   Accessibility. Wait for **Online**. The `okouChromeExtension` beta is on by
    default in staff workspaces. In other workspaces, enable it in Lab.
 2. Open **Settings → Chrome extension → Set up Chrome**. Copy
    `chrome://extensions` and paste it into the Chrome profile you want to connect.
@@ -582,7 +586,7 @@ a separately provisioned release signing key and manifest signature metadata;
 do not enable mandatory EdDSA verification without coordinating those inputs.
 Unsigned development and CI apps keep production updates disabled.
 
-Stopping, changing workspace, signing out, quitting, and installing updates close
+Changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
 input is never replayed after a timeout. Signed builds silently check for optional
 updates when chat becomes available and every six hours thereafter. A missed

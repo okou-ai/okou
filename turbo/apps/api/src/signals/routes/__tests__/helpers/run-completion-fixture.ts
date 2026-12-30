@@ -280,10 +280,10 @@ export function createRunCompletionFixture(context: TestContext) {
   function createDirectRunnerHarness(group: string) {
     const acceptedByRunId = new Map<string, ExecutionContext>();
     const acceptedOrder: string[] = [];
+    const runnerId = randomUUID();
+    const heartbeatGeneration = 1;
 
     async function register() {
-      const runnerId = randomUUID();
-      const heartbeatGeneration = 1;
       const hostname = `runner-${runnerId}.okou.app`;
       const expectedAuth = officialRunnerHeaders().authorization;
 
@@ -352,6 +352,7 @@ export function createRunCompletionFixture(context: TestContext) {
     }
 
     return {
+      identity: { runnerGroup: group, runnerId, heartbeatGeneration },
       register,
       acceptedCount: () => {
         return acceptedOrder.length;

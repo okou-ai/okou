@@ -46,9 +46,9 @@ patchedDependencies:
   '@testing-library/jest-dom@6.9.1':
     hash: 82080105f6adaf176f58b0ec2d5017702df2a069e46194cd9e1b0054f392a8bf
     path: patches/@testing-library__jest-dom@6.9.1.patch
-  ghostty-web@0.4.0:
-    hash: eaf65b54cada9a01cbc6be35581d6ec527eb741054e676cfb0fd3ad24aa6d7d9
-    path: patches/ghostty-web@0.4.0.patch
+  ghostty-web@0.4.0-next.42.gd38d376:
+    hash: e9527cd01bddbd7134ab7c18f9e043196b4cc84384e73d386415b346f894150b
+    path: patches/ghostty-web@0.4.0-next.42.gd38d376.patch
   pandoc-wasm@1.1.0:
     hash: d5af0cc10b199f0db5762e0800306f6118ec6c99491042346e127e8ff89ee6dd
     path: patches/pandoc-wasm@1.1.0.patch
@@ -913,8 +913,8 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3
       ghostty-web:
-        specifier: 0.4.0
-        version: 0.4.0(patch_hash=eaf65b54cada9a01cbc6be35581d6ec527eb741054e676cfb0fd3ad24aa6d7d9)
+        specifier: 0.4.0-next.42.gd38d376
+        version: 0.4.0-next.42.gd38d376(patch_hash=e9527cd01bddbd7134ab7c18f9e043196b4cc84384e73d386415b346f894150b)
       hast-util-to-jsx-runtime:
         specifier: ^2.3.6
         version: 2.3.6
@@ -6968,8 +6968,8 @@ packages:
   get-tsconfig@4.14.3:
     resolution: {integrity: sha512-++QEw4DIY7WGoukz+/+A/8dGYPT9l9yIadnmSgZ8Rjr3YVSVDipQSO9CdnJo9ePqFqUUqh+wk9uIaoiAwsiPkA==}
 
-  ghostty-web@0.4.0:
-    resolution: {integrity: sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg==}
+  ghostty-web@0.4.0-next.42.gd38d376:
+    resolution: {integrity: sha512-o1HqcaHGThIxZrGBy/sikTO3Auv/vouFdygJfZw56UI4kMvyWOUMe644LcgnmddHfQgSqpLIDzNwbHpQ+NTjkA==}
 
   git-raw-commits@5.0.1:
     resolution: {integrity: sha512-Y+csSm2GD/PCSh6Isd/WiMjNAydu0VBiG9J7EdQsNA5P9uXvLayqjmTsNlK5Gs9IhblFZqOU0yid5Il5JPoLiQ==}
@@ -14697,7 +14697,7 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
-  ghostty-web@0.4.0(patch_hash=eaf65b54cada9a01cbc6be35581d6ec527eb741054e676cfb0fd3ad24aa6d7d9): {}
+  ghostty-web@0.4.0-next.42.gd38d376(patch_hash=e9527cd01bddbd7134ab7c18f9e043196b4cc84384e73d386415b346f894150b): {}
 
   git-raw-commits@5.0.1(conventional-commits-parser@6.3.0):
     dependencies:

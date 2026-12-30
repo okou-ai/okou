@@ -7,6 +7,7 @@ const {
   settingRequest,
   connectorHandoff,
   configureNavigation,
+  installAppLinks,
   canOpenExternal,
   secure,
   trustedFrame,
@@ -26,12 +27,22 @@ const externalLinks = [
   "http://device.local:8080/setup?step=1#network",
   "https://example.org/path?q=a%20b#details",
 ];
+const appLinks = [
+  "mailto:contact@example.org",
+  "mailto:join+test@example.org?subject=01234567&body=01234567",
+  "sms:+14155550186",
+  "sms:+14155550186?body=01234567",
+  "slack://open",
+  "slack://open?team=T123",
+  "slack://channel?team=T123&id=C456",
+  "discord://-/channels/123456789012345678",
+];
 const blockedLinks = [
   "http://user@192.168.4.1/",
   "http://:password@device.local/",
   "https://user:password@example.org/",
   "file:///tmp/file",
-  "mailto:contact@example.org",
+  ...appLinks,
   "javascript:void(0)",
   "data:text/plain,example",
   "not a URL",
@@ -320,7 +331,6 @@ test("computer requests accept panel names or a single typed viewer target", () 
     "settings",
     "updates",
     "online",
-    "offline",
     "accessMenu",
     "installChrome",
     "stopAllProfiles",
@@ -372,12 +382,7 @@ test("only confirmed settings accept bounded names and explicit targets", () => 
   assert.deepEqual(settingRequest(stop), stop);
   assert.equal(settingRequest({ ...stop, profileName: "Work" }), null);
   assert.equal(settingRequest({ action: stop.action }), null);
-  for (const action of [
-    "goOnline",
-    "goOffline",
-    "stopAllChrome",
-    "revealChrome",
-  ]) {
+  for (const action of ["goOnline", "stopAllChrome", "revealChrome"]) {
     assert.deepEqual(settingRequest({ action }), { action });
     assert.equal(settingRequest({ action, profileId }), null);
     assert.equal(computerRequest(action), null);
@@ -459,6 +464,122 @@ test("separate links leave chat once, while navigation and sign-in stay in the a
   chat.getURL = () => "https://clerk.okou.ai/transfer";
   assert.equal(chat.open({ url: links[0] }).action, "deny");
   assert.deepEqual(opened, links);
+});
+
+test("navigation and redirects cannot invoke a native app", () => {
+  const { chat, opened } = navigation();
+  for (const url of appLinks) {
+    for (const type of ["will-navigate", "will-redirect"]) {
+      let blocked = false;
+      chat.emit(type, {
+        url,
+        isMainFrame: true,
+        preventDefault: () => {
+          blocked = true;
+        },
+      });
+      assert.ok(blocked, url);
+    }
+  }
+  assert.deepEqual(opened, []);
+});
+
+function appWindow({ missing = false, response = 1 } = {}) {
+  const opened = [],
+    dialogs = [];
+  const mainFrame = { url: origin + "/works" };
+  const sender = { mainFrame };
+  const win = { webContents: sender, isDestroyed: () => false };
+  const event = { sender, senderFrame: mainFrame };
+  let ready = true;
+  const ipcMain = new EventEmitter();
+  installAppLinks(win, origin, () => ready, {
+    ipcMain,
+    shell: {
+      openExternal: async (url) => {
+        opened.push(url);
+        if (missing && !url.startsWith("https:")) throw new Error("No handler");
+      },
+    },
+    dialog: {
+      showMessageBox: async (_, options) => {
+        dialogs.push(options);
+        return { response };
+      },
+    },
+  });
+  const [open] = ipcMain.listeners("chat:app-link");
+  return {
+    opened,
+    dialogs,
+    open: (url, from = event) => open(from, url),
+    event,
+    revoke: () => {
+      ready = false;
+    },
+  };
+}
+
+test("verified app links preserve recipients, codes, workspace and server", async () => {
+  const w = appWindow();
+  for (const url of appLinks) await w.open(url);
+  assert.deepEqual(w.opened, appLinks);
+  assert.deepEqual(w.dialogs, []);
+});
+
+test("app links reject other frames, unverified windows and unexpected actions", async () => {
+  const w = appWindow();
+  for (const url of [
+    ...externalLinks,
+    "file:///tmp/a",
+    "tel:+14155550186",
+    "javascript:void(0)",
+    "mailto:contact@example.org?bcc=other@example.org",
+    "mailto:contact@example.org?subject=01234567%0d%0a&body=01234567",
+    "sms:+14155550186,+14155550187",
+    "sms:+14155550186?body=01234567&send=true",
+    "slack://open@elsewhere",
+    "slack://settings",
+    "slack://open?team=T123&team=T456",
+    "slack://channel?team=T123&id=C456%2Fother",
+    "discord://-/channels/18446744073709551616",
+    "discord://-/channels/123/../settings",
+  ])
+    await w.open(url);
+  await w.open("slack://open", { ...w.event, senderFrame: { url: origin } });
+  await w.open("slack://open", { ...w.event, sender: {} });
+  w.revoke();
+  await w.open("slack://open");
+  assert.deepEqual(w.opened, []);
+  assert.deepEqual(w.dialogs, []);
+});
+
+test("a missing app offers a fixed web destination only on explicit acceptance", async () => {
+  const w = appWindow({ missing: true, response: 0 });
+  await w.open("sms:+14155550186?body=01234567");
+  await w.open("mailto:join@example.org?subject=01234567&body=01234567");
+  await w.open("slack://channel?team=T123&id=C456");
+  await w.open("discord://-/channels/123456789012345678");
+  assert.deepEqual(
+    w.dialogs.map(({ buttons }) => buttons),
+    [
+      ["OK"],
+      ["OK"],
+      ["Open in Browser", "Cancel"],
+      ["Open in Browser", "Cancel"],
+    ],
+  );
+  assert.deepEqual(w.opened, [
+    "sms:+14155550186?body=01234567",
+    "mailto:join@example.org?subject=01234567&body=01234567",
+    "slack://channel?team=T123&id=C456",
+    "https://app.slack.com/client/T123/C456",
+    "discord://-/channels/123456789012345678",
+    "https://discord.com/channels/123456789012345678",
+  ]);
+  const cancelled = appWindow({ missing: true });
+  await cancelled.open("slack://open");
+  assert.deepEqual(cancelled.opened, ["slack://open"]);
 });
 
 test("only the chat main frame can enter fullscreen", async () => {

@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.288.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.20...runner-rs-v0.288.21) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
+
+### Performance Improvements
+
+* **mitm-addon:** reuse unchanged sandboxes and cache builtin resolution on registry reloads ([#61318](https://github.com/okou-ai/okou/issues/61318)) ([8ebf645](https://github.com/okou-ai/okou/commit/8ebf645d442658ec32891f919846431ee5780d83))
+* **runner:** queue ordinary guest telemetry rpc batches asynchronously ([#61320](https://github.com/okou-ai/okou/issues/61320)) ([a9112b6](https://github.com/okou-ai/okou/commit/a9112b6b02ed6f432fd5db59d72ef4b1c8259c7d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.19...runner-rs-v0.288.20) (2026-12-30)
+
+
+### Refactoring
+
+* consolidate production rollback checks and retire historical migration and test scripts ([#61323](https://github.com/okou-ai/okou/issues/61323)) ([8cf1fd6](https://github.com/okou-ai/okou/commit/8cf1fd6b7bd528b4ee021938ccec5f177520faea))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.18...runner-rs-v0.288.19) (2026-12-30)
 
 ### Release Dependencies

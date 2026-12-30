@@ -1682,6 +1682,7 @@ function EnterprisePlanCard() {
 
       <div className="mt-auto pt-6">
         <a
+          data-mac-app-link=""
           href={`mailto:${BRAND_PRESENTATION.contactEmail}`}
           className={cn(
             buttonVariants({ variant: "outline" }),

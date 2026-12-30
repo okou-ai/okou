@@ -95,6 +95,7 @@ impl AcceptanceTasks {
                 },
                 work.deadline,
                 work.completed_predecessor_run_id,
+                work.home_checkout.map(|home| home.source),
                 &context.resources(),
                 acceptance_ready,
             )

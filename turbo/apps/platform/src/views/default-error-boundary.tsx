@@ -86,6 +86,7 @@ export function DefaultErrorFallback() {
                 return $.shared.errorBoundary.description;
               })}{" "}
               <a
+                data-mac-app-link=""
                 href={`mailto:${contactEmail}`}
                 className="text-brand-text underline underline-offset-4"
               >

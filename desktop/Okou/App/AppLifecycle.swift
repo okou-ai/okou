@@ -718,8 +718,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let canChangeAccess: Bool
     let ready: Bool
     let signInEnabled: Bool?
-    let online: Bool
-    let canToggleOnline: Bool
+    let reconnectEnabled: Bool?
   }
   private func updateStatusItem() {
     guard let statusItem else { return }
@@ -729,10 +728,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let accessTitle = presentation?.menuItemTitle
     updateStatusButton(phase: phase, accessTitle: accessTitle)
 
-    let online = model.online
     let ready = model.ready
     let available = access.flatMap { $0.services.isEmpty ? nil : $0 }
-    let status = online ? model.statusLabel : ready ? "Offline" : "Needs setup"
+    let status = model.online || ready ? model.statusLabel : "Needs setup"
     let state = StatusMenuState(
       status: model.compatibility.required ? "Update required" : status,
       accessTitle: available == nil ? nil : accessTitle,
@@ -741,8 +739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       canChangeAccess: available != nil && !model.accessUpdating,
       ready: ready || model.chatIdentity != nil,
       signInEnabled: model.destination == .signIn && !model.compatibility.required ? !model.busy : nil,
-      online: online,
-      canToggleOnline: !model.busy && ready)
+      reconnectEnabled: model.canReconnect ? !model.busy : nil)
     guard state != installedStatusMenu else { return }
     installedStatusMenu = state
     statusItem.menu = makeStatusMenu(state)
@@ -777,10 +774,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: enabled))
     }
     menu.addItem(.separator())
-    menu.addItem(
-      item(
-        state.online ? "Go offline" : "Go online", action: #selector(toggleOnline),
-        enabled: state.canToggleOnline))
+    if let enabled = state.reconnectEnabled {
+      menu.addItem(item(String(localized: "Reconnect"), action: #selector(reconnect), enabled: enabled))
+    }
     menu.addItem(item("Quit Okou", action: #selector(quit)))
     return menu
   }
@@ -854,7 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     showWindow()
     model.signIn()
   }
-  @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
+  @objc private func reconnect() { model.reconnect() }
   @objc private func changePermission(_ sender: NSMenuItem) {
     guard let change = sender.representedObject as? ServiceAccessOption else { return }
     model.setAccess(change)
@@ -1108,11 +1104,8 @@ extension AppDelegate {
     case .revealChrome:
       guard model.chromeAvailable, model.runtime.status == "online", !model.busy else { return }
       model.showChromeFolder()
-    case .goOnline, .goOffline:
-      guard !model.busy, model.ready, !["disabled", "connecting", "stopping"].contains(model.runtime.status),
-        model.online != (request.action == .goOnline)
-      else { return }
-      toggleOnline()
+    case .goOnline:
+      model.reconnect()
     case .installChrome:
       guard model.chromeAvailable, model.runtime.status == "online" else { return }
       if chromeSetup?.isVisible != true {
@@ -1139,17 +1132,14 @@ extension AppDelegate {
       }
     case .updates:
       if model.canCheckForUpdates { checkForUpdates() }
-    case .online, .offline:
-      let online = request.action == .online
-      guard model.ready, model.online != online, model.runtime.status != "disabled",
+    case .online:
+      guard model.canReconnect,
         confirm(
-          online ? "Bring this Mac online?" : "Take this Mac offline?",
-          online ? "People with desktop access can view and control this Mac while it’s online."
-            : "This disconnects active sessions on this Mac.",
-          online ? "Go online" : "Go offline"),
-        model.ready, model.online != online, model.runtime.status != "disabled"
+          String(localized: "Reconnect this Mac?"),
+          String(localized: "People with desktop access can view and control this Mac while it’s online."),
+          String(localized: "Reconnect"))
       else { return }
-      toggleOnline()
+      model.reconnect()
     }
   }
 }

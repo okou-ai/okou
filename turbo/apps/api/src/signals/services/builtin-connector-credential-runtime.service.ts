@@ -10,7 +10,10 @@ import {
   isOAuthProviderHttpError,
   oauthFailureDiagnostics,
 } from "@okouai/connectors/auth-providers/oauth/error";
-import { ProviderConfigurationError } from "@okouai/connectors/auth-providers/provider-error";
+import {
+  isProviderHttpError,
+  ProviderConfigurationError,
+} from "@okouai/connectors/auth-providers/provider-error";
 import {
   isGoogleUserConnector,
   resolveConnectorOAuthClient,
@@ -125,6 +128,7 @@ export type BuiltinConnectorCredentialRefreshResult =
         | "not-refreshable"
         | "provider-failed"
         | "reconnect-required";
+      readonly providerStatus?: number;
     };
 
 interface BuiltinConnectorCredentialRefreshArgs {
@@ -975,15 +979,18 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
           ? { failureKind: "network" }
           : oauthFailureDiagnostics(refreshed.error)),
       });
-      if (isTransientOAuthRefreshFailure(refreshed.error)) {
-        return { kind: "provider-failed" };
-      }
-      return await set(
-        connectorCredentialRefreshFailure$,
-        args,
-        "provider-failed",
-        signal,
-      );
+      const failure = isTransientOAuthRefreshFailure(refreshed.error)
+        ? { kind: "provider-failed" as const }
+        : await set(
+            connectorCredentialRefreshFailure$,
+            args,
+            "provider-failed",
+            signal,
+          );
+      return failure.kind === "provider-failed" &&
+        isProviderHttpError(refreshed.error)
+        ? { ...failure, providerStatus: refreshed.error.status }
+        : failure;
     }
     const accessToken = connectorRefreshAccessToken({
       access,

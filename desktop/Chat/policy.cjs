@@ -31,6 +31,74 @@ function trustedFrame(event, contents, origin) {
   );
 }
 
+// Match only the links emitted by Okou controls. Never add these schemes to
+// webURL: normal navigations, redirects and popups carry no trusted click.
+function appLinkTarget(url) {
+  if (typeof url !== "string" || url.length > 512) return;
+  if (
+    /^mailto:[a-zA-Z0-9._+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}(?:\?subject=(\d{8})&body=\1)?$/.test(
+      url,
+    )
+  ) {
+    return { name: "your email app" };
+  }
+  if (/^sms:\+[1-9]\d{1,14}(?:\?body=\d{8})?$/.test(url)) {
+    return { name: "Messages" };
+  }
+  const slack =
+    /^slack:\/\/open(?:\?team=(T[A-Z0-9_]+))?$/.exec(url) ??
+    /^slack:\/\/channel\?team=(T[A-Z0-9_]+)&id=([CDG][A-Z0-9_]+)$/.exec(url);
+  if (slack) {
+    const [, team, channel] = slack;
+    return {
+      name: "Slack",
+      web: ["https://app.slack.com/client", team, channel]
+        .filter(Boolean)
+        .join("/"),
+    };
+  }
+  const discord = /^discord:\/\/-\/channels\/([1-9]\d{0,19})$/.exec(url);
+  if (discord && BigInt(discord[1]) <= 0xffffffffffffffffn) {
+    return {
+      name: "Discord",
+      web: "https://discord.com/channels/" + discord[1],
+    };
+  }
+}
+
+function installAppLinks(win, origin, ready, { ipcMain, shell, dialog }) {
+  ipcMain.on("chat:app-link", async (event, url) => {
+    const allowed = () =>
+      !win.isDestroyed() &&
+      ready() &&
+      trustedFrame(event, win.webContents, origin);
+    if (!allowed()) return;
+    const target = appLinkTarget(url);
+    if (!target) return;
+    try {
+      await shell.openExternal(url);
+    } catch {
+      if (!allowed()) return;
+      const { response } = await dialog.showMessageBox(win, {
+        message: "Could not open " + target.name + ".",
+        detail: target.web
+          ? "You can open the web version in your browser."
+          : "Check that an app is installed and configured to open this link.",
+        buttons: target.web ? ["Open in Browser", "Cancel"] : ["OK"],
+        cancelId: target.web ? 1 : 0,
+      });
+      if (target.web && response === 0 && allowed()) {
+        await shell.openExternal(target.web).catch(() => {
+          if (allowed())
+            void dialog.showMessageBox(win, {
+              message: "Could not open your browser.",
+            });
+        });
+      }
+    }
+  });
+}
+
 function permissionRequestHandler(contents, origin) {
   return (wc, permission, callback, details) => {
     const microphone =
@@ -275,7 +343,7 @@ function settingRequest(request) {
     return validId(profileId) ? { action, profileId } : null;
   if (
     profileId !== undefined ||
-    !["goOnline", "goOffline", "stopAllChrome", "revealChrome"].includes(action)
+    !["goOnline", "stopAllChrome", "revealChrome"].includes(action)
   )
     return null;
   return { action };
@@ -314,7 +382,6 @@ function computerRequest(action, connectionId, sessionId) {
       "settings",
       "updates",
       "online",
-      "offline",
       "keepAwake",
       "allowSleep",
       "accessMenu",
@@ -357,6 +424,7 @@ module.exports = {
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,
+  installAppLinks,
   computerRequest,
   settingRequest,
   canOpenExternal,

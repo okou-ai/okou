@@ -1,5 +1,5 @@
 use super::evidence::valid_evidence;
-use super::{Assignment, AxiomIngest, Destinations, Job};
+use super::{Assignment, Destinations, GuestQueue, Job};
 use chrono::Utc;
 use guest_contracts::oom_evidence::decode_evidence;
 use serde::Deserialize;
@@ -46,39 +46,40 @@ pub(super) struct Operation {
 }
 
 impl Batch {
-    pub(super) fn prepare<'a>(
+    pub(super) fn prepare_ordinary<'a>(
         self,
         sinks: &'a Destinations,
         assignment: &Assignment,
-    ) -> Option<(&'a AxiomIngest, Vec<Value>)> {
+    ) -> Option<(&'a GuestQueue, Vec<Value>)> {
         let id = &assignment.job;
-        let (sink, rows) = match self {
+        let (queue, rows) = match self {
             Self::SystemLog(log) if !log.is_empty() => (
-                &sinks.system,
+                &sinks.guest_system,
                 vec![json!({
                     "_time": Utc::now(), "runId": id.run, "userId": id.user, "log": log,
                 })],
             ),
             Self::Metrics(items) => (
-                &sinks.metrics,
+                &sinks.guest_metrics,
                 items.into_iter().map(|item| item.row(id)).collect(),
             ),
             Self::SandboxOperations(items) => (
-                &sinks.operations,
+                &sinks.guest_operations,
                 items.into_iter().map(|item| item.row(id)).collect(),
             ),
-            Self::OomEvidence(raw) => (
-                &sinks.metrics,
-                evidence_rows(
-                    &decode_evidence(raw.get().as_bytes()).ok()?,
-                    id,
-                    &assignment.sandbox,
-                )?,
-            ),
-            Self::SystemLog(_) => return None,
+            Self::SystemLog(_) | Self::OomEvidence(_) => return None,
         };
-        (!rows.is_empty()).then_some((sink, rows))
+        (!rows.is_empty()).then_some((queue, rows))
     }
+}
+
+pub(super) fn prepare_incident(raw: &RawValue, assignment: &Assignment) -> Option<Vec<Value>> {
+    let rows = evidence_rows(
+        &decode_evidence(raw.get().as_bytes()).ok()?,
+        &assignment.job,
+        &assignment.sandbox,
+    )?;
+    (!rows.is_empty()).then_some(rows)
 }
 
 impl Metric {

@@ -238,8 +238,16 @@ Preferences refresh on foreground without replacing those owners. Automatic
 refresh preserves unconfirmed selections after failed saves, including a resume
 caused by locale recreation; explicit refresh reads back the canonical result.
 A business read rejected with HTTP 401 can renew its credential and retry once
-within the same workspace. If the API still rejects it, the app shows workspace
-recovery. Explicit access loss and required updates retain their own screens.
+within the same workspace; a write rejected with HTTP 401 and
+`X-Okou-Session-Token-Expired: 1` (proving the API rejected the expired bearer
+before running the route handler) likewise renews its credential and retries
+once, while write 401s without that header are never replayed. If a request
+still fails with HTTP 401 after transport handling, the active workspace stays
+open while `SessionModel` runs a single-flight authoritative check against Clerk
+and `/api/org`, retiring only when session loss, membership removal, or a
+confirmed API `403`/`404` error envelope is observed. Resource-level `403`/`404`
+responses on business surfaces stay local to their owning feature. Explicit
+access loss and required updates retain their own screens.
 Member preference and default-model reads keep the last confirmed values and
 retry twice at three-second intervals on recoverable failures.
 

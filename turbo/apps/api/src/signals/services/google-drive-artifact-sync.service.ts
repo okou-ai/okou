@@ -88,8 +88,11 @@ import {
   connectorRuntimeAuthSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { resolveArtifactFileReference$ } from "./private-artifact-storage.service";
-import { uploadedArtifactObject$ } from "./uploaded-artifact.service";
+import {
+  privateArtifactRecord$,
+  resolveArtifactFileReference$,
+} from "./private-artifact-storage.service";
+import { resolveStoredUpload$ } from "./uploaded-artifact.service";
 import {
   ownedGoogleDriveArtifact$,
   chatGoogleDriveAccount$,
@@ -97,6 +100,7 @@ import {
   matchingDriveOAuth$,
   driveTokenEnvironmentName,
   type DriveConnectorAccountResolution,
+  type OwnedGoogleDriveArtifact,
 } from "./artifact-google-drive-authorization.service";
 
 import type {
@@ -225,7 +229,7 @@ type DriveConnectionLoadResult =
 type DriveRefreshResult =
   | { readonly type: "ok"; readonly accessToken: string }
   | { readonly type: "reconnect-required" }
-  | { readonly type: "unavailable" };
+  | { readonly type: "unavailable"; readonly providerStatus?: number };
 
 function artifactKey(runId: string, fileId: string): string {
   return `${runId}:${fileId}`;
@@ -433,7 +437,7 @@ export const refreshDriveAccessToken$ = command(
     }
     return refreshed.kind === "reconnect-required"
       ? { type: "reconnect-required" }
-      : { type: "unavailable" };
+      : { type: "unavailable", providerStatus: refreshed.providerStatus };
   },
 );
 
@@ -751,17 +755,6 @@ const driveUploadResponseSchema = zObject({
   mimeType: string().optional(),
 });
 
-interface ArtifactFileRow {
-  readonly runId: string | null;
-  readonly threadId?: string | null;
-  readonly source: string;
-  readonly externalId: string;
-  readonly filename: string | null;
-  readonly contentType: string | null;
-  readonly url: string | null;
-  readonly metadata: Record<string, unknown>;
-}
-
 interface ArtifactS3Object {
   readonly bucketName: string;
   readonly key: string;
@@ -913,7 +906,9 @@ function resolveArtifactS3ObjectFromUrl(
   return resolveArtifactS3ObjectFromKey(key, userId);
 }
 
-function artifactSourceUrls(artifact: ArtifactFileRow): readonly string[] {
+function artifactSourceUrls(
+  artifact: OwnedGoogleDriveArtifact,
+): readonly string[] {
   const metadataSourceUrl = artifact.metadata.sourceUrl;
   return [
     ...(artifact.url ? [artifact.url] : []),
@@ -927,22 +922,41 @@ function artifactSourceUrls(artifact: ArtifactFileRow): readonly string[] {
 const resolveArtifactS3Object$ = command(
   async (
     { set },
-    artifact: ArtifactFileRow,
-    owner: { readonly userId: string; readonly orgId: string },
+    artifact: OwnedGoogleDriveArtifact,
+    owner: SyncArtifactArgs,
     signal: AbortSignal,
-  ): Promise<ArtifactS3Object | null> => {
+  ): Promise<ArtifactS3Object | DriveUploadFailure | null> => {
     const { userId, orgId } = owner;
-    const reference = artifact.url
-      ? await set(resolveArtifactFileReference$, artifact.url, signal)
-      : null;
+    const reference =
+      artifact.source === "private-file"
+        ? { id: artifact.externalId }
+        : artifact.url
+          ? await set(resolveArtifactFileReference$, artifact.url, signal)
+          : null;
     signal.throwIfAborted();
     if (reference) {
-      const object = await set(
-        uploadedArtifactObject$,
-        { id: reference.id, userId, orgId, resolvePrivateUrl: false },
+      const record = await set(privateArtifactRecord$, reference.id, signal);
+      signal.throwIfAborted();
+      // Never fall back to a public object if a private file disappeared.
+      if (!record && artifact.source === "private-file") {
+        return null;
+      }
+      const resolved = await settle(
+        set(
+          resolveStoredUpload$,
+          { id: reference.id, userId, orgId, resolvePrivateUrl: false },
+          record,
+          signal,
+        ),
         signal,
       );
-      signal.throwIfAborted();
+      if (!resolved.ok) {
+        return driveUploadFailure(
+          owner.mode,
+          record ? "object_head" : "object_lookup",
+        );
+      }
+      const object = resolved.value?.object;
       if (!object) {
         return null;
       }
@@ -976,7 +990,7 @@ const resolveArtifactS3Object$ = command(
 const resolveHostedArtifactContent$ = command(
   async (
     { get, set },
-    artifact: ArtifactFileRow,
+    artifact: OwnedGoogleDriveArtifact,
     owner: { readonly userId: string; readonly orgId: string },
     signal: AbortSignal,
   ): Promise<ResolvedArtifactContent | null> => {
@@ -1090,7 +1104,9 @@ type DriveArtifactUploadResult =
 function driveUploadFailure(
   mode: GoogleDriveUploadMode,
   phase:
-    | "prepare"
+    | "object_lookup"
+    | "object_head"
+    | "token_refresh"
     | "conversion_source"
     | "previous_upload"
     | "folder"
@@ -2105,7 +2121,7 @@ const uploadArtifactWithRefresh$ = command(
 const prepareArtifactUpload$ = command(
   async (
     { set },
-    artifact: ArtifactFileRow,
+    artifact: OwnedGoogleDriveArtifact,
     args: SyncArtifactArgs,
     target: GoogleWorkspaceConversionTarget | undefined,
     signal: AbortSignal,
@@ -2133,11 +2149,11 @@ const prepareArtifactUpload$ = command(
       signal,
     );
     if (!resolved.ok) {
-      return driveUploadFailure(args.mode, "prepare");
+      return driveUploadFailure(args.mode, "object_lookup");
     }
     const s3Object = resolved.value;
-    if (!s3Object) {
-      return null;
+    if (!s3Object || "status" in s3Object) {
+      return s3Object;
     }
     const filename = artifact.filename ?? artifact.externalId;
     const contentType = artifact.contentType ?? inferMimetype(filename);
@@ -2152,7 +2168,7 @@ const prepareArtifactUpload$ = command(
         signal,
       );
       if (!metadata.ok) {
-        return driveUploadFailure(args.mode, "prepare");
+        return driveUploadFailure(args.mode, "object_head");
       }
       const head = metadata.value;
       if (head.kind === "missing") {
@@ -2194,7 +2210,7 @@ const uploadResolvedArtifact$ = command(
     { set },
     params: {
       readonly args: SyncArtifactArgs;
-      readonly artifact: ArtifactFileRow;
+      readonly artifact: OwnedGoogleDriveArtifact;
       readonly target: GoogleWorkspaceConversionTarget | undefined;
       readonly tokens: ConnectorTokens;
       readonly featureSwitchContext: FeatureSwitchContext;
@@ -2457,7 +2473,11 @@ const uploadMemberMcp$ = command(
         return driveScopeRequired(driveReconnect(connection));
       }
       if (refreshed.type !== "ok") {
-        return driveUploadFailure(args.mode, "prepare");
+        return driveUploadFailure(
+          args.mode,
+          "token_refresh",
+          refreshed.providerStatus,
+        );
       }
       accessToken = refreshed.accessToken;
     }

@@ -17,6 +17,7 @@ const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
 const {
   accountRequest,
   configureNavigation,
+  installAppLinks,
   canNavigate,
   refreshMenuItem,
   settingsMenuItem,
@@ -40,10 +41,15 @@ image.addEventListener("contextmenu", async e=>{
 async function checkNavigation(win) {
   const wc = win.webContents;
   const opened = [];
+  const shell = { openExternal: async (url) => opened.push(url) };
   configureNavigation(wc, origin, {
     allowed: (url) => canNavigate(url, origin, null),
     preferences: wc.getLastWebPreferences(),
-    shell: { openExternal: async (url) => opened.push(url) },
+    shell,
+  });
+  installAppLinks(win, origin, () => true, {
+    ipcMain: electron.ipcMain,
+    shell,
   });
   const links = [
     origin + "/connectors?scope=remote-control&localAgent=mac&session=a%2Bb",
@@ -64,10 +70,39 @@ async function checkNavigation(win) {
       true,
     );
   }
+  const email = "mailto:join@example.org?subject=01234567&body=01234567";
+  await wc.executeJavaScript(`
+    link.style.cssText = "position:fixed;top:0;left:0;width:200px;height:50px";
+    link.innerHTML = '<span style="display:block;height:100%">Open email</span>';
+    link.href = ${JSON.stringify(email)};
+    link.onclick = event => {
+      if (event.isTrusted) window.okouDesktop.computer.open("logs");
+    };
+    true;
+  `);
+  // Both a reply and an Okou button can contain the same mailto URL.
+  // Only a real click on the latter can reach the system.
+  for (const marked of [false, true]) {
+    await wc.executeJavaScript(
+      `
+      link.toggleAttribute("data-mac-app-link", ${marked});
+      link.click();
+    `,
+      true,
+    );
+    const clicked = once(electron.ipcMain, "chat:open");
+    const input = { x: 35, y: 20, button: "left", clickCount: 1 };
+    wc.sendInputEvent({ ...input, type: "mouseDown" });
+    wc.sendInputEvent({ ...input, type: "mouseUp" });
+    await clicked;
+    assert.deepEqual(opened, marked ? [...links, email] : links);
+  }
+  await wc.executeJavaScript("link.remove()");
   assert.equal(wc.getURL(), origin + "/");
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
-  assert.deepEqual(opened, links);
-  console.log("Separate links preserved the original page and draft");
+  console.log(
+    "Web links and trusted app clicks preserved the original page and draft",
+  );
 }
 
 async function checkWindowVisibility(wc) {
@@ -335,18 +370,33 @@ async function checkAccountMenu(wc) {
   );
 }
 
+async function checkIdle(wc, id, expected) {
+  const idle = once(electron.ipcMain, "chat:idle");
+  wc.send("chat:check", id);
+  const [, request, safe] = await idle;
+  assert.equal(request, id);
+  assert.equal(safe, expected);
+}
+
 async function checkRefresh(wc) {
   const item = menuItem("refresh");
   assert.equal(item.accelerator, "Command+R");
   await wc.executeJavaScript(`
-    document.body.insertAdjacentHTML("beforeend", '<div role="dialog" hidden></div>');
-    window.okouDesktop.onRefreshCheck(async () => false);
+    const guide = document.body.appendChild(document.createElement("div"));
+    guide.setAttribute("role", "dialog");
+    guide.hidden = true;
+    window.okouDesktop.onRefreshCheck(async () => draft.value === "");
     true;
   `);
-  const idle = once(electron.ipcMain, "chat:idle");
-  wc.send("chat:check", 1);
-  const [, , safe] = await idle;
-  assert.equal(safe, false);
+  await checkIdle(wc, 1, false);
+  await wc.executeJavaScript('draft.value = ""');
+  await checkIdle(wc, 2, true);
+  await wc.executeJavaScript("guide.hidden = false");
+  await checkIdle(wc, 3, false);
+  await wc.executeJavaScript("guide.hidden = true");
+  await checkIdle(wc, 4, true);
+  await wc.executeJavaScript('draft.value = "unsent"');
+  await checkIdle(wc, 5, false);
 
   const loaded = once(wc, "did-finish-load");
   item.click();

@@ -127,6 +127,39 @@ fn handoff_requires_one_publishable_producer_for_the_key_and_profile() {
     assert_eq!(source(), None);
 }
 
+#[test]
+fn handoff_source_matches_only_required_producer_when_known() {
+    let runs = ActiveRuns::new(Arc::new(Notify::new()));
+    let older = RunId::new_v4();
+    let expected = RunId::new_v4();
+    let successor = RunId::new_v4();
+    let key = "thread:handoff-required";
+    let profile = "vm0/default";
+
+    let _older_guard = runs.register(older, Some(key.into()), profile.into());
+    assert!(
+        runs.handoff_source(successor, key, profile, Some(expected))
+            .is_none()
+    );
+    assert!(
+        runs.handoff_source(successor, key, profile, Some(successor))
+            .is_none()
+    );
+    assert_eq!(
+        runs.handoff_source(successor, key, profile, None)
+            .map(|(id, _)| id),
+        Some(older)
+    );
+
+    let _expected_guard = runs.register(expected, Some(key.into()), profile.into());
+    assert_eq!(
+        runs.handoff_source(successor, key, profile, Some(expected))
+            .map(|(id, _)| id),
+        Some(expected)
+    );
+    assert!(runs.handoff_source(successor, key, profile, None).is_none());
+}
+
 #[tokio::test]
 async fn proof_observes_exact_publication_then_release() {
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));

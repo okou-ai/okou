@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.145.2](https://github.com/okou-ai/okou/compare/ios-v0.145.1...ios-v0.145.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ios:** prevent late for you refreshes from overriding suggestions ([#61305](https://github.com/okou-ai/okou/issues/61305)) ([cac8f8b](https://github.com/okou-ai/okou/commit/cac8f8b2a855edd8ed76cceabee960c7e762a8b4))
+
+## [0.145.1](https://github.com/okou-ai/okou/compare/ios-v0.145.0...ios-v0.145.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ios:** enforce required updates in for you summary, read receipts and reflection ([#61303](https://github.com/okou-ai/okou/issues/61303)) ([68f6619](https://github.com/okou-ai/okou/commit/68f66195e294205d151c3cf3eadfc3e658445244))
+
 ## [0.145.0](https://github.com/okou-ai/okou/compare/ios-v0.144.1...ios-v0.145.0) (2026-12-30)
 
 

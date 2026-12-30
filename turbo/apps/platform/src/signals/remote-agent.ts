@@ -333,6 +333,8 @@ export function createAgentPanel(
   const connection = createTerminalStream("agent", location, run$, resetView$);
   return Object.freeze({
     mount$: connection.mount$,
+    link$: connection.link$,
+    dismissLink$: connection.dismissLink$,
     resize$: command(({ get }) => {
       get(screen$)?.resize();
     }),
@@ -445,7 +447,7 @@ function createAgentReader({
   return command(
     async (
       { get, set },
-      { element, stream, session }: TerminalStream,
+      { surface, stream, session }: TerminalStream,
       signal: AbortSignal,
     ) => {
       const channel = agentChannel(stream);
@@ -474,9 +476,9 @@ function createAgentReader({
           return;
         }
         const active = set(resetScreen$, signal);
-        element.replaceChildren();
+        surface.element.replaceChildren();
         const screen = createScreen(
-          element,
+          surface,
           (packet) => {
             set(input.send$, packet);
           },

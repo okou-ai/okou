@@ -34,7 +34,6 @@ import {
 
 const legacyPanels = {
   goOnline: "online",
-  goOffline: "offline",
   stopAllChrome: "stopAllProfiles",
 } as const;
 
@@ -42,25 +41,22 @@ export function MacConfirmButton({
   request,
   label,
   description,
-  disabled,
 }: {
   readonly request: MacConfirmation;
   readonly label: string;
   readonly description: string;
-  readonly disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const mac = useGet(thisMac$);
   const open = useSet(openMacPanel$);
   const manage = useSet(manageChromeProfile$);
   const apply = useSet(applyMacSetting$);
-  const inactive = disabled || mac?.busy;
   if (!mac?.supportsInWindowSettings) {
     return (
       <Button
         size="sm"
         variant="neutral"
-        disabled={inactive}
+        disabled={mac?.busy}
         onClick={() => {
           if (request.action === "stopChromeProfile") {
             manage("stopProfile", request.profileId);
@@ -77,7 +73,7 @@ export function MacConfirmButton({
     <Dialog key={request.action}>
       <DialogTrigger
         render={
-          <Button variant="neutral" size="sm" disabled={inactive}>
+          <Button variant="neutral" size="sm" disabled={mac.busy}>
             {label}
           </Button>
         }
@@ -111,7 +107,7 @@ export function MacConfirmButton({
                     ? request.profileId
                     : undefined
                 }
-                disabled={inactive}
+                disabled={mac.busy}
                 onClick={() => {
                   apply(request);
                 }}

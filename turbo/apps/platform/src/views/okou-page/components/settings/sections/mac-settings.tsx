@@ -35,7 +35,11 @@ import { detach, Reason } from "../../../../../signals/utils.ts";
 import { OkouLogomark } from "../../../../components/okou-logomark.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
-import { macStatusDot, useMacStatus } from "./this-mac-section.tsx";
+import {
+  canReconnectMac,
+  macStatusDot,
+  useMacStatus,
+} from "./this-mac-section.tsx";
 
 import { MacAccessMenu, MacConfirmButton } from "./mac-settings-actions.tsx";
 import { ChromeName, ChromeGuide } from "./mac-chrome-settings.tsx";
@@ -56,7 +60,6 @@ function useShowComputerUse() {
 function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
   const permissions = useShowComputerUse();
-  const online = mac.status === "online";
   if (!mac.permissionsReady) {
     return (
       <Button variant="neutral" size="sm" onClick={permissions}>
@@ -66,15 +69,17 @@ function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
       </Button>
     );
   }
+  if (!canReconnectMac(mac)) {
+    return null;
+  }
   return (
     <MacConfirmButton
-      request={{ action: online ? "goOffline" : "goOnline" }}
-      disabled={["disabled", "connecting", "stopping"].includes(mac.status)}
+      request={{ action: "goOnline" }}
       label={t(($) => {
-        return online ? $.thisMac.goOffline : $.thisMac.goOnline;
+        return $.thisMac.reconnect;
       })}
       description={t(($) => {
-        return online ? $.thisMac.offlineHint : $.thisMac.permissionNotice;
+        return $.thisMac.permissionNotice;
       })}
     />
   );

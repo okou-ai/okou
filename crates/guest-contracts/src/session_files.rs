@@ -56,6 +56,14 @@ fn private_staging(destination: &Path) -> io::Result<TempDir> {
 }
 
 impl SessionSource {
+    /// Return whether the observed Session's required files currently exist in `home`
+    /// as non-empty regular single-link files on the same mount (plus valid optional
+    /// Antigravity sidecars), without reading file contents or creating temporary files.
+    #[must_use]
+    pub fn has_present_files(&self, home: &Path) -> bool {
+        SourceFiles::open(home, self).is_ok()
+    }
+
     /// Copy the observed Session into a new private directory on a separate trusted tree.
     ///
     /// Success verifies file identity and source format, consolidates Antigravity SQLite WAL

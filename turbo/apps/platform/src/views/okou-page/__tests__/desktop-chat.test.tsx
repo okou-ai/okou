@@ -415,12 +415,12 @@ test("older Mac chat opens local controls in personal settings before registrati
   update({ permissionsReady: true, status: "online", connectionId: localId });
   click(await findFastControl("button", "Install…", region));
   expect(open).toHaveBeenLastCalledWith("chrome");
-  click(await findFastControl("button", "More options", region));
-  click(await findFastControl("menuitem", "Go offline"));
-  expect(open).toHaveBeenLastCalledWith("offline");
   update({ permissionsReady: true, chromeAvailable: false, status: "offline" });
   await card.findByText("Offline");
   expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
+  click(await findFastControl("button", "More options", region));
+  click(await findFastControl("menuitem", "Reconnect"));
+  expect(open).toHaveBeenLastCalledWith("online");
 });
 
 function macSettings() {
@@ -463,15 +463,10 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   expect(view.queryByText("Switch workspace")).not.toBeInTheDocument();
   expect(view.queryByText("Sign out")).not.toBeInTheDocument();
   click(view.getByRole("switch", { name: "Keep this Mac awake" }));
-  for (const label of ["Go offline", "Open logs", "Check for updates…"]) {
+  for (const label of ["Open logs", "Check for updates…"]) {
     click(await findFastControl("button", label, settings));
   }
-  expect(open.mock.calls).toStrictEqual([
-    ["keepAwake"],
-    ["offline"],
-    ["logs"],
-    ["updates"],
-  ]);
+  expect(open.mock.calls).toStrictEqual([["keepAwake"], ["logs"], ["updates"]]);
   click(await findFastControl("button", /Agent access.*3h left/u, settings));
   await view.findByRole("heading", { name: "Computer use" });
   showSettings();
@@ -509,7 +504,7 @@ test("a legacy This Mac link opens General and walks through the missing permiss
   click(await findFastControl("button", "Enable", recording));
   click(await findFastControl("button", "System Settings", recording));
   update({ settings: macSettings(), permissionsReady: true });
-  click(await findFastControl("button", "Go online", settings));
+  click(await findFastControl("button", "Reconnect", settings));
   expect(open.mock.calls).toStrictEqual([
     ["enableScreenRecording"],
     ["recordingSettings"],
@@ -647,20 +642,25 @@ test("stopping tasks confirms either one Chrome profile or all active profiles i
   expect(open).not.toHaveBeenCalled();
 });
 
-test("connection changes require confirmation inside General", async () => {
+test("General offers Reconnect on connection loss and follows the Mac back online", async () => {
   const { open, applySetting, update } = connectedMac();
   await setupPage({ context, path: "/?settings=app-general" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await decideMacAction(settings, "Go offline", false);
+  const view = within(settings);
+  await view.findByText("Online");
+  update({ status: "error" });
+  await view.findByText("Connection error");
+  await decideMacAction(settings, "Reconnect", false);
   expect(applySetting).not.toHaveBeenCalled();
-  await decideMacAction(settings, "Go offline");
-  update({ status: "offline" });
-  await decideMacAction(settings, "Go online");
-  expect(applySetting.mock.calls).toStrictEqual([
-    [{ action: "goOffline" }],
-    [{ action: "goOnline" }],
-  ]);
+  await decideMacAction(settings, "Reconnect");
+  expect(applySetting.mock.calls).toStrictEqual([[{ action: "goOnline" }]]);
   expect(open).not.toHaveBeenCalled();
+  update({ status: "connecting" });
+  await view.findByText("Connecting…");
+  expect(queryFastControl("button", "Reconnect", settings)).toBeNull();
+  update({ status: "online" });
+  await view.findByText("Online");
+  expect(queryFastControl("button", "Reconnect", settings)).toBeNull();
 });
 
 test("Computer use offers only workspace durations and targets this Mac's directory record", async () => {
@@ -730,7 +730,7 @@ test("an older Desktop helper keeps native actions scoped to the chosen profile"
   });
   await setupPage({ context, path: "/?settings=chrome-extension" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  click(await findFastControl("button", "Go online", settings));
+  click(await findFastControl("button", "Reconnect", settings));
   update({ status: "online" });
   click(await findFastControl("button", "Set up Chrome", settings));
   const profile = {

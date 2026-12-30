@@ -30,9 +30,9 @@ final class DesktopChat {
 
   private func giveMenuToChat(_ writer: FileHandle) throws {
     guard !chatMenu else { return }
-    guard NSApp.setActivationPolicy(.accessory) else {
-      throw DesktopFailure("activation", "Cannot show the chat menu")
-    }
+    // Reopening before the native-menu reply can leave us in accessory mode.
+    // AppKit returns false in that case. The chat still needs the handoff.
+    NSApp.setActivationPolicy(.accessory)
     try writer.write(contentsOf: Data("chat-menu\n".utf8))
     chatMenu = true
   }
@@ -136,6 +136,15 @@ final class DesktopChat {
   }
 
   static func smokeTest() throws {
+    // The host starts as an accessory, just as it is during a pending handoff.
+    let handoff = Pipe()
+    let chat = DesktopChat(previewCredential: nil, usePreviewGateway: false)
+    try chat.giveMenuToChat(handoff.fileHandleForWriting)
+    try handoff.fileHandleForWriting.close()
+    guard try handoff.fileHandleForReading.readToEnd() == Data("chat-menu\n".utf8) else {
+      throw DesktopFailure("invalid_package", "Chat menu handoff failed")
+    }
+
     let commands = Pipe()
     let events = Pipe()
     let process = Self.process(commands: commands, events: events)

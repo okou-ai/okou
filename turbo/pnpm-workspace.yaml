@@ -96,7 +96,7 @@ overrides:
 
 patchedDependencies:
   # Remove once Ghostty stops dynamically importing an empty Node fs shim in its browser build.
-  "ghostty-web@0.4.0": patches/ghostty-web@0.4.0.patch
+  "ghostty-web@0.4.0-next.42.gd38d376": patches/ghostty-web@0.4.0-next.42.gd38d376.patch
   "pandoc-wasm@1.1.0": patches/pandoc-wasm@1.1.0.patch
   "@earendil-works/pi-agent-core@1.5.2": patches/@earendil-works__pi-agent-core@1.5.2.patch
   "@earendil-works/pi-ai@1.5.2": patches/@earendil-works__pi-ai@1.5.2.patch

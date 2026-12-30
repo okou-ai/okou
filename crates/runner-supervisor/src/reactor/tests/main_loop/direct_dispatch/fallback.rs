@@ -6,7 +6,7 @@ use crate::home_image_cache::{
 use crate::idle_pool::{ParkResult, ParkedIdleCandidate};
 use crate::reactor::tests::support::{
     seed_home_cache_state, seed_home_cache_state_for_run, seed_idle_pool_with_overrides,
-    wait_heartbeat_matching_after,
+    seed_idle_pool_with_overrides_and_source, wait_heartbeat_matching_after,
 };
 use runner_host::paths::RunnerPaths;
 use sandbox::{HomeDriveSeedImage, SandboxId};
@@ -290,9 +290,21 @@ async fn assert_fallback(available: Available) {
             | Available::StaleHomeAfterHandoff
     );
     // Publish real home bytes and control the finalizing producer transition
-    // while the successor enters by HTTP.
+    // while the successor enters by HTTP. For handoff-fallback stale-home tests,
+    // the disk carries an older generation while the live producer is the
+    // expected predecessor that publishes no exact sandbox or newer Home.
+    let older_disk_for_handoff = matches!(
+        available,
+        Available::DifferentPreferredHomeSourceAfterHandoff | Available::StaleHomeAfterHandoff
+    );
     let source = if cached_home {
-        seed_home_cache_state(&cache, &paths, key, "vm0/default", IMAGE_BYTES).await
+        let disk_source =
+            seed_home_cache_state(&cache, &paths, key, "vm0/default", IMAGE_BYTES).await;
+        if older_disk_for_handoff {
+            RunId::new_v4()
+        } else {
+            disk_source
+        }
     } else {
         RunId::new_v4()
     };
@@ -301,14 +313,14 @@ async fn assert_fallback(available: Available) {
     let producer = (!without_live_producer).then(|| finalizing_producer(&env, source, key));
     let retained = if matches!(available, Available::Retained) {
         Some(
-            seed_idle_pool_with_overrides(
+            seed_idle_pool_with_overrides_and_source(
                 &env.idle_pool,
                 &budget,
                 &overrides,
                 key,
                 "vm0/default",
-                2,
-                4096,
+                (2, 4096),
+                source,
             )
             .await,
         )
@@ -375,12 +387,22 @@ async fn assert_fallback(available: Available) {
     body["executionContext"]["reuseKey"] = json!(key);
     body["executionContext"]["continueSession"] = json!(true);
     if different_preferred_home_source {
+        let expected_predecessor = if older_disk_for_handoff {
+            source
+        } else {
+            RunId::new_v4()
+        };
         body["preferredHomeCheckout"] = json!({
-            "predecessorRunId": RunId::new_v4(),
+            "predecessorRunId": expected_predecessor,
             "waitUntil": 0,
         });
     } else if stale_home {
-        body["completedPredecessorRunId"] = json!(RunId::new_v4());
+        let expected_predecessor = if older_disk_for_handoff {
+            source
+        } else {
+            RunId::new_v4()
+        };
+        body["completedPredecessorRunId"] = json!(expected_predecessor);
     } else if matches!(available, Available::UnadvertisedHomeOnFresh) {
         body["completedPredecessorRunId"] = json!(source);
     }

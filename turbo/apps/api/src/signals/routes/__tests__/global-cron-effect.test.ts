@@ -38,6 +38,7 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onbo
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import {
   runnersBuiltinFirewallCatalogContract,
+  runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
@@ -123,6 +124,7 @@ import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
+import { runnerCancellationRoutes } from "../runner-cancellation";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
 import { userExportRoutes } from "../user-export";
@@ -4275,6 +4277,24 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(terminal).toMatchObject([
         { eventType: "run.failed", failureReason: "unknown" },
       ]);
+      const runnerCancellationApi = setupApp({
+        context,
+        routes: runnerCancellationRoutes,
+      })(runnersCancellationContract);
+      const gone = {
+        protocolVersion: 1,
+        runId: launched.runId,
+        state: "gone",
+      };
+      const beforeLateComplete = await accept(
+        runnerCancellationApi.get({
+          headers: sandboxHeaders(execution.sandboxToken),
+          params: { runId: launched.runId },
+          query: runner.identity,
+        }),
+        [200],
+      );
+      expect(beforeLateComplete.body).toStrictEqual(gone);
       const late = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(execution.sandboxToken),
@@ -4283,6 +4303,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      const afterLateComplete = await accept(
+        runnerCancellationApi.get({
+          headers: sandboxHeaders(execution.sandboxToken),
+          params: { runId: launched.runId },
+          query: runner.identity,
+        }),
+        [200],
+      );
+      expect(afterLateComplete.body).toStrictEqual(gone);
       await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
         terminal,
       );

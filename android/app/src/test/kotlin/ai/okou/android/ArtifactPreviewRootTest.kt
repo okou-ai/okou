@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.CatalogStart.*
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.*
@@ -33,9 +34,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun signedFile401LeavesTheWorkspaceOpenAndCanonicalCatalog401RetiresIt() {
+    fun signedFile401SkipsVerificationAndCanonicalCatalog401RetiresOnlyAfterConfirmedRevocation() {
         val rejectCatalog = AtomicBoolean()
+        val refreshChecks = AtomicInteger()
+        val revokeAuth = AtomicBoolean()
         val fixture = installAndOpen()
+        val auth = app.authentication as TestAuthentication
+        auth.refreshAction = {
+            refreshChecks.incrementAndGet()
+            if (revokeAuth.get()) throw ApiFailure.Unauthenticated()
+        }
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/artifact-bytes/summary" -> httpStatusResponse(401)
@@ -53,10 +61,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 ArtifactProblem.Unavailable
         }
         assertSame(original, session.uiState.value.ready)
+        assertEquals(0, refreshChecks.get())
         backToArtifacts()
         rejectCatalog.set(true)
         selectArtifactFilter("Files")
-        waitMainIdle { session.uiState.value.stage == SessionStage.Unavailable }
+        waitMainIdle { refreshChecks.get() == 1 }
+        assertSame(original, session.uiState.value.ready)
+        assertEquals(SessionStage.Ready, session.uiState.value.stage)
+        revokeAuth.set(true)
+        selectArtifactFilter("Images")
+        waitMainIdle { session.uiState.value.stage == SessionStage.AccessRemoved }
         assertNull(session.uiState.value.ready)
     }
 

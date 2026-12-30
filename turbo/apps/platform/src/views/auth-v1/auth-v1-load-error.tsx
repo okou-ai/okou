@@ -31,6 +31,7 @@ export function AuthV1LoadError() {
             })}{" "}
             <a
               className="text-brand-text underline underline-offset-4"
+              data-mac-app-link=""
               href={`mailto:${supportEmail}`}
             >
               {t(($) => {

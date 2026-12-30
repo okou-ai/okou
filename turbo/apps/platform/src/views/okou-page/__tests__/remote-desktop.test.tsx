@@ -36,7 +36,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { FitAddon } from "ghostty-web";
+import { FitAddon, type ITerminalOptions } from "ghostty-web";
 import {
   click,
   fill,
@@ -62,13 +62,21 @@ vi.mock("ghostty-web", () => {
       loadAddon() {}
       private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
-      constructor({
-        theme,
-      }: {
-        theme: { background: string; foreground: string };
-      }) {
-        this.canvas.style.backgroundColor = theme.background;
-        this.canvas.style.color = theme.foreground;
+      private url?: string;
+      cols = 0;
+      constructor(options: ITerminalOptions) {
+        this.canvas.style.backgroundColor = options.theme?.background ?? "";
+        this.canvas.style.color = options.theme?.foreground ?? "";
+        this.canvas.addEventListener("click", (event) => {
+          if (
+            this.url &&
+            (options.linkActivation === "click" ||
+              event.metaKey ||
+              event.ctrlKey)
+          ) {
+            options.onLinkActivate?.(this.url, event);
+          }
+        });
       }
       open(element: HTMLElement) {
         this.keyboard.setAttribute("aria-label", "Terminal input");
@@ -82,9 +90,34 @@ vi.mock("ghostty-web", () => {
       focus() {
         this.keyboard.focus();
       }
-      write() {}
-      reset() {}
-      resize() {}
+      hasSelection() {
+        return this.getSelection() !== "";
+      }
+      getSelection() {
+        const selection = window.getSelection();
+        return selection?.anchorNode &&
+          this.canvas.contains(selection.anchorNode)
+          ? selection.toString()
+          : "";
+      }
+      // Simulate a hit on the OSC 8 label supplied by the test peer.
+      write(data: Uint8Array) {
+        const text = new TextDecoder().decode(data);
+        const [url, label] = text.split("\x1b]8;;")[1]?.split("\x07") ?? [];
+        if (url && label) {
+          this.canvas.textContent = label;
+          this.url = url;
+        } else {
+          this.canvas.textContent = text;
+        }
+      }
+      reset() {
+        this.canvas.textContent = "";
+        this.url = undefined;
+      }
+      resize(cols: number) {
+        this.cols = cols;
+      }
       clear() {}
       dispose() {}
     },
@@ -3613,6 +3646,97 @@ test.each([
       margin: "auto",
       flex: "none",
     });
+  },
+);
+
+test("a reattached terminal copies all selected URL rows without hard line breaks", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  arrangeDesktop({
+    ids: [crypto.randomUUID()],
+    requests: [],
+    onStream: stream.resolve,
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  await screen.findByLabelText("Terminal input");
+  const publish = await stream.promise;
+  const rows = [
+    "https://login.example.test/auth?state=".padEnd(80, "a"),
+    "b".repeat(80),
+    "end",
+  ];
+  await publish({ type: "output", data: btoa(rows.join("\n")) });
+  const printed = await screen.findByText(rows.join(" "));
+  window.getSelection()?.selectAllChildren(printed);
+  click(printed);
+  const menu = await screen.findByRole("dialog", {
+    name: "login.example.test",
+  });
+  click(await findFastControl("button", "Copy link", menu));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([rows.join("")]);
+  });
+});
+
+test.each(["agent", "terminal"])(
+  "the %s panel offers the full destination behind a terminal link",
+  async (tab) => {
+    const connectionId = crypto.randomUUID();
+    const agent = tab === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const clipboard = context.mocks.browser.clipboardWriteText();
+    const opened = context.mocks.browser.open();
+    const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+    arrangeDesktop({
+      ids: [crypto.randomUUID()],
+      requests: [],
+      agent,
+      onStream: stream.resolve,
+    });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
+    });
+    await screen.findByLabelText("Terminal input");
+    const publish = await stream.promise;
+    const url =
+      "https://login.example.test/auth?redirect_uri=https%3A%2F%2Fexample.test&state=" +
+      "abc_".repeat(90);
+    await publish({
+      type: "output",
+      data: btoa(`\x1b]8;;${url}\x07Click here to authenticate\x1b]8;;\x07`),
+    });
+    const label = await screen.findByText("Click here to authenticate");
+    click(label);
+    const menu = await screen.findByRole("dialog", {
+      name: "login.example.test",
+    });
+    const link = await findFastControl("link", "login.example.test", menu);
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(opened.calls).toHaveLength(0);
+    click(await findFastControl("button", "Copy link", menu));
+    await waitFor(() => {
+      expect(clipboard.writes).toStrictEqual([url]);
+    });
+    fireEvent.keyDown(link, { key: "Escape" });
+    await waitFor(() => {
+      expect(menu).not.toBeInTheDocument();
+    });
+    fireEvent.click(label, { metaKey: true });
+    expect(opened.calls).toMatchObject([
+      { url, target: "_blank", features: "noopener,noreferrer" },
+    ]);
   },
 );
 

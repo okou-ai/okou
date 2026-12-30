@@ -21,7 +21,8 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
+import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.markContentReadStart
@@ -37,12 +38,14 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -369,6 +372,7 @@ class WorkflowModel(
         CoalescedRead(
             scope = viewModelScope,
             canRead = ::canReadChat,
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 chat.value =
                     chat.value.copy(
@@ -400,6 +404,7 @@ class WorkflowModel(
         )
     private val pendingRuleReads = mutableSetOf<WorkflowRuleOwners>()
     private var detailLoad: Job? = null
+    private var detailRetryWait: Job? = null
     private var detailPendingRefresh = false
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
@@ -451,11 +456,11 @@ class WorkflowModel(
         scopeUpdates.value++
         // Foreground changes retain the current visit, including the active editor.
         if (resumed) {
-            refresh()
+            refresh(joinOnly = true)
             joinChatReads()
         } else {
-            chatRead.cancel()
-            stopReads()
+            chatRead.cancel(keepScheduledRetry = true)
+            stopReads(keepScheduledRetry = true)
         }
     }
 
@@ -523,7 +528,13 @@ class WorkflowModel(
         }
         if (catalogChanged) repository.invalidateCommands()
         if (memberCatalogChanged) imports.invalidateResults()
-        if (!foreground) return
+        if (!foreground) {
+            // A kept shared-access retry only reads the role; preserve a full detail refresh.
+            if (rulesChanged && detailLoad != null && detailRetryWait === detailLoad) {
+                detailPendingRefresh = true
+            }
+            return
+        }
 
         if (visible || searchingCatalog) {
             refresh(
@@ -550,12 +561,25 @@ class WorkflowModel(
     private fun canReadChat() =
         foreground && authorized() && !mutable.value.writing && chat.value.threadId != null
 
-    private fun refreshChatConnections() {
-        if (!visible && canReadChat() && chat.value.needsConnections) loadConnections()
+    private fun canReadCatalog() =
+        foreground && authorized() && (visible || searchingCatalog) && !mutable.value.writing
+
+    private fun canReadRules() = foreground && authorized() && visible && !mutable.value.writing
+
+    private fun canReadConnections() =
+        foreground &&
+            authorized() &&
+            (visible || chat.value.threadId != null && chat.value.needsConnections)
+
+    private fun canReadDetail(id: String) =
+        foreground && authorized() && visible && selected == id && mutable.value.deletedId != id
+
+    private fun refreshChatConnections(joinOnly: Boolean = false) {
+        if (!visible && canReadChat() && chat.value.needsConnections) loadConnections(joinOnly)
     }
 
     private fun joinChatReads() {
-        refreshChatConnections()
+        refreshChatConnections(joinOnly = true)
         chatRead.join()
     }
 
@@ -646,8 +670,12 @@ class WorkflowModel(
             loadDirectoryRules()
         }
         if (selected == workflowId && detailLoad?.isActive == true) {
-            cancelDetailRead()
-            loadDetail(workflowId)
+            if (detailRetryWait === detailLoad) {
+                detailPendingRefresh = true
+            } else {
+                cancelDetailRead()
+                loadDetail(workflowId)
+            }
         }
     }
 
@@ -725,28 +753,34 @@ class WorkflowModel(
         }
     }
 
-    private fun stopReads(keepCatalog: Boolean = false) {
-        stopWorkflowReads(keepCatalog)
-        connectionsRead.cancel()
+    private fun stopReads(keepCatalog: Boolean = false, keepScheduledRetry: Boolean = false) {
+        stopWorkflowReads(keepCatalog, keepScheduledRetry)
+        connectionsRead.cancel(keepScheduledRetry)
     }
 
-    private fun stopWorkflowReads(keepCatalog: Boolean = false) {
-        if (!keepCatalog) cancelCatalogRead()
-        rulesRead.cancel()
-        cancelDetailRead()
+    private fun stopWorkflowReads(
+        keepCatalog: Boolean = false,
+        keepScheduledRetry: Boolean = false,
+    ) {
+        if (!keepCatalog) cancelCatalogRead(keepScheduledRetry)
+        rulesRead.cancel(keepScheduledRetry)
+        cancelDetailRead(keepScheduledRetry)
     }
 
-    private fun cancelCatalogRead() {
-        catalogRead.cancel()
-        if (mutable.value.catalogRefreshing) {
+    private fun cancelCatalogRead(keepScheduledRetry: Boolean = false) {
+        catalogRead.cancel(keepScheduledRetry)
+        if (catalogRead.job == null && mutable.value.catalogRefreshing) {
             mutable.value = mutable.value.copy(catalogStartedAt = null)
         }
     }
 
-    private fun cancelDetailRead() {
-        detailLoad?.cancel()
-        detailLoad = null
+    private fun cancelDetailRead(keepScheduledRetry: Boolean = false) {
+        val retiring = detailLoad
+        if (retiring != null && keepScheduledRetry && detailRetryWait === retiring) return
         detailPendingRefresh = false
+        retiring?.cancel()
+        detailLoad = null
+        if (detailRetryWait === retiring) detailRetryWait = null
         if (mutable.value.detailReadStart != null) {
             mutable.value = mutable.value.copy(detailReadStart = null)
         }
@@ -822,7 +856,7 @@ class WorkflowModel(
             )
     }
 
-    private fun refresh(scopes: Set<WorkflowReadScope> = allReadScopes) {
+    private fun refresh(scopes: Set<WorkflowReadScope> = allReadScopes, joinOnly: Boolean = false) {
         if (!authorized() || !foreground || !visible && !searchingCatalog) return
         val activeScopes =
             if (visible) scopes
@@ -834,18 +868,20 @@ class WorkflowModel(
                 continue
             }
             when (scope) {
-                WorkflowReadScope.Detail -> selected?.let(::loadDetail)
-                WorkflowReadScope.Catalog -> loadCatalog()
-                WorkflowReadScope.Rules -> loadDirectoryRules()
-                WorkflowReadScope.Connections -> loadConnections()
+                WorkflowReadScope.Detail -> selected?.let { loadDetail(it, joinOnly = joinOnly) }
+                WorkflowReadScope.Catalog -> loadCatalog(joinOnly)
+                WorkflowReadScope.Rules -> loadDirectoryRules(joinOnly)
+                WorkflowReadScope.Connections -> loadConnections(joinOnly)
             }
         }
     }
 
-    private fun loadCatalog() {
+    private fun loadCatalog(joinOnly: Boolean = false) {
         var startedMark: TimeMark? = null
         refreshRange(
             catalogRead,
+            canRead = ::canReadCatalog,
+            joinOnly = joinOnly,
             started = {
                 val mark = markContentReadStart(readClock)
                 startedMark = mark
@@ -891,9 +927,11 @@ class WorkflowModel(
         }
     }
 
-    private fun loadDirectoryRules() {
+    private fun loadDirectoryRules(joinOnly: Boolean = false) {
         refreshRange(
             rulesRead,
+            canRead = ::canReadRules,
+            joinOnly = joinOnly,
             fetch = { readRules(operations::workflowAutomations) },
             receive = { (directory, owners), _ ->
                 ruleStore.replaceDirectory(directory, owners)
@@ -909,9 +947,11 @@ class WorkflowModel(
         )
     }
 
-    private fun loadConnections() {
+    private fun loadConnections(joinOnly: Boolean = false) {
         refreshRange(
             connectionsRead,
+            canRead = ::canReadConnections,
+            joinOnly = joinOnly,
             fetch = operations::workflowConnections,
             receive = { connections, _ ->
                 mutable.value =
@@ -930,6 +970,8 @@ class WorkflowModel(
 
     private fun <T> refreshRange(
         range: WorkflowRangeRead,
+        canRead: () -> Boolean,
+        joinOnly: Boolean = false,
         started: () -> Unit = {},
         fetch: suspend () -> T,
         receive: (T, WorkflowRangeAttempt) -> Unit,
@@ -938,21 +980,25 @@ class WorkflowModel(
         finished: () -> Unit = {},
     ) {
         if (range.job?.isActive == true) {
-            range.pendingRefresh = true
+            if (!joinOnly) range.pendingRefresh = true
             return
         }
+        if (!canRead()) return
         range.pendingRefresh = false
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
-                started()
+                val owner = coroutineContext.job
+                fun current() = isActive && range.job === owner && canRead()
                 try {
+                    if (!current()) return@launch
+                    started()
                     do {
                         range.pendingRefresh = false
-                        retryReads({
-                            // Queued connection changes cannot grant a new retry budget.
-                            if (range === connectionsRead) range.pendingRefresh = false
-                            if (!range.pendingRefresh) failure(it)
-                        }) {
+                        retryReads(
+                            canRead = ::current,
+                            awaitRetry = range::awaitRetry,
+                            publishFailure = { if (!range.pendingRefresh) failure(it) },
+                        ) { remaining ->
                             range.pendingRefresh = false
                             val attempt = WorkflowRangeAttempt(repository.nextSequence())
                             range.pending = attempt
@@ -962,7 +1008,7 @@ class WorkflowModel(
                                 } finally {
                                     if (range.pending === attempt) range.pending = null
                                 }
-                            if (!authorized()) {
+                            if (!current()) {
                                 range.pendingRefresh = false
                                 return@retryReads null
                             }
@@ -978,7 +1024,14 @@ class WorkflowModel(
                                     range.pendingRefresh = false
                                     error
                                 }
-                                error != null -> error
+                                error != null -> {
+                                    if (
+                                        range.pendingRefresh && !rerunWhileRetriesRemain(remaining)
+                                    ) {
+                                        range.pendingRefresh = false
+                                    }
+                                    error
+                                }
                                 // A newer change superseded this response after dispatch.
                                 attempt.invalidated -> null
                                 else -> {
@@ -989,9 +1042,12 @@ class WorkflowModel(
                                 }
                             }
                         }
-                    } while (isActive && authorized() && range.pendingRefresh)
+                    } while (current() && range.pendingRefresh)
                 } finally {
-                    if (range.job === currentCoroutineContext()[Job]) range.job = null
+                    if (range.job === owner) {
+                        range.job = null
+                        if (range.retryWait === owner) range.retryWait = null
+                    }
                     if (isActive) finished()
                 }
             }
@@ -1101,31 +1157,36 @@ class WorkflowModel(
             loadDetail(detail.id, accessOnly = true)
     }
 
-    private fun loadDetail(id: String, accessOnly: Boolean = false) {
+    private fun loadDetail(id: String, accessOnly: Boolean = false, joinOnly: Boolean = false) {
         // The route may still be visible while a confirmed deletion is waiting to pop.
         if (mutable.value.deletedId == id) return
         if (detailLoad?.isActive == true) {
             // A full refresh also reads the role. A role read alone cannot replace a full refresh.
-            if (!accessOnly && selected == id) detailPendingRefresh = true
+            if (!joinOnly && !accessOnly && selected == id) detailPendingRefresh = true
             return
         }
+        if (!canReadDetail(id)) return
         detailPendingRefresh = false
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
-                val owner = currentCoroutineContext()[Job]
-                val readStart = WorkflowReadStart(id, markContentReadStart(readClock))
-                mutable.value = mutable.value.copy(detailReadStart = readStart)
+                val owner = coroutineContext.job
+                fun current() = isActive && detailLoad === owner && canReadDetail(id)
+                var readStart: WorkflowReadStart? = null
                 try {
-                    if (accessOnly) loadAccess(id) else readDetail(id)
-                    while (isActive && authorized() && selected == id && detailPendingRefresh) {
-                        readDetail(id)
+                    if (!current()) return@launch
+                    readStart = WorkflowReadStart(id, markContentReadStart(readClock))
+                    mutable.value = mutable.value.copy(detailReadStart = readStart)
+                    if (accessOnly) loadAccess(id, ::current) else readDetail(id, ::current)
+                    while (current() && detailPendingRefresh) {
+                        readDetail(id, ::current)
                     }
                 } finally {
                     if (detailLoad === owner) {
                         detailLoad = null
+                        if (detailRetryWait === owner) detailRetryWait = null
                         detailPendingRefresh = false
                     }
-                    if (mutable.value.detailReadStart === readStart) {
+                    if (readStart != null && mutable.value.detailReadStart === readStart) {
                         mutable.value = mutable.value.copy(detailReadStart = null)
                     }
                 }
@@ -1154,8 +1215,9 @@ class WorkflowModel(
         return detail
     }
 
-    private suspend fun readDetail(id: String) {
+    private suspend fun readDetail(id: String, canRead: () -> Boolean) {
         repository.hydrate()
+        if (!canRead()) return
         val state = mutable.value
         val failure = state.detailFailure.whileReading(state.detail != null)
         if (
@@ -1173,11 +1235,15 @@ class WorkflowModel(
                         },
                 )
         }
-        retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
+        retryReads(
+            canRead = canRead,
+            awaitRetry = ::awaitDetailRetry,
+            publishFailure = { if (!detailPendingRefresh) publishDetailFailure(it) },
+        ) { remaining ->
             detailPendingRefresh = false
             val sequence = repository.nextSequence()
             val response = read { fetchVisibleWorkflow(id) }
-            if (!authorized() || selected != id) {
+            if (!canRead()) {
                 detailPendingRefresh = false
                 return@retryReads null
             }
@@ -1195,26 +1261,40 @@ class WorkflowModel(
                 detail != null -> {
                     publishDetail(detail, sequence)
                     if (mutable.value.detail?.visibility == WorkflowDetailVisibility.PUBLIC)
-                        loadAccess(id)
+                        loadAccess(id, canRead)
                     null
                 }
-                else -> error
+                error != null -> {
+                    if (detailPendingRefresh && !rerunWhileRetriesRemain(remaining)) {
+                        detailPendingRefresh = false
+                    }
+                    error
+                }
+                else -> null
             }
         }
     }
 
-    private suspend fun loadAccess(id: String) {
-        retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
-            readCurrentAccess(id)
+    private suspend fun loadAccess(id: String, canRead: () -> Boolean) {
+        retryReads(
+            canRead = canRead,
+            awaitRetry = ::awaitDetailRetry,
+            publishFailure = { if (!detailPendingRefresh) publishDetailFailure(it) },
+        ) { remaining ->
+            readCurrentAccess(id, canRead, remaining)
         }
     }
 
-    private suspend fun readCurrentAccess(id: String): Throwable? {
+    private suspend fun readCurrentAccess(
+        id: String,
+        canRead: () -> Boolean,
+        remainingRetries: Int,
+    ): Throwable? {
         do {
             val sequence = repository.nextSequence()
             val result = read { operations.workflowAccess(id) }
             val detail = mutable.value.detail
-            if (!authorized() || selected != id || detail?.id != id) return null
+            if (!canRead() || detail?.id != id) return null
             val failure = result.exceptionOrNull()
             val access = result.getOrNull()
             if (
@@ -1226,7 +1306,12 @@ class WorkflowModel(
                 return null
             }
             if (access == null) {
-                if (failure?.isWorkspaceSessionFailure() == true) detailPendingRefresh = false
+                if (
+                    failure?.isWorkspaceSessionFailure() == true ||
+                        detailPendingRefresh && !rerunWhileRetriesRemain(remainingRetries)
+                ) {
+                    detailPendingRefresh = false
+                }
                 return failure
             }
             if (catalogRead.isNewerThan(sequence)) {
@@ -1307,12 +1392,28 @@ class WorkflowModel(
             )
     }
 
+    private suspend fun awaitDetailRetry(waitMillis: Long) {
+        val owner = currentCoroutineContext().job
+        detailRetryWait = owner
+        try {
+            delay(waitMillis)
+        } finally {
+            if (detailRetryWait === owner) detailRetryWait = null
+        }
+    }
+
     private suspend fun retryReads(
+        canRead: () -> Boolean,
+        awaitRetry: suspend (Long) -> Unit,
         publishFailure: (WorkflowReadFailure) -> Unit,
-        attempt: suspend () -> Throwable?,
+        attempt: suspend (remainingRetries: Int) -> Throwable?,
     ) {
-        retryBoundedRead(canRead = authorized, attempt = attempt) ?: return
-        publishFailure(WorkflowReadFailure.Failed(repository.nextSequence()))
+        retryBoundedReadWithRemaining(
+            canRead = canRead,
+            awaitRetry = { wait, _ -> awaitRetry(wait) },
+            attempt = attempt,
+        ) ?: return
+        if (canRead()) publishFailure(WorkflowReadFailure.Failed(repository.nextSequence()))
     }
 
     fun clearEdit() = edit(null)
@@ -1903,16 +2004,31 @@ internal class WorkflowRangeRead {
         get() = receipt?.isFresh() == true
 
     var job: Job? = null
+    var retryWait: Job? = null
     var pending: WorkflowRangeAttempt? = null
     var pendingRefresh = false
 
     fun isNewerThan(sequence: Long): Boolean = (receipt?.value ?: 0L) > sequence
 
-    fun cancel() {
-        job?.cancel()
-        job = null
-        pending = null
+    suspend fun awaitRetry(waitMillis: Long) {
+        val owner = currentCoroutineContext().job
+        retryWait = owner
+        try {
+            delay(waitMillis)
+        } finally {
+            if (retryWait === owner) retryWait = null
+        }
+    }
+
+    fun cancel(keepScheduledRetry: Boolean = false) {
+        val retiring = job
         pendingRefresh = false
+        if (retiring == null) return
+        if (keepScheduledRetry && retryWait === retiring) return
+        retiring.cancel()
+        job = null
+        if (retryWait === retiring) retryWait = null
+        pending = null
     }
 
     fun invalidate() {

@@ -293,6 +293,7 @@ pub(super) async fn prepare_accepted_job(
             } = match try_reuse_from_pool(
                 run_id,
                 ReuseActivationRequest {
+                    required_source_run_id: home_checkout.map(|home| home.source),
                     profile_name: &profile_name,
                     device_rate_limits: &device_rate_limits,
                     home_disk_mb: job_home_disk_mb,
@@ -350,7 +351,7 @@ pub(super) async fn prepare_accepted_job(
                 reservation,
                 ReservedActivationRequest {
                     run_id,
-                    required_home_source_run_id: None,
+                    required_source_run_id: home_checkout.map(|home| home.source),
                     profile_name: &profile_name,
                     device_rate_limits: &device_rate_limits,
                     home_disk_mb: job_home_disk_mb,
