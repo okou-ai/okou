@@ -253,6 +253,52 @@ describe("createIrohWasmDialer", () => {
     },
   );
 
+  it.each(["reader", "writer", "stopped"])(
+    "keeps the hello failure when the %s settles first",
+    async (first) => {
+      let disconnect!: () => void;
+      const disconnected = new Promise<void>((resolve) => {
+        disconnect = resolve;
+      });
+      let failRead!: (reason: string) => void;
+      const read = new Promise<Uint8Array>((_, reject) => {
+        failRead = reject;
+      });
+      const bi = makeMockBiStream([read]);
+      const conn = connection({
+        ...bi.stream,
+        writeBytes() {
+          if (first === "stopped")
+            return Promise.reject(
+              "iroh-wasm stream write error: stream_stopped",
+            );
+          if (first === "reader")
+            failRead("iroh-wasm stream read error: node_shutdown");
+          disconnect();
+          return Promise.reject("iroh-wasm stream write error: node_shutdown");
+        },
+        async reset(code) {
+          failRead("iroh-wasm stream read error: local_reset");
+          await bi.stream.reset(code);
+        },
+      });
+      conn.waitClosed = async () => {
+        await disconnected;
+        return "iroh-wasm connection closed: node_shutdown";
+      };
+      if (first === "stopped") {
+        await expect(connectBrowser(conn)).rejects.toMatchObject({
+          code: "internal",
+          message: "Control write failed",
+        });
+      } else {
+        await expect(connectBrowser(conn)).resolves.toBe("node_shutdown");
+      }
+      expect(bi.resetCodes).toEqual([0]);
+      expect(conn.close).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([
     {
       reply: "welcome",
@@ -273,6 +319,15 @@ describe("createIrohWasmDialer", () => {
         message: "No matching publication",
       }),
       outcome: "policy_denied",
+    },
+    {
+      reply: "stale publication",
+      frame: frameJson({
+        type: "error",
+        code: "publication_stale",
+        message: "Stale Thread publication",
+      }),
+      outcome: "publication_stale",
     },
     {
       reply: "invalid JSON",
@@ -302,6 +357,11 @@ describe("createIrohWasmDialer", () => {
           if (bytes) return bytes;
           if (reply === "welcome") {
             return Promise.reject(`iroh-wasm stream read error: ${outcome}`);
+          }
+          if (reply === "stale publication") {
+            // reject_session finishes the reply before closing the link.
+            disconnect("iroh-wasm connection closed: peer_closed");
+            return undefined;
           }
           // Let the link close while the decoder consumes the buffered reply.
           disconnect("iroh-wasm connection closed: node_shutdown");
