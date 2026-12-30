@@ -1004,7 +1004,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 ?.entry(ComposerTarget(suggestionId = cardId))
                                 ?.suggestionOption
                         },
-                    ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                    ) { direction, open, inset, modifier, snackbar, feedback ->
                         if (composer != null) {
                             WorkspaceForYouEditor(
                                 model = forYou,
@@ -1015,7 +1015,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 direction = direction,
                                 open = open,
                                 inset = inset,
-                                onVoiceBusy = onVoiceBusy,
                                 modifier = modifier,
                                 snackbar = snackbar,
                                 onOptionsFeedbackInOverlay = feedback,

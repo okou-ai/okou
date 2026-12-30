@@ -271,7 +271,6 @@ fun ForYouScreen(
             Modifier,
             SnackbarHostState,
             (Boolean) -> Unit,
-            (Boolean) -> Unit,
         ) -> Unit,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
@@ -334,7 +333,6 @@ fun ForYouScreen(
     val inputSettled by remember(scene) { derivedStateOf { scene.progress == 1f } }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var voiceBusy by remember { mutableStateOf(false) }
     LaunchedEffect(direction == null) {
         if (direction == null && written != null) {
             focus.clearFocus()
@@ -345,8 +343,7 @@ fun ForYouScreen(
     // As iOS: beside the card an empty input folds back, one with words only lowers the keyboard.
     val collapse = {
         if (direction != null) {
-            if (!voiceBusy && !hasDirectionInput(direction.cardId))
-                model.closeDirection(direction.cardId)
+            if (!hasDirectionInput(direction.cardId)) model.closeDirection(direction.cardId)
             else {
                 focus.clearFocus()
                 keyboard?.hide()
@@ -500,7 +497,6 @@ fun ForYouScreen(
                                     modifier,
                                     snackbar,
                                     { feedbackInOptions = it },
-                                    { voiceBusy = it },
                                 )
                             }
                         }

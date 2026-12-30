@@ -423,7 +423,6 @@ fun ChatComposerField(
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
     horizontalInset: Dp = composerHorizontalInset(currentWindowSizeDp()),
-    onVoiceBusy: (Boolean) -> Unit = {},
     conversationHost: ComposerConversationHost? = null,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
@@ -824,8 +823,6 @@ fun ChatComposerField(
             send = { send(null) },
         )
     val voiceBusy = voice?.input?.busy == true
-    val latestVoiceBusy by rememberUpdatedState(onVoiceBusy)
-    LaunchedEffect(voiceBusy) { latestVoiceBusy(voiceBusy) }
     SideEffect { voiceInput = voice?.input }
     val recordingInPlace = voice?.input?.capture?.holding == false
     LaunchedEffect(recordingInPlace) { if (recordingInPlace) haptics(OkouHaptic.RecordStart) }
