@@ -296,7 +296,11 @@ test("chat-artifact-deletion-001 returns focus after Cancel and removes the owne
     }
     return owned ? [file, legend] : [legend];
   });
-  const more = await findNamedButton("More artifact actions", viewer);
+  const more = await waitFor(() => {
+    const button = getNamedButton("More artifact actions", viewer);
+    expect(button).toBeEnabled();
+    return button;
+  });
   click(more);
   click(await findNamedMenuItem("Delete"));
   const prompt = { name: "Delete Cove survey?" };
@@ -355,10 +359,11 @@ test("chat-artifact-deletion-004 shares a read-only attachment and offers its do
   const clipboard = context.mocks.browser.clipboardWriteText();
   const viewer = await openMessageFile(context, file);
   const share = within(viewer).getByLabelText("Share artifact");
-  expect(share).not.toBeVisible();
+  expect(share).toBeVisible();
+  expect(share).toBeEnabled();
   decision.resolve();
   await waitFor(() => {
-    return expect(share).toBeVisible();
+    expect(queryNamedButton("More artifact actions", viewer)).toBeNull();
   });
   click(share);
   await waitFor(() => {

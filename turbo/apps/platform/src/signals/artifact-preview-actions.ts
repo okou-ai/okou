@@ -23,7 +23,3 @@ export function artifactDriveCatalog(
     item$: slug === "google-drive" ? legacyDrive$ : workspaceDrive$,
   };
 }
-
-export const unresolvedArtifactPreviewAction$ = computed(() => {
-  return undefined;
-});

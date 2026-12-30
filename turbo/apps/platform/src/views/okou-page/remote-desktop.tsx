@@ -686,7 +686,7 @@ export function RemotePanelActions({
   onClose,
 }: {
   readonly sidebar?: boolean;
-  readonly popout?: string | (() => void);
+  readonly popout?: string | (() => void) | null;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -713,6 +713,8 @@ export function RemotePanelActions({
           <PanelOpenWindow aria-label={popoutLabel} onClick={popout} />
         ) : popout ? (
           <PanelOpenWindow aria-label={popoutLabel} href={popout} />
+        ) : popout === null ? (
+          <PanelOpenWindow aria-label={popoutLabel} disabled />
         ) : null
       }
       close={

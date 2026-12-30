@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -165,18 +166,27 @@ async function page(
   });
   return { ...r, ownerUrl, button, panel };
 }
-function downloadLabel(panel: HTMLElement) {
-  return panel.dataset.testid === "artifact-sidebar"
-    ? "Download artifact"
-    : "Download options";
-}
-function hiddenDownload(panel: HTMLElement) {
-  expect(queryAction("button", downloadLabel(panel), panel)).toBeNull();
+function availableTools(panel: HTMLElement) {
+  for (const name of [
+    "Download artifact",
+    "Enter fullscreen",
+    "Close artifact",
+  ]) {
+    const action = getAction("button", name, panel);
+    expect(action).toBeVisible();
+    expect(action).toBeEnabled();
+  }
 }
 async function ready(panel: HTMLElement) {
-  for (const name of [downloadLabel(panel), "More artifact actions"]) {
-    await expect(findAction("button", name, panel)).resolves.toBeVisible();
-  }
+  await waitFor(() => {
+    for (const name of [
+      "Download artifact",
+      "More artifact actions",
+      "Share artifact",
+    ]) {
+      expect(getAction("button", name, panel)).toBeEnabled();
+    }
+  });
 }
 test("A chat artifact favorites its resolved catalog identity through the existing more menu", async () => {
   const entry = await page({
@@ -273,7 +283,12 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
     expect(node).toBeDefined();
     return node!;
   });
-  hiddenDownload(side);
+  availableTools(side);
+  expect(getAction("link", "Open in a new window", side)).toHaveAttribute(
+    "href",
+    next.file.path,
+  );
+  expect(getAction("button", "More artifact actions", side)).toBeDisabled();
   hold.resolve();
   await ready(side);
   await waitFor(() => {
@@ -282,7 +297,40 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
     expect(side.querySelector("iframe")?.src).toContain(next.file.url);
   });
 });
-test("chat-artifact-action-group-002 the visible document waits for sharing before enabling the dialog toolbar", async () => {
+test("A stable reference opens in a new window before the preview grant arrives", async () => {
+  const r = resource("Field handbook");
+  mockAttachmentChat(context, {
+    chatEvents: [r.message],
+    artifacts: [r.metadata],
+  });
+  rights(r);
+  const grant = context.mocks.deferred<void>();
+  context.mocks.api(artifactReferencesContract.resolve, async ({ respond }) => {
+    await grant.promise;
+    return respond(200, {
+      url: r.file.url,
+      downloadUrl: r.file.url,
+      expiresAt: "2099-01-01T00:00:00Z",
+      filename: r.file.filename,
+      contentType: r.file.contentType,
+      target: { kind: "file", id: r.file.id },
+    });
+  });
+  await route();
+  click(await findAction("link", r.item.title));
+  const panel = await screen.findByTestId("artifact-sidebar");
+  expect(panel.querySelector("iframe")).toBeNull();
+  const link = getAction("link", "Open in a new window", panel);
+  expect(link).toHaveAttribute("href", r.file.path);
+  expect(link).toHaveAttribute("target", "_blank");
+  availableTools(panel);
+  grant.resolve();
+  await waitFor(() => {
+    expect(panel.querySelector("iframe")?.src).toContain(r.file.url);
+  });
+  expect(link).toHaveAttribute("href", r.file.path);
+});
+test("chat-artifact-action-group-002 the document toolbar stays usable while share permissions load", async () => {
   const sharing = context.mocks.deferred<void>(),
     ownerReturned = context.mocks.deferred<void>();
   const { panel } = await page({
@@ -292,15 +340,25 @@ test("chat-artifact-action-group-002 the visible document waits for sharing befo
     },
   });
   await ownerReturned.promise;
-  hiddenDownload(panel);
+  availableTools(panel);
+  const share = getAction("button", "Share artifact", panel);
+  expect(share).toBeVisible();
+  expect(share).toBeDisabled();
+  expect(getAction("link", "Open in a new window", panel)).toHaveAttribute(
+    "target",
+    "_blank",
+  );
   sharing.resolve();
   await ready(panel);
   expect(getAction("button", "Share artifact", panel)).toBeVisible();
 });
-test("chat-artifact-action-group-006 metadata unlocks actions after the document is already readable", async () => {
+test("chat-artifact-action-group-006 a reference opens independently while its metadata loads", async () => {
   const metadata = context.mocks.deferred<void>();
-  const { panel } = await page({ meta: metadata.promise });
-  hiddenDownload(panel);
+  const { panel, file } = await page({ meta: metadata.promise });
+  availableTools(panel);
+  const open = getAction("link", "Open in a new window", panel);
+  expect(open).toHaveAttribute("href", file.path);
+  expect(open).not.toHaveAttribute("href", file.url);
   metadata.resolve();
   await ready(panel);
   expect(getAction("button", "Download artifact", panel)).toBeEnabled();
@@ -314,7 +372,8 @@ test("chat-artifact-action-group-008 reopening after a pending ownership read re
       return returned.resolve();
     },
   });
-  hiddenDownload(panel);
+  availableTools(panel);
+  expect(getAction("button", "More artifact actions", panel)).toBeDisabled();
   click(await findAction("button", "Close artifact", panel));
   await waitFor(() => {
     return expect(panel).not.toBeInTheDocument();
@@ -333,7 +392,12 @@ test("chat-artifact-action-group-008 reopening after a pending ownership read re
 test("chat-artifact-action-group-012 a read-only viewer copies the reference without ownership controls", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   const { panel, ownerUrl } = await page({ readOnly: true });
-  click(await findAction("button", "Share artifact", panel));
+  const share = await waitFor(() => {
+    const button = getAction("button", "Share artifact", panel);
+    expect(button).toBeEnabled();
+    return button;
+  });
+  click(share);
   expect(clipboard.writes).toStrictEqual([ownerUrl]);
   expect(getAction("button", "Download artifact", panel)).toBeVisible();
   expect(queryAction("button", "More artifact actions", panel)).toBeNull();

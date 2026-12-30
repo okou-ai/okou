@@ -45,11 +45,13 @@ function actionId(origin: ArtifactDeletionOrigin, id: string) {
 
 export function ArtifactMoreMenu({
   target,
+  disabled,
   origin = "row",
   onOpenChange,
   children,
 }: {
   readonly target?: ArtifactSummary;
+  readonly disabled?: boolean;
   readonly origin?: ArtifactDeletionOrigin;
   readonly onOpenChange?: ComponentProps<typeof DropdownMenu>["onOpenChange"];
   readonly children?: ReactNode;
@@ -64,6 +66,7 @@ export function ArtifactMoreMenu({
     <DropdownMenu modal={false} onOpenChange={onOpenChange}>
       <ArtifactActionTooltip label={label}>
         <DropdownMenuTrigger
+          disabled={disabled}
           id={target && actionId(origin, target.id)}
           aria-label={label}
           render={
@@ -114,9 +117,13 @@ function usePreviewFavorite(
   const target = useLoadable(
     matches ? scope.target$ : emptyArtifactFavoriteTarget$,
   );
-  return target.state === "hasData" && target.data
-    ? { ...target.data, toggle$: scope.toggle$ }
-    : null;
+  return {
+    pending: matches && target.state === "loading",
+    favorite:
+      target.state === "hasData" && target.data
+        ? { ...target.data, toggle$: scope.toggle$ }
+        : null,
+  };
 }
 
 export function ArtifactLightboxFavoriteMenu({
@@ -124,10 +131,10 @@ export function ArtifactLightboxFavoriteMenu({
 }: {
   readonly url: string;
 }) {
-  const favorite = usePreviewFavorite("dialog", undefined, url);
-  return favorite ? (
-    <ArtifactMoreMenu>
-      <ArtifactFavoriteMenuItem {...favorite} />
+  const { favorite, pending } = usePreviewFavorite("dialog", undefined, url);
+  return favorite || pending ? (
+    <ArtifactMoreMenu disabled={!favorite}>
+      {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
     </ArtifactMoreMenu>
   ) : null;
 }
@@ -151,19 +158,27 @@ export function ArtifactDeleteButton({
   artifactId,
   favoriteUrl,
   origin = "sidebar",
+  pending,
   target,
 }: {
   readonly artifactId?: string;
   readonly favoriteUrl: string;
   readonly origin?: "sidebar" | "page";
+  readonly pending?: boolean;
   readonly target?: ArtifactSummary;
 }) {
   const { t } = useTranslation();
-  const favorite = usePreviewFavorite(origin, artifactId, favoriteUrl);
+  const { favorite, pending: favoritePending } = usePreviewFavorite(
+    origin,
+    artifactId,
+    favoriteUrl,
+  );
   const request = useSet(requestArtifactDeletion$);
   const signal = useViewSignal();
   if (!target && !favorite) {
-    return null;
+    return origin === "sidebar" && (pending || favoritePending) ? (
+      <ArtifactMoreMenu disabled />
+    ) : null;
   }
   return (
     <span className="inline-flex">

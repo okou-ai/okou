@@ -9,7 +9,7 @@ import {
   type GoogleWorkspaceTarget,
 } from "@okouai/core/google-workspace-conversion";
 import { isShareableArtifactReference } from "../../signals/artifact-sharing.ts";
-import { ArtifactShareMenu } from "./artifact-share-menu.tsx";
+import { ArtifactShareMenu, ShareIconButton } from "./artifact-share-menu.tsx";
 import { HostedSiteShareMenu } from "./hosted-site-share-menu.tsx";
 import {
   currentHostedSiteUrl,
@@ -196,9 +196,7 @@ export function ArtifactShareButton({
     );
   }
   if (!shareUrl) {
-    // Private artifacts have no public address. Keep the action hidden while
-    // resolving, and until explicit publication provides a share URL.
-    return null;
+    return <ShareIconButton ariaLabel={label} className={className} />;
   }
   if (isHostedSiteUrl(shareUrl)) {
     return (

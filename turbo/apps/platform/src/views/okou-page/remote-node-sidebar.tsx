@@ -261,7 +261,7 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
   const nativeAgent = selectNativeAgent(target, mac);
   // While the host confirms a switch, a generic pop-out could pick another shell.
   if (tab === "terminal" && requested && requested !== session) {
-    return undefined;
+    return null;
   }
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     if (tab === "terminal" && session && !mac?.supportsTerminalSession) {
@@ -274,8 +274,11 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
   if (tab === "agent") {
     if (nativeAgent) {
       const name = agent.name;
-      if (!nativeAgent.computersAvailable || !name) {
+      if (!nativeAgent.computersAvailable) {
         return undefined;
+      }
+      if (!name) {
+        return null;
       }
       return () => {
         openAgent(connectionId, name);
@@ -446,7 +449,7 @@ function WindowMenuItems({ fullscreen, popout, onClose }: WindowActions) {
   const view = useViewSignal();
   return (
     <>
-      {(fullscreen || popout) && <DropdownMenuSeparator />}
+      {(fullscreen || popout !== undefined) && <DropdownMenuSeparator />}
       {fullscreen && (
         <DropdownMenuItem
           onClick={() => {
@@ -459,8 +462,9 @@ function WindowMenuItems({ fullscreen, popout, onClose }: WindowActions) {
           })}
         </DropdownMenuItem>
       )}
-      {popout && (
+      {popout !== undefined && (
         <DropdownMenuItem
+          disabled={popout === null}
           render={
             typeof popout === "string" ? (
               <a href={popout} target="_blank" rel="noopener noreferrer" />
@@ -636,7 +640,7 @@ function NodeControls({
           controlling={controlling}
         />
       )}
-      {(fullscreen || others.length > 0 || popout) && (
+      {(fullscreen || others.length > 0 || popout !== undefined) && (
         <NodeOverflow
           {...navigation}
           fullscreen={fullscreen}
@@ -751,7 +755,7 @@ function browserAgentLink(
 ) {
   if (target !== undefined) {
     if (!target || target.name !== name) {
-      return undefined;
+      return null;
     }
     return (
       "/connectors?" +

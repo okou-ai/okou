@@ -13,7 +13,10 @@ import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-ca
 import { fromArtifactsPanel$ } from "../../signals/artifacts-page/artifact-location.ts";
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
-import { ArtifactSidebarContent } from "../okou-page/artifact-sidebar.tsx";
+import {
+  ArtifactPendingHeader,
+  ArtifactSidebarContent,
+} from "../okou-page/artifact-sidebar.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 
 /**
@@ -63,16 +66,20 @@ export function ArtifactCatalogSidebar() {
             return $.artifacts.sidebar.singularTitle;
           })}
         >
-          <ThreadPanelHeader
-            title={t(($) => {
-              return $.artifacts.sidebar.singularTitle;
-            })}
-            closeLabel={t(($) => {
-              return $.artifacts.actions.closeArtifact;
-            })}
-            onClose={close}
-            onBack={onBack}
-          />
+          {detail.state === "loading" ? (
+            <ArtifactPendingHeader onBack={onBack} onClose={close} />
+          ) : (
+            <ThreadPanelHeader
+              title={t(($) => {
+                return $.artifacts.sidebar.singularTitle;
+              })}
+              closeLabel={t(($) => {
+                return $.artifacts.actions.closeArtifact;
+              })}
+              onClose={close}
+              onBack={onBack}
+            />
+          )}
           <PanelBody
             scrollable={false}
             className="flex items-center justify-center p-6 text-sm text-muted-foreground"

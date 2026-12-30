@@ -62,12 +62,18 @@ export function ArtifactWindowAction({
   const { t } = useTranslation();
   const changes = useGet(hostedSiteUrlChanges$);
   const address = independentAddress(url, publication, shareUrl);
-  if (!address || new URL(address, location.origin).href === location.href) {
-    return null;
-  }
   const label = t(($) => {
     return $.artifacts.actions.openNewWindow;
   });
+  if (!address) {
+    // An authenticated upload needs a separate address, never its preview grant.
+    return authenticatedWebFile(url) ? (
+      <PanelOpenWindow aria-label={label} disabled />
+    ) : null;
+  }
+  if (new URL(address, location.origin).href === location.href) {
+    return null;
+  }
   return (
     <PanelOpenWindow
       href={currentHostedSiteUrl(address, changes)}

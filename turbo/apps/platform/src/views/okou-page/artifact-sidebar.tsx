@@ -4,7 +4,12 @@ import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import { ownedAttachment$ } from "../../signals/artifact-deletion.ts";
 import type { CatalogArtifactDetail } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
-import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
+import { Download } from "lucide-react";
+import { ShareIconButton } from "./artifact-share-menu.tsx";
+import {
+  ArtifactDeleteButton,
+  ArtifactMoreMenu,
+} from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
@@ -13,6 +18,8 @@ import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 import { useLoadable, useSet } from "ccstate-react";
 import {
   PanelHeader,
+  PanelAction,
+  PanelOpenWindow,
   PanelHeading,
   PanelTitle,
   PanelSubtitle,
@@ -68,7 +75,6 @@ type ArtifactSidebarProps = {
 
 type ArtifactSidebarContentProps = {
   readonly catalogDetail?: CatalogArtifactDetail;
-  actionsPending?: boolean;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   artifactRef: ArtifactRef;
   readOwner$?: ArtifactDownloadSyncTarget["readOwner$"];
@@ -103,7 +109,6 @@ export function ArtifactSidebar({
   return (
     <>
       <ArtifactSidebarContent
-        actionsPending={detail.state === "loading"}
         artifactRef={artifactRef}
         readOwner$={readOwner$}
         fullscreenState={fullscreenState}
@@ -158,7 +163,7 @@ function useSidebarDeletion(
     };
   }
   return {
-    pending: !!id && attachment.state === "loading",
+    pending: attachment.state === "loading",
     target:
       attachment.state === "hasData" && attachment.data?.id === id
         ? (attachment.data ?? undefined)
@@ -176,7 +181,6 @@ function readerUrl(detail: CatalogArtifactDetail | undefined, url: string) {
 
 export function ArtifactSidebarContent({
   catalogDetail,
-  actionsPending = false,
   artifactKind,
   artifactRef,
   readOwner$,
@@ -237,32 +241,50 @@ export function ArtifactSidebarContent({
       }
     >
       <ArtifactSidebarHeader
-        windowUrl={readerUrl(catalogDetail, url)}
-        actionsPending={actionsPending || deletion.pending}
-        sharePending={share.state === "loading"}
-        managementAction={
-          <ArtifactDeleteButton
-            artifactId={id}
-            favoriteUrl={url}
-            target={deletion.target}
-          />
-        }
-        shareUrl={shareUrl}
+        key={url}
         title={title}
-        filename={filename}
-        kind={kind}
-        artifactKind={displayKind}
-        contentType={file ? file.contentType : artifactRef.contentType}
         subtitle={subtitle}
         titleLink={titleLink}
-        shareAvailable={artifactRef.shareAvailable ?? true}
-        syncTarget={syncTarget}
-        url={url}
-        fullscreen={fullscreen}
+        image={kind === "image"}
         onBack={onBack}
-        onToggleFullscreen={toggleFullscreen}
         onClose={onClose}
-      />
+        fullscreen={
+          artifactSupportsFullscreen(kind) && (
+            <SidebarFullscreenAction
+              testId="artifact-sidebar-fullscreen-toggle"
+              fullscreen={fullscreen}
+              onToggleFullscreen={toggleFullscreen}
+            />
+          )
+        }
+        openWindow={
+          <ArtifactWindowAction
+            url={readerUrl(catalogDetail, url)}
+            publication={
+              displayKind === "hosted-site" ||
+              displayKind === "presentation-html"
+            }
+            shareUrl={shareUrl}
+          />
+        }
+      >
+        <ArtifactSidebarPreviewActions
+          shareUrl={shareUrl}
+          artifactKind={displayKind}
+          contentType={file ? file.contentType : artifactRef.contentType}
+          kind={kind}
+          shareAvailable={artifactRef.shareAvailable ?? true}
+          syncTarget={syncTarget}
+          filename={filename}
+          url={url}
+        />
+        <ArtifactDeleteButton
+          artifactId={id}
+          favoriteUrl={url}
+          target={deletion.target}
+          pending={deletion.pending && artifactRef.shareAvailable !== false}
+        />
+      </ArtifactSidebarHeader>
       <PanelBody scrollable={false} className="bg-background">
         <ArtifactPreviewContent
           threadId={threadId}
@@ -288,49 +310,83 @@ export function ArtifactSidebarContent({
   );
 }
 
-function ArtifactSidebarHeader({
-  windowUrl,
-  actionsPending,
-  sharePending,
-  managementAction,
-  shareUrl,
-  title,
-  filename,
-  kind,
-  artifactKind,
-  contentType,
-  subtitle,
-  titleLink,
-  shareAvailable,
-  syncTarget,
-  url,
-  fullscreen,
+/** Before selection resolves, only navigation and panel controls have a target. */
+export function ArtifactPendingHeader({
+  image,
+  attachmentId,
   onBack,
-  onToggleFullscreen,
   onClose,
 }: {
-  actionsPending: boolean;
-  sharePending: boolean;
-  windowUrl: string;
-  managementAction: ReactNode;
-  shareUrl?: string | null;
-  title: string;
-  filename: string;
-  kind?: ArtifactRef["kind"];
-  artifactKind?: ChatThreadArtifactFile["artifactKind"];
-  contentType?: string | undefined;
-  subtitle: string;
-  titleLink: ArtifactTitleLink | null;
-  shareAvailable: boolean;
-  syncTarget?: ArtifactDownloadSyncTarget;
-  url: string;
-  fullscreen: boolean;
-  onBack?: () => void;
-  onToggleFullscreen: () => void;
-  onClose: () => void;
+  readonly image?: boolean;
+  readonly attachmentId?: string;
+  readonly onBack?: () => void;
+  readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const diagram = attachmentId?.startsWith("diagram:");
+  const publication = !diagram && !attachmentId?.startsWith("file:");
+  return (
+    <ArtifactSidebarHeader
+      title={t(($) => {
+        return $.artifacts.sidebar.singularTitle;
+      })}
+      image={image}
+      onBack={onBack}
+      onClose={onClose}
+      fullscreen={<SidebarFullscreenAction fullscreen={false} />}
+      openWindow={
+        !diagram && (
+          <PanelOpenWindow
+            disabled
+            aria-label={t(($) => {
+              return $.artifacts.actions.openNewWindow;
+            })}
+          />
+        )
+      }
+    >
+      {publication && (
+        <ShareIconButton
+          ariaLabel={t(($) => {
+            return $.artifacts.actions.shareArtifact;
+          })}
+        />
+      )}
+      <PanelAction
+        disabled
+        aria-label={t(($) => {
+          return $.artifacts.actions.downloadArtifact;
+        })}
+      >
+        <Download />
+      </PanelAction>
+      {publication && <ArtifactMoreMenu disabled />}
+    </ArtifactSidebarHeader>
+  );
+}
 
+function ArtifactSidebarHeader({
+  title,
+  subtitle,
+  titleLink,
+  image,
+  fullscreen,
+  openWindow,
+  onBack,
+  onClose,
+  children,
+}: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly titleLink?: ArtifactTitleLink | null;
+  readonly image?: boolean;
+  readonly fullscreen: ReactNode;
+  readonly openWindow: ReactNode;
+  readonly onBack?: () => void;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
   return (
     <PanelHeader>
       {onBack && (
@@ -343,44 +399,16 @@ function ArtifactSidebarHeader({
       )}
       <PanelHeading>
         <PanelTitle>
-          <ArtifactTitle title={title} link={titleLink} />
+          <ArtifactTitle title={title} link={titleLink ?? null} />
         </PanelTitle>
         {subtitle && <PanelSubtitle>{subtitle}</PanelSubtitle>}
       </PanelHeading>
       <ArtifactPreviewActionGroup
-        key={url}
-        metadataPending={actionsPending}
-        shareAvailable={shareAvailable}
-        sharePending={sharePending}
-        shareUrl={shareUrl}
-        surface="sidebar"
-        url={url}
-        fullscreen={
-          kind &&
-          artifactSupportsFullscreen(kind) && (
-            <SidebarFullscreenAction
-              testId="artifact-sidebar-fullscreen-toggle"
-              fullscreen={fullscreen}
-              onToggleFullscreen={onToggleFullscreen}
-            />
-          )
-        }
-        openWindow={
-          url &&
-          !sharePending && (
-            <ArtifactWindowAction
-              url={windowUrl}
-              publication={
-                artifactKind === "hosted-site" ||
-                artifactKind === "presentation-html"
-              }
-              shareUrl={shareUrl}
-            />
-          )
-        }
+        fullscreen={fullscreen}
+        openWindow={openWindow}
         close={
           <WorkspacePanelClose
-            image={kind === "image"}
+            image={image}
             onClick={onClose}
             aria-label={t(($) => {
               return $.artifacts.actions.closeArtifact;
@@ -388,26 +416,13 @@ function ArtifactSidebarHeader({
           />
         }
       >
-        {url && (
-          <ArtifactSidebarPreviewActions
-            managementAction={managementAction}
-            shareUrl={shareUrl}
-            artifactKind={artifactKind}
-            contentType={contentType}
-            kind={kind}
-            shareAvailable={shareAvailable}
-            syncTarget={syncTarget}
-            filename={filename}
-            url={url}
-          />
-        )}
+        {children}
       </ArtifactPreviewActionGroup>
     </PanelHeader>
   );
 }
 
 function ArtifactSidebarPreviewActions({
-  managementAction,
   shareUrl,
   artifactKind,
   contentType,
@@ -417,7 +432,6 @@ function ArtifactSidebarPreviewActions({
   filename,
   url,
 }: {
-  managementAction: ReactNode;
   shareUrl?: string | null;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   contentType?: string | undefined;
@@ -453,7 +467,6 @@ function ArtifactSidebarPreviewActions({
         syncTarget={syncTarget}
         url={url}
       />
-      {managementAction}
     </>
   );
 }

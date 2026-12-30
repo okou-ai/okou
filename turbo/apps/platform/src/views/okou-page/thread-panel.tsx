@@ -26,7 +26,7 @@ import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
 import { ExternalLink } from "lucide-react";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Panel,
@@ -58,6 +58,7 @@ import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
 import {
+  ArtifactPendingHeader,
   ArtifactSidebar,
   ArtifactSidebarContent,
 } from "./artifact-sidebar.tsx";
@@ -253,13 +254,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
           return $.artifacts.sidebar.singularTitle;
         })}
       >
-        <ThreadPanelHeader
-          title={t(($) => {
-            return $.artifacts.sidebar.singularTitle;
-          })}
-          onBack={backToArtifacts}
-          onClose={close}
-        />
+        <ArtifactPendingHeader onBack={backToArtifacts} onClose={close} />
         <PanelBody scrollable={false} className="px-4 py-4">
           <Skeleton className="h-full w-full" />
         </PanelBody>
@@ -482,7 +477,7 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
 }
 
 function AttachmentPanel({ thread }: { thread: ToolPanel }) {
-  const attachment = useLastLoadable(toolAttachment$);
+  const attachment = useLoadable(toolAttachment$);
   const active = useGet(thread.panel.fullscreen$);
   const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
   const close = useClosePanel(thread.panel.close$);
@@ -493,7 +488,17 @@ function AttachmentPanel({ thread }: { thread: ToolPanel }) {
     return <ThreadArtifactUnavailable thread={thread} />;
   }
   if (attachment.state !== "hasData" || !attachment.data) {
-    return null;
+    return (
+      <Panel aria-busy>
+        <ArtifactPendingHeader
+          attachmentId={thread.panel.attachment?.id}
+          onClose={close}
+        />
+        <PanelBody scrollable={false} className="p-4">
+          <Skeleton className="h-full w-full" />
+        </PanelBody>
+      </Panel>
+    );
   }
   return (
     <ArtifactSidebar

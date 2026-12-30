@@ -24,7 +24,10 @@ import {
 } from "../../signals/chat-page/image-panel.ts";
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { ArtifactSidebarContent } from "./artifact-sidebar.tsx";
+import {
+  ArtifactPendingHeader,
+  ArtifactSidebarContent,
+} from "./artifact-sidebar.tsx";
 import { SCROLL_FADE_X_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
@@ -48,13 +51,21 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   if (!current) {
     return (
       <Panel aria-busy={loading}>
-        <ThreadPanelHeader
-          image
-          title={t(($) => {
-            return $.artifacts.sidebar.singularTitle;
-          })}
-          onClose={close}
-        />
+        {loading ? (
+          <ArtifactPendingHeader
+            image
+            attachmentId={location.imageId}
+            onClose={close}
+          />
+        ) : (
+          <ThreadPanelHeader
+            image
+            title={t(($) => {
+              return $.artifacts.sidebar.singularTitle;
+            })}
+            onClose={close}
+          />
+        )}
         <PanelBody scrollable={false} className="flex">
           {!loading && (
             <p className="m-auto text-sm text-muted-foreground">
@@ -72,7 +83,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
       artifactRef={current}
       threadId={location.threadId}
       item={detail.state === "hasData" ? detail.data : undefined}
-      actionsPending={detail.state === "loading"}
       readOwner$={readImageOwner$}
       imageCanvasSignals={imagePanelCanvas}
       imageThumbnails={

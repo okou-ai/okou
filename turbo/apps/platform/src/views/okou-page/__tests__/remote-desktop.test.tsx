@@ -1879,7 +1879,10 @@ test("Mac pop-out keeps the selected terminal mounted and sends only its confirm
   click(await findFastControl("tab", "Build"));
   click(await findFastControl("menuitem", "Logs"));
   await switching.promise;
-  expect(queryFastControl("button", "Open in a new window")).toBeNull();
+  const popout = await findFastControl("button", "Open in a new window");
+  expect(popout).toBeVisible();
+  expect(popout).toBeDisabled();
+  expect(open).not.toHaveBeenCalled();
   release.resolve();
   await waitFor(() => {
     expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });

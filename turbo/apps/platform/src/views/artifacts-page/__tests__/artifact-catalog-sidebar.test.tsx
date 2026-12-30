@@ -380,7 +380,7 @@ test("Switching catalog websites keeps a late domain read from changing the sele
   click(await findArtifactAction(first.title));
   const preview = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
-    expect(getButtonByName("Share artifact", preview)).toBeVisible();
+    expect(getButtonByName("Share artifact", preview)).toBeEnabled();
   });
   click(getButtonByName("Share artifact", preview));
   const firstMenu = await screen.findByRole("dialog", {
@@ -400,7 +400,7 @@ test("Switching catalog websites keeps a late domain read from changing the sele
   const selectedPreview = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
     expect(within(selectedPreview).getByText(second.title)).toBeInTheDocument();
-    expect(getButtonByName("Share artifact", selectedPreview)).toBeVisible();
+    expect(getButtonByName("Share artifact", selectedPreview)).toBeEnabled();
   });
   click(getButtonByName("Share artifact", selectedPreview));
   const secondMenu = await screen.findByRole("dialog", {
@@ -473,6 +473,17 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
   const loading = await screen.findByRole("complementary", {
     name: "Artifact",
   });
+  for (const name of [
+    "Share artifact",
+    "Download artifact",
+    "Enter fullscreen",
+    "Open in a new window",
+    "More artifact actions",
+  ]) {
+    const action = getButtonByName(name, loading);
+    expect(action).toBeVisible();
+    expect(action).toBeDisabled();
+  }
   click(getButtonByName("Close artifact", loading));
   await waitFor(() => {
     expect(loading).not.toBeInTheDocument();
@@ -720,7 +731,7 @@ test("Sharing follows a changed website URL from a publication notification", as
   click(await findArtifactAction(summary.title));
   const panel = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
-    expect(getButtonByName("Share artifact", panel)).toBeVisible();
+    expect(getButtonByName("Share artifact", panel)).toBeEnabled();
   });
   slug = "after-audit";
   await act(() => {
@@ -735,7 +746,7 @@ test("Sharing follows a changed website URL from a publication notification", as
   });
   const current = screen.getByTestId("artifact-sidebar");
   await waitFor(() => {
-    expect(getButtonByName("Share artifact", current)).toBeVisible();
+    expect(getButtonByName("Share artifact", current)).toBeEnabled();
   });
   click(getButtonByName("Share artifact", current));
   await expect(

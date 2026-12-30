@@ -74,7 +74,7 @@ test.each(["private", "public"] as const)(
   },
 );
 
-test("Sharing stays unavailable until the private audience is known", async () => {
+test("Share stays visible and disabled until the private audience is known", async () => {
   const release = context.mocks.deferred<void>();
   const opening = openSharing(context, {
     audience: "private",
@@ -82,7 +82,9 @@ test("Sharing stays unavailable until the private audience is known", async () =
   });
   await screen.findByTestId("artifact-sidebar");
   expect(screen.queryByRole("dialog", { name: "Share artifact" })).toBeNull();
-  expect(queryFastControl("button", "Share artifact")).toBeNull();
+  const share = queryFastControl("button", "Share artifact");
+  expect(share).toBeVisible();
+  expect(share).toBeDisabled();
   release.resolve();
   const { menu } = await opening;
   await expect(

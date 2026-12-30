@@ -217,7 +217,7 @@ export function PanelFullscreen({
 
 export function PanelOpenWindow(
   props: { "aria-label": string } & (
-    { href: string } | { onClick: () => void }
+    { href: string } | { onClick: () => void } | { disabled: true }
   ),
 ) {
   if ("href" in props) {

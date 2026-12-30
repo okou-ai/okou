@@ -669,7 +669,7 @@ test("artifact-image-viewer-002 keeps keyboard focus through the next photo's UR
       url,
       downloadUrl: url,
       expiresAt: "2099-01-01T00:00:00Z",
-      publicUrl: null,
+      publicUrl: "https://a.okou.io/" + query.file_id,
     });
   });
   vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
@@ -698,6 +698,11 @@ test("artifact-image-viewer-002 keeps keyboard focus through the next photo's UR
   expect(
     within(next).getByRole("status", { name: "Loading artifacts" }),
   ).toBeVisible();
+  expect(queryFastControl("link", "Open in a new window", viewer)).toBeNull();
+  const popout = getNamedButton("Open in a new window", viewer);
+  expect(popout).toBeVisible();
+  expect(popout).toBeDisabled();
+  expect(getNamedButton("Enter fullscreen", viewer)).toBeEnabled();
   secondUrl.resolve();
   const photo = await waitFor(() => {
     const image = within(viewer).getByTestId("artifact-sidebar-body-image");
@@ -708,6 +713,9 @@ test("artifact-image-viewer-002 keeps keyboard focus through the next photo's UR
     return image;
   });
   expect(photo).not.toBeVisible();
+  expect(
+    queryFastControl("link", "Open in a new window", viewer),
+  ).toHaveAttribute("href", "https://a.okou.io/harbor.png");
   secondDecode.resolve();
   await waitFor(() => {
     return expect(photo).toBeVisible();
