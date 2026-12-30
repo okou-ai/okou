@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import { Button } from "@okouai/ui/components/ui/button";
+import { ScrollArea, ScrollBar } from "@okouai/ui/components/ui/scroll-area";
 import { Terminal } from "lucide-react";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 
@@ -116,8 +117,8 @@ export function DeviceAuthTerminal({
   readonly children: ReactNode;
 }) {
   const mount = useSet(signInTerminals[cli]);
-  const runtime = useLoadable(terminalRuntime$);
-  const starting = loading || runtime.state === "loading";
+  const runtimeState = useLoadableState(terminalRuntime$);
+  const starting = loading || runtimeState === "loading";
   return (
     <div className="min-w-0 space-y-3">
       <div
@@ -134,24 +135,31 @@ export function DeviceAuthTerminal({
             <StartingSandbox />
           ) : (
             <>
-              <div
-                className="group/transcript min-h-0 flex-1 overflow-y-auto"
-                onWheelCapture={(event) => {
-                  // Let the browser scroll the transcript before Ghostty consumes the wheel.
-                  event.stopPropagation();
-                }}
-              >
-                {runtime.state === "hasData" && (
-                  <div
-                    ref={mount}
-                    aria-hidden="true"
-                    className="relative min-w-0 overflow-hidden"
-                  />
-                )}
-                <div className="space-y-2 text-sm text-on-filled group-has-[canvas]/transcript:sr-only">
-                  {fallback}
-                </div>
-              </div>
+              <ScrollArea.Root className="group/transcript -mr-3 min-h-0 flex-1">
+                <ScrollArea.Viewport
+                  focusable="native"
+                  className="h-full pr-3"
+                  onWheelCapture={(event) => {
+                    // Let the browser scroll the transcript before Ghostty consumes the wheel.
+                    event.stopPropagation();
+                  }}
+                >
+                  {/* Keep the previous canvas width from sizing the host during a resize. */}
+                  <ScrollArea.Content className="@container">
+                    {runtimeState === "hasData" && (
+                      <div
+                        ref={mount}
+                        aria-hidden="true"
+                        className="relative min-w-0 overflow-hidden"
+                      />
+                    )}
+                    <div className="space-y-2 text-sm text-on-filled group-has-[canvas]/transcript:sr-only">
+                      {fallback}
+                    </div>
+                  </ScrollArea.Content>
+                </ScrollArea.Viewport>
+                <ScrollBar />
+              </ScrollArea.Root>
               {input}
             </>
           )}

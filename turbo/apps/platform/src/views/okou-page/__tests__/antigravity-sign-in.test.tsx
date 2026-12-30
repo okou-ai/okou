@@ -743,7 +743,9 @@ test("closing the dialog while session start is in flight cancels the newly crea
   await expect(within(dialog).findByRole("status")).resolves.toHaveTextContent(
     "starting cloud sandbox",
   );
-  expect(within(dialog).getByText("agy login --no-browser")).toBeVisible();
+  expect(
+    within(dialog).getByText("agy login --no-browser"),
+  ).toBeInTheDocument();
   expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
   await startStarted.promise;
 

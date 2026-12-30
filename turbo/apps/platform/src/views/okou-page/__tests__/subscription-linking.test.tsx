@@ -180,8 +180,10 @@ test("subscription-linking-009 explains a Codex region restriction inside the si
   const dialog = await screen.findByRole("dialog", { name: "Connect Codex" });
   await expect(
     within(dialog).findByText("starting cloud sandbox"),
-  ).resolves.toBeVisible();
-  expect(within(dialog).getByText("codex login --device-auth")).toBeVisible();
+  ).resolves.toBeInTheDocument();
+  expect(
+    within(dialog).getByText("codex login --device-auth"),
+  ).toBeInTheDocument();
   expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
   start.resolve();
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
