@@ -179,6 +179,60 @@ fn live_preview_reconciles_chunks_to_one_durable_block() {
 }
 
 #[test]
+fn assistant_message_ids_separate_background_progress_from_the_final_answer() {
+    let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
+    let mut projector = EventProjector::new(MODEL, Some(output));
+    projector.begin_session(SESSION_ID.into());
+    let text = |id: &str, delta: &str| {
+        session_update(json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": id,
+            "content": {"type": "text", "text": delta},
+        }))
+    };
+
+    let mut events = Vec::new();
+    for update in [
+        session_update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "bg", "name": "run_command",
+            "status": "in_progress",
+        })),
+        text("progress", "Wait"),
+        text("progress", "ing"),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "bg", "status": "completed",
+        })),
+        agent_text("."),
+        session_update(json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": null,
+            "content": {"type": "text", "text": "\n"},
+        })),
+        text("answer", "Done."),
+    ] {
+        events.extend(projector.project_notification(&update).unwrap());
+    }
+    events.extend(projector.record_prompt_response(&json!({"stopReason": "end_turn"})));
+    let [_, _, progress, answer] = events.as_slice() else {
+        panic!("expected tool use, result and two messages, got {events:?}");
+    };
+    assert_eq!(progress["message"]["content"][0]["text"], "Waiting.\n");
+    assert_eq!(answer["message"]["content"][0]["text"], "Done.");
+    assert_ne!(progress["runEventId"], answer["runEventId"]);
+    let mut previews = std::collections::HashMap::<_, String>::new();
+    while let Ok(chunk) = chunks.try_recv() {
+        previews
+            .entry(chunk.run_event_id)
+            .or_default()
+            .push_str(&chunk.delta);
+    }
+    for message in [progress, answer] {
+        let id = message["runEventId"].as_str().unwrap();
+        assert_eq!(message["message"]["content"][0]["text"], previews[id]);
+    }
+    let (terminal, _) = projector.finish_settled();
+    assert_eq!(terminal[0]["result"], "Done.");
+}
+
+#[test]
 fn tool_call_and_update_project_to_tool_use_and_tool_result() {
     let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
