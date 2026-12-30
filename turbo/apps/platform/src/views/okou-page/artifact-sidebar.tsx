@@ -323,8 +323,9 @@ export function ArtifactPendingHeader({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
+  // A file ID can name a published artifact or a private upload. Only an
+  // inline diagram is known to lack publication actions before lookup.
   const diagram = attachmentId?.startsWith("diagram:");
-  const publication = !diagram && !attachmentId?.startsWith("file:");
   return (
     <ArtifactSidebarHeader
       title={t(($) => {
@@ -345,7 +346,7 @@ export function ArtifactPendingHeader({
         )
       }
     >
-      {publication && (
+      {!diagram && (
         <ShareIconButton
           ariaLabel={t(($) => {
             return $.artifacts.actions.shareArtifact;
@@ -360,7 +361,7 @@ export function ArtifactPendingHeader({
       >
         <Download />
       </PanelAction>
-      {publication && <ArtifactMoreMenu disabled />}
+      {!diagram && <ArtifactMoreMenu disabled />}
     </ArtifactSidebarHeader>
   );
 }

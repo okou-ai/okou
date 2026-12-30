@@ -248,9 +248,16 @@ test("a late attachment failure cannot replace a newer preview in the same chat"
   const later = await findAction("button", "Open text preview for later.txt");
   click(earlier);
   await started.promise;
+  const share = await findAction("button", "Share artifact");
+  expect(share).toBeVisible();
+  expect(share).toBeDisabled();
+  await expect(
+    findAction("button", "Open in a new window"),
+  ).resolves.toBeDisabled();
   click(later);
   const preview = await screen.findByTestId("artifact-sidebar");
   await within(preview).findByText("Latest notes");
+  expect(queryAction("button", "Share artifact", preview)).toBeNull();
   await act(async () => {
     release.resolve();
     await returned.promise;
