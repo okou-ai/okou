@@ -1030,8 +1030,7 @@
         "sharedWorkflows": "Workflows d’équipe et webhooks",
         "supportPriority": "Assistance prioritaire",
         "teamCompliance": "SOC 2 Type II en cours · Conforme au GDPR et au CCPA/CPRA",
-        "templates": "Modèles prêts à l’emploi ou personnels",
-        "voiceInput": "Voix : {{requests}} requêtes, {{minutes}} min/jour"
+        "templates": "Modèles prêts à l’emploi ou personnels"
       },
       "legacy": "Historique",
       "loadError": "Impossible de charger le statut de facturation.",

@@ -255,17 +255,6 @@ function planName(tier: UsagePackPlanTier): string {
       });
 }
 
-/* Both caps are printed. ORG_PLAN_ENTITLEMENT_TIER_VALUES gives Pro and Team
-   exactly five differing fields, and audioDailyDurationSeconds is one of them,
-   so a column that hid it would be dropping a fifth of what the upgrade buys. */
-function planVoiceRequests(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 300 : 500;
-}
-
-function planVoiceMinutes(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 200 : 500;
-}
-
 function legacyPlanMonthlyCredits(tier: UsagePackPlanTier): number {
   return tier === "pro" ? 20_000 : 120_000;
 }
@@ -1034,18 +1023,6 @@ function planHighlights(
   ];
 }
 
-function teamVoiceDetails(numberFormat: Intl.NumberFormat): string {
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.highlights.voiceInput;
-    },
-    {
-      minutes: numberFormat.format(planVoiceMinutes("team")),
-      requests: numberFormat.format(planVoiceRequests("team")),
-    },
-  );
-}
-
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
   return tier === "team"
     ? i18n.t(
@@ -1080,32 +1057,29 @@ function PlanHighlights({
     const securityControl = `${verificationTitle} · ${i18n.t(($) => {
       return $.settings.workspace.security.computerLimit;
     })}`;
-    const teamTail = [
-      teamVoiceDetails(numberFormat),
-      i18n.t(($) => {
-        return $.billing.plans.highlights.teamCompliance;
-      }),
-    ];
+    const teamCompliance = i18n.t(($) => {
+      return $.billing.plans.highlights.teamCompliance;
+    });
     if (entryPoint === "workspace_security") {
       highlights = [
         securityControl,
         ...baseHighlights,
         fullAuditLogs,
-        ...teamTail,
+        teamCompliance,
       ];
     } else if (entryPoint === "audit_upgrade") {
       highlights = [
         fullAuditLogs,
         ...baseHighlights,
         securityControl,
-        ...teamTail,
+        teamCompliance,
       ];
     } else {
       highlights = [
         ...baseHighlights,
         fullAuditLogs,
         securityControl,
-        ...teamTail,
+        teamCompliance,
       ];
     }
   } else {

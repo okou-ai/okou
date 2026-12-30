@@ -7,6 +7,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createChatCapabilityHelpers,
   RUN_PATH,
+  withDictation,
 } from "./chat-capability-test-helpers.ts";
 import { findEnabledButton, queryButton } from "./chat-run-test-fixtures.ts";
 const context = testContext();
@@ -72,7 +73,7 @@ async function record(
     return respond(200, { text: body.segments.join(" ") });
   });
   createChatCapabilityHelpers(context).installCapabilityChat({ events: [] });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findEnabledButton("Voice input"));
   const stop = await findEnabledButton("Transcribe");
@@ -182,7 +183,7 @@ test("An empty microphone frame leaves recording in startup until the first samp
     },
     finalPcmSamples: new Float32Array(0),
   });
-  await setupPage({ context, path: "/" });
+  await setupPage({ context, path: "/", featureSwitches: withDictation });
   click(await findEnabledButton("Voice input"));
   const emit = await microphone.promise;
   act(() => {

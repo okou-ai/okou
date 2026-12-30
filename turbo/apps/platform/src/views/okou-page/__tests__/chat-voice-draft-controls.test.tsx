@@ -38,6 +38,7 @@ import {
   createChatCapabilityHelpers,
   RUN_PATH,
   completedConversation,
+  withDictation,
 } from "./chat-capability-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
@@ -100,7 +101,7 @@ test("chat-capability-voice-draft-loading-001 the tray opens with the microphone
       });
     },
   );
-  await setupPage({ context, path: "/" });
+  await setupPage({ context, path: "/", featureSwitches: withDictation });
   const start = await findAction("button", "Voice input");
   await waitFor(() => {
     return expect(start).toBeEnabled();
@@ -181,7 +182,7 @@ async function startRecording(
       microphone.emit = emit;
     },
   });
-  await setupPage({ context, path: "/" });
+  await setupPage({ context, path: "/", featureSwitches: withDictation });
   click(await findEnabledControl("Voice input"));
   const emit = await waitFor(() => {
     if (!microphone.emit) {
@@ -356,7 +357,9 @@ test("Discarding during a stalled upload lets the user record again before serve
   act(() => {
     microphone.emit?.(new Float32Array(4096).fill(0.25));
   });
-  await expect(findEnabledControl("Transcribe")).resolves.toBeInTheDocument();
+  await expect(
+    findEnabledControl("Send recording"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("chat-capability-voice-polish-001 polishes the earlier speech without the recording's silent final second", async () => {
@@ -383,7 +386,7 @@ test("chat-capability-voice-polish-001 polishes the earlier speech without the r
     return respond(200, { text: body.segments.join(" ") });
   });
   createChatCapabilityHelpers(context).installCapabilityChat({ events: [] });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findEnabledButton("Voice input"));
   click(await findEnabledButton("Transcribe"));
@@ -397,7 +400,7 @@ async function openConversation() {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("The launch plan has been approved.", reply),
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   await screen.findByText(reply);
   return await screen.findByRole("textbox", { name: "Message" });
 }
@@ -534,7 +537,11 @@ test.each(["acknowledged", "lost", "rejected"] as const)(
         });
       },
     );
-    await setupPage({ context, path: RUN_PATH });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      featureSwitches: withDictation,
+    });
     await screen.findByText("Ready for Opus.");
     click(await findEnabledButton("Voice input"));
     const attach = await findEnabledButton("Attach audio");
@@ -635,7 +642,7 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
       size: 54,
     });
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   await screen.findByText("Ready for the recording.");
   await screen.findByRole("textbox", { name: "Message" });
   click(await findEnabledButton("Voice input"));
@@ -758,7 +765,7 @@ test("voice-draft-audio-016 Transcribe and the shortcut transcribe to text while
     ],
   });
 
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   await screen.findByText("Ready for dual voice actions.");
   const editor = await screen.findByRole("textbox", { name: "Message" });
 
@@ -819,7 +826,7 @@ test("A voice message counts down its last minute in place of the clock", async 
   await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Ready for a long voice message.");
   click(await findEnabledButton("Voice input"));
-  await findEnabledButton("Transcribe");
+  await findEnabledButton("Send recording");
 
   const countdown = await screen.findByText(/^0:\d{2} left$/u);
   const tray = countdown.closest<HTMLElement>("[data-composer-voice-tray]");
@@ -896,11 +903,7 @@ test.each(["click", "shortcut"] as const)(
     });
     context.mocks.browser.voiceInput({ rms: 0.2 });
     mockVoiceUploads([fileId]);
-    await setupPage({
-      context,
-      path: RUN_PATH,
-      featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
-    });
+    await setupPage({ context, path: RUN_PATH });
     await screen.findByText("Ready for voice messages.");
     const text = "Please review the recording.";
     if (trigger === "shortcut") {
@@ -954,11 +957,7 @@ test("voice-only recording queues during an active run and ignores the shortcut 
     await upload.promise;
     return new HttpResponse(null, { status: 200 });
   });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
-  });
+  await setupPage({ context, path: RUN_PATH });
   await findEnabledButton("Stop");
   click(await findEnabledButton("Voice input"));
   click(await findEnabledButton("Send recording"));
@@ -993,11 +992,7 @@ test("voice-only recording keeps the send action after an upload failure and ret
   mockVoiceUploads([fileId], () => {
     return uploadUnavailable;
   });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
-  });
+  await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Ready to send audio.");
   click(await findEnabledButton("Voice input"));
   const send = await findEnabledButton("Send recording");
@@ -1066,7 +1061,7 @@ test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after 
     return respond(200, { text: "Recovered as text." });
   });
 
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   await screen.findByText("Ready for upload recovery.");
   const editor = await screen.findByRole("textbox", { name: "Message" });
 
@@ -1181,7 +1176,7 @@ test("aggregates consecutive recordings into one voice slot and submits them in 
   context.mocks.browser.voiceInput({ rms: 0.2 });
   mockVoiceUploads([firstFileId, secondFileId]);
 
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   await screen.findByText("Ready for multi-clip voice.");
   const editor = await screen.findByRole("textbox", { name: "Message" });
   const card = editor.closest<HTMLElement>('[data-slot="chat-composer-card"]');
@@ -1225,6 +1220,7 @@ async function visitAs(id: string) {
     context: app,
     path: "/",
     auth: { user: { id, fullName: id } },
+    featureSwitches: withDictation,
   });
   return app;
 }
@@ -1343,7 +1339,7 @@ async function startMeteredVoiceInput(
       error: { code: "NOT_FOUND", message: "No managed plan" },
     });
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
   click(await findEnabledButton("Voice input"));
 }
 
@@ -1465,7 +1461,10 @@ async function transcribeInSplitChat(title: string) {
     context,
     ...pageOptions,
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}&pnl_pinned=1`,
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: {
+      ...withDictation,
+      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+    },
   });
   const chat = await findVoiceChat(title);
   click(await findEnabledButton("Voice input", chat));

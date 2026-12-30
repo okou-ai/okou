@@ -39,6 +39,7 @@ import {
   completedConversation,
   createChatCapabilityHelpers,
   selectPassage,
+  withDictation,
 } from "./chat-capability-test-helpers.ts";
 import { parseChatClipboardPayload } from "./chat-clipboard-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -911,7 +912,7 @@ test("Include the final worklet chunk before transcribing", async () => {
   context.mocks.api(voiceIoPolishSegmentsContract.post, ({ respond }) => {
     return respond(200, { text: "Ship the build." });
   });
-  await setupPage({ context, path: "/" });
+  await setupPage({ context, path: "/", featureSwitches: withDictation });
   click(await findEnabledControl("Voice input"));
   const emit = await waitFor(() => {
     if (!microphone.emit) {
@@ -989,7 +990,11 @@ test("A restored two-part recording uses both saved transcripts while the transc
     return respond(200, { text: body.segments.join(" | ") });
   });
   const original = createTestRuntime(context);
-  await setupPage({ context: original, path: "/" });
+  await setupPage({
+    context: original,
+    path: "/",
+    featureSwitches: withDictation,
+  });
   click(await findEnabledControl("Voice input"));
   click(await findEnabledControl("Transcribe"));
   await firstPolish.promise;
@@ -999,7 +1004,7 @@ test("A restored two-part recording uses both saved transcripts while the transc
   cleanup();
   original.dispose();
   accepting = true;
-  await setupPage({ context, path: "/" });
+  await setupPage({ context, path: "/", featureSwitches: withDictation });
   click(await findEnabledControl("Transcribe"));
   const result = labels.join(" | ");
   await expect(screen.findByText(result)).resolves.toBeInTheDocument();
@@ -1032,7 +1037,11 @@ test("A reopened recording that lacks a completed transcript uses the recovered 
     return respond(200, { text: body.segments.join(" ") });
   });
   const first = createTestRuntime(context);
-  await setupPage({ context: first, path: "/" });
+  await setupPage({
+    context: first,
+    path: "/",
+    featureSwitches: withDictation,
+  });
   click(await findEnabledControl("Voice input"));
   click(await findEnabledControl("Transcribe"));
   await waitFor(() => {
@@ -1041,7 +1050,7 @@ test("A reopened recording that lacks a completed transcript uses the recovered 
   cleanup();
   first.dispose();
   restored = true;
-  await setupPage({ context, path: "/" });
+  await setupPage({ context, path: "/", featureSwitches: withDictation });
   click(await findEnabledControl("Transcribe"));
   await expect(
     screen.findByText("Recovered from audio"),
@@ -1097,7 +1106,12 @@ test("A saved recording longer than one polish request restores the entire trans
     polish.resolve();
     return respond(200, { text: segments.join(" ") });
   });
-  await setupPage({ context, auth: chatListAuth(917), path: "/" });
+  await setupPage({
+    context,
+    auth: chatListAuth(917),
+    path: "/",
+    featureSwitches: withDictation,
+  });
   click(await findEnabledControl("Transcribe"));
   await polish.promise;
   await waitFor(() => {

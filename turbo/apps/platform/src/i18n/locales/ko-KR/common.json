@@ -1019,8 +1019,7 @@
         "sharedWorkflows": "팀 공유 워크플로 및 Webhook 트리거",
         "supportPriority": "우선 지원",
         "teamCompliance": "SOC 2 Type II 진행 중 · GDPR 및 CCPA/CPRA 준수",
-        "templates": "기본 및 맞춤 템플릿",
-        "voiceInput": "음성: 하루 {{requests}}회, {{minutes}}분"
+        "templates": "기본 및 맞춤 템플릿"
       },
       "legacy": "기존",
       "loadError": "청구 상태를 불러올 수 없습니다.",

@@ -1022,8 +1022,7 @@
         "sharedWorkflows": "Team-Workflows & Webhook-Trigger",
         "supportPriority": "Priorisierter Support",
         "teamCompliance": "SOC 2 Type II in Bearbeitung · GDPR- und CCPA/CPRA-konform",
-        "templates": "Fertige & eigene Vorlagen",
-        "voiceInput": "Sprache: {{requests}} Anfragen, {{minutes}} Min./Tag"
+        "templates": "Fertige & eigene Vorlagen"
       },
       "legacy": "Legacy",
       "loadError": "Der Abrechnungsstatus konnte nicht geladen werden.",
