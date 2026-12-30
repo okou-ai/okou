@@ -262,7 +262,7 @@ fun ForYouScreen(
     isCurrentDestination: () -> Boolean,
     hasDirectionInput: (String) -> Boolean,
     attemptedOption: (String) -> String?,
-    onRetry: () -> Unit = model::load,
+    onRetry: (() -> Unit)? = null,
     directionEditor:
         @Composable
         (
@@ -386,7 +386,7 @@ fun ForYouScreen(
                         room,
                         inset,
                         maxHeight,
-                        retry = onRetry,
+                        retry = onRetry ?: model::load,
                     ) { front, selected ->
                         val cardId = front.card.id
                         pages.cardPositions.Content(cardId) {

@@ -1007,7 +1007,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 ?.entry(ComposerTarget(suggestionId = cardId))
                                 ?.suggestionOption
                         },
-                        onRetry = if (startupFailed) inputs.retryStartup else forYou::load,
+                        onRetry = inputs.retryStartup.takeIf { startupFailed },
                     ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
                         if (composer != null) {
                             WorkspaceForYouEditor(
