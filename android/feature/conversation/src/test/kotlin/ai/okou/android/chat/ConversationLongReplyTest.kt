@@ -348,8 +348,9 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     private fun checkStreamedTableScroll(append: Boolean) {
-        val wide = "W".repeat(12)
-        var body by mutableStateOf("| $wide | $wide | $wide | Last |\n| --- | --- | --- | --- |")
+        // Cell padding alone pushes the last column past the 320dp viewport.
+        val table = "| X ".repeat(14) + "| Last |\n" + "| --- ".repeat(15) + "|"
+        var body by mutableStateOf(table)
         var streaming by mutableStateOf(true)
         val position = LazyListState()
         compose.setOkouContent {
