@@ -98,7 +98,8 @@ class ConversationRunUsageStore(
 
     fun hide(viewport: Any) {
         if (this.viewport !== viewport) return
-        endViewport()
+        // Pause and share selection replace the viewport within the same authorized history.
+        endViewport(keepRetries = authorized())
         publish()
     }
 
@@ -121,13 +122,15 @@ class ConversationRunUsageStore(
         publish()
     }
 
-    private fun endViewport() {
+    private fun endViewport(keepRetries: Boolean = false) {
         request?.cancel()
         request = null
         viewport = null
         visible = emptyList()
-        failures.clear()
-        retries.clear()
+        if (!keepRetries) {
+            failures.clear()
+            retries.clear()
+        }
         releaseUnusedRevision()
     }
 

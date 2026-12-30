@@ -113,6 +113,84 @@ class ConversationRunUsageRetryTest {
     }
 
     @Test
+    fun pauseAndShareSelectionPreserveTheDeadlineAndAttemptBudget() = runTest {
+        val reads = mutableListOf<Long>()
+        val store = showRun { _, _ ->
+            reads += currentTime
+            throw httpError(429, retryAfter = 5)
+        }
+
+        advanceTimeBy(1_000)
+        store.hide(viewport)
+        advanceTimeBy(1_000)
+        val resumed = Any()
+        store.show("chat", resumed, listOf("run"))
+
+        advanceTimeBy(4_000)
+        store.hide(resumed)
+        store.invalidate("chat")
+        advanceTimeBy(1_000)
+        val afterSharing = Any()
+        store.show("chat", afterSharing, listOf("run"))
+        advanceUntilIdle()
+
+        store.hide(afterSharing)
+        store.show("chat", Any(), listOf("run"))
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 5_000L, 10_000L), reads)
+        assertEquals(RunUsageResult(1L, null), store.state.value.results["run"])
+        store.close()
+    }
+
+    @Test
+    fun retryDueWhileHiddenWaitsForTheNextVisibleViewport() = runTest {
+        val reads = mutableListOf<Long>()
+        val store = showRun { _, _ ->
+            reads += currentTime
+            if (reads.size == 1) throw httpError(429, retryAfter = 5)
+            mapOf("run" to amount)
+        }
+
+        advanceTimeBy(1_000)
+        store.hide(viewport)
+        advanceTimeBy(6_000)
+        assertEquals(listOf(0L), reads)
+        store.show("chat", Any(), listOf("run"))
+        runCurrent()
+        assertEquals(listOf(0L, 7_000L), reads)
+        assertEquals(RunUsageResult(0L, amount), store.state.value.results["run"])
+        store.close()
+    }
+
+    @Test
+    fun retryStateEndsWithTheRunHistoryOrAuthorization() = runTest {
+        fun verify(authorizedOnHide: Boolean = true, remove: (ConversationRunUsageStore) -> Unit) {
+            var authorized = true
+            var calls = 0
+            val store =
+                showRun(authorized = { authorized }) { _, _ ->
+                    if (++calls == 1) throw httpError(429, retryAfter = 60)
+                    mapOf("run" to amount)
+                }
+            advanceTimeBy(1_000)
+            authorized = authorizedOnHide
+            store.hide(viewport)
+            remove(store)
+            authorized = true
+            store.historyChanged("chat", setOf("run"))
+            store.show("chat", Any(), listOf("run"))
+            runCurrent()
+            assertEquals(RunUsageResult(0L, amount), store.state.value.results["run"])
+            store.close()
+        }
+
+        verify { it.historyChanged("chat", emptySet()) }
+        verify { it.historyChanged("another", setOf("run")) }
+        verify { it.forget("chat") }
+        verify(authorizedOnHide = false) {}
+    }
+
+    @Test
     fun invalidationDuringAMixedBatchDoesNotRestartExhaustedRuns() = runTest {
         val reads = mutableListOf<Pair<Long, List<String>>>()
         val mixed = CompletableDeferred<Unit>()
@@ -220,12 +298,13 @@ class ConversationRunUsageRetryTest {
 
     private fun TestScope.showRun(
         visible: List<String> = listOf("run"),
+        authorized: () -> Boolean = { true },
         service: ConversationRunUsageService,
     ) =
         ConversationRunUsageStore(
                 service = service,
                 scope = this,
-                authorized = { true },
+                authorized = authorized,
                 onFailure = {},
                 onDenied = { _, error -> throw error },
                 clock = testScheduler.timeSource,
