@@ -525,8 +525,7 @@ const sendNewThreadMessage$ = command(
       request,
       { threadId, clientEventId, chatThreadEventId },
       {
-        waitForCreation:
-          !createFirst && !!features[FeatureSwitchKey.RealtimeDrafts],
+        waitForCreation: !createFirst,
         modelSelection: resolvedModelSelection,
         userMessage: annotatedUserMessage,
       },
