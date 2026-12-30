@@ -1,7 +1,14 @@
 import { canOpenViewer, thisMac$ } from "./desktop-computer.ts";
-import { panelCollapsed$, panelSession$ } from "./chat-page/panel-location.ts";
+import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
 import {
+  panelCollapsed$,
+  panelParams,
+  panelSession$,
+} from "./chat-page/panel-location.ts";
+import {
+  panelRouteParams$,
   panelSearchParams$,
+  updatePanelParams$,
   replacePanelParams$,
   updateSearchParams$,
 } from "./route.ts";
@@ -72,6 +79,28 @@ const selectProject$ = command(({ get, set }, id: string | null) => {
 });
 const cwd$ = computed((get) => {
   return get(project$)?.path ?? undefined;
+});
+
+const switchDevice$ = command(({ get, set }, connectionId: string) => {
+  const current = get(remotePanel$);
+  if (
+    !get(workspaceModeEnabled$) ||
+    !current ||
+    current.connectionId === connectionId
+  ) {
+    return;
+  }
+  // Preserve the panel context, but never carry a project, file or session across hosts.
+  const params = get(panelRouteParams$);
+  set(
+    updatePanelParams$,
+    panelParams({
+      type: "dashboard",
+      connectionId,
+      threadId: params.get("pnl_threadId") ?? undefined,
+      pinned: params.get("pnl_pinned") ?? undefined,
+    }),
+  );
 });
 
 function createNodePanel() {
@@ -148,6 +177,7 @@ function createNodePanel() {
       );
       await set(dashboard.start$, id, signal);
     }),
+    switchDevice$,
     checkMacAccess$: command(({ get, set }) => {
       const target = get(remotePanel$);
       if (!target) {
