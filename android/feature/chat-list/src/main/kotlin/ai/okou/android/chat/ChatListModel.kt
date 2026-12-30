@@ -1534,6 +1534,17 @@ class ChatListModel(
         if (resetCompletedActivity) completedActivityReconciliation = Any()
         if (!needsListRead || listRetry != null) return
         pendingListRetry?.let {
+            val previous = mutable.value
+            mutable.value =
+                previous.copy(
+                    listPhase =
+                        if (previous.listPhase == ChatReadPhase.Loading) previous.listPhase
+                        else ChatReadPhase.Failed,
+                    listReadFailure = ChatListReadFailure.Retrying,
+                    listSkeletonStartedAt =
+                        previous.listSkeletonStartedAt
+                            ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
+                )
             scheduleListRetry(it.atMillis)
             return
         }
@@ -1675,9 +1686,12 @@ class ChatListModel(
                         resetListReadFailures()
                     }
                     if (needsListRead && retryScope !== listReadScope) {
+                        val retryPending = listRetry != null
                         state.copy(
-                            listPhase = settledListPhase(state),
-                            listSkeletonStartedAt = null,
+                            listPhase =
+                                if (retryPending) ChatReadPhase.Failed else settledListPhase(state),
+                            listSkeletonStartedAt =
+                                state.listSkeletonStartedAt.takeIf { retryPending },
                         )
                     } else {
                         failed.copy(
@@ -1723,9 +1737,11 @@ class ChatListModel(
                                 previous = listRetryDeadline,
                             )
                     }
+                    val retryPending = needsListRead && listRetry != null
                     state.copy(
-                        listPhase = settledListPhase(state),
-                        listSkeletonStartedAt = null,
+                        listPhase =
+                            if (retryPending) ChatReadPhase.Failed else settledListPhase(state),
+                        listSkeletonStartedAt = state.listSkeletonStartedAt.takeIf { retryPending },
                     )
                 }
             }

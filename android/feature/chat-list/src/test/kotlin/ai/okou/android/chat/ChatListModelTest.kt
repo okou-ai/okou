@@ -157,6 +157,87 @@ internal class ChatListModelTest : ChatListTestFixture() {
         }
 
     @Test
+    fun returningDuringAListServerWaitRestoresRetryingAndSkeletonState() =
+        catchUpModelTest { service, model ->
+            var attempts = 0
+            service.listRead = {
+                if (++attempts == 1) throw httpError(429, retryAfter = 9)
+                page()
+            }
+            refreshList(model)
+            assertEquals(Phase.Failed, model.state.listPhase)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+            assertNotNull(model.state.listSkeletonStartedAt)
+
+            advanceAndRun(1_000)
+            model.activityForegroundChanged(false)
+            assertEquals(Phase.Idle, model.state.listPhase)
+            assertNull(model.state.listReadFailure)
+            assertNull(model.state.listSkeletonStartedAt)
+
+            advanceAndRun(1_000)
+            runStep { model.activityForegroundChanged(true) }
+            assertEquals(1, attempts)
+            assertEquals(Phase.Failed, model.state.listPhase)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+            assertNotNull(model.state.listSkeletonStartedAt)
+
+            model.activityForegroundChanged(false)
+            assertEquals(Phase.Idle, model.state.listPhase)
+            assertNull(model.state.listReadFailure)
+            assertNull(model.state.listSkeletonStartedAt)
+
+            advanceAndRun(1_000)
+            runStep { model.activityForegroundChanged(true) }
+            assertEquals(1, attempts)
+            assertEquals(Phase.Failed, model.state.listPhase)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+            assertNotNull(model.state.listSkeletonStartedAt)
+
+            advanceAndRun(6_000)
+            assertEquals(2, attempts)
+            assertEquals(Phase.Ready, model.state.listPhase)
+            assertNull(model.state.listReadFailure)
+            assertNull(model.state.listSkeletonStartedAt)
+        }
+
+    @Test
+    fun lateWriteReadbackFailureKeepsReArmedListRetryingState() =
+        refreshedModelTest(ArchiveService()) { service, model ->
+            val readbackGate = SuspendGate()
+            var attempts = 0
+            service.beforeEvents = {
+                when (++attempts) {
+                    1 -> throw httpError(429, retryAfter = 9)
+                    2 -> readbackGate.hold()
+                }
+            }
+            refreshList(model)
+            advanceAndRun(1_000)
+            runRowAction(model, Action.Archive)
+            assertTrue(readbackGate.started.isCompleted)
+            model.activityForegroundChanged(false)
+            advanceAndRun(1_000)
+            runStep { model.activityForegroundChanged(true) }
+            assertEquals(Phase.Loading, model.state.listPhase)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+            assertNotNull(model.state.listSkeletonStartedAt)
+
+            reject(readbackGate.release, httpError(503))
+            assertEquals(2, attempts)
+            assertEquals(Phase.Failed, model.state.listPhase)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+            assertNotNull(model.state.listSkeletonStartedAt)
+
+            advanceAndRun(7_000)
+            assertEquals(3, attempts)
+            assertEquals(Phase.Ready, model.state.listPhase)
+            assertNull(model.state.listReadFailure)
+            assertNull(model.state.listSkeletonStartedAt)
+            assertTrue(model.state.confirmedThread(CHAT_PERSONAL).archived)
+        }
+
+    @Test
     fun initialReadsReceivingRetryAfterWhileHiddenKeepTheirServerWaitsOnReturn() =
         catchUpModelTest { service, model ->
             val listGate = gate()
