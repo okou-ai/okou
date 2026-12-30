@@ -626,15 +626,12 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
         }
 
     @Test
-    fun deferredTemporaryFailureSuppressesIntermediateNoticeUntilQueuedRefreshSettles() =
+    fun queuedAccountInvalidationsSettleAtExhaustionAndALaterEventRecovers() =
         withSettingsApi { api, _ ->
             val seed = api.service.recoverySubscriptions()
             val recovered =
                 ModelAccountSubscriptions(seed.subscriptions.map { it.copy(planType = "plus") })
-            val firstFinalAttemptGate = SuspendGate()
-            val recoveryFollowUpGate = SuspendGate()
-            val secondFinalAttemptGate = SuspendGate()
-            val failingFollowUpGate = SuspendGate()
+            val last = SuspendGate()
             var reads = 0
             val service = api.withAccountReads {
                 when (++reads) {
@@ -642,99 +639,34 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
                     2,
                     3 -> throw httpError(503)
                     4 -> {
-                        firstFinalAttemptGate.hold()
+                        last.hold()
                         throw httpError(503)
                     }
-                    5 -> {
-                        recoveryFollowUpGate.hold()
-                        recovered
-                    }
-                    6,
-                    7 -> throw httpError(503)
-                    8 -> {
-                        secondFinalAttemptGate.hold()
-                        throw httpError(503)
-                    }
-                    9 -> {
-                        failingFollowUpGate.hold()
-                        throw httpError(503)
-                    }
-                    10,
-                    11 -> throw httpError(503)
+                    5 -> recovered
                     else -> error("Unexpected extra read #$reads")
                 }
             }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = settings(api, service = service, realtimeInvalidations = invalidations)
             showAndRun(m, Dest.ModelAccounts)
-            assertEquals(1, reads)
 
-            val observedFailures = mutableListOf<Pair<Boolean, SettingsRefreshFailure?>>()
-
-            fun hasFailure(): Boolean = observedFailures.any { (unavailable, notice) ->
-                unavailable || notice != null
-            }
-
-            val collector =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    m.uiState.collect { state ->
-                        observedFailures +=
-                            state.accounts.unavailable to state.accounts.refreshFailure
-                    }
-                }
-            try {
-                // Three failed attempts followed by a queued recovery never expose a failure.
-                completeOnExit(firstFinalAttemptGate.release, recoveryFollowUpGate.release) {
-                    invalidate(invalidations, billing)
-                    assertEquals(2, reads)
-                    advanceAndRun(3_000L)
-                    assertEquals(3, reads)
-                    advanceAndRun(3_000L)
-                    assertTrue(firstFinalAttemptGate.started.isCompleted)
-                    assertEquals(4, reads)
-
-                    invalidate(invalidations, billing, runModels)
-                    runStep { firstFinalAttemptGate.release.complete(Unit) }
-                    assertTrue(recoveryFollowUpGate.started.isCompleted)
-                    assertEquals(5, reads)
-                    assertFalse(hasFailure())
-                    assertEquals(seed.subscriptions, m.accts.value)
-
-                    runStep { recoveryFollowUpGate.release.complete(Unit) }
-                }
-                assertEquals(5, reads)
-                assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
-                assertFalse(hasFailure())
-
-                // A queued follow-up that also exhausts retries surfaces failure once settled.
-                observedFailures.clear()
-                completeOnExit(secondFinalAttemptGate.release, failingFollowUpGate.release) {
-                    invalidate(invalidations, runModels)
-                    assertEquals(6, reads)
-                    advanceAndRun(3_000L)
-                    assertEquals(7, reads)
-                    advanceAndRun(3_000L)
-                    assertTrue(secondFinalAttemptGate.started.isCompleted)
-                    assertEquals(8, reads)
-
-                    invalidate(invalidations, billing)
-                    runStep { secondFinalAttemptGate.release.complete(Unit) }
-                    assertTrue(failingFollowUpGate.started.isCompleted)
-                    assertEquals(9, reads)
-                    assertFalse(hasFailure())
-
-                    runStep { failingFollowUpGate.release.complete(Unit) }
-                }
-                expectAfter(3_000L) { assertEquals(10, reads) }
+            completeOnExit(last.release) {
+                invalidate(invalidations, billing)
+                last.started.await()
+                invalidate(invalidations, billing, runModels)
                 assertNull(m.accts.refreshFailure)
-                expectAfter(3_000L) { assertEquals(11, reads) }
-                assertTrue(m.accts.unavailable)
-                assertNotNull(m.accts.refreshFailure)
-                assertAllFalse(m.accts.initialFailure, m.accts.refreshing)
-                assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
-            } finally {
-                collector.cancel()
             }
+            runCurrent()
+            assertEquals(4, reads)
+            assertEquals(seed.subscriptions, m.accts.value)
+            assertTrue(m.accts.unavailable)
+            assertNotNull(m.accts.refreshFailure)
+            assertAllFalse(m.accts.initialFailure, m.accts.refreshing)
+
+            invalidate(invalidations, runModels)
+            assertEquals(5, reads)
+            assertEquals(recovered.subscriptions, m.accts.value)
+            assertNull(m.accts.refreshFailure)
+            assertAllFalse(m.accts.unavailable, m.accts.refreshing)
         }
 
     @Test

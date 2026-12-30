@@ -442,6 +442,30 @@ class ForYouSourceSettingsTest {
     }
 
     @Test
+    fun aQueuedRefreshSharesTheLastFailedFeedAttemptAcrossRows() = runTest {
+        val last = SuspendGate()
+        val attempts = mutableListOf<Long>()
+        withControlledToken({
+            attempts += testScheduler.currentTime
+            if (attempts.size == 3) last.hold()
+            throw httpError(429, retryAfter = 9)
+        }) { model ->
+            val offers = model[Setting.Offers]
+            val updates = model[Setting.SystemUpdates]
+            completeOnExit(last.release) {
+                offers.show()
+                last.started.await()
+                updates.show()
+                model.refresh()
+            }
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+            assertTrue(offers.state.value.readFailed)
+            assertTrue(updates.state.value.readFailed)
+        }
+    }
+
+    @Test
     fun feedDenialStopsTheSuggestionsScheduleDuringBackoff() = runTest {
         val held = CompletableDeferred<Unit>()
         var attempts = 0
