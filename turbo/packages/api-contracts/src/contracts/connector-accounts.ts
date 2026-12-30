@@ -4,6 +4,7 @@ import {
   coerce,
   enum as zEnum,
   discriminatedUnion,
+  json,
   literal,
   number,
   object,
@@ -145,6 +146,16 @@ const connectorAccountPathParamsSchema = object({
   connectionId: uuid(),
 });
 
+const connectorAccountProxyBodySchema = object({
+  connectorSlug: zEnum(["github", "slack"]),
+  method: zEnum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  path: string().startsWith("/"),
+  body: json().optional(),
+}).strict();
+export type ConnectorAccountProxyBody = zInfer<
+  typeof connectorAccountProxyBodySchema
+>;
+
 const connectorAccountExactTargetBodySchema = object({
   target: connectorAccountTargetSchema,
 }).strict();
@@ -234,6 +245,25 @@ export const connectorAccountsContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Get one exact connector account",
+  },
+  proxy: {
+    method: "POST",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    headers: authHeadersSchema,
+    pathParams: connectorAccountPathParamsSchema,
+    body: connectorAccountProxyBodySchema,
+    // Local errors use the API schema. Upstream responses pass through with
+    // their own status and body, including errors from the provider.
+    responses: {
+      200: c.type<unknown>(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      502: apiErrorSchema,
+    },
+    summary:
+      "Call the selected account's provider API with current connector permissions",
   },
   scopeDiff: {
     method: "GET",

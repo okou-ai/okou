@@ -5,10 +5,75 @@ import {
   matchFirewallPathPrefix,
   matchFirewallBaseUrl,
   findMatchingPermissions,
+  isFirewallRequestAllowedByPolicy,
   matchFirewallRequestDecision,
   type FirewallAwsDiagnosticContext,
 } from "../firewall-rule-matcher";
 import type { FirewallConfig } from "../firewall-types";
+
+describe("isFirewallRequestAllowedByPolicy", () => {
+  const base = "https://example.test/api";
+  const request = {
+    firewall: {
+      name: "example",
+      apis: [
+        {
+          base,
+          auth: {},
+          permissions: [{ name: "read", rules: ["GET /items"] }],
+        },
+      ],
+    },
+    method: "GET",
+    url: base + "/items",
+    base,
+  };
+  const policy = {
+    allow: [],
+    ask: [],
+    deny: [],
+    unknownPolicy: "allow" as const,
+  };
+
+  it("requires a resolved allow for a named operation even when unknown endpoints are allowed", () => {
+    expect(
+      isFirewallRequestAllowedByPolicy({ ...request, policy: undefined }),
+    ).toBe(false);
+    expect(isFirewallRequestAllowedByPolicy({ ...request, policy })).toBe(
+      false,
+    );
+    expect(
+      isFirewallRequestAllowedByPolicy({
+        ...request,
+        policy: { ...policy, ask: ["read"] },
+      }),
+    ).toBe(false);
+    expect(
+      isFirewallRequestAllowedByPolicy({
+        ...request,
+        policy: { ...policy, allow: ["read"] },
+      }),
+    ).toBe(true);
+  });
+
+  it("requires the selected base and its effective unknown policy for unnamed operations", () => {
+    const unknown = { ...request, url: base + "/other" };
+    expect(
+      isFirewallRequestAllowedByPolicy({
+        ...unknown,
+        policy: { ...policy, unknownPolicy: "ask" },
+      }),
+    ).toBe(false);
+    expect(
+      isFirewallRequestAllowedByPolicy({
+        ...unknown,
+        policy,
+        base: "https://example.test",
+      }),
+    ).toBe(false);
+    expect(isFirewallRequestAllowedByPolicy({ ...unknown, policy })).toBe(true);
+  });
+});
 
 describe("matchFirewallPath", () => {
   it("matches exact literal path", () => {

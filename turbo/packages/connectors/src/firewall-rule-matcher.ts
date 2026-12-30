@@ -1,5 +1,7 @@
 import {
+  type Firewall,
   type FirewallConfig,
+  type NetworkPolicy,
   hasUnsafeFirewallPath,
   hasBaseUrlParams,
   validateAuthBaseUrl,
@@ -2544,6 +2546,38 @@ export function matchFirewallRequestDecision(
     }
   }
   return decision;
+}
+
+/**
+ * Credentialed requests need an explicit allow on the selected API. A route
+ * match alone can succeed without a policy or with an unlisted permission.
+ */
+export function isFirewallRequestAllowedByPolicy({
+  firewall,
+  policy,
+  base,
+  method,
+  url,
+}: {
+  readonly firewall: Firewall;
+  readonly policy: NetworkPolicy | undefined;
+  readonly base: string;
+  readonly method: string;
+  readonly url: string;
+}): boolean {
+  if (!policy) {
+    return false;
+  }
+  const decision = matchFirewallRequestDecision([firewall], method, url, {
+    [firewall.name]: policy,
+  });
+  return (
+    decision.kind === "allow" &&
+    decision.base === base &&
+    (decision.permission === undefined
+      ? policy.unknownPolicy === "allow"
+      : policy.allow.includes(decision.permission))
+  );
 }
 
 function matchFirewallHostWithParser(

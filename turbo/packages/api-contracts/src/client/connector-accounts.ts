@@ -50,6 +50,18 @@ export const connectorAccountsContract: ClientDescriptor<
       404: true,
     },
   },
+  proxy: {
+    method: "POST",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      502: true,
+    },
+  },
   scopeDiff: {
     method: "GET",
     path: "/api/connector-accounts/:connectionId/scope-diff",
