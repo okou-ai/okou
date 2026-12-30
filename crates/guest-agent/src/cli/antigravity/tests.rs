@@ -178,26 +178,26 @@ fn live_preview_reconciles_chunks_to_one_durable_block() {
     assert_eq!(durable["message"]["content"][0]["text"], preview);
 }
 
+fn agent_text_with_id(id: &str, text: &str) -> AcpNotification {
+    session_update(json!({
+        "sessionUpdate": "agent_message_chunk", "messageId": id,
+        "content": {"type": "text", "text": text},
+    }))
+}
+
 #[test]
 fn assistant_message_ids_separate_background_progress_from_the_final_answer() {
     let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
     let mut projector = EventProjector::new(MODEL, Some(output));
     projector.begin_session(SESSION_ID.into());
-    let text = |id: &str, delta: &str| {
-        session_update(json!({
-            "sessionUpdate": "agent_message_chunk", "messageId": id,
-            "content": {"type": "text", "text": delta},
-        }))
-    };
-
     let mut events = Vec::new();
     for update in [
         session_update(json!({
             "sessionUpdate": "tool_call", "toolCallId": "bg", "name": "run_command",
             "status": "in_progress",
         })),
-        text("progress", "Wait"),
-        text("progress", "ing"),
+        agent_text_with_id("progress", "Wait"),
+        agent_text_with_id("progress", "ing"),
         session_update(json!({
             "sessionUpdate": "tool_call_update", "toolCallId": "bg", "status": "completed",
         })),
@@ -206,7 +206,7 @@ fn assistant_message_ids_separate_background_progress_from_the_final_answer() {
             "sessionUpdate": "agent_message_chunk", "messageId": null,
             "content": {"type": "text", "text": "\n"},
         })),
-        text("answer", "Done."),
+        agent_text_with_id("answer", "Done."),
     ] {
         events.extend(projector.project_notification(&update).unwrap());
     }
@@ -236,21 +236,16 @@ fn assistant_message_ids_separate_background_progress_from_the_final_answer() {
 fn message_ids_before_visible_text_separate_replies_and_preserve_terminal_errors() {
     let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
-    let chunk = |id: &str, content: serde_json::Value| {
-        session_update(json!({
-            "sessionUpdate": "agent_message_chunk", "messageId": id, "content": content,
-        }))
-    };
     let mut events = Vec::new();
     for update in [
-        chunk("progress", json!({"type": "text", "text": ""})),
+        agent_text_with_id("progress", ""),
         agent_text("Waiting."),
-        chunk(
-            "answer",
-            json!({"type": "resource_link", "name": "Report", "uri": "file:///report"}),
-        ),
+        session_update(json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": "answer",
+            "content": {"type": "resource_link", "name": "Report", "uri": "file:///report"},
+        })),
         agent_text("Partial answer.\n⚠ Verification Required\n"),
-        chunk("empty", json!({"type": "text", "text": ""})),
+        agent_text_with_id("empty", ""),
     ] {
         events.extend(projector.project_notification(&update).unwrap());
     }
@@ -266,6 +261,22 @@ fn message_ids_before_visible_text_separate_replies_and_preserve_terminal_errors
         failure.unwrap().failure_reason,
         Some(FailureReason::GoogleAccountVerificationRequired)
     );
+}
+
+#[test]
+fn oversized_new_message_leaves_previous_text_for_shutdown() {
+    let mut projector = EventProjector::new(MODEL, None);
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification(&agent_text_with_id("progress", "Waiting.\n"))
+        .unwrap();
+    let limit = guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
+    let oversized = agent_text_with_id("answer", &"x".repeat(limit + 1));
+    let error = projector.project_notification(&oversized).unwrap_err();
+    assert!(error.to_string().contains("guest message limit"));
+    let flushed = projector.flush_safe_text();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], "Waiting.\n");
 }
 
 #[test]

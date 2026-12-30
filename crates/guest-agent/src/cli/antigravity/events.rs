@@ -370,12 +370,7 @@ impl<'a> EventProjector<'a> {
                     self.agent_message_id = Some(id.to_owned());
                 }
                 if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
-                    if self.text_boundary_pending {
-                        self.release_pending_notice();
-                        projected.events.extend(self.take_text_event());
-                        self.text_boundary_pending = false;
-                    }
-                    projected.activity = self.project_text_delta(delta)?;
+                    projected = self.project_text_delta(delta)?;
                 }
             }
             "agent_thought_chunk"
@@ -558,16 +553,26 @@ impl<'a> EventProjector<'a> {
         Some(event)
     }
 
-    fn project_text_delta(&mut self, delta: &str) -> Result<TurnActivity, AgentError> {
-        let current_len = self
-            .active_text
-            .as_ref()
-            .map_or(0, |a| a.text.len())
-            .saturating_add(self.pending_notice.text.len());
+    fn project_text_delta(&mut self, delta: &str) -> Result<ProjectedNotification, AgentError> {
+        // On error, shutdown still needs the previous text for flush_safe_text().
+        let current_len = if self.text_boundary_pending {
+            0
+        } else {
+            self.active_text
+                .as_ref()
+                .map_or(0, |a| a.text.len())
+                .saturating_add(self.pending_notice.text.len())
+        };
         if current_len.saturating_add(delta.len()) > ORDINARY_CLI_STDOUT_MAX_LINE_BYTES {
             return Err(AgentError::Execution(
                 "Antigravity response exceeded the guest message limit".into(),
             ));
+        }
+        let mut projected = ProjectedNotification::default();
+        if self.text_boundary_pending {
+            self.release_pending_notice();
+            projected.events.extend(self.take_text_event());
+            self.text_boundary_pending = false;
         }
         let mut buffer = std::mem::take(&mut self.pending_notice).text;
         let text = if buffer.is_empty() {
@@ -599,11 +604,12 @@ impl<'a> EventProjector<'a> {
             }
         }
         self.pending_notice = pending;
-        Ok(if self.pending_notice.failure.is_some() {
+        projected.activity = if self.pending_notice.failure.is_some() {
             TurnActivity::TerminalNotice
         } else {
             TurnActivity::Text
-        })
+        };
+        Ok(projected)
     }
 
     fn release_pending_notice(&mut self) {
