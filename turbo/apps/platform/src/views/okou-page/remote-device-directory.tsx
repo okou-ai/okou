@@ -596,14 +596,16 @@ function sharingScopeLabel(scope: RemoteAudience["scope"]) {
   });
 }
 
-function SharingScopeIcon({
-  name,
-  scope,
+export function DeviceSharingScope({
+  device,
 }: {
-  readonly name: string;
-  readonly scope: RemoteAudience["scope"];
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
+  if (device.sharedWithMe || !device.sharing) {
+    return null;
+  }
+  const { scope } = device.sharing;
   const Icon =
     scope === "private"
       ? UserRound
@@ -621,7 +623,7 @@ function SharingScopeIcon({
         delay={200}
         render={
           <IconButton
-            aria-label={`${name} · ${title} · ${label}`}
+            aria-label={`${device.displayName} · ${title} · ${label}`}
             className="relative -m-1 size-6 shrink-0 text-muted-foreground hover:text-foreground"
           />
         }
@@ -1274,26 +1276,18 @@ function DevicePresence({
   );
 }
 
-export function DeviceAccessSummary({ device, row }: DeviceOptionsProps) {
+export function DeviceAccessSummary({ row }: { readonly row: DeviceRow }) {
   const { t } = useTranslation();
   const Lock = row.allowed ? LockKeyholeOpen : LockKeyhole;
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
-      <span className="inline-flex min-w-0 items-center gap-1">
-        <Lock className="size-3 shrink-0" aria-hidden />
-        <span className="sr-only">
-          {t(($) => {
-            return $.remoteDevices.agentAccess;
-          })}{" "}
-        </span>
-        {row.summary}
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <Lock className="size-3 shrink-0" aria-hidden />
+      <span className="sr-only">
+        {t(($) => {
+          return $.remoteDevices.agentAccess;
+        })}{" "}
       </span>
-      {!device.sharedWithMe && device.sharing && (
-        <SharingScopeIcon
-          name={device.displayName}
-          scope={device.sharing.scope}
-        />
-      )}
+      {row.summary}
     </span>
   );
 }
@@ -1360,7 +1354,10 @@ export function DeviceListIdentity({
               online={online}
               sharedWithMe={compact && !!device.sharedWithMe}
             />
-            <DeviceAccessSummary device={device} row={row} />
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <DeviceAccessSummary row={row} />
+              <DeviceSharingScope device={device} />
+            </span>
           </div>
         </div>
       </div>

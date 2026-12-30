@@ -9,6 +9,7 @@ import { connectorAccountFixture } from "../../../mocks/handlers/connector-accou
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -124,6 +125,7 @@ function workspacePage(path: string, enabled = true) {
         {
           id: deviceId,
           displayName: "Build Mac",
+          sharing: { scope: "private" },
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
@@ -873,6 +875,28 @@ test("The device toolbar opens the installer without replacing the active chat",
   expect(location.pathname).toBe(threadPath);
 });
 
+test("Inspecting the sharing scope with a click or Enter keeps the other device open", async () => {
+  const user = userEvent.setup();
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  const scope = await button("Build Mac · Sharing scope · Only me");
+  await user.click(scope);
+  const label = await screen.findByText("Only me");
+  expect(query().get("pnl_deviceId")).toBe(spareId);
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(label).not.toBeInTheDocument();
+  });
+  expect(scope).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await screen.findByText("Only me");
+  expect(query().get("pnl_deviceId")).toBe(spareId);
+  expect(
+    within(panel()).getByRole("heading", { name: "Spare Mac" }),
+  ).toBeInTheDocument();
+});
+
 test("The same device can be renamed from its sidebar menu while its details are open", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
@@ -891,20 +915,59 @@ test("The same device can be renamed from its sidebar menu while its details are
   expect(query().get("pnl_type")).toBe("device");
 });
 
-test("Artifact row actions target the selected file while another preview is open", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
+async function openArtifactsForDeletion() {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const doc = artifact({ id: documentId, title: "Release.txt" });
+  let items = [doc, share];
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: items, nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.delete, ({ respond, params }) => {
+    items = items.filter((item) => {
+      return item.id !== params.artifactId;
+    });
+    return respond(200, { deleted: true });
+  });
+  await setupPage(page);
+}
+
+async function deleteReleaseFromSidebar() {
   const row = (await button("Release.txt")).parentElement;
   if (!row) {
     throw new Error("Missing file row");
   }
   click(await findFastControl("button", "More artifact actions", row));
   click(await findFastControl("menuitem", "Delete"));
-  await expect(
-    screen.findByRole("dialog", { name: "Delete Release.txt?" }),
-  ).resolves.toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Delete Release.txt?",
+  });
+  click(await findFastControl("button", "Delete", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+    expect(queryFastControl("button", "Release.txt")).toBeNull();
+    expect(queryFastControl("button", "Review summary")).toBeInTheDocument();
+  });
+  expect(location.pathname).toBe(threadPath);
+}
+
+test("Deleting a file in the sidebar leaves a different preview open", async () => {
+  await openArtifactsForDeletion();
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  await deleteReleaseFromSidebar();
   expect(query().get("pnl_artifactId")).toBe(share.id);
+  expect(
+    within(panel()).getByRole("heading", { name: "Review summary" }),
+  ).toBeInTheDocument();
+});
+
+test("Deleting the previewed file in the sidebar closes its preview", async () => {
+  await openArtifactsForDeletion();
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await deleteReleaseFromSidebar();
+  expect(query().get("pnl_artifactId")).toBeNull();
+  expect(screen.queryByText("Ship the build")).not.toBeInTheDocument();
 });
 
 test("Connecting a new service from the picker opens provider authorization beside the draft", async () => {
@@ -938,7 +1001,7 @@ test("Connecting a new service from the picker opens provider authorization besi
   );
 });
 
-test("Workspace favorites open the shared favorite preview and keep the chat in place", async () => {
+test("Workspace favorites preview a saved file from another owner and keep the chat in place", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const saved = artifact({ id: documentId, title: "Saved review.txt" });
   context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
@@ -974,4 +1037,35 @@ test("Workspace favorites open the shared favorite preview and keep the chat in 
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe(threadPath);
   expect(query().get("sb_filter")).toBe("favorites");
+});
+
+test("A favorited shared conversation opens its saved link without leaving chat", async () => {
+  const page = workspacePage(
+    threadPath + "?sb_type=artifacts&sb_filter=favorites",
+  );
+  const saved = { ...share, title: "Team handoff" };
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    return respond(200, {
+      favorites: [
+        { artifactId: saved.id, artifact: saved, createdAt: saved.createdAt },
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...saved,
+      kind: "shared-thread",
+      sharedThreadId: shareId,
+      sharedThread: { id: shareId },
+      isOwner: false,
+    });
+  });
+  await setupPage(page);
+  click(await button("Team handoff"));
+  await within(panel()).findByRole("heading", { name: "Team handoff" });
+  const link = await findFastControl("link", "Open in a new tab", panel());
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("href", "/share/threads/" + shareId);
+  expect(location.pathname).toBe(threadPath);
 });

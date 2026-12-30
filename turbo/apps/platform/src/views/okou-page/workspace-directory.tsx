@@ -48,6 +48,7 @@ import {
 } from "../artifacts-page/artifact-catalog-cover.tsx";
 import {
   DeviceAccessSummary,
+  DeviceSharingScope,
   DeviceOptions,
   useDeviceRow,
   matchesRemoteDevice,
@@ -243,10 +244,15 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
               })}
             </>
           )}
-          <DeviceAccessSummary device={device} row={row} />
+          <DeviceAccessSummary row={row} />
         </span>
       }
-      actions={<DeviceOptions device={device} row={row} surface="sidebar" />}
+      actions={
+        <>
+          <DeviceSharingScope device={device} />
+          <DeviceOptions device={device} row={row} surface="sidebar" />
+        </>
+      }
       selected={
         !collapsed &&
         (params.get("pnl_deviceId") === device.id ||

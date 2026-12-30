@@ -383,10 +383,7 @@ function DirectoryFilters({
       >
         <ListFilter />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="max-h-[var(--available-height)] overflow-y-auto"
-      >
+      <DropdownMenuContent align="end">
         {directoryFilters[section].map((value) => {
           return (
             <DropdownMenuItem
