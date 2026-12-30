@@ -3,9 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -70,5 +73,52 @@ class MarkdownLayoutTest {
         assertTrue("Longer content should widen the table", width() > compact)
         cache.clear()
         assertEquals(0, cache.size())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun scrollingWithinTheRetainedReplyDoesNotRemeasureIt() {
+        val position = LazyListState()
+        val blocks = markdownBlocks((1..24).joinToString("\n\n") { "Line $it" })
+        var measures = 0
+        val counted = Modifier.layout { measurable, constraints ->
+            measures++
+            val body = measurable.measure(constraints)
+            layout(body.width, body.height) { body.place(0, 0) }
+        }
+        compose.setContent {
+            OkouTheme {
+                val height = with(LocalDensity.current) { 80.dp.roundToPx() }
+                LazyColumn(Modifier.height(80.dp), state = position, reverseLayout = true) {
+                    item {
+                        MarkdownBlocks(
+                            blocks,
+                            MaterialTheme.typography.bodyLarge,
+                            "scroll",
+                            modifier = counted,
+                            measureFromEnd = { height * 2 + position.firstVisibleItemScrollOffset },
+                        )
+                    }
+                }
+            }
+        }
+        val tail = compose.onNodeWithText("Line 24")
+        tail.assertIsDisplayed()
+        compose.onNodeWithText("Line 1").assertDoesNotExist()
+        val step = compose.runOnIdle { position.layoutInfo.viewportSize.height.toFloat() }
+        compose.runOnIdle { position.dispatchRawDelta(step) }
+        tail.assertIsNotDisplayed()
+        val before = compose.runOnIdle { measures }
+        compose.runOnIdle { position.dispatchRawDelta(-step) }
+        tail.assertIsDisplayed()
+        compose.runOnIdle { position.dispatchRawDelta(step) }
+        val retained = compose.runOnIdle {
+            assertEquals(before, measures)
+            position.layoutInfo.visibleItemsInfo.single().size
+        }
+        compose.runOnIdle { position.dispatchRawDelta(step) }
+        compose.runOnIdle {
+            assertTrue(position.layoutInfo.visibleItemsInfo.single().size > retained)
+        }
     }
 }

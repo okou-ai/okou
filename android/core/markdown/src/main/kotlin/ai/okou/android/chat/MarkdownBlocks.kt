@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -298,7 +299,7 @@ class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnect
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (available.y > viewportHeight / 2) {
             advance = available.y.toInt()
-            for (blocks in mounted) blocks.extendIfPartial()
+            for (blocks in mounted) blocks.extendIfNeeded(advance)
         }
         return Offset.Zero
     }
@@ -318,13 +319,26 @@ val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
 internal class MeasuredBlocks : RemeasurementModifier {
     var first = Int.MAX_VALUE
     private lateinit var layout: Remeasurement
+    private var needsMore: ((Int) -> Boolean)? = null
 
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
         layout = remeasurement
     }
 
-    fun extendIfPartial() {
-        if (first in 1 until Int.MAX_VALUE) layout.forceRemeasure()
+    fun observeDemand(height: Int, measureFromEnd: () -> Int) {
+        if (first == 0) {
+            needsMore = null
+            return
+        }
+        // Observe only crossings of the retained boundary. A large drag checks the same
+        // boundary synchronously, before the list publishes the new offset.
+        val exceedsHeight = { advance: Int -> height - advance < measureFromEnd() }
+        needsMore = exceedsHeight
+        derivedStateOf { exceedsHeight(0) }.value
+    }
+
+    fun extendIfNeeded(advance: Int) {
+        if (needsMore?.invoke(advance) == true) layout.forceRemeasure()
     }
 }
 
@@ -343,7 +357,6 @@ private fun MarkdownLayout(
     // The reverse timeline anchors the bottom edge. Only add blocks above the measured
     // suffix while this row is mounted, so scrolling back never drops focus or selection.
     val measured = remember { MeasuredBlocks() }
-    val demand = remember(measureFromEnd) { derivedStateOf(measureFromEnd) }
     val footnotes = LocalMarkdownFootnotes.current
     val scroll = LocalMarkdownScrollAhead.current
     if (scroll != null) {
@@ -354,7 +367,9 @@ private fun MarkdownLayout(
     }
     SubcomposeLayout(modifier.then(measured)) { constraints ->
         // The reference itself handles the return request, so it must be composed first.
-        val required = if (footnotes?.returnTo != null) Int.MAX_VALUE else demand.value
+        val required =
+            if (footnotes?.returnTo != null) Int.MAX_VALUE
+            else Snapshot.withoutReadObservation(measureFromEnd)
         val advance = scroll?.advance ?: 0
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = mutableListOf<Placeable>()
@@ -372,6 +387,7 @@ private fun MarkdownLayout(
             }
             measured.first = minOf(measured.first, index)
         }
+        measured.observeDemand(height, measureFromEnd)
         layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
             var top = 0
             for (index in placeables.indices.reversed()) {
