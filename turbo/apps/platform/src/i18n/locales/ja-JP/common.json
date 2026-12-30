@@ -777,8 +777,6 @@
         "target": "リモートエージェント",
         "title": "別のパソコンで動くエージェントの進捗を確認"
       },
-      "approveApp": "Vercel への接続には別途承認が必要です。",
-      "approveComputer": "Mac mini 側でも接続の承認が必要です。",
       "apps": {
         "prompt": "Okou で Vercel に接続して、直近の本番デプロイが成功したか確認して。",
         "tab": "6,000+ アプリ",

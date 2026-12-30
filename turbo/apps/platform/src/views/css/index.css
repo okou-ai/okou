@@ -78,6 +78,8 @@
   --animate-mail-batch-content-in: okou-mail-batch-content-in 200ms ease-out
     both;
   --animate-mail-batch-status-in: okou-mail-batch-status-in 180ms ease-out both;
+  /* MCP consent example showcase: active tab progress bar fills across 6s. */
+  --animate-mcp-tab-progress: okou-mcp-tab-progress 6s linear forwards;
   /* Hosted Clerk card geometry owned by the application page shell. */
   --okou-auth-card-max-width: 25rem;
   --okou-auth-card-page-width: calc(100% + 0.5rem);
@@ -1131,6 +1133,15 @@ body {
   to {
     background-color: transparent;
     box-shadow: 0 0 0 0.75rem transparent;
+  }
+}
+
+@keyframes okou-mcp-tab-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 

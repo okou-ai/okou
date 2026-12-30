@@ -780,8 +780,6 @@
         "target": "Agente remoto",
         "title": "Acompanhe um agente remoto"
       },
-      "approveApp": "Você precisará autorizar a Vercel separadamente.",
-      "approveComputer": "Você precisará aprovar a conexão no Mac mini.",
       "apps": {
         "prompt": "Use o Okou para conectar a Vercel e verificar se minha última implantação em produção foi concluída com sucesso.",
         "tab": "6.000+ apps",

@@ -199,7 +199,7 @@ test("a new MCP user can copy a task for the requesting app while reviewing cons
     );
   });
   click(await findAction("tab", "6,000+ apps"));
-  await screen.findByText("You’ll approve Vercel separately.");
+  await screen.findByText("Work across 6,000+ apps");
   click(await findAction("button", "Copy"));
   await waitFor(() => {
     expect(clipboard.writes).toContain(
