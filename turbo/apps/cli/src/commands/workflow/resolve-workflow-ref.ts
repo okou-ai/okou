@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { listWorkflows } from "../../lib/api/domains/workflows";
 
 const UUID_RE =
@@ -15,7 +16,7 @@ export async function resolveWorkflowRef(ref: string): Promise<string> {
 
   if (!isWorkflowName(ref)) {
     throw new Error(
-      `Invalid workflow ref: "${ref}". Use a workflow ID or a slug name like "tell-a-joke"`,
+      `Invalid ${workflowTerms.noun} ref: "${ref}". Use a ${workflowTerms.noun} ID or a slug name like "tell-a-joke"`,
     );
   }
 
@@ -24,7 +25,9 @@ export async function resolveWorkflowRef(ref: string): Promise<string> {
     return workflow.name === ref;
   });
   if (matches.length === 0) {
-    throw new Error(`Workflow not found: "${ref}" in the current workspace`);
+    throw new Error(
+      `${workflowTerms.label} not found: "${ref}" in the current workspace`,
+    );
   }
 
   // Private records visible to this caller are their own.
@@ -35,7 +38,7 @@ export async function resolveWorkflowRef(ref: string): Promise<string> {
   const [winner] = winners;
   if (winners.length !== 1 || !winner) {
     throw new Error(
-      `Workflow name "${ref}" did not resolve to exactly one workflow in the workspace. Use the Workflow ID`,
+      `${workflowTerms.label} name "${ref}" did not resolve to exactly one ${workflowTerms.noun} in the workspace. Use the ${workflowTerms.label} ID`,
     );
   }
   return winner.id;

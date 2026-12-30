@@ -80,6 +80,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(facts.featureFlags.agentLiveProgress
         ? { OKOU_RUN_ACTIVITY: "1" }
         : {}),
+      ...(facts.workflowAsSkills ? { OKOU_WORKFLOW_AS_SKILLS: "1" } : {}),
       ...(facts.workspaceMcpOnly ? { OKOU_WORKSPACE_MCP_ONLY: "1" } : {}),
       ...(facts.driveMcpOnly ? { OKOU_GOOGLE_DRIVE_MCP_ONLY: "1" } : {}),
       ...(facts.slidesMcpOnly ? { OKOU_GOOGLE_SLIDES_MCP_ONLY: "1" } : {}),

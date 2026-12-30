@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.2](https://github.com/okou-ai/okou/compare/okou-node-v1.57.1...okou-node-v1.57.2) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** batch linux overwrite writeback in svc:fs tree transfers ([#61502](https://github.com/okou-ai/okou/issues/61502)) ([9a7c2d7](https://github.com/okou-ai/okou/commit/9a7c2d74018f43ea0b7fcfbb41ab5cf11deed470))
+
 ## [1.57.1](https://github.com/okou-ai/okou/compare/okou-node-v1.57.0...okou-node-v1.57.1) (2026-12-30)
 
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.233.2](https://github.com/okou-ai/okou/compare/android-v0.233.1...android-v0.233.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** animate follow-up suggestions with the composer ([#61410](https://github.com/okou-ai/okou/issues/61410)) ([386be7c](https://github.com/okou-ai/okou/commit/386be7c0e4dfc7ea24a69092bcada5f4e3f228cb))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.233.1](https://github.com/okou-ai/okou/compare/android-v0.233.0...android-v0.233.1) (2026-12-30)
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+
+### Performance Improvements
+
+* **android:** reuse event types during history projection ([#61482](https://github.com/okou-ai/okou/issues/61482)) ([1ccc31e](https://github.com/okou-ai/okou/commit/1ccc31e27b23c3de6a2955a8f7983bd3631de175))
+* **android:** skip inline decoration for plain reply paragraphs and table cells ([#61491](https://github.com/okou-ai/okou/issues/61491)) ([adccdae](https://github.com/okou-ai/okou/commit/adccdae803a6b99fa330c6efa502129537a39f91))
+
 ## [0.233.0](https://github.com/okou-ai/okou/compare/android-v0.232.0...android-v0.233.0) (2026-12-30)
 
 

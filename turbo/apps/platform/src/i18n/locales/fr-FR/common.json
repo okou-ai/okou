@@ -780,8 +780,6 @@
         "target": "Agent distant",
         "title": "Suivez un agent à distance"
       },
-      "approveApp": "Vous devrez autoriser Vercel séparément.",
-      "approveComputer": "Vous devrez confirmer la connexion sur votre Mac mini.",
       "apps": {
         "prompt": "Utilise Okou pour connecter Vercel et vérifie si mon dernier déploiement en production a réussi.",
         "tab": "6 000+ apps",

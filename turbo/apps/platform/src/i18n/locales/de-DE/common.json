@@ -777,8 +777,6 @@
         "target": "Remote-Agent",
         "title": "Den Fortschritt eines Agenten prüfen"
       },
-      "approveApp": "Du gibst Vercel separat frei.",
-      "approveComputer": "Du bestätigst die Verbindung auf deinem Mac mini.",
       "apps": {
         "prompt": "Verbinde Vercel über Okou und prüfe, ob mein letztes Produktions-Deployment erfolgreich war.",
         "tab": "6.000+ Apps",

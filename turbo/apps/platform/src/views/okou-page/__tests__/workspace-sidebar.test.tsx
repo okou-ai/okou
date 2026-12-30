@@ -418,6 +418,25 @@ test("The sidebar owns the directories while the pinned guide follows the curren
   expect(query().get("pnl_threadId")).toBe(first.id);
 });
 
+test("Connector search stays usable while the directory loads and filters the arriving rows", async () => {
+  const page = workspacePage(threadPath);
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(customConnectorsContract.list, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, { connectors: [customConnector()] });
+  });
+  await setupPage(page);
+  click(await button("Connector"));
+  const loading = await screen.findByRole("status", {
+    name: "Loading connectors…",
+  });
+  await fill(screen.getByPlaceholderText("Search connectors"), "acme");
+  pending.resolve();
+  await expect(button("Acme Search")).resolves.toBeEnabled();
+  expect(loading).not.toBeInTheDocument();
+  expect(queryFastControl("button", "GitHub")).toBeNull();
+});
+
 test("Switching directories preserves the draft editor, project actions and pinned side chat without new history entries", async () => {
   await openWorkspace(
     threadPath +

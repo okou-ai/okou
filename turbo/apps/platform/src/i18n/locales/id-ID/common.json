@@ -777,8 +777,6 @@
         "target": "Agen jarak jauh",
         "title": "Pantau agen dari jarak jauh"
       },
-      "approveApp": "Anda perlu memberi izin terpisah untuk Vercel.",
-      "approveComputer": "Anda perlu menyetujui koneksi di Mac mini Anda.",
       "apps": {
         "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
         "tab": "6.000+ aplikasi",

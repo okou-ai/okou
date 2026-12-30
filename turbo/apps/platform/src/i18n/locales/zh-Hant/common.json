@@ -777,8 +777,6 @@
         "target": "遠端代理程式",
         "title": "查看遠端代理程式的進度"
       },
-      "approveApp": "連接 Vercel 時需要另外授權。",
-      "approveComputer": "你還需要在 Mac mini 上確認連線。",
       "apps": {
         "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
         "tab": "6,000+ 應用",

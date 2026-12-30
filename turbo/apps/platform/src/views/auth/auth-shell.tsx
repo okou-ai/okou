@@ -33,7 +33,7 @@ export function AuthShell({
         data-testid="app-auth-background"
       >
         {split ? (
-          <div className="absolute inset-0 bg-gray-50" />
+          <div className="absolute inset-0 bg-sidebar" />
         ) : (
           <>
             <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--primary)/0.06)_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--primary)/0.06)_1px,transparent_1px)] bg-[size:3rem_3rem]" />
