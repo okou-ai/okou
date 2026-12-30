@@ -1,5 +1,5 @@
 interface PaidToolGroup {
-  readonly id: "everyday" | "customers" | "marketing";
+  readonly id: "everyday" | "customers" | "growth";
   readonly toolIds: readonly string[];
 }
 
@@ -24,7 +24,7 @@ export const PAID_TOOL_GROUPS: readonly PaidToolGroup[] = [
     ],
   },
   {
-    id: "marketing",
+    id: "growth",
     toolIds: ["social", "keywords-rankings", "ad-creatives", "website-traffic"],
   },
 ];

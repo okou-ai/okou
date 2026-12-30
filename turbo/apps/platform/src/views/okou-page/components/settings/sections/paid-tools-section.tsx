@@ -349,7 +349,7 @@ function ToolGroup({
   children,
 }: {
   // Spelled out so translation extraction finds every heading.
-  readonly id: "everyday" | "customers" | "marketing" | "more";
+  readonly id: "everyday" | "customers" | "growth" | "more";
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
