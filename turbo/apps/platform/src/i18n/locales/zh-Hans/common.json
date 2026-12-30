@@ -6334,7 +6334,6 @@
           "signIn": "使用 Google 登录",
           "submit": "连接 Gemini",
           "unreachable": "无法访问此网站",
-          "usageNotice": "Google 可能会限制通过第三方客户端使用的账号。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "这不是本次授权的网址。请在此窗口重新打开 Google，授权后复制新网址。"
         },
@@ -6350,8 +6349,7 @@
           "reconnectAction": "重新连接 Claude",
           "reconnectTitle": "重新连接 Claude",
           "signIn": "使用 Claude 登录",
-          "submit": "连接",
-          "usageNotice": "使用你的 Claude 订阅登录，通过 Claude Code 驱动的智能体使用 Claude 系列模型。"
+          "submit": "连接"
         },
         "codex": {
           "connectedToast": "ChatGPT 已连接",

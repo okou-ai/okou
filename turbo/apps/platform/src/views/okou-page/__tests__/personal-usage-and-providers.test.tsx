@@ -665,11 +665,6 @@ test("personal-providers-tab-012 Claude add mode is personal and cancellation re
   await within(dialog).findByRole("textbox");
   expect(within(dialog).getByText("claude auth login")).toBeInTheDocument();
   expect(request()).toMatchObject({ scope: "personal", mode: "add" });
-  expect(
-    within(dialog).getByText(
-      "Sign in with your Claude subscription to use Claude models with Claude Code-backed agents.",
-    ),
-  ).toBeVisible();
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();

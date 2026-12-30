@@ -6334,7 +6334,6 @@
           "signIn": "Google でサインイン",
           "submit": "Gemini を接続",
           "unreachable": "このサイトにアクセスできません",
-          "usageNotice": "Google はサードパーティ クライアント経由で使用されるアカウントを制限する場合があります。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "別のログインの URL です。この画面から Google を再度開き、新しい URL をコピーしてください。"
         },
@@ -6350,8 +6349,7 @@
           "reconnectAction": "Claudeを再接続する",
           "reconnectTitle": "Claudeを再接続",
           "signIn": "Claude でサインインします",
-          "submit": "接続する",
-          "usageNotice": "Claudeのサブスクリプションでログインすると、Claude Codeを基盤とするエージェントでClaudeモデルを利用できます。"
+          "submit": "接続する"
         },
         "codex": {
           "connectedToast": "ChatGPT が接続されました",

@@ -6334,7 +6334,6 @@
           "signIn": "使用 Google 登入",
           "submit": "連接 Gemini",
           "unreachable": "無法連上這個網站",
-          "usageNotice": "Google 可能會限制透過第三方用戶端使用的帳號。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "這不是本次授權的網址。請從此視窗重新開啟 Google，授權後複製新網址。"
         },
@@ -6350,8 +6349,7 @@
           "reconnectAction": "重新連線 Claude",
           "reconnectTitle": "重新連線 Claude",
           "signIn": "使用 Claude 登入",
-          "submit": "連線",
-          "usageNotice": "使用你的 Claude 訂閱登入，透過 Claude Code 驅動的智慧代理使用 Claude 系列模型。"
+          "submit": "連線"
         },
         "codex": {
           "connectedToast": "ChatGPT 已連線",

@@ -6362,7 +6362,6 @@
           "signIn": "Google से साइन इन करें",
           "submit": "Gemini कनेक्ट करें",
           "unreachable": "इस साइट तक नहीं पहुंचा जा सकता",
-          "usageNotice": "Google तृतीय-पक्ष क्लाइंट के ज़रिए उपयोग किए गए खातों को प्रतिबंधित कर सकता है।",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "यह URL किसी और साइन-इन का है। इस विंडो से Google फिर खोलें और नया URL कॉपी करें।"
         },
@@ -6378,8 +6377,7 @@
           "reconnectAction": "Claude को पुनः कनेक्ट करें",
           "reconnectTitle": "Claude को पुनः कनेक्ट करें",
           "signIn": "Claude के साथ साइन इन करें",
-          "submit": "कनेक्ट करें",
-          "usageNotice": "Claude Code पर आधारित एजेंटों के साथ Claude मॉडल इस्तेमाल करने के लिए अपनी Claude सदस्यता से साइन इन करें।"
+          "submit": "कनेक्ट करें"
         },
         "codex": {
           "connectedToast": "ChatGPT जुड़ा",
