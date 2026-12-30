@@ -632,7 +632,7 @@ function NodeControls({
     <PanelHeader
       className={cn(
         "z-20 h-11 min-h-11 gap-1 border-divider px-2 py-1 text-foreground @max-md:gap-0 @max-md:px-1",
-        tab !== "dashboard" && "border-on-filled/15 bg-[#000000]",
+        tab !== "dashboard" && "border-on-filled/15",
         fullscreen &&
           "absolute end-3 top-3 rounded-xl border border-on-filled/15 bg-[#242321]/95 px-1 shadow-md",
       )}
@@ -719,7 +719,10 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           }
         }}
         render={<PanelBody scrollable={false} />}
-        className="relative flex flex-col"
+        className={cn(
+          "relative flex flex-col",
+          tab !== "dashboard" && "bg-[#000000] text-on-filled",
+        )}
       >
         <NodeControls
           popout={popout}

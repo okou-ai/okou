@@ -1756,7 +1756,7 @@ test("folding a desktop releases input and restores the same viewer in view-only
   });
 });
 
-test("the desktop toolbar can fold the panel without closing it and close it after reopening", async () => {
+test("the desktop toolbar folds and restores the panel in view-only mode without a separate close button", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);
   context.mocks.browser.matchMedia((query) => {
@@ -1787,10 +1787,7 @@ test("the desktop toolbar can fold the panel without closing it and close it aft
   expect(within(panel).getByLabelText("Remote input")).toHaveTextContent(
     "View only",
   );
-  click(await findFastControl("button", "Close", panel));
-  await waitFor(() => {
-    expect(panel).not.toBeInTheDocument();
-  });
+  expect(queryFastControl("button", "Close", panel)).toBeNull();
 });
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
@@ -2678,6 +2675,7 @@ test.each([
         "href",
         "/connectors?scope=remote-control&" + key + "=" + id,
       );
+      expect(queryFastControl("button", "Close")).toBeNull();
       click(await findFastControl("button", "Enter fullscreen"));
       const exit = await findFastControl("button", "More options");
       fireEvent.keyDown(exit, { key: "Escape" });

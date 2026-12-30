@@ -28,6 +28,7 @@ export function RemoteViewport({
       className={cn(
         "@container",
         !sidebar && "flex-1",
+        embedded && "bg-transparent",
         fullscreen && "fixed inset-0 z-40 h-viewport p-safe",
         // The panel covers the rail that normally clears the window controls.
         // Restore the title bar inset for p-safe without adding it twice.

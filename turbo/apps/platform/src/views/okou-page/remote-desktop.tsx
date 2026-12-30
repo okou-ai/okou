@@ -1,7 +1,4 @@
-import {
-  WorkspacePanelPin,
-  WorkspacePanelToggle,
-} from "./workspace-panel-toggle.tsx";
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -133,8 +130,8 @@ function DesktopPrompt({
   }
   return (
     <div className="grid w-full max-w-xs justify-items-center gap-4 text-center">
-      <Monitor className="text-muted-foreground" size={26} aria-hidden />
-      <p role="status" className="text-sm text-muted-foreground">
+      <Monitor className="opacity-70" size={26} aria-hidden />
+      <p role="status" className="text-sm opacity-70">
         {typeof phase === "object"
           ? t(
               ($) => {
@@ -690,6 +687,7 @@ export function RemotePanelActions({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const Close = sidebar ? WorkspacePanelClose : PanelClose;
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
   const fullscreen = useGet(viewport.active$);
   const toggle = useSet(viewport.toggle$);
@@ -716,16 +714,12 @@ export function RemotePanelActions({
         ) : null
       }
       close={
-        <>
-          {sidebar && <WorkspacePanelPin />}
-          <PanelClose
-            aria-label={t(($) => {
-              return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
-            })}
-            onClick={onClose}
-          />
-          {sidebar && <WorkspacePanelToggle pressed />}
-        </>
+        <Close
+          aria-label={t(($) => {
+            return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
+          })}
+          onClick={onClose}
+        />
       }
     />
   );
