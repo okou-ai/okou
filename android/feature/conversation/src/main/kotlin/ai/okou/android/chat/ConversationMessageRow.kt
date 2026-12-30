@@ -273,6 +273,11 @@ fun ConversationMessageRow(
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
                 // A tap belongs to the reply even if a new result moves the artifact to the footer.
                 val turnArtifacts = replyActions?.rememberTurnPresentation(entry.key)
+                // Find scrolls from the bottom of the turn. A hit in an earlier step or card
+                // needs the full height of the final reply below it before we reveal the hit.
+                val replyHeight =
+                    if (measureFromEnd != null && findHighlight != null) ({ Int.MAX_VALUE })
+                    else measureFromEnd
                 Column(Modifier.fillMaxWidth()) {
                     for ((index, result) in entry.results.withIndex()) {
                         val last = result === message
@@ -284,7 +289,7 @@ fun ConversationMessageRow(
                                 artifacts = if (last) turnArtifacts else null,
                                 artifactTurnKey = entry.key,
                                 earlier = if (last) entry.work else emptyList(),
-                                measureFromEnd = if (last) measureFromEnd else null,
+                                measureFromEnd = if (last) replyHeight else null,
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
                                 code = codeActions,
@@ -669,13 +674,11 @@ private fun MessageBody(
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    // Select All and quote ranges need every selectable in the message. Likewise a Find
-    // result or returning focus can address any original block, including a nested one.
+    // Select All and quote ranges need every selectable. Returning focus can address any block.
     val markdownHeight = measureFromEnd?.let { viewport ->
         {
             if (
-                findHighlight != null ||
-                    imageRestore ||
+                imageRestore ||
                     linkRestore ||
                     cardRestore ||
                     codeRestore != null ||

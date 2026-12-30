@@ -1,11 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -128,6 +130,34 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         }
         first.assertExists()
         waitIdle { revealed }
+    }
+
+    @Test
+    fun findingAFoldedStepUsesTheFinalHeightOfTheTurnBeforeScrolling() {
+        val step = testReply("Earlier step", id = "step")
+        val entry =
+            ConversationMessage(
+                results = listOf(testReply(mixedReply(6))),
+                work = listOf(step),
+                summary = ReplySummary(ReplyPhase.Completed, 0L, 30_000L),
+            )
+        val position = LazyListState(1)
+        fun turnHeight() = position.layoutInfo.visibleItemsInfo.single { it.key == entry.key }.size
+        var heightAtReveal = 0
+        val highlight =
+            ConversationFindHighlight(
+                ConversationFindTarget(step.id, "0"),
+                { hit ->
+                    heightAtReveal = turnHeight()
+                    val top = (position.layoutInfo.viewportSize.height - hit.size.height) / 2f
+                    position.scrollBy(top - hit.positionInRoot().y)
+                },
+            )
+        compose.setOkouContent { Timeline(entry, position, highlight) }
+        waitIdle { heightAtReveal > 0 }
+        text("Earlier step").assertIsDisplayed()
+        text("Item 6.0").assertExists()
+        onIdle { assertEquals(heightAtReveal, turnHeight()) }
     }
 
     @Test
