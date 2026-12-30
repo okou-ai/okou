@@ -1,22 +1,23 @@
 package ai.okou.android.chat
 
 import ai.okou.android.connectors.ConnectorAuthGrantKind
+import ai.okou.android.connectors.ConnectorAuthMethod
 import ai.okou.android.connectors.ConnectorOAuthLaunch
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.OAUTH_AUTHORIZATION_WINDOW
+import ai.okou.android.connectors.canStartWithoutForm
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal const val GmailReviewSwitch = "_googleOAuthRemediation"
-
-internal sealed interface GmailSignIn {
+sealed interface GmailSignIn {
     data class Connected(val connectionId: String) : GmailSignIn
 
     data object Cancelled : GmailSignIn
@@ -25,19 +26,30 @@ internal sealed interface GmailSignIn {
 }
 
 private val gmailOwner = ConversationAuthorizationOwner.Gmail
+private const val GMAIL = "gmail"
 
-internal suspend fun ConversationConnectorAuthorization?.authorizeGmailWithTimeout(
+internal fun ConnectorServiceDetail.gmailOAuthMethod(): ConnectorAuthMethod? {
+    if (entry.target != ConnectorTarget.Builtin(GMAIL)) return null
+    return methods.singleOrNull()?.takeIf {
+        it.id == "oauth" &&
+            it.grantKind == ConnectorAuthGrantKind.AuthCode &&
+            it.canStartWithoutForm()
+    }
+}
+
+/** Reserves the conversation overlay for one approval and returns only its verified account. */
+suspend fun ConversationConnectorAuthorization?.authorizeGmail(
     reconnectId: String?,
 ): GmailSignIn {
     if (this == null) return GmailSignIn.Failed
-    return withTimeoutOrNull(15.minutes) { authorizeGmail(reconnectId) } ?: GmailSignIn.Failed
+    return withTimeoutOrNull(OAUTH_AUTHORIZATION_WINDOW) { runGmailSignIn(reconnectId) }
+        ?: GmailSignIn.Failed
 }
 
-/** Only this attempt can consume the verified account result. No default-account lookup. */
-internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
+private suspend fun ConversationConnectorAuthorization.runGmailSignIn(
     reconnectId: String?,
 ): GmailSignIn {
-    if (owner.value != null || !tryAcquire(gmailOwner, "gmail")) return GmailSignIn.Failed
+    if (owner.value != null || !tryAcquire(gmailOwner, GMAIL)) return GmailSignIn.Failed
     try {
         val state =
             connector.uiState.first {
@@ -45,18 +57,12 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
                     it.detail.failure != null ||
                     it.accounts.failure != null
             }
-        val detail = state.detail.data ?: return GmailSignIn.Failed
-        val method = detail.methods.singleOrNull() ?: return GmailSignIn.Failed
+        val method = state.detail.data?.gmailOAuthMethod() ?: return GmailSignIn.Failed
         if (
-            detail.entry.target != ConnectorTarget.Builtin("gmail") ||
-                method.manualFields.isNotEmpty() ||
-                method.startOptions.isNotEmpty() ||
-                method.id != "oauth" ||
-                method.grantKind != ConnectorAuthGrantKind.AuthCode ||
-                !state.canChangeAccounts ||
+            !state.canChangeAccounts ||
                 state.action != null ||
                 (reconnectId != null &&
-                    state.accountsFor("gmail").none {
+                    state.accountsFor(GMAIL).none {
                         it.id == reconnectId && it.authMethod == method.id
                     })
         )
@@ -83,7 +89,7 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
         val id = result.target.connectionId
         return if (
             isOwnedBy(gmailOwner) &&
-                result.target.slug == "gmail" &&
+                result.target.slug == GMAIL &&
                 result.result == ConnectorResult.Authorized &&
                 id != null
         )
@@ -95,7 +101,7 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
 }
 
 @Composable
-internal fun GmailAuthorizationHost(authorization: ConversationConnectorAuthorization) {
+fun GmailAuthorizationHost(authorization: ConversationConnectorAuthorization) {
     val owner by authorization.owner.collectAsStateWithLifecycle()
     if (owner != gmailOwner) return
     val connector = authorization.connector
