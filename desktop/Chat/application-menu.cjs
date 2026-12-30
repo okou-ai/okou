@@ -116,7 +116,8 @@ function installApplicationMenu(
         { role: "pasteAndMatchStyle" },
         { role: "selectAll" },
         separator,
-        pageItem("searchWorkspace", "Search Workspace…", "Shift+Command+F"),
+        // The page chooses the search shortcut for the current sidebar.
+        pageItem("searchWorkspace", "Search Workspace…"),
       ],
     },
     {

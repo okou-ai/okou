@@ -80,6 +80,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -684,7 +685,7 @@ fun ChatComposerField(
         if (!direct || anyEditorFocused) focus.clearFocus()
         keyboard?.hide()
     }
-    // Read the live input in callbacks. A recording or conversion can start between frames.
+    // Read the live input in callbacks. A recording can start between frames.
     var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
     // Opening the sheet can dismiss the IME and switch to the inline layout.
@@ -1236,6 +1237,7 @@ private fun ComposerSurfaceBody(
                 compact = metrics.bottomInset,
                 open = if (metrics.canOpen && !metrics.wide) OkouSpace.sm else metrics.bottomInset,
             )
+            .then(if (controls.voice?.input?.capture != null) Modifier.keepScreenOn() else Modifier)
             .testTag("chat_composer"),
     ) {
         // New Chat floats the destination above the card. Keep its touch target inside
@@ -1248,8 +1250,8 @@ private fun ComposerSurfaceBody(
             (maxHeight - headroom).coerceAtLeast(
                 minOf(maxHeight, metrics.minimumTextHeight + metrics.surfaceChrome),
             )
-        val overVoiceLimit = clips.voiceOverLimit
-        val noticeShown = (controls.voice?.input?.error ?: 0) != 0 || overVoiceLimit
+        val voiceNotice = controls.voice?.input.noticeFor(clips)
+        val noticeShown = voiceNotice != null
         val rows =
             (if (noticeShown) NoticeRowHeight else 0.dp) +
                 (if (clips.isNotEmpty()) VoiceRowHeight else 0.dp) +
@@ -1297,7 +1299,7 @@ private fun ComposerSurfaceBody(
                     draftKey = state.draftKey,
                     attachments = attachments,
                     clips = clips,
-                    overVoiceLimit = overVoiceLimit,
+                    voiceNotice = voiceNotice,
                     visualization = visualization,
                     showVisualization = showVisualization,
                     visualizationEnabled = visualizationEnabled,
@@ -1338,7 +1340,7 @@ private fun ComposerDraftAttachmentsSection(
     draftKey: String,
     attachments: List<DraftChatAttachment>,
     clips: List<DraftChatAttachment>,
-    overVoiceLimit: Boolean,
+    voiceNotice: Int?,
     visualization: VisualizationSelection?,
     showVisualization: Boolean,
     visualizationEnabled: Boolean,
@@ -1407,7 +1409,7 @@ private fun ComposerDraftAttachmentsSection(
     }
     val sheetOpen = attachmentsOpen?.value == true && previewVisit == null
     val inline = !sheetOpen && !showAttachmentCount
-    VoiceNotice(voiceInput, overVoiceLimit)
+    VoiceNotice(voiceInput, voiceNotice)
     ComposerSlot(clips.takeIf { inline && it.isNotEmpty() }) { shown ->
         VoiceDrafts(voiceInput, model, shown, controls.editingEnabled, target.key)
     }
@@ -1597,7 +1599,7 @@ private fun ComposerInputCard(
                 trailingOpen = modelButton.takeUnless { modelInCapsule },
                 bottomBar = trayBar,
                 bottomBarProgress = metrics.trayProgress,
-                hidesContent = !controls.hasText,
+                hidesContent = !metrics.surfaceOpen || !controls.hasText,
             ) {
                 // Scroll state saved by Compose belongs to this orientation.
                 key(metrics.shortWindow) {

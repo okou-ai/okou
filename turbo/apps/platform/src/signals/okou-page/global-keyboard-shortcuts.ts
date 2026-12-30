@@ -64,7 +64,8 @@ export const setupChatListShortcut$ = command(
     setupGlobalShortcut(
       {
         ...sectionBindings,
-        "mod+k": {
+        [GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar.binding]: {
+          allowInEditableTarget: true,
           shouldHandle: canSwitch,
           run: async () => {
             if (get(sidebarSection$) === "chats") {
@@ -74,9 +75,11 @@ export const setupChatListShortcut$ = command(
             set(showChatSidebar$, signal);
             await waitForBrowserPaint(signal);
             signal.throwIfAborted();
-            document
-              .querySelector<HTMLInputElement>("#workspace-directory-search")
-              ?.select();
+            const search = document.querySelector<HTMLInputElement>(
+              "#workspace-directory-search",
+            );
+            search?.focus();
+            search?.select();
           },
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
@@ -154,7 +157,9 @@ export const setupGlobalKeyboardShortcuts$ = command(
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
           allowInEditableTarget: true,
-          shouldHandle: shouldHandleShortcutPress,
+          shouldHandle: (event) => {
+            return !get(workspaceSidebar$) && shouldHandleShortcutPress(event);
+          },
           run: actions.searchWorkspace,
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding]: {

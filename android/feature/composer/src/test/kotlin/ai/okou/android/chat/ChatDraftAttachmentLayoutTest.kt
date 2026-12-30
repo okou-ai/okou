@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.chat.AttachmentFailure as Failure
 import ai.okou.android.chat.EditableComposerDraft as Draft
+import ai.okou.android.feature.composer.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -97,7 +98,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val clips = List(2) { restoredVoiceClip().copy(size = MaxVoiceBytes / 2 + 1) }
         withDraft(Draft(dirty = true, attachments = clips)) { model ->
             val target = openField(model)
-            val limit = "Voice messages can include up to 32 clips and 25 MB of audio."
+            val limit = compose.activity.getString(R.string.voice_limit)
             awaitLabel(limit).assertIsDisplayed()
             desc("Send").assertIsNotEnabled()
             compose.onAllNodesWithContentDescription("Remove voice draft")[0].performClick()

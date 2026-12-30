@@ -10,6 +10,7 @@ import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.feature.composer.R
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
+import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -42,7 +43,18 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 
     protected fun waveRecord(
         action: VoiceAction,
-    ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
+    ): suspend (VoiceCapture, File) -> VoiceResult = { _, file -> recorded(file, action) }
+
+    protected fun recorded(
+        file: File,
+        action: VoiceAction,
+        end: VoiceEnd = VoiceEnd.Released,
+        audio: ByteArray = wave,
+    ): VoiceResult {
+        file.parentFile?.mkdirs()
+        file.writeBytes(audio)
+        return VoiceResult(file, audio.size.toLong(), action, end)
+    }
 
     protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) = runStep {
         model.open(target)
@@ -75,7 +87,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         target: ComposerTarget = existing,
         editor: JournalEditor = JournalEditor(TextFieldState()),
         playback: VoicePlayback? = null,
-        record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+        record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
@@ -109,6 +121,43 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
+    @Test
+    fun timeoutStagesOneDraftAndTheNextRecordingUsesTheRemainingSpace() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val model = openModel(create)
+            val release = service.gate()
+            val limits = mutableListOf<Int>()
+            val voice =
+                voiceInput(
+                    model,
+                    record = { session, file ->
+                        limits += session.limitSeconds
+                        if (limits.size == 1) {
+                            release.await()
+                            recorded(file, VoiceAction.Draft, VoiceEnd.Limit)
+                        } else {
+                            session.discard()
+                            null
+                        }
+                    },
+                )
+            startVoice(voice, holding = true)
+            val held = checkNotNull(voice.capture)
+            held.action = VoiceAction.Send
+            completeAndRun(release)
+            held.finish(VoiceAction.Send)
+            val clip = model.awaitUploaded().attachments(existing).single()
+            assertTrue(clip.staged)
+            assertArrayEquals(wave, model.attachmentFile(clip.key).readBytes())
+            assertEquals(R.string.voice_limit_saved, voice.noticeFor(listOf(clip)))
+            assertNull(voice.noticeFor(emptyList()))
+            startVoice(voice)
+            assertEquals(listOf(819, 818), limits)
+            assertNull(voice.noticeFor(listOf(clip)))
+            assertTrue(service.requests.isEmpty())
+        }
+
     @Test
     fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
         service.enableAttachments()
@@ -187,9 +236,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         val voice =
             voiceInput(
                 model,
-                record = {
+                record = { _, file ->
                     release.await()
-                    VoiceResult(wave, VoiceAction.Send)
+                    recorded(file, VoiceAction.Send)
                 },
             )
         startVoice(voice, holding = true)
@@ -213,8 +262,8 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         val voice =
             voiceInput(
                 model,
-                record = { session ->
-                    VoiceResult(wave, session.releaseAction(VoiceAction.Send))
+                record = { session, file ->
+                    recorded(file, session.releaseAction(VoiceAction.Send))
                 },
             )
         voice.start(holding = true, sendAvailable = false)
@@ -273,7 +322,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             model.edit(project, "Keep in project")
             openAndRun(model, home)
             val editor = JournalEditor(TextFieldState(model.entry(home).text))
-            val voice = voiceInput(model, home, editor, record = { null })
+            val voice = voiceInput(model, home, editor, record = { _, _ -> null })
             startVoice(voice)
             assertEquals(R.string.voice_record_failed, voice.error)
             completeAndRun(receipt)
@@ -312,9 +361,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 model,
                 target,
                 editor,
-                record = {
+                record = { _, file ->
                     release.await()
-                    VoiceResult(wave, VoiceAction.Draft)
+                    recorded(file, VoiceAction.Draft)
                 },
             )
             .also { it.start(false) }

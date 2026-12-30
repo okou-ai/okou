@@ -77,9 +77,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -418,7 +420,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.onSurfaceVariant,
                     )
-                VoiceTimer(capture.seconds, large = !compact)
+                VoiceTimer(capture.seconds, capture.limitSeconds, large = !compact)
                 if (available > 148.dp * density.fontScale) {
                     RecordingWaveform(
                         capture.waveform,
@@ -512,34 +514,56 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
 }
 
 @Composable
-internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
-    val colors = okouBrandColorScheme()
+internal fun voiceTimerStyle(large: Boolean = false): TextStyle {
     val typography = MaterialTheme.typography
-    // The time is the page's one heading during a hold (iOS Title), and supporting text in a short
-    // window (subheadline).
-    val style =
-        (if (large) typography.headlineMedium else typography.bodyMedium).copy(
-            fontFeatureSettings = "tnum",
-        )
-    val sample = stringResource(R.string.voice_time, 0, VoiceCaptureSeconds)
+    return (if (large) typography.headlineMedium else typography.bodyMedium).copy(
+        fontFeatureSettings = "tnum",
+    )
+}
+
+@Composable
+internal fun VoiceTimer(seconds: Int, limitSeconds: Int, large: Boolean = false) {
+    val remaining = (limitSeconds - seconds).coerceAtLeast(0)
+    val colors = okouBrandColorScheme()
+    val style = voiceTimerStyle(large)
+    val elapsed = voiceClipTime(seconds)
+    val left = stringResource(R.string.voice_time_left, voiceClipTime(remaining))
+    val recorded = stringResource(R.string.voice_time_recorded, elapsed)
+    val sample = stringResource(R.string.voice_time_left, "0:00")
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val width =
         remember(measurer, density, style, sample) {
-            with(density) { measurer.measure(sample, style, softWrap = false).size.width.toDp() }
+            with(density) {
+                maxOf(
+                        measurer.measure("00:00", style).size.width,
+                        measurer.measure(sample, style).size.width,
+                    )
+                    .toDp()
+            }
         }
-    Text(
-        stringResource(R.string.voice_time, seconds, VoiceCaptureSeconds),
-        modifier = Modifier.width(width),
-        color =
-            when {
-                seconds >= VoiceCaptureSeconds - 10 -> colors.error
-                large -> colors.onSurface
-                else -> colors.onSurfaceVariant
-            },
-        style = style,
-        textAlign = TextAlign.Center,
-        softWrap = false,
-        maxLines = 1,
-    )
+    // Reserve the same space before and after the countdown starts. Only the waveform yields.
+    BoxWithConstraints(Modifier.width(width), contentAlignment = Alignment.Center) {
+        val narrow = maxWidth < width
+        Text(
+            if (remaining <= 60) left else elapsed,
+            modifier =
+                Modifier.fillMaxWidth().testTag("voice-timer").clearAndSetSemantics {
+                    contentDescription = "$recorded, $left"
+                    if (remaining == 60 || remaining == 10 || (seconds == 0 && remaining < 60)) {
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                },
+            color =
+                when {
+                    remaining <= 10 -> colors.error
+                    large -> colors.onSurface
+                    else -> colors.onSurfaceVariant
+                },
+            style = style,
+            textAlign = TextAlign.Center,
+            minLines = if (narrow) 2 else 1,
+            maxLines = if (narrow) 2 else 1,
+        )
+    }
 }

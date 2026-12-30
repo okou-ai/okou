@@ -41,6 +41,25 @@ class VoicePacketsTest {
     }
 
     @Test
+    fun aStalledPrefixFallsBackInsteadOfQueueingTheEntireRecording() = runTest {
+        val calls = mutableListOf<VoicePacketRequest>()
+        val upload = VoicePackets {
+            calls.add(it)
+            if (it.discard != true) throw IOException("Offline")
+            VoicePacketReceipt(0L)
+        }
+        repeat(500) { upload.add("+P/+", stage = true) }
+        try {
+            upload.add("+P/+", stage = true)
+            org.junit.Assert.fail("Stalled upload kept buffering")
+        } catch (_: IOException) {
+            upload.discard()
+        }
+        assertEquals(listOf(null, true), calls.map { it.discard })
+        assertEquals(calls.first().recordingId, calls.last().recordingId)
+    }
+
+    @Test
     fun replaysLostReceiptExactlyOnceAtSend() = runTest {
         val calls = mutableListOf<VoicePacketRequest>()
         val upload = VoicePackets {

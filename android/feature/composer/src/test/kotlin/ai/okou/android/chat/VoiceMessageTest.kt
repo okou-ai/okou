@@ -77,6 +77,32 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun admissionUsesWholeSecondsAndIncludesLocalPendingAndFailedClips() {
+        val synced = voiceReference(first).restoredAttachment()
+        val local = synced.copy(reference = null, staged = true)
+        val wav = VoiceHeaderBytes + 300L * VoiceBytesPerSecond
+        val pending = local.copy(size = wav)
+        val failed = pending.copy(key = second, failure = AttachmentFailure.UploadFailed)
+        val file =
+            ChatAttachmentReference("doc", "notes.txt", "text/plain", MaxVoiceBytes)
+                .restoredAttachment()
+        assertEquals(819, emptyList<DraftChatAttachment>().voiceCaptureSeconds())
+        assertEquals(819, listOf(synced, file).voiceCaptureSeconds())
+        assertEquals(519, listOf(pending).voiceCaptureSeconds())
+        assertEquals(219, listOf(pending, failed).voiceCaptureSeconds())
+        assertEquals(
+            24,
+            listOf(local.copy(size = VoiceHeaderBytes + 795L * VoiceBytesPerSecond))
+                .voiceCaptureSeconds(),
+        )
+        val last = MaxVoiceBytes - VoiceHeaderBytes - VoiceBytesPerSecond
+        assertEquals(1, listOf(local.copy(size = last)).voiceCaptureSeconds())
+        assertEquals(0, listOf(local.copy(size = last + 1)).voiceCaptureSeconds())
+        assertEquals(819, List(MaxVoiceClips - 1) { synced }.voiceCaptureSeconds())
+        assertEquals(0, List(MaxVoiceClips) { synced }.voiceCaptureSeconds())
+    }
+
+    @Test
     fun resolvedPlaybackKeepsTheRecordedDuration() = withService { service ->
         val signed = enqueueFileUrl(durationSeconds = 308.544)
         assertEquals(VoicePlaybackSource(signed, 308.544), service.resolve(first))

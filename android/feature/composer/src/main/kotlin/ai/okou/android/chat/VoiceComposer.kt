@@ -141,17 +141,24 @@ internal fun VoiceInput.tray(): VoiceTray? {
                 VoiceTray.Recording(
                     capture.waveform,
                     canSend = capture.mode == VoiceMode.Message,
+                    seconds = capture.seconds,
+                    limitSeconds = capture.limitSeconds,
                 )
         sending -> VoiceTray.Sending
         else -> null
     }
 }
 
-/** Permission and recording failures. */
+internal fun VoiceInput?.noticeFor(clips: List<DraftChatAttachment>): Int? =
+    when {
+        this != null && error != 0 -> error
+        clips.voiceOverLimit -> R.string.voice_limit
+        this != null && clips.any { it.key == savedAtLimit } -> R.string.voice_limit_saved
+        else -> null
+    }
+
 @Composable
-internal fun VoiceNotice(input: VoiceInput?, overLimit: Boolean, modifier: Modifier = Modifier) {
-    val failure = input?.error ?: 0
-    val message = if (failure != 0) failure else R.string.voice_limit.takeIf { overLimit }
+internal fun VoiceNotice(input: VoiceInput?, message: Int?, modifier: Modifier = Modifier) {
     ComposerSlot(message, modifier) { shown ->
         val context = LocalContext.current
         val interactive = LocalDestinationInteractive.current
@@ -162,12 +169,15 @@ internal fun VoiceNotice(input: VoiceInput?, overLimit: Boolean, modifier: Modif
                 Modifier.testTag("voice-input-status").semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
-            tone = OkouBannerTone.Problem,
+            tone =
+                if (shown == R.string.voice_limit_saved) OkouBannerTone.Status
+                else OkouBannerTone.Problem,
             onDismiss =
-                if (failure == 0) null
+                if (shown == R.string.voice_limit && input?.error != shown) null
                 else
                     { ->
                         input?.error = 0
+                        input?.savedAtLimit = null
                     },
             actions =
                 if (shown != R.string.voice_permission) null

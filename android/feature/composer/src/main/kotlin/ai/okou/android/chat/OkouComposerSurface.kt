@@ -206,7 +206,8 @@ private enum class SurfaceSlot {
  * rested at, so text that arrives in one piece, such as a transcript, does not make it jump.
  *
  * [bottomBar] takes the toolbar's place, or the whole capsule when [hidesContent], as
- * [bottomBarProgress] goes to 1. It fades in over the same slots, so the surface keeps its height.
+ * [bottomBarProgress] goes to 1. It shares the toolbar's space unless larger text needs more
+ * height.
  */
 @Composable
 internal fun OkouComposerSurfaceLayout(
@@ -275,7 +276,18 @@ internal fun OkouComposerSurfaceLayout(
         val compactEnd = trailing.width + OkouSpace.xs.roundToPx()
         val start = lerp(compactStart, textInset, fraction)
         val openTopPx = openTop.roundToPx()
-        val openBottomPx = openBottom.roundToPx()
+        // At one line a taller (larger text) editor keeps its actions on the bottom edge.
+        val inset = lerp(0, toolbarInset, fraction)
+        val bar =
+            slot(SurfaceSlot.BottomBar)?.let {
+                val barWidth = (width - inset * 2).coerceAtLeast(0)
+                it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
+            }
+        // A two-line accessible timer can be taller than the toolbar it replaces.
+        val barHeight = bar?.height ?: 0
+        val openBottomPx =
+            openBottom.roundToPx() +
+                (barHeight - OkouControl.minimumTarget.roundToPx()).coerceAtLeast(0)
         // Measure the editor at its target width (matching iOS OkouComposerSurface) so open/fold
         // animations do not relayout BasicTextField on every frame.
         val contentWidth =
@@ -305,6 +317,7 @@ internal fun OkouComposerSurfaceLayout(
                 if (open) restingHeight[0] else content.height,
                 leading.height,
                 trailing.height,
+                barHeight,
             )
         if (!open) restingHeight[0] = content.height
         val openHeight =
@@ -327,13 +340,6 @@ internal fun OkouComposerSurfaceLayout(
                     maxOf(transitionHeight, lerp(compactHeight, paddedHeight, fraction))
                 }
             }.coerceIn(constraints.minHeight, constraints.maxHeight)
-        // At one line a taller (larger text) editor keeps its actions on the bottom edge.
-        val inset = lerp(0, toolbarInset, fraction)
-        val bar =
-            slot(SurfaceSlot.BottomBar)?.let {
-                val barWidth = (width - inset * 2).coerceAtLeast(0)
-                it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
-            }
         layout(width, height) {
             motion?.placed(fraction, height)
             val contentY =

@@ -3,7 +3,9 @@
     <string name="voice_delete">음성 초안 제거</string>
     <string name="voice_discard">녹음 삭제</string>
     <string name="voice_hold_again">마이크를 다시 길게 누르세요.</string>
-    <string name="voice_limit">메시지당 최대 32개 클립, 총 25MB까지 가능합니다.</string>
+    <string name="voice_limit">메시지당 최대 32개 클립, 총 25MB까지 가능합니다. 메시지를 보내거나 클립을 삭제하세요.</string>
+    <string name="voice_limit_saved">녹음 시간 한도에 도달해 음성 초안으로 저장했습니다.</string>
+    <string name="voice_partial_saved">녹음이 중단되어 지금까지 녹음한 내용을 저장했습니다.</string>
     <string name="voice_permission">녹음하려면 마이크 접근을 허용하세요.</string>
     <string name="voice_record">음성 녹음</string>
     <string name="voice_record_failed">녹음하지 못했습니다. 다시 시도하세요.</string>
@@ -12,6 +14,7 @@
     <string name="voice_release_send">놓으면 음성 전송</string>
     <string name="voice_save_draft">임시 저장</string>
     <string name="voice_send_recording">녹음 보내기</string>
-    <string name="voice_time">%1$02d / %2$d초</string>
+    <string name="voice_time_left">%1$s 남음</string>
+    <string name="voice_time_recorded">%1$s 녹음됨</string>
     <string name="voice_uploading">녹음 업로드 중…</string>
 </resources>
