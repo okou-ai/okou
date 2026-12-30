@@ -1597,6 +1597,7 @@ private fun ComposerInputCard(
                 openBottom = bottom - metrics.textPadding,
                 compactContentHeight = metrics.compactTextHeight,
                 openContentHeight = metrics.openTextHeight,
+                draftLineHeight = metrics.lineHeight.takeIf { controls.hasText },
                 leading = leadingActions,
                 trailing = trailingActions,
                 trailingOpen = modelButton.takeUnless { modelInCapsule },

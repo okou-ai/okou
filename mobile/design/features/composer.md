@@ -59,7 +59,8 @@ placeholder text. Accepting it inserts editable text without sending.
   height. A suggestion arriving during a fold must not make the frame
   grow again. Typing replaces the hint immediately. If the editor is still
   opening, continue from its visible height to the draft height over the
-  remaining time.
+  remaining time. If several lines arrive together, reveal them above
+  the toolbar as space opens up.
 - Keep the editor open while keyboard focus moves to `Use`. Activating
   the button returns focus to the editable draft.
 - In the expanded editor, place a localized `Use` button after the last

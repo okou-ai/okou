@@ -10,10 +10,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import kotlin.math.roundToInt
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.Config
@@ -197,6 +199,43 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                 assertTrue(cardHeight() > after)
                 desc(compose.activity.getString(R.string.composer_accept_followup))
                     .assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun multilineInputReplacesTheOpeningHintWithoutDrawingThroughTheToolbar() {
+        scale.floatValue = 3f
+        withField(FakeComposerConversationHost(followup = wrappedPrompt)) { _, _ ->
+            val draft = "Review these changes before release. ".repeat(5)
+            val send = desc(compose.activity.getString(UiR.string.composer_send))
+            compose.runWithManualClock {
+                editor.performSemanticsAction(SemanticsActions.RequestFocus)
+                advance(336)
+                editor.performTextInput(draft)
+                advance(32)
+                editor.assertIsFocused().assertTextEquals(draft)
+
+                // The middle of the toolbar is empty between Add and the trailing actions.
+                val openingHeight = cardHeight()
+                val frame = card.captureToImage().asAndroidBitmap()
+                val toolbar =
+                    (send.fetchSemanticsNode().boundsInRoot.top -
+                            card.fetchSemanticsNode().boundsInRoot.top)
+                        .roundToInt()
+                val center = frame.width / 2
+                val fill = frame.getPixel(center, 2)
+                fun hasInk(rows: IntRange) = rows.any { y ->
+                    (center - 16..center + 16).any { x -> frame.getPixel(x, y) != fill }
+                }
+                assertTrue("Draft should be visible", hasInk(0 until toolbar))
+                assertFalse("Draft overlaps the toolbar", hasInk(toolbar until frame.height))
+
+                advance(400)
+                assertTrue(cardHeight() > openingHeight)
+                editor.assertIsFocused().assertTextEquals(draft)
             }
         }
     }

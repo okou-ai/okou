@@ -20,15 +20,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.offset
@@ -195,6 +201,18 @@ private enum class SurfaceSlot {
     BottomBar,
 }
 
+/** Clip from the logical start without changing the native editor's line breaks. */
+private class DraftViewport(private val width: Int, private val height: Int) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+        return Outline.Rectangle(Rect(left, 0f, left + width, height.toFloat()))
+    }
+}
+
 /** Keep the measured height continuous when a suggestion arrives or disappears in motion. */
 private class SurfaceHeights {
     var resting = 0
@@ -261,6 +279,7 @@ internal fun OkouComposerSurfaceLayout(
     openBottom: Dp = OkouComposerSurfaceDefaults.OpenBottom,
     compactContentHeight: Dp = 0.dp,
     openContentHeight: Dp = 0.dp,
+    draftLineHeight: Dp? = null,
     contentInset: Dp = OkouComposerSurfaceDefaults.openTextInset,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
@@ -413,24 +432,25 @@ internal fun OkouComposerSurfaceLayout(
             val trailingX = width - inset - trailing.width
             val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
             val shown = 1f - covered
-            var modelAlpha = fraction
+            val toolbarY = height - inset - trailing.height
+            val draftLine =
+                if (open && fraction < 1f && bar == null && transitionHeight == null)
+                    draftLineHeight?.roundToPx()
+                else null
+            val line = compactHint?.height ?: draftLine
+            val y =
+                if (line == null) contentY else lerp((compactHeight - line) / 2, hintTop, fraction)
+            fun revealAfter(bottom: Int): Float {
+                val room = openHeight - trailing.height - hintTop - bottom
+                if (room <= 0) return fraction
+                return ((toolbarY + toolbarInset - y - bottom).toFloat() / room).coerceIn(0f, 1f)
+            }
+            val modelAlpha = line?.let { revealAfter(it) } ?: fraction
             if (compactHint != null && openHint != null) {
-                val line = compactHint.height
-                val y = lerp((compactHeight - line) / 2, hintTop, fraction)
-                val toolbarY = height - inset - trailing.height
                 val target = OkouControl.minimumTarget.roundToPx()
                 // The bottom of the button target is empty. Only its visible line needs clearance.
-                val lines = openHint.height - (target - line).coerceAtLeast(0)
-                fun revealAfter(bottom: Int): Float {
-                    val room = openHeight - trailing.height - hintTop - bottom
-                    if (room <= 0) return fraction
-                    return ((toolbarY + toolbarInset - y - bottom).toFloat() / room).coerceIn(
-                        0f,
-                        1f,
-                    )
-                }
+                val lines = openHint.height - (target - compactHint.height).coerceAtLeast(0)
                 val reveal = revealAfter(lines)
-                modelAlpha = revealAfter(line)
                 // A discarded voice tray can still be fading out when the suggestion returns.
                 if (reveal < 1f) {
                     if (bar == null) compactHint.placeRelative(start, y, zIndex = -2f)
@@ -448,7 +468,24 @@ internal fun OkouComposerSurfaceLayout(
                 }
             }
             if (bar == null) {
-                content.placeRelative(start, contentY)
+                if (draftLine != null) {
+                    // A paste can replace the hint with several lines in one frame. The first
+                    // line fits between the controls until the toolbar has moved below it.
+                    val top = if (content.height > compactHeight) y - hintPadding else contentY
+                    val firstBottom = y + draftLine
+                    val end =
+                        if (firstBottom > toolbarY) trailingX - OkouSpace.xs.roundToPx()
+                        else width - textInset
+                    val viewport =
+                        DraftViewport(
+                            (end - start).coerceIn(0, content.width),
+                            (maxOf(firstBottom, toolbarY) - top).coerceIn(0, content.height),
+                        )
+                    content.placeRelativeWithLayer(start, top) {
+                        shape = viewport
+                        clip = true
+                    }
+                } else content.placeRelative(start, contentY)
                 leading.placeRelative(inset, height - inset - leading.height)
                 trailing.placeRelative(trailingX, height - inset - trailing.height)
                 if (openOnly != null && modelAlpha > 0f) {
