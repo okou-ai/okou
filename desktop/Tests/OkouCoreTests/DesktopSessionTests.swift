@@ -34,12 +34,12 @@ private final class SessionBoundary: DesktopSessionSource {
 }
 
 private func signedInSnapshot(
-  org: String = "org_a", name: String? = "Workspace A", active: Bool = true
+  org: String = "org_a", name: String? = "Workspace A", active: Bool = true, expiresAt: Date? = nil
 ) -> DesktopSessionSnapshot {
   DesktopSessionSnapshot(
     loaded: true, active: active,
     identity: DesktopSessionIdentity(userId: "user_a", sessionId: "session_a", organizationId: org),
-    email: "member@example.test", organizationName: name)
+    email: "member@example.test", organizationName: name, expiresAt: expiresAt)
 }
 
 private final class SessionHTTPBoundary: @unchecked Sendable {
@@ -363,6 +363,113 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     pending.reply()
     await launch.value
     XCTAssertEqual(view.state.destination, .chat)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testChatFailureBeforeClerkObservationReturnsExpiredSessionToSignIn() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary(signedInSnapshot(expiresAt: .distantFuture))
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    var retirements = 0
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: { retirements += 1 }, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+
+    // The pipe reports the failure first. No auth event has arrived and status is still active.
+    source.snapshot = signedInSnapshot(expiresAt: .distantPast)
+    source.refreshClient = { XCTFail("An expired session must not wait for the network") }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(recovery, .ignore)
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+    XCTAssertNil(coordinator.state.error)
+    XCTAssertFalse(coordinator.state.canAuthenticateHost)
+    await coordinator.synchronize()
+    XCTAssertEqual(retirements, 1)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testChatTransferRechecksNativeSessionBeforeShowingFailure() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    source.refreshClient = { source.snapshot = signedInSnapshot(active: false) }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: false)
+    XCTAssertEqual(recovery, .ignore)
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+    XCTAssertNil(coordinator.state.webChatIdentity)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testSessionExpiringDuringChatRecoveryCannotSendOrReopen() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    source.tokenRead = { _ in
+      source.snapshot = signedInSnapshot(expiresAt: .distantPast)
+      return "token-a"
+    }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(recovery, .ignore)
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testWebSessionCanReopenOnceOnlyForTheSameVerifiedNativeOwner() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    let first = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(first, .reopen)
+    let second = await coordinator.recoverChatSession(for: owner, allowRetry: false)
+    XCTAssertEqual(second, .showFailure)
+    XCTAssertEqual(coordinator.state.webChatIdentity, owner)
+
+    source.refreshClient = { source.snapshot = signedInSnapshot(org: "org_b", name: "B") }
+    let switched = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(switched, .ignore)
+    XCTAssertEqual(coordinator.state.identity?.organizationId, "org_b")
+    XCTAssertEqual(coordinator.state.destination, .status)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testOfflineChatRecoveryKeepsTheAccountAndOffersManualRetry() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    source.refreshClient = { throw URLError(.notConnectedToInternet) }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(recovery, .showFailure)
+    XCTAssertTrue(coordinator.state.retryingConnection)
+    XCTAssertEqual(coordinator.state.webChatIdentity, owner)
     await coordinator.stop()
   }
 

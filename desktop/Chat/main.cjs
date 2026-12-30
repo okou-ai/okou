@@ -326,7 +326,7 @@ async function openChat(config, lines) {
     if (trusted(event)) connector.cancel(attemptId);
   });
   ipcMain.on("chat:failed", (event) => {
-    if (trusted(event)) fail();
+    if (trusted(event)) finish("auth-failed");
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
     if (exiting || !ready || !trusted(event)) return;
