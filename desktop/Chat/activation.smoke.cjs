@@ -11,18 +11,22 @@ const { createInterface } = require("node:readline");
 const { app, BrowserWindow, Menu } = require("electron");
 const origin = "https://chat.example.test/";
 
-async function checkActivation(bundle) {
+async function checkActivation(bundle, waitingFor) {
   const profile = mkdtempSync(path.join(app.getPath("temp"), "okou-chat-"));
+  const check = (scenario, exitCode, expected) => {
+    waitingFor(`activation (${scenario}) child output and exit`);
+    return checkChat(bundle, profile, scenario, exitCode, expected);
+  };
   try {
     const events = ["reopened", "native-menu", "quit-okou"];
-    await checkChat(bundle, profile, "activation", 0, events);
-    await checkChat(bundle, profile, "restart", 0, events);
-    await checkChat(bundle, profile, "dock-quit", 0, ["quit-okou"]);
-    await checkChat(bundle, profile, "host-stop", 0, []);
-    await checkChat(bundle, profile, "auth", 0, ["auth-failed"]);
-    await checkChat(bundle, profile, "renderer", 1, ["failed"]);
-    await checkChat(bundle, profile, "load", 1, ["failed"]);
-    await checkChat(bundle, profile, "reload", 1, [
+    await check("activation", 0, events);
+    await check("restart", 0, events);
+    await check("dock-quit", 0, ["quit-okou"]);
+    await check("host-stop", 0, []);
+    await check("auth", 0, ["auth-failed"]);
+    await check("renderer", 1, ["failed"]);
+    await check("load", 1, ["failed"]);
+    await check("reload", 1, [
       "cancelled",
       "resumed",
       "open-thread",
