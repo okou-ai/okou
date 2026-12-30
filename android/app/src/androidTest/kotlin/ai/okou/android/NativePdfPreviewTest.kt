@@ -1,12 +1,16 @@
 package ai.okou.android
 
+import ai.okou.android.api.imageVersion
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
+import android.os.FileObserver
 import android.view.*
 import androidx.pdf.view.PdfView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.*
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -30,6 +34,31 @@ class NativePdfPreviewTest {
             val pdfGrants = AtomicInteger()
             val pdfByteReads = AtomicInteger()
             val pdfRef = "guide00001.pdf"
+            val pdfUrl = chatFixture.server.url("/artifact-bytes/release-guide.pdf")
+            val cacheKey = imageVersion(artifacts.checklist.id, pdfUrl)
+
+            val probe = app.createPdfReadFile()
+            val workingDirectory = checkNotNull(probe.parentFile)
+            assertTrue(probe.delete())
+            val writerCloses = AtomicInteger()
+            val readEvents = AtomicInteger()
+            val released = CountDownLatch(1)
+            val observer =
+                object :
+                    FileObserver(
+                        workingDirectory,
+                        FileObserver.CLOSE_WRITE or FileObserver.ACCESS or FileObserver.DELETE,
+                    ) {
+                    override fun onEvent(event: Int, path: String?) {
+                        if (path == null) return
+                        when (event) {
+                            FileObserver.CLOSE_WRITE -> writerCloses.incrementAndGet()
+                            FileObserver.ACCESS -> readEvents.incrementAndGet()
+                            FileObserver.DELETE -> released.countDown()
+                        }
+                    }
+                }
+            onCleanup { observer.stopWatching() }
 
             val baseHandler = chatFixture.commandResponse
             chatFixture.commandResponse = { request ->
@@ -47,15 +76,13 @@ class NativePdfPreviewTest {
                     }
                     "/api/artifact-references/$pdfRef" -> {
                         val sig = pdfGrants.incrementAndGet()
-                        val url =
-                            chatFixture.server
-                                .url("/artifact-bytes/release-guide.pdf?X-Amz-Signature=$sig")
-                                .toString()
+                        val url = "$pdfUrl?X-Amz-Signature=$sig"
                         """{"artifactId":"${artifacts.checklist.id}","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"release-guide.pdf","contentType":"application/pdf","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.checklist.id}"}}"""
                             .toJsonResponse()
                     }
-                    "/artifact-bytes/release-guide.pdf" -> {
-                        pdfByteReads.incrementAndGet()
+                    pdfUrl.encodedPath -> {
+                        // Observe the transfer after file setup, before sending any payload bytes.
+                        if (pdfByteReads.incrementAndGet() == 1) observer.startWatching()
                         MockResponse()
                             .setResponseCode(200)
                             .setHeader("Content-Type", "application/pdf")
@@ -128,9 +155,13 @@ class NativePdfPreviewTest {
             val firstOpen = awaitPdfView(message, expectedPages = 2)
             firstOpen.assertConfigured()
             assertEquals(1, pdfByteReads.get())
-            assertNotNull(
-                app.pdfDiskCache.directory.toFile().listFiles()?.firstOrNull { it.length() > 0L },
-            )
+            assertTrue(released.await(5, TimeUnit.SECONDS))
+            assertEquals(0, writerCloses.get())
+            assertEquals(0, readEvents.get())
+            val cached =
+                checkNotNull(app.pdfDiskCache.openSnapshot(cacheKey)).use {
+                    it.data.toFile().also { file -> assertArrayEquals(pdfBytes, file.readBytes()) }
+                }
 
             returnToArtifactList()
             clickArtifactRow(artifacts.checklist.title)
@@ -145,6 +176,15 @@ class NativePdfPreviewTest {
             assertTrue(pdfGrants.get() >= 2)
             assertEquals(1, pdfByteReads.get())
             secondOpen.assertConfigured()
+
+            assertTrue(app.pdfDiskCache.remove(cacheKey))
+            activeScenario.onActivity { activity ->
+                val view = checkNotNull(findPdfView(activity.window.decorView))
+                val initialZoom = view.zoom
+                view.zoom = initialZoom * 1.5f
+                assertTrue(view.zoom > initialZoom)
+            }
+            assertArrayEquals(pdfBytes, cached.readBytes())
         }
 
     private data class PdfViewSnapshot(
