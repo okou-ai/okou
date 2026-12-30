@@ -1952,8 +1952,12 @@ test("Pinning two artifacts keeps their own URLs, order and close actions", asyn
   expect(query().get("pnl_artifactId")).toBe(plans.id);
   expect(query().has("pnl_pinned")).toBeFalsy();
   click(await button("Pin panel"));
-  click(await findFastControl("tab", "Release.txt", panel()));
+  const user = userEvent.setup();
+  const releaseTab = await findFastControl("tab", "Release.txt", panel());
+  (await findFastControl("tab", "Plans.txt", panel())).focus();
+  await user.keyboard("{ArrowLeft}{Enter}");
   await within(panel()).findByText("Ship the build");
+  expect(releaseTab).toHaveFocus();
   expect(query().getAll("pnl_artifactId")).toStrictEqual([documentId]);
   expect(query().get("pnl_pinned")).toBe("1");
   expect(within(panel()).queryByText("Review the plan")).toBeNull();

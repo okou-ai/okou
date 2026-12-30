@@ -38,7 +38,7 @@ function tabId(params: URLSearchParams) {
   return JSON.stringify([path, draft]);
 }
 
-export const activePanelTab$ = computed((get) => {
+const activePanelTab$ = computed((get) => {
   const params = get(panelRouteParams$);
   const icon = params.get("pnl_type");
   if (!get(desktopWorkspaceMode$) || !get(panelSession$) || !isPanel(icon)) {
@@ -50,7 +50,7 @@ export const activePanelTab$ = computed((get) => {
   return { id: tabId(params), icon, query: query.toString() };
 });
 
-export function panelLabel(type: PanelType) {
+function panelLabel(type: PanelType) {
   return i18n.t(($) => {
     if (isNodeTab(type)) {
       return $.remoteDevices.usage.computer;
@@ -105,7 +105,7 @@ export function panelLabel(type: PanelType) {
   });
 }
 
-export const panelTitle$ = computed(async (get) => {
+const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
   if (type === "artifact") {
@@ -152,7 +152,7 @@ const pending$ = state<Promise<void> | undefined>(undefined);
 export const panelTabWrite$ = computed((get) => {
   return get(pending$);
 });
-export const savedPanelTabs$ = computed(async (get) => {
+const savedPanelTabs$ = computed(async (get) => {
   const pending = get(pending$);
   if (!get(desktopWorkspaceMode$)) {
     return [];
@@ -162,14 +162,40 @@ export const savedPanelTabs$ = computed(async (get) => {
   return owner ? await readPanelTabs(owner) : [];
 });
 
-export const hiddenPanelCount$ = computed(async (get) => {
-  const active = get(activePanelTab$);
-  const folded = get(panelCollapsed$);
-  const saved = await get(savedPanelTabs$);
-  const hidden = saved.filter((tab) => {
-    return tab.id !== active?.id;
+// Publish the active resource and the corresponding saved rows together.
+// Mixing a restored URL with the previous rows can remove a focused tab
+// while IndexedDB is still saving the one we just left.
+export const panelTabs$ = computed(async (get) => {
+  const current = get(activePanelTab$);
+  // A failed preview can still offer the other tabs and a close button.
+  const [saved, name] = await Promise.allSettled([
+    get(savedPanelTabs$),
+    current ? get(panelTitle$) : undefined,
+  ]);
+  if (saved.status === "rejected") {
+    throw saved.reason;
+  }
+  const tabs: PanelTab[] = [...saved.value];
+  if (!current) {
+    return { tabs, active: null };
+  }
+  const index = tabs.findIndex((tab) => {
+    return tab.id === current.id;
   });
-  return hidden.length + (active && folded ? 1 : 0);
+  const title =
+    (name.status === "fulfilled" && name.value) ||
+    tabs[index]?.title ||
+    panelLabel(current.icon);
+  const active = { ...current, title };
+  // The current URL always wins over the stored snapshot, at the same position.
+  tabs[index === -1 ? tabs.length : index] = active;
+  return { tabs, active };
+});
+
+export const hiddenPanelCount$ = computed(async (get) => {
+  const folded = get(panelCollapsed$);
+  const { active, tabs } = await get(panelTabs$);
+  return tabs.length - (active && !folded ? 1 : 0);
 });
 
 // Order writes across rapid switches even if a departing title is still loading.
@@ -231,9 +257,25 @@ export const activatePanelTab$ = command(({ set }, tab: PanelTab) => {
 });
 
 export const closePanelTab$ = command(
-  ({ get, set }, id: string, neighbor?: PanelTab) => {
+  ({ get, set }, id: string, neighbor: PanelTab, trigger: HTMLElement) => {
+    // When the last pair becomes a single view the entire strip disappears.
+    // Move keyboard focus before React removes its owner.
+    const list = trigger.closest('[role="tablist"]');
+    if (list && trigger.matches(":focus-visible")) {
+      const tabs = Array.from(
+        list.querySelectorAll<HTMLElement>('[role="tab"]'),
+      );
+      const index = tabs.findIndex((item) => {
+        return item.dataset.tabId === id;
+      });
+      const target =
+        tabs.length > 2
+          ? (tabs[index + 1] ?? tabs[index - 1])
+          : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
+      target?.focus({ preventScroll: true });
+    }
     if (get(activePanelTab$)?.id === id) {
-      set(panelRouter.navigate$, new URLSearchParams(neighbor?.query), "close");
+      set(panelRouter.navigate$, new URLSearchParams(neighbor.query), "close");
     } else {
       set(persist$, id, null);
     }
