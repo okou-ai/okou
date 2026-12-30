@@ -986,6 +986,10 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
 - A row with a leading icon reserves 32px. Center the glyph at 28px and start
   the label at 44px. Give a 24px avatar or thumbnail 4px on each side in the
   same space. Plain thread titles keep their text inset when no icon is present.
+- Use [SidebarList and SidebarSection](../../turbo/apps/platform/src/views/okou-page/sidebar-list.tsx)
+  for chat navigation. Leave 4px between adjacent rows, including between an
+  expanded heading and its first row. Use SidebarRow for links. The virtual
+  list already reserves 36px per 32px row, so keep the gap out of its contents.
 - Share the search icon slot, text inset and shortcut alignment between the
   dialog trigger and the directory input. A focus ring must leave the text in place.
 - Align the collapse control and first switch on the icon column where the

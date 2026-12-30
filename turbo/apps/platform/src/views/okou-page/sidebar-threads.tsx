@@ -1,3 +1,4 @@
+import { SidebarList, SidebarRow } from "./sidebar-list.tsx";
 import { inSelection } from "../../lib/desktop-menu.ts";
 import { markChatThreadRead$ } from "../../signals/chat-page/chat-thread-mark-read.ts";
 import { ProjectGitSummary } from "../projects/project-git.tsx";
@@ -128,7 +129,6 @@ import {
 } from "../../signals/okou-page/sidebar-state.ts";
 import { setThreadListNumberShortcutRoot$ } from "../../signals/okou-page/thread-list-number-shortcuts.ts";
 import { ThreadNumberShortcutHint } from "./thread-number-shortcut-hint.tsx";
-import { Link } from "../router/link.tsx";
 import { OverlayScrollArea } from "./sidebar-scroll.tsx";
 import { ThreadPinMoveMenuItems } from "./sidebar-thread-reorder.tsx";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
@@ -693,8 +693,9 @@ function ChatThreadItemLink({
   const draggable = !touch && !renaming;
   const titleReveal = useTitleReveal();
   return (
-    <Link
+    <SidebarRow
       {...titleReveal}
+      selected={isHighlighted}
       pathname="/chats/:threadId"
       options={{
         pathParams: { threadId: signals.threadId },
@@ -728,13 +729,12 @@ function ChatThreadItemLink({
         }
         startInlineRename();
       }}
-      className={`col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid items-center rounded-lg text-left leading-5 motion-safe:transition-colors motion-safe:duration-[180ms] motion-safe:ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${touch ? "h-14 pl-3 text-base" : "h-8 cursor-default pl-2 text-sm"} ${draggingThread?.id === signals.threadId ? "opacity-40" : ""} ${
-        isHighlighted
-          ? "bg-state-selected text-sidebar-foreground font-medium"
-          : isUnread
-            ? "text-sidebar-foreground font-medium hover:bg-state-hover"
-            : "text-sidebar-foreground hover:bg-state-hover"
-      }`}
+      className={cn(
+        "col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid leading-5 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]",
+        touch ? "h-14 pl-3 text-base" : "cursor-default",
+        draggingThread?.id === signals.threadId && "opacity-40",
+        isUnread && "font-medium",
+      )}
     >
       <span
         className={cn(
@@ -764,7 +764,7 @@ function ChatThreadItemLink({
       >
         <ThreadNumberShortcutHint shortcutNumber={shortcutNumber} />
       </span>
-    </Link>
+    </SidebarRow>
   );
 }
 
@@ -922,14 +922,15 @@ export function RecentChatThreadRows({
   });
   return (
     <SidebarRowMenu rows={rows} touch={false} menu={menu}>
-      <div
+      <SidebarList
+        role="list"
         onContextMenu={(event) => {
           openThreadContextMenu(event, menu);
         }}
       >
         {rows.map(({ key, signals }, index) => {
           return (
-            <div key={key} ref={layoutRef} className="pb-1">
+            <div key={key} ref={layoutRef} role="listitem">
               <ChatThreadItem
                 signals={signals}
                 rowIndex={index}
@@ -938,7 +939,7 @@ export function RecentChatThreadRows({
             </div>
           );
         })}
-      </div>
+      </SidebarList>
     </SidebarRowMenu>
   );
 }
@@ -1438,7 +1439,7 @@ export function useChatThreadsFilterLabel(): string | null {
 
 function ChatThreadsSkeleton() {
   return (
-    <>
+    <SidebarList>
       {["w-3/4", "w-1/2", "w-2/3"].map((w) => {
         return (
           <div
@@ -1450,7 +1451,7 @@ function ChatThreadsSkeleton() {
           </div>
         );
       })}
-    </>
+    </SidebarList>
   );
 }
 
@@ -1510,11 +1511,7 @@ function UnreadChatThreadsContent({
   const searchOpen = useGet(threeColumnSearchOpen$);
 
   if (rows.state === "loading") {
-    return (
-      <div className="flex flex-col gap-1">
-        <ChatThreadsSkeleton />
-      </div>
-    );
+    return <ChatThreadsSkeleton />;
   }
   if (rows.state === "hasError") {
     return null;
@@ -1557,11 +1554,7 @@ function AllChatThreadsContent({
   const listLoadable = useLastLoadable(scrollSignals.list$);
 
   if (listLoadable.state === "loading") {
-    return (
-      <div className="flex flex-col gap-1">
-        <ChatThreadsSkeleton />
-      </div>
-    );
+    return <ChatThreadsSkeleton />;
   }
   if (listLoadable.state === "hasError") {
     return null;
@@ -1621,13 +1614,13 @@ function ResolvedAgentChatThreadsContent({
   scrollSignals: SidebarChatThreadScrollSignals;
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <SidebarList>
       <CurrentChatThreadScrollMarker
         listSignals={listSignals}
         scrollSignals={scrollSignals}
       />
       <ChatThreads listSignals={listSignals} />
-    </div>
+    </SidebarList>
   );
 }
 
@@ -1654,7 +1647,7 @@ function ChatThreadsViewport({
   });
 
   return (
-    <div {...drop.props} className="mt-1 flex min-h-0 flex-1 flex-col">
+    <div {...drop.props} className="flex min-h-0 flex-1 flex-col">
       <OverlayScrollArea
         scrollSignals={scrollSignals}
         viewportClassName={
@@ -1712,16 +1705,16 @@ export function ChatThreadsSection({
 }) {
   const unified = useGet(desktopWorkspaceMode$);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn("flex flex-col gap-1 empty:hidden", contentClassName)}>
+    <SidebarList className="min-h-0 flex-1">
+      <SidebarList className={cn("empty:hidden", contentClassName)}>
         {!unified && <OkouChatListRow />}
         <ForYouChatListRow />
-      </div>
+      </SidebarList>
       <ChatThreadsContent
         scrollSignals={scrollSignals}
         contentClassName={contentClassName}
       />
-    </div>
+    </SidebarList>
   );
 }
 
@@ -1795,14 +1788,14 @@ function ChatThreadListRowFrame({
       data-project-row-id={row.projectId ?? undefined}
       data-project-drop-target={drop.targeted ? "" : undefined}
       className={cn(
-        "w-full pb-1",
+        "w-full",
         row.projectId !== null && row.kind !== "project" && "pl-6",
         drop.targeted && "bg-state-hover",
         drop.targeted && row.projectId === null && "rounded-lg",
         drop.targeted && row.kind === "project" && "rounded-t-lg",
         drop.targeted && row.projectEnd && "rounded-b-lg",
       )}
-      style={rowHeight === null ? undefined : { height: rowHeight }}
+      style={{ height: rowHeight ?? CHAT_THREAD_VIRTUAL_ROW_HEIGHT }}
     >
       {children}
     </div>
