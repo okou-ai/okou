@@ -40,6 +40,8 @@ final class ChatSearchStore {
 
   /// The workspace session's Store.
   let stateStore: CCState.Store
+  /// Search can open before a composer. Share its switch read without loading the model catalog.
+  let featureSwitches: Computed<Task<SidebarFeatureSwitches, Error>>
   private let input = CCState.State(Input())
   private let openingErrorState = CCState.State<String?>(nil)
   /// Whether the search sheet is presented.
@@ -53,10 +55,14 @@ final class ChatSearchStore {
   private let sync: ChatSync
   private let didFail: @MainActor (Error) -> Void
 
-  init(sync: ChatSync, graph: CCState.Store, didFail: @escaping @MainActor (Error) -> Void) {
+  init(
+    sync: ChatSync, resources: WorkspaceResources,
+    didFail: @escaping @MainActor (Error) -> Void
+  ) {
     self.sync = sync
     self.didFail = didFail
-    stateStore = graph
+    stateStore = resources.store
+    featureSwitches = resources.featureSwitches
     let input = input
     let openingErrorState = openingErrorState
     presented = Computed { get in try get(input).isPresented }

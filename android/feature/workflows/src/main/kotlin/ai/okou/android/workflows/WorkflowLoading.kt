@@ -7,6 +7,7 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCardSkeleton
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.workflowLabel
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -110,7 +111,8 @@ internal fun WorkflowDetailSkeleton(modifier: Modifier) {
 
 @Composable
 private fun Modifier.workflowLoading(
-    @StringRes labelId: Int = R.string.workspace_workflows,
+    @StringRes
+    labelId: Int = workflowLabel(R.string.workspace_workflows, R.string.workspace_skills),
 ): Modifier {
     val label = stringResource(labelId)
     return fillMaxWidth().testTag("workflow_loading").semantics {

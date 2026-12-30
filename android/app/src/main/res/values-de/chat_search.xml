@@ -29,4 +29,5 @@
         <item quantity="one">%d Treffer</item>
         <item quantity="other">%d Treffer</item>
     </plurals>
+    <string name="chat_search_skills">Skills</string>
 </resources>

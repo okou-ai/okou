@@ -11,7 +11,11 @@ import {
 } from "lucide-react";
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { SlashWorkflowName, slashWorkflowOptionId } from "./slash-workflow.tsx";
+import {
+  SlashWorkflowName,
+  slashWorkflowOptionId,
+  useShowSkillSources,
+} from "./slash-workflow.tsx";
 import { ROUTES } from "../../signals/route-paths.ts";
 import type { ComposerSlashWorkflowMatch } from "../../signals/okou-page/workflow-composer-domain.ts";
 import { Link } from "../router/link.tsx";
@@ -125,6 +129,7 @@ function SlashPanelWorkflowList({
   readonly workflowOptionId: (workflowId: string) => string;
 }) {
   const { t } = useTranslation();
+  const showSource = useShowSkillSources(workflows);
   if (loading) {
     return (
       <LoadingSkeleton
@@ -182,7 +187,10 @@ function SlashPanelWorkflowList({
                 the row's accessible name.
               */}
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
-                <SlashWorkflowName workflow={workflow} />
+                <SlashWorkflowName
+                  showSource={showSource}
+                  workflow={workflow}
+                />
                 {summary && (
                   <>
                     {" "}

@@ -11,6 +11,7 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.JournalEditor
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
@@ -621,8 +622,16 @@ private fun ComposerSuggestionCompactSheets(
             ComposerSuggestionSheet(
                 title =
                     stringResource(
-                        if (skills?.state == null) R.string.composer_workflow_title
-                        else R.string.composer_slash_title,
+                        if (skills?.state == null)
+                            workflowLabel(
+                                R.string.composer_workflow_title,
+                                R.string.composer_skill_title,
+                            )
+                        else
+                            workflowLabel(
+                                R.string.composer_slash_title,
+                                R.string.composer_skill_title,
+                            ),
                     ),
                 query = workflowVisit.token.query,
                 snackbar = conversationSnackbar,
@@ -712,10 +721,15 @@ private fun suggestionPanelTitle(suggestion: ActiveComposerSuggestion): String =
             is ActiveComposerSuggestion.Workflow ->
                 if (suggestion.candidates.skillRefreshFailed) R.string.composer_skills_failed
                 else if (suggestion.candidates.skills != null) {
-                    if (suggestion.token.query.isEmpty()) R.string.composer_slash_search
-                    else R.string.composer_slash_title
-                } else if (suggestion.token.query.isEmpty()) R.string.composer_workflow_search
-                else R.string.composer_workflow_title
+                    if (suggestion.token.query.isEmpty())
+                        workflowLabel(
+                            R.string.composer_slash_search,
+                            R.string.composer_skill_search,
+                        )
+                    else workflowLabel(R.string.composer_slash_title, R.string.composer_skill_title)
+                } else if (suggestion.token.query.isEmpty())
+                    workflowLabel(R.string.composer_workflow_search, R.string.composer_skill_search)
+                else workflowLabel(R.string.composer_workflow_title, R.string.composer_skill_title)
             is ActiveComposerSuggestion.Mention ->
                 when {
                     suggestion.includePaths -> R.string.composer_paths_title
