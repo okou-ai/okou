@@ -38,6 +38,7 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const browsers = createBrowserFixtures(context);
@@ -105,7 +106,7 @@ function installForm(
     defaultValue: string | null;
     innerChecked: boolean;
     readonly name: string;
-    readonly form = null;
+    form: object | null = null;
     readonly label: string;
     readonly valid?: Field["valid"];
     afterChange?: () => void;
@@ -130,6 +131,10 @@ function installForm(
 
     getRootNode() {
       return this.mainDocument ? this.ownerDocument : {};
+    }
+    compareDocumentPosition(other: Input): number {
+      const inputs = document.querySelectorAll();
+      return inputs.indexOf(this) < inputs.indexOf(other) ? 4 : 2;
     }
     matches(selector: string) {
       return selector === ":disabled" && this.disabled;
@@ -246,6 +251,7 @@ function installForm(
     receiver: undefined,
     args: [],
     document,
+    Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
     Event,
     File,
     atob,
@@ -448,7 +454,8 @@ async function browserForm(
 ) {
   const provider = browsers.profileProvider();
   const page = installForm(provider, fields);
-  const { owned, start, runnerIdentity } = await browsers.fixture(provider);
+  const { owned, start, runnerIdentity, featureActor } =
+    await browsers.fixture(provider);
   const chat = source === "slack" ? await runFromSlack(owned) : await start();
   const runHeaders = {
     authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
@@ -506,15 +513,17 @@ async function browserForm(
       }),
     };
   }
-  async function create(selected?: readonly string[], required?: boolean) {
-    const action = await accept(
-      api.create({ headers: runHeaders, body: createBody(selected, required) }),
-      [201],
-    );
-    return action.body;
-  }
-  async function action(selected?: readonly string[], required?: boolean) {
-    const { action: created, actionUrl } = await create(selected, required);
+  async function action(
+    selected?: readonly string[] | BrowserUserActionCreateRequest,
+    required?: boolean,
+  ) {
+    const body =
+      selected && "fields" in selected
+        ? selected
+        : createBody(selected, required);
+    const {
+      body: { action: created, actionUrl },
+    } = await accept(api.create({ headers: runHeaders, body }), [201]);
     const params = { requestToken: created.requestToken };
     return {
       created,
@@ -539,6 +548,7 @@ async function browserForm(
   return {
     page,
     api,
+    featureActor,
     runHeaders,
     member,
     createBody,
@@ -547,6 +557,110 @@ async function browserForm(
     actor: owned.actor,
   };
 }
+
+test("fills one code across six exact controls alongside an independent field", async () => {
+  const digits = Array.from({ length: 6 }, (_, index) => {
+    return {
+      key: `digit${index}`,
+      type: index === 0 ? "tel" : "number",
+      kind: "one_time_code" as const,
+    };
+  });
+  const { action, page, api, runHeaders, createBody, featureActor } =
+    await browserForm([...digits, { key: "name", type: "text", kind: "text" }]);
+  page.byKey("digit0").maxLength = 1;
+  page.byKey("digit0").pattern = "[0-9]";
+  page.byKey("digit2").required = true;
+  page.byKey("name").maxLength = 40;
+  const body = createBody(["name"]);
+  body.fields.unshift({
+    key: "code",
+    label: "Email code",
+    required: true,
+    fieldKind: "one_time_code",
+    backendNodeIds: [1, 2, 3, 4, 5, 6],
+  });
+  await accept(api.create({ headers: runHeaders, body }), [400]);
+  await updateFeatureSwitchesForUser(context, featureActor, {
+    browserInputTargets: true,
+  });
+  const current = await action(body);
+  await updateFeatureSwitchesForUser(context, featureActor, {
+    browserInputTargets: false,
+  });
+  expect(current.created.fields).toHaveLength(2);
+  expect(current.created.fields[0]).toMatchObject({
+    key: "code",
+    fieldKind: "one_time_code",
+    label: "Email code",
+    control: { minLength: 6, maxLength: 6 },
+  });
+  const verified = await current.preflight();
+  expect(verified.fields[0]?.control).toStrictEqual({
+    tagName: "INPUT",
+    inputType: "text",
+    minLength: 6,
+    maxLength: 6,
+    siteRequired: true,
+  });
+  expect(verified.fields[1]?.control.maxLength).toBe(40);
+  expect(JSON.stringify(verified)).not.toContain("backendNodeId");
+  await accept(current.apply([{ key: "code", value: "12345" }]), [400]);
+  await accept(current.apply([{ key: "code", value: "1234567" }]), [400]);
+  expect(page.events).toStrictEqual([]);
+  const result = await accept(
+    current.apply([
+      { key: "name", value: "Ada" },
+      { key: "code", value: "012034" },
+    ]),
+    [200],
+  );
+  expect(result.body.state).toBe("succeeded");
+  expect(
+    digits.map(({ key }) => {
+      return page.byKey(key).value;
+    }),
+  ).toStrictEqual(["0", "1", "2", "0", "3", "4"]);
+  expect(page.byKey("name").value).toBe("Ada");
+  expect(JSON.stringify(await current.get())).not.toContain("012034");
+});
+
+test("checks the order and identity of grouped text inputs before and during writes", async () => {
+  const { action, page, api, runHeaders, createBody, featureActor } =
+    await browserForm([
+      { key: "left", type: "text", kind: "text" },
+      { key: "right", type: "text", kind: "text" },
+    ]);
+  await updateFeatureSwitchesForUser(context, featureActor, {
+    browserInputTargets: true,
+  });
+  const body = createBody([]);
+  const field = {
+    key: "pair",
+    label: "Pair",
+    fieldKind: "text" as const,
+    required: true,
+  };
+  body.fields.push({ ...field, backendNodeIds: [2, 1] });
+  await accept(api.create({ headers: runHeaders, body }), [409]);
+  body.fields = [{ ...field, backendNodeIds: [1, 2] }];
+  const check = await action(body);
+  const submit = await action(body);
+  const values = [{ key: "pair", value: "AB" }];
+  page.byKey("right").form = {};
+  expect((await check.preflight()).state).toBe("stale");
+  expect((await accept(submit.apply(values), [200])).body.state).toBe("stale");
+  expect(page.events).toStrictEqual([]);
+  page.byKey("right").form = null;
+  const changed = await action(body);
+  page.byKey("left").afterChange = () => {
+    page.byKey("right").isConnected = false;
+  };
+  expect((await accept(changed.apply(values), [200])).body.state).toBe(
+    "uncertain",
+  );
+  expect(page.events).toStrictEqual(["left:input", "left:change"]);
+});
 
 test(
   "browser-034 (1/2) preserves optional consent and rejects a stale checkbox observation",
