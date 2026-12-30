@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.73.0](https://github.com/okou-ai/okou/compare/cli-v11.72.3...cli-v11.73.0) (2026-12-30)
+
+
+### Features
+
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.131.0
+    * @okouai/core bumped to 8.1070.0
+    * @okouai/pi-agent-runtime bumped to 1.59.110
+
 ## [11.72.3](https://github.com/okou-ai/okou/compare/cli-v11.72.2...cli-v11.72.3) (2026-12-30)
 
 

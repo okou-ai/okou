@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.3.0](https://github.com/okou-ai/okou/compare/app-v1.2.0...app-v1.3.0) (2026-12-30)
+
+
+### Features
+
+* **app:** save image preview mode in workspace member preferences ([#61510](https://github.com/okou-ai/okou/issues/61510)) ([917753d](https://github.com/okou-ai/okou/commit/917753d828cd5513775680fa40919ec4d49e3e02))
+* **app:** switch devices from the workspace dashboard header ([#61515](https://github.com/okou-ai/okou/issues/61515)) ([14dc4c8](https://github.com/okou-ai/okou/commit/14dc4c87399a5a30026231dfe69595a12b830635))
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Bug Fixes
+
+* **app:** explain subscription use in model sign-in dialogs ([#61520](https://github.com/okou-ai/okou/issues/61520)) ([bf053ca](https://github.com/okou-ai/okou/commit/bf053caddf75a4a90ea91439b4e8a417e37a7edd))
+* **app:** share chat sidebar row spacing across recents and navigation ([#61521](https://github.com/okou-ai/okou/issues/61521)) ([7915d0c](https://github.com/okou-ai/okou/commit/7915d0c3913b0c5872114866565041bf360669d9))
+* **desktop:** remove the extra frame and tighten the mac workspace title bar ([#61509](https://github.com/okou-ai/okou/issues/61509)) ([c88e1f4](https://github.com/okou-ai/okou/commit/c88e1f433d5b8fdeb80ca1ce3c0a0f55050b5751))
+* **platform:** retire withdrawn run diagnostics through session handoff ([#61479](https://github.com/okou-ai/okou/issues/61479)) ([6c4ed24](https://github.com/okou-ai/okou/commit/6c4ed242f151e7fce9f9304b675a69d212d1b123))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.131.0
+    * @okouai/core bumped to 8.1070.0
+    * @okouai/ui bumped to 1.40.4
+
 ## [1.2.0](https://github.com/okou-ai/okou/compare/app-v1.1.2...app-v1.2.0) (2026-12-30)
 
 
