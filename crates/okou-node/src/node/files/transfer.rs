@@ -129,28 +129,31 @@ impl Stamp {
     }
 }
 
-impl Destination {
-    /// Existing contents are optional and only need to support sequential reads.
-    async fn open_basis(&self) -> super::Result<Option<tokio::fs::File>> {
-        let Some(old) = &self.existing else {
-            return Ok(None);
-        };
-        match tokio::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.path)
-            .await
-        {
-            Ok(file) => {
-                verify_version(old, &file.metadata().await?)?;
-                Ok(Some(file))
-            }
-            // A write-only file may still be replaced under normal publication rules.
-            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(None),
-            Err(err) => Err(err.into()),
+/// Existing contents are optional and only need to support sequential reads.
+async fn open_basis(
+    path: &Path,
+    existing: Option<&Metadata>,
+) -> super::Result<Option<tokio::fs::File>> {
+    let Some(old) = existing else {
+        return Ok(None);
+    };
+    match tokio::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .await
+    {
+        Ok(file) => {
+            verify_version(old, &file.metadata().await?)?;
+            Ok(Some(file))
         }
+        // A write-only file may still be replaced under normal publication rules.
+        Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(None),
+        Err(err) => Err(err.into()),
     }
+}
 
+impl Destination {
     fn comparison_stamp(&self) -> Option<Stamp> {
         let meta = self.existing.as_ref()?;
         let stamp = Stamp::from(meta);
@@ -218,13 +221,12 @@ pub(in crate::node) async fn handle(
             .response();
     }
     let on_upgrade = hyper::upgrade::on(&mut req);
-    let (parts, body) = req.into_parts();
-    let bytes = match http::read_body_limited(body, MAX_HEADER_BYTES).await {
+    let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
         Ok(bytes) => bytes,
         Err(error) => return http::body_error_response(error),
     };
     if tree {
-        return tree::accept(host, &parts.headers, &bytes, upgrade, on_upgrade)
+        return tree::accept(host, &bytes, upgrade, on_upgrade)
             .await
             .unwrap_or_else(Error::response);
     }

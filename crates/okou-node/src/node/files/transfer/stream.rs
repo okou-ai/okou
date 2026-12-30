@@ -66,12 +66,13 @@ pub(super) async fn digest(
 // Only the sender reveals a digest. Both endpoints can scan while the other
 // is reading, and the receiver needs no stage until it finds a difference.
 pub(super) async fn destination_digest(
-    dest: &Destination,
+    path: &std::path::Path,
+    existing: Option<&std::fs::Metadata>,
 ) -> Result<Option<[u8; 32]>, TransferError> {
-    let Some(old) = &dest.existing else {
+    let Some(old) = existing else {
         return Ok(None);
     };
-    let Some(mut file) = dest.open_basis().await? else {
+    let Some(mut file) = super::open_basis(path, Some(old)).await? else {
         return Ok(None);
     };
     Ok(Some(digest(&mut file, old.len()).await?))
@@ -93,7 +94,7 @@ pub(super) async fn receive_checked(
         // Keep the same read_exact future if the scan wins partway through
         // the remote digest. Restarting it would lose the bytes already read.
         let read = io.read_exact(&mut remote);
-        let scan = destination_digest(&dest);
+        let scan = destination_digest(&dest.path, dest.existing.as_ref());
         tokio::pin!(read, scan);
         tokio::select! {
             biased;

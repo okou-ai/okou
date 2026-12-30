@@ -3,11 +3,6 @@ use okou_node::node::files::transfer::tree::Direction::{Download, Upload};
 use std::os::unix::fs::symlink;
 
 async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
-    // Use the same descriptor budget as the node binary on macOS.
-    let batches = match okou_node::config::raise_open_file_limit() {
-        Some(1024..) => 1,
-        _ => 3,
-    };
     let source = home.join("source");
     let dest = home.join("dest");
     let again = home.join("again");
@@ -37,22 +32,22 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
     let up = session.transfer_tree(Upload, &source, "~/dest").await?;
     assert_eq!(
         (up.files, up.skipped, up.bytes, up.batches),
-        (130, 0, 520, batches)
+        (130, 0, 520, 1)
     );
     assert_eq!(up.comparison_batches, 0);
     assert_eq!(fs::read(dest.join("unrelated"))?, b"keep");
     let repeat = session.transfer_tree(Upload, &source, "~/dest").await?;
     assert_eq!((repeat.files, repeat.skipped, repeat.bytes), (130, 130, 0));
-    assert_eq!(repeat.batches, batches);
-    assert!((1..=batches).contains(&repeat.comparison_batches));
-    assert_eq!(repeat.manifest_frames, batches);
-    assert_eq!(repeat.manifest_windows, batches);
+    assert_eq!(repeat.batches, 1);
+    assert_eq!(repeat.comparison_batches, 1);
+    assert_eq!(repeat.manifest_frames, 1);
+    assert_eq!(repeat.manifest_windows, 1);
     assert!(repeat.control_bytes > up.control_bytes);
 
     let down = session.transfer_tree(Download, &again, "~/dest").await?;
     assert_eq!(
         (down.files, down.skipped, down.bytes, down.batches),
-        (131, 0, 524, batches)
+        (131, 0, 524, 1)
     );
     for dir in [&dest, &again] {
         assert_eq!(dir.metadata()?.modified()?, time);
@@ -66,7 +61,7 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
     fs::File::open(&changed)?.set_modified(time)?;
     let delta = session.transfer_tree(Download, &again, "~/dest").await?;
     assert_eq!((delta.files, delta.skipped, delta.bytes), (131, 130, 4));
-    assert!((1..=batches).contains(&delta.comparison_batches));
+    assert_eq!(delta.comparison_batches, 1);
     assert!(delta.control_bytes > down.control_bytes);
     assert_eq!(fs::read(again.join(".hidden/文 0"))?, b"edit");
     let one = session
@@ -133,57 +128,6 @@ async fn relayed_trees() -> TestResult {
 }
 
 #[tokio::test]
-async fn tree_upload_requires_a_valid_window_limit() -> TestResult {
-    async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        for limit in [None, Some(512)] {
-            let mut request = hyper::Request::post("/v1/fs/tree")
-                .header("Host", "node")
-                .header("Connection", "Upgrade")
-                .header("Upgrade", "okou-tree/1");
-            if let Some(limit) = limit {
-                request = request.header("Okou-Tree-Window", limit);
-            }
-            let request = request.body(http_body_util::Full::new(bytes::Bytes::from_static(
-                br#"{"direction":"upload","path":"~/dest"}"#,
-            )))?;
-            let response = session.request(SCOPE_FS, request).await?;
-            assert_eq!(response.status(), 400);
-            assert!(!home.join("dest").exists());
-        }
-        Ok(())
-    }
-    with_file_grant(Vec::new(), check).await
-}
-
-#[tokio::test]
-async fn download_respects_the_clients_64_entry_limit() -> TestResult {
-    use okou_node::node::frame::{read_json, write_json};
-
-    async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        fs::create_dir(home.join("source"))?;
-        for i in 0..65 {
-            fs::write(home.join(format!("source/{i}")), b"")?;
-        }
-        let request = hyper::Request::post("/v1/fs/tree")
-            .header("Host", "node")
-            .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-tree/1")
-            .header("Okou-Tree-Window", 64)
-            .body(http_body_util::Full::new(bytes::Bytes::from_static(
-                br#"{"direction":"download","path":"~/source"}"#,
-            )))?;
-        let response = session.request(SCOPE_FS, request).await?;
-        assert_eq!(response.status(), 101);
-        assert_eq!(response.headers().get("okou-tree-window").unwrap(), "64");
-        let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(response).await?);
-        assert_eq!(read_json::<Vec<Value>>(&mut io).await?.len(), 64);
-        write_json(&mut io, &json!({"failed":{"message":"stop"}})).await?;
-        Ok(())
-    }
-    with_file_grant(Vec::new(), check).await
-}
-
-#[tokio::test]
 async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
         use okou_node::node::frame::{read_json, write_json};
@@ -195,7 +139,6 @@ async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult
             .header("Host", "node")
             .header("Connection", "Upgrade")
             .header("Upgrade", "okou-tree/1")
-            .header("Okou-Tree-Window", 256)
             .body(http_body_util::Full::new(bytes::Bytes::from_static(
                 br#"{"direction":"upload","path":"~/current/root"}"#,
             )))?;
