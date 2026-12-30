@@ -37,9 +37,9 @@ final class MailReviewDecisionTests: XCTestCase {
 
   func testConflictingBatchIdentifiersAreRejectedBeforeAnyEmailRead() throws {
     let fixture = Mail()
-    let ambiguous = Mail.link() + "&batch=" + Mail.otherBatchID
-    XCTAssertNil(ChatMailDraftBatchAction(value: ambiguous, webURL: fixture.http.baseURL))
-    XCTAssertNotNil(ChatMailDraftBatchAction(value: Mail.link(), webURL: fixture.http.baseURL))
+    let ambiguous = Mail.link() + "?batch=" + Mail.otherBatchID
+    XCTAssertNil(ChatActionLink(ambiguous, webURL: fixture.http.baseURL))
+    XCTAssertNotNil(ChatActionLink(Mail.link(), webURL: fixture.http.baseURL))
   }
 
   func testReadingOneMessageBodyDoesNotDemandEveryOtherBody() async throws {

@@ -1,3 +1,4 @@
+import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { workflowTerms } from "../../lib/workflow-terms";
 import { workspaceMcpOnly } from "../../lib/okou-env";
 import { Command, Option } from "commander";
@@ -8,7 +9,7 @@ import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
   connectorActionCallbackAvailable,
-  finalizeActionUrl,
+  resolveActionCallback,
 } from "../connector/action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 import {
@@ -70,18 +71,17 @@ ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its 
         },
       ) => {
         const threadId = currentChatThreadId();
+        const callback =
+          opts.callbackPrompt === undefined
+            ? undefined
+            : resolveActionCallback(opts.callbackPrompt);
         const provider = parseMailProvider(opts.provider);
         const connectionId = gmailLinkConnectionId(provider, opts.connectionId);
-        const result = await linkMailDraft(
-          mailLinkInput(threadId, provider, draftId, connectionId),
-        );
-        const reviewUrl =
-          opts.callbackPrompt === undefined
-            ? result.mailDraftUrl
-            : finalizeActionUrl(
-                new URL(result.mailDraftUrl),
-                opts.callbackPrompt,
-              );
+        const result = await linkMailDraft({
+          ...mailLinkInput(threadId, provider, draftId, connectionId),
+          resumePrompt: callback?.prompt,
+        });
+        const reviewUrl = await trustedActionUrl(result.mailDraftUrl);
         console.log(
           `Example reply:\n\nYour email draft is ready to review and send.\n\n${reviewUrl}`,
         );

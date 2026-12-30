@@ -813,24 +813,8 @@
     "toggleTheme": "थीम टॉगल करें"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "जारी नहीं रखा जा सका।",
-      "allow": "अनुमति दें",
-      "cardDescription": "इस चैट के लिए क्लाउड ब्राउज़र का उपयोग करें। इससे Computer Use डिस्कनेक्ट हो जाएगा।",
-      "cardTitle": "क्या Okou को क्लाउड ब्राउज़र इस्तेमाल करने दें?",
-      "description": "{{assistantName}} में वेबसाइटों की लॉगिन स्थिति चैट के बीच साझा रहती है। हर चैट की अपनी ब्राउज़र विंडो और टैब होते हैं। ब्राउज़र चालू करने से इस चैट के लिए Computer Use डिस्कनेक्ट हो जाता है।",
-      "enable": "इस थ्रेड के लिए सक्षम करें",
-      "enabled": "क्लाउड ब्राउज़र सक्षम किया गया",
-      "linkExpires": "लिंक {{date}} समाप्त हो रहा है।",
-      "title": "क्लाउड ब्राउज़र सक्षम करें",
-      "unavailableDescription": "यह क्लाउड ब्राउज़र प्राधिकरण लिंक अमान्य है, समाप्त हो गया है, या इस वर्कस्पेस के लिए उपलब्ध नहीं है।",
-      "unavailableTitle": "प्राधिकरण लिंक अनुपलब्ध है"
-    },
-    "callbackFailed": "एक्सेस चालू है, लेकिन बातचीत जारी नहीं हो सकी। फिर से कोशिश करें।",
     "permission": {
-      "confirm": "पुष्टि करना",
       "duration": "अवधि",
-      "durationLabel": "अनुमति अवधि",
       "durationOptions": {
         "always": "हमेशा",
         "oneHour": "1 घंटा",
@@ -838,13 +822,6 @@
         "twoHours": "2 घंटे"
       },
       "errors": {
-        "loadGrants": "अनुमति अनुदान लोड करने में विफल",
-        "loadMember": "वर्कस्पेस सदस्य की जानकारी लोड नहीं हो सकी।",
-        "loadMetadata": "अनुमति मेटाडेटा लोड करने में विफल",
-        "missingPermission": "URL पैरामीटर्स में अनुपलब्ध अनुमति",
-        "unknownAction": "अज्ञात अनुमति क्रिया: {{action}}",
-        "unknownConnector": "अज्ञात कनेक्टर: {{connector}}",
-        "unknownPermission": "अज्ञात अनुमति: {{permission}}",
         "updateFailed": "अनुमतियाँ अपडेट नहीं की जा सकीं"
       },
       "expiration": {
@@ -856,44 +833,12 @@
         "lessThanHour": "1 घंटे से भी कम समय में समाप्त हो जाता है",
         "lessThanHourShort": "<1 घंटा",
         "prefix": "में समाप्त होना"
-      },
-      "greeting": "अरे {{userName}}, आप {{targetName}} के लिए अपनी अनुमतियाँ अपडेट कर रहे हैं।",
-      "result": {
-        "alreadyAllowedDescription": "आपके कनेक्टर अनुमति अनुदान की पहले से ही अनुमति है",
-        "alreadyAllowedTitle": "पहले से ही अनुमति है",
-        "alreadyDeniedDescription": "आपका कनेक्टर अनुमति अनुदान पहले ही अस्वीकृत है",
-        "alreadyDeniedTitle": "मना किया हुआ",
-        "deniedDescription": "आपका कनेक्टर अनुमति अनुदान अस्वीकृत कर दिया गया है",
-        "deniedTitle": "अनुमतियाँ अस्वीकृत",
-        "updatedDescription": "आपका कनेक्टर अनुमति अनुदान अद्यतन कर दिया गया है",
-        "updatedTitle": "अनुमतियाँ अद्यतन की गईं"
-      },
-      "saving": "सहेजा जा रहा है...",
-      "userFallback": "वहाँ",
-      "wouldLike": "करना चाहेंगे"
+      }
     },
     "permissionBatch": {
-      "allowAll_one": "{{count}} अनुमति दें",
-      "allowAll_other": "सभी {{count}} अनुमतियाँ दें",
-      "allowed": "अनुमतियाँ दे दी गई हैं",
-      "allowedCount": "{{total}} में से {{allowed}} अनुमतियाँ दी गई हैं",
-      "alreadyAllowed_one": "{{count}} की अनुमति पहले से है",
-      "alreadyAllowed_other": "{{count}} की अनुमति पहले से है",
-      "alwaysNote": "ये अनुमतियाँ तब तक प्रभावी रहेंगी, जब तक आप इन्हें बदल या वापस नहीं ले लेते।",
-      "continued": "बातचीत फिर से शुरू हो गई है।",
-      "continuedShort": "चैट जारी है",
       "continueFailed": "अनुमतियाँ दे दी गई हैं, लेकिन बातचीत जारी नहीं रखी जा सकी।",
       "details": "अनुमतियों का विवरण देखें",
-      "dismissed": "किसी भी अनुमति में बदलाव नहीं किया गया।",
-      "invalid": "अनुमति का यह लिंक अमान्य या अनुपलब्ध है।",
-      "loadFailed": "सभी अनुरोधित अनुमतियों की पुष्टि नहीं हो सकी। किसी भी अनुमति में बदलाव नहीं किया जा सकता।",
-      "loading": "अनुमतियाँ लोड हो रही हैं",
-      "myOkouSharedScopeNote": "इस कार्यक्षेत्र में आपकी सभी चैट में इस कनेक्टर पर लागू है। आपके साथियों की अनुमतियाँ अलग हैं।",
-      "notNow": "अभी नहीं",
-      "pending_one": "{{count}} अनुमति देनी है",
-      "pending_other": "{{count}} अनुमतियाँ देनी हैं",
-      "review": "अनुमतियों की समीक्षा करें",
-      "title": "निम्नलिखित अनुमतियाँ दें"
+      "review": "अनुमतियों की समीक्षा करें"
     }
   },
   "billing": {
@@ -1438,6 +1383,23 @@
       "wontDo": "नहीं करना है",
       "wontDoRecorded": "नोट कर लिया, आपको यह नहीं करना है"
     },
+    "approval": {
+      "allow": "अनुमति दें",
+      "approved": "स्वीकृत",
+      "cancelled": "रद्द",
+      "changed": "विकल्प बदल गए हैं। फिर से जाँचें।",
+      "completed": "पूर्ण",
+      "denied": "अस्वीकृत",
+      "deny": "अस्वीकार करें",
+      "details": "विवरण",
+      "expired": "समय समाप्त",
+      "failed": "फिर से कोशिश करें।",
+      "loading": "लोड हो रहा है…",
+      "queued": "कार्य कतार में है",
+      "review": "समीक्षा",
+      "title": "अनुमोदन अनुरोध",
+      "unavailable": "अनुरोध उपलब्ध नहीं है।"
+    },
     "attachments": {
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
@@ -1867,16 +1829,9 @@
       "downloadMacos": "macOS के लिए डाउनलोड करें",
       "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "कनेक्टर खाता",
-      "actionFailed": "खाते की पहुंच की पुष्टि नहीं हो सकी।",
-      "continue": "जारी रखें",
-      "customConnector": "कस्टम कनेक्टर",
-      "loadFailed": "यह कनेक्टर खाता लोड नहीं हो सका।",
-      "memberScope": "आपकी सभी चैट",
-      "reconnectRequired": "फिर से कनेक्ट करना आवश्यक है। बाद के रन मौजूदा फ़ॉलबैक का उपयोग कर सकते हैं।",
-      "unavailableDescription": "यह खाता मौजूद नहीं है या इस कनेक्टर के लिए उपलब्ध नहीं है।",
-      "unavailableTitle": "खाता उपलब्ध नहीं है"
+    "connectorConfirmation": {
+      "description": "आगे बढ़ने से पहले खाते और अनुमतियों की जाँच करें।",
+      "title": "खाता कनेक्ट करें"
     },
     "connectors": {
       "directory": {
@@ -2096,7 +2051,6 @@
       "authorize": "कनेक्ट करके नज़र रखें",
       "create": "इस इनबॉक्स पर नज़र रखें",
       "created": "इनबॉक्स की निगरानी सेट हो गई",
-      "followup": "Gmail ट्रिगर बन गया है। जाँचें कि यह चालू है और आगे बढ़ें।",
       "inbox": "इनबॉक्स",
       "inboxAddress": "इस इनबॉक्स का पता",
       "runOnMatch": "मेल का मिलान होने पर “{{workflow}}” चलाएँ",
@@ -2283,14 +2237,6 @@
         "whatsOnYourMind": "आपके मन में क्या है, {{userName}}?",
         "whatsTheMove": "क्या चाल है, {{userName}}?"
       }
-    },
-    "integrationConnected": {
-      "bot": "चैट शुरू करने के लिए बॉट को मैसेज भेजें।",
-      "direct": "चैट शुरू करने के लिए {{assistantName}} को मैसेज भेजें।",
-      "email": "{{assistantName}} को ईमेल भेजें या फ़ॉरवर्ड करें।",
-      "github": "किसी इश्यू या पुल रिक्वेस्ट में {{assistantName}} को मेंशन करें।",
-      "phone": "अब आप {{assistantName}} के SMS अलर्ट पा सकते हैं और सीधे जवाब दे सकते हैं।",
-      "team": "चैनल में {{assistantName}} को मेंशन करें या सीधे मैसेज भेजें।"
     },
     "mail": {
       "attachmentAccessAction": "अनुमति दें और आगे बढ़ें",
@@ -2494,27 +2440,12 @@
       "allowFile": "इस फ़ाइल के लिए हमेशा अनुमति दें",
       "allowRecipient": "इस पाने वाले के लिए हमेशा अनुमति दें",
       "allowTool": "इस टूल को हमेशा अनुमति दें",
-      "alreadyAllowed": "पहले से ही अनुमति है",
-      "block": "रोकें",
-      "blocked": "रोका गया",
       "cancelled": "रद्द किया गया",
-      "checking": "अनुमति स्थिति की जाँच की जा रही है...",
       "connectorDenyTitle": "क्या {{connectorName}} में यह कार्रवाई रोकें?",
-      "connectorTitle": "क्या Okou को {{connectorName}} इस्तेमाल करने दें?",
       "denied": "अस्वीकार किया गया",
       "deny": "अस्वीकार करना",
-      "expired": "खत्म हो चुका",
-      "expiresInDays_one": "{{count}} दिन में समाप्त होता है",
-      "expiresInDays_other": "{{count}} दिनों में समाप्त हो जाएगा",
-      "expiresInHours_one": "{{count}} घंटे में समाप्त होता है",
-      "expiresInHours_other": "{{count}} घंटे में समाप्त होता है",
-      "loadFailed": "अनुमति स्थिति लोड नहीं की जा सकी",
-      "memberNotFound": "वर्कस्पेस सदस्य उपलब्ध नहीं है।",
       "operationTitle": "{{connectorName}} में इस कार्रवाई की अनुमति दें?",
-      "otherEndpoints": "अन्य समापन बिंदु",
-      "toolTitle": "{{connectorName}} में इस MCP टूल की अनुमति दें?",
-      "unknown": "अज्ञात अनुमति",
-      "updateFailed": "अनुमतियाँ अपडेट नहीं की जा सकीं"
+      "toolTitle": "{{connectorName}} में इस MCP टूल की अनुमति दें?"
     },
     "presentationActions": {
       "animation": "ऐनिमेशन जोड़ें",
@@ -2692,28 +2623,8 @@
       "unreadOnly": "अपठित"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "इस रीसेट अनुरोध पर पहले ही कार्रवाई हो चुकी है।",
-      "confirm_one": "{{count}} रीसेट",
-      "confirm_other": "{{count}} रीसेट",
-      "confirmation": "उपयोग रीसेट करने में एक रीसेट क्रेडिट लगता है। अनुरोध तभी भेजा जाएगा जब आप बटन दबाएँगे।",
-      "confirmUnknown": "— रीसेट",
-      "credits_one": "शेष रीसेट: {{count}}",
-      "credits_other": "शेष रीसेट: {{count}}",
-      "creditsUnknown": "शेष रीसेट: अज्ञात",
-      "error": "रीसेट के परिणाम की पुष्टि नहीं हो सकी।",
       "expiresAt": "क्रेडिट की समाप्ति: {{time}}",
-      "loadFailed": "सदस्यता का उपयोग पढ़ा नहीं जा सका।",
-      "loading": "सदस्यता लोड हो रही है…",
-      "noCredit": "कोई रीसेट क्रेडिट उपलब्ध नहीं है।",
-      "nothingToReset": "अभी किसी भी उपयोग सीमा तक नहीं पहुँचे हैं। रीसेट करने की ज़रूरत नहीं है।",
-      "reconnect": "सेटिंग्स > मॉडल में इस सदस्यता को फिर से कनेक्ट करें।",
-      "reset": "उपयोग सफलतापूर्वक रीसेट किया गया।",
-      "resetting": "रीसेट हो रहा है…",
-      "title": "सदस्यता का उपयोग रीसेट करें",
-      "unavailable": "यह सदस्यता वर्तमान कार्यक्षेत्र में उपलब्ध नहीं है।",
-      "unknown": "अज्ञात",
-      "unsupported": "उपयोग अपने आप रीसेट होता है। मैन्युअल रीसेट उपलब्ध नहीं है।"
+      "unknown": "अज्ञात"
     },
     "taskChips": {
       "colorPlay": "रंगों का खेल",
@@ -3327,26 +3238,6 @@
       "startRecordingFailed": "रिकॉर्डिंग शुरू नहीं हो सकी।",
       "storageFailed": "ऑडियो सेव नहीं हो सका। केवल इस डिवाइस पर पहले से सेव ऑडियो उपलब्ध है।",
       "timeLeft": "{{time}} शेष"
-    },
-    "walletAction": {
-      "approvalApproved": "मंज़ूर; आगे बढ़ने की प्रतीक्षा है",
-      "approvalContinued": "खरीद अनुरोध आगे बढ़ाया गया",
-      "approvalStopped": "स्वचालित प्रतीक्षा समाप्त हो गई है।",
-      "approvalWaiting": "खरीदारी की मंज़ूरी की प्रतीक्षा है",
-      "approveButton": "समीक्षा करें",
-      "approveTitle": "क्या इस खरीद की अनुमति दें?",
-      "authorized": "अधिकृत",
-      "callbackFailed": "अनुमति मिल गई है। आपका संदेश नहीं भेजा जा सका।",
-      "callbackPrompt": "Link वॉलेट का प्राधिकरण पूरा हो गया है। पिछला कार्य जारी रखें।",
-      "checkFailed": "प्राधिकरण की जाँच नहीं हो सकी।",
-      "connectButton": "अधिकृत करें",
-      "connectTitle": "क्या Okou को आपका Link वॉलेट इस्तेमाल करने दें?",
-      "continueButton": "जारी रखें",
-      "continueTitle": "Link में जारी रखें",
-      "expired": "प्राधिकरण की समय-सीमा समाप्त",
-      "failed": "प्राधिकरण अधूरा है",
-      "unavailable": "प्राधिकरण उपलब्ध नहीं है",
-      "waiting": "प्राधिकरण की प्रतीक्षा है"
     },
     "websiteExamples": {
       "categories": {
@@ -6017,13 +5908,7 @@
     "alwaysAllowed": "हमेशा अनुमति है",
     "androidPhone": "Android फ़ोन",
     "applyProfiles": "चयन लागू करें",
-    "approval": "रिमोट डिवाइस की पहुँच",
-    "approvalTitle": "क्या Okou को {{device}} की पहुँच दें?",
     "ask": "हर बार पूछें",
-    "batchDevices_one": "डिवाइस: {{count}}",
-    "batchDevices_other": "डिवाइस: {{count}}",
-    "batchScope": "सभी चैट पर लागू होगा। मौजूदा अनुमतियों की समय सीमा नहीं बदलेगी।",
-    "batchTitle": "क्या Okou को अपने डिवाइस की पहुँच दें?",
     "blockAccess": "ऐक्सेस ब्लॉक करें",
     "blocked": "ब्लॉक किया गया",
     "cancel": "रद्द करें",
@@ -6031,8 +5916,6 @@
     "chromeUnavailable": "Okou Desktop में Chrome प्रोफ़ाइल कनेक्ट करके फिर कोशिश करें।",
     "confirmUpdate": "अभी अपडेट करें",
     "connections": "कनेक्शन",
-    "continuationFailed": "डिवाइस की पहुँच दी गई। कार्य जारी नहीं हो सका।",
-    "continueTask": "कार्य जारी रखें",
     "copyCommand": "कमांड कॉपी करें",
     "dashboard": "डैशबोर्ड",
     "deleteDescription": "इससे डिवाइस और उसके सभी कनेक्शन हमेशा के लिए हट जाएँगे।",
@@ -6066,7 +5949,6 @@
     "revoke": "पहुँच रद्द करें",
     "save": "सेव करें",
     "saveFailed": "डिवाइस में बदलाव सेव नहीं हो सका।",
-    "serviceControl": "नियंत्रण",
     "serviceLabels": {
       "desktop": "रिमोट डेस्कटॉप",
       "exec": "कमांड चलाएँ",

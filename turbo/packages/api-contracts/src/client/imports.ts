@@ -235,6 +235,32 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "chat-actions",
+    contracts: ["chatActionsContract"],
+    bindings: [
+      {
+        name: "chatActionDecisionSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionDecisionSchema",
+      },
+      {
+        name: "chatActionDialogSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionDialogSchema",
+      },
+      {
+        name: "chatActionSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionSchema",
+      },
+      {
+        name: "chatActionViewSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionViewSchema",
+      },
+    ],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
     bindings: [],
@@ -624,6 +650,7 @@ export const clientContractImportManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronChatActionReceiptsContract",
       "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",

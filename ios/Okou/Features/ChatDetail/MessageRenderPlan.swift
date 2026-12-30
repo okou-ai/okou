@@ -34,6 +34,7 @@ struct MessageRenderPlan: Sendable {
   indirect enum Unit: Sendable {
     case group([Unit], spacing: CGFloat)
     case markdown(AttributedString, stableHeight: Bool)
+    case chatAction(UUID, URL)
     case connector(ChatConnectorAction)
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
@@ -66,7 +67,8 @@ struct MessageRenderPlan: Sendable {
       case .table:
         // Only tables without attachments or local times are lifted out of Markdown.
         true
-      case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
+      case .chatAction, .connector, .permission, .permissionBatch, .unavailablePermission,
+        .mailDraft,
         .mailDraftBatch, .gmailAttachment,
         .computerAuthorization, .browserSession,
         .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
@@ -107,24 +109,20 @@ struct MessageRenderPlan: Sendable {
   init(content parsed: AttributedString, source: String, context: Context) {
     let streaming = context.action?.isStreaming == true
     let content = streaming ? Self.streamingPrefix(parsed) : parsed
-    if let artifacts = context.artifacts {
-      resources = MessageArtifactBody.resources(content, resolve: artifacts.resource)
-    } else {
-      resources = []
-    }
+    resources =
+      context.artifacts.map { artifacts in
+        MessageArtifactBody.resources(content, resolve: artifacts.resource)
+      } ?? []
     if let action = context.action {
-      let attachment = action.attachmentEventID.flatMap {
-        ChatGmailAttachmentRequest(source: source, threadID: action.threadID, eventID: $0)
-      }
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember, isStreaming: action.isStreaming,
-        gmailAttachment: attachment
+        permissionMember: context.permissionMember, isStreaming: action.isStreaming
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
           guard Self.hasText(fragment) else { return nil }
           return Self.artifactUnits(fragment, source: source, context: context)
+        case .chatAction(let id, let url): return .chatAction(id, url)
         case .connector(let action): return .connector(action)
         case .permission(let action): return .permission(action)
         case .permissionBatch(let action): return .permissionBatch(action)

@@ -813,24 +813,8 @@
     "toggleTheme": "テーマの切り替え"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "続行できませんでした。",
-      "allow": "許可",
-      "cardDescription": "このチャットでクラウドブラウザーを使用します。Computer Use は切断されます。",
-      "cardTitle": "Okou にクラウドブラウザの使用を許可しますか？",
-      "description": "{{assistantName}} では、ウェブサイトへのログイン状態がチャット間で共有されます。各チャットには専用のブラウザウィンドウとタブがあります。ブラウザを有効にすると、このチャットの Computer Use が切断されます。",
-      "enable": "このスレッドに対して有効にする",
-      "enabled": "クラウドブラウザが有効になっている",
-      "linkExpires": "リンクの有効期限が切れます {{date}}。",
-      "title": "クラウドブラウザを有効にする",
-      "unavailableDescription": "このクラウド ブラウザ認証リンクは無効であるか、期限切れであるか、このワークスペースでは使用できません。",
-      "unavailableTitle": "認証リンクは使用できません"
-    },
-    "callbackFailed": "アクセスは有効になりましたが、会話を続行できませんでした。もう一度お試しください。",
     "permission": {
-      "confirm": "確認する",
       "duration": "期間",
-      "durationLabel": "許可期間",
       "durationOptions": {
         "always": "いつも",
         "oneHour": "1時間",
@@ -838,13 +822,6 @@
         "twoHours": "2 時間"
       },
       "errors": {
-        "loadGrants": "権限付与のロードに失敗しました",
-        "loadMember": "ワークスペースのメンバーを読み込めませんでした。",
-        "loadMetadata": "権限メタデータのロードに失敗しました",
-        "missingPermission": "URLパラメータに権限がありません",
-        "unknownAction": "不明な権限アクション: {{action}}",
-        "unknownConnector": "不明なコネクタ: {{connector}}",
-        "unknownPermission": "不明な権限: {{permission}}",
         "updateFailed": "権限を更新できませんでした"
       },
       "expiration": {
@@ -856,41 +833,12 @@
         "lessThanHour": "1 時間以内に期限切れになります",
         "lessThanHourShort": "1時間未満",
         "prefix": "有効期限が切れる "
-      },
-      "greeting": "{{userName}} さん、{{targetName}} の権限を更新しています。",
-      "result": {
-        "alreadyAllowedDescription": "コネクタの権限付与はすでに許可されています",
-        "alreadyAllowedTitle": "すでに許可されています",
-        "alreadyDeniedDescription": "コネクタ権限の付与はすでに拒否されています",
-        "alreadyDeniedTitle": "すでに拒否されています",
-        "deniedDescription": "コネクタ権限の付与が拒否されました",
-        "deniedTitle": "権限が拒否されました",
-        "updatedDescription": "コネクタの権限付与が更新されました",
-        "updatedTitle": "権限が更新されました"
-      },
-      "saving": "保存中...",
-      "userFallback": "そこに",
-      "wouldLike": "したいです"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "{{count}} 件すべての権限を許可",
-      "allowed": "権限を許可しました",
-      "allowedCount": "{{total}} 件中 {{allowed}} 件の権限を許可済み",
-      "alreadyAllowed_other": "{{count}} 件許可済み",
-      "alwaysNote": "これらの権限は、変更または取り消すまで許可されたままになります。",
-      "continued": "会話を再開しました。",
-      "continuedShort": "チャットを再開しました",
       "continueFailed": "権限は許可されましたが、会話を再開できませんでした。",
       "details": "権限の詳細を表示",
-      "dismissed": "権限は変更されませんでした。",
-      "invalid": "この権限リンクは無効か、利用できません。",
-      "loadFailed": "リクエストされたすべての権限を確認できませんでした。権限は変更できません。",
-      "loading": "権限を読み込み中",
-      "myOkouSharedScopeNote": "このワークスペース内のあなたのチャット全体で、このコネクタに適用されます。チームメンバーの権限はそれぞれ独立しています。",
-      "notNow": "今はしない",
-      "pending_other": "{{count}} 件の権限を許可",
-      "review": "権限を確認",
-      "title": "以下の権限を許可"
+      "review": "権限を確認"
     }
   },
   "billing": {
@@ -1435,6 +1383,23 @@
       "wontDo": "やらない",
       "wontDoRecorded": "この件はやらないと記録しました"
     },
+    "approval": {
+      "allow": "許可",
+      "approved": "許可済み",
+      "cancelled": "キャンセル済み",
+      "changed": "選択肢が変更されました。再度確認してください。",
+      "completed": "完了",
+      "denied": "拒否済み",
+      "deny": "拒否",
+      "details": "詳細",
+      "expired": "期限切れ",
+      "failed": "送信できません。再試行してください。",
+      "loading": "読み込み中…",
+      "queued": "タスクをキューに追加しました",
+      "review": "確認",
+      "title": "承認リクエスト",
+      "unavailable": "リクエストを読み込めません。"
+    },
     "attachments": {
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
@@ -1862,16 +1827,9 @@
       "downloadMacos": "macOS をダウンロード",
       "unsupportedIntelMac": "AppleシリコンMacが必要です"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "コネクターアカウント",
-      "actionFailed": "アカウントへのアクセスを確認できませんでした。",
-      "continue": "続ける",
-      "customConnector": "カスタムコネクター",
-      "loadFailed": "このコネクターアカウントを読み込めませんでした。",
-      "memberScope": "すべてのチャット",
-      "reconnectRequired": "再接続が必要です。以降の実行では既存のフォールバックが使用される場合があります。",
-      "unavailableDescription": "このアカウントは存在しないか、このコネクターでは利用できません。",
-      "unavailableTitle": "アカウントを利用できません"
+    "connectorConfirmation": {
+      "description": "続行する前にアカウントと権限を確認してください。",
+      "title": "アカウントを接続"
     },
     "connectors": {
       "directory": {
@@ -2091,7 +2049,6 @@
       "authorize": "接続して監視",
       "create": "この受信トレイを監視",
       "created": "受信トレイの監視を設定しました",
-      "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
       "inbox": "受信トレイ",
       "inboxAddress": "この受信トレイのアドレス",
       "runOnMatch": "メールが条件に一致したら「{{workflow}}」を実行",
@@ -2278,14 +2235,6 @@
         "whatsOnYourMind": "{{userName}}さん、何を考えていますか？",
         "whatsTheMove": "{{userName}}さん、次は何をしますか？"
       }
-    },
-    "integrationConnected": {
-      "bot": "ボットにメッセージを送ると会話を始められます。",
-      "direct": "{{assistantName}} にメッセージを送ると会話を始められます。",
-      "email": "{{assistantName}} にメールを送信または転送できます。",
-      "github": "Issue やプルリクエストで {{assistantName}} にメンションできます。",
-      "phone": "{{assistantName}} からの通知を SMS で受け取り、そのまま返信できます。",
-      "team": "チャンネルで {{assistantName}} にメンションするか、DM を送れます。"
     },
     "mail": {
       "attachmentAccessAction": "許可して続ける",
@@ -2478,27 +2427,12 @@
       "allowFile": "このファイルでは常に許可",
       "allowRecipient": "この宛先では常に許可",
       "allowTool": "このツールを常に許可",
-      "alreadyAllowed": "すでに許可されています",
-      "block": "ブロック",
-      "blocked": "ブロック済み",
       "cancelled": "キャンセル済み",
-      "checking": "許可ステータスを確認しています...",
       "connectorDenyTitle": "{{connectorName}} でのこの操作をブロックしますか？",
-      "connectorTitle": "Okou に {{connectorName}} の使用を許可しますか？",
       "denied": "拒否済み",
       "deny": "拒否する",
-      "expired": "期限切れ",
-      "expiresInDays_one": "{{count}} 日で期限切れになります",
-      "expiresInDays_other": "{{count}} 日で期限切れになります",
-      "expiresInHours_one": "{{count}} 時間後に期限切れになります",
-      "expiresInHours_other": "{{count}} 時間で期限切れになります",
-      "loadFailed": "権限ステータスを読み込めませんでした",
-      "memberNotFound": "ワークスペースのメンバーが見つかりません。",
       "operationTitle": "{{connectorName}} でこの操作を許可しますか？",
-      "otherEndpoints": "その他のエンドポイント",
-      "toolTitle": "{{connectorName}} でこの MCP ツールを許可しますか？",
-      "unknown": "不明な権限",
-      "updateFailed": "権限を更新できませんでした"
+      "toolTitle": "{{connectorName}} でこの MCP ツールを許可しますか？"
     },
     "presentationActions": {
       "animation": "アニメーションを追加",
@@ -2674,26 +2608,8 @@
       "unreadOnly": "未読"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "このリセット申請はすでに処理されています。",
-      "confirm_other": "{{count}} 回のリセット",
-      "confirmation": "使用量のリセットにはリセット枠を 1 回分使用します。ボタンを押すと申請が送信されます。",
-      "confirmUnknown": "— 回のリセット",
-      "credits_other": "残りのリセット回数：{{count}}",
-      "creditsUnknown": "残りのリセット回数：不明",
-      "error": "リセットの結果を確認できませんでした。",
       "expiresAt": "クレジットの有効期限：{{time}}",
-      "loadFailed": "サブスクリプションの使用量を読み取れませんでした。",
-      "loading": "サブスクリプションを読み込み中…",
-      "noCredit": "利用可能なリセットクレジットがありません。",
-      "nothingToReset": "使用量が上限に達していないため、リセットは不要です。",
-      "reconnect": "「設定 > モデル」でこのサブスクリプションを再接続してください。",
-      "reset": "使用量をリセットしました。",
-      "resetting": "リセット中…",
-      "title": "サブスクリプションの使用量をリセット",
-      "unavailable": "現在のワークスペースではこのサブスクリプションを利用できません。",
-      "unknown": "不明",
-      "unsupported": "使用量は自動でリセットされます。手動ではリセットできません。"
+      "unknown": "不明"
     },
     "taskChips": {
       "colorPlay": "カラーアレンジ",
@@ -3307,26 +3223,6 @@
       "startRecordingFailed": "録音を開始できませんでした。",
       "storageFailed": "音声を保存できませんでした。この端末に保存済みの音声のみ利用できます。",
       "timeLeft": "残り {{time}}"
-    },
-    "walletAction": {
-      "approvalApproved": "承認済み、続行を待っています",
-      "approvalContinued": "購入リクエストを再開しました",
-      "approvalStopped": "自動待機は終了しました。",
-      "approvalWaiting": "購入の承認を待っています",
-      "approveButton": "確認",
-      "approveTitle": "この購入を許可しますか？",
-      "authorized": "認証済み",
-      "callbackFailed": "認証されましたが、メッセージを送信できませんでした。",
-      "callbackPrompt": "Link ウォレットの認証が完了しました。前のタスクを続けてください。",
-      "checkFailed": "認証状態を確認できません。",
-      "connectButton": "認証",
-      "connectTitle": "Okou に Link ウォレットの使用を許可しますか？",
-      "continueButton": "続ける",
-      "continueTitle": "Link で続ける",
-      "expired": "認証の有効期限切れ",
-      "failed": "認証が未完了",
-      "unavailable": "認証を利用できません",
-      "waiting": "認証を待機中"
     },
     "websiteExamples": {
       "categories": {
@@ -5990,12 +5886,7 @@
     "alwaysAllowed": "常に許可",
     "androidPhone": "Android スマートフォン",
     "applyProfiles": "選択を適用",
-    "approval": "リモートデバイスへのアクセス",
-    "approvalTitle": "Okou に {{device}} へのアクセスを許可しますか？",
     "ask": "毎回確認する",
-    "batchDevices_other": "デバイス {{count}} 台",
-    "batchScope": "すべてのチャットに適用されます。既存の権限の有効期限は変わりません。",
-    "batchTitle": "Okou にデバイスへのアクセスを許可しますか？",
     "blockAccess": "アクセスをブロック",
     "blocked": "ブロック中",
     "cancel": "キャンセル",
@@ -6003,8 +5894,6 @@
     "chromeUnavailable": "Okou Desktop で Chrome プロフィールを接続して再試行してください。",
     "confirmUpdate": "今すぐ更新",
     "connections": "接続",
-    "continuationFailed": "デバイスへのアクセスは許可されました。タスクを続行できませんでした。",
-    "continueTask": "タスクを続行",
     "copyCommand": "コマンドをコピー",
     "dashboard": "ダッシュボード",
     "deleteDescription": "このデバイスとすべての接続が完全に削除されます。",
@@ -6038,7 +5927,6 @@
     "revoke": "アクセスを取り消す",
     "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
-    "serviceControl": "操作",
     "serviceLabels": {
       "desktop": "リモートデスクトップ",
       "exec": "コマンドの実行",

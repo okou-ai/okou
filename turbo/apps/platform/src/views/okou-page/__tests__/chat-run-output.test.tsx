@@ -1,3 +1,4 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -165,12 +166,53 @@ async function conversation(chatForms = false) {
     },
   };
 }
-const url = "https://app.okou.ai/browser/authorize/harbor-report";
+function authorization() {
+  const id = crypto.randomUUID(),
+    attempt = crypto.randomUUID();
+  const url = "https://app.okou.ai/actions/" + id;
+  let reads = 0;
+  let completed = false;
+  context.mocks.api(chatActionsContract.get, ({ params, respond }) => {
+    reads++;
+    expect(params.actionId).toBe(id);
+    return respond(200, {
+      actionId: id,
+      schemaVersion: 1,
+      request: {
+        actionType: "connector.authorize",
+        arguments: { attemptId: attempt },
+      },
+      status: completed ? "completed" : "pending",
+      continued: false,
+      threadId: RUN_THREAD_ID,
+      expiresAt: "2030-01-01T00:00:00Z",
+      dialog: {
+        title: "Review",
+        description: "Verify",
+        details: [],
+        actions: [],
+        reviewRequired: true,
+        connectorTarget: { kind: "builtin", connectorSlug: "github" },
+      },
+    });
+  });
+  return {
+    url,
+    reads() {
+      return reads;
+    },
+    complete() {
+      completed = true;
+    },
+  };
+}
+
 const card = () => {
-  return screen.findByTestId("browser-authorization-card");
+  return screen.findByTestId("chat-action-card");
 };
 test("chat-session-output-stream-004 the same authorization card survives added paragraphs and finalization", async () => {
   const api = await conversation();
+  const { url } = authorization();
   api.chunk(url + " ");
   const request = await card();
   api.chunk("Review this request.");
@@ -212,12 +254,16 @@ test("the table export menu stays open when the streamed reply finishes", async 
 
 test("chat-session-output-stream-006 closing a Markdown link presents authorization during the active run", async () => {
   const api = await conversation();
-  api.chunk("[Review access](" + url);
+  const request = authorization();
+  api.chunk("[Review access](" + request.url);
   await screen.findByText(/Review access/);
-  expect(screen.queryByTestId("browser-authorization-card")).toBeNull();
+  expect(screen.queryByTestId("chat-action-card")).toBeNull();
+  expect(request.reads()).toBe(0);
   api.chunk(")");
   await expect(card()).resolves.toBeVisible();
-  expect(screen.getAllByTestId("browser-authorization-card")).toHaveLength(1);
+  await screen.findByText("Connect", { selector: "a" });
+  expect(screen.getByText("Review access")).toBeInTheDocument();
+  expect(screen.getAllByTestId("chat-action-card")).toHaveLength(1);
   expect(api.subscribed()).toBeTruthy();
 });
 test("chat-session-output-stream-009 the approval destination includes its final signature underscore", async () => {
@@ -226,7 +272,8 @@ test("chat-session-output-stream-009 the approval destination includes its final
   api.chunk(link);
   await screen.findByText(link);
   api.chunk("_ ");
-  const purchase = await findFastControl("link", "Review");
+  const purchase = await findFastControl("link", link + "_");
+  expect(screen.queryByTestId("chat-action-card")).toBeNull();
   expect(purchase).toHaveAttribute("href", link + "_");
   api.chunk("Review the order details.");
   await screen.findByText(/Review the order details/);
@@ -620,31 +667,28 @@ test("Without a durable event the late fragment extends the visible report", asy
 
 test("A partial authorization URL can already be followed before the terminating space", async () => {
   const events = await conversation();
-  const prefix = "https://app.okou.ai/browser/authorize/";
-  events.chunk(prefix + "harbor");
-  const early = await findFastControl("link", prefix + "harbor");
-  expect(early).toHaveAttribute("href", prefix + "harbor");
-  expect(
-    screen.queryByTestId("browser-authorization-card"),
-  ).not.toBeInTheDocument();
-  events.chunk("-report.");
+  const { url } = authorization();
+  const prefix = url.slice(0, -8);
+  events.chunk(prefix);
+  const early = await findFastControl("link", prefix);
+  expect(early).toHaveAttribute("href", prefix);
+  expect(screen.queryByTestId("chat-action-card")).not.toBeInTheDocument();
+  events.chunk(url.slice(-8) + ".");
   await expect(findFastControl("link", url)).resolves.toHaveAttribute(
     "href",
     url,
   );
-  expect(
-    screen.queryByTestId("browser-authorization-card"),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByTestId("chat-action-card")).not.toBeInTheDocument();
   events.chunk(" Continue here.");
   await card();
-  expect(screen.getAllByTestId("browser-authorization-card")).toHaveLength(1);
+  expect(screen.getAllByTestId("chat-action-card")).toHaveLength(1);
   events.persist(url + ". Continue here.");
   events.finish();
   await waitFor(() => {
     return expect(events.subscribed()).toBeFalsy();
   });
   await screen.findByText(/Continue here/);
-  expect(screen.getAllByTestId("browser-authorization-card")).toHaveLength(1);
+  expect(screen.getAllByTestId("chat-action-card")).toHaveLength(1);
 });
 
 const delivery = "Message delivered without a Run";
@@ -750,4 +794,30 @@ test("An options fence hides incomplete JSON and becomes a card before the reply
   expect(screen.getByTestId("options-action-card")).toHaveTextContent(
     "Explain the methods.",
   );
+});
+
+test("the streaming page promotes an absolute action only after the boundary and rereads the receipt on return", async () => {
+  const request = authorization();
+  const { url } = request;
+  const wire = await conversation();
+  wire.chunk(url.slice(0, -9));
+  await screen.findByText(url.slice(0, -9));
+  expect(request.reads()).toBe(0);
+  wire.chunk(url.slice(-9));
+  await screen.findByText(url);
+  expect(request.reads()).toBe(0);
+  wire.chunk("\n\nReview now");
+  const link = await screen.findByText("Connect", { selector: "a" });
+  expect(link.getAttribute("href")).toBe(url);
+  expect(request.reads()).toBe(1);
+  link.addEventListener("click", (e) => {
+    return e.preventDefault();
+  });
+  click(link);
+  expect(screen.queryByText("Completed")).toBeNull();
+  request.complete();
+  window.dispatchEvent(new Event("focus"));
+  await screen.findByText("Completed");
+  expect(request.reads()).toBe(2);
+  expect(screen.queryByText("Connect", { selector: "a" })).toBeNull();
 });

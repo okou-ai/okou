@@ -3,6 +3,7 @@
 
 import type {
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
+  cronChatActionReceiptsContract as OriginalCronChatActionReceiptsContract,
   cronCheckMailBouncesContract as OriginalCronCheckMailBouncesContract,
   cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
@@ -46,6 +47,20 @@ export const cronBrowserReconcileContract: ClientDescriptor<
     statuses: {
       200: true,
       401: true,
+    },
+  },
+};
+
+export const cronChatActionReceiptsContract: ClientDescriptor<
+  typeof OriginalCronChatActionReceiptsContract
+> = {
+  reconcile: {
+    method: "GET",
+    path: "/api/cron/chat-action-receipts",
+    statuses: {
+      200: true,
+      401: true,
+      500: true,
     },
   },
 };

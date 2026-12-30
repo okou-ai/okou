@@ -4,7 +4,8 @@ import {
   connectorAccountsContract,
   type ConnectorAccountConnection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { mockReview, reviewId } from "./chat-action-fixture.ts";
+import type { ChatAction } from "@okouai/api-contracts/contracts/chat-actions";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorOpenIdStartContract,
@@ -44,39 +45,25 @@ function accounts(read: () => ConnectorAccountConnection[]) {
     },
   );
 }
-function chatReturn(request: string) {
-  const thread = crypto.randomUUID();
-  const query = new URLSearchParams({
-    threadId: thread,
-    callbackPrompt: request,
-    agentId: crypto.randomUUID(),
-  });
-  const deliveries: { threadId: string; prompt: string }[] = [];
-  const acknowledge = createDeferredPromise<void>(context.signal);
-  context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
-    if (!body.threadId || !body.prompt) {
-      throw new Error("Chat continuation is missing its destination or prompt");
-    }
-    deliveries.push({ threadId: body.threadId, prompt: body.prompt });
-
-    await acknowledge.promise;
-    return respond(201, {
-      threadId: body.threadId,
-      createdAt: "2026-11-21T10:00:00Z",
-    });
-  });
-  return {
-    query,
-    deliveries,
-    expected: { threadId: thread, prompt: request },
-    acknowledge,
-  };
-}
-function enter(path: string) {
+function enter(
+  connectorSlug: Extract<
+    ChatAction,
+    { actionType: "connector.connect" }
+  >["arguments"]["connectorSlug"],
+  connectionId?: string,
+) {
   return setupPage({
     context,
     host: "app.okou.ai",
-    path,
+    path: mockReview(
+      context,
+      {
+        actionType: "connector.connect",
+        arguments: { connectorSlug, connectionId },
+      },
+      reviewId,
+      { threadId: crypto.randomUUID() },
+    ),
   });
 }
 async function action(name: string) {
@@ -140,7 +127,7 @@ test("a denied opener write lets the member continue the same Wati authorization
     },
   );
 
-  await enter("/connectors/wati-mcp/connect");
+  await enter("wati-mcp");
   await action("Connect");
   const dialog = await screen.findByRole("dialog", {
     name: "Continue connecting Wati",
@@ -196,7 +183,7 @@ test("a blocked popup lets the member open the original authorization from a fre
     });
   });
   mockOAuthCompletions(context);
-  await enter("/connectors/notion/connect");
+  await enter("notion");
   await action("Connect");
   const dialog = await screen.findByRole("dialog", {
     name: "Continue connecting Notion",
@@ -230,15 +217,14 @@ test("an installed app continues in the same tab when the browser refuses the po
       oauthAttemptId: crypto.randomUUID(),
     });
   });
-  await enter("/connectors/notion/connect");
+  await enter("notion");
   await action("Connect");
   await waitFor(() => {
     expect(window.location.href).toBe(authorizationUrl);
   });
 });
 
-test("directed-connect-page-009 Steam OpenID on the connect route returns the requested prompt to its chat", async () => {
-  const chat = chatReturn("Continue the Steam inventory report");
+test("directed-connect-page-009 Steam OpenID on the connect route binds the issued action to the provider attempt", async () => {
   const attempt = crypto.randomUUID();
   const account = connectorAccountFixture(
     { kind: "builtin", connectorSlug: "steam" },
@@ -260,7 +246,8 @@ test("directed-connect-page-009 Steam OpenID on the connect route returns the re
   const provider = "https://steamcommunity.com/openid/login?session=" + attempt;
   context.mocks.api(
     builtinConnectorOpenIdStartContract.start,
-    async ({ params, respond }) => {
+    async ({ params, request, respond }) => {
+      expect(request.headers.get("X-Okou-Chat-Action")).toBe(reviewId);
       await loaded.promise;
       expect(params.connectorSlug).toBe("steam");
       return respond(200, {
@@ -283,7 +270,7 @@ test("directed-connect-page-009 Steam OpenID on the connect route returns the re
     },
   );
   const pages = captureAuthorizationTabs();
-  await enter("/connectors/steam/connect?" + chat.query.toString());
+  await enter("steam");
   await action("Connect");
   await waitFor(() => {
     return expect(
@@ -294,7 +281,6 @@ test("directed-connect-page-009 Steam OpenID on the connect route returns the re
   await waitFor(() => {
     return expect(pages.mock.results.at(-1)?.value.url).toBe(provider);
   });
-  expect(chat.deliveries).toStrictEqual([]);
   const page = pages.mock.results.at(-1)?.value;
   if (!page) {
     throw new Error("Missing Steam page");
@@ -316,10 +302,7 @@ test("directed-connect-page-009 Steam OpenID on the connect route returns the re
   });
   await userEvent.click(confirm);
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "steam" });
-  await waitFor(() => {
-    expect(chat.deliveries).toStrictEqual([chat.expected]);
-  });
-  chat.acknowledge.resolve();
+
   await expect(
     screen.findByText("Steam connected"),
   ).resolves.toBeInTheDocument();
@@ -329,11 +312,11 @@ test("directed-connect-page-009 Steam OpenID on the connect route returns the re
   pages.mockRestore();
 });
 test.each([
-  ["013", "Reconnect", "Resume the Axiom audit"],
-  ["014", "Connect", "Continue to the new Axiom dataset"],
+  ["013", "Reconnect"],
+  ["014", "Connect"],
 ] as const)(
-  "directed-connect-page-%s %s the selected Axiom account before continuing its chat",
-  async (_id, actionName, prompt) => {
+  "directed-connect-page-%s %s the selected Axiom account with the issued action",
+  async (_id, actionName) => {
     const reconnect = actionName === "Reconnect";
     const work = connectorAccountFixture(
       { kind: "builtin", connectorSlug: "axiom" },
@@ -343,7 +326,6 @@ test.each([
       authMethod: "api-token",
       displayName: "Personal",
     });
-    const chat = chatReturn(prompt);
     let saved = false;
     accounts(() => {
       return reconnect ? [personal, work] : saved ? [work] : [];
@@ -353,7 +335,8 @@ test.each([
     const writes: unknown[] = [];
     context.mocks.api(
       builtinConnectorManualGrantContract.connect,
-      async ({ params, body, respond }) => {
+      async ({ params, body, request: http, respond }) => {
+        expect(http.headers.get("X-Okou-Chat-Action")).toBe(reviewId);
         writes.push({ slug: params.connectorSlug, ...body });
         request.resolve();
         await save.promise;
@@ -361,8 +344,7 @@ test.each([
         return respond(200, { connectionId: work.id });
       },
     );
-    const route = reconnect ? "/reconnect/" + work.id : "/connect";
-    await enter("/connectors/axiom" + route + "?" + chat.query.toString());
+    await enter("axiom", reconnect ? work.id : undefined);
     await action(actionName);
     const dialog = await screen.findByRole("dialog");
     const token = dialog.querySelector('input[type="password"]');
@@ -373,7 +355,6 @@ test.each([
     await userEvent.type(token, "test-axiom-input");
     click(getConnectorAction("button", "Save", dialog));
     await request.promise;
-    expect(chat.deliveries).toStrictEqual([]);
     expect(writes).toStrictEqual([
       expect.objectContaining({
         slug: "axiom",
@@ -385,14 +366,10 @@ test.each([
       }),
     ]);
     save.resolve();
-    await waitFor(() => {
-      expect(chat.deliveries).toStrictEqual([chat.expected]);
-    });
+
     await expect(
       screen.findByText("Axiom connected successfully"),
     ).resolves.toBeInTheDocument();
-    expect(dialog).toBeInTheDocument();
-    chat.acknowledge.resolve();
     await waitFor(() => {
       return expect(dialog).not.toBeInTheDocument();
     });
@@ -449,7 +426,7 @@ test("directed-connect-page-011 The invalid saved GitHub token opens its missing
     return [account];
   });
   githubMethods();
-  await enter("/connectors/github/connect");
+  await enter("github");
   await action("Reconnect");
   const dialog = await screen.findByRole("dialog");
   await expect(
@@ -460,8 +437,7 @@ test("directed-connect-page-011 The invalid saved GitHub token opens its missing
   ).toBeInTheDocument();
 });
 
-test("A Stripe credential connects before its originating chat continues", async () => {
-  const chat = chatReturn("Resume my invoices");
+test("A Stripe credential connects with the issued action", async () => {
   const account = connectorAccountFixture(
     { kind: "builtin", connectorSlug: "stripe" },
     { authMethod: "api-token" },
@@ -473,7 +449,8 @@ test("A Stripe credential connects before its originating chat continues", async
   });
   context.mocks.api(
     builtinConnectorManualGrantContract.connect,
-    async ({ params, body, respond }) => {
+    async ({ params, body, request: http, respond }) => {
+      expect(http.headers.get("X-Okou-Chat-Action")).toBe(reviewId);
       submitted.resolve({
         slug: params.connectorSlug,
         method: body.authMethod,
@@ -482,7 +459,7 @@ test("A Stripe credential connects before its originating chat continues", async
       return respond(200, { connectionId: account.id });
     },
   );
-  await enter("/connectors/stripe/connect?" + chat.query.toString());
+  await enter("stripe");
   await action("Connect");
   const dialog = await screen.findByRole("dialog");
   await userEvent.click(getConnectorAction("tab", "API Key", dialog));
@@ -499,21 +476,14 @@ test("A Stripe credential connects before its originating chat continues", async
       slug: "stripe",
       method: "api-token",
     });
-    expect(chat.deliveries).toStrictEqual([]);
     grant.resolve();
-    await waitFor(() => {
-      return expect(chat.deliveries).toStrictEqual([chat.expected]);
-    });
-    chat.acknowledge.resolve();
+
     await waitFor(() => {
       return expect(dialog).not.toBeInTheDocument();
     });
   } finally {
     if (!grant.settled()) {
       grant.resolve();
-    }
-    if (!chat.acknowledge.settled()) {
-      chat.acknowledge.resolve();
     }
   }
 });
@@ -562,8 +532,7 @@ test("The expired GitHub OAuth account offers reconnection without switching to 
       return respond(200, { connectionId: expired.id });
     },
   );
-  const originalAgent = crypto.randomUUID();
-  await enter("/connectors/github/connect?agentId=" + originalAgent);
+  await enter("github");
   await action("Reconnect");
   expect(screen.queryByRole("dialog")).toBeNull();
   await expect(target.promise).resolves.toStrictEqual({
@@ -597,7 +566,7 @@ test("Reopening a manual custom directed-connect dialog clears unsaved credentia
   accounts(() => {
     return [];
   });
-  await enter("/connectors/_acme-search/connect");
+  await enter("_acme-search");
   await action("Connect");
   const firstDialog = await screen.findByRole("dialog");
   const firstInput = firstDialog.querySelector<HTMLInputElement>(
@@ -640,7 +609,7 @@ test("An exact expired account link identifies Personal without claiming success
     return [work, personal];
   });
   githubMethods();
-  await enter("/connectors/github/reconnect/" + personal.id);
+  await enter("github", personal.id);
   await screen.findByText("Personal");
   expect(screen.getByText("Reconnect required")).toBeInTheDocument();
   expect(screen.queryByText("GitHub connected")).toBeNull();
@@ -652,7 +621,7 @@ test("A missing exact account has a recovery link", async () => {
     return [];
   });
   githubMethods();
-  await enter("/connectors/github/reconnect/" + crypto.randomUUID());
+  await enter("github", crypto.randomUUID());
   await screen.findByText("Manage accounts", { selector: "a" });
   expect(screen.queryByText("Reconnect")).toBeNull();
 });
@@ -690,7 +659,7 @@ test("An unavailable saved token method cannot switch to the remaining OAuth met
   context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
     return respond(200, { connector: github });
   });
-  await enter("/connectors/github/reconnect/" + saved.id);
+  await enter("github", saved.id);
   await action("Reconnect");
   await screen.findByText("Connection methods unavailable");
   expect(

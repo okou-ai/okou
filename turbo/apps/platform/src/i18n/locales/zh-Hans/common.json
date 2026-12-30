@@ -813,24 +813,8 @@
     "toggleTheme": "切换主题"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "未能继续。",
-      "allow": "允许",
-      "cardDescription": "在此聊天中使用云端浏览器。这将断开 Computer Use。",
-      "cardTitle": "允许 Okou 使用云端浏览器？",
-      "description": "{{assistantName}} 会在不同对话间共享网站登录状态，每个对话使用独立的浏览器窗口和标签页。启用浏览器后，此对话的 Computer Use 会断开。",
-      "enable": "为这个对话启用",
-      "enabled": "云端浏览器已启用",
-      "linkExpires": "链接将于{{date}}过期。",
-      "title": "启用云端浏览器",
-      "unavailableDescription": "这个云端浏览器授权链接无效、已过期，或不适用于当前工作区。",
-      "unavailableTitle": "授权链接不可用"
-    },
-    "callbackFailed": "访问已启用，但对话未能继续。请重试。",
     "permission": {
-      "confirm": "确认",
       "duration": "有效期",
-      "durationLabel": "权限有效期",
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小时",
@@ -838,13 +822,6 @@
         "twoHours": "2 小时"
       },
       "errors": {
-        "loadGrants": "加载权限授予失败",
-        "loadMember": "无法加载工作区成员信息。",
-        "loadMetadata": "加载权限信息失败",
-        "missingPermission": "URL 参数中缺少权限",
-        "unknownAction": "未知的权限操作：{{action}}",
-        "unknownConnector": "未知的连接器：{{connector}}",
-        "unknownPermission": "未知的权限：{{permission}}",
         "updateFailed": "无法更新权限"
       },
       "expiration": {
@@ -856,41 +833,12 @@
         "lessThanHour": "不到 1 小时后过期",
         "lessThanHourShort": "< 1 小时",
         "prefix": "剩余 "
-      },
-      "greeting": "你好，{{userName}}，你正在更新{{targetName}}的权限。",
-      "result": {
-        "alreadyAllowedDescription": "你的连接器权限已经是允许状态",
-        "alreadyAllowedTitle": "已允许",
-        "alreadyDeniedDescription": "你的连接器权限已经是拒绝状态",
-        "alreadyDeniedTitle": "已拒绝",
-        "deniedDescription": "你的连接器权限已被拒绝",
-        "deniedTitle": "权限已拒绝",
-        "updatedDescription": "你的连接器权限已更新",
-        "updatedTitle": "权限已更新"
-      },
-      "saving": "保存中…",
-      "userFallback": "朋友",
-      "wouldLike": "希望进行以下操作"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "允许全部 {{count}} 项权限",
-      "allowed": "权限已允许",
-      "allowedCount": "已允许 {{allowed}} / {{total}} 项权限",
-      "alreadyAllowed_other": "已允许 {{count}} 项",
-      "alwaysNote": "这些权限会持续允许，直到你更改或撤销为止。",
-      "continued": "对话已继续。",
-      "continuedShort": "对话已继续",
       "continueFailed": "权限已允许，但未能继续对话。",
       "details": "查看权限详情",
-      "dismissed": "未更改任何权限。",
-      "invalid": "此权限链接无效或不可用。",
-      "loadFailed": "无法验证全部请求的权限，暂时无法更改权限。",
-      "loading": "正在加载权限",
-      "myOkouSharedScopeNote": "适用于你在本工作区所有聊天中使用此连接器。同事的授权各自独立。",
-      "notNow": "暂不允许",
-      "pending_other": "待允许 {{count}} 项权限",
-      "review": "查看并授权",
-      "title": "允许以下权限"
+      "review": "查看并授权"
     }
   },
   "billing": {
@@ -1435,6 +1383,23 @@
       "wontDo": "不做了",
       "wontDoRecorded": "已记下，这件事不做了"
     },
+    "approval": {
+      "allow": "允许",
+      "approved": "已允许",
+      "cancelled": "已取消",
+      "changed": "可选项已更新，请重新核对。",
+      "completed": "已完成",
+      "denied": "已拒绝",
+      "deny": "拒绝",
+      "details": "详情",
+      "expired": "已过期",
+      "failed": "提交失败，请重试。",
+      "loading": "正在加载…",
+      "queued": "任务已排队",
+      "review": "核对",
+      "title": "审批请求",
+      "unavailable": "无法加载此请求。"
+    },
     "attachments": {
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
@@ -1862,16 +1827,9 @@
       "downloadMacos": "下载 macOS 版",
       "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "连接器账户",
-      "actionFailed": "无法确认账号权限。",
-      "continue": "继续",
-      "customConnector": "自定义连接器",
-      "loadFailed": "无法加载这个连接器账户。",
-      "memberScope": "你的所有对话",
-      "reconnectRequired": "需要重新连接。之后的运行可能会继续使用现有的备用账户。",
-      "unavailableDescription": "这个账户不存在，或者在这个连接器下不可用。",
-      "unavailableTitle": "账户不可用"
+    "connectorConfirmation": {
+      "description": "继续前，请核对账号和权限。",
+      "title": "连接账号"
     },
     "connectors": {
       "directory": {
@@ -2091,7 +2049,6 @@
       "authorize": "连接并监控",
       "create": "监控此收件箱",
       "created": "已设置收件箱监控",
-      "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
       "inbox": "收件箱",
       "inboxAddress": "此收件箱地址",
       "runOnMatch": "邮件匹配时运行「{{workflow}}」",
@@ -2278,14 +2235,6 @@
         "whatsOnYourMind": "在想些什么，{{userName}}？",
         "whatsTheMove": "下一步怎么走，{{userName}}？"
       }
-    },
-    "integrationConnected": {
-      "bot": "打开与机器人的对话，直接向 {{assistantName}} 提问。",
-      "direct": "直接给 {{assistantName}} 发消息，提问或安排任务。",
-      "email": "可以给 {{assistantName}} 发邮件，也可以转发邮件。",
-      "github": "在 Issue 或 PR 里提及 {{assistantName}} 即可。",
-      "phone": "可以接收 {{assistantName}} 的短信提醒，也能直接回复。",
-      "team": "可以在频道里 @{{assistantName}}，也可以发私信。"
     },
     "mail": {
       "attachmentAccessAction": "授权并继续",
@@ -2478,27 +2427,12 @@
       "allowFile": "始终允许访问此文件",
       "allowRecipient": "始终允许发给此收件人",
       "allowTool": "始终允许使用此工具",
-      "alreadyAllowed": "已允许",
-      "block": "禁止",
-      "blocked": "已禁止",
       "cancelled": "已取消",
-      "checking": "正在检查权限状态…",
       "connectorDenyTitle": "禁止这项 {{connectorName}} 操作？",
-      "connectorTitle": "允许 Okou 使用 {{connectorName}}？",
       "denied": "已拒绝",
       "deny": "拒绝",
-      "expired": "已过期",
-      "expiresInDays_one": "{{count}} 天后过期",
-      "expiresInDays_other": "{{count}} 天后过期",
-      "expiresInHours_one": "{{count}} 小时后过期",
-      "expiresInHours_other": "{{count}} 小时后过期",
-      "loadFailed": "无法加载权限状态",
-      "memberNotFound": "工作区成员不可用。",
       "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",
-      "otherEndpoints": "其他接口",
-      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？",
-      "unknown": "未知权限",
-      "updateFailed": "无法更新权限"
+      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？"
     },
     "presentationActions": {
       "animation": "添加动画",
@@ -2674,26 +2608,8 @@
       "unreadOnly": "未读"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "这次重置请求已处理。",
-      "confirm_other": "{{count}} 次重置",
-      "confirmation": "重置用量会消耗 1 次重置额度。点击按钮后才会提交请求。",
-      "confirmUnknown": "— 次重置",
-      "credits_other": "剩余重置次数：{{count}}",
-      "creditsUnknown": "剩余重置次数：未知",
-      "error": "无法确认重置结果。",
       "expiresAt": "重置额度将于 {{time}} 到期",
-      "loadFailed": "无法读取订阅用量。",
-      "loading": "正在读取订阅…",
-      "noCredit": "没有可用的重置次数。",
-      "nothingToReset": "用量还没达到上限，暂时无需重置。",
-      "reconnect": "请在「设置 > 模型」中重新连接此订阅。",
-      "reset": "用量已成功重置。",
-      "resetting": "正在重置…",
-      "title": "重置订阅用量",
-      "unavailable": "当前工作区无法访问此订阅。",
-      "unknown": "未知",
-      "unsupported": "可用额度会自动恢复，不支持手动重置。"
+      "unknown": "未知"
     },
     "taskChips": {
       "colorPlay": "随心换色",
@@ -3307,26 +3223,6 @@
       "startRecordingFailed": "无法开始录音。",
       "storageFailed": "音频未能保存。只能使用已保存在此设备上的音频。",
       "timeLeft": "剩余 {{time}}"
-    },
-    "walletAction": {
-      "approvalApproved": "审批已通过，等待接续",
-      "approvalContinued": "已接续此购买请求",
-      "approvalStopped": "自动等待已结束。",
-      "approvalWaiting": "等待购买审批",
-      "approveButton": "审核",
-      "approveTitle": "允许这笔购买？",
-      "authorized": "已授权",
-      "callbackFailed": "已授权，但未能发送你的消息。",
-      "callbackPrompt": "Link 钱包授权已完成，请继续之前的任务。",
-      "checkFailed": "无法检查授权状态。",
-      "connectButton": "授权",
-      "connectTitle": "允许 Okou 使用你的 Link 钱包？",
-      "continueButton": "继续",
-      "continueTitle": "继续 Link 钱包操作",
-      "expired": "授权已过期",
-      "failed": "授权未完成",
-      "unavailable": "授权不可用",
-      "waiting": "等待授权"
     },
     "websiteExamples": {
       "categories": {
@@ -5990,12 +5886,7 @@
     "alwaysAllowed": "始终允许",
     "androidPhone": "Android 手机",
     "applyProfiles": "应用选择",
-    "approval": "远程设备访问",
-    "approvalTitle": "允许 Okou 访问 {{device}}？",
     "ask": "每次先问我",
-    "batchDevices_other": "{{count}} 台设备",
-    "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
-    "batchTitle": "允许 Okou 访问你的设备？",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",
     "cancel": "取消",
@@ -6003,8 +5894,6 @@
     "chromeUnavailable": "在 Okou Desktop 中连接 Chrome 个人资料后重试。",
     "confirmUpdate": "确认升级",
     "connections": "连接",
-    "continuationFailed": "已授权访问设备。任务未能继续。",
-    "continueTask": "继续任务",
     "copyCommand": "复制命令",
     "dashboard": "仪表盘",
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
@@ -6038,7 +5927,6 @@
     "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
-    "serviceControl": "控制",
     "serviceLabels": {
       "desktop": "远程桌面",
       "exec": "执行命令",

@@ -87,6 +87,7 @@ function serviceEnvSchema() {
     OKOU_API_BACKEND_URL: url(),
     FEISHU_CALLBACK_BASE_URL: url(),
     APP_URL: url(),
+    CHAT_ACTIONS_ENABLED: zEnum(["true", "false"]).default("false"),
     RESEND_API_KEY: string().min(1).optional(),
     RESEND_WEBHOOK_SECRET: string().min(1).optional(),
     RESEND_FROM_DOMAIN: string().min(1).optional(),

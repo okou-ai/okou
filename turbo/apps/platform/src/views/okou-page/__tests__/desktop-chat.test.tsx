@@ -1,3 +1,4 @@
+import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
   readSingleRichClipboardWrite,
   readClipboardItemText,
@@ -147,7 +148,7 @@ test("Sign out from the avatar menu signs out the Mac instead of the embedded se
 
 test("connector recovery asks Desktop to manage the account only on a click", async () => {
   const bridge = desktop();
-  await setupPage({ context, path: "/connectors/oauth/confirm" });
+  await setupPage({ context, path: mockReview(context, null) });
   const button = await findButton("Switch account");
   expect(bridge.manageAccount).not.toHaveBeenCalled();
   click(button);
@@ -230,7 +231,7 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
   );
   await setupPage({
     context,
-    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+    path: mockAuthorization(context, attemptId),
   });
   await screen.findByText("Work GitHub");
   click(await findButton("Reconnect"));
@@ -274,7 +275,7 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
   );
   await setupPage({
     context,
-    path: `/connectors/oauth/confirm?attemptId=${attemptId}`,
+    path: mockAuthorization(context, attemptId),
   });
   click(await findButton("Connect"));
   await screen.findByRole("alert");

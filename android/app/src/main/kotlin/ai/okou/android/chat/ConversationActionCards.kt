@@ -128,6 +128,7 @@ internal class ConversationCardOverlaySlot(
 }
 
 internal data class ConversationActionCardStores(
+    val approvals: ApprovalService? = null,
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
     val connectors: ConnectorCardStores? = null,
     val browserAuthorizations: BrowserAuthorizationModel? = null,
@@ -158,6 +159,9 @@ private constructor(
     build: (CoroutineScope) -> ConversationActionCardStores,
 ) : ViewModel() {
     private val stores = build(viewModelScope)
+
+    internal val approvals
+        get() = stores.approvals
 
     val remoteDeviceActions: RemoteDeviceActionModel?
         get() = stores.remoteDeviceActions
@@ -454,6 +458,7 @@ private constructor(
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
+                    approvals = owner.approvals,
                     remoteDeviceActions =
                         owner.remoteDevices?.let { service ->
                             RemoteDeviceActionModel(

@@ -693,6 +693,7 @@ assert.equal(await copperCallback.text(), "");
 
 for (const path of [
   "/connectors/oauth/return",
+  "/actions/12345678-aaaa-4444-bbbb-123456789abc",
   "/connectors/oauth/confirm?attemptId=opaque",
   "/connectors/github/callback",
   "/integrations/lark/callback",
@@ -2612,4 +2613,63 @@ for (const scenario of [
     assert.equal(passthrough.headers.get("Location"), null, passthroughUrl);
   }
 }
+const formId = "12345678-aaaa-4444-bbbb-123456789abc";
+function chatFormUrl(payload) {
+  return (
+    "/elicitation/" +
+    formId +
+    "?threadId=" +
+    formId +
+    "&payload=" +
+    Buffer.from(JSON.stringify({ v: 1, ...payload })).toString("base64url")
+  );
+}
+const question = chatFormUrl({
+  message: "Name",
+  requestedSchema: { type: "object", properties: { name: { type: "string" } } },
+});
+assert.equal(
+  (await worker.fetch(new Request("https://app.okou.ai" + question), {}))
+    .status,
+  200,
+);
+
+for (const method of ["GET", "HEAD"]) {
+  for (const path of [
+    chatFormUrl({ confirmation: "member" }),
+    chatFormUrl({
+      source: "gmail",
+      requestedSchema: { properties: { approval_choice: { type: "string" } } },
+    }),
+    "/remote/permissions/batch",
+    "/connectors/github/authorize?threadId=ref",
+    "/github/connect?callbackPrompt=ask",
+    "/telegram/connect?threadId=old",
+    "/computer-use/authorize/request",
+    "/computer-use/shell/authorize/request",
+    "/connectors/oauth/confirm?attemptId=abc",
+    "/connectors/permissions",
+    "/connectors/permissions/batch",
+    "/connectors/gmail/reconnect/123",
+    "/mail/drafts/batch",
+    "/mail/drafts/id",
+    "/browser/authorize/token",
+    "/banking/access",
+    "/subscriptions/a/reset",
+    "/chats/id?remoteConnectionApproval=old",
+    "/settings/slack?threadId=x&callbackPrompt=approve",
+    "/actions/invalid",
+    "/actions/12345678-aaaa-4444-bbbb-123456789abc?duration=always",
+  ]) {
+    for (const headers of [{}, { cookie: "__session=test" }]) {
+      const response = await worker.fetch(
+        new Request("https://app.okou.ai" + path, { method, headers }),
+        {},
+      );
+      assert.equal(response.status, 404, path);
+      assert.equal(response.headers.get("location"), null);
+    }
+  }
+}
+
 console.log("okou app worker tests passed");

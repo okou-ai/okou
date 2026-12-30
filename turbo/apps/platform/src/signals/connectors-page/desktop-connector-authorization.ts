@@ -11,9 +11,15 @@ import type { ApiClientFactory } from "../api-client.ts";
 import { readConnectorOAuthCompletion } from "../okou-page/settings/connector-accounts.ts";
 
 export function connectorStartHeaders(): Record<string, string> {
-  return window.okouDesktop?.connector
-    ? { [CONNECTOR_RETURN_HEADER]: "desktop" }
-    : {};
+  const actionId = /^\/actions\/([a-f0-9-]{36})$/u.exec(
+    window.location.pathname,
+  )?.[1];
+  return {
+    ...(window.okouDesktop?.connector
+      ? { [CONNECTOR_RETURN_HEADER]: "desktop" }
+      : {}),
+    ...(actionId ? { "X-Okou-Chat-Action": actionId } : {}),
+  };
 }
 
 // The system browser can hand back a ticket, but only this window has

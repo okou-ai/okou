@@ -39,8 +39,7 @@ const spend = {
   context,
   test: true,
   createdAt: "2026-10-12T07:30:00.000Z",
-  approvalUrl:
-    "https://app.link.com/activity/approve/lsrq_example?approval=keep-exact",
+  approvalUrl: origin + "/actions/" + id,
   expiresAt: "2026-10-12T08:00:00.000Z",
   autoContinue: false,
   nextAction: "wait_for_user",
@@ -254,15 +253,7 @@ describe("okou wallet", () => {
   it.each([false, true])(
     "requests unified consent and preserves its exact URL (json=%s)",
     async (json) => {
-      const url = new URL(
-        "https://login.link.com/auth?client_id=fixture&state=keep%2Fexact&scope=payment_methods.agentic%20userinfo%3Aread",
-      );
-      url.searchParams.set(
-        "authorization_details",
-        JSON.stringify([
-          { type: "source", actions: ["read_link_transactions"] },
-        ]),
-      );
+      const url = new URL(spend.approvalUrl);
       let body: unknown;
       server.use(
         http.post(`${origin}/api/wallet/connect`, async ({ request }) => {

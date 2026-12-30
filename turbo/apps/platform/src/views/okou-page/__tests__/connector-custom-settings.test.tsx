@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   customConnectorByIdContract,
   customConnectorsContract,
@@ -43,6 +44,13 @@ import { findAction } from "./connector-integrations-test-helpers.ts";
 const context = testContext();
 
 const path = "/connectors?scope=custom";
+
+function connectionRequest(connectorSlug: string, connectionId?: string) {
+  return mockReview(context, {
+    actionType: "connector.connect",
+    arguments: { connectorSlug, ...(connectionId ? { connectionId } : {}) },
+  });
+}
 
 test("connectors-custom-003 switching HTTP authentication preserves its draft before creating a public connector", async () => {
   mockCustomConnectorStory(context);
@@ -648,7 +656,7 @@ test("custom-default-reconnect-003 replacing the default secret keeps the health
   });
   await setupPage({
     context,
-    path: "/connectors/" + connector.slug + "/connect",
+    path: connectionRequest(connector.slug),
   });
   click(await findFastControl("button", "Reconnect"));
   const dialog = await screen.findByRole("dialog");
@@ -694,7 +702,7 @@ test("an exact custom reconnect link keeps the manual form open after a sibling 
   );
   await setupPage({
     context,
-    path: `/connectors/custom:${connector.id}/reconnect/${selected.id}`,
+    path: connectionRequest("custom:" + connector.id, selected.id),
   });
   await screen.findByText("Work credentials");
   click(await findFastControl("button", "Reconnect"));
@@ -714,8 +722,7 @@ test("an exact custom reconnect link keeps the manual form open after a sibling 
   });
 });
 
-const provider = "https://provider.example.test/consent/local",
-  oauthPath = "/connectors/_harbor-records/connect";
+const provider = "https://provider.example.test/consent/local";
 function providerSetup() {
   return customConnector({
     slug: "_harbor-records",
@@ -751,7 +758,7 @@ test("custom-default-reconnect-009 a saved account without a default explains wh
     return [orphan];
   });
   const changed = accountChanges();
-  await setupPage({ context, path: oauthPath });
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   await expect(
     screen.findByText("Manage accounts", { selector: "a" }),
   ).resolves.toHaveAttribute("href", "/connectors");
@@ -783,7 +790,7 @@ test("custom authorization remains retryable when neither window can be isolated
     });
   }
   vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValue(second);
-  await setupPage({ context, path: oauthPath });
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   await connect();
   const dialog = await screen.findByRole("dialog", {
     name: "Continue connecting Harbor Records",
@@ -822,7 +829,7 @@ test("custom-default-reconnect-006 closing the provider tab after a blocked popu
       });
     },
   );
-  await setupPage({ context, path: oauthPath });
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   const pages = captureAuthorizationTabs();
   vi.spyOn(window, "open").mockReturnValueOnce(null);
   await connect();
@@ -902,7 +909,7 @@ test("Desktop confirms a custom connector in the system browser and reloads the 
       });
     },
   );
-  await setupPage({ context, path: oauthPath });
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   await connect();
   await screen.findByText("Harbor Records connected");
   expect(open).toHaveBeenCalledWith(attemptId, provider);
@@ -954,7 +961,7 @@ test("A directed Acme sign-in opens provider consent directly and links the appr
   });
   await setupPage({
     context,
-    path: "/connectors/_acme-consent/connect?agentId=" + crypto.randomUUID(),
+    path: connectionRequest("_acme-consent"),
   });
   const pages = captureAuthorizationTabs();
   await connect();
@@ -1013,7 +1020,7 @@ test.each([
       return payload;
     });
     const changed = accountChanges();
-    await setupPage({ context, path: oauthPath });
+    await setupPage({ context, path: connectionRequest("_harbor-records") });
     const tabs = captureAuthorizationTabs();
     saving = true;
     await connect();
@@ -1111,7 +1118,7 @@ test("Preserve the feishu managed default connection lifecycle", async () => {
   );
   const authWindow = context.mocks.browser.authWindow();
   context.mocks.browser.open(authWindow);
-  await setupPage({ context, path: "/connectors/_managed-workspace/connect" });
+  await setupPage({ context, path: connectionRequest("_managed-workspace") });
   await expect(
     screen.findByRole("heading", { name: "Managed workspace connected" }),
   ).resolves.toBeInTheDocument();
@@ -1180,7 +1187,7 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
 
   await setupPage({
     context,
-    path: `/connectors/custom:${connector.id}/reconnect/${MANAGED_CONNECTION_ID}`,
+    path: connectionRequest("custom:" + connector.id, MANAGED_CONNECTION_ID),
   });
   await expect(
     screen.findByRole("heading", { name: "Managed workspace" }),

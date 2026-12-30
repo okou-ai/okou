@@ -1,3 +1,4 @@
+import { requestChatAction } from "../lib/api/domains/chat-actions";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   hasComputerUpdate,
@@ -5,7 +6,6 @@ import {
 } from "@okouai/api-contracts/validators/computer-version";
 
 import { REMOTE_GUIDE } from "./remote-guide";
-import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
 import { getOkouToken } from "../lib/okou-env";
 import {
@@ -17,12 +17,10 @@ import {
   readDirectoryItem,
   computerServicePolicy,
   computerServiceSchema,
+  remoteServiceSchema,
   remoteApprovalScope,
-  remoteDeviceApprovalSchema,
-  remoteBatchPath,
   remoteBatchItems,
   type RemoteBatchItem,
-  deviceApprovalKey,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
@@ -36,7 +34,6 @@ import {
   DEFAULT_EXEC_WAIT_SECONDS,
   DEFAULT_TRANSFER_MAX_BYTES,
 } from "../lib/remote/job";
-import { getPlatformOrigin } from "../lib/platform-url";
 import { runRemoteDaemonProcess, requestDaemon } from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
@@ -48,7 +45,7 @@ import {
   runDesktopRemoteRsync,
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
-import { finalizeActionUrl } from "./connector/action-url";
+import { resolveActionCallback } from "./connector/action-url";
 import { printCallbackTurnInstruction } from "./shared/action-link-instruction";
 
 async function readDirectory(inspect?: string) {
@@ -276,7 +273,7 @@ async function readBatch(
 function collectRequests(
   rows: readonly {
     connectionId: string;
-    service: RemoteBatchItem["service"];
+    service: ApprovalService;
     reason: string;
   }[],
   connections: readonly ResolvedConnection[],
@@ -338,30 +335,21 @@ function validateAccessOptions(
   return batchFile;
 }
 
-async function requestStandaloneAccess({
-  deviceId,
-  batchFile,
-  connections,
-  options,
-  origin,
-  actionId,
-}: {
-  deviceId: string | undefined;
-  batchFile: string | undefined;
-  connections: readonly ResolvedConnection[];
-  options: ApprovalOptions;
-  origin: string;
-  actionId: string;
-}) {
+async function requestAccess(
+  deviceId: string | undefined,
+  options: ApprovalOptions,
+) {
+  const batchFile = validateAccessOptions(deviceId, options);
+  const { chatThreadId, connections } = await readDirectory();
   const pending =
     batchFile === undefined
       ? collectRequests(
           [
             {
               connectionId: uuid().parse(deviceId),
-              service: computerServiceSchema.parse(
-                options.service ?? "control",
-              ),
+              service: computerServiceSchema
+                .or(remoteServiceSchema)
+                .parse(options.service ?? "control"),
               reason: string().trim().min(1).max(500).parse(options.reason),
             },
           ],
@@ -377,146 +365,35 @@ async function requestStandaloneAccess({
     return;
   }
   const items = remoteBatchItems.parse([...pending.values()]);
-  const client = initClient(remoteDevicesContract, await getClientConfig());
-  const url = new URL(remoteBatchPath, origin);
-  url.searchParams.set("actionId", actionId);
-  const response = await client.requestAccess({
-    body: { actionId, items: JSON.stringify(items) },
+  const callback = resolveActionCallback(options.callbackPrompt, () => {
+    return chatThreadId ?? undefined;
   });
-  if (response.status !== 204)
-    handleError(response, "Cannot request remote device access");
-  console.log(
-    options.json
-      ? JSON.stringify({ actionId, items, authorizationUrl: url.href })
-      : url.href,
+  const authorizationUrl = await requestChatAction(
+    { actionType: "remote.access", arguments: { items } },
+    callback?.prompt,
   );
-  return;
-}
-
-async function requestAccess(
-  deviceId: string | undefined,
-  options: ApprovalOptions,
-) {
-  const batchFile = validateAccessOptions(deviceId, options);
-  const { chatThreadId, connections } = await readDirectory();
-  const actionId = randomUUID();
-  const origin = await getPlatformOrigin();
-  if (!chatThreadId) {
-    return requestStandaloneAccess({
-      deviceId,
-      batchFile,
-      connections,
-      options,
-      origin,
-      actionId,
-    });
-  }
-  let single = {
-    id: deviceId,
-    service: options.service,
-    reason: options.reason,
-  };
-  if (batchFile !== undefined) {
-    const unique = await readBatch(batchFile, connections);
-    if (!unique.size) {
-      console.log(
-        options.json
-          ? JSON.stringify({ alreadyAllowed: true })
-          : "All requested services are already allowed.",
-      );
-      return;
-    }
-    const items = remoteBatchItems.parse([...unique.values()]);
-    if (items.length > 1) {
-      const url = new URL(remoteBatchPath, origin);
-      url.searchParams.set("actionId", actionId);
-      const encoded = JSON.stringify(items);
-      url.searchParams.set("items", encoded);
-      const authorizationUrl = finalizeActionUrl(
-        url,
-        options.callbackPrompt,
-        () => {
-          return chatThreadId;
-        },
-      );
-      if (Buffer.byteLength(authorizationUrl) > 8192)
-        throw new Error(
-          "Approval URL exceeds 8192 bytes. Shorten the reasons or split the batch.",
-        );
-      const callbackPrompt = new URL(authorizationUrl).searchParams.get(
-        "callbackPrompt",
-      );
-      if (!callbackPrompt) throw new Error("Supply --callback-prompt");
-      const client = initClient(remoteDevicesContract, await getClientConfig());
-      const result = await client.requestBatch({
-        body: {
-          threadId: chatThreadId,
-          actionId,
-          items: encoded,
-          callbackPrompt,
-        },
-      });
-      if (result.status !== 204)
-        handleError(result, "Cannot request remote device access");
-      if (options.json)
-        console.log(JSON.stringify({ items, authorizationUrl }));
-      else {
-        console.log(authorizationUrl);
-        printCallbackTurnInstruction();
-      }
-      return;
-    }
-    const first = items[0];
-    if (!first) return;
-    single = {
-      id: first.deviceId,
-      service: first.service,
-      reason: first.reason,
-    };
-  }
-  const action = remoteDeviceApprovalSchema.parse({
-    deviceId: single.id?.toLowerCase(),
-    service: single.service,
-    actionId,
-    reason: single.reason,
-  });
-
-  const device = connections.find(({ id }) => {
-    return id === action.deviceId;
-  });
-  if (!device) {
-    throw new Error(
-      "Remote Device is unavailable. Select an exact ID from okou remote list --json.",
-    );
-  }
-  const service = approvalService(device, action.service);
-  const url = new URL(`/chats/${chatThreadId}`, origin);
-  url.searchParams.set(deviceApprovalKey, device.id);
-  url.searchParams.set("remoteService", service);
-  url.searchParams.set("reason", action.reason);
-  url.searchParams.set("actionId", action.actionId);
-  const authorizationUrl = finalizeActionUrl(
-    url,
-    options.callbackPrompt,
-    () => {
-      return chatThreadId;
-    },
-  );
+  const actionId = authorizationUrl.split("/").at(-1);
+  const single =
+    items.length === 1
+      ? connections.find((d) => {
+          return d.id === items[0]?.deviceId;
+        })
+      : undefined;
   if (options.json) {
     console.log(
       JSON.stringify({
-        connectionId: device.id,
-        displayName: device.displayName,
+        actionId,
+        items,
+        ...(single
+          ? { connectionId: single.id, displayName: single.displayName }
+          : {}),
         authorizationUrl,
       }),
     );
-    return;
+  } else {
+    console.log(authorizationUrl);
+    if (callback) printCallbackTurnInstruction();
   }
-  console.log(
-    `Review ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
-  );
-  console.log(authorizationUrl);
-  printCallbackTurnInstruction();
 }
 
 function describePermissions(device: ResolvedConnection) {

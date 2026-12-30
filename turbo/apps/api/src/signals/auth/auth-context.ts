@@ -1,3 +1,4 @@
+import { authorizationRunId$ } from "../services/connector-native-return";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
@@ -160,6 +161,7 @@ export const organizationAuthContext$: Computed<OrganizationAuthContext> =
 
 export const setAuthContext$ = command(({ set }, ctx: AuthContext): void => {
   set(innerAuthContext$, ctx);
+  set(authorizationRunId$, ctx.tokenType === "agent" ? ctx.runId : undefined);
 });
 
 const cliAuth$ = command(

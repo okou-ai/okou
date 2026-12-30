@@ -63,14 +63,6 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
   }
 }
 
-export function serviceGroupLabel(service: "control" | "forward") {
-  return i18n.t(($) => {
-    return service === "forward"
-      ? $.remoteDevices.usage.network
-      : $.remoteDevices.serviceControl;
-  });
-}
-
 export function serviceSummary(services: RemoteServicePolicy[], time: number) {
   const policy = controlPolicy(services, time);
   if (!policy) {

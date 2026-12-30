@@ -25,15 +25,15 @@ private val planReq = ConversationHandoff.Plan(planUrl)
 
 class ConversationHandoffRequestTest {
     @Test
-    fun classifiesOnlyTheTrustedFamiliesAndPreservesSignedLinks() {
+    fun providerLinksStayOrdinaryAndPlanLinksKeepTheirDestination() {
         val context = ConversationActionContext(thread)
         fun request(url: String) =
             (classifyConversationActionUrl(url, context) as? HandoffAction)?.request
 
-        assertEquals(spendReq, request(spend))
-        assertEquals(consentReq, request(consent))
+        assertNull(classifyConversationActionUrl(spend, context))
+        assertNull(classifyConversationActionUrl(consent, context))
         val stripe = "https://hooks.stripe.com/3d_secure_2/hosted/example"
-        assertEquals(ConversationHandoff.Hosted(stripe), request(stripe))
+        assertNull(classifyConversationActionUrl(stripe, context))
         for (invalid in
             listOf(
                 "https://hooks.stripe.com/3d_secure_2/hosted-elsewhere",

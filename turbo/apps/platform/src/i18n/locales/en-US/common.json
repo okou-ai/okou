@@ -813,24 +813,8 @@
     "toggleTheme": "Toggle theme"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "Couldn't continue.",
-      "allow": "Allow",
-      "cardDescription": "Use a cloud browser for this chat. This disconnects Computer Use.",
-      "cardTitle": "Allow Okou to use a cloud browser?",
-      "description": "{{assistantName}} uses the same website logins across chats, with a separate browser window and tabs for each chat. Enabling Browser disconnects Computer Use for this chat.",
-      "enable": "Enable for this thread",
-      "enabled": "Cloud browser enabled",
-      "linkExpires": "Link expires {{date}}.",
-      "title": "Enable cloud browser",
-      "unavailableDescription": "This cloud browser authorization link is invalid, expired, or not available for this workspace.",
-      "unavailableTitle": "Authorization link unavailable"
-    },
-    "callbackFailed": "Access enabled, but the conversation could not continue. Try again.",
     "permission": {
-      "confirm": "Confirm",
       "duration": "Duration",
-      "durationLabel": "Permission duration",
       "durationOptions": {
         "always": "Always",
         "oneHour": "1 hour",
@@ -838,13 +822,6 @@
         "twoHours": "2 hours"
       },
       "errors": {
-        "loadGrants": "Failed to load permission grants",
-        "loadMember": "Couldn’t load the workspace member.",
-        "loadMetadata": "Failed to load permission metadata",
-        "missingPermission": "Missing permission in URL parameters",
-        "unknownAction": "Unknown permission action: {{action}}",
-        "unknownConnector": "Unknown connector: {{connector}}",
-        "unknownPermission": "Unknown permission: {{permission}}",
         "updateFailed": "Couldn't update permissions"
       },
       "expiration": {
@@ -856,44 +833,12 @@
         "lessThanHour": "Expires in less than 1 hour",
         "lessThanHourShort": "< 1 hour",
         "prefix": "Expires in "
-      },
-      "greeting": "Hey {{userName}}, you're updating your permissions for {{targetName}}.",
-      "result": {
-        "alreadyAllowedDescription": "Your connector permission grant is already allowed",
-        "alreadyAllowedTitle": "Already allowed",
-        "alreadyDeniedDescription": "Your connector permission grant is already denied",
-        "alreadyDeniedTitle": "Already denied",
-        "deniedDescription": "Your connector permission grant has been denied",
-        "deniedTitle": "Permissions denied",
-        "updatedDescription": "Your connector permission grant has been updated",
-        "updatedTitle": "Permissions updated"
-      },
-      "saving": "Saving...",
-      "userFallback": "there",
-      "wouldLike": "Would like to"
+      }
     },
     "permissionBatch": {
-      "allowAll_one": "Allow {{count}} permission",
-      "allowAll_other": "Allow all {{count}} permissions",
-      "allowed": "Permissions allowed",
-      "allowedCount": "{{allowed}} of {{total}} permissions allowed",
-      "alreadyAllowed_one": "{{count}} already allowed",
-      "alreadyAllowed_other": "{{count}} already allowed",
-      "alwaysNote": "These permissions stay allowed until you change or revoke them.",
-      "continued": "The chat has continued.",
-      "continuedShort": "Chat continued",
       "continueFailed": "Permissions allowed, but could not continue.",
       "details": "View permission details",
-      "dismissed": "No permissions were changed.",
-      "invalid": "This permission link is invalid or unavailable.",
-      "loadFailed": "Could not verify all requested permissions. No permissions can be changed.",
-      "loading": "Loading permissions",
-      "myOkouSharedScopeNote": "Applies to this connector across your chats in this workspace. Your teammates have their own permissions.",
-      "notNow": "Not now",
-      "pending_one": "{{count}} permission to allow",
-      "pending_other": "{{count}} permissions to allow",
-      "review": "Review permissions",
-      "title": "Allow the following permissions"
+      "review": "Review permissions"
     }
   },
   "billing": {
@@ -1438,6 +1383,23 @@
       "wontDo": "Won't do",
       "wontDoRecorded": "Noted — you won't do this"
     },
+    "approval": {
+      "allow": "Allow",
+      "approved": "Approved",
+      "cancelled": "Cancelled",
+      "changed": "Options changed. Review before approving.",
+      "completed": "Completed",
+      "denied": "Denied",
+      "deny": "Deny",
+      "details": "Details",
+      "expired": "Expired",
+      "failed": "Could not submit. Try again.",
+      "loading": "Loading request…",
+      "queued": "Task queued",
+      "review": "Review",
+      "title": "Approval request",
+      "unavailable": "Unable to load this request."
+    },
     "attachments": {
       "attach": "Attach",
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
@@ -1867,16 +1829,9 @@
       "downloadMacos": "Download for macOS",
       "unsupportedIntelMac": "Requires an Apple silicon Mac"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "Connector account",
-      "actionFailed": "Couldn't confirm account access.",
-      "continue": "Continue",
-      "customConnector": "Custom connector",
-      "loadFailed": "Couldn't load this connector account.",
-      "memberScope": "All your chats",
-      "reconnectRequired": "Reconnect required. Later runs may use the existing fallback.",
-      "unavailableDescription": "This account does not exist or is not available for this connector.",
-      "unavailableTitle": "Account unavailable"
+    "connectorConfirmation": {
+      "description": "Review the account and permissions before continuing.",
+      "title": "Connect account"
     },
     "connectors": {
       "directory": {
@@ -2096,7 +2051,6 @@
       "authorize": "Connect and watch",
       "create": "Watch this inbox",
       "created": "Inbox watch set up",
-      "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
       "inbox": "Inbox",
       "inboxAddress": "this inbox address",
       "runOnMatch": "Run “{{workflow}}” for matching mail",
@@ -2283,14 +2237,6 @@
         "whatsOnYourMind": "What's on your mind, {{userName}}?",
         "whatsTheMove": "What's the move, {{userName}}?"
       }
-    },
-    "integrationConnected": {
-      "bot": "Message the bot to start a chat.",
-      "direct": "Send a message to {{assistantName}} to start a chat.",
-      "email": "Send or forward email to {{assistantName}}.",
-      "github": "Mention {{assistantName}} in an issue or pull request.",
-      "phone": "You can now receive and reply to text alerts from {{assistantName}}.",
-      "team": "Mention {{assistantName}} in a channel or send a direct message."
     },
     "mail": {
       "attachmentAccessAction": "Allow and continue",
@@ -2494,27 +2440,12 @@
       "allowFile": "Always allow this file",
       "allowRecipient": "Always allow for this recipient",
       "allowTool": "Always allow this tool",
-      "alreadyAllowed": "Already allowed",
-      "block": "Block",
-      "blocked": "Blocked",
       "cancelled": "Cancelled",
-      "checking": "Checking permission status...",
       "connectorDenyTitle": "Block this action in {{connectorName}}?",
-      "connectorTitle": "Allow Okou to use {{connectorName}}?",
       "denied": "Denied",
       "deny": "Deny",
-      "expired": "Expired",
-      "expiresInDays_one": "Expires in {{count}} day",
-      "expiresInDays_other": "Expires in {{count}} days",
-      "expiresInHours_one": "Expires in {{count}} hour",
-      "expiresInHours_other": "Expires in {{count}} hours",
-      "loadFailed": "Couldn't load permission status",
-      "memberNotFound": "Workspace member unavailable.",
       "operationTitle": "Allow this action in {{connectorName}}?",
-      "otherEndpoints": "other endpoints",
-      "toolTitle": "Allow this MCP tool in {{connectorName}}?",
-      "unknown": "Unknown permission",
-      "updateFailed": "Couldn't update permissions"
+      "toolTitle": "Allow this MCP tool in {{connectorName}}?"
     },
     "presentationActions": {
       "animation": "Add animations",
@@ -2692,28 +2623,8 @@
       "unreadOnly": "Unread"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "This reset request has already been processed.",
-      "confirm_one": "{{count}} reset",
-      "confirm_other": "{{count}} resets",
-      "confirmation": "Resetting usage costs one reset credit. The request is sent only when you click the button.",
-      "confirmUnknown": "— resets",
-      "credits_one": "Remaining resets: {{count}}",
-      "credits_other": "Remaining resets: {{count}}",
-      "creditsUnknown": "Remaining resets: unknown",
-      "error": "The reset could not be confirmed.",
       "expiresAt": "Credits expire: {{time}}",
-      "loadFailed": "Could not read subscription usage.",
-      "loading": "Loading subscription…",
-      "noCredit": "No reset credits are available.",
-      "nothingToReset": "You haven’t reached any usage limits yet. There’s nothing to reset.",
-      "reconnect": "Reconnect this subscription in Settings > Models.",
-      "reset": "Usage reset successfully.",
-      "resetting": "Resetting…",
-      "title": "Reset subscription usage",
-      "unavailable": "This subscription is unavailable in the current workspace.",
-      "unknown": "Unknown",
-      "unsupported": "Your allowance recovers automatically. Manual reset is unavailable."
+      "unknown": "Unknown"
     },
     "taskChips": {
       "colorPlay": "Color Play",
@@ -3327,26 +3238,6 @@
       "startRecordingFailed": "Could not start recording.",
       "storageFailed": "Audio could not be saved. Only audio already saved on this device is available.",
       "timeLeft": "{{time}} left"
-    },
-    "walletAction": {
-      "approvalApproved": "Approved; waiting to continue",
-      "approvalContinued": "Purchase request continued",
-      "approvalStopped": "Automatic waiting has ended.",
-      "approvalWaiting": "Waiting for purchase approval",
-      "approveButton": "Review",
-      "approveTitle": "Allow this purchase?",
-      "authorized": "Authorized",
-      "callbackFailed": "Authorized. Your message could not be sent.",
-      "callbackPrompt": "Link wallet authorization is complete. Continue the previous task.",
-      "checkFailed": "Unable to check authorization.",
-      "connectButton": "Authorize",
-      "connectTitle": "Allow Okou to use your Link wallet?",
-      "continueButton": "Continue",
-      "continueTitle": "Continue in Link",
-      "expired": "Authorization expired",
-      "failed": "Authorization not completed",
-      "unavailable": "Authorization unavailable",
-      "waiting": "Waiting for authorization"
     },
     "websiteExamples": {
       "categories": {
@@ -6017,13 +5908,7 @@
     "alwaysAllowed": "Always allowed",
     "androidPhone": "Android phone",
     "applyProfiles": "Apply selection",
-    "approval": "Remote device access",
-    "approvalTitle": "Allow Okou to access {{device}}?",
     "ask": "Ask every time",
-    "batchDevices_one": "Devices: {{count}}",
-    "batchDevices_other": "Devices: {{count}}",
-    "batchScope": "Applies across your chats. Existing grants keep their expiration.",
-    "batchTitle": "Allow Okou to access your devices?",
     "blockAccess": "Block access",
     "blocked": "Blocked",
     "cancel": "Cancel",
@@ -6031,8 +5916,6 @@
     "chromeUnavailable": "Connect a Chrome profile in Okou Desktop and try again.",
     "confirmUpdate": "Update now",
     "connections": "Connections",
-    "continuationFailed": "Device access was granted. The task could not continue.",
-    "continueTask": "Continue task",
     "copyCommand": "Copy command",
     "dashboard": "Dashboard",
     "deleteDescription": "This permanently deletes this connection.",
@@ -6066,7 +5949,6 @@
     "revoke": "Revoke access",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
-    "serviceControl": "Control",
     "serviceLabels": {
       "desktop": "Remote desktop",
       "exec": "Run commands",

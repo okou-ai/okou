@@ -1,9 +1,9 @@
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   INTEGRATION_CHANNELS,
-  INTEGRATION_SETTINGS_PATHS,
   type IntegrationChannel,
 } from "@okouai/core/integration-routes";
 import { INTEGRATION_SWITCHES } from "@okouai/core/integration-switches";
@@ -16,8 +16,7 @@ import {
   getOkouChatThreadId,
   getOkouCurrentIntegration,
 } from "../../lib/okou-env";
-import { getPlatformOrigin } from "../../lib/platform-url";
-import { finalizeActionUrl } from "../connector/action-url";
+import { resolveActionCallback } from "../connector/action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 
 const PHONE_ALIASES = ["sms", "imessage", "phone"];
@@ -108,17 +107,14 @@ This command does not connect an account or send a message.`,
               "Web Chat connection cards require the current thread.",
             );
           }
-          const url = finalizeActionUrl(
-            new URL(
-              INTEGRATION_SETTINGS_PATHS[channel],
-              await getPlatformOrigin(),
-            ),
-            options.callbackPrompt,
-            () => {
-              return threadId;
-            },
-          );
+          const callback = resolveActionCallback(options.callbackPrompt, () => {
+            return threadId;
+          });
           await checkAvailability(channel);
+          const url = await requestChatAction(
+            { actionType: "channel.connect", arguments: { channel } },
+            callback?.prompt,
+          );
           if (options.json) {
             console.log(JSON.stringify({ channel, url, flow: "connect" }));
             return;

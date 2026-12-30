@@ -313,7 +313,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: remoteDeviceView(row) };
 });
 
-const notifyDesktopHostsAccessChanged$ = command(
+export const notifyDesktopHostsAccessChanged$ = command(
   async (
     { get, set },
     input: {

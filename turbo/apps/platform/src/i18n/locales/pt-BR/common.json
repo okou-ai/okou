@@ -816,24 +816,8 @@
     "toggleTheme": "Alternar tema"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "Não foi possível continuar.",
-      "allow": "Permitir",
-      "cardDescription": "Use um navegador na nuvem para este chat. Isso desconecta o Computer Use.",
-      "cardTitle": "Permitir que o Okou use um navegador na nuvem?",
-      "description": "O {{assistantName}} compartilha o estado de login nos sites entre as conversas. Cada conversa tem sua própria janela do navegador e suas próprias abas. Ativar o navegador desconecta o Computer Use desta conversa.",
-      "enable": "Ativar para esta conversa",
-      "enabled": "Navegador na nuvem ativado",
-      "linkExpires": "O link expira em {{date}}.",
-      "title": "Ativar navegador na nuvem",
-      "unavailableDescription": "Este link de autorização do navegador na nuvem é inválido, expirou ou não está disponível para este workspace.",
-      "unavailableTitle": "Link de autorização indisponível"
-    },
-    "callbackFailed": "Acesso ativado, mas não foi possível continuar a conversa. Tente novamente.",
     "permission": {
-      "confirm": "Confirmar",
       "duration": "Duração",
-      "durationLabel": "Duração da permissão",
       "durationOptions": {
         "always": "Sempre",
         "oneHour": "1 hora",
@@ -841,13 +825,6 @@
         "twoHours": "2 horas"
       },
       "errors": {
-        "loadGrants": "Não foi possível carregar as concessões de permissão",
-        "loadMember": "Não foi possível carregar o membro do espaço de trabalho.",
-        "loadMetadata": "Não foi possível carregar os metadados de permissão",
-        "missingPermission": "A permissão não está nos parâmetros da URL",
-        "unknownAction": "Ação de permissão desconhecida: {{action}}",
-        "unknownConnector": "Conector desconhecido: {{connector}}",
-        "unknownPermission": "Permissão desconhecida: {{permission}}",
         "updateFailed": "Não foi possível atualizar as permissões"
       },
       "expiration": {
@@ -861,47 +838,12 @@
         "lessThanHour": "Expira em menos de 1 hora",
         "lessThanHourShort": "< 1 hora",
         "prefix": "Expira em "
-      },
-      "greeting": "Olá, {{userName}}. Você está atualizando suas permissões para {{targetName}}.",
-      "result": {
-        "alreadyAllowedDescription": "Sua concessão de permissão do conector já está permitida",
-        "alreadyAllowedTitle": "Já permitido",
-        "alreadyDeniedDescription": "Sua concessão de permissão do conector já está negada",
-        "alreadyDeniedTitle": "Já negado",
-        "deniedDescription": "Sua concessão de permissão do conector foi negada",
-        "deniedTitle": "Permissões negadas",
-        "updatedDescription": "Sua concessão de permissão do conector foi atualizada",
-        "updatedTitle": "Permissões atualizadas"
-      },
-      "saving": "Salvando...",
-      "userFallback": "você",
-      "wouldLike": "Gostaria de"
+      }
     },
     "permissionBatch": {
-      "allowAll_one": "Conceder {{count}} permissão",
-      "allowAll_many": "Conceder todas as {{count}} permissões",
-      "allowAll_other": "Conceder todas as {{count}} permissões",
-      "allowed": "Permissões concedidas",
-      "allowedCount": "{{allowed}} de {{total}} permissões concedidas",
-      "alreadyAllowed_one": "{{count}} já permitida",
-      "alreadyAllowed_many": "{{count}} já permitidas",
-      "alreadyAllowed_other": "{{count}} já permitidas",
-      "alwaysNote": "Estas permissões continuam concedidas até que você as altere ou revogue.",
-      "continued": "A conversa foi retomada.",
-      "continuedShort": "Conversa retomada",
       "continueFailed": "As permissões foram concedidas, mas não foi possível retomar a conversa.",
       "details": "Ver detalhes das permissões",
-      "dismissed": "Nenhuma permissão foi alterada.",
-      "invalid": "Este link de permissão é inválido ou está indisponível.",
-      "loadFailed": "Não foi possível verificar todas as permissões solicitadas. Nenhuma permissão pode ser alterada.",
-      "loading": "Carregando permissões",
-      "myOkouSharedScopeNote": "Aplica-se a este conector nos seus chats deste espaço de trabalho. Seus colegas têm suas próprias permissões.",
-      "notNow": "Agora não",
-      "pending_one": "{{count}} permissão a permitir",
-      "pending_many": "{{count}} permissões a permitir",
-      "pending_other": "{{count}} permissões a permitir",
-      "review": "Revisar permissões",
-      "title": "Conceder as seguintes permissões"
+      "review": "Revisar permissões"
     }
   },
   "billing": {
@@ -1447,6 +1389,23 @@
       "wontDo": "Não vou fazer",
       "wontDoRecorded": "Anotado, você não vai fazer isso"
     },
+    "approval": {
+      "allow": "Permitir",
+      "approved": "Aprovado",
+      "cancelled": "Cancelado",
+      "changed": "As opções mudaram. Revise novamente.",
+      "completed": "Concluído",
+      "denied": "Negado",
+      "deny": "Negar",
+      "details": "Detalhes",
+      "expired": "Expirado",
+      "failed": "Erro ao enviar. Tente de novo.",
+      "loading": "Carregando…",
+      "queued": "Tarefa na fila",
+      "review": "Revisar",
+      "title": "Pedido de aprovação",
+      "unavailable": "Pedido indisponível."
+    },
     "attachments": {
       "attach": "Anexar",
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
@@ -1881,16 +1840,9 @@
       "downloadMacos": "Baixar para macOS",
       "unsupportedIntelMac": "Requer um Mac com chip da Apple"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "Conta do conector",
-      "actionFailed": "Não foi possível confirmar o acesso à conta.",
-      "continue": "Continuar",
-      "customConnector": "Conector personalizado",
-      "loadFailed": "Não foi possível carregar esta conta do conector.",
-      "memberScope": "Todos os seus chats",
-      "reconnectRequired": "É necessário reconectar. Execuções posteriores podem usar a alternativa existente.",
-      "unavailableDescription": "Esta conta não existe ou não está disponível para este conector.",
-      "unavailableTitle": "Conta indisponível"
+    "connectorConfirmation": {
+      "description": "Confira a conta e as permissões antes de continuar.",
+      "title": "Conectar conta"
     },
     "connectors": {
       "directory": {
@@ -2113,7 +2065,6 @@
       "authorize": "Conectar e monitorar",
       "create": "Monitorar esta caixa",
       "created": "Monitoramento configurado",
-      "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
       "inbox": "Caixa de entrada",
       "inboxAddress": "o endereço desta caixa",
       "runOnMatch": "Executar “{{workflow}}” para e-mails correspondentes",
@@ -2300,14 +2251,6 @@
         "whatsOnYourMind": "O que você tem em mente, {{userName}}?",
         "whatsTheMove": "Qual é o plano, {{userName}}?"
       }
-    },
-    "integrationConnected": {
-      "bot": "Envie uma mensagem ao bot para conversar.",
-      "direct": "Envie uma mensagem ao {{assistantName}} para conversar.",
-      "email": "Envie ou encaminhe e-mails ao {{assistantName}}.",
-      "github": "Mencione o {{assistantName}} em uma issue ou pull request.",
-      "phone": "Receba alertas do {{assistantName}} por SMS e responda diretamente.",
-      "team": "Mencione o {{assistantName}} em um canal ou envie uma mensagem direta."
     },
     "mail": {
       "attachmentAccessAction": "Permitir e continuar",
@@ -2522,29 +2465,12 @@
       "allowFile": "Sempre permitir para este arquivo",
       "allowRecipient": "Sempre permitir para este destinatário",
       "allowTool": "Sempre permitir esta ferramenta",
-      "alreadyAllowed": "Já permitido",
-      "block": "Bloquear",
-      "blocked": "Bloqueado",
       "cancelled": "Cancelada",
-      "checking": "Verificando status da permissão...",
       "connectorDenyTitle": "Bloquear esta ação em {{connectorName}}?",
-      "connectorTitle": "Permitir que o Okou use {{connectorName}}?",
       "denied": "Negado",
       "deny": "Negar",
-      "expired": "Expirado",
-      "expiresInDays_one": "Expira em {{count}} dia",
-      "expiresInDays_many": "Expira em {{count}} dias",
-      "expiresInDays_other": "Expira em {{count}} dias",
-      "expiresInHours_one": "Expira em {{count}} hora",
-      "expiresInHours_many": "Expira em {{count}} horas",
-      "expiresInHours_other": "Expira em {{count}} horas",
-      "loadFailed": "Não foi possível carregar o status da permissão",
-      "memberNotFound": "Membro do espaço de trabalho indisponível.",
       "operationTitle": "Permitir esta ação em {{connectorName}}?",
-      "otherEndpoints": "outros endpoints",
-      "toolTitle": "Permitir esta ferramenta MCP em {{connectorName}}?",
-      "unknown": "Permissão desconhecida",
-      "updateFailed": "Não foi possível atualizar as permissões"
+      "toolTitle": "Permitir esta ferramenta MCP em {{connectorName}}?"
     },
     "presentationActions": {
       "animation": "Adicionar animações",
@@ -2729,30 +2655,8 @@
       "unreadOnly": "Não lida"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "Esta solicitação de redefinição já foi processada.",
-      "confirm_one": "{{count}} redefinição",
-      "confirm_many": "{{count}} redefinições",
-      "confirm_other": "{{count}} redefinições",
-      "confirmation": "Redefinir o uso consome um crédito de redefinição. A solicitação só é enviada quando você clica no botão.",
-      "confirmUnknown": "— redefinições",
-      "credits_one": "Redefinições restantes: {{count}}",
-      "credits_many": "Redefinições restantes: {{count}}",
-      "credits_other": "Redefinições restantes: {{count}}",
-      "creditsUnknown": "Redefinições restantes: desconhecidas",
-      "error": "Não foi possível confirmar a redefinição.",
       "expiresAt": "Os créditos expiram: {{time}}",
-      "loadFailed": "Não foi possível ler o uso da assinatura.",
-      "loading": "Carregando assinatura…",
-      "noCredit": "Não há créditos de redefinição disponíveis.",
-      "nothingToReset": "Você ainda não atingiu nenhum limite de uso. Não há nada para redefinir.",
-      "reconnect": "Reconecte esta assinatura em Configurações > Modelos.",
-      "reset": "Uso redefinido com sucesso.",
-      "resetting": "Redefinindo…",
-      "title": "Redefinir uso da assinatura",
-      "unavailable": "Esta assinatura não está disponível no espaço de trabalho atual.",
-      "unknown": "Desconhecido",
-      "unsupported": "O uso é redefinido automaticamente. A redefinição manual não está disponível."
+      "unknown": "Desconhecido"
     },
     "taskChips": {
       "colorPlay": "Jogo de cores",
@@ -3367,26 +3271,6 @@
       "startRecordingFailed": "Não foi possível iniciar a gravação.",
       "storageFailed": "Não foi possível salvar o áudio. Somente o áudio já salvo neste dispositivo está disponível.",
       "timeLeft": "Faltam {{time}}"
-    },
-    "walletAction": {
-      "approvalApproved": "Aprovado; aguardando para continuar",
-      "approvalContinued": "Solicitação de compra retomada",
-      "approvalStopped": "A espera automática terminou.",
-      "approvalWaiting": "Aguardando aprovação da compra",
-      "approveButton": "Revisar",
-      "approveTitle": "Permitir esta compra?",
-      "authorized": "Autorizado",
-      "callbackFailed": "Autorizado. Não foi possível enviar sua mensagem.",
-      "callbackPrompt": "A autorização da carteira Link foi concluída. Continue a tarefa anterior.",
-      "checkFailed": "Não foi possível verificar a autorização.",
-      "connectButton": "Autorizar",
-      "connectTitle": "Permitir que o Okou use sua carteira Link?",
-      "continueButton": "Continuar",
-      "continueTitle": "Continuar no Link",
-      "expired": "Autorização expirada",
-      "failed": "Autorização não concluída",
-      "unavailable": "Autorização indisponível",
-      "waiting": "Aguardando autorização"
     },
     "websiteExamples": {
       "categories": {
@@ -6069,14 +5953,7 @@
     "alwaysAllowed": "Sempre permitido",
     "androidPhone": "Celular Android",
     "applyProfiles": "Aplicar seleção",
-    "approval": "Acesso a dispositivo remoto",
-    "approvalTitle": "Permitir que o Okou acesse {{device}}?",
     "ask": "Perguntar sempre",
-    "batchDevices_one": "Dispositivos: {{count}}",
-    "batchDevices_many": "Dispositivos: {{count}}",
-    "batchDevices_other": "Dispositivos: {{count}}",
-    "batchScope": "Vale para todas as conversas. As permissões existentes mantêm a validade.",
-    "batchTitle": "Permitir que o Okou acesse seus dispositivos?",
     "blockAccess": "Bloquear acesso",
     "blocked": "Bloqueado",
     "cancel": "Cancelar",
@@ -6084,8 +5961,6 @@
     "chromeUnavailable": "Conecte um perfil do Chrome no Okou Desktop e tente novamente.",
     "confirmUpdate": "Atualizar agora",
     "connections": "Conexões",
-    "continuationFailed": "O acesso ao dispositivo foi concedido. Não foi possível continuar a tarefa.",
-    "continueTask": "Continuar tarefa",
     "copyCommand": "Copiar comando",
     "dashboard": "Painel",
     "deleteDescription": "O dispositivo e todas as suas conexões serão excluídos permanentemente.",
@@ -6119,7 +5994,6 @@
     "revoke": "Revogar acesso",
     "save": "Salvar",
     "saveFailed": "Não foi possível salvar a alteração do dispositivo.",
-    "serviceControl": "Controle",
     "serviceLabels": {
       "desktop": "Área de trabalho remota",
       "exec": "Executar comandos",

@@ -33,7 +33,6 @@ import {
   emptyChatRunUsage$,
 } from "../../signals/chat-page/chat-run-usage.ts";
 import { ExternalSourceMessageAnnotation } from "./external-source-message-annotation.tsx";
-import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.tsx";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
@@ -2277,7 +2276,6 @@ export function ChatThreadPage() {
         {leftPane && <ChatThreadPane isMain pane={leftPane} />}
       </div>
       <ChatConnectorActionConnectModal />
-      <RemoteDeviceApprovalLinkDialog />
     </>
   );
 }

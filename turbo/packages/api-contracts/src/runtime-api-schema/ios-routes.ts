@@ -1,3 +1,4 @@
+import { chatActionsContract } from "../contracts/chat-actions";
 import { array } from "zod";
 import { builtinTemplatesContract } from "../contracts/builtin-templates";
 import { userTemplatesContract } from "../contracts/user-templates";
@@ -638,6 +639,14 @@ export const iosClientContracts: readonly {
   { id: "ios.projectsContract.update", route: projectsContract.update },
   { id: "ios.projectsContract.delete", route: projectsContract.delete },
   { id: "ios.projectsContract.membership", route: projectsContract.membership },
+  {
+    id: "ios.chatActionsContract.get",
+    route: chatActionsContract.get,
+  },
+  {
+    id: "ios.chatActionsContract.decide",
+    route: chatActionsContract.decide,
+  },
   {
     id: "ios.remoteDevicesContract.directory",
     route: remoteDevicesContract.list,

@@ -1,3 +1,5 @@
+import type { ChatAction } from "@okouai/api-contracts/validators/chat-actions";
+import { gmailAction$ } from "../services/gmail-actions";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -51,6 +53,39 @@ const target = object({
 });
 const receipt = alias(chatEvents, "gmail_trigger_receipt");
 
+function triggerTarget(
+  threadId: string,
+  source: { content: string | null; submitted: string | null } | undefined,
+  action: { request: ChatAction; url: string } | undefined,
+) {
+  const sourceUrl =
+    action?.request.actionType === "gmail.trigger"
+      ? action.url
+      : source?.content && gmailTriggerLink(source.content, threadId);
+  if (!sourceUrl || source?.submitted) {
+    return null;
+  }
+  const params = new URLSearchParams(
+    sourceUrl.slice(sourceUrl.indexOf("?") + 1),
+  );
+  const parsed = target.safeParse(
+    action?.request.actionType === "gmail.trigger"
+      ? action.request.arguments
+      : {
+          workflowId: params.get("workflowId"),
+          mailbox: params.get("mailbox") ?? undefined,
+          eventConfig: safeJsonParse(params.get("config") ?? ""),
+        },
+  );
+  if (
+    !parsed.success ||
+    (!action && params.size !== (parsed.data.mailbox ? 3 : 2))
+  ) {
+    return null;
+  }
+  return { ...parsed.data, sourceUrl };
+}
+
 // A link is a proposal, never consent. Load its exact filters and workflow
 // from the owner's assistant output, even after an OAuth round trip.
 export const loadGmailTriggerCard$ = command(
@@ -85,23 +120,13 @@ export const loadGmailTriggerCard$ = command(
         ),
       );
     signal.throwIfAborted();
-    const sourceUrl =
-      source?.content && gmailTriggerLink(source.content, threadId);
-    if (!sourceUrl || source?.submitted) {
+    const action = await set(gmailAction$, threadId, sourceEventId, signal);
+    signal.throwIfAborted();
+    const proposal = triggerTarget(threadId, source, action);
+    if (!proposal) {
       return null;
     }
-    const params = new URLSearchParams(
-      sourceUrl.slice(sourceUrl.indexOf("?") + 1),
-    );
-    const parsed = target.safeParse({
-      workflowId: params.get("workflowId"),
-      mailbox: params.get("mailbox") ?? undefined,
-      eventConfig: safeJsonParse(params.get("config") ?? ""),
-    });
-    if (!parsed.success || params.size !== (parsed.data.mailbox ? 3 : 2)) {
-      return null;
-    }
-    const { workflowId, mailbox, eventConfig } = parsed.data;
+    const { workflowId, mailbox, eventConfig, sourceUrl } = proposal;
     const [workflow] = await db
       .select({
         name: workflows.name,
@@ -162,6 +187,7 @@ export const loadGmailTriggerCard$ = command(
     }
     return {
       workflowId,
+      action: action?.row,
       id,
       preview: {
         sourceUrl,
