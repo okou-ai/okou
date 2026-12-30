@@ -291,6 +291,7 @@ internal data class WorkflowWriteIssue(
     val ruleId: String? = null,
     val rejectedDraft: WorkflowEdit? = null,
     val confirmedFailure: Boolean = false,
+    val failedDeletion: FeedbackReceipt<String>? = null,
 )
 
 internal typealias ChatRuleGroups = Map<ChatWorkflow, List<WorkflowAutomation>>
@@ -1560,13 +1561,18 @@ class WorkflowModel(
         val detail = state.detail ?: return false
         if (selected != id || state.editing != null) return false
         if (workflowDisplayTitle(detail.name, detail.displayName) != reviewedTitle) return false
-        return mutate {
+        return mutate(reviewedDeleteTitle = reviewedTitle) {
             operations.deleteWorkflow(id)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
             publishUnavailableWorkflow(id, deleted = true)
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
+    }
+
+    internal fun dismissDeleteFailure(receipt: FeedbackReceipt<String>) {
+        val state = mutable.value
+        if (state.issue?.failedDeletion === receipt) mutable.value = state.copy(issue = null)
     }
 
     internal fun share(
@@ -1663,6 +1669,7 @@ class WorkflowModel(
         contentWrite: ContentWrite? = null,
         ruleId: String? = null,
         toggleTo: Boolean? = null,
+        reviewedDeleteTitle: String? = null,
         action: suspend (WorkflowDetail) -> Unit,
     ): Boolean {
         val state = mutable.value
@@ -1780,6 +1787,8 @@ class WorkflowModel(
                                                 ruleId,
                                                 rejectedDraft,
                                                 confirmedFailure = !checkingFiles && rejected,
+                                                failedDeletion =
+                                                    reviewedDeleteTitle?.let(::FeedbackReceipt),
                                             ),
                                     )
                             }
