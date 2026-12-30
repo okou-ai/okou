@@ -1,4 +1,4 @@
-import { Copy, GitFork, MessageCircle } from "lucide-react";
+import { Copy, GitFork, Quote } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -76,7 +76,7 @@ function FeedbackToolbar({
         aria-keyshortcuts="q"
         className="text-foreground"
       >
-        <MessageCircle />
+        <Quote />
         {t(($) => {
           return $.chat.feedback.quote;
         })}
