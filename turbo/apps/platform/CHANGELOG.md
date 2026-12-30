@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1394.0](https://github.com/okou-ai/okou/compare/app-v0.1393.0...app-v0.1394.0) (2026-12-30)
+
+
+### Features
+
+* **app:** remember sidebar recents per workspace member ([#61296](https://github.com/okou-ai/okou/issues/61296)) ([32a7a7e](https://github.com/okou-ai/okou/commit/32a7a7e4f2c0703da55fd4221cda83a4c2f2edd7))
+
+
+### Bug Fixes
+
+* **app:** unify panel controls and use solarized terminal colors ([#61294](https://github.com/okou-ai/okou/issues/61294)) ([c34f989](https://github.com/okou-ai/okou/commit/c34f9896af5770b9ab5bd89c52469ea851937ae8))
+
+
+### Refactoring
+
+* consolidate production rollback checks and retire historical migration and test scripts ([#61323](https://github.com/okou-ai/okou/issues/61323)) ([8cf1fd6](https://github.com/okou-ai/okou/commit/8cf1fd6b7bd528b4ee021938ccec5f177520faea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.0
+    * @okouai/core bumped to 8.1062.1
+    * @okouai/ui bumped to 1.38.36
+
 ## [0.1393.0](https://github.com/okou-ai/okou/compare/app-v0.1392.0...app-v0.1393.0) (2026-12-30)
 
 

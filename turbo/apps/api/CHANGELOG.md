@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.130.0](https://github.com/okou-ai/okou/compare/api-v3.129.3...api-v3.130.0) (2026-12-30)
+
+
+### Features
+
+* **app:** remember sidebar recents per workspace member ([#61296](https://github.com/okou-ai/okou/issues/61296)) ([32a7a7e](https://github.com/okou-ai/okou/commit/32a7a7e4f2c0703da55fd4221cda83a4c2f2edd7))
+
+
+### Bug Fixes
+
+* **android:** expose range step base for cloud browser ranges without min ([#61317](https://github.com/okou-ai/okou/issues/61317)) ([c4d8741](https://github.com/okou-ai/okou/commit/c4d87414f639c40f51363c60eb02ea0b2084349c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.0
+    * @okouai/core bumped to 8.1062.1
+    * @okouai/db bumped to 3.58.0
+    * @okouai/pi-agent-runtime bumped to 1.59.99
+
 ## [3.129.3](https://github.com/okou-ai/okou/compare/api-v3.129.2...api-v3.129.3) (2026-12-30)
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.19...runner-rs-v0.288.20) (2026-12-30)
+
+
+### Refactoring
+
+* consolidate production rollback checks and retire historical migration and test scripts ([#61323](https://github.com/okou-ai/okou/issues/61323)) ([8cf1fd6](https://github.com/okou-ai/okou/commit/8cf1fd6b7bd528b4ee021938ccec5f177520faea))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.18...runner-rs-v0.288.19) (2026-12-30)
 
 ### Release Dependencies

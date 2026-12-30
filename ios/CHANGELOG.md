@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.145.1](https://github.com/okou-ai/okou/compare/ios-v0.145.0...ios-v0.145.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ios:** enforce required updates in for you summary, read receipts and reflection ([#61303](https://github.com/okou-ai/okou/issues/61303)) ([68f6619](https://github.com/okou-ai/okou/commit/68f66195e294205d151c3cf3eadfc3e658445244))
+
 ## [0.145.0](https://github.com/okou-ai/okou/compare/ios-v0.144.1...ios-v0.145.0) (2026-12-30)
 
 
