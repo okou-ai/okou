@@ -111,6 +111,7 @@ class ConversationHistoryModel(
             { current(generation) && remoteAccessVerified() },
             onFailure = ::reportAuthorization,
             onDenied = { threadId, error -> evictHistory(threadId, error) },
+            clock = clock,
         )
     }
 
