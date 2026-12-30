@@ -69,6 +69,7 @@ final class ForYouStore {
 
   /// Clear transient feedback on entry. Unsettled reminders keep their confirmations.
   func beginVisit() async {
+    guard workspace?.isClosed == false else { return }
     handled = []
     notice = nil
     await load()
@@ -83,7 +84,7 @@ final class ForYouStore {
   }
 
   func load() async {
-    guard !busy else { return }
+    guard !busy, workspace?.isClosed == false else { return }
     let revision = eventRevision
     let previous = current?.id
     do {
@@ -109,7 +110,9 @@ final class ForYouStore {
   /// The optional letter belongs only to the completed visit. Its absence or a failed
   /// read must leave the way back to chats available.
   func loadReflection() async {
-    guard !Task.isCancelled, deck.loaded, deck.cards.isEmpty, deck.error == nil else { return }
+    guard !Task.isCancelled, workspace?.isClosed == false, deck.loaded, deck.cards.isEmpty,
+      deck.error == nil
+    else { return }
     // A pull to refresh can finish before the panel's initial read.
     reflectionRead += 1
     let read = reflectionRead
@@ -119,6 +122,8 @@ final class ForYouStore {
     } catch is CancellationError {
       return
     } catch {
+      guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
+      workspace?.reportWorkspaceFailure(error)
       text = nil
     }
     guard read == reflectionRead, !Task.isCancelled, workspace?.isClosed == false,
@@ -128,14 +133,21 @@ final class ForYouStore {
   }
 
   func read(_ id: String) async {
-    guard current?.id == id, !readIDs.contains(id) else { return }
+    guard workspace?.isClosed == false, current?.id == id, !readIDs.contains(id) else { return }
     do {
       try Task.checkCancellation()
       try await feed.markRead(id)
+      try Task.checkCancellation()
+      guard workspace?.isClosed == false else { return }
       readIDs.insert(id)
       try resources.refreshForYouSummary()
     } catch is CancellationError {
-    } catch { workspace?.requestRefresh(.forYou) }
+    } catch {
+      guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
+      workspace?.reportWorkspaceFailure(error)
+      guard workspace?.isClosed == false else { return }
+      workspace?.requestRefresh(.forYou)
+    }
   }
 
   func respond(_ card: ForYouCard, reason: ForYouFeedback?) async {
