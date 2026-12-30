@@ -397,9 +397,11 @@ Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
 
 For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. The default configuration is `~/.config/okou/node.json`. If only `gateway.json` exists in the same directory, `run`, `install`, `login`, `logout`, and `doctor --fix` move it to `node.json` without changing the installation ID. Migration waits until the previous runtime and updater have released their locks. `status` and `doctor` can read the old file in place. An explicit `OKOU_NODE_CONFIG` disables migration.
 
-To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Releases are published under `https://static.okou.io/node-updates/okou/releases/v<version>/` with assets named `okou-node-<os>-<arch>`.
+To choose a version for this installation or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Releases are published under `https://static.okou.io/node-updates/okou/releases/v<version>/` with assets named `okou-node-<os>-<arch>`.
 
-Unpinned default installs resolve the latest version from `https://static.okou.io/node-updates/okou/manifest.json` (which is updated atomically only after release assets are uploaded and verified). Invalid manifests, HTTP errors, missing platform assets, and checksum mismatches always fail closed. Override URLs (`OKOU_NODE_MANIFEST_URL`, `OKOU_NODE_RELEASE_URL_PREFIX`, `OKOU_NODE_BASE_URL`) are documented in `install.sh --help`.
+By default the installer resolves the latest version from `https://static.okou.io/node-updates/okou/manifest.json` (which is updated atomically only after release assets are uploaded and verified). Invalid manifests, HTTP errors, missing platform assets, and checksum mismatches always fail closed. Override URLs (`OKOU_NODE_MANIFEST_URL`, `OKOU_NODE_RELEASE_URL_PREFIX`, `OKOU_NODE_BASE_URL`) are documented in `install.sh --help`.
+
+The version and download URLs apply only to this installation. Later [updates](#updates) use the official release feed and can replace a version you selected or downloaded from a custom source.
 
 Or build from source:
 
@@ -481,10 +483,22 @@ to keep the existing enrollment. For a managed service, run `okou-node install`
 with the original options when idle. Restart a foreground process manually.
 The built-in updater requires Node 1.33.1 or later.
 
-Ordinary releases require an explicit local or remote update. The official
-unpinned service updates itself only when the server refuses registration
-because its version is unsupported. Pinned and custom-source installations
-require manual updates.
+Healthy services running a supported version require an explicit local or
+remote request to install an ordinary release. A managed service uses the
+default configuration and the executable referenced by its installed systemd
+unit or LaunchAgent. It can also update automatically in two cases.
+
+- **Required upgrade.** If the service falls below the minimum supported
+  version, the server can request an update during token renewal. HTTP 426
+  on registration or state sync triggers an immediate release check.
+- **Persistent failure.** After at least five minutes of failures or continuous
+  offline time, the service can check for an update during recovery. A network
+  outage can trigger this even if the installed version is supported. The
+  service retries in the same process and restarts only after installing a
+  verified newer release. It keeps the new version even if still offline.
+
+Foreground runs, services with custom configuration paths, and unmanaged
+executables skip automatic updates.
 
 ```sh
 okou-node update --check

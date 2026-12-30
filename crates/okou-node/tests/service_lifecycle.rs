@@ -136,23 +136,32 @@ fn run_service_until_called(
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while calls() < expected {
+    let mut deadline = Instant::now() + Duration::from_secs(10);
+    let mut signalled = false;
+    loop {
         if let Some(status) = child.try_wait().unwrap() {
-            panic!("service exited before registration reached {expected}: {status}");
+            assert!(signalled, "service exited before SIGTERM: {status}");
+            return child.wait_with_output().unwrap();
         }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for registration call {expected} (saw {})",
-            calls()
-        );
+        if !signalled && calls() >= expected {
+            let pid: libc::pid_t = child.id().try_into().unwrap();
+            // SAFETY: the spawned child has not been reaped.
+            let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
+            assert_eq!(rc, 0, "failed to signal service child with SIGTERM");
+            signalled = true;
+            deadline = Instant::now() + Duration::from_secs(10);
+        }
+        if Instant::now() >= deadline {
+            // A service keeps retrying even when no registration matches.
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!(
+                "service timed out (expected {expected}, saw {}, SIGTERM sent {signalled}): {output:?}",
+                calls()
+            );
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let pid: libc::pid_t = child.id().try_into().unwrap();
-    // SAFETY: `pid` is the live child process spawned above and not yet reaped.
-    let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
-    assert_eq!(rc, 0, "failed to signal service child with SIGTERM");
-    child.wait_with_output().unwrap()
 }
 
 #[cfg(target_os = "linux")]

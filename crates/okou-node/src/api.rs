@@ -516,7 +516,7 @@ impl ApiClient {
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
             .await?;
-        if status.is_success() || status == StatusCode::UNAUTHORIZED {
+        if status.is_success() {
             return Ok(());
         }
         Err(classify_error(status, &bytes))
@@ -643,5 +643,17 @@ mod tests {
         client.stop_host("host", &endpoint_id).await.unwrap();
         token.assert_async().await;
         unregister.assert_async().await;
+        unregister.delete_async().await;
+
+        // The service needs to distinguish lost authority from a clean stop.
+        api.mock_async(|when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/unregister");
+            then.status(401);
+        })
+        .await;
+        assert!(matches!(
+            client.stop_host("host", &endpoint_id).await,
+            Err(ApiError::Unauthorized)
+        ));
     }
 }

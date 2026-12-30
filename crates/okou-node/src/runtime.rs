@@ -41,11 +41,15 @@ pub struct NodeRuntimeOptions {
 #[derive(Clone)]
 struct RecoveryHooks {
     state: Arc<Mutex<RecoveryState>>,
-    stable_window: Duration,
-    offline_watchdog: Duration,
 }
 
 impl RecoveryHooks {
+    fn new() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(RecoveryState::new(tokio::time::Instant::now()))),
+        }
+    }
+
     fn mark_stable(&self) {
         self.state
             .lock()
@@ -66,45 +70,6 @@ pub async fn run_node_service(
     shutdown: CancellationToken,
     service: Option<PathBuf>,
 ) -> Result<(), String> {
-    let home = options.home_dir.clone();
-    let config = options.config_path.clone();
-    run_node_service_with(
-        options,
-        shutdown,
-        service,
-        recovery::STABLE_WINDOW,
-        recovery::OFFLINE_WATCHDOG,
-        move |exe, minimum, skip_version, shutdown| {
-            let home = home.clone();
-            let config = config.clone();
-            async move {
-                crate::update::self_update_for_recovery(
-                    &home,
-                    &config,
-                    &exe,
-                    minimum.as_deref(),
-                    skip_version.as_ref(),
-                    &shutdown,
-                )
-                .await
-            }
-        },
-    )
-    .await
-}
-
-async fn run_node_service_with<U, UFut>(
-    options: NodeRuntimeOptions,
-    shutdown: CancellationToken,
-    service: Option<PathBuf>,
-    stable_window: Duration,
-    offline_watchdog: Duration,
-    check_update: U,
-) -> Result<(), String>
-where
-    U: FnMut(PathBuf, Option<String>, Option<Version>, CancellationToken) -> UFut,
-    UFut: Future<Output = RecoveryUpdate>,
-{
     let instance = if service.is_some() {
         Instance::Service
     } else {
@@ -208,51 +173,66 @@ where
         }
     };
 
-    let Some(exe) = service else {
-        return run_attempt(
-            &api,
-            &options,
-            &os_version,
-            &directories,
-            &ticket_keys,
-            &native_screen,
-            &running,
-            latest,
+    let run_attempt = |recovery| async {
+        let node = NodeContext::with_native_screen(
+            NodeContextOptions {
+                kind: NodeKind::Standalone,
+                desktop_version: None,
+                keys: ticket_keys.clone(),
+                directories: directories.clone(),
+                node_id: None,
+            },
+            native_screen.clone(),
+        );
+        let iroh_runtime = match IrohHost::start(node.clone(), shutdown.child_token()).await {
+            Ok(host) => host,
+            Err(error) => {
+                node.shutdown();
+                return Err(Failure::other(error));
+            }
+        };
+        let device = Device {
+            api: api.clone(),
+            node: node.clone(),
+            options: &options,
+            os_version: &os_version,
+            service: service.clone(),
+            running: running.clone(),
+            recovery,
+        };
+        let result = host_runtime::run(
+            &device,
+            Endpoint::Device(Box::new(iroh_runtime)),
+            &device.options.installation_id,
+            latest.clone(),
             &shutdown,
-            None,
-            None,
         )
-        .await
-        .map_err(|failure| failure.message);
+        .await;
+        node.shutdown();
+        result
+    };
+    let Some(exe) = service.clone() else {
+        return run_attempt(None).await.map_err(|failure| failure.message);
     };
 
-    let recovery = RecoveryHooks {
-        state: Arc::new(Mutex::new(RecoveryState::new(tokio::time::Instant::now()))),
-        stable_window,
-        offline_watchdog,
-    };
-    let attempt_recovery = recovery.clone();
-    let attempt_exe = exe.clone();
+    let recovery = RecoveryHooks::new();
+    let options = &options;
     run_service_recovery_loop(
         exe,
-        recovery,
+        recovery.clone(),
         &shutdown,
-        || {
-            run_attempt(
-                &api,
-                &options,
-                &os_version,
-                &directories,
-                &ticket_keys,
-                &native_screen,
-                &running,
-                latest.clone(),
+        || run_attempt(Some(recovery.clone())),
+        |exe, minimum, skip_version, shutdown| async move {
+            crate::update::self_update_for_recovery(
+                &options.home_dir,
+                &options.config_path,
+                &exe,
+                minimum.as_deref(),
+                skip_version.as_ref(),
                 &shutdown,
-                Some(attempt_exe.clone()),
-                Some(attempt_recovery.clone()),
             )
+            .await
         },
-        check_update,
     )
     .await
 }
@@ -316,58 +296,6 @@ where
             }
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn run_attempt(
-    api: &ApiClient,
-    options: &NodeRuntimeOptions,
-    os_version: &str,
-    directories: &Arc<DirectoryBrowser>,
-    ticket_keys: &Arc<TicketKeys>,
-    native_screen: &watch::Sender<bool>,
-    running: &Arc<RunningNode>,
-    latest: watch::Receiver<(Vec<String>, HostPermissions)>,
-    shutdown: &CancellationToken,
-    service: Option<PathBuf>,
-    recovery: Option<RecoveryHooks>,
-) -> Result<(), Failure> {
-    let node = NodeContext::with_native_screen(
-        NodeContextOptions {
-            kind: NodeKind::Standalone,
-            desktop_version: None,
-            keys: ticket_keys.clone(),
-            directories: directories.clone(),
-            node_id: None,
-        },
-        native_screen.clone(),
-    );
-    let iroh_runtime = match IrohHost::start(node.clone(), shutdown.child_token()).await {
-        Ok(host) => host,
-        Err(error) => {
-            node.shutdown();
-            return Err(Failure::other(error));
-        }
-    };
-    let device = Device {
-        api: api.clone(),
-        node: node.clone(),
-        options,
-        os_version,
-        service,
-        running: running.clone(),
-        recovery,
-    };
-    let result = host_runtime::run(
-        &device,
-        Endpoint::Device(Box::new(iroh_runtime)),
-        &device.options.installation_id,
-        latest,
-        shutdown,
-    )
-    .await;
-    node.shutdown();
-    result
 }
 
 struct Device<'a> {
@@ -435,6 +363,39 @@ fn wrap_token_authority_watch(
 }
 
 impl Device<'_> {
+    // The request queue is best effort and can overflow during a burst of
+    // messages. Observe the same attachment as the catalog independently of
+    // that queue and of in-flight access checks.
+    async fn watch_service_presence(
+        &self,
+        mut presence: watch::Receiver<bool>,
+    ) -> Result<(), Failure> {
+        let Some(recovery) = &self.recovery else {
+            return std::future::pending().await;
+        };
+        loop {
+            let online = *presence.borrow_and_update();
+            let _ = self.running.set_connected(online);
+            // A detach and reattach can coalesce into one watch update.
+            // Only a full stable window clears an existing unhealthy period.
+            recovery.mark_unhealthy(tokio::time::Instant::now());
+            if online {
+                if tokio::time::timeout(recovery::STABLE_WINDOW, presence.changed())
+                    .await
+                    .is_err()
+                {
+                    recovery.mark_stable();
+                    let _ = presence.changed().await;
+                }
+            } else if tokio::time::timeout(recovery::OFFLINE_WATCHDOG, presence.wait_for(|up| *up))
+                .await
+                .is_err()
+            {
+                return Err(Failure::other("V3 presence offline timeout"));
+            }
+        }
+    }
+
     async fn presence_with<L, LFut>(
         &self,
         grant: &DeviceGrant,
@@ -466,148 +427,73 @@ impl Device<'_> {
             }
         };
 
-        let (listen_done_tx, mut listen_done_rx) =
-            tokio::sync::oneshot::channel::<Result<(), Failure>>();
-        let listen_client = client.clone();
-        let listen_cancel = listen_stop.clone();
-        let listen = async move {
-            let outcome = run_listener(listen_client.clone(), listen_cancel).await;
-            listen_client.disconnect();
+        let health = self.watch_service_presence(client.presence());
+        let listen = async {
+            let outcome = run_listener(client.clone(), listen_stop).await;
+            client.disconnect();
             let _ = self.running.set_connected(false);
-            let _ = listen_done_tx.send(outcome);
+            if !service_mode || stop.is_cancelled() {
+                return Ok(());
+            }
+            stop.cancel();
+            let failure = outcome
+                .err()
+                .unwrap_or_else(|| Failure::other("V3 presence stopped unexpectedly"));
+            if matches!(failure.kind, FailureKind::AuthorityRejected) {
+                self.node.revoke_all();
+            }
+            Err(failure)
         };
 
         let control = async {
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             let mut show_chat_hint = true;
-            let mut stable_deadline: Option<tokio::time::Instant> = None;
-            let mut is_stable = false;
-            let mut offline_deadline: Option<tokio::time::Instant> = self
-                .recovery
-                .as_ref()
-                .map(|r| tokio::time::Instant::now() + r.offline_watchdog);
-
-            loop {
-                let stable_sleep = async {
-                    match stable_deadline {
-                        Some(deadline) => tokio::time::sleep_until(deadline).await,
-                        None => std::future::pending::<()>().await,
-                    }
-                };
-                let offline_sleep = async {
-                    match offline_deadline {
-                        Some(deadline) => tokio::time::sleep_until(deadline).await,
-                        None => std::future::pending::<()>().await,
-                    }
-                };
-                let listen_done = async {
-                    if service_mode {
-                        (&mut listen_done_rx).await
-                    } else {
-                        std::future::pending().await
-                    }
-                };
-
-                tokio::select! {
-                    biased;
-                    () = stop.cancelled() => return Ok(()),
-                    request = requests.recv() => {
-                        let Some(request) = request else {
-                            return Ok(());
-                        };
-                        match request.route {
-                            "updateRequested" => update_requested.notify_one(),
-                            "v3Ready" | "v3Offline" => {
-                                let online = request.route == "v3Ready";
-                                let _ = self.running.set_connected(online);
-                                if let Some(recovery) = &self.recovery {
-                                    if online {
-                                        offline_deadline = None;
-                                        if !is_stable && stable_deadline.is_none() {
-                                            stable_deadline = Some(
-                                                tokio::time::Instant::now() + recovery.stable_window,
-                                            );
-                                        }
-                                    } else {
-                                        stable_deadline = None;
-                                        is_stable = false;
-                                        let now = tokio::time::Instant::now();
-                                        recovery.mark_unhealthy(now);
-                                        offline_deadline.get_or_insert(now + recovery.offline_watchdog);
-                                    }
-                                }
-                                #[cfg(any(target_os = "macos", target_os = "linux"))]
-                                if self.service.is_none()
-                                    && std::io::IsTerminal::is_terminal(&std::io::stdout())
-                                {
-                                    let state = if online {
-                                        crate::terminal::tr("is online", "已上线")
-                                    } else {
-                                        crate::terminal::tr("is offline", "已离线")
-                                    };
-                                    println!("{} {state}", self.options.host_name);
-                                    if online && show_chat_hint {
-                                        crate::terminal::print_chat_hint(
-                                            &self.options.host_name,
-                                            &self.options.api_url,
-                                        );
-                                        show_chat_hint = false;
-                                    }
-                                }
+            while let Some(request) = requests.recv().await {
+                match request.route {
+                    "updateRequested" => update_requested.notify_one(),
+                    "v3Ready" | "v3Offline" if !service_mode => {
+                        let online = request.route == "v3Ready";
+                        let _ = self.running.set_connected(online);
+                        #[cfg(any(target_os = "macos", target_os = "linux"))]
+                        if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                            let state = if online {
+                                crate::terminal::tr("is online", "已上线")
+                            } else {
+                                crate::terminal::tr("is offline", "已离线")
+                            };
+                            println!("{} {state}", self.options.host_name);
+                            if online && show_chat_hint {
+                                crate::terminal::print_chat_hint(
+                                    &self.options.host_name,
+                                    &self.options.api_url,
+                                );
+                                show_chat_hint = false;
                             }
-                            "v3-access" | "agent-catalog" => match self
-                                .api
-                                .v3_access(
-                                    &grant.connection_id,
-                                    &grant.endpoint_id,
-                                    request.route == "agent-catalog",
-                                )
-                                .await
-                            {
-                                Ok(response) => {
-                                    let _ = request.reply.send(response);
-                                }
-                                Err(err) => {
-                                    if let Some(failure) = classify_access_error(&err) {
-                                        self.node.revoke_all();
-                                        return Err(failure);
-                                    }
-                                }
-                            },
-                            _ => {}
                         }
                     }
-                    () = stable_sleep => {
-                        stable_deadline = None;
-                        is_stable = true;
-                        if let Some(recovery) = &self.recovery {
-                            recovery.mark_stable();
+                    "v3-access" | "agent-catalog" => match self
+                        .api
+                        .v3_access(
+                            &grant.connection_id,
+                            &grant.endpoint_id,
+                            request.route == "agent-catalog",
+                        )
+                        .await
+                    {
+                        Ok(response) => {
+                            let _ = request.reply.send(response);
                         }
-                    }
-                    () = offline_sleep => {
-                        tracing::warn!(
-                            "V3 presence remained offline past watchdog threshold; restarting registration"
-                        );
-                        return Err(Failure::other("V3 presence offline timeout"));
-                    }
-                    outcome = listen_done => {
-                        if stop.is_cancelled() {
-                            return Ok(());
+                        Err(err) => {
+                            if let Some(failure) = classify_access_error(&err) {
+                                self.node.revoke_all();
+                                return Err(failure);
+                            }
                         }
-                        return match outcome {
-                            Ok(Err(failure)) => {
-                                if matches!(failure.kind, FailureKind::AuthorityRejected) {
-                                    self.node.revoke_all();
-                                }
-                                Err(failure)
-                            }
-                            Ok(Ok(())) | Err(_) => {
-                                Err(Failure::other("V3 presence stopped unexpectedly"))
-                            }
-                        };
-                    }
+                    },
+                    _ => {}
                 }
             }
+            Ok(())
         };
 
         let supervise = async {
@@ -617,16 +503,17 @@ impl Device<'_> {
             }
         };
         let serve = async {
-            tokio::select! {
-                result = control => {
-                    stop.cancel();
-                    result
-                }
-                () = stop.cancelled() => Ok(()),
-            }
+            let result = tokio::select! {
+                biased;
+                () = stop.cancelled() => return Ok(()),
+                result = health => result,
+                result = control => result,
+            };
+            stop.cancel();
+            result
         };
-        let (result, (), ()) = tokio::join!(serve, listen, supervise);
-        result
+        let (result, listener, ()) = tokio::join!(serve, listen, supervise);
+        result.and(listener)
     }
 }
 
@@ -657,7 +544,7 @@ impl Host for Device<'_> {
             .api
             .register_host(&body)
             .await
-            .map_err(classify_register_error)?;
+            .map_err(classify_host_error)?;
         let connection_id = registration.connection_id;
         if registration.endpoint_id != transport.endpoint_id {
             return Err(Failure::other(
@@ -704,7 +591,7 @@ impl Host for Device<'_> {
             .api
             .publish_state(&body)
             .await
-            .map_err(classify_publish_error)?;
+            .map_err(classify_host_error)?;
         Ok(Relays {
             urls: response.iroh_relays,
             token: response.iroh_relay_token,
@@ -768,7 +655,7 @@ impl Host for Device<'_> {
         }
     }
 
-    async fn unregister(&self, grant: Option<&DeviceGrant>, _: Option<&Failure>) {
+    async fn unregister(&self, grant: Option<&DeviceGrant>, failure: Option<&mut Failure>) {
         let Some(grant) = grant else {
             return;
         };
@@ -778,7 +665,18 @@ impl Host for Device<'_> {
             .stop_host(&grant.connection_id, &grant.endpoint_id)
             .await
         {
-            tracing::warn!(error = %err, "Failed to report host stop");
+            // Preserve a required upgrade and the first access-conflict retry.
+            // Only an otherwise ordinary failure needs reclassification.
+            let withdrawal = classify_host_error(err);
+            if self.recovery.is_some()
+                && let Some(previous) = failure
+                && previous.kind == FailureKind::Other
+                && withdrawal.kind == FailureKind::AuthorityRejected
+            {
+                *previous = withdrawal;
+            } else {
+                tracing::warn!(error = %withdrawal.message, "Failed to report host stop");
+            }
         }
     }
 }
@@ -854,18 +752,7 @@ pub fn supported_capabilities() -> Vec<String> {
     ]
 }
 
-fn classify_register_error(err: ApiError) -> Failure {
-    let message = err.to_string();
-    match err {
-        ApiError::UpgradeRequired {
-            minimum_supported_version,
-        } => Failure::upgrade_required(minimum_supported_version, message),
-        ApiError::Unauthorized => Failure::authority_rejected(message),
-        _ => Failure::other(message),
-    }
-}
-
-fn classify_publish_error(err: ApiError) -> Failure {
+fn classify_host_error(err: ApiError) -> Failure {
     let message = err.to_string();
     match err {
         ApiError::UpgradeRequired {
@@ -983,12 +870,88 @@ mod tests {
             host_name: "test-host".into(),
             home_dir: dir.path().to_path_buf(),
         };
-        let recovery = service_mode.then(|| RecoveryHooks {
-            state: Arc::new(Mutex::new(RecoveryState::new(tokio::time::Instant::now()))),
-            stable_window: recovery::STABLE_WINDOW,
-            offline_watchdog: recovery::OFFLINE_WATCHDOG,
-        });
+        let recovery = service_mode.then(RecoveryHooks::new);
         (dir, options, node, running, api, recovery)
+    }
+
+    #[tokio::test]
+    async fn withdrawal_rejection_after_presence_failure_uses_authority_backoff() {
+        let server = MockServer::start_async().await;
+        // Local addresses can change during registration. A state refresh
+        // must not end the attempt before the token request returns.
+        server
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/state");
+                then.json_body(serde_json::json!({"ok": true, "hostId": "host"}));
+            })
+            .await;
+        server
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/register");
+                then.respond_with(|request: &httpmock::HttpMockRequest| {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(request.body_ref()).unwrap();
+                    httpmock::HttpMockResponse::builder()
+                        .status(200)
+                        .body(
+                            serde_json::json!({
+                                "hostId": "host", "endpointId": body["irohTransport"]["endpointId"],
+                                "v3Channel": "host"
+                            })
+                            .to_string(),
+                        )
+                        .build()
+                });
+            })
+            .await;
+        let token = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/realtime-token");
+                then.status(503);
+            })
+            .await;
+        let (_dir, options, node, running, api, recovery) =
+            test_device_fixture(server.base_url(), true);
+        let shutdown = CancellationToken::new();
+        let host = IrohHost::start(node.clone(), shutdown.child_token())
+            .await
+            .unwrap();
+        let withdrawal = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/unregister");
+                then.status(409).json_body(serde_json::json!({
+                    "error": {"code": "HOST_CONNECTION_INVALID"}
+                }));
+            })
+            .await;
+        let device = Device {
+            api,
+            node,
+            options: &options,
+            os_version: "Linux",
+            service: None,
+            running,
+            recovery,
+        };
+        let (_, state) = watch::channel((
+            supported_capabilities(),
+            HostPermissions {
+                accessibility: false,
+                screen_recording: false,
+            },
+        ));
+        let failure = host_runtime::run(
+            &device,
+            Endpoint::Device(Box::new(host)),
+            &options.installation_id,
+            state,
+            &shutdown,
+        )
+        .await
+        .unwrap_err();
+        token.assert_calls_async(1).await;
+        withdrawal.assert_calls_async(1).await;
+        assert_eq!(failure.kind, FailureKind::AuthorityRejected);
     }
 
     #[tokio::test]
@@ -1111,6 +1074,21 @@ mod tests {
         }
     }
 
+    // A batch delivered in one poll can fill the best-effort control queue
+    // before the listener observes the next attachment transition.
+    fn send_backlog(tx: &tokio::sync::mpsc::UnboundedSender<ably_subscriber::Event>) {
+        for _ in 0..64 {
+            tx.send(ably_subscriber::Event::Message(ably_subscriber::Message {
+                name: Some("accessChanged".into()),
+                data: serde_json::Value::Null,
+                id: None,
+                client_id: None,
+                timestamp: None,
+            }))
+            .unwrap();
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn offline_watchdog_exits_presence_even_with_active_detached_terminal() {
         let (_dir, options, node, running, api, recovery) =
@@ -1158,6 +1136,7 @@ mod tests {
             _ = &mut presence_fut => panic!("presence exited while connected"),
             () = tokio::time::sleep(Duration::from_secs(30)) => {}
         }
+        send_backlog(&tx);
         tx.send(ably_subscriber::Event::Disconnected { reason: None })
             .unwrap();
         tokio::select! {
@@ -1231,13 +1210,12 @@ mod tests {
         );
         tokio::pin!(presence_fut);
 
+        send_backlog(&tx);
         tx.send(ably_subscriber::Event::Connected).unwrap();
         tokio::select! {
             _ = &mut presence_fut => panic!("presence exited while healthy"),
             () = tokio::time::sleep(recovery::STABLE_WINDOW + Duration::from_secs(1)) => {}
         }
-        stop.cancel();
-        presence_fut.await.unwrap();
 
         // After 60s continuous attachment, unhealthy_since and backoff are reset.
         let decision = recovery_ref.state.lock().unwrap().on_failure(
@@ -1246,6 +1224,19 @@ mod tests {
         );
         assert_eq!(decision.update_check, None);
         assert!(decision.delay <= recovery::FIRST_BACKOFF);
+
+        tokio::select! {
+            _ = &mut presence_fut => panic!("watchdog fired while attached"),
+            () = tokio::time::sleep(recovery::OFFLINE_WATCHDOG) => {}
+        }
+        assert!(
+            crate::instance::status(&options.config_path)
+                .unwrap()
+                .unwrap()
+                .connected
+        );
+        stop.cancel();
+        presence_fut.await.unwrap();
     }
 
     #[tokio::test]
@@ -1315,11 +1306,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn service_loop_handles_409_to_426_upgrade_and_exits_once_on_install() {
         let start = tokio::time::Instant::now();
-        let recovery = RecoveryHooks {
-            state: Arc::new(Mutex::new(RecoveryState::new(start))),
-            stable_window: recovery::STABLE_WINDOW,
-            offline_watchdog: recovery::OFFLINE_WATCHDOG,
-        };
+        let recovery = RecoveryHooks::new();
         recovery.mark_stable();
 
         let shutdown = CancellationToken::new();
@@ -1365,11 +1352,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn service_loop_gates_non_426_updates_deduplicates_failures_and_cancels_on_shutdown() {
         let start = tokio::time::Instant::now();
-        let recovery = RecoveryHooks {
-            state: Arc::new(Mutex::new(RecoveryState::new(start))),
-            stable_window: recovery::STABLE_WINDOW,
-            offline_watchdog: recovery::OFFLINE_WATCHDOG,
-        };
+        let recovery = RecoveryHooks::new();
         let shutdown = CancellationToken::new();
         let mut attempts = 0usize;
         let mut update_checks: Vec<(tokio::time::Instant, Option<String>, Option<Version>)> =
@@ -1437,11 +1420,7 @@ mod tests {
             started_for_task.notified().await;
             trigger.cancel();
         });
-        let recovery2 = RecoveryHooks {
-            state: Arc::new(Mutex::new(RecoveryState::new(tokio::time::Instant::now()))),
-            stable_window: recovery::STABLE_WINDOW,
-            offline_watchdog: recovery::OFFLINE_WATCHDOG,
-        };
+        let recovery2 = RecoveryHooks::new();
         run_service_recovery_loop(
             PathBuf::from("/usr/local/bin/okou-node"),
             recovery2,
@@ -1463,11 +1442,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn service_loop_cancels_401_long_backoff_on_shutdown() {
-        let recovery = RecoveryHooks {
-            state: Arc::new(Mutex::new(RecoveryState::new(tokio::time::Instant::now()))),
-            stable_window: recovery::STABLE_WINDOW,
-            offline_watchdog: recovery::OFFLINE_WATCHDOG,
-        };
+        let recovery = RecoveryHooks::new();
         let shutdown = CancellationToken::new();
         let started = tokio::time::Instant::now();
         let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));

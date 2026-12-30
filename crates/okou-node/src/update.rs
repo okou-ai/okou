@@ -343,14 +343,8 @@ pub(crate) async fn self_update_for_recovery(
     skip_version: Option<&Version>,
     shutdown: &CancellationToken,
 ) -> RecoveryUpdate {
-    let Ok(service) = service_file(home) else {
-        return RecoveryUpdate::Unmanaged;
-    };
     recover_with(
-        home,
-        config,
-        exe,
-        &service,
+        Installation { home, config, exe },
         minimum,
         skip_version,
         shutdown,
@@ -360,12 +354,15 @@ pub(crate) async fn self_update_for_recovery(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Copy)]
+struct Installation<'a> {
+    home: &'a Path,
+    config: &'a Path,
+    exe: &'a Path,
+}
+
 async fn recover_with<LF, LFut, CF, CFut>(
-    home: &Path,
-    config: &Path,
-    exe: &Path,
-    service: &ServiceFile,
+    Installation { home, config, exe }: Installation<'_>,
     minimum: Option<&str>,
     skip_version: Option<&Version>,
     shutdown: &CancellationToken,
@@ -381,7 +378,10 @@ where
     if shutdown.is_cancelled() {
         return RecoveryUpdate::Cancelled;
     }
-    let managed_state = match managed_in(home, config, service, exe) {
+    let Ok(service) = service_file(home) else {
+        return RecoveryUpdate::Unmanaged;
+    };
+    let managed_state = match managed_in(home, config, &service, exe) {
         Ok(Some(state)) => state,
         Ok(None) => return RecoveryUpdate::Unmanaged,
         Err(error) => {
@@ -397,6 +397,13 @@ where
         }
         Err(error) => {
             tracing::warn!(%error, "Cannot acquire service lock for recovery update");
+            return RecoveryUpdate::Failed(None);
+        }
+    };
+    let inode = match exe.metadata() {
+        Ok(meta) => meta.ino(),
+        Err(error) => {
+            tracing::warn!(%error, "Cannot inspect current executable before recovery update");
             return RecoveryUpdate::Failed(None);
         }
     };
@@ -442,13 +449,6 @@ where
     if skip_version == Some(&version) {
         return RecoveryUpdate::AlreadyFailed;
     }
-    let inode = match exe.metadata() {
-        Ok(meta) => meta.ino(),
-        Err(error) => {
-            tracing::warn!(%error, "Cannot inspect current executable before recovery update");
-            return RecoveryUpdate::Failed(None);
-        }
-    };
     let Some(candidate_result) = shutdown
         .run_until_cancelled(prepare_candidate(exe.to_path_buf(), version.clone()))
         .await
@@ -477,7 +477,7 @@ where
         }
     };
     let still_same_service = exe.metadata().is_ok_and(|meta| meta.ino() == inode)
-        && managed_in(home, config, service, exe)
+        && managed_in(home, config, &service, exe)
             .ok()
             .flatten()
             .is_some_and(|state| state.generation == managed_state.generation);
@@ -813,13 +813,7 @@ mod tests {
         }
     }
 
-    fn managed_fixture() -> (
-        tempfile::TempDir,
-        PathBuf,
-        PathBuf,
-        ServiceFile,
-        instance::RunningNode,
-    ) {
+    fn managed_fixture() -> (tempfile::TempDir, PathBuf, PathBuf, instance::RunningNode) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let config = home.join(".config/okou/node.json");
@@ -847,21 +841,26 @@ mod tests {
             &instance::Identity::new("https://api.example.test", "inst", "cred", "host".into()),
         )
         .unwrap();
-        (temp, config, exe, service, running)
+        (temp, config, exe, running)
     }
 
     #[tokio::test]
     async fn recovery_update_skips_unmanaged_service_and_custom_config() {
-        let (temp, config, exe, service, _running) = managed_fixture();
+        let (temp, config, exe, _running) = managed_fixture();
+        let install = Installation {
+            home: temp.path(),
+            config: &config,
+            exe: &exe,
+        };
         let shutdown = CancellationToken::new();
 
         // Custom config path is unmanaged and must not fetch manifest.
         let custom_config = temp.path().join("custom/node.json");
         let outcome = recover_with(
-            temp.path(),
-            &custom_config,
-            &exe,
-            &service,
+            Installation {
+                config: &custom_config,
+                ..install
+            },
             None,
             None,
             &shutdown,
@@ -876,10 +875,10 @@ mod tests {
         fs::create_dir_all(other_exe.parent().unwrap()).unwrap();
         fs::write(&other_exe, b"custom").unwrap();
         let outcome = recover_with(
-            temp.path(),
-            &config,
-            &other_exe,
-            &service,
+            Installation {
+                exe: &other_exe,
+                ..install
+            },
             None,
             None,
             &shutdown,
@@ -893,17 +892,19 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_update_respects_up_to_date_minimum_and_skip_version() {
-        let (temp, config, exe, service, _running) = managed_fixture();
+        let (temp, config, exe, _running) = managed_fixture();
+        let install = Installation {
+            home: temp.path(),
+            config: &config,
+            exe: &exe,
+        };
         let shutdown = CancellationToken::new();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
 
         // Latest == current -> UpToDate.
         let outcome = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
@@ -916,10 +917,7 @@ mod tests {
         // Latest below 426 minimum -> Failed(None), no download.
         let required_min = format!("{}.0.0", current.major + 2);
         let outcome = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             Some(&required_min),
             None,
             &shutdown,
@@ -931,10 +929,7 @@ mod tests {
 
         // Latest matches skip_version -> AlreadyFailed, no re-download.
         let outcome = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             Some(&newer),
             &shutdown,
@@ -947,16 +942,18 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_update_distinguishes_invalid_candidate_from_transport_failure() {
-        let (temp, config, exe, service, _running) = managed_fixture();
+        let (temp, config, exe, _running) = managed_fixture();
+        let install = Installation {
+            home: temp.path(),
+            config: &config,
+            exe: &exe,
+        };
         let shutdown = CancellationToken::new();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
 
         let invalid = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
@@ -967,10 +964,7 @@ mod tests {
         assert_eq!(invalid, RecoveryUpdate::Failed(Some(newer.clone())));
 
         let transport = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
@@ -984,34 +978,32 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_update_promotes_verified_newer_candidate_and_checks_inode() {
-        let (temp, config, exe, service, _running) = managed_fixture();
+        let (temp, config, exe, _running) = managed_fixture();
+        let install = Installation {
+            home: temp.path(),
+            config: &config,
+            exe: &exe,
+        };
         let shutdown = CancellationToken::new();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
 
-        // External replacement during staging prevents overwriting the new binary.
-        let exe_for_race = exe.clone();
+        // A manual installation can happen during the manifest fetch, before staging.
         let raced = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
-            || async { Ok(newer.clone()) },
-            move |target, _| {
-                let exe_for_race = exe_for_race.clone();
-                let dir = target.parent().unwrap().to_path_buf();
-                async move {
-                    let mut manual = tempfile::NamedTempFile::new_in(&dir).unwrap();
-                    manual.write_all(b"manual-install").unwrap();
-                    manual.persist(&exe_for_race).unwrap();
-
-                    let mut staged = tempfile::NamedTempFile::new_in(&dir).unwrap();
-                    staged.write_all(b"stale-candidate").unwrap();
-                    Ok(staged.into_temp_path())
-                }
+            || async {
+                let mut manual = tempfile::NamedTempFile::new_in(exe.parent().unwrap()).unwrap();
+                manual.write_all(b"manual-install").unwrap();
+                manual.persist(&exe).unwrap();
+                Ok(newer.clone())
+            },
+            |target, _| async move {
+                let mut staged = tempfile::NamedTempFile::new_in(target.parent().unwrap()).unwrap();
+                staged.write_all(b"stale-candidate").unwrap();
+                Ok(staged.into_temp_path())
             },
         )
         .await;
@@ -1020,10 +1012,7 @@ mod tests {
 
         // Clean promotion persists the staged binary atomically.
         let installed = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
@@ -1044,7 +1033,12 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_update_cancels_immediately_during_fetch_and_staging() {
-        let (temp, config, exe, service, _running) = managed_fixture();
+        let (temp, config, exe, _running) = managed_fixture();
+        let install = Installation {
+            home: temp.path(),
+            config: &config,
+            exe: &exe,
+        };
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
 
@@ -1058,10 +1052,7 @@ mod tests {
             cancel_fetch.cancel();
         });
         let outcome = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
@@ -1085,10 +1076,7 @@ mod tests {
             cancel_stage.cancel();
         });
         let outcome = recover_with(
-            temp.path(),
-            &config,
-            &exe,
-            &service,
+            install,
             None,
             None,
             &shutdown,
