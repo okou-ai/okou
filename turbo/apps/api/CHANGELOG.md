@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.132.0](https://github.com/okou-ai/okou/compare/api-v3.131.1...api-v3.132.0) (2026-12-30)
+
+
+### Features
+
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.128.0
+    * @okouai/core bumped to 8.1067.0
+    * @okouai/db bumped to 3.59.0
+    * @okouai/pi-agent-runtime bumped to 1.59.106
+
 ## [3.131.1](https://github.com/okou-ai/okou/compare/api-v3.131.0...api-v3.131.1) (2026-12-30)
 
 

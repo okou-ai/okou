@@ -1,7 +1,10 @@
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
+import { AgentPairingDialog } from "./agent-session-pairing.tsx";
+import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, ScrollArea, ScrollBar, Skeleton } from "@okouai/ui";
+import { Button, cn, Skeleton } from "@okouai/ui";
 import { Laptop, Smartphone, ArrowUpCircle } from "lucide-react";
 import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { computerReleases$ } from "../../signals/computer-updates.ts";
@@ -30,6 +33,7 @@ import {
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
+  directoryCategory$,
   directoryFilter$,
   directorySearch$,
   openDirectoryResource$,
@@ -47,6 +51,7 @@ import {
   useArtifactKindLabel,
 } from "../artifacts-page/artifact-catalog-cover.tsx";
 import {
+  RemoteAccessDialogs,
   DeviceAccessSummary,
   DeviceSharingScope,
   DeviceOptions,
@@ -58,25 +63,19 @@ import {
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <ScrollArea.Root className="min-h-0 flex-1">
-      <ScrollArea.Viewport
-        focusable={false}
-        className="h-full overscroll-contain"
-      >
-        <ScrollArea.Content className="@container flex w-full flex-col px-2 pb-2 [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
-          {children}
-          <p
-            role="status"
-            className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
-          >
-            {t(($) => {
-              return $.sidebar.noResults;
-            })}
-          </p>
-        </ScrollArea.Content>
-      </ScrollArea.Viewport>
-      <ScrollBar />
-    </ScrollArea.Root>
+    <PageScrollArea className="overscroll-contain px-2 pb-2">
+      <div className="@container flex min-w-0 flex-col [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
+        {children}
+        <p
+          role="status"
+          className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
+        >
+          {t(($) => {
+            return $.sidebar.noResults;
+          })}
+        </p>
+      </div>
+    </PageScrollArea>
   );
 }
 
@@ -109,6 +108,7 @@ function ConnectorRows() {
   const custom = useLoadable(sidebarCustomConnectors$);
   const catalog = useLoadable(sidebarConnectorList$);
   const accounts = useLoadable(connectedConnectorTargetKeys$);
+  const category = useGet(directoryCategory$);
   const search = useGet(directorySearch$).trim().toLowerCase();
   const filter = useGet(directoryFilter$);
   if (
@@ -124,12 +124,13 @@ function ConnectorRows() {
       ? catalog.data.filter((item) => {
           return (
             targets?.has("builtin:" + item.slug) &&
+            (!category || item.category === category) &&
             matchesConnectorSearch(search, item)
           );
         })
       : [];
   const personal =
-    custom.state === "hasData" && filter !== "attention"
+    custom.state === "hasData" && filter !== "attention" && !category
       ? custom.data.filter((item) => {
           return (
             (filter !== "connected" || targets?.has("custom:" + item.id)) &&
@@ -213,6 +214,7 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const Icon = paired?.kind === "android" ? Smartphone : Laptop;
   return (
     <DirectoryRow
+      id={`remote-device-${device.id}`}
       icon={<Icon size={18} />}
       title={device.displayName}
       subtitle={
@@ -497,7 +499,16 @@ export function WorkspaceDirectory({
     return <ConnectorRows />;
   }
   if (section === "devices") {
-    return <DeviceRows />;
+    return (
+      <>
+        <DeviceRows />
+        <div className="flex justify-end px-2 py-2">
+          <RemoteGuideButton variant="neutral" />
+        </div>
+        <RemoteAccessDialogs />
+        <AgentPairingDialog />
+      </>
+    );
   }
   return (
     <>

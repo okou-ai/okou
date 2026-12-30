@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.57.1](https://github.com/okou-ai/okou/compare/okou-node-v1.57.0...okou-node-v1.57.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** compress large file streams over svc:fs ([#61440](https://github.com/okou-ai/okou/issues/61440)) ([653d422](https://github.com/okou-ai/okou/commit/653d42249dc5fca435e355c9865d4c061cb9e835))
+* **okou-node:** reduce metadata and manifest work on unchanged trees ([#61441](https://github.com/okou-ai/okou/issues/61441)) ([ebe6ad8](https://github.com/okou-ai/okou/commit/ebe6ad8c9b665771fc7aee68087f245e6c80794e))
+
 ## [1.57.0](https://github.com/okou-ai/okou/compare/okou-node-v1.56.5...okou-node-v1.57.0) (2026-12-30)
 
 

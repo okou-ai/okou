@@ -11,11 +11,8 @@ import { StandaloneAgent } from "./remote-agent.tsx";
 import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
-import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
+import { RemoteAccessDialogs } from "./remote-device-directory.tsx";
 import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
-import { remoteResource$ } from "../../signals/remote-resource-detail.ts";
 import type { ReactNode } from "react";
 import type { Computed } from "ccstate";
 import {
@@ -90,7 +87,6 @@ import {
   ConnectorsConnectedPanel,
 } from "./connected-connectors-panel.tsx";
 import {
-  DialogFlow,
   Button,
   DropdownMenu,
   DropdownMenuTrigger,
@@ -870,32 +866,6 @@ function ConnectorsCurrentScopeContent() {
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
-function RemoteAccessDialogs() {
-  const scope = useGet(connectorsScope$);
-  const session = useGet(authenticatedSessionKey$);
-
-  const resource = useGet(remoteResource$);
-  const deviceId = useGet(selectedRemoteDeviceId$);
-  if (scope === "remote-control" && deviceId) {
-    return (
-      <DialogFlow
-        key={session}
-        maxWidth="xl"
-        height={600}
-        finalFocus={() => {
-          return (
-            document.getElementById(`remote-device-${deviceId}`) ??
-            document.getElementById("remote-directory-add")
-          );
-        }}
-      >
-        <SelectedRemoteDevice connection={resource} />
-      </DialogFlow>
-    );
-  }
-  return null;
-}
-
 export function ConnectorsPage() {
   const scope = useGet(connectorsScope$);
   const directory = isRemoteAccessScope(scope) ? (
@@ -907,6 +877,7 @@ export function ConnectorsPage() {
 }
 
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
+  const scope = useGet(connectorsScope$);
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
   const agentId = useGet(agentConnection$);
@@ -934,7 +905,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   return (
     <>
       {directory}
-      <RemoteAccessDialogs />
+      {scope === "remote-control" && <RemoteAccessDialogs />}
     </>
   );
 }

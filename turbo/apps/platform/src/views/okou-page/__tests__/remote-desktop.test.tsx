@@ -1,4 +1,4 @@
-import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -4078,7 +4078,8 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     path: "/computers?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findFastControl("link", "Terminal"));
+  click(await findFastControl("button", "Build Mac"));
+  click(await findFastControl("tab", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
   const label = "Pin panel";
   const pin = await findFastControl("button", label);
@@ -4090,7 +4091,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
       shell,
     );
   });
-  await openWorkspaceSkills();
+  await openWorkspaceChannels();
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
@@ -4107,8 +4108,8 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     expect(location.pathname + location.search).toBe("/" + unpinned);
   });
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
-  await openWorkspaceSkills();
-  expect(location.search).toBe("");
+  await openWorkspaceChannels();
+  expect(location.search).toBe("?sb_type=devices");
   expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
 
