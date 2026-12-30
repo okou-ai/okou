@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -142,6 +141,36 @@ def _empty_snapshot() -> _RegistrySnapshot:
     return _RegistrySnapshot({}, {}, {}, {}, {}, {}, {}, None, None)
 
 
+@dataclass(frozen=True, slots=True)
+class _CachedValidSandbox:
+    sandbox_template: dict
+    compiled_firewalls: matching.CompiledFirewallSet | None
+    compiled_custom_firewalls: matching.CompiledFirewallSet | None
+    compiled_network_policies: matching.CompiledNetworkPolicies
+    omitted_builtin_firewalls: frozenset[str]
+    omitted_custom_connector_ids: frozenset[str]
+    builtin_core_cache_keys: frozenset[registry_firewalls.BuiltinFirewallCoreCacheKey]
+    builtin_resolved_cache_keys: frozenset[registry_firewalls.BuiltinFirewallResolvedCacheKey]
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedSandboxEntry:
+    raw_fingerprint: bytes
+    uses_builtin_catalog: bool
+    valid: _CachedValidSandbox | None = None
+    invalid: InvalidSandboxEntry | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingSandboxBuild:
+    raw_fingerprint: bytes | None
+    uses_builtin_catalog: bool
+    sandbox_template: dict
+    resolved_entries: tuple[registry_firewalls.ResolvedFirewallEntry, ...] | None
+    omitted_builtin_firewalls: frozenset[str]
+    omitted_custom_connector_ids: frozenset[str]
+
+
 @dataclass
 class _RegistryCacheState:
     registry_path: str | None = None
@@ -157,9 +186,15 @@ class _RegistryCacheState:
     # key only to avoid request-path log spam without poisoning the file state.
     stat_error_logged: bool = False
     read_error_key: _RegistryFileKey | None = None
+    # Per-IP compiled artifacts from the active snapshot for incremental reloads.
+    cached_sandboxes: dict[str, _CachedSandboxEntry] = field(default_factory=dict)
     builtin_firewall_core_cache: dict[
         registry_firewalls.BuiltinFirewallCoreCacheKey,
         matching.CompiledFirewallCore,
+    ] = field(default_factory=dict)
+    builtin_firewall_resolved_cache: dict[
+        registry_firewalls.BuiltinFirewallResolvedCacheKey,
+        registry_firewalls.ResolvedBuiltinFirewallTemplate,
     ] = field(default_factory=dict)
 
     def reset(self, registry_path: str | None = None) -> None:
@@ -169,7 +204,9 @@ class _RegistryCacheState:
         self.failed_key = None
         self.stat_error_logged = False
         self.read_error_key = None
+        self.cached_sandboxes = {}
         self.builtin_firewall_core_cache = {}
+        self.builtin_firewall_resolved_cache = {}
 
 
 _registry_state = _RegistryCacheState()
@@ -202,15 +239,52 @@ def _state_for_path(path_key: str) -> _RegistryCacheState:
     return _registry_state
 
 
+def _raw_sandbox_fingerprint(raw_sandbox: object) -> bytes | None:
+    """Fingerprint a raw decoded sandbox entry preserving JSON types and key order."""
+    try:
+        encoded = json.dumps(
+            raw_sandbox,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("ascii")
+    except TypeError, ValueError, RecursionError:
+        return None
+    return hashlib.sha256(encoded).digest()
+
+
+def _catalog_snapshot_unchanged(
+    previous: registry_firewalls.BuiltinFirewallCatalogSnapshot | None,
+    current: registry_firewalls.BuiltinFirewallCatalogSnapshot | None,
+) -> bool:
+    if current is previous:
+        return True
+    return (
+        previous is not None
+        and current is not None
+        and previous.catalog is None
+        and current.catalog is None
+        and current == previous
+    )
+
+
+def _prune_cache[Key, Value](cache: dict[Key, Value], active_keys: set[Key]) -> None:
+    stale_keys = set(cache) - active_keys
+    for cache_key in stale_keys:
+        del cache[cache_key]
+
+
 def _compile_registry(
-    new_registry: dict,
-    resolved_firewall_entries: dict[
-        str,
-        tuple[registry_firewalls.ResolvedFirewallEntry, ...],
-    ],
+    new_registry: dict[str, RegistrySandboxInfo],
+    reused_valid_entries: dict[str, _CachedSandboxEntry],
+    pending_sandbox_builds: dict[str, _PendingSandboxBuild],
+    next_cached_sandboxes: dict[str, _CachedSandboxEntry],
     builtin_firewall_core_cache: dict[
         registry_firewalls.BuiltinFirewallCoreCacheKey,
         matching.CompiledFirewallCore,
+    ],
+    builtin_firewall_resolved_cache: dict[
+        registry_firewalls.BuiltinFirewallResolvedCacheKey,
+        registry_firewalls.ResolvedBuiltinFirewallTemplate,
     ],
 ) -> tuple[
     dict[str, matching.CompiledFirewallSet],
@@ -220,11 +294,29 @@ def _compile_registry(
     compiled_firewall_registry: dict[str, matching.CompiledFirewallSet] = {}
     compiled_custom_firewall_registry: dict[str, matching.CompiledFirewallSet] = {}
     compiled_policy_registry: dict[str, matching.CompiledNetworkPolicies] = {}
-    for client_ip, sandbox in new_registry.items():
+    active_core_keys: set[registry_firewalls.BuiltinFirewallCoreCacheKey] = set()
+    active_resolved_keys: set[registry_firewalls.BuiltinFirewallResolvedCacheKey] = set()
+
+    for client_ip, reused_entry in reused_valid_entries.items():
+        cached_valid = reused_entry.valid
+        if cached_valid is None:
+            continue
+        if cached_valid.compiled_firewalls is not None:
+            compiled_firewall_registry[client_ip] = cached_valid.compiled_firewalls
+        if cached_valid.compiled_custom_firewalls is not None:
+            compiled_custom_firewall_registry[client_ip] = cached_valid.compiled_custom_firewalls
+        compiled_policy_registry[client_ip] = cached_valid.compiled_network_policies
+        active_core_keys.update(cached_valid.builtin_core_cache_keys)
+        active_resolved_keys.update(cached_valid.builtin_resolved_cache_keys)
+        next_cached_sandboxes[client_ip] = reused_entry
+
+    for client_ip, pending in pending_sandbox_builds.items():
+        sandbox = new_registry[client_ip]
         compiled_firewalls = _compile_firewalls_with_builtin_cache(
-            resolved_firewall_entries.get(client_ip),
+            pending.resolved_entries,
             builtin_firewall_core_cache,
         )
+        compiled_custom_firewalls: matching.CompiledFirewallSet | None = None
         if compiled_firewalls is not None:
             compiled_firewall_registry[client_ip] = compiled_firewalls
             custom_firewalls = tuple(
@@ -234,35 +326,47 @@ def _compile_registry(
             )
             if custom_firewalls:
                 # Keep the projection with its snapshot, not on the request path.
-                compiled_custom_firewall_registry[client_ip] = (
+                compiled_custom_firewalls = (
                     compiled_firewalls
                     if len(custom_firewalls) == len(compiled_firewalls.firewalls)
                     else matching.CompiledFirewallSet(custom_firewalls)
                 )
-        network_policies = sandbox.get("networkPolicies")
-        compiled_policy_registry[client_ip] = matching.compile_network_policies(network_policies)
-    _prune_builtin_firewall_core_cache(
-        builtin_firewall_core_cache, resolved_firewall_entries.values()
-    )
+                compiled_custom_firewall_registry[client_ip] = compiled_custom_firewalls
+        compiled_policies = matching.compile_network_policies(sandbox.get("networkPolicies"))
+        compiled_policy_registry[client_ip] = compiled_policies
+
+        entry_core_keys = frozenset(
+            entry.cache_key
+            for entry in (pending.resolved_entries or ())
+            if entry.cache_key is not None
+        )
+        entry_resolved_keys = frozenset(
+            entry.resolved_cache_key
+            for entry in (pending.resolved_entries or ())
+            if entry.resolved_cache_key is not None
+        )
+        active_core_keys.update(entry_core_keys)
+        active_resolved_keys.update(entry_resolved_keys)
+
+        if pending.raw_fingerprint is not None:
+            next_cached_sandboxes[client_ip] = _CachedSandboxEntry(
+                raw_fingerprint=pending.raw_fingerprint,
+                uses_builtin_catalog=pending.uses_builtin_catalog,
+                valid=_CachedValidSandbox(
+                    sandbox_template=pending.sandbox_template,
+                    compiled_firewalls=compiled_firewalls,
+                    compiled_custom_firewalls=compiled_custom_firewalls,
+                    compiled_network_policies=compiled_policies,
+                    omitted_builtin_firewalls=pending.omitted_builtin_firewalls,
+                    omitted_custom_connector_ids=pending.omitted_custom_connector_ids,
+                    builtin_core_cache_keys=entry_core_keys,
+                    builtin_resolved_cache_keys=entry_resolved_keys,
+                ),
+            )
+
+    _prune_cache(builtin_firewall_core_cache, active_core_keys)
+    _prune_cache(builtin_firewall_resolved_cache, active_resolved_keys)
     return compiled_firewall_registry, compiled_custom_firewall_registry, compiled_policy_registry
-
-
-def _prune_builtin_firewall_core_cache(
-    builtin_firewall_core_cache: dict[
-        registry_firewalls.BuiltinFirewallCoreCacheKey,
-        matching.CompiledFirewallCore,
-    ],
-    active_entry_groups: Iterable[tuple[registry_firewalls.ResolvedFirewallEntry, ...]],
-) -> None:
-    active_keys = {
-        entry.cache_key
-        for entries in active_entry_groups
-        for entry in entries
-        if entry.cache_key is not None
-    }
-    stale_keys = set(builtin_firewall_core_cache) - active_keys
-    for cache_key in stale_keys:
-        del builtin_firewall_core_cache[cache_key]
 
 
 def _compile_firewalls_with_builtin_cache(
@@ -390,54 +494,124 @@ def _classify_registry_sandboxes(
     *,
     builtin_firewall_catalog_cache_path: str | None,
     builtin_catalog_snapshot: registry_firewalls.BuiltinFirewallCatalogSnapshot | None = None,
+    previous_cached_sandboxes: dict[str, _CachedSandboxEntry] | None = None,
+    previous_catalog_snapshot: registry_firewalls.BuiltinFirewallCatalogSnapshot | None = None,
+    builtin_firewall_resolved_cache: dict[
+        registry_firewalls.BuiltinFirewallResolvedCacheKey,
+        registry_firewalls.ResolvedBuiltinFirewallTemplate,
+    ]
+    | None = None,
 ) -> tuple[
     dict[str, RegistrySandboxInfo],
     dict[str, InvalidSandboxEntry],
-    dict[str, tuple[registry_firewalls.ResolvedFirewallEntry, ...]],
+    dict[str, _CachedSandboxEntry],
+    dict[str, _PendingSandboxBuild],
+    dict[str, _CachedSandboxEntry],
     dict[str, frozenset[str]],
     dict[str, frozenset[str]],
     registry_firewalls.BuiltinFirewallCatalogSnapshot | None,
 ]:
     new_registry: dict[str, RegistrySandboxInfo] = {}
     invalid_sandboxes: dict[str, InvalidSandboxEntry] = {}
-    resolved_entries_by_client_ip: dict[
-        str,
-        tuple[registry_firewalls.ResolvedFirewallEntry, ...],
-    ] = {}
+    reused_valid_entries: dict[str, _CachedSandboxEntry] = {}
+    pending_sandbox_builds: dict[str, _PendingSandboxBuild] = {}
+    next_cached_sandboxes: dict[str, _CachedSandboxEntry] = {}
     omitted_builtin_firewalls: dict[str, frozenset[str]] = {}
     omitted_custom_connector_ids: dict[str, frozenset[str]] = {}
-    for client_ip, sandbox in raw_registry.items():
-        field_classification = _classify_registry_sandbox_fields(sandbox)
-        if isinstance(field_classification, InvalidSandboxEntry):
-            invalid_sandboxes[client_ip] = field_classification
-            continue
-        explicit_omitted_builtins, explicit_omitted_custom_ids = field_classification
+    prev_entries = previous_cached_sandboxes or {}
+    catalog_unchanged: bool | None = None
+    resolved_cache_checked = False
 
-        raw_firewalls = sandbox.get("firewalls")
-        sandbox_uses_builtin_catalog_dependency = isinstance(raw_firewalls, list) and any(
-            isinstance(entry, dict) and entry.get("kind") == "builtin" for entry in raw_firewalls
-        )
-        if sandbox_uses_builtin_catalog_dependency and builtin_catalog_snapshot is None:
+    def ensure_catalog_snapshot() -> tuple[registry_firewalls.BuiltinFirewallCatalogSnapshot, bool]:
+        nonlocal builtin_catalog_snapshot, catalog_unchanged, resolved_cache_checked
+        if builtin_catalog_snapshot is None:
             builtin_catalog_snapshot = registry_firewalls.load_catalog_snapshot(
                 builtin_firewall_catalog_cache_path
             )
+        if catalog_unchanged is None:
+            catalog_unchanged = _catalog_snapshot_unchanged(
+                previous_catalog_snapshot,
+                builtin_catalog_snapshot,
+            )
+        if (
+            not resolved_cache_checked
+            and not catalog_unchanged
+            and builtin_firewall_resolved_cache is not None
+        ):
+            builtin_firewall_resolved_cache.clear()
+        resolved_cache_checked = True
+        return builtin_catalog_snapshot, catalog_unchanged
+
+    for client_ip, raw_sandbox in raw_registry.items():
+        fingerprint = _raw_sandbox_fingerprint(raw_sandbox)
+        prev_entry = prev_entries.get(client_ip) if fingerprint is not None else None
+        if prev_entry is not None and prev_entry.raw_fingerprint == fingerprint:
+            can_reuse = not prev_entry.uses_builtin_catalog
+            if prev_entry.uses_builtin_catalog:
+                _, can_reuse = ensure_catalog_snapshot()
+            if can_reuse:
+                if prev_entry.invalid is not None:
+                    invalid_sandboxes[client_ip] = prev_entry.invalid
+                    next_cached_sandboxes[client_ip] = prev_entry
+                    continue
+                if prev_entry.valid is not None:
+                    cached_valid = prev_entry.valid
+                    # Fresh top-level shell isolates per-snapshot generation and
+                    # request-local auth identity caches from prior snapshots.
+                    new_registry[client_ip] = RegistrySandboxInfo(cached_valid.sandbox_template)
+                    if cached_valid.omitted_builtin_firewalls:
+                        omitted_builtin_firewalls[client_ip] = (
+                            cached_valid.omitted_builtin_firewalls
+                        )
+                    if cached_valid.omitted_custom_connector_ids:
+                        omitted_custom_connector_ids[client_ip] = (
+                            cached_valid.omitted_custom_connector_ids
+                        )
+                    reused_valid_entries[client_ip] = prev_entry
+                    continue
+
+        field_classification = _classify_registry_sandbox_fields(raw_sandbox)
+        if isinstance(field_classification, InvalidSandboxEntry):
+            invalid_sandboxes[client_ip] = field_classification
+            if fingerprint is not None:
+                next_cached_sandboxes[client_ip] = _CachedSandboxEntry(
+                    raw_fingerprint=fingerprint,
+                    uses_builtin_catalog=False,
+                    invalid=field_classification,
+                )
+            continue
+        explicit_omitted_builtins, explicit_omitted_custom_ids = field_classification
+
+        raw_firewalls = raw_sandbox.get("firewalls")
+        sandbox_uses_builtin_catalog_dependency = isinstance(raw_firewalls, list) and any(
+            isinstance(entry, dict) and entry.get("kind") == "builtin" for entry in raw_firewalls
+        )
+        if sandbox_uses_builtin_catalog_dependency:
+            ensure_catalog_snapshot()
 
         try:
             resolved_firewalls = registry_firewalls.resolve_firewall_entries(
-                sandbox,
+                raw_sandbox,
                 builtin_firewall_catalog_cache_path=builtin_firewall_catalog_cache_path,
                 builtin_firewall_catalog_snapshot=builtin_catalog_snapshot,
                 explicit_omitted_builtin_names=explicit_omitted_builtins,
+                resolved_builtin_cache=builtin_firewall_resolved_cache,
             )
         except registry_firewalls.FirewallEntryResolutionError as e:
-            invalid_sandboxes[client_ip] = InvalidSandboxEntry("invalid_firewalls", str(e))
+            invalid_entry = InvalidSandboxEntry("invalid_firewalls", str(e))
+            invalid_sandboxes[client_ip] = invalid_entry
+            if fingerprint is not None:
+                next_cached_sandboxes[client_ip] = _CachedSandboxEntry(
+                    raw_fingerprint=fingerprint,
+                    uses_builtin_catalog=sandbox_uses_builtin_catalog_dependency,
+                    invalid=invalid_entry,
+                )
             continue
 
-        sandbox = RegistrySandboxInfo(sandbox)
-        sandbox.pop(FIREWALL_AUTH_REGISTRY_GENERATION_ATTRIBUTE, None)
+        sandbox_template = dict(raw_sandbox)
+        sandbox_template.pop(FIREWALL_AUTH_REGISTRY_GENERATION_ATTRIBUTE, None)
         if resolved_firewalls.entries is not None:
-            sandbox["firewalls"] = [entry.firewall for entry in resolved_firewalls.entries]
-            resolved_entries_by_client_ip[client_ip] = resolved_firewalls.entries
+            sandbox_template["firewalls"] = [entry.firewall for entry in resolved_firewalls.entries]
             if resolved_firewalls.omitted_builtin_names:
                 explicit_omitted_builtins = (
                     explicit_omitted_builtins | resolved_firewalls.omitted_builtin_names
@@ -448,12 +622,22 @@ def _classify_registry_sandboxes(
         if explicit_omitted_custom_ids:
             omitted_custom_connector_ids[client_ip] = explicit_omitted_custom_ids
 
-        new_registry[client_ip] = sandbox
+        new_registry[client_ip] = RegistrySandboxInfo(sandbox_template)
+        pending_sandbox_builds[client_ip] = _PendingSandboxBuild(
+            raw_fingerprint=fingerprint,
+            uses_builtin_catalog=sandbox_uses_builtin_catalog_dependency,
+            sandbox_template=sandbox_template,
+            resolved_entries=resolved_firewalls.entries,
+            omitted_builtin_firewalls=explicit_omitted_builtins,
+            omitted_custom_connector_ids=explicit_omitted_custom_ids,
+        )
 
     return (
         new_registry,
         invalid_sandboxes,
-        resolved_entries_by_client_ip,
+        reused_valid_entries,
+        pending_sandbox_builds,
+        next_cached_sandboxes,
         omitted_builtin_firewalls,
         omitted_custom_connector_ids,
         builtin_catalog_snapshot,
@@ -520,7 +704,9 @@ def _mark_unavailable(
     if state.unavailable is None and state.snapshot.loaded_key is not None:
         evict_all_cache_keys()
     state.snapshot = _empty_snapshot()
+    state.cached_sandboxes.clear()
     state.builtin_firewall_core_cache.clear()
+    state.builtin_firewall_resolved_cache.clear()
     state.unavailable = RegistryUnavailable(reason, message, loaded_key, digest)
     return state.unavailable
 
@@ -646,7 +832,9 @@ def _load_registry_state(registry_path: str) -> RegistryState:
     (
         new_registry,
         invalid_sandboxes,
-        resolved_firewall_entries,
+        reused_valid_entries,
+        pending_sandbox_builds,
+        next_cached_sandboxes,
         omitted_builtin_firewalls,
         omitted_custom_connector_ids,
         builtin_catalog_snapshot,
@@ -654,6 +842,9 @@ def _load_registry_state(registry_path: str) -> RegistryState:
         raw_registry,
         builtin_firewall_catalog_cache_path=builtin_catalog_cache_path,
         builtin_catalog_snapshot=builtin_catalog_snapshot,
+        previous_cached_sandboxes=state.cached_sandboxes,
+        previous_catalog_snapshot=state.snapshot.builtin_firewall_catalog_snapshot,
+        builtin_firewall_resolved_cache=state.builtin_firewall_resolved_cache,
     )
     if invalid_sandboxes and (
         key != state.snapshot.loaded_key or invalid_sandboxes != state.snapshot.invalid_sandboxes
@@ -665,8 +856,11 @@ def _load_registry_state(registry_path: str) -> RegistryState:
     new_compiled_registry, new_compiled_custom_registry, new_compiled_policy_registry = (
         _compile_registry(
             new_registry,
-            resolved_firewall_entries,
+            reused_valid_entries,
+            pending_sandbox_builds,
+            next_cached_sandboxes,
             state.builtin_firewall_core_cache,
+            state.builtin_firewall_resolved_cache,
         )
     )
 
@@ -695,6 +889,7 @@ def _load_registry_state(registry_path: str) -> RegistryState:
         key,
         digest,
     )
+    state.cached_sandboxes = next_cached_sandboxes
     state.unavailable = None
     state.failed_key = None
     state.stat_error_logged = False

@@ -18,6 +18,25 @@ BuiltinFirewallCoreCacheKey = tuple[
     tuple[tuple[str, str], ...],
     tuple[str, ...],
 ]
+BuiltinFirewallResolvedCacheKey = tuple[
+    str,
+    BuiltinFirewallCatalogIdentity,
+    tuple[tuple[str, str], ...],
+]
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedBuiltinApiTemplate:
+    resolved_base: str
+    compiled_host_policy: builtin_host_policy.CompiledBuiltinHostPolicy | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedBuiltinFirewallTemplate:
+    """Validated builtin API bases and host policies reusable across sandboxes."""
+
+    apis: tuple[_ResolvedBuiltinApiTemplate, ...]
+    cache_key: BuiltinFirewallCoreCacheKey
 
 
 class FirewallEntryResolutionError(ValueError):
@@ -94,10 +113,11 @@ def _connector_runtime_target_ids(sandbox: dict) -> tuple[set[str], set[str]]:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedFirewallEntry:
-    """A resolved configuration bound to its optional builtin core-cache key."""
+    """A resolved configuration bound to its optional builtin cache keys."""
 
     firewall: dict
     cache_key: BuiltinFirewallCoreCacheKey | None
+    resolved_cache_key: BuiltinFirewallResolvedCacheKey | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +226,11 @@ def _resolve_builtin_firewall_entry(
     *,
     raw_name: str,
     catalog_snapshot: BuiltinFirewallCatalogSnapshot,
+    resolved_builtin_cache: dict[
+        BuiltinFirewallResolvedCacheKey,
+        ResolvedBuiltinFirewallTemplate,
+    ]
+    | None = None,
 ) -> ResolvedFirewallEntry | None:
     catalog_source = _catalog_source_for_name(raw_name, catalog_snapshot)
     if catalog_source is None:
@@ -222,7 +247,32 @@ def _resolve_builtin_firewall_entry(
     except builtin_base_url.BuiltinBaseUrlResolutionError as e:
         raise _resolution_error(e) from e
 
+    sorted_vars = tuple(sorted(vars_map.items()))
+    resolved_cache_key: BuiltinFirewallResolvedCacheKey = (
+        raw_name,
+        catalog_identity,
+        sorted_vars,
+    )
+    cached_template = (
+        resolved_builtin_cache.get(resolved_cache_key)
+        if resolved_builtin_cache is not None
+        else None
+    )
+    if cached_template is not None:
+        for api, api_template in zip(raw_apis, cached_template.apis, strict=True):
+            api["base"] = api_template.resolved_base
+            if api_template.compiled_host_policy is not None:
+                api[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = (
+                    api_template.compiled_host_policy
+                )
+        return ResolvedFirewallEntry(
+            firewall=firewall,
+            cache_key=cached_template.cache_key,
+            resolved_cache_key=resolved_cache_key,
+        )
+
     resolved_bases: list[str] = []
+    api_templates: list[_ResolvedBuiltinApiTemplate] = []
     for api in raw_apis:
         raw_base = api.get("base")
         if not isinstance(raw_base, str):
@@ -250,15 +300,23 @@ def _resolve_builtin_firewall_entry(
         if compiled_host_policy is not None:
             api[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = compiled_host_policy
         resolved_bases.append(resolved_base)
+        api_templates.append(_ResolvedBuiltinApiTemplate(resolved_base, compiled_host_policy))
 
+    cache_key: BuiltinFirewallCoreCacheKey = (
+        raw_name,
+        catalog_identity,
+        sorted_vars,
+        tuple(resolved_bases),
+    )
+    if resolved_builtin_cache is not None:
+        resolved_builtin_cache[resolved_cache_key] = ResolvedBuiltinFirewallTemplate(
+            apis=tuple(api_templates),
+            cache_key=cache_key,
+        )
     return ResolvedFirewallEntry(
         firewall=firewall,
-        cache_key=(
-            raw_name,
-            catalog_identity,
-            tuple(sorted(vars_map.items())),
-            tuple(resolved_bases),
-        ),
+        cache_key=cache_key,
+        resolved_cache_key=resolved_cache_key,
     )
 
 
@@ -284,6 +342,11 @@ def resolve_firewall_entries(
     builtin_firewall_catalog_cache_path: str | None = None,
     builtin_firewall_catalog_snapshot: BuiltinFirewallCatalogSnapshot | None = None,
     explicit_omitted_builtin_names: frozenset[str] = frozenset(),
+    resolved_builtin_cache: dict[
+        BuiltinFirewallResolvedCacheKey,
+        ResolvedBuiltinFirewallTemplate,
+    ]
+    | None = None,
 ) -> ResolvedFirewallEntries:
     """Expand a registry sandbox's firewall entries into runtime firewall configs.
 
@@ -375,6 +438,7 @@ def resolve_firewall_entries(
                 entry,
                 raw_name=raw_name,
                 catalog_snapshot=builtin_firewall_catalog_snapshot,
+                resolved_builtin_cache=resolved_builtin_cache,
             )
             if resolved_builtin is None:
                 omitted_builtin_names.add(raw_name)
