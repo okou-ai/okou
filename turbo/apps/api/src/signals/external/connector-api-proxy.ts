@@ -54,6 +54,10 @@ function protectCredentials(values: readonly string[]) {
     }
     protectedValues.add(value);
     protectedValues.add(encodeURIComponent(value));
+    // A provider can include the serialized query in a pagination URL or
+    // reflect a decoded field inside a JSON string.
+    protectedValues.add(new URLSearchParams({ "": value }).toString().slice(1));
+    protectedValues.add(JSON.stringify(value).slice(1, -1));
   }
   const secrets = [...protectedValues].map((value) => {
     return Buffer.from(value);
@@ -131,14 +135,24 @@ async function authDestination(
   return url;
 }
 
-export async function sendConnectorApiRequest(
+interface PreparedConnectorApiRequest {
+  readonly request: Request;
+  readonly redact: readonly string[];
+}
+
+export async function prepareConnectorApiRequest(
   { url: destination, api }: { url: URL; api: FirewallApi },
   input: ConnectorAccountProxyBody,
   auth: ResolvedAuth,
   credentials: readonly string[],
   signal: AbortSignal,
-): Promise<Response> {
-  const url = await authDestination(destination, auth, input.path, signal);
+): Promise<PreparedConnectorApiRequest> {
+  const url = await authDestination(
+    new URL(destination),
+    auth,
+    input.path,
+    signal,
+  );
   const { method } = input;
   const body = JSON.stringify(input.body);
   const outbound = requestHeaders(input);
@@ -162,7 +176,7 @@ export async function sendConnectorApiRequest(
     redact.push(signed.headers.get("Authorization")!);
   }
   signal.throwIfAborted();
-  const response = await fetch(url, {
+  const request = new Request(url, {
     method,
     headers: signed?.headers ?? outbound,
     body,
@@ -170,6 +184,14 @@ export async function sendConnectorApiRequest(
     credentials: "omit",
     signal,
   });
+  return { request, redact };
+}
+
+export async function sendConnectorApiRequest({
+  request,
+  redact,
+}: PreparedConnectorApiRequest): Promise<Response> {
+  const response = await fetch(request);
   const contentType = response.headers.get("content-type")?.split(";", 1)[0];
   const headers = new Headers({
     "Cache-Control": "no-store",

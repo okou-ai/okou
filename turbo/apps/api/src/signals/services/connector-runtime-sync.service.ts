@@ -453,6 +453,7 @@ export const resolveCustomProxyTarget$ = command(
       accountUpdatedAt,
       firewall: result.firewall.firewall,
       policy: result.networkPolicy,
+      nextRefreshAt: result.nextSyncAt,
     };
   },
 );

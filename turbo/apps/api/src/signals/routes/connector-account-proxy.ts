@@ -27,13 +27,14 @@ import {
   notFound,
   resourceUnavailable,
 } from "../../lib/error";
-import { nowDate } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
   awsRequestContext,
+  prepareConnectorApiRequest,
   sendConnectorApiRequest,
 } from "../external/connector-api-proxy";
 import { db$ } from "../external/db";
@@ -197,7 +198,11 @@ const proxyAccount$ = command(
       memberRules,
     });
     signal.throwIfAborted();
-    return { ...account, policy: current?.networkPolicy };
+    return {
+      ...account,
+      policy: current?.networkPolicy,
+      nextRefreshAt: current?.nextRefreshAt,
+    };
   },
 );
 
@@ -241,11 +246,18 @@ function allowed(
   });
 }
 
+function policyDue(nextRefreshAt: string | null | undefined) {
+  return (
+    typeof nextRefreshAt === "string" && now() >= Date.parse(nextRefreshAt)
+  );
+}
+
 const authorize$ = command(
   async (
     { get, set },
     input: ConnectorAccountProxyBody,
     signal: AbortSignal,
+    expectedUrl?: string,
   ) => {
     const { connectionId } = get(pathParamsOf(route));
     const account = await set(proxyAccount$, input, connectionId, signal);
@@ -261,12 +273,28 @@ const authorize$ = command(
     if (!target) {
       return badRequestMessage("Invalid connector API request");
     }
-    const { api, url } = target;
+    if (expectedUrl && target.url.href !== expectedUrl) {
+      return notFound("Connector account changed");
+    }
     const features = await get(features$);
     signal.throwIfAborted();
     if (!allowed(account, target, input, features)) {
       return denied;
     }
+    return { account, connectionId, target, features };
+  },
+);
+
+const validateDestination$ = command(
+  async ({ set }, input: ConnectorAccountProxyBody, signal: AbortSignal) => {
+    const access = await set(authorize$, input, signal);
+    if ("status" in access) {
+      return access;
+    }
+    const {
+      account,
+      target: { api, url },
+    } = access;
     if (
       account.kind === "custom" ||
       api.hostPolicy?.kind === "publicDestination"
@@ -276,10 +304,14 @@ const authorize$ = command(
         signal,
       );
       if (!destination.ok || destination.value !== undefined) {
-        return denied;
+        return resourceUnavailable("Connector permission required");
       }
     }
-    return { account, connectionId, target, features };
+    // DNS can outlive a grant. Re-evaluate the remaining policy before any
+    // credential read or refresh, keeping the already validated destination.
+    return policyDue(account.nextRefreshAt)
+      ? await set(authorize$, input, signal, url.href)
+      : access;
   },
 );
 
@@ -289,12 +321,13 @@ const prepare$ = command(
     input: ConnectorAccountProxyBody,
     signal: AbortSignal,
   ) => {
-    const access = await set(authorize$, input, signal);
+    const access = await set(validateDestination$, input, signal);
     if ("status" in access) {
       return access;
     }
     const { account, connectionId, features } = access;
     let { target } = access;
+    let { nextRefreshAt } = account;
     let material =
       account.kind === "custom"
         ? await set(
@@ -321,7 +354,7 @@ const prepare$ = command(
     // An OAuth round trip may outlive a temporary grant. Reauthorize both
     // credential sources before dispatch, without repeating the refresh.
     if (material && material.kind !== "ready") {
-      const current = await set(authorize$, input, signal);
+      const current = await set(validateDestination$, input, signal);
       if ("status" in current) {
         return current;
       }
@@ -330,6 +363,7 @@ const prepare$ = command(
         return changed;
       }
       target = current.target;
+      nextRefreshAt = current.account.nextRefreshAt;
       if (material.kind === "reload") {
         if (
           current.account.kind !== "builtin" ||
@@ -366,7 +400,7 @@ const prepare$ = command(
       secrets: material.secrets,
       vars: material.vars,
     });
-    return { target, auth, credentials: material.credentials };
+    return { target, auth, credentials: material.credentials, nextRefreshAt };
   },
 );
 
@@ -395,8 +429,8 @@ const proxy$ = command(
     if ("status" in prepared) {
       return prepared;
     }
-    const result = await settle(
-      sendConnectorApiRequest(
+    const outbound = await settle(
+      prepareConnectorApiRequest(
         prepared.target,
         input,
         prepared.auth,
@@ -405,9 +439,31 @@ const proxy$ = command(
       ),
       signal,
     );
-    return result.ok
-      ? result.value
-      : httpError(502, "PROVIDER_UNAVAILABLE", "Connector API request failed");
+    const failure = httpError(
+      502,
+      "PROVIDER_UNAVAILABLE",
+      "Connector API request failed",
+    );
+    if (!outbound.ok) {
+      return failure;
+    }
+    // Credential reads, private base resolution and signing are asynchronous.
+    if (policyDue(prepared.nextRefreshAt)) {
+      const current = await set(
+        authorize$,
+        input,
+        signal,
+        prepared.target.url.href,
+      );
+      if ("status" in current) {
+        return current;
+      }
+    }
+    const result = await settle(
+      sendConnectorApiRequest(outbound.value),
+      signal,
+    );
+    return result.ok ? result.value : failure;
   },
 );
 

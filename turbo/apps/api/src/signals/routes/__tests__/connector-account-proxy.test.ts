@@ -26,6 +26,7 @@ import { mockNotionConnectorOAuth } from "./helpers/api-bdd-workflows";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -585,7 +586,7 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
   expect(calls).toStrictEqual(["Bearer refreshed-provider-token"]);
 });
 
-test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
+async function connectSearch(key: string) {
   const owner = actor();
   const base = "https://search.example.test/search";
   context.mocks.dns.resolve4.mockResolvedValue(["93.184.216.34"]);
@@ -603,7 +604,7 @@ test("connector-account-proxy-013 restricts custom query injection to the owning
     prefixTemplates: [base + "/"],
   });
   await connectors.setCustomConnectorValues(owner, custom.id, [
-    { key: "secret", kind: "secret", value: "custom-provider-key" },
+    { key: "secret", kind: "secret", value: key },
   ]);
   const [account] = await connectors.listCustomConnectorAccounts(
     owner,
@@ -613,6 +614,21 @@ test("connector-account-proxy-013 restricts custom query injection to the owning
     throw new Error("Expected a custom connection");
   }
   await enable(owner);
+  const selected = account.id;
+  function read(path: string, connectionId = selected) {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId },
+      body: { customConnectorId: custom.id, method: "GET", path },
+    });
+  }
+  return { base, read, owner, custom };
+}
+
+test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
+  const { base, read, owner, custom } = await connectSearch(
+    "custom-provider-key",
+  );
   const calls: string[] = [];
   server.use(
     http.get(base + "/find", ({ request }) => {
@@ -622,14 +638,6 @@ test("connector-account-proxy-013 restricts custom query injection to the owning
       return HttpResponse.json({ matches: [] });
     }),
   );
-  const selected = account.id;
-  function read(path: string, connectionId = selected) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
-      params: { connectionId },
-      body: { customConnectorId: custom.id, method: "GET", path },
-    });
-  }
   await accept(read("/find?q=test", randomUUID()), [404]);
   await accept(read("/find?api_key=override"), [400]);
   context.mocks.dns.resolve4.mockResolvedValueOnce(["127.0.0.1"]);
@@ -764,96 +772,181 @@ test("connector-account-proxy-016 refuses an MCP-only account with no HTTP permi
   expect(called).toBeFalsy();
 });
 
-test("connector-account-proxy-017 rechecks a custom grant that expires during OAuth refresh", async () => {
-  const owner = actor();
-  const start = now();
-  mockNow(start);
-  const base = "https://relay.example.test/api";
-  mockOAuthProviderDns(context, [base]);
-  const provider = mockCustomConnectorOAuth2Provider(context, {
-    initialExpiresIn: 3600,
-    refreshResponse: () => {
-      mockNow(start + 3_600_000);
-      return HttpResponse.json({
-        access_token: "rotated-token",
-        token_type: "Bearer",
-        expires_in: 3600,
-      });
-    },
-  });
-  const custom = await connectors.createCustomConnector(owner, {
-    displayName: "OAuth relay",
-    prefixTemplates: [base + "/"],
-    fields: [],
-    headerInjections: [
-      { name: "Authorization", valueTemplate: "Bearer {{oauth.access_token}}" },
-    ],
-    queryInjections: [],
-    permissionBundleRef: "builtin:slack@1",
-    authMode: "oauth",
-    oauthConfig: {
-      providerAdapter: "standard",
-      clientId: "relay-client",
-      authorizationUrl: provider.authorizationUrl,
-      tokenUrl: provider.tokenUrl,
-      tokenEndpointAuthMethod: "none",
-      pkceMethod: "S256",
-      scopes: ["chat.write"],
-      authorizationParams: {},
-    },
-  });
-  const url = await connectors.startCustomConnectorOAuth2(owner, custom.id);
-  const state = new URL(url).searchParams.get("state");
-  if (!state) {
-    throw new Error("Missing OAuth state");
-  }
-  const completed =
-    await connectors.completeCustomConnectorOAuth2CallbackResult({
-      code: "relay-code",
-      state,
-    });
-  expect(completed.body.status).toBe("success");
-  const [account] = await connectors.listCustomConnectorAccounts(
-    owner,
-    custom.id,
-  );
-  if (!account) {
-    throw new Error("Expected a custom OAuth connection");
-  }
-  await enable(owner);
-  const calls: string[] = [];
-  server.use(
-    http.post(base + "/chat.postMessage", ({ request }) => {
-      calls.push(request.headers.get("authorization") ?? "");
-      return HttpResponse.json({ ok: true });
-    }),
-  );
-  const connectionId = account.id;
-  function send() {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
-      params: { connectionId },
-      body: {
-        customConnectorId: custom.id,
-        method: "POST",
-        path: "/chat.postMessage",
-        body: write.body,
+test.each(["OAuth refresh", "DNS resolution"] as const)(
+  "connector-account-proxy-017 rechecks a custom grant that expires during %s",
+  async (phase) => {
+    const owner = actor();
+    const start = now();
+    mockNow(start);
+    const base = "https://relay.example.test/api";
+    mockOAuthProviderDns(context, [base]);
+    const provider = mockCustomConnectorOAuth2Provider(context, {
+      initialExpiresIn: 3600,
+      refreshResponse: () => {
+        mockNow(start + 3_600_000);
+        return HttpResponse.json({
+          access_token: "rotated-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
       },
     });
-  }
-  function grant() {
-    return access.applyPermissions(owner, {
-      target: { kind: "custom", customConnectorId: custom.id },
-      mode: "replace",
-      grants: [{ permission: "chat:write", action: "allow", expiresIn: "1h" }],
+    const custom = await connectors.createCustomConnector(owner, {
+      displayName: "OAuth relay",
+      prefixTemplates: [base + "/"],
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+      permissionBundleRef: "builtin:slack@1",
+      authMode: "oauth",
+      oauthConfig: {
+        providerAdapter: "standard",
+        clientId: "relay-client",
+        authorizationUrl: provider.authorizationUrl,
+        tokenUrl: provider.tokenUrl,
+        tokenEndpointAuthMethod: "none",
+        pkceMethod: "S256",
+        scopes: ["chat.write"],
+        authorizationParams: {},
+      },
     });
-  }
-  await grant();
-  mockNow(start + 3_599_999);
-  await accept(send(), [403]);
-  expect(provider.tokenBodies).toHaveLength(2);
-  expect(calls).toStrictEqual([]);
-  await grant();
-  await accept(send(), [200]);
-  expect(calls).toStrictEqual(["Bearer rotated-token"]);
+    const url = await connectors.startCustomConnectorOAuth2(owner, custom.id);
+    const state = new URL(url).searchParams.get("state");
+    if (!state) {
+      throw new Error("Missing OAuth state");
+    }
+    const completed =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        code: "relay-code",
+        state,
+      });
+    expect(completed.body.status).toBe("success");
+    const [account] = await connectors.listCustomConnectorAccounts(
+      owner,
+      custom.id,
+    );
+    if (!account) {
+      throw new Error("Expected a custom OAuth connection");
+    }
+    await enable(owner);
+    const calls: string[] = [];
+    server.use(
+      http.post(base + "/chat.postMessage", ({ request }) => {
+        calls.push(request.headers.get("authorization") ?? "");
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const connectionId = account.id;
+    function send() {
+      return accounts.proxy({
+        headers: bdd.authenticate(owner),
+        params: { connectionId },
+        body: {
+          customConnectorId: custom.id,
+          method: "POST",
+          path: "/chat.postMessage",
+          body: write.body,
+        },
+      });
+    }
+    function grant() {
+      return access.applyPermissions(owner, {
+        target: { kind: "custom", customConnectorId: custom.id },
+        mode: "replace",
+        grants: [
+          { permission: "chat:write", action: "allow", expiresIn: "1h" },
+        ],
+      });
+    }
+    await grant();
+    mockNow(start + 3_599_999);
+    if (phase === "DNS resolution") {
+      context.mocks.dns.resolve4.mockImplementationOnce(() => {
+        mockNow(start + 3_600_000);
+        return Promise.resolve(["8.8.8.8"]);
+      });
+    }
+    await accept(send(), [403]);
+    expect(provider.tokenBodies).toHaveLength(
+      phase === "DNS resolution" ? 1 : 2,
+    );
+    expect(calls).toStrictEqual([]);
+    await grant();
+    await accept(send(), [200]);
+    expect(calls).toStrictEqual(["Bearer rotated-token"]);
+  },
+);
+
+test("connector-account-proxy-018 stops a provider response containing a query credential in a link or JSON field", async () => {
+  const { base, read } = await connectSearch('search~"credential');
+  server.use(
+    http.get(base + "/page", ({ request }) => {
+      return HttpResponse.json({ next: request.url });
+    }),
+    http.get(base + "/details", ({ request }) => {
+      return HttpResponse.json({
+        key: new URL(request.url).searchParams.get("api_key"),
+      });
+    }),
+  );
+  await expect(read("/page")).rejects.toThrow(
+    "Provider echoed protected credentials",
+  );
+  await expect(read("/details")).rejects.toThrow(
+    "Provider echoed protected credentials",
+  );
 });
+
+test.each(["slack", "github"] as const)(
+  "connector-account-proxy-019 uses the remaining %s policy if a grant expires during credential decryption",
+  async (slug) => {
+    mockSecretKmsHttp();
+    const start = now();
+    mockNow(start);
+    const owner = actor();
+    const { id } = await connect(owner, slug);
+    await enable(owner);
+    const isWrite = slug === "slack";
+    await access.applyPermissions(owner, {
+      target: isWrite ? slack : github,
+      mode: "replace",
+      grants: [
+        {
+          permission: isWrite ? "chat:write" : "__unknown__",
+          action: "allow",
+          expiresIn: "1h",
+        },
+      ],
+    });
+    mockNow(start + 3_599_999);
+    let calls = 0;
+    function provider() {
+      calls++;
+      return HttpResponse.json({ ok: true });
+    }
+    server.use(
+      http.post("https://kms.us-west-2.amazonaws.com/", ({ request }) => {
+        if (request.headers.get("x-amz-target") === "TrentService.Decrypt") {
+          mockNow(start + 3_600_000);
+        }
+        // Continue to the test KMS handler.
+        return undefined;
+      }),
+      http.post("https://slack.com/api/chat.postMessage", provider),
+      http.get("https://api.github.com/repos/owner/repo/pulls", provider),
+    );
+    const result = await accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: isWrite ? write : pulls,
+    });
+    expect(now()).toBe(start + 3_600_000);
+    expect(result.status).toBe(isWrite ? 403 : 200);
+    expect(calls).toBe(isWrite ? 0 : 1);
+  },
+);
