@@ -1,5 +1,6 @@
 import { matchShortcut, isEditableTarget } from "@okouai/ui";
 import { onDomEventFn } from "../signals/utils.ts";
+import { hasOpenDialog } from "./has-open-dialog.ts";
 import { captureKeyboardShortcut } from "./posthog.ts";
 
 type GlobalShortcutCallback = (e: KeyboardEvent) => void | Promise<void>;
@@ -14,10 +15,6 @@ export type GlobalShortcutBindings = Record<string, GlobalShortcutBinding>;
 
 interface GlobalShortcutSetupOptions {
   readonly doc?: Document;
-}
-
-function hasOpenDialog(doc: Document): boolean {
-  return doc.querySelector('[role="dialog"]') !== null;
 }
 
 /**
