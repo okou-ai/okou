@@ -14,6 +14,47 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.0.0](https://github.com/okou-ai/okou/compare/app-v0.1399.0...app-v1.0.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **app:** replace the local Git panel and its git-prefixed query fields with the connection-scoped project route.
+
+### Features
+
+* **app:** bring connector, device and artifact actions to the workspace sidebar ([#61447](https://github.com/okou-ai/okou/issues/61447)) ([1a80c64](https://github.com/okou-ai/okou/commit/1a80c64d24b9dbcc45365368967682dd411221cd))
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+* **app:** show client-specific examples alongside mcp consent ([#61426](https://github.com/okou-ai/okou/issues/61426)) ([1568725](https://github.com/okou-ai/okou/commit/156872549d7e14c58472172e3fa5fb88bf5c8670))
+* **app:** unify local project review with the device panel ([#61459](https://github.com/okou-ai/okou/issues/61459)) ([c7cff2e](https://github.com/okou-ai/okou/commit/c7cff2e14e69d90a31915d5dd0bc609cbfc3c62b))
+* **platform:** toggle right panel pinning with a keyboard shortcut ([#61434](https://github.com/okou-ai/okou/issues/61434)) ([44f5b20](https://github.com/okou-ai/okou/commit/44f5b205494907d1bdbbe39ecbb66989628e9f5b))
+
+
+### Bug Fixes
+
+* **app:** restore sidebar switch feedback and use the arrow cursor on threads ([#61465](https://github.com/okou-ai/okou/issues/61465)) ([0db9b1f](https://github.com/okou-ai/okou/commit/0db9b1f112249653caaeea26ef36440de407f38f))
+* **desktop:** check for updates every 24 hours and place the reminder beside usage ([#61477](https://github.com/okou-ai/okou/issues/61477)) ([b3006eb](https://github.com/okou-ai/okou/commit/b3006ebf100138894273fadc8a7d3d452dccbe0f))
+
+
+### Refactoring
+
+* **app:** read chat event projections synchronously ([#61478](https://github.com/okou-ai/okou/issues/61478)) ([93236d4](https://github.com/okou-ai/okou/commit/93236d4d3456805287c63a63e26fb292fc9ce2c2))
+
+
+### Performance Improvements
+
+* **app:** isolate composer notice subscriptions ([#61475](https://github.com/okou-ai/okou/issues/61475)) ([9e14166](https://github.com/okou-ai/okou/commit/9e14166f2c841227ccdeb03d5cbb5a3ed32749b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.128.0
+    * @okouai/core bumped to 8.1067.0
+    * @okouai/ui bumped to 1.40.0
+
 ## [0.1399.0](https://github.com/okou-ai/okou/compare/app-v0.1398.0...app-v0.1399.0) (2026-12-30)
 
 
