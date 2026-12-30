@@ -24,7 +24,6 @@ export enum FeatureSwitchKey {
   ChallengeTemplates = "challengeTemplates",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
-  ComposerWebsiteCategories = "composerWebsiteCategories",
   DesktopWebChat = "desktopWebChat",
   DesktopComputers = "desktopComputers",
   RemoteAgentSessions = "remoteAgentSessions",

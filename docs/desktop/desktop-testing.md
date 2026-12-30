@@ -41,7 +41,10 @@ Use the actual packaged app for these cases:
   border of the workspace sheet (8 pt below the window top at default zoom).
   The window should move without resizing. Double-click the conversation
   title and verify that the rename dialog opens.
-- Signed-out users complete native sign-in and workspace selection.
+- Choose **Sign in or sign up** with a new account and an invited account.
+  Verify that Clerk completes workspace setup before Desktop opens Status or
+  chat for that workspace. With chat enabled, check that developer onboarding
+  offers setup for this Mac and can continue without granting permissions.
 - With chat enabled in two workspaces, switch in both directions from the chat
   workspace menu. Verify the selected workspace opens without a second picker
   or native settings, and that the host connects to the new workspace when
@@ -50,7 +53,7 @@ Use the actual packaged app for these cases:
   menu and verify that the desktop login screen replaces chat.
 - With Safari and Chrome each set as the default browser, sign in to Google
   and the Web app in the same regular browser profile. From a signed-out
-  Desktop profile, choose **Sign in**, dismiss the native sheet, then reopen
+  Desktop profile, choose **Sign in or sign up**, dismiss the sheet, then reopen
   it from the menu bar. Select Google and verify the browser recognizes the
   existing Google account. Cancel the browser prompt and retry. Complete
   authentication and check workspace selection. With `desktopWebChat` enabled,

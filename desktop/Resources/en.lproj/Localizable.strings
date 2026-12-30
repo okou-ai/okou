@@ -10,14 +10,13 @@
 "Connecting to Okou…" = "Connecting to Okou…";
 "Account" = "Account";
 "Welcome to Okou" = "Welcome to Okou";
-"Sign in to continue on this Mac." = "Sign in to continue on this Mac.";
+"Use an existing account or create a new one." = "Use an existing account or create a new one.";
 "Sign in with Apple in your browser" = "Sign in with Apple in your browser";
 "Opening Okou…" = "Opening Okou…";
 "Couldn’t open your workspace" = "Couldn’t open your workspace";
 "We couldn’t load your workspace settings." = "We couldn’t load your workspace settings.";
-"Sign in" = "Sign in";
-"Finish signing in" = "Finish signing in";
-"Complete sign-in in the window that opened. We’ll continue automatically." = "Complete sign-in in the window that opened. We’ll continue automatically.";
+"Sign in or sign up" = "Sign in or sign up";
+"Continue in the window that opened. You’ll return here automatically." = "Continue in the window that opened. You’ll return here automatically.";
 "Select a workspace" = "Select a workspace";
 "Select workspace" = "Select workspace";
 "Where would you like this Mac to appear?" = "Where would you like this Mac to appear?";
