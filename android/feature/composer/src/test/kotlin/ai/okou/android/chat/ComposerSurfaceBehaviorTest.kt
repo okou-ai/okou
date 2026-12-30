@@ -280,6 +280,52 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun multilineDraftStaysAboveTheToolbarWhenEditingResumesDuringSend() =
+        withDraftComposer { model ->
+            scale.floatValue = 3f
+            val motion = SendMotion()
+            val target = ComposerTarget(CHAT_PERSONAL)
+            compose.runOnUiThread { model.open(target) }
+            waitMainIdle { model.uiState.value.journal != null }
+            compose.setSystemThemedContent {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides scale,
+                    LocalSendMotion provides motion,
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) { SendFlightOverlay(motion) }
+                        ChatComposerField(model, target)
+                    }
+                }
+            }
+            val compact = cardHeight()
+            editor.performTextInput("First message")
+            val opened = cardHeight()
+            val draft = "Review these changes before release. ".repeat(5)
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                assertNotNull(motion.flight)
+                compose.mainClock.advanceTimeUntil(1_000) { motion.fraction >= 0.45f }
+                editor.assertTextEquals("")
+                editor.performSemanticsAction(SemanticsActions.RequestFocus)
+                advance(48)
+                val reopening = cardHeight()
+                assertTrue(reopening > compact && reopening < opened)
+
+                editor.performTextInput(draft)
+                advance(32)
+                editor.assertIsFocused().assertTextEquals(draft)
+                assertDraftAboveToolbar()
+                advance(700)
+                assertNull(motion.flight)
+                assertTrue(cardHeight() > opened)
+                editor.assertIsFocused().assertTextEquals(draft)
+            }
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
     fun pastingOnReversalAfterALateSuggestionKeepsTheDraftClearOfTheToolbar() {
         val host = FakeComposerConversationHost()
         val draft = "Review these changes before release. ".repeat(5)

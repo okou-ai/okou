@@ -468,8 +468,10 @@ internal fun OkouComposerSurfaceLayout(
             // owns the first line once, from the live draft at placement.
             val draft = draftLineHeight()
             val showHint = draft == null && compactHint != null && openHint != null
+            // Editing can resume during a send. The card may still be growing to fit the
+            // new draft even when the editor is already at its full expansion.
             val draftLine =
-                if (open && fraction < 1f && bar == null && transitionHeight == null)
+                if (open && bar == null && (fraction < 1f || height < openHeight))
                     draft?.roundToPx()
                 else null
             val line = if (showHint) compactHint.height else draftLine
