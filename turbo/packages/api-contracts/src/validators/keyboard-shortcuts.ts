@@ -12,6 +12,7 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
+  togglePanelPin: "mod+alt+s",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",

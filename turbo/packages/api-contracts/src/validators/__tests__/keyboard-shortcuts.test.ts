@@ -4,6 +4,7 @@ import { shortcutUpdateSchema } from "../keyboard-shortcuts";
 test.each([
   { rename: "x" },
   { rename: "mod+k" },
+  { rename: "mod+alt+s" },
   { rename: "mod+j", newChat: "mod+j" },
   { rename: "f2" },
   { rename: "mod+shift+e" },

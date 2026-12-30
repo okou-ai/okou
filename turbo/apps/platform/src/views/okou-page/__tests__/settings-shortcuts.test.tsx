@@ -51,6 +51,8 @@ test("installed Mac records a binding, rejects duplicates and immediately retire
     "Search sidebar",
   );
   expect(getAction("button", "Save")).toBeDisabled();
+  await user.keyboard("{Meta>}{Alt>}s{/Alt}{/Meta}");
+  expect(screen.getByRole("alert")).toHaveTextContent("Pin / unpin panel");
   await user.keyboard("{Meta>}j{/Meta}");
   click(getAction("button", "Save"));
   await within(settings).findByLabelText(/Reset Toggle sidebar/);
@@ -231,4 +233,31 @@ test("disabling shortcut customization protects the direct link and leaves insta
   const user = userEvent.setup({ delay: null });
   await user.keyboard("{Control>}b{/Control}");
   await findAction("button", "Show chat list");
+});
+
+test("installed panel pin uses the saved key in its control and ignores the former default", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (X11; Linux x86_64)");
+  context.mocks.browser.matchMedia((query) => {
+    return (
+      query.includes("min-width") || query === "(display-mode: standalone)"
+    );
+  });
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: { linux: { togglePanelPin: "mod+alt+p" } },
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  click(await findAction("button", "Toggle right panel"));
+  const pin = await findAction("button", "Pin panel");
+  expect(pin).toHaveAttribute("aria-keyshortcuts", "Meta+Alt+P Control+Alt+P");
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  await user.keyboard("{Control>}{Alt>}p{/Alt}{/Control}");
+  expect(pin).toHaveAttribute("aria-pressed", "true");
 });

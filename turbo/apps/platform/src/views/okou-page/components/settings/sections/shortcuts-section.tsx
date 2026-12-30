@@ -59,6 +59,9 @@ function useActionLabels(): Record<ShortcutAction, string> {
     toggleWorkspacePanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    togglePanelPin: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelPin;
+    }),
     showShortcuts: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
@@ -435,6 +438,7 @@ function useShortcutGroups() {
         "searchWorkspace",
         "toggleChatList",
         "toggleWorkspacePanel",
+        "togglePanelPin",
         "showShortcuts",
       ],
     },

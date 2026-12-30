@@ -136,9 +136,15 @@ function matchesShortcutKey(parsed: ParsedShortcut, e: KeyboardEventLike) {
     return eventDigit(e) === parsed.key;
   }
   const eventKey = e.key.toLowerCase();
-  // Option can produce a symbol instead of the letter the user recorded.
-  if (parsed.alt && !/^[a-z]$/.test(eventKey) && /^[a-z]$/.test(parsed.key)) {
-    return e.code?.toLowerCase() === "key" + parsed.key;
+  // Option may produce a symbol (Option+S → ß). Keep Ctrl+Alt
+  // character-based so AltGr input on other platforms stays native.
+  if (
+    parsed.alt &&
+    isMacKeyboard() &&
+    /^[a-z]$/.test(parsed.key) &&
+    !/^[a-z]$/.test(eventKey)
+  ) {
+    return e.code === "Key" + parsed.key.toUpperCase();
   }
   if (
     parsed.shift &&

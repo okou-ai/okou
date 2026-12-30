@@ -118,13 +118,17 @@ export function recordShortcut(
   platform: ShortcutPlatform,
 ) {
   const mac = platform === "mac";
-  if (!mac && event.metaKey) {
+  if (
+    !mac &&
+    (event.metaKey || (event.ctrlKey && event.getModifierState("AltGraph")))
+  ) {
     return "";
   }
   let key = event.key.toLowerCase();
   if (key === "?") {
     key = "/";
   } else if (
+    mac &&
     event.altKey &&
     !/^[a-z]$/u.test(key) &&
     /^Key[A-Z]$/u.test(event.code)

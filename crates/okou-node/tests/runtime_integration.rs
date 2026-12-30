@@ -512,3 +512,137 @@ async fn discover_oauth_rejects_cross_origin_token_endpoint() {
         "unexpected error: {err}"
     );
 }
+
+#[tokio::test]
+async fn foreground_mode_fast_fails_without_retrying() {
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let api = MockServer::start_async().await;
+    for status in [503u16, 426u16] {
+        let register = api
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/register");
+                then.status(status);
+            })
+            .await;
+        let options = NodeRuntimeOptions {
+            config_path: home.path().join(format!("node-{status}.json")),
+            api_url: api.base_url(),
+            token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+            installation_id: Uuid::new_v4().to_string(),
+            host_name: "local-test".into(),
+            home_dir: home.path().into(),
+        };
+        let err = run_node_service(options, CancellationToken::new(), None)
+            .await
+            .unwrap_err();
+        assert!(!err.is_empty());
+        register.assert_calls_async(1).await;
+        register.delete_async().await;
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn service_mode_retries_in_process_preserving_doctor_socket_and_unmanaged_binary() {
+    use okou_node::node::iroh::identity::IrohTransportRegistration;
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use std::time::Duration;
+    use tokio::net::UnixStream;
+    use tokio_util::sync::CancellationToken;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RegisterPayload {
+        iroh_transport: IrohTransportRegistration,
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let config_path = home.path().join("custom-node.json");
+    let fake_exe = home.path().join("okou-node");
+    std::fs::write(&fake_exe, b"unmanaged-binary").unwrap();
+
+    let api = MockServer::start_async().await;
+    let endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let first_attempt = Arc::new(tokio::sync::Notify::new());
+    let second_attempt = Arc::new(tokio::sync::Notify::new());
+    let captured = endpoints.clone();
+    let notify_first = first_attempt.clone();
+    let notify_second = second_attempt.clone();
+    api.mock_async(move |when, then| {
+        when.method(POST).path("/api/node-tunnel/v3/register");
+        then.respond_with(move |req: &HttpMockRequest| {
+            let body: RegisterPayload =
+                serde_json::from_slice(req.body_ref()).expect("valid register payload");
+            let mut list = captured.lock().unwrap();
+            list.push(body.iroh_transport.endpoint_id);
+            let count = list.len();
+            drop(list);
+            if count == 1 {
+                notify_first.notify_one();
+                // Return 426 on attempt 1 to confirm unmanaged service skips binary mutation.
+                HttpMockResponse::builder()
+                    .status(426)
+                    .body(r#"{"minimumSupportedVersion":"9.0.0"}"#)
+                    .build()
+            } else {
+                notify_second.notify_one();
+                HttpMockResponse::builder().status(503).build()
+            }
+        });
+    })
+    .await;
+
+    let shutdown = CancellationToken::new();
+    let options = NodeRuntimeOptions {
+        config_path: config_path.clone(),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "service-test".into(),
+        home_dir: home.path().into(),
+    };
+    let task = tokio::spawn(run_node_service(
+        options,
+        shutdown.clone(),
+        Some(fake_exe.clone()),
+    ));
+
+    // Attempt 1 runs and enters in-process backoff; doctor socket stays reachable.
+    tokio::time::timeout(Duration::from_secs(10), first_attempt.notified())
+        .await
+        .expect("first service registration attempt");
+    let doctor_socket = config_path.with_added_extension("doctor");
+    UnixStream::connect(&doctor_socket)
+        .await
+        .expect("doctor socket must stay live during retry backoff");
+
+    // Attempt 2 runs after backoff (~4-5s) with a fresh ephemeral endpoint and the same doctor socket.
+    tokio::time::timeout(Duration::from_secs(10), second_attempt.notified())
+        .await
+        .expect("second service registration attempt after in-process backoff");
+    UnixStream::connect(&doctor_socket)
+        .await
+        .expect("doctor socket must stay live across attempts");
+
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("shutdown cancels retry backoff promptly")
+        .unwrap()
+        .unwrap();
+
+    let seen = endpoints.lock().unwrap();
+    assert!(seen.len() >= 2);
+    assert_ne!(
+        seen[0], seen[1],
+        "each in-process retry must bind a fresh ephemeral endpoint"
+    );
+    assert_eq!(
+        std::fs::read(&fake_exe).unwrap(),
+        b"unmanaged-binary",
+        "unmanaged service must never modify its binary"
+    );
+}

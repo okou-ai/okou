@@ -3,7 +3,10 @@ import type { Shortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
-import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
+import {
+  canTogglePanelPin$,
+  canToggleWorkspacePanel$,
+} from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
@@ -39,6 +42,7 @@ type ShortcutLabelId =
   | "setIcon"
   | "showShortcuts"
   | "togglePanel"
+  | "togglePanelPin"
   | "toggleSidebar"
   | "togglePin"
   | "unreadOnly"
@@ -68,6 +72,10 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
   {
     key: "toggleWorkspacePanel",
     labelId: "togglePanel",
+  },
+  {
+    key: "togglePanelPin",
+    labelId: "togglePanelPin",
   },
   {
     key: "newChat",
@@ -275,6 +283,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    togglePanelPin: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelPin;
+    }),
     toggleSidebar: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
     }),
@@ -290,20 +301,18 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
   };
 }
 
+interface ShortcutContext {
+  readonly desktopChatList: boolean;
+  readonly workspaceMode: boolean;
+  readonly canTogglePanel: boolean;
+  readonly canTogglePanelPin: boolean;
+  readonly hasCurrentChatLink: boolean;
+}
+
 function localizeShortcutSections(
   sections: readonly ShortcutSectionDefinition[],
   bindings: Shortcuts,
-  {
-    desktopChatList,
-    workspaceMode,
-    canTogglePanel,
-    hasCurrentChatLink,
-  }: {
-    desktopChatList: boolean;
-    workspaceMode: boolean;
-    canTogglePanel: boolean;
-    hasCurrentChatLink: boolean;
-  },
+  context: ShortcutContext,
 ) {
   const sectionTitles = translatedSectionTitles();
   const shortcutLabels = translatedShortcutLabels();
@@ -316,16 +325,23 @@ function localizeShortcutSections(
             return bindings.newProject.binding !== "";
           }
           if (shortcut.labelId === "copyLink") {
-            return hasCurrentChatLink && bindings.copyLink.binding !== "";
+            return (
+              context.hasCurrentChatLink && bindings.copyLink.binding !== ""
+            );
           }
           if (shortcut.labelId === "togglePanel") {
-            return canTogglePanel;
+            return context.canTogglePanel;
           }
-          return desktopChatList || shortcut.labelId !== "toggleSidebar";
+          if (shortcut.labelId === "togglePanelPin") {
+            return context.canTogglePanelPin;
+          }
+          return (
+            context.desktopChatList || shortcut.labelId !== "toggleSidebar"
+          );
         })
         .map((shortcut) => {
           const key =
-            shortcut.labelId === "searchWorkspace" && workspaceMode
+            shortcut.labelId === "searchWorkspace" && context.workspaceMode
               ? "searchSidebar"
               : shortcut.key;
           return {
@@ -349,13 +365,20 @@ export function ChatShortcutHelpDialog() {
   const activeRoute = useGet(activeRoute$);
   const hasCurrentChatLink = useGet(hasCurrentChatLink$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
+  const canTogglePanelPin = useGet(canTogglePanelPin$);
   const desktopChatList = useGet(desktopChatList$);
   const workspaceMode = useGet(desktopWorkspaceMode$);
   const shortcutSections = () => {
     return localizeShortcutSections(
       shortcutSectionsForRoute(activeRoute),
       bindings,
-      { desktopChatList, workspaceMode, canTogglePanel, hasCurrentChatLink },
+      {
+        desktopChatList,
+        workspaceMode,
+        canTogglePanel,
+        canTogglePanelPin,
+        hasCurrentChatLink,
+      },
     );
   };
 

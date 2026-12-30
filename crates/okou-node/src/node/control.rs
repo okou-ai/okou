@@ -96,9 +96,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut iroh_runtime = IrohHost::start(ctx.clone(), CancellationToken::new()).await?;
 
     #[cfg(target_os = "macos")]
-    let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
-        .map(tokio_util::task::AbortOnDropHandle::new)
-        .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
+    let _doctor = crate::doctor::listen(
+        &crate::doctor::embedded_path(&options.home),
+        Arc::new(crate::doctor::Diagnostics {
+            desktop: true,
+            native_screen: ctx.native_screen.clone(),
+            screen_check: Default::default(),
+        }),
+    )
+    .map(tokio_util::task::AbortOnDropHandle::new)
+    .map_err(|err| tracing::warn!(%err, "Desktop diagnostics unavailable"));
 
     let ready = serde_json::json!({
         "type": "ready",

@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.131.1](https://github.com/okou-ai/okou/compare/api-v3.131.0...api-v3.131.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **api:** keep converted drive uploads stable across approvals ([#61187](https://github.com/okou-ai/okou/issues/61187)) ([513d5b9](https://github.com/okou-ai/okou/commit/513d5b9cf6a9b4b154b1b7de0763f96e4e9c0cd7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1066.0
+    * @okouai/db bumped to 3.58.6
+    * @okouai/pi-agent-runtime bumped to 1.59.105
+
 ## [3.131.0](https://github.com/okou-ai/okou/compare/api-v3.130.4...api-v3.131.0) (2026-12-30)
 
 

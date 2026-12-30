@@ -428,7 +428,7 @@ impl Host for ThreadHost {
     async fn drain(&self) {
         self.node.services.stopped.cancel();
     }
-    async fn unregister(&self, _: Option<&String>, failure: Option<&HostFailure>) {
+    async fn unregister(&self, _: Option<&String>, failure: Option<&mut HostFailure>) {
         // A slow API must not delay the safe diagnostic sent to the Guest.
         let report = async {
             if let Some(error) = failure {

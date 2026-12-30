@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1399.0](https://github.com/okou-ai/okou/compare/app-v0.1398.0...app-v0.1399.0) (2026-12-30)
+
+
+### Features
+
+* **app:** show settings tools in one grouped list ([#61442](https://github.com/okou-ai/okou/issues/61442)) ([6e991f1](https://github.com/okou-ai/okou/commit/6e991f13460dff31e31eb396914c938cd5616961))
+* **app:** unify workspace mode and move subscription token usage to alpha ([#61443](https://github.com/okou-ai/okou/issues/61443)) ([c9a7ca8](https://github.com/okou-ai/okou/commit/c9a7ca8580e6506ffe5cd8dad00cc5348a53da5c))
+* **core:** release unified home, google postmaster and image preview modes ([#61452](https://github.com/okou-ai/okou/issues/61452)) ([c207f56](https://github.com/okou-ai/okou/commit/c207f56cec0ad52e3b85778f4dedbf6a3311b92d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1066.0
+    * @okouai/ui bumped to 1.39.4
+
 ## [0.1398.0](https://github.com/okou-ai/okou/compare/app-v0.1397.0...app-v0.1398.0) (2026-12-30)
 
 

@@ -1,9 +1,10 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { click } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { waitForAnimationFrame } from "../../../signals/utils.ts";
 import { imageArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
@@ -200,7 +201,7 @@ test("A delayed Favorites response cannot replace the reopened list", async () =
   );
 });
 
-async function openPreview() {
+async function openSidebarPreview() {
   const image = artifact({ kind: "image", title: "Ridge.png" });
   const note = artifact({ id: crypto.randomUUID(), title: "Trail notes.txt" });
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
@@ -220,7 +221,12 @@ async function openPreview() {
     );
   });
 
-  await setupArtifactCatalogPage(context);
+  // Sidebar focus tests need the catalog to stay interactive during preview.
+  await setupPage({
+    context,
+    path: "/artifacts",
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
+  });
   const trigger = await findArtifactAction(image.title);
   click(trigger);
   const preview = await screen.findByTestId("artifact-sidebar");
@@ -229,7 +235,7 @@ async function openPreview() {
 }
 
 test("An immediate reopen keeps the previous preview's close from stealing focus", async () => {
-  const { trigger, preview, image } = await openPreview();
+  const { trigger, preview, image } = await openSidebarPreview();
   const search = screen.getByRole("searchbox", { name: "Search artifacts" });
   click(getButtonByName("Close artifact", preview));
   click(trigger);
@@ -243,7 +249,7 @@ test("An immediate reopen keeps the previous preview's close from stealing focus
 });
 
 test("Closing a preview focuses the results if its card disappeared after a category change", async () => {
-  const { trigger, preview, note } = await openPreview();
+  const { trigger, preview, note } = await openSidebarPreview();
   click(category("Documents & PDF"));
   await findArtifactAction(note.title);
   expect(trigger).not.toBeInTheDocument();

@@ -71,7 +71,6 @@
     "total": "Total des tokens"
   },
   "appShell": {
-    "keepPanelOpen": "Garder le panneau ouvert en changeant de discussion ou de page",
     "panelStart": {
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",
@@ -81,6 +80,7 @@
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
     },
+    "pinPanel": "Épingler le panneau",
     "pwaNavigation": {
       "back": "Retour",
       "backToChats": "Retour aux discussions",
@@ -114,6 +114,7 @@
         "setIcon": "Définir l'icône (Ctrl+Maj+1-9)",
         "showShortcuts": "Afficher les raccourcis",
         "togglePanel": "Afficher ou masquer le panneau de droite",
+        "togglePanelPin": "Épingler / détacher le panneau",
         "togglePin": "Épingler / détacher la discussion",
         "toggleSidebar": "Activer/désactiver la barre latérale"
       },
@@ -163,7 +164,8 @@
         "organizationFallback": "Organisation",
         "switch": "Changer d'espace de travail"
       }
-    }
+    },
+    "unpinPanel": "Détacher le panneau"
   },
   "artifacts": {
     "access": {

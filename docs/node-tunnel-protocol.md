@@ -118,6 +118,35 @@ advertises `node.update.v1` can also receive `updateRequested` when renewing
 its presence token. Only the current registration receives that notification.
 The host selects and verifies the release through its own updater.
 
+In standalone `--service` mode, abnormal failures recover in-process rather than
+exiting on every failure into a service-manager restart loop. Process-scoped
+state (`RunningNode`, the `<config>.doctor` Unix socket, and macOS screen
+permission monitoring) stays alive across retries while each registration
+attempt creates a fresh `NodeContext` and ephemeral `IrohHost` (awaiting
+`127.0.0.1:18443` loopback teardown between attempts). Unexpected presence
+listener termination, `realtime-token` HTTP 401/409 rejections, and a
+five-minute continuous offline watchdog end the attempt cleanly without waiting
+on local detached terminals. Normal retries use memory-held jittered
+exponential backoff (5 seconds up to 5 minutes). A `v3-access` HTTP 409 gets
+one immediate registration retry so outdated hosts can discover HTTP 426.
+A 409 from `unregister` for the same endpoint preserves that retry. A 401
+from `unregister` cancels it, but preserves any explicit upgrade requirement.
+HTTP 401 and repeated or other HTTP 409 rejections back off for 15–30 minutes.
+Both retry backoff and the unhealthy timer reset only after 60 seconds of
+continuous online attachment. Managed `--service` installations check the
+release manifest immediately on HTTP 426, or after five minutes of continuous
+unhealthiness (rate-limited to a 15–30 minute cooldown with per-version failure
+deduplication), and exit cleanly once only after promoting a verified candidate
+strictly newer than the running version. Healthy online hosts never self-update
+on ordinary releases, foreground `okou-node run` retains single-attempt
+fast-fail behavior, and `SIGTERM`/`SIGINT` cancels backoff sleeps and in-flight
+update downloads immediately.
+
+Before registration, presence token renewal and recovery updates, the service
+checks that its startup credential still matches the configured credential.
+If that check fails, the service backs off without adopting another account.
+It checks again before replacing the executable after a download.
+
 While sessions are active, the host reads access versions on `accessChanged`,
 on reattach and every 30 seconds to catch missed notifications. A temporary
 Ably disconnect blocks admission while existing sessions continue under
