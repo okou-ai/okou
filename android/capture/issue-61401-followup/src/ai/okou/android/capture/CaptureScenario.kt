@@ -1,0 +1,137 @@
+package ai.okou.android.capture
+
+import ai.okou.android.*
+import ai.okou.android.feature.composer.R
+import ai.okou.android.preferences.MemberLocale
+import android.app.LocaleManager
+import android.app.UiModeManager
+import android.os.LocaleList
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CaptureScenario {
+    @Test
+    fun darkConversation() =
+        runNativeCase("dark-failure.png", "dark.xml") {
+            prepare(dark = true)
+            review("跟踪一下这几个 PR 的进展，等所有检查通过后整理一份更新", video = true)
+        }
+
+    @Test
+    fun typingDuringOpening() =
+        runNativeCase("typing-failure.png", "typing.xml") {
+            prepare(dark = true)
+            review("跟踪一下这几个 PR 的进展，等所有检查通过后整理一份更新", video = true, typing = true)
+        }
+
+    @Test
+    fun enlargedConversation() =
+        runNativeCase("large-failure.png", "large.xml") {
+            prepare(dark = false)
+            withDisplayOverrides(size = "960x2400", density = 480, fontScale = "1.5") {
+                review("跟踪一下这几个 PR 的进展", video = false)
+            }
+        }
+
+    private fun NativeCaseScope.prepare(dark: Boolean) {
+        preserveAppState(clearPreferences = true)
+        replace(app::initialPreferences, testPreferences().copy(locale = MemberLocale.ZH_HANS))
+        preserveAuth().state.value = testAuthenticationState()
+        val mode = checkNotNull(app.getSystemService(UiModeManager::class.java))
+        val initial = mode.nightMode
+        val locales = checkNotNull(app.getSystemService(LocaleManager::class.java))
+        val language = locales.applicationLocales
+        val automation = instrumentation.uiAutomation
+        automation.adoptShellPermissionIdentity("android.permission.MODIFY_DAY_NIGHT_MODE")
+        onCleanup { automation.dropShellPermissionIdentity() }
+        onCleanup { mode.nightMode = initial }
+        onCleanup { locales.applicationLocales = language }
+        mode.nightMode = if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
+        locales.applicationLocales = LocaleList.forLanguageTags("zh-Hans")
+    }
+
+    private fun NativeCaseScope.review(prompt: String, video: Boolean, typing: Boolean = false) {
+        val fixture = autoClose(ComposerApiFixture())
+        val input = "61401000-0000-4000-8000-000000000001"
+        val reply = "有两个 PR 正在跑检查，另一个还在等待审阅。"
+        fixture.chats.setChatHistory(
+            promptEventWire(input, 1, "这几个 PR 现在进展如何？"),
+            replyEventWire("61401000-0000-4000-8000-000000000002", 2, reply),
+            completedEventWire("61401000-0000-4000-8000-000000000003", 3),
+        )
+        fixture.chats.followup = {
+            """{"userEventId":"$input","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}"""
+                .toJsonResponse()
+        }
+        replace(app::chatService, fixture.workspace)
+        replace(app::composerService, fixture.service)
+        replace(app::journalStore, createJournal("suggestion-"))
+        val scenario = launchMainAndTrackReadyJobs(readyJobs = ::composerJobs)
+        val nav = CaptureNavigation(instrumentation)
+        nav.await(app.pkgText("Personal chat")).click()
+        nav.await(app.pkgText(reply))
+        var label = ""
+        scenario.onActivity { label = it.getString(R.string.composer_accept_followup) }
+        val use = app.pkgSelector().clickable(true).hasDescendant(app.pkgDesc(label))
+        fun open() {
+            editor(enabled = true).click()
+            awaitIme(scenario, true)
+            nav.await(use) { it.isEnabled }
+            device.waitForIdle()
+        }
+        fun close() {
+            device.pressBackKey()
+            awaitIme(scenario, false)
+            device.assertGone(use)
+            check(editor(enabled = true).text.isNullOrEmpty())
+            device.waitForIdle()
+        }
+        open()
+        if (!video) {
+            ScreenCapture.takeScreenshot("narrow.png")
+            return
+        }
+        val expandedLeft = editor(enabled = true).visibleBounds.left
+        close()
+        if (typing) {
+            val compactLeft = editor(enabled = true).visibleBounds.left
+            val middle = (compactLeft + expandedLeft) / 2
+            check(expandedLeft < compactLeft)
+            ScreenCapture.recordVideo("typing.mp4", animationDurationScale = 15f) {
+                editor(enabled = true).click()
+                awaitIme(scenario, true)
+                // Inject the first character once the moving editor crosses the midpoint.
+                device.assertEventually("Editor has not started opening") {
+                    val field =
+                        instrumentation.uiAutomation.findFocus(
+                            android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT,
+                        )
+                    val rect = android.graphics.Rect()
+                    field?.getBoundsInScreen(rect)
+                    field?.isEditable == true && !rect.isEmpty && rect.left <= middle
+                }
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_7)
+                editor(enabled = true, requireFocus = true, expectedText = "7")
+                device.assertGone(use)
+                check(fixture.inputs.isEmpty())
+                device.waitForIdle()
+            }
+            return
+        }
+        ScreenCapture.takeScreenshot("compact.png")
+        ScreenCapture.recordVideo("followup.mp4", animationDurationScale = 5f) {
+            open()
+            close()
+        }
+        open()
+        ScreenCapture.takeScreenshot("open.png")
+        nav.await(use) { it.isEnabled }.click()
+        editor(enabled = true, requireFocus = true, expectedText = prompt)
+        device.assertGone(use)
+        check(fixture.inputs.isEmpty())
+        device.waitForIdle()
+        ScreenCapture.takeScreenshot("accepted.png")
+    }
+}
