@@ -18,29 +18,13 @@ class InputStatusCoalescingModelTest {
             """"name"""",
         )
 
-    private fun runOptionsModel(
-        onSessionFailure: ((ApiFailure) -> Unit)? = { throw it },
-        block: suspend ActionCardModelEnv<OptionsActionModel>.() -> Unit,
-    ) =
-        runComposerActionCardModel(
-            key = "options",
-            onSessionFailure = onSessionFailure,
-            buildStores = { api, history, onAccepted, fail, scope ->
-                val optionsActions = OptionsActionModel(api, history, onAccepted, fail, scope)
-                ConversationActionCardStores(optionsActions = optionsActions)
-            },
-            selectModel = { it.optionsActions },
-            block = block,
-        )
-
-    private suspend fun ActionCardModelEnv<OptionsActionModel>.optionsCard(
+    private suspend fun OptionsModelFixture.optionsCard(
         r: OptionsActionRequest = optionsRequest,
     ) = model.observe(r).first()
 
-    private suspend fun ActionCardModelEnv<ElicitationActionModel>.formCard() =
-        model.observe(formRequest).first()
+    private suspend fun ElicitationModelFixture.formCard() = model.observe(formRequest).first()
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.formResync() = runStep {
+    private fun ElicitationModelFixture.formResync() = runStep {
         model.onChatChanges(ChatChanges(resync = true))
     }
 
@@ -49,14 +33,16 @@ class InputStatusCoalescingModelTest {
         activateReady(formRequest)
         assertTrue(model.open(formRequest))
         model.edit(formRequest, "name", JsonPrimitive("Ada"))
-        api.observe = { _, _ -> throw httpError(503) }
-        scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
+        continuation.observe = { throw httpError(503) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
 
         assertEquals(ElicitationReadStatus.LoadFailed, formCard().readStatus)
         runStep { model.submit(formRequest) }
         assertEquals(FollowupState.Sent, formCard().entry)
         assertNull(formCard().editor)
-        assertTrue(api.writes.single().prompt.orEmpty().contains(""""name":"Ada""""))
+        assertTrue(continuation.writes.single().prompt.contains(""""name":"Ada""""))
+        assertEquals(listOf(formRequest.threadId), accepted)
     }
 
     @Test
@@ -64,15 +50,15 @@ class InputStatusCoalescingModelTest {
         activateReady(formRequest)
         assertTrue(model.open(formRequest))
         model.edit(formRequest, "name", JsonPrimitive("Ada"))
-        api.observe = { thread, event ->
-            InputObservation(thread, event, disposition = TextDisposition.Completed)
+        continuation.observe = {
+            FollowupState.Sent
         }
         formResync()
 
         assertEquals(FollowupState.Sent, formCard().entry)
         assertNull(formCard().editor)
         runStep { model.submit(formRequest) }
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
     }
 
     @Test
@@ -84,9 +70,9 @@ class InputStatusCoalescingModelTest {
                 ApiFailure.UpdateRequired(RequiredUpdate("0.4.0")),
             )
         for (failure in sessionErrors) {
-            runElicitationModel(onSessionFailure = null) {
+            runElicitationModel(expectSessionFailure = true) {
                 val gate = SuspendGate()
-                api.observe = { _, _ ->
+                continuation.observe = {
                     gate.hold()
                     throw failure
                 }
@@ -97,8 +83,8 @@ class InputStatusCoalescingModelTest {
                     runStep { gate.release.complete(Unit) }
                 }
                 scope.advanceUntilIdle()
-                assertEquals(1, api.observations.size)
-                assertEquals(1, sessionFailures.size)
+                assertEquals(1, continuation.observations.size)
+                assertEquals(listOf(failure), sessionFailures)
                 assertEquals(ElicitationReadStatus.Loading, formCard().readStatus)
                 assertTrue(formCard().isCheckingStatus)
             }
@@ -108,7 +94,7 @@ class InputStatusCoalescingModelTest {
     @Test
     fun optionsPauseAndResumeKeepRetryAfterDeadline() = runOptionsModel {
         val times = mutableListOf<Long>()
-        api.observe = { _, _ ->
+        continuation.observe = {
             times += scope.testScheduler.currentTime
             throw httpError(429, retryAfter = 9)
         }
@@ -135,7 +121,7 @@ class InputStatusCoalescingModelTest {
         runStep { model.activate(optionsRequest) }
         model.selectOption(optionsRequest, "warm")
         val times = mutableListOf<Long>()
-        api.observe = { _, _ ->
+        continuation.observe = {
             times += scope.testScheduler.currentTime
             throw httpError(429, retryAfter = 9)
         }
@@ -158,13 +144,13 @@ class InputStatusCoalescingModelTest {
         for (succeeds in listOf(false, true)) runOptionsModel {
             val times = mutableListOf<Long>()
             val last = SuspendGate()
-            api.observe = { thread, event ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 if (times.size == 3) last.hold()
                 if (times.size < 3 || times.size == 3 && !succeeds) {
                     throw httpError(429, retryAfter = 9)
                 }
-                InputObservation(thread, event, disposition = null)
+                null
             }
             completeOnExit(last.release) {
                 runStep { model.activate(optionsRequest) }
@@ -196,7 +182,7 @@ class InputStatusCoalescingModelTest {
     fun optionsPauseRetiresOnReceiptOrClearAndPreservesUnavailable() {
         runOptionsModel {
             val times = mutableListOf<Long>()
-            api.observe = { _, _ ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -218,7 +204,7 @@ class InputStatusCoalescingModelTest {
         }
         runOptionsModel {
             val times = mutableListOf<Long>()
-            api.observe = { _, _ ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -230,12 +216,12 @@ class InputStatusCoalescingModelTest {
             assertEquals(listOf(0L), times)
         }
         runOptionsModel {
-            api.observe = { _, _ -> throw httpError(403) }
+            continuation.observe = { throw httpError(403) }
             runStep { model.activate(optionsRequest) }
             assertTrue(optionsCard().isUnavailable)
 
             val times = mutableListOf<Long>()
-            api.observe = { _, _ ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -259,7 +245,7 @@ class InputStatusCoalescingModelTest {
             assertTrue(model.open(formRequest))
             model.edit(formRequest, "name", JsonPrimitive("Ada"))
             val times = mutableListOf<Long>()
-            api.observe = { _, _ ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -282,7 +268,7 @@ class InputStatusCoalescingModelTest {
         }
         runElicitationModel {
             val times = mutableListOf<Long>()
-            api.observe = { _, _ ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -298,7 +284,7 @@ class InputStatusCoalescingModelTest {
         }
         runElicitationModel {
             val times = mutableListOf<Long>()
-            api.observe = { _, _ ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -316,13 +302,13 @@ class InputStatusCoalescingModelTest {
         for (succeeds in listOf(false, true)) runElicitationModel {
             val times = mutableListOf<Long>()
             val last = SuspendGate()
-            api.observe = { thread, event ->
+            continuation.observe = {
                 times += scope.testScheduler.currentTime
                 if (times.size == 3) last.hold()
                 if (times.size < 3 || times.size == 3 && !succeeds) {
                     throw httpError(429, retryAfter = 9)
                 }
-                InputObservation(thread, event, disposition = null)
+                null
             }
             completeOnExit(last.release) {
                 runStep { model.activate(formRequest) }

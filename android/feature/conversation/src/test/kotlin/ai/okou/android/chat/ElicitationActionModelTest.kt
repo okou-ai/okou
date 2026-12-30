@@ -2,10 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.chat.FollowupState.*
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,63 +22,64 @@ class ElicitationActionModelTest {
             """"name"""",
         )
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.openForm(
+    private fun ElicitationModelFixture.openForm(
         r: ElicitationActionRequest = form,
     ) {
         activateReady(r)
         assertTrue(model.open(r))
     }
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.editName() =
-        model.edit(form, "name", JsonPrimitive("Ada"))
+    private fun ElicitationModelFixture.editName() = model.edit(form, "name", JsonPrimitive("Ada"))
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.submit(
+    private fun ElicitationModelFixture.submit(
         r: ElicitationActionRequest = form,
     ) = runStep { model.submit(r) }
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.decline(
+    private fun ElicitationModelFixture.decline(
         r: ElicitationActionRequest = confirmation,
     ) = runStep { model.decline(r) }
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.holdSend(
+    private fun ElicitationModelFixture.holdSend(
         then: suspend () -> Unit = {},
     ): CompletableDeferred<Unit> =
         CompletableDeferred<Unit>().also { g ->
-            api.send = {
+            continuation.onSend = {
                 g.await()
                 then()
+                FollowupDelivery.Sent
             }
         }
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.release(g: CompletableDeferred<Unit>) =
-        runStep {
-            g.complete(Unit)
-        }
+    private fun ElicitationModelFixture.release(g: CompletableDeferred<Unit>) = runStep {
+        g.complete(Unit)
+    }
 
-    private suspend fun ActionCardModelEnv<ElicitationActionModel>.card(
+    private suspend fun ElicitationModelFixture.card(
         r: ElicitationActionRequest = form,
     ) = model.observe(r).first()
 
-    private suspend fun ActionCardModelEnv<ElicitationActionModel>.entry(
+    private suspend fun ElicitationModelFixture.entry(
         r: ElicitationActionRequest = form,
     ) = card(r).entry
 
-    private suspend fun ActionCardModelEnv<ElicitationActionModel>.editor(
+    private suspend fun ElicitationModelFixture.editor(
         r: ElicitationActionRequest = form,
     ) = card(r).editor
 
-    private suspend fun ActionCardModelEnv<ElicitationActionModel>.nameInput() =
+    private suspend fun ElicitationModelFixture.nameInput() =
         checkNotNull(editor()?.textInputs?.get("name"))
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.assertPromptContains(
+    private fun ElicitationModelFixture.assertPromptContains(
         sub: String,
         last: Boolean = false,
     ) =
         assertTrue(
-            (if (last) api.writes.last() else api.writes.single()).prompt.orEmpty().contains(sub),
+            (if (last) continuation.writes.last() else continuation.writes.single())
+                .prompt
+                .contains(sub),
         )
 
-    private suspend fun ActionCardModelEnv<ElicitationActionModel>.assertEditorClosed(
+    private suspend fun ElicitationModelFixture.assertEditorClosed(
         expected: FollowupState = Sent,
     ) {
         val c = card()
@@ -83,7 +87,7 @@ class ElicitationActionModelTest {
         assertNull(c.editor)
     }
 
-    private fun ActionCardModelEnv<ElicitationActionModel>.recordReceipt(
+    private fun ElicitationModelFixture.recordReceipt(
         r: ElicitationActionRequest = confirmation,
         delivery: FollowupDelivery = FollowupDelivery.Sent,
         run: Boolean = true,
@@ -98,24 +102,25 @@ class ElicitationActionModelTest {
         editName()
         val input = nameInput()
         assertEquals("Ada", input.state.text.toString())
-        val gate = CompletableDeferred<InputObservation>()
-        api.observe = { _, _ -> gate.await() }
+        val gate = CompletableDeferred<FollowupState?>()
+        continuation.observe = { gate.await() }
         runStep { model.onChatChanges(ChatChanges(resync = true)) }
         model.onChatChanges(ChatChanges(resync = true))
         runStep { gate.completeExceptionally(httpError(410)) }
-        assertEquals(2, api.observations.size)
+        assertEquals(2, continuation.observations.size)
         assertTrue(card().isUnavailable)
         assertNull(editor())
         assertEquals("", input.state.text.toString())
 
-        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
-        scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
+        continuation.observe = { throw ApiFailure.Network(IOException("offline")) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
         assertTrue(card().isUnavailable)
         assertFalse(model.open(form))
         model.submit(form)
         model.decline(form)
         runStep { model.cancelRequest(form) }
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
     }
 
     @Test
@@ -126,11 +131,11 @@ class ElicitationActionModelTest {
         val initial = card(choice).inlineDraft
         model.selectInlineChoice(choice, JsonPrimitive("prod"))
         assertEquals(JsonPrimitive("prod"), card(choice).inlineDraft["env"])
-        api.observe = { _, _ -> throw httpError(403) }
+        continuation.observe = { throw httpError(403) }
         runStep { model.onChatChanges(ChatChanges(resync = true)) }
         assertTrue(card(choice).isUnavailable)
         model.deactivate(choice)
-        api.observe = { thread, event -> InputObservation(thread, event, null) }
+        continuation.observe = { null }
         activateReady(choice)
         assertEquals(ElicitationReadStatus.Pending, card(choice).readStatus)
         assertEquals(initial, card(choice).inlineDraft)
@@ -140,14 +145,16 @@ class ElicitationActionModelTest {
     fun temporaryRefreshFailureKeepsDraftAndReceiptStopsFurtherRetries() = runElicitationModel {
         openForm()
         editName()
-        api.observe = { _, _ -> throw httpError(503) }
-        scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
-        assertEquals(4, api.observations.size)
+        continuation.observe = { throw httpError(503) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
+        assertEquals(4, continuation.observations.size)
         assertEquals(ElicitationReadStatus.LoadFailed, card().readStatus)
         assertEquals("Ada", nameInput().state.text.toString())
         runStep { model.onChatChanges(ChatChanges(resync = true)) }
-        scope.settleAfter { recordReceipt(form) }
-        assertEquals(5, api.observations.size)
+        recordReceipt(form)
+        scope.advanceUntilIdle()
+        assertEquals(5, continuation.observations.size)
         assertEditorClosed()
     }
 
@@ -163,7 +170,23 @@ class ElicitationActionModelTest {
         }
         runCurrent()
         assertEquals(Sent, entry())
-        assertEquals(form.requestId, api.writes.single().clientEventId)
+        val sent = continuation.writes.single()
+        assertEquals(form.threadId, sent.threadId)
+        assertEquals(form.requestId, sent.actionId)
+        assertEquals(form.requestId, sent.sortEventId)
+        val parts = checkNotNull(sent.userMessage).parts
+        assertEquals(2, parts.size)
+        val context = (parts.first() as SendRequestVariant1UserMessagePartsItemVariant7).text
+        assertTrue(context.startsWith(QuestionAnswerContextPrefix))
+        val answer = parseJsonObject(context.removePrefix(QuestionAnswerContextPrefix))
+        assertEquals(form.requestId, answer.str("elicitationId"))
+        assertEquals("accept", answer.str("action"))
+        assertEquals(JsonPrimitive("Ada"), answer.getValue("content").jsonObject["name"])
+        assertEquals(
+            "Display name\nAda",
+            (parts.last() as SendRequestVariant1UserMessagePartsItemVariant1).text,
+        )
+        assertEquals(listOf(form.threadId), accepted)
     }
 
     @Test
@@ -176,16 +199,19 @@ class ElicitationActionModelTest {
             submit(confirmation.copy(encodedPayload = "another-link"))
             release(complete)
 
-            val sent = api.writes.single()
-            assertEquals(confirmation.requestId, sent.clientEventId)
-            assertEquals(confirmation.requestId, sent.chatThreadSortEventId)
+            val sent = continuation.writes.single()
+            assertEquals(confirmation.requestId, sent.actionId)
+            assertEquals(confirmation.requestId, sent.sortEventId)
             assertPromptContains(""""action":"accept","content":{}""")
+            assertNull(sent.userMessage)
+            assertEquals(listOf(confirmation.threadId), accepted)
             assertEquals(Sent, entry(confirmation))
         }
         runElicitationModel {
             activateReady(form)
             decline(form)
             assertPromptContains(""""action":"decline"}""")
+            assertNotNull(continuation.writes.single().userMessage)
             assertEquals(Sent, entry())
         }
     }
@@ -195,12 +221,12 @@ class ElicitationActionModelTest {
         val question = elicitationFixtureRequest(ElicitationFixtureFields)
         openForm(question)
         submit(question)
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
 
         model.edit(question, "include", JsonPrimitive(false))
         model.edit(question, "limit", JsonPrimitive("0"))
         runStep { model.submit(question, skipAll = true) }
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
         submit(question)
         assertPromptContains(""""action":"accept","content":{"include":false,"limit":0}""")
     }
@@ -218,18 +244,18 @@ class ElicitationActionModelTest {
     @Test
     fun invalidFormStaysEditableAndRejectedSendPreservesTheDraft() = runElicitationModel {
         openForm()
-        model.submit(form)
+        submit()
         assertTrue(editor()?.showValidation == true)
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
         editName()
-        api.send = { throw httpError(400) }
+        continuation.onSend = { throw httpError(400) }
         submit()
         val rejected = card()
         assertEquals(Failed, rejected.entry)
         assertEquals(JsonPrimitive("Ada"), rejected.editor?.draft?.get("name"))
         assertEquals("ElicitationEditor", rejected.editor.toString())
         assertTrue(rejected.entry.canSend)
-        api.send = {}
+        continuation.onSend = { FollowupDelivery.Sent }
         submit()
         assertPromptContains(""""name":"Ada"""", last = true)
         assertNull(editor())
@@ -240,27 +266,27 @@ class ElicitationActionModelTest {
         runElicitationModel {
             openForm()
             editName()
-            api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+            continuation.onSend = { throw ApiFailure.Network(IOException("Response lost")) }
             submit()
             val failed = card()
             assertEquals(Failed, failed.entry)
             assertEquals(JsonPrimitive("Ada"), failed.editor?.draft?.get("name"))
             assertAllTrue(failed.entry.canSend, accepted.isEmpty())
 
-            api.send = {}
+            continuation.onSend = { FollowupDelivery.Sent }
             submit()
             assertEditorClosed()
             assertEquals(listOf(form.threadId), accepted)
             val expectedList = listOf(form.requestId, form.requestId)
-            assertEquals(expectedList, api.writes.map { it.clientEventId })
+            assertEquals(expectedList, continuation.writes.map { it.actionId })
         }
 
     @Test
     fun recordedTranscriptAnswerClosesTheEditorAndPreventsAnotherWrite() = runElicitationModel {
         openForm()
         recordReceipt(form)
-        model.decline(form)
-        assertTrue(api.writes.isEmpty())
+        decline(form)
+        assertTrue(continuation.writes.isEmpty())
         assertEditorClosed()
     }
 
@@ -268,17 +294,17 @@ class ElicitationActionModelTest {
     fun previouslyRecordedReceiptSettlesTheCardWhenReopened() = runElicitationModel {
         recordReceipt(run = false)
         runStep { model.activate(confirmation) }
-        assertTrue(api.observations.isEmpty())
+        assertTrue(continuation.observations.isEmpty())
         assertEquals(Sent, entry(confirmation))
         assertEquals(ElicitationReadStatus.Pending, card(confirmation).readStatus)
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
     }
 
     @Test
     fun unauthorizedSendReportsSessionFailureAndRemainsRespondable() =
-        runElicitationModel(onSessionFailure = null) {
+        runElicitationModel(expectSessionFailure = true) {
             activateReady(confirmation)
-            api.send = { throw httpError(401) }
+            continuation.onSend = { throw httpError(401) }
             decline()
             assertEquals(1, sessionFailures.size)
             assertTrue(entry(confirmation).canSend)
@@ -290,17 +316,6 @@ class ElicitationActionModelTest {
         model.activate(request)
         history.value = historyWithInput(request.threadId.uppercase(), request.requestId)
         assertEquals(Sent, entry(request))
-    }
-
-    @Test
-    fun revokedReceiptDuringWriteSuppressesAcceptedRefreshCallback() = runElicitationModel {
-        activateReady(confirmation)
-        val sendGate = holdSend()
-        submit(confirmation)
-        recordReceipt(delivery = FollowupDelivery.Revoked)
-        release(sendGate)
-        assertEquals(Revoked, entry(confirmation))
-        assertTrue(accepted.isEmpty())
     }
 
     @Test
@@ -319,7 +334,7 @@ class ElicitationActionModelTest {
 
     @Test
     fun failedWriteWithRecordedReceiptSettlesEditorReportsSessionFailureAndUnblocksOtherForms() =
-        runElicitationModel(onSessionFailure = null) {
+        runElicitationModel(expectSessionFailure = true) {
             val sendGate = holdSend { throw httpError(401) }
             openForm()
             editName()
@@ -327,6 +342,7 @@ class ElicitationActionModelTest {
             recordReceipt(form, FollowupDelivery.Revoked)
             release(sendGate)
             assertEquals(1, sessionFailures.size)
+            assertTrue(accepted.isEmpty())
 
             runStep { history.value = ConversationUiState() }
             assertEditorClosed(Revoked)
@@ -345,11 +361,11 @@ class ElicitationActionModelTest {
         submit()
         val firstAttempt = checkNotNull(editor())
         assertEquals(1, firstAttempt.validationAttempt)
-        assertAllTrue(firstAttempt.showValidation, api.writes.isEmpty())
+        assertAllTrue(firstAttempt.showValidation, continuation.writes.isEmpty())
 
         submit()
         assertEquals(2, editor()?.validationAttempt)
-        assertTrue(api.writes.isEmpty())
+        assertTrue(continuation.writes.isEmpty())
 
         editName()
         submit()
