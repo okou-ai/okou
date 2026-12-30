@@ -51,7 +51,6 @@ import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
-  MacUpdateReminder,
   SidebarChats,
   ThreeColumnChatListToggle,
 } from "./sidebar.tsx";
@@ -519,7 +518,6 @@ export function WorkspaceSidebar() {
         </>
       )}
       <footer className="flex shrink-0 items-center gap-1 border-t border-divider px-3 py-2">
-        <MacUpdateReminder />
         <AccountDropdownContainer expanded />
       </footer>
     </aside>

@@ -1,4 +1,5 @@
 import { managedByDesktop } from "../../lib/desktop-chat.ts";
+import type { ReactNode } from "react";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import {
@@ -747,12 +748,14 @@ function AccountCodexResetDialog({
 
 export function AccountDropdown({
   expanded = false,
+  afterAccount,
   onAccountAction,
   showSubscriptionEntry = false,
   showKeyboardShortcuts = false,
 }: {
   onAccountAction?: (action: AccountAction) => void;
   expanded?: boolean;
+  afterAccount?: ReactNode;
   showSubscriptionEntry?: boolean;
   /** Only surfaces that mount the shortcut help dialog list it under Help. */
   showKeyboardShortcuts?: boolean;
@@ -789,15 +792,16 @@ export function AccountDropdown({
     detach(refreshAccountMenu(pageSignal), Reason.DomCallback);
   };
 
+  const subscriptionEntry = showSubscriptionEntry && (
+    <SidebarSubscriptionUsage
+      onOpenSettings={expanded ? handleOpenSettings : undefined}
+      resetPending={resetAction.actionPending}
+    />
+  );
   return (
     <>
       <EmbeddedGuide />
-      {showSubscriptionEntry && (
-        <SidebarSubscriptionUsage
-          onOpenSettings={expanded ? handleOpenSettings : undefined}
-          resetPending={resetAction.actionPending}
-        />
-      )}
+      {!expanded && subscriptionEntry}
       <DropdownMenu onOpenChange={handleMenuOpenChange}>
         <DropdownMenuTrigger
           render={renderAccountTrigger(
@@ -847,6 +851,8 @@ export function AccountDropdown({
           <SignOutItem onAccountAction={handleAccountAction} />
         </DropdownMenuContent>
       </DropdownMenu>
+      {afterAccount}
+      {expanded && subscriptionEntry}
       <AccountCodexResetDialog {...resetAction} />
     </>
   );
