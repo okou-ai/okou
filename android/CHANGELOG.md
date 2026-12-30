@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.230.2](https://github.com/okou-ai/okou/compare/android-v0.230.1...android-v0.230.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** show file unavailable for unreadable attachments ([#61335](https://github.com/okou-ai/okou/issues/61335)) ([81891fb](https://github.com/okou-ai/okou/commit/81891fb5f88557f885ee6b524ec4ce56669a56a5))
+* explain regional restrictions when linking a codex subscription ([#61340](https://github.com/okou-ai/okou/issues/61340)) ([460ca13](https://github.com/okou-ai/okou/commit/460ca13c2f1818cd9ecee64a7250e463e2715a03))
+
 ## [0.230.1](https://github.com/okou-ai/okou/compare/android-v0.230.0...android-v0.230.1) (2026-12-30)
 
 
