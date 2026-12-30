@@ -254,6 +254,75 @@ describe("createIrohWasmDialer", () => {
   );
 
   it.each([
+    {
+      reply: "welcome",
+      frame: welcome("sandbox"),
+      outcome: "publication_withdrawn",
+    },
+    { reply: "welcome", frame: welcome("sandbox"), outcome: "node_shutdown" },
+    {
+      reply: "partial welcome",
+      frame: welcome("sandbox").slice(0, 8),
+      outcome: "node_shutdown",
+    },
+    {
+      reply: "refusal",
+      frame: frameJson({
+        type: "error",
+        code: "policy_denied",
+        message: "No matching publication",
+      }),
+      outcome: "policy_denied",
+    },
+    {
+      reply: "invalid JSON",
+      frame: Uint8Array.of(0, 0, 0, 1, 123),
+      outcome: "internal",
+    },
+  ])(
+    "reports $outcome when disconnected after a split $reply before handoff",
+    async ({ frame, reply, outcome }) => {
+      let send!: (chunk: Uint8Array) => void;
+      const prefix = new Promise<Uint8Array>((resolve) => {
+        send = resolve;
+      });
+      let disconnect!: (reason: string) => void;
+      const closed = new Promise<string>((resolve) => {
+        disconnect = resolve;
+      });
+      const bi = makeMockBiStream([prefix, frame.slice(4)]);
+      const conn = connection({
+        ...bi.stream,
+        async writeBytes(chunk) {
+          await bi.stream.writeBytes(chunk);
+          send(frame.slice(0, 4));
+        },
+        async readChunk(maxBytes) {
+          const bytes = await bi.stream.readChunk(maxBytes);
+          if (bytes) return bytes;
+          if (reply === "welcome") {
+            return Promise.reject(`iroh-wasm stream read error: ${outcome}`);
+          }
+          // Let the link close while the decoder consumes the buffered reply.
+          disconnect("iroh-wasm connection closed: node_shutdown");
+          return new Promise<Uint8Array>(() => {});
+        },
+      });
+      conn.waitClosed = () => {
+        return closed;
+      };
+      const connected = connectBrowser(conn);
+      if (reply === "refusal" || reply === "invalid JSON") {
+        await expect(connected).rejects.toMatchObject({ code: outcome });
+      } else {
+        await expect(connected).resolves.toBe(outcome);
+      }
+      expect(bi.resetCodes).toEqual([0]);
+      expect(conn.close).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
     { code: "timeout", message: "timed out" },
     {
       code: "refused",

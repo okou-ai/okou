@@ -7,18 +7,25 @@ const encoder = new TextEncoder();
 const MAX_HEADER_BYTES = 64 * 1024;
 
 export interface ByteDuplexStream {
+  readonly readAhead?: StreamChannel["readAhead"];
   readonly readable: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
   readonly writable: WritableStream<Uint8Array>;
   abort(error: Error): void;
   onClose(callback: () => void): void;
 }
 
-async function* chunks(stream: ReadableStream<Uint8Array>) {
+async function* chunks(
+  stream: ReadableStream<Uint8Array>,
+  readAhead: StreamChannel["readAhead"],
+) {
   const input = stream.getReader();
   try {
     for (;;) {
       const next = await input.read();
-      if (next.done) return;
+      if (next.done) {
+        if (readAhead?.failure !== undefined) throw readAhead.failure;
+        return;
+      }
       if (next.value.length) yield next.value;
     }
   } finally {
@@ -39,10 +46,14 @@ export class ByteStreamChannel implements StreamChannel {
   constructor(private readonly duplex: ByteDuplexStream) {
     this.reader = reader(
       "getReader" in duplex.readable
-        ? chunks(duplex.readable)
+        ? chunks(duplex.readable, duplex.readAhead)
         : duplex.readable,
     );
     this.writer = duplex.writable.getWriter();
+  }
+
+  get readAhead() {
+    return this.duplex.readAhead;
   }
 
   onClose(callback: () => void): void {

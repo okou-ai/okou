@@ -289,6 +289,11 @@ function controlOpenError(error: unknown) {
 }
 
 export interface StreamChannel {
+  /** Stop prefetching without discarding a control frame already received. */
+  readonly readAhead?: {
+    readonly failure?: unknown;
+    finish(error: Error): void;
+  };
   readControl(): Promise<Record<string, unknown> | null>;
   readHeader(): Promise<Record<string, unknown>>;
   sendHeader(value: unknown): Promise<void>;
@@ -360,7 +365,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
         cause,
         hello ? "hello" : "reauth",
       );
-      this.close(hello ? "handshake failed" : error.message, "abort", error);
+      if (hello && "link" in source && this.pending && this.control.readAhead) {
+        // A complete refusal can be buffered while the link closes.
+        this.control.readAhead.finish(error);
+      } else {
+        this.close(hello ? "handshake failed" : error.message, "abort", error);
+      }
       this.control.abort(error);
       return;
     }
@@ -392,6 +402,15 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.close(message, "abort", error);
   }
 
+  private helloFailure(reason: unknown) {
+    if (reason instanceof NodeControlClosedError) return reason;
+    const cause = wasmStreamCause(reason);
+    if (cause === "node_shutdown" || cause === "publication_withdrawn") {
+      return new NodeControlClosedError(cause, "hello");
+    }
+    return new NodeTunnelError("internal", "Control stream closed");
+  }
+
   private throwIfClosed() {
     if (this.shutdown) {
       throw (
@@ -405,6 +424,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
   handoff(signal: AbortSignal): NodeTunnelSession {
     this.throwIfClosed();
     signal.throwIfAborted();
+    const failure = this.control.readAhead?.failure;
+    if (failure !== undefined) throw this.helloFailure(failure);
     this.phase = "ready";
     return this;
   }
@@ -438,6 +459,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     const reply = this.nextControl();
     void this.control.sendHeader(value).catch((reason: unknown) => {
+      if (
+        this.phase === "hello" &&
+        reason instanceof NodeControlClosedError &&
+        this.control.readAhead?.failure === reason
+      )
+        return;
       this.transportClosed(wasmStreamCause(reason), {
         control: "Control write failed",
       });
@@ -479,6 +506,10 @@ class TunnelSessionImpl implements NodeTunnelSession {
     signal.throwIfAborted();
     this.phase = "hello";
     void this.receiveControl().catch((reason: unknown) => {
+      if (this.phase === "hello") {
+        this.close("Control stream closed", "abort", this.helloFailure(reason));
+        return;
+      }
       this.transportClosed(wasmStreamCause(reason), {
         control: "Control stream closed",
       });

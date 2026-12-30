@@ -248,6 +248,7 @@ function wrapBiStream(
   let readFinished = false;
   let writeFinished = false;
   let resetCause: unknown;
+  let input!: ReadableStreamDefaultController<Uint8Array>;
   const closeListeners: (() => void)[] = [];
   const notifyClosed = () => {
     if (closed) return;
@@ -282,6 +283,9 @@ function wrapBiStream(
   };
 
   const readable = new ReadableStream<Uint8Array>({
+    start(controller) {
+      input = controller;
+    },
     async pull(controller) {
       // A failed write can reset the receive half between fragments of OPEN.
       // Reading the removed half would turn the failure into a clean EOF.
@@ -291,6 +295,7 @@ function wrapBiStream(
       }
       try {
         const chunk = await bi.readChunk(DEFAULT_READ_CHUNK_BYTES);
+        if (readFinished) return;
         if (chunk === undefined) {
           readFinished = true;
           if (writeFinished) notifyClosed();
@@ -299,7 +304,7 @@ function wrapBiStream(
         }
         controller.enqueue(chunk);
       } catch (error) {
-        controller.error(failStream(error));
+        if (!readFinished) controller.error(failStream(error));
       }
     },
     cancel() {
@@ -333,6 +338,19 @@ function wrapBiStream(
   return {
     readable,
     writable,
+    readAhead: {
+      get failure() {
+        return resetCause;
+      },
+      finish(error) {
+        if (closed) return;
+        resetCause = error;
+        if (readFinished) return;
+        readFinished = true;
+        // Closing keeps queued bytes. error() would discard a buffered reply.
+        input.close();
+      },
+    },
     abort() {
       abortStream();
     },
