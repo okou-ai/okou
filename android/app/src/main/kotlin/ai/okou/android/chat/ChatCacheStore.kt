@@ -47,6 +47,19 @@ private const val HISTORY_RECORD_BATCH_SIZE = 128
 private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
+internal data class CachedArtifactItem(
+    val id: String,
+    val title: String,
+    val kind: String,
+    val createdAt: Long,
+)
+
+internal data class CachedArtifactCatalog<T>(
+    val items: List<T>,
+    val nextCursor: String?,
+    val confirmedAt: Long,
+)
+
 internal data class ArtifactCatalogPrefix(
     val confirmedAt: Long,
     val nextCursor: String?,
@@ -353,8 +366,8 @@ internal constructor(
 
         internal suspend fun <T> readArtifactCatalog(
             threadId: String,
-            decode: (ChatArtifactCatalogRecord, List<ChatArtifactItemRecord>) -> T,
-        ): T? =
+            decode: (CachedArtifactItem) -> T,
+        ): CachedArtifactCatalog<T>? =
             withContext(dispatcher) {
                 val pending = catalogRemovals.snapshot(key)
                 readSnapshot(this@Lease) { dao ->
@@ -364,16 +377,21 @@ internal constructor(
                     val items = dao.artifactItems(key, threadId)
                     if (pending.artifacts.isNotEmpty() && items.any { it.id in pending.artifacts })
                         return@readSnapshot null
-                    decode(catalog, items)
+                    CachedArtifactCatalog(
+                        items.map {
+                            decode(CachedArtifactItem(it.id, it.title, it.kind, it.createdAt))
+                        },
+                        catalog.nextCursor,
+                        catalog.confirmedAt,
+                    )
                 }
             }
 
-        internal suspend fun writeArtifactCatalog(
+        internal suspend fun <T> writeArtifactCatalog(
             threadId: String,
-            confirmedAt: Long,
-            nextCursor: String?,
+            catalog: CachedArtifactCatalog<T>,
             appendedTo: ArtifactCatalogPrefix?,
-            records: (scope: String, start: Int) -> List<ChatArtifactItemRecord>,
+            encode: (T) -> CachedArtifactItem,
         ) {
             withContext(dispatcher) {
                 catalogRemovals.save(key, threadId) { pending ->
@@ -405,11 +423,24 @@ internal constructor(
                                 key,
                                 threadId,
                                 authorization,
-                                confirmedAt,
-                                nextCursor,
+                                catalog.confirmedAt,
+                                catalog.nextCursor,
                             ),
                         )
-                        dao.putArtifactItems(records(key, previousSize))
+                        val rows =
+                            (previousSize until catalog.items.size).map { position ->
+                                val item = encode(catalog.items[position])
+                                ChatArtifactItemRecord(
+                                    key,
+                                    threadId,
+                                    position,
+                                    item.id,
+                                    item.title,
+                                    item.kind,
+                                    item.createdAt,
+                                )
+                            }
+                        dao.putArtifactItems(rows)
                         true
                     }
                 }
