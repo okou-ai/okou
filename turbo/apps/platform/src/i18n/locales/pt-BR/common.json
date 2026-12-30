@@ -766,6 +766,43 @@
     },
     "homeLink": "Ir para a página inicial do {{brandName}}",
     "loading": "Carregando autenticação",
+    "mcp": {
+      "agents": {
+        "prompt": "Use o Okou para conectar meu Mac mini e ver no que o agente de programação está trabalhando no projeto da minha loja.",
+        "tab": "Agentes",
+        "target": "Agente remoto",
+        "title": "Acompanhe um agente remoto"
+      },
+      "approveApp": "Você precisará autorizar a Vercel separadamente.",
+      "approveComputer": "Você precisará aprovar a conexão no Mac mini.",
+      "apps": {
+        "prompt": "Use o Okou para conectar a Vercel e verificar se minha última implantação em produção foi concluída com sucesso.",
+        "tab": "6.000+ apps",
+        "target": "Seus apps",
+        "title": "Trabalhe com mais de 6.000 apps"
+      },
+      "client": "seu cliente MCP",
+      "computer": {
+        "prompt": "Use o Okou para conectar meu Mac mini e mostrar os três processos que mais consomem CPU.",
+        "tab": "Computador",
+        "target": "Mac mini",
+        "title": "Controle seu outro computador"
+      },
+      "examples": "Exemplos de tarefas",
+      "files": {
+        "prompt": "Use o Okou para conectar meu Mac mini e listar as três capturas de tela mais recentes na mesa.",
+        "tab": "Arquivos",
+        "target": "Arquivos remotos",
+        "title": "Encontre arquivos em outro computador"
+      },
+      "leave": "Continuar pela web",
+      "leaveDescription": "A solicitação de conexão será encerrada. Você pode configurar o Okou pela web sem dar acesso ao app.",
+      "leaveTitle": "Continuar pela web?",
+      "paste": "Cole em {{client}} após autorizar",
+      "service": "{{brandName}} MCP",
+      "stay": "Ficar aqui",
+      "web": "Continuar no Okou pela web"
+    },
     "theme": {
       "darkEnabled": "Tema escuro ativado",
       "lightEnabled": "Tema claro ativado"
