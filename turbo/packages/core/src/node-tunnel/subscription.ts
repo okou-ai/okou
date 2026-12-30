@@ -1,4 +1,4 @@
-import { NodeTunnelError } from "./session";
+import { NodePeerClosedError, NodeTunnelError } from "./session";
 
 type SubscriptionService = "svc:agent:context" | "svc:resources";
 type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
@@ -71,10 +71,14 @@ export function createNodeSubscription(
     // A local reset can also reject with a protocol error. Decide ownership
     // here, before releasing the session can trigger another cancellation.
     const ownerClosed = signal.aborted;
-    if (!ownerClosed && cause instanceof NodeTunnelError) {
+    let kind: StreamCause;
+    if (cause instanceof NodePeerClosedError) {
+      kind = cause.closeCause;
+    } else if (!ownerClosed && cause instanceof NodeTunnelError) {
       throw cause;
+    } else {
+      kind = streamCause(phase, cause);
     }
-    const kind = streamCause(phase, cause);
     // The publisher can disappear between welcome and the first request.
     if (!ownerClosed && phase === "opening" && publisherClosed(service, kind)) {
       return null;

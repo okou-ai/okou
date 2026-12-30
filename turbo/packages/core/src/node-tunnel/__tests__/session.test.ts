@@ -751,7 +751,7 @@ describe("node tunnel session", () => {
           stream.reset();
           return;
         }
-        return stream.sendHeader({ type: "error", code: "refused" });
+        return stream.sendHeader({ type: "error", code: "node_shutdown" });
       },
       { ...WELCOME, kind: "sandbox", services: [service] },
     );
@@ -764,9 +764,41 @@ describe("node tunnel session", () => {
     await expect(open()).rejects.toMatchObject({
       diagnostics: { service, phase: "opening", owner_closed: false },
     });
-    await expect(open()).rejects.toMatchObject({ code: "refused" });
+    await expect(open()).rejects.toMatchObject({ code: "node_shutdown" });
     session.close();
   });
+
+  it.each([
+    { reason: "closed by peer: publication_withdrawn (code 0)", quiet: true },
+    { reason: "closed by peer: shutdown (code 403)", quiet: true },
+    { reason: "closed by peer: access_revoked (code 403)", quiet: false },
+    { reason: "closed by peer: shutdown (code 0)", quiet: false },
+  ])(
+    "handles $reason before the first diagnostics OPEN",
+    async ({ reason, quiet }) => {
+      const service = "svc:agent:context";
+      const link = fakeNode(undefined, {
+        ...WELCOME,
+        kind: "sandbox",
+        services: [service],
+      });
+      const session = await start(link);
+      link.close(reason);
+      await session.closed;
+      const { signal } = new AbortController();
+      const subscription = createNodeSubscription(service, signal);
+      const result = subscription.open(session.openStream(service, { signal }));
+      if (quiet) {
+        await expect(result).resolves.toBeNull();
+      } else {
+        await expect(result).rejects.toMatchObject({
+          name: "NodeSubscriptionError",
+          diagnostics: { phase: "opening", opening_cause: "peer_closed" },
+        });
+      }
+      expect(link.streamCount).toBe(0);
+    },
+  );
 
   it("refuses new streams after GOAWAY", async () => {
     const link = fakeNode();

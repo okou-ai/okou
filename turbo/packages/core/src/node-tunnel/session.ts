@@ -60,6 +60,41 @@ export class NodeShutdownError extends NodeTunnelError {
   }
 }
 
+// The connection or its control reader can close before the first openStream.
+// A peer's protocol error frame cannot supply this transport classification.
+export class NodePeerClosedError extends NodeTunnelError {
+  constructor(
+    readonly closeCause:
+      "node_shutdown" | "publication_withdrawn" | "peer_closed",
+  ) {
+    super("internal", "Tunnel link closed after startup");
+  }
+}
+
+const SHUTDOWN_CLOSE = "closed by peer: shutdown (code 403)";
+
+function peerCloseError(reason: unknown) {
+  if (
+    reason === SHUTDOWN_CLOSE ||
+    reason === "iroh-wasm stream read error: node_shutdown"
+  ) {
+    return new NodePeerClosedError("node_shutdown");
+  }
+  if (
+    reason === "closed by peer: publication_withdrawn (code 0)" ||
+    reason === "iroh-wasm stream read error: publication_withdrawn"
+  ) {
+    return new NodePeerClosedError("publication_withdrawn");
+  }
+  if (
+    reason === "iroh-wasm stream read error: peer_closed" ||
+    (typeof reason === "string" && reason.startsWith("closed by peer: "))
+  ) {
+    return new NodePeerClosedError("peer_closed");
+  }
+  return undefined;
+}
+
 export interface NodeTunnelStream {
   readonly readable: ReadableStream<Uint8Array>;
   readonly writable: WritableStream<Uint8Array>;
@@ -314,7 +349,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       (reason) => {
         if (this.shutdown) return;
         // WASM exposes QUIC closes as text. Revocation also uses code 403.
-        if (this.pending && reason === "closed by peer: shutdown (code 403)") {
+        if (this.pending && reason === SHUTDOWN_CLOSE) {
           const error = new NodeShutdownError(
             this.starting ? "hello" : "reauth",
           );
@@ -325,10 +360,15 @@ class TunnelSessionImpl implements NodeTunnelSession {
         if (!this.starting) {
           // Keep an interrupted renewal's error. A new stream can race the
           // disconnect even before the caller resumes from connect().
-          this.close(
-            this.pending ? reason : "Tunnel link closed after startup",
-            "abort",
-          );
+          if (this.pending) {
+            this.close(reason, "abort");
+          } else {
+            this.close(
+              "Tunnel link closed after startup",
+              "abort",
+              peerCloseError(reason),
+            );
+          }
           return;
         }
         const openFailure = this.abortOpen && link.openFailure;
@@ -437,8 +477,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
     this.throwIfClosed();
     signal.throwIfAborted();
-    void this.receiveControl().catch(() => {
-      this.close("Control stream closed", "abort");
+    void this.receiveControl().catch((reason: unknown) => {
+      this.close(
+        "Control stream closed",
+        "abort",
+        this.starting || this.pending ? undefined : peerCloseError(reason),
+      );
     });
     const message = await this.request({
       type: "hello",
