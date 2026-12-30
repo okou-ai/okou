@@ -91,7 +91,7 @@ export function OAuthConsentPage({
                 request &&
                   surfaceVariants({
                     className:
-                      "overflow-hidden min-[52rem]:col-start-2 min-[52rem]:row-span-4 min-[52rem]:row-start-1",
+                      "order-1 overflow-hidden min-[52rem]:order-none min-[52rem]:col-start-2 min-[52rem]:row-span-4 min-[52rem]:row-start-1",
                   }),
               )}
             >
@@ -112,7 +112,7 @@ export function OAuthConsentPage({
               )}
             </div>
             {request && (
-              <div className="flex min-w-0 justify-center min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:justify-start min-[52rem]:pt-4">
+              <div className="order-3 flex min-w-0 justify-center min-[52rem]:order-none min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:justify-start min-[52rem]:pt-4">
                 <ContinueOnWeb />
               </div>
             )}

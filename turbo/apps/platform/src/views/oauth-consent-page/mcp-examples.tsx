@@ -161,7 +161,7 @@ export function McpExamples({
   const activeCopy = useExampleCopy(activeTab);
 
   return (
-    <aside className="group/showcase min-w-0 min-[52rem]:col-start-1 min-[52rem]:row-start-2">
+    <aside className="group/showcase order-2 min-w-0 min-[52rem]:order-none min-[52rem]:col-start-1 min-[52rem]:row-start-2">
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
@@ -221,19 +221,19 @@ function ExampleTabTrigger({
   return (
     <TabsTrigger
       value={id}
-      className="relative h-auto min-h-9 min-w-0 overflow-hidden rounded-lg bg-gray-200/45 px-3.5 py-1.5 text-sm font-medium whitespace-normal text-muted-foreground hover:bg-gray-200/75 hover:text-foreground data-active:bg-gray-200 data-active:text-foreground dark:bg-muted/40 dark:hover:bg-muted/70 dark:data-active:bg-muted"
+      className="relative h-auto min-h-9 min-w-0 overflow-hidden rounded-lg border border-transparent bg-gray-200/45 px-3.5 py-1.5 text-sm font-medium whitespace-normal text-muted-foreground hover:bg-gray-200/75 hover:text-foreground data-active:border-border/60 data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:bg-muted/40 dark:hover:bg-muted/70 dark:data-active:bg-card"
     >
       {copy.tab}
       {isActive && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-foreground/10"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary/15"
         >
           <span
             key={`${id}-${autoPlay ? "auto" : "static"}`}
             onAnimationEnd={onAdvance}
             className={cn(
-              "block h-full w-full origin-left rounded-full bg-foreground/65",
+              "block h-full w-full origin-left rounded-full bg-primary",
               autoPlay &&
                 "motion-safe:animate-mcp-tab-progress group-hover/showcase:[animation-play-state:paused] group-focus-within/showcase:[animation-play-state:paused]",
             )}
