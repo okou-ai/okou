@@ -113,11 +113,11 @@ test("paid-tools-settings-003 only Image generation is locked during its confirm
     ]) {
       const toggle = tool.getByRole("switch", { name });
       expect(toggle).toBeChecked();
-      expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+      expect(toggle).not.toHaveAttribute("aria-readonly", "true");
     }
     const finance = tool.getByRole("switch", { name: "Financial data" });
     expect(finance).not.toBeChecked();
-    expect(finance).not.toHaveAttribute("aria-disabled", "true");
+    expect(finance).not.toHaveAttribute("aria-readonly", "true");
   };
   await waitFor(() => {
     return expect(model).toBeEnabled();
@@ -127,7 +127,9 @@ test("paid-tools-settings-003 only Image generation is locked during its confirm
   click(image);
   await reading.promise;
   await tool.findByText("Saving…");
-  expect(image).toHaveAttribute("aria-disabled", "true");
+  // The switch shows the choice at once and holds it until it is confirmed.
+  expect(image).not.toBeChecked();
+  expect(image).toHaveAttribute("aria-readonly", "true");
   expect(model).toBeEnabled();
   checkOthers();
   confirmation.resolve();
@@ -135,7 +137,7 @@ test("paid-tools-settings-003 only Image generation is locked during its confirm
     return expect(model).toBeDisabled();
   });
   expect(image).not.toBeChecked();
-  expect(image).not.toHaveAttribute("aria-disabled", "true");
+  expect(image).not.toHaveAttribute("aria-readonly", "true");
   checkOthers();
   click(image);
   await waitFor(() => {
@@ -711,7 +713,7 @@ test.each([
     }
   },
 );
-test("paid-tools-settings-025 tool cards show the switches and save the selected image model", async () => {
+test("paid-tools-settings-025 tool rows show the switches and save the selected image model", async () => {
   const saved = context.mocks.deferred<ImageModel | null>();
   context.mocks.api(
     userModelPreferenceContract.updateImageModel,
@@ -742,4 +744,91 @@ test("paid-tools-settings-025 tool cards show the switches and save the selected
   await waitFor(() => {
     return expect(model).toBeEnabled();
   });
+});
+test("paid-tools-settings-026 a rejected change returns the switch and explains the failure in its row", async () => {
+  const saving = context.mocks.deferred<void>();
+  context.mocks.api(paidToolsContract.update, async ({ respond }) => {
+    await saving.promise;
+    return respond(500, {
+      error: { code: "SAVE_FAILED", message: "Tool service unavailable" },
+    });
+  });
+  const settings = within(await openTools());
+  const web = await settings.findByRole("switch", { name: "Web search" });
+  await waitFor(() => {
+    return expect(web).toBeChecked();
+  });
+  click(web);
+  await settings.findByText(
+    "Supported subscriptions still use their own web search.",
+  );
+  expect(web).not.toBeChecked();
+  saving.resolve();
+  await settings.findByText("Your change was not saved.");
+  expect(web).toBeChecked();
+});
+test("paid-tools-settings-027 tools sit under their job and a new Router family still gets a row", async () => {
+  const settings = within(await openTools());
+  await settings.findByRole("switch", { name: "Financial data" });
+  const group = (name: string) => {
+    return within(settings.getByRole("list", { name }));
+  };
+  expect(
+    group("Everyday").getByRole("switch", { name: "Web search" }),
+  ).toBeChecked();
+  expect(
+    group("Customers and markets").getByRole("switch", {
+      name: "Financial data",
+    }),
+  ).toBeChecked();
+  expect(
+    group("More tools").getByRole("switch", { name: "People search" }),
+  ).toBeChecked();
+});
+test("paid-tools-settings-028 a failed catalog keeps Okou's own tools usable and can be loaded again", async () => {
+  let available = false;
+  context.mocks.http.post(/\/mcp$/u, () => {
+    if (!available) {
+      return new HttpResponse(null, { status: 503 });
+    }
+    return HttpResponse.json({
+      result: {
+        tools: [
+          {
+            name: "finance_quote",
+            inputSchema: { type: "object" },
+            _meta: { "ai.okou/data": { family: "finance" } },
+          },
+        ],
+        _meta: {
+          "ai.okou/data": {
+            families: [
+              {
+                id: "finance",
+                title: { "en-US": "Financial data" },
+                description: { "en-US": "Look up quotes." },
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+  const settings = await openTools();
+  const tools = within(settings);
+  await tools.findByText("Some tools could not be loaded.");
+  expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
+  available = true;
+  click(getAction("button", "Try again", settings));
+  await expect(
+    tools.findByRole("switch", { name: "Financial data" }),
+  ).resolves.toBeChecked();
+});
+test("paid-tools-settings-029 the usage link leads from Tools to the credit usage records", async () => {
+  const settings = await openTools();
+  click(await findAction("button", "View usage", settings));
+  await within(settings).findByRole("heading", { name: "Credit usage" });
+  expect(new URL(location.href).searchParams.get("settings")).toBe(
+    "usage-records",
+  );
 });

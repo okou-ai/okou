@@ -6452,10 +6452,16 @@
       }
     },
     "paidTools": {
-      "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
-      "descriptionWithNativeFallback": "これらのツールは必要に応じて組み込みクレジットを自動で使用します。オフにすると Okou のツールは使われませんが、対応するサブスクリプションでは独自のツールを使用できます。",
+      "catalogError": "一部のツールを読み込めませんでした。",
+      "covers": "対象：{{platforms}}",
+      "description": "Okou はタスクに必要なときにこれらのツールを自動で使い、クレジットを消費します。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
-      "imageGenerationDescription": "Okou クレジットで画像を生成します。オフにすると、対応するサブスクリプションでは独自の画像ツールを使用します。",
+      "groups": {
+        "customers": "顧客と市場",
+        "everyday": "日常",
+        "marketing": "マーケティングと競合",
+        "more": "その他のツール"
+      },
       "imageModel": {
         "flux": "素材の質感を生かした商品写真や広告",
         "gptImage": "複雑な構図や細かなレイアウトの指定",
@@ -6473,19 +6479,23 @@
       "loadError": "ツールの設定を読み込めませんでした。",
       "loading": "ツールの設定を読み込み中…",
       "openSettings": "設定を開く",
+      "retry": "再試行",
       "saveError": "変更を保存できませんでした。",
       "saving": "保存中…",
       "title": "組み込みツール",
       "tools": {
         "image-generation": {
           "description": "組み込みモデルで画像を生成します。",
-          "name": "画像生成"
+          "name": "画像生成",
+          "offDescription": "対応するサブスクリプションでは、引き続き独自の画像ツールを使用します。"
         },
         "web-search": {
           "description": "ウェブで最新の情報を検索します。",
-          "name": "ウェブ検索"
+          "name": "ウェブ検索",
+          "offDescription": "対応するサブスクリプションでは、引き続き独自のウェブ検索を使用します。"
         }
-      }
+      },
+      "viewUsage": "使用量を見る"
     },
     "preferences": {
       "appearance": {
