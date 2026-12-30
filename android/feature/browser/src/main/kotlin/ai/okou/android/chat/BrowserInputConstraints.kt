@@ -21,16 +21,20 @@ private fun decimal(value: String?): BigDecimal? =
 private fun BigDecimal.onStep(base: BigDecimal, step: BigDecimal): Boolean =
     (this - base).remainder(step).signum() == 0
 
+// Blink's StepRange::AcceptableError permits 1 / 2^24 of a step for number inputs.
+private val numberStepToleranceFraction = BigDecimal.ONE.divide(BigDecimal(1 shl 24))
+
 internal fun BrowserUserActionControl.validBrowserNumber(value: String): Boolean {
     val number = decimal(value) ?: return false
     val minimum = decimal(min)
     val maximum = decimal(max)
     if (minimum != null && number < minimum || maximum != null && number > maximum) return false
     // Without min, HTML may use an unseen value attribute as its step base.
+    if (minimum == null || step.equals("any", ignoreCase = true)) return true
     val increment = decimal(step)?.takeIf { it.signum() > 0 } ?: BigDecimal.ONE
-    return minimum == null ||
-        step.equals("any", ignoreCase = true) ||
-        number.onStep(minimum, increment)
+    val remainder = (number - minimum).remainder(increment)
+    val tolerance = increment * numberStepToleranceFraction
+    return remainder <= tolerance || increment - remainder <= tolerance
 }
 
 internal fun BrowserUserActionControl.validBrowserText(value: String): Boolean {
