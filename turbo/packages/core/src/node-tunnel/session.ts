@@ -331,6 +331,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
           // disconnect even before the caller resumes from connect().
           this.close(
             this.pending ? reason : "Tunnel link closed after startup",
+            "abort",
           );
           return;
         }
@@ -377,7 +378,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private async receiveControl(): Promise<void> {
     while (!this.shutdown) {
       const message = await this.control.readControl();
-      if (!message) return this.close("Control stream closed");
+      if (!message) return this.close("Control stream closed", "abort");
       if (message.type === "goaway") this.draining = true;
       else if (message.type === "homeRelay" && this.networkStats) {
         // Notifications never consume a pending handshake or reauth response.
@@ -543,7 +544,9 @@ class TunnelSessionImpl implements NodeTunnelSession {
     const pending = this.pending;
     this.pending = undefined;
     pending?.reject(error ?? new NodeTunnelError("internal", reason));
-    this.link.close(reason, pending ? "abort" : mode);
+    // The owner can close during reauth. A pending reply alone does not
+    // mean the session failed and interrupted the other streams.
+    this.link.close(reason, mode);
   }
 
   private nextControl(): Promise<Record<string, unknown>> {

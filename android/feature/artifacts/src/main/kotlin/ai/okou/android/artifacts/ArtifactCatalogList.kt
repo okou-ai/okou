@@ -130,7 +130,6 @@ fun ArtifactCatalogBody(
     filterFocus: FocusRequester,
     onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     modifier: Modifier = Modifier,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val inputMode = LocalInputModeManager.current
     val filter = query.filter
@@ -209,12 +208,6 @@ fun ArtifactCatalogBody(
                 failure,
                 Modifier.fillMaxWidth().weight(1f).pageBottomInset(),
             )
-            return@Column
-        }
-        if (page == null && startupRecovery != null) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                startupRecovery()
-            }
             return@Column
         }
         val showSkeleton =

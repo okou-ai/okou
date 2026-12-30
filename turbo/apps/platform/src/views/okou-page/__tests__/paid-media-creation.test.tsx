@@ -245,12 +245,7 @@ test("Image model guidance shows model uses and explains native fallback in the 
   click(await findFastControl("button", "Tools", settings));
   await expect(
     within(settings).findByText(
-      "These tools use built-in credits automatically when needed. Turn one off to stop using Okou's tool; supported subscriptions may still use their own.",
-    ),
-  ).resolves.toBeInTheDocument();
-  await expect(
-    within(settings).findByText(
-      "Generate images with Okou credits. When off, supported subscriptions use their own image tool.",
+      "Supported subscriptions still use their own image tool.",
     ),
   ).resolves.toBeInTheDocument();
 });

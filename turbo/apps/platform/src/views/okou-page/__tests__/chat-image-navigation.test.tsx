@@ -1108,7 +1108,7 @@ test("The chat panel toggle leaves image dialogs dismissible", async () => {
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     featureSwitches: {
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
       [FeatureSwitchKey.ImagePreviewMode]: true,
     },
   });

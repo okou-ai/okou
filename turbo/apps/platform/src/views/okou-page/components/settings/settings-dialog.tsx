@@ -37,7 +37,7 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { workspaceSidebar$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
 import { Link } from "../../../router/link.tsx";
 import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
@@ -68,7 +68,7 @@ import { BillingSection } from "./sections/billing-section.tsx";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
 import { DebugSection } from "./sections/debug-section.tsx";
-import { ToolsSection } from "./sections/paid-tools-section.tsx";
+import { ToolsSection, ToolUsageLink } from "./sections/paid-tools-section.tsx";
 import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
@@ -299,20 +299,15 @@ const STATIC_SECTION_META = {
 function sectionMetaFor(
   section: SettingsSection,
   showUsageDashboard: boolean,
-  showImageNativeCopy = false,
 ): { title: string; description: string } {
   if (section === "tools") {
     return {
       title: i18n.t(($) => {
         return $.settings.dialog.sections.tools.title;
       }),
-      description: showImageNativeCopy
-        ? i18n.t(($) => {
-            return $.settings.paidTools.descriptionWithNativeFallback;
-          })
-        : i18n.t(($) => {
-            return $.settings.paidTools.description;
-          }),
+      description: i18n.t(($) => {
+        return $.settings.paidTools.description;
+      }),
     };
   }
   if (section !== "usage-records") {
@@ -468,7 +463,7 @@ function SettingsDialogSession() {
 
 function WorkspaceDirectoryLinks() {
   const { t } = useTranslation();
-  const enabled = useGet(workspaceSidebar$);
+  const enabled = useGet(desktopWorkspaceMode$);
   return enabled ? (
     <>
       <Link
@@ -638,8 +633,6 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
-  const showImageNativeCopy =
-    features?.[FeatureSwitchKey.ImageModelGuidance] ?? false;
   const mac = useGet(thisMac$);
   const hiddenSections = switchedOffSections(showDebug, mac);
 
@@ -655,11 +648,7 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
-  const meta = sectionMetaFor(
-    resolvedSection,
-    showUsageDashboard,
-    showImageNativeCopy,
-  );
+  const meta = sectionMetaFor(resolvedSection, showUsageDashboard);
   const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
 
   return (
@@ -704,6 +693,7 @@ function SettingsDialog({
                   className={cn(
                     "flex min-h-7 items-center gap-2",
                     (resolvedSection === "my-okou" ||
+                      resolvedSection === "tools" ||
                       resolvedSection === "computers") &&
                       "max-sm:hidden",
                   )}
@@ -714,6 +704,12 @@ function SettingsDialog({
                 </div>
                 <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
                   {meta.description}
+                  {resolvedSection === "tools" && (
+                    <>
+                      {" "}
+                      <ToolUsageLink />
+                    </>
+                  )}
                 </p>
               </header>
             )}

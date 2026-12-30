@@ -272,8 +272,8 @@ fun ChatListScreen(
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
-    startupRecovery: @Composable (() -> Unit)?,
     ground: () -> Color,
+    startupFailed: Boolean = false,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -579,10 +579,10 @@ fun ChatListScreen(
         state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
     val firstLoadFailed =
         when {
-            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed
+            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed || startupFailed
             state.hasUsableList -> false
-            missingUnread -> state.indicatorsNonRetryableFailure
-            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
+            missingUnread -> state.indicatorsNonRetryableFailure || startupFailed
+            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry || startupFailed
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
     val skeletonVisible =
@@ -594,11 +594,9 @@ fun ChatListScreen(
                     missingUnread -> state.indicatorsSkeletonStartedAt
                     else -> state.listSkeletonStartedAt
                 }
-            if (startupRecovery != null && startedAt == null) false
-            else
-                key(state.filter) {
-                    rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
-                }
+            key(state.filter) {
+                rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
+            }
         }
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
@@ -779,7 +777,6 @@ fun ChatListScreen(
                         }
                         if (inlineControls != null) inlineControls()
                         else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
-                        startupRecovery?.invoke()
                         if (!hasUsableList && skeletonVisible) {
                             OkouLoadingRow(
                                 stringResource(R.string.chat_loading),

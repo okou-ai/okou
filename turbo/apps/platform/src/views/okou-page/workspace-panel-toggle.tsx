@@ -9,11 +9,8 @@ import {
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
-import {
-  panelPinEnabled$,
-  panelPinned$,
-  togglePanelPin$,
-} from "../../signals/route.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { panelPinned$, togglePanelPin$ } from "../../signals/route.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
@@ -64,7 +61,7 @@ export function WorkspacePanelToggle({
 
 function WorkspacePanelPin() {
   const { t } = useTranslation();
-  const enabled = useGet(panelPinEnabled$);
+  const enabled = useGet(desktopWorkspaceMode$);
   const pinned = useGet(panelPinned$);
   const toggle = useSet(togglePanelPin$);
   if (!enabled) {

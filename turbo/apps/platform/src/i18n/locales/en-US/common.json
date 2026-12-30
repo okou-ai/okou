@@ -6462,10 +6462,16 @@
       }
     },
     "paidTools": {
-      "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
-      "descriptionWithNativeFallback": "These tools use built-in credits automatically when needed. Turn one off to stop using Okou's tool; supported subscriptions may still use their own.",
+      "catalogError": "Some tools could not be loaded.",
+      "covers": "Covers {{platforms}}",
+      "description": "Okou picks these up when a task needs one. They use your credits.",
       "disabledForCreation": "{{tool}} is off for you",
-      "imageGenerationDescription": "Generate images with Okou credits. When off, supported subscriptions use their own image tool.",
+      "groups": {
+        "customers": "Customers and markets",
+        "everyday": "Everyday",
+        "growth": "Growth and competitors",
+        "more": "More tools"
+      },
       "imageModel": {
         "flux": "Product photos and detailed textures",
         "gptImage": "Complex layouts and detailed prompts",
@@ -6483,19 +6489,23 @@
       "loadError": "Your tool settings could not be loaded.",
       "loading": "Loading your tool settings…",
       "openSettings": "Open settings",
+      "retry": "Try again",
       "saveError": "Your change was not saved.",
       "saving": "Saving…",
       "title": "Built-in tools",
       "tools": {
         "image-generation": {
           "description": "Create images with built-in models.",
-          "name": "Image generation"
+          "name": "Image generation",
+          "offDescription": "Supported subscriptions still use their own image tool."
         },
         "web-search": {
           "description": "Find current information on the web.",
-          "name": "Web search"
+          "name": "Web search",
+          "offDescription": "Supported subscriptions still use their own web search."
         }
-      }
+      },
+      "viewUsage": "View usage"
     },
     "preferences": {
       "appearance": {

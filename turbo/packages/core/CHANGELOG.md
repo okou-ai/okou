@@ -17,6 +17,26 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1065.0](https://github.com/okou-ai/okou/compare/core-v8.1064.1...core-v8.1065.0) (2026-12-30)
+
+
+### Features
+
+* render subscription sign-in with ghostty and release google ai ([#61400](https://github.com/okou-ai/okou/issues/61400)) ([17c4182](https://github.com/okou-ai/okou/commit/17c41824e801514dede69be069af40104d004720))
+
+
+### Bug Fixes
+
+* **core:** return chat forms to beta ([#61422](https://github.com/okou-ai/okou/issues/61422)) ([66c67b9](https://github.com/okou-ai/okou/commit/66c67b9d7a84563e183969086592bfabe327e3f1))
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.127.0
+
 ## [8.1064.1](https://github.com/okou-ai/okou/compare/core-v8.1064.0...core-v8.1064.1) (2026-12-30)
 
 

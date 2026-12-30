@@ -6518,10 +6518,16 @@
       }
     },
     "paidTools": {
-      "description": "Questi strumenti consumano crediti integrati e Okou li usa automaticamente mentre lavora alle tue attività. Se disattivi uno strumento, Okou non lo userà.",
-      "descriptionWithNativeFallback": "Questi strumenti consumano automaticamente crediti integrati quando necessario. Disattivane uno per smettere di usare lo strumento di Okou; gli abbonamenti supportati possono comunque usare il proprio.",
+      "catalogError": "Impossibile caricare alcuni strumenti.",
+      "covers": "Include {{platforms}}",
+      "description": "Okou usa questi strumenti automaticamente quando un’attività li richiede. Consumano i tuoi crediti.",
       "disabledForCreation": "{{tool}} è disattivato per te",
-      "imageGenerationDescription": "Genera immagini con i crediti Okou. Quando è disattivato, gli abbonamenti supportati usano il proprio strumento per immagini.",
+      "groups": {
+        "customers": "Clienti e mercati",
+        "everyday": "Uso quotidiano",
+        "growth": "Crescita e concorrenti",
+        "more": "Altri strumenti"
+      },
       "imageModel": {
         "flux": "Foto di prodotti e texture dettagliate",
         "gptImage": "Impaginazioni complesse e istruzioni precise",
@@ -6539,19 +6545,23 @@
       "loadError": "Impossibile caricare le impostazioni.",
       "loading": "Caricamento delle impostazioni…",
       "openSettings": "Apri le impostazioni",
+      "retry": "Riprova",
       "saveError": "La modifica non è stata salvata.",
       "saving": "Salvataggio…",
       "title": "Strumenti integrati",
       "tools": {
         "image-generation": {
           "description": "Crea immagini con i modelli integrati.",
-          "name": "Generazione di immagini"
+          "name": "Generazione di immagini",
+          "offDescription": "Gli abbonamenti supportati continuano a usare il proprio strumento per immagini."
         },
         "web-search": {
           "description": "Trova informazioni aggiornate sul web.",
-          "name": "Ricerca web"
+          "name": "Ricerca web",
+          "offDescription": "Gli abbonamenti supportati continuano a usare la propria ricerca web."
         }
-      }
+      },
+      "viewUsage": "Vedi utilizzo"
     },
     "preferences": {
       "appearance": {

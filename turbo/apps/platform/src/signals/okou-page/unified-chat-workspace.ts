@@ -4,7 +4,7 @@ import {
   refreshWorkspaceLayout$,
 } from "../chat-page/workspace-layout.ts";
 
-import { workspaceSidebar$ } from "./workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "./workspace-sidebar-mode.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import {
   detach,
@@ -73,7 +73,7 @@ export const chatListWidth$ = computed((get) => {
   const stored = Number(get(chatListWidthStorage.get$));
   return Number.isFinite(stored) && stored > 0
     ? clampChatListWidth(stored)
-    : get(workspaceSidebar$)
+    : get(desktopWorkspaceMode$)
       ? 288
       : CHAT_LIST_DEFAULT_WIDTH;
 });
@@ -81,7 +81,7 @@ export const chatListWidth$ = computed((get) => {
 // The single sidebar may be narrower than its saved preference to leave
 // space for the editor. Both dividers start at the actual painted position.
 export const readChatListWidth$ = command(({ get }, element: HTMLElement) => {
-  if (get(workspaceSidebar$)) {
+  if (get(desktopWorkspaceMode$)) {
     const list = element
       .closest('[data-slot="workspace-sheet"]')
       ?.querySelector('[data-sidebar-layout-owner="chat-list"]');
