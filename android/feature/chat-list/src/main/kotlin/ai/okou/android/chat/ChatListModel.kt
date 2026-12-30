@@ -2121,6 +2121,12 @@ class ChatListModel(
         indicatorRetry.cancelTimer()
         val retryScope = listReadScope.takeIf { needsListRead }
         val feedbackScope = visibleListFeedbackScope
+        val verifyInvalidatedCursors = verifyAllCursors || (needsListRead && readCursorChanged)
+        if (needsListRead) {
+            indicatorsInvalidated = false
+            readCursorChanged = false
+            immediateIndicators = false
+        }
         val previous = mutable.value
         mutable.value =
             previous.copy(
@@ -2134,7 +2140,6 @@ class ChatListModel(
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 var writeReads = emptyList<IndicatorWriteRead>()
-                var verifyInvalidatedCursors = verifyAllCursors
                 try {
                     var verifyRead: ((String) -> Boolean)? = null
                     if (afterWrite) {
@@ -2146,11 +2151,6 @@ class ChatListModel(
                             writeReads.any { it.verifyPendingRead?.invoke(id) == true }
                         }
                     }
-                    // This request starts after any queued invalidation, so it covers both.
-                    verifyInvalidatedCursors = verifyInvalidatedCursors || readCursorChanged
-                    indicatorsInvalidated = false
-                    readCursorChanged = false
-                    immediateIndicators = false
                     indicatorsStartedAt = monotonicMillis()
                     val eligible = readMutations.beginIndicatorRead()
                     val result = service.indicators()
@@ -2194,6 +2194,7 @@ class ChatListModel(
                                 indicatorRetry.reset()
                             }
                             if (needsListRead && retryScope !== listReadScope) {
+                                if (verifyInvalidatedCursors) readCursorChanged = true
                                 inactiveIndicatorsFailureState(state)
                             } else {
                                 state.copy(
@@ -2204,7 +2205,6 @@ class ChatListModel(
                                         if (
                                             (!afterWrite ||
                                                 writeReads.any { it.showFailureFeedback }) &&
-                                                (!needsListRead || retryScope === listReadScope) &&
                                                 feedbackScope != null &&
                                                 feedbackScope === visibleListFeedbackScope
                                         )
@@ -2224,8 +2224,7 @@ class ChatListModel(
                                 // are.
                                 indicatorsRefreshFailureOrder =
                                     if (
-                                        !afterWrite &&
-                                            indicatorRetry.failures == listRetryProgressThreshold &&
+                                        indicatorRetry.failures == listRetryProgressThreshold &&
                                             state.filter == ChatListFilter.Unread &&
                                             state.hasUsableList &&
                                             feedbackScope != null &&

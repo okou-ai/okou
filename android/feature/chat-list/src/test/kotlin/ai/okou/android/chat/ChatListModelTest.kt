@@ -2041,6 +2041,42 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun immediateManualRetryBeforeQueuedIndicatorReadStartsStillRunsOnFailure() =
+        refreshedModelTest { service, model ->
+            var statusCalls = 0
+            service.statusRead = {
+                when (++statusCalls) {
+                    1 -> throw httpError(503)
+                    else -> EmptyIndicators
+                }
+            }
+            model.refreshIndicators()
+            model.retryListReads()
+            runCurrent()
+            assertEquals(2, statusCalls)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
+        }
+
+    @Test
+    fun supersededNonRetryableReadPreservesCursorVerificationOnManualRetry() =
+        refreshedModelTest(HeldIndicatorsService().apply { loseWriteResponses = true }) {
+            service,
+            model ->
+            runRowAction(model, Action.MarkRead)
+            reject(service.reads[0], httpError(503))
+            advanceAndRun(1_000)
+            model.requestIndicators(immediate = true, verifyReadCursors = true)
+            advanceAndRun(2_000)
+            assertEquals(2, service.reads.size)
+            runStep { model.retryListReads() }
+            reject(service.reads[1], httpError(400))
+            assertEquals(3, service.reads.size)
+            complete(service.reads[2], EmptyIndicators)
+            assertEquals(listOf(CHAT_PERSONAL), service.cursorReads)
+            assertFalse(model.isUnread(CHAT_PERSONAL))
+        }
+
+    @Test
     fun unmuteAcknowledgesReadBeforeItsWriteAndRetainsANewerUnreadIntent() {
         val oldStatus = deferred<Indicators>()
         val nextStatus = deferred<Indicators>()
