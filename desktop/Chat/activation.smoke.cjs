@@ -11,7 +11,13 @@ const { app, BrowserWindow, Menu, session } = require("electron");
 const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle) {
-  await checkChat(bundle, "activation", 0, ["reopened", "native-menu", "closed"]);
+  await checkChat(bundle, "activation", 0, [
+    "reopened",
+    "native-menu",
+    "quit-okou",
+  ]);
+  await checkChat(bundle, "dock-quit", 0, ["quit-okou"]);
+  await checkChat(bundle, "host-stop", 0, []);
   await checkChat(bundle, "auth", 0, ["auth-failed"]);
   await checkChat(bundle, "renderer", 1, ["failed"]);
   await checkChat(bundle, "load", 1, ["failed"]);
@@ -35,6 +41,10 @@ async function checkChat(bundle, scenario, exitCode, expected) {
       };
       chat.stdin.write(JSON.stringify(config) + "\n");
     } else if (line === "ready") {
+      if (scenario === "host-stop") {
+        chat.stdin.end();
+        continue;
+      }
       app.setActivationPolicy("accessory");
       assert.equal(app.dock.isVisible(), false);
       chat.stdin.write("chat-menu\nshow\n");
@@ -72,6 +82,12 @@ function runChat(scenario) {
     setImmediate(() => {
       assert.ok(app.dock.isVisible());
       assert.ok(Menu.getApplicationMenu().getMenuItemById("settings").enabled);
+      if (scenario === "dock-quit") {
+        win.close();
+        assert.equal(win.isVisible(), false);
+        app.quit();
+        return;
+      }
       if (scenario === "auth") {
         void win.webContents.executeJavaScript("window.okouDesktop.failed()");
         return;
@@ -97,7 +113,9 @@ function runChat(scenario) {
         assert.equal(command, "native-menu");
         assert.equal(app.dock.isVisible(), false);
         const items = Menu.getApplicationMenu().items[0].submenu.items;
-        items.find((item) => item.label === "Quit Chat").click();
+        const quit = items.find((item) => item.label === "Quit Okou");
+        assert.equal(quit.accelerator, "Command+Q");
+        quit.click();
       });
       process.stdout.write("reopened\n");
     });

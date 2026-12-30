@@ -621,7 +621,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard model != nil, !terminating else { return .terminateNow }
+    guard model != nil else { return .terminateNow }
+    guard !terminating else { return .terminateLater }
     terminating = true
     probeTimer?.cancel()
     chatViewer.reset()
@@ -1000,6 +1001,7 @@ extension AppDelegate {
   }
 
   private func openChatWindow(settings: Bool) {
+    guard !terminating else { return }
     guard let owner = model.chatIdentity else {
       showNativeWindow()
       return
