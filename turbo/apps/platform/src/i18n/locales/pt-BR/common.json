@@ -6748,6 +6748,27 @@
       "saveChanges": "Salvar alterações",
       "saving": "Salvando..."
     },
+    "shortcuts": {
+      "archive": "Arquivar ou desarquivar conversa",
+      "conflict": "Já usado por “{{action}}”. Tente outro atalho.",
+      "description": "Selecione um atalho para alterá-lo no {{system}}. A versão web sempre usa os padrões.",
+      "invalid": "Atalho reservado ou incompatível. Tente outra combinação.",
+      "modified": "Modificados",
+      "navigation": "Navegação",
+      "record": "Pressione o novo atalho",
+      "remove": "Remover atalho",
+      "rename": "Renomear conversa ou projeto",
+      "reset": "Restaurar {{binding}} para {{action}}",
+      "resetAll": "Redefinir tudo",
+      "resetBody": "Os atalhos padrão serão restaurados em todos os seus dispositivos com {{system}}.",
+      "resetTitle": "Redefinir todos os atalhos do {{system}}?",
+      "search": "Pesquisar atalhos",
+      "sidebar": "Pesquisar na barra lateral",
+      "title": "Atalhos",
+      "unassigned": "Não atribuído",
+      "unread": "Mostrar apenas conversas não lidas",
+      "web": "A versão web usa os atalhos padrão. Instale o Okou no computador para personalizá-los."
+    },
     "wallet": {
       "actionError": "Não foi possível concluir a ação. Verifique sua conexão, permita pop-ups e tente novamente.",
       "cards": {

@@ -136,6 +136,10 @@ function matchesShortcutKey(parsed: ParsedShortcut, e: KeyboardEventLike) {
     return eventDigit(e) === parsed.key;
   }
   const eventKey = e.key.toLowerCase();
+  // Option can produce a symbol instead of the letter the user recorded.
+  if (parsed.alt && !/^[a-z]$/.test(eventKey) && /^[a-z]$/.test(parsed.key)) {
+    return e.code?.toLowerCase() === "key" + parsed.key;
+  }
   if (
     parsed.shift &&
     SHIFTED_SYMBOL_KEYS[parsed.key] !== undefined &&

@@ -9,7 +9,7 @@ import {
 import type { SidebarChatThreadItemSignals } from "../../signals/chat-page/sidebar-chat-thread-item.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
 
 export function ThreadPinMoveMenuItems({
@@ -17,6 +17,7 @@ export function ThreadPinMoveMenuItems({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const enabled = useGet(pinnedThreadReorderEnabled$);
   const pinned = useGet(signals.pinned$);
@@ -35,33 +36,25 @@ export function ThreadPinMoveMenuItems({
     <>
       <DropdownMenuItem
         aria-label={upLabel}
-        aria-keyshortcuts={
-          GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp.ariaKeyShortcuts
-        }
+        aria-keyshortcuts={shortcuts.moveChatPinUp.ariaKeyShortcuts}
         onClick={() => {
           return detach(move(signals.threadId, -1, signal), Reason.DomCallback);
         }}
       >
         <ArrowUp size={16} />
         {upLabel}
-        <ChatThreadMenuShortcut
-          shortcut={GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp.binding}
-        />
+        <ChatThreadMenuShortcut shortcut={shortcuts.moveChatPinUp.binding} />
       </DropdownMenuItem>
       <DropdownMenuItem
         aria-label={downLabel}
-        aria-keyshortcuts={
-          GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown.ariaKeyShortcuts
-        }
+        aria-keyshortcuts={shortcuts.moveChatPinDown.ariaKeyShortcuts}
         onClick={() => {
           return detach(move(signals.threadId, 1, signal), Reason.DomCallback);
         }}
       >
         <ArrowDown size={16} />
         {downLabel}
-        <ChatThreadMenuShortcut
-          shortcut={GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown.binding}
-        />
+        <ChatThreadMenuShortcut shortcut={shortcuts.moveChatPinDown.binding} />
       </DropdownMenuItem>
     </>
   );

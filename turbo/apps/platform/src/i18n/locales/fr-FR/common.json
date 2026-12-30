@@ -6748,6 +6748,27 @@
       "saveChanges": "Enregistrer les modifications",
       "saving": "Enregistrement..."
     },
+    "shortcuts": {
+      "archive": "Archiver ou désarchiver une discussion",
+      "conflict": "Déjà utilisé pour « {{action}} ». Choisissez un autre raccourci.",
+      "description": "Sélectionnez un raccourci pour le modifier sous {{system}}. Le Web utilise toujours les valeurs par défaut.",
+      "invalid": "Ce raccourci est réservé ou incompatible. Essayez une autre combinaison.",
+      "modified": "Modifiés",
+      "navigation": "Navigation",
+      "record": "Appuyez sur le nouveau raccourci",
+      "remove": "Supprimer le raccourci",
+      "rename": "Renommer une discussion ou un projet",
+      "reset": "Rétablir {{binding}} pour {{action}}",
+      "resetAll": "Tout réinitialiser",
+      "resetBody": "Les raccourcis par défaut seront rétablis sur tous vos appareils sous {{system}}.",
+      "resetTitle": "Réinitialiser tous les raccourcis sous {{system}} ?",
+      "search": "Rechercher un raccourci",
+      "sidebar": "Rechercher dans la barre latérale",
+      "title": "Raccourcis",
+      "unassigned": "Non attribué",
+      "unread": "Afficher les discussions non lues uniquement",
+      "web": "Le Web utilise les raccourcis par défaut. Installez Okou sur votre ordinateur pour les personnaliser."
+    },
     "wallet": {
       "actionError": "Impossible de terminer cette action. Vérifie ta connexion, autorise les fenêtres pop-up et réessaie.",
       "cards": {

@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { openThreeColumnSearchDialog$ } from "../../signals/okou-page/sidebar-state.ts";
@@ -171,6 +171,7 @@ function SidebarSwitches() {
 }
 
 function SidebarSearch({ section }: { readonly section: SidebarSection }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const open = useSet(openThreeColumnSearchDialog$);
   const search = useGet(directorySearch$);
@@ -190,7 +191,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
       return $.artifacts.library.search;
     }),
   };
-  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar;
+  const shortcut = shortcuts.searchSidebar;
   const keys = (
     <span className="pointer-events-none flex shrink-0 gap-0.5" aria-hidden>
       {getShortcutParts(shortcut.binding).map((part) => {

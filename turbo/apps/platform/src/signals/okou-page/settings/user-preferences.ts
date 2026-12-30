@@ -1,3 +1,11 @@
+import {
+  editableShortcutPlatform,
+  resolveShortcuts,
+} from "../../../lib/global-keyboard-shortcuts.ts";
+import {
+  shortcutActions,
+  type ShortcutOverrides,
+} from "@okouai/api-contracts/validators/keyboard-shortcuts";
 import { command, computed, state } from "ccstate";
 import { DEFAULT_USER_TIMEZONE, isValidTimeZone } from "@okouai/core/timezone";
 import { userPreferencesContract } from "@okouai/api-contracts/client/user-preferences";
@@ -12,6 +20,20 @@ import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
 
 const preferenceReload$ = state(0);
+
+// Keyboard events need a synchronous snapshot to decide whether to preventDefault.
+// Install it before the first render and replace it only after a confirmed write.
+const activeOverrides$ = state<ShortcutOverrides>({});
+function localShortcuts(preferences: UserPreferences) {
+  const platform = editableShortcutPlatform();
+  return platform ? (preferences.shortcuts?.[platform] ?? {}) : {};
+}
+export const shortcutOverrides$ = computed((get) => {
+  return get(activeOverrides$);
+});
+export const shortcuts$ = computed((get) => {
+  return resolveShortcuts(get(activeOverrides$));
+});
 
 function initialTimezone(): string {
   // eslint-disable-next-line no-restricted-syntax -- 20261202: locale-formatters imports this module, so its browser zone would be an import cycle.
@@ -62,6 +84,7 @@ export const initializeUserPreferences$ = command(
     const preferences = await get(readPreferences$);
     signal.throwIfAborted();
     if (preferences) {
+      set(activeOverrides$, localShortcuts(preferences));
       return;
     }
     const client = get(apiClient$)(userPreferencesContract);
@@ -74,6 +97,7 @@ export const initializeUserPreferences$ = command(
       signal,
     );
     signal.throwIfAborted();
+    set(activeOverrides$, localShortcuts(initialized.body));
     set(initialized$, workspacePreferences(initialized.body));
   },
 );
@@ -94,6 +118,7 @@ export const updateUserPreference$ = command(
   ) => {
     const format = update.presentationFormat;
     const guardSession =
+      update.shortcuts !== undefined ||
       format !== undefined ||
       update.threadRecentsCollapsed !== undefined ||
       update.threadRecentsExpandedRows !== undefined;
@@ -123,6 +148,19 @@ export const updateUserPreference$ = command(
     }
     if (update.debugRunDuration !== undefined && !saved.body.debugRunUntil) {
       throw new Error("Debug logging deadline was not confirmed");
+    }
+    if (update.shortcuts) {
+      const confirmed = localShortcuts(saved.body);
+      const expected = update.shortcuts.overrides;
+      if (
+        !saved.body.shortcuts ||
+        shortcutActions.some((action) => {
+          return confirmed[action] !== expected[action];
+        })
+      ) {
+        throw new Error("Shortcut update was not confirmed");
+      }
+      set(activeOverrides$, confirmed);
     }
     set(initialized$, null);
     set(preferenceReload$, (value) => {

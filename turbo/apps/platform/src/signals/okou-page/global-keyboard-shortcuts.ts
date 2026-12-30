@@ -18,7 +18,8 @@ import {
   type GlobalShortcutBindings,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { isInstalledApp } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
@@ -67,7 +68,7 @@ export const setupChatListShortcut$ = command(
     setupGlobalShortcut(
       {
         ...sectionBindings,
-        [GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar.binding]: {
+        searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
           run: async () => {
@@ -85,7 +86,7 @@ export const setupChatListShortcut$ = command(
             search?.select();
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
+        toggleChatList: {
           allowInEditableTarget: true,
           shouldHandle: () => {
             return get(desktopChatList$);
@@ -96,6 +97,11 @@ export const setupChatListShortcut$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );
@@ -151,7 +157,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
     }
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding]: {
+        toggleWorkspacePanel: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return (
@@ -162,33 +168,35 @@ export const setupGlobalKeyboardShortcuts$ = command(
             return set(toggleWorkspacePanel$, signal);
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
+        newChat: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
           run: actions.newChat,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.newProject.binding]: {
+        newProject: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
-            return (
-              GLOBAL_KEYBOARD_SHORTCUTS.newProject.isEnabled() &&
-              shouldHandleShortcutPress(event)
-            );
+            return isInstalledApp() && shouldHandleShortcutPress(event);
           },
           run: actions.newProject,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
+        searchWorkspace: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return !get(workspaceSidebar$) && shouldHandleShortcutPress(event);
           },
           run: actions.searchWorkspace,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding]: {
+        showShortcuts: {
           run: actions.showShortcuts,
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

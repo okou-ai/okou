@@ -58,7 +58,7 @@ import {
   setProjectExpandedWithMotion$,
   toggleProjectWithMotion$,
 } from "../../signals/projects/project-fold.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ChatThreadMenuShortcut } from "../okou-page/chat-thread-menu-shortcut.tsx";
 import { HoverScrollTitle } from "../okou-page/hover-scroll-title.tsx";
 import { useTitleReveal } from "../okou-page/use-title-reveal.ts";
@@ -90,12 +90,13 @@ function ProjectFoldMenuItem({
   project: Project;
   expanded: boolean;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const fold = useSet(setProjectExpandedWithMotion$);
   const signal = useGet(pageSignal$);
   const shortcut = expanded
-    ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
-    : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
+    ? shortcuts.collapseProject
+    : shortcuts.expandProject;
   const label = expanded
     ? t(($) => {
         return $.projects.collapse;
@@ -120,6 +121,7 @@ function ProjectFoldMenuItem({
 }
 
 function ProjectMoveMenuItems({ project }: { project: Project }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const enabled = useGet(projectReorderEnabled$);
   const projects = useGet(unarchivedProjects$);
@@ -133,9 +135,7 @@ function ProjectMoveMenuItems({ project }: { project: Project }) {
   });
   return ([-1, 1] as const).map((direction) => {
     const shortcut =
-      direction < 0
-        ? GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp
-        : GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown;
+      direction < 0 ? shortcuts.moveChatPinUp : shortcuts.moveChatPinDown;
     const label =
       direction < 0
         ? t(($) => {
@@ -285,10 +285,11 @@ function ProjectMenuContent({
   expanded,
   device,
 }: ProjectPopupProps & { device?: RemoteDirectoryDevice }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
   const setArchived = useSet(setProjectArchived$);
-  const { rename, toggleArchive } = GLOBAL_KEYBOARD_SHORTCUTS;
+  const { rename, toggleArchive } = shortcuts;
   const signal = useGet(pageSignal$);
   const open = useSet(setProjectDialog$);
   return (
@@ -421,6 +422,7 @@ function ProjectTrigger({
   readonly active: boolean;
   readonly indicator: ProjectIndicatorState | null;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
@@ -428,8 +430,8 @@ function ProjectTrigger({
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;
   const shortcut = expanded
-    ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
-    : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
+    ? shortcuts.collapseProject
+    : shortcuts.expandProject;
   return (
     <button
       {...titleReveal}
@@ -529,11 +531,12 @@ export function ProjectRow({
 }
 
 export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
 
   const open = useSet(openProjectEditor$);
-  const { newProject } = GLOBAL_KEYBOARD_SHORTCUTS;
-  const enabled = newProject.isEnabled();
+  const { newProject } = shortcuts;
+  const enabled = newProject.binding !== "";
   const label = t(($) => {
     return $.projects.create;
   });

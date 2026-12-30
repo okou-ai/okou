@@ -38,10 +38,10 @@ function installApplicationMenu(
       if (active() && item(id).enabled) return action.click();
     },
   });
-  const pageItem = (id, label, accelerator) => ({
+  // The renderer resolves user bindings at keydown, including while recording.
+  const pageItem = (id, label) => ({
     id,
     label,
-    accelerator,
     click() {
       if (active() && subscribed && item(id).enabled) {
         contents.send("chat:command", id);
@@ -78,13 +78,12 @@ function installApplicationMenu(
     {
       label: "File",
       submenu: [
-        pageItem("newChat", "New Chat", "Command+N"),
-        pageItem("newProject", "Create Project…", "Shift+Command+N"),
+        pageItem("newChat", "New Chat"),
+        pageItem("newProject", "Create Project…"),
         // Keep Command-L in the page so a focused terminal or remote
         // desktop can receive it. An explicit menu click copies this URL.
         chatItem("copyLink", {
           label: "Copy Current Link",
-          toolTip: "⌘L in a chat",
           click: () =>
             clipboard.writeText(contents.getURL()).catch(() => {
               if (!win.isDestroyed())
@@ -125,7 +124,7 @@ function installApplicationMenu(
     {
       label: "View",
       submenu: [
-        pageItem("toggleChatList", "Show Chat List", "Command+B"),
+        pageItem("toggleChatList", "Show Chat List"),
         chatItem("refresh", refresh),
         separator,
         { role: "resetZoom" },
@@ -147,12 +146,7 @@ function installApplicationMenu(
     {
       role: "help",
       submenu: [
-        // A bare '?' belongs to the editor while typing. The page already
-        // handles it when focus is outside a text field.
-        {
-          ...pageItem("showShortcuts", "Keyboard Shortcuts"),
-          toolTip: "Press ? outside a text field",
-        },
+        pageItem("showShortcuts", "Keyboard Shortcuts"),
       ],
     },
   ]);

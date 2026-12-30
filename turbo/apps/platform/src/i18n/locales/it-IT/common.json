@@ -6748,6 +6748,27 @@
       "saveChanges": "Salva modifiche",
       "saving": "Salvataggio..."
     },
+    "shortcuts": {
+      "archive": "Archivia o ripristina chat",
+      "conflict": "Già in uso per “{{action}}”. Prova un’altra scorciatoia.",
+      "description": "Seleziona una scorciatoia per cambiarla su {{system}}. Sul web si usano sempre i valori predefiniti.",
+      "invalid": "Scorciatoia riservata o non supportata. Prova un’altra combinazione.",
+      "modified": "Modificate",
+      "navigation": "Navigazione",
+      "record": "Premi la nuova scorciatoia",
+      "remove": "Rimuovi scorciatoia",
+      "rename": "Rinomina chat o progetto",
+      "reset": "Ripristina {{binding}} per {{action}}",
+      "resetAll": "Ripristina tutto",
+      "resetBody": "Le scorciatoie predefinite verranno ripristinate su tutti i tuoi dispositivi con {{system}}.",
+      "resetTitle": "Ripristinare tutte le scorciatoie per {{system}}?",
+      "search": "Cerca scorciatoie",
+      "sidebar": "Cerca nella barra laterale",
+      "title": "Scorciatoie",
+      "unassigned": "Non assegnata",
+      "unread": "Mostra solo chat non lette",
+      "web": "Sul web si usano le scorciatoie predefinite. Installa Okou sul computer per personalizzarle."
+    },
     "wallet": {
       "actionError": "Impossibile completare l’azione. Controlla la connessione, consenti i popup e riprova.",
       "cards": {

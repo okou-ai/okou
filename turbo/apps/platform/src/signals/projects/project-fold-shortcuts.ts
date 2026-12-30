@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
@@ -91,7 +91,7 @@ export const setupProjectFoldShortcuts$ = command(
 
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.collapseProject.binding]: {
+        collapseProject: {
           allowInEditableTarget: true,
           shouldHandle,
           run: async (event) => {
@@ -109,7 +109,7 @@ export const setupProjectFoldShortcuts$ = command(
             );
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.expandProject.binding]: {
+        expandProject: {
           allowInEditableTarget: true,
           shouldHandle,
           run: async (event) => {
@@ -122,6 +122,11 @@ export const setupProjectFoldShortcuts$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

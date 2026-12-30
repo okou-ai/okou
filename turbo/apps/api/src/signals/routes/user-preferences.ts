@@ -72,6 +72,9 @@ const updateUserPreferencesInner$ = command(
       return body.response;
     }
 
+    if (body.data.shortcuts !== undefined && auth.tokenType !== "session") {
+      return badRequestMessage("Keyboard shortcuts require a human session");
+    }
     if (
       body.data.presentationFormat !== undefined &&
       auth.tokenType !== "session"

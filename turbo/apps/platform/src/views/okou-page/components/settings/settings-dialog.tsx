@@ -21,6 +21,7 @@ import {
   CreditCard,
   History,
   Laptop,
+  Keyboard,
   MessageCircle,
   MousePointer2,
   Puzzle,
@@ -65,6 +66,8 @@ import { settingsDialogSessionActive$ } from "../../../../signals/okou-page/sett
 import { billingPlansStandalone$ } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { BillingSection } from "./sections/billing-section.tsx";
+import { ShortcutsSection } from "./sections/shortcuts-section.tsx";
+import { shortcutSystemName } from "../../../../lib/global-keyboard-shortcuts.ts";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
 import { DebugSection } from "./sections/debug-section.tsx";
@@ -96,6 +99,7 @@ const SECTION_CONFIG = {
   preference: { Component: PreferenceSection, icon: SlidersHorizontal },
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
+  shortcuts: { Component: ShortcutsSection, icon: Keyboard },
   "this-mac": { Component: ThisMacSection, icon: Laptop },
   "app-general": { Component: MacGeneral, icon: Settings },
   "computer-use": { Component: ComputerUse, icon: MousePointer2 },
@@ -139,6 +143,24 @@ const STATIC_SECTION_META = {
       description: i18n.t(($) => {
         return $.settings.dialog.sections.preference.description;
       }),
+    };
+  },
+  shortcuts: () => {
+    const system = shortcutSystemName();
+    return {
+      title: i18n.t(($) => {
+        return $.settings.shortcuts.title;
+      }),
+      description: system
+        ? i18n.t(
+            ($) => {
+              return $.settings.shortcuts.description;
+            },
+            { system },
+          )
+        : i18n.t(($) => {
+            return $.settings.shortcuts.web;
+          }),
     };
   },
   chat: () => {
@@ -363,6 +385,7 @@ function buildSidebarGroups(
       "preference",
       "my-okou",
       "chat",
+      "shortcuts",
       "this-mac",
       "tools",
       "access-history",

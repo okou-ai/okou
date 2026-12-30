@@ -25,7 +25,8 @@ import {
 } from "../../lib/setup-global-shortcut.ts";
 import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { isInstalledApp } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 
 type ChatThreadPane = "main" | "side";
 
@@ -170,7 +171,7 @@ const setupChatPageShortcutActions$ = command(
         canCopyLink: (event) => {
           return (
             get(hasCurrentChatLink$) &&
-            GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled() &&
+            isInstalledApp() &&
             isChatPageTarget(root, event.target)
           );
         },
@@ -275,7 +276,12 @@ const setupChatPageShortcutActions$ = command(
         },
       }),
       signal,
-      { doc: root.ownerDocument },
+      {
+        doc: root.ownerDocument,
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );
@@ -330,7 +336,7 @@ function createChatPageShortcutBindings({
     );
   };
   return {
-    [GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding]: {
+    copyLink: {
       allowInEditableTarget: true,
       shouldHandle: canCopyLink,
       run: async () => {
@@ -341,7 +347,7 @@ function createChatPageShortcutBindings({
       allowInEditableTarget: true,
       run: openEmojiMenu,
     },
-    [GLOBAL_KEYBOARD_SHORTCUTS.rename.binding]: {
+    rename: {
       allowInEditableTarget: true,
       shouldHandle: canRenameOrArchiveThread,
       run: renameThread,
@@ -354,12 +360,12 @@ function createChatPageShortcutBindings({
       allowInEditableTarget: true,
       run: navigateNext,
     },
-    [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.binding]: {
+    toggleChatPin: {
       allowInEditableTarget: true,
       shouldHandle: canToggleThreadState,
       run: toggleThreadPin,
     },
-    [GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.binding]: {
+    toggleArchive: {
       allowInEditableTarget: true,
       shouldHandle: canRenameOrArchiveThread,
       run: toggleThreadArchive,

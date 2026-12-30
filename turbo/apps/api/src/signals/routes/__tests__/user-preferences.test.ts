@@ -197,6 +197,7 @@ describe("/api/user-preferences", () => {
       locale: "ja-JP",
     });
     expect(initialized).toStrictEqual({
+      shortcuts: {},
       timezone: "Asia/Tokyo",
       locale: "ja-JP",
       supportedLocales: SUPPORTED_USER_LOCALES,
@@ -342,5 +343,40 @@ describe("/api/user-preferences", () => {
       theme: "dark",
       presentationFormat: null,
     });
+  });
+});
+
+describe("installed keyboard shortcuts", () => {
+  it("keeps per-platform overrides, including unassigned actions, when another platform resets", async () => {
+    signIn(newUser(), newOrg());
+    await initialize({ locale: "en-US" });
+    await save({
+      shortcuts: {
+        platform: "mac",
+        overrides: { toggleChatList: "mod+j", rename: null },
+      },
+    });
+    await save({
+      shortcuts: { platform: "windows", overrides: { newChat: "mod+alt+n" } },
+    });
+    await save({
+      shortcuts: { platform: "linux", overrides: { copyLink: null } },
+    });
+    await save({ shortcuts: { platform: "windows", overrides: {} } });
+    expect((await read()).shortcuts).toStrictEqual({
+      mac: { toggleChatList: "mod+j", rename: null },
+      linux: { copyLink: null },
+    });
+  });
+  it("rejects a shortcut update from a CLI token", async () => {
+    const userId = newUser();
+    const orgId = newOrg();
+    const headers = await issueCliToken(userId, orgId);
+    await expect(
+      rejectSave(
+        { shortcuts: { platform: "linux", overrides: { rename: null } } },
+        headers,
+      ),
+    ).resolves.toContain("human session");
   });
 });

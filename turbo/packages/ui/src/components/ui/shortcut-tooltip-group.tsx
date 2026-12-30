@@ -31,7 +31,7 @@ export function ShortcutTooltipGroup({
         {items.map((item) => {
           return (
             <TooltipHint
-              key={item.shortcut}
+              key={item.trigger.props["aria-label"]}
               disabled={item.trigger.props.disabled}
               render={item.trigger}
               role="tooltip"
@@ -39,9 +39,11 @@ export function ShortcutTooltipGroup({
               className="flex flex-col items-center gap-1 py-1.5"
             >
               <span>{item.trigger.props["aria-label"]}</span>
-              <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-                {getShortcutLabel(item.shortcut)}
-              </kbd>
+              {item.shortcut && (
+                <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+                  {getShortcutLabel(item.shortcut)}
+                </kbd>
+              )}
             </TooltipHint>
           );
         })}
