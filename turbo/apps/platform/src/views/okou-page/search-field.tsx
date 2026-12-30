@@ -3,6 +3,24 @@ import { Loader2, Search, X } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
+export function SearchFieldIcon({
+  loading = false,
+}: {
+  readonly loading?: boolean;
+}) {
+  const Icon = loading ? Loader2 : Search;
+  return (
+    <Icon
+      size={16}
+      className={cn(
+        "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground",
+        loading && "animate-spin",
+      )}
+      aria-hidden
+    />
+  );
+}
+
 /**
  * The product's search field: the shared `Input` led by a search glyph, with
  * a clear button once it holds a query. Clearing returns focus to the field so
@@ -37,17 +55,9 @@ export function SearchField({
   readonly className?: string;
 }) {
   const { t } = useTranslation();
-  const LeadingIcon = loading ? Loader2 : Search;
   return (
     <div className={cn("relative min-w-0", className)}>
-      <LeadingIcon
-        size={16}
-        className={cn(
-          "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground",
-          loading && "animate-spin",
-        )}
-        aria-hidden
-      />
+      <SearchFieldIcon loading={loading} />
       <Input
         {...inputProps}
         id={id}

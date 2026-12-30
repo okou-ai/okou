@@ -9,15 +9,7 @@ import {
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import {
-  Check,
-  ListFilter,
-  Monitor,
-  Package,
-  Plug,
-  Search,
-  X,
-} from "lucide-react";
+import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
@@ -39,7 +31,7 @@ import {
   macWorkspaceTitlebar$,
   shouldHandleShortcutPress,
 } from "../../signals/okou-page/nav.ts";
-import { SearchField } from "./search-field.tsx";
+import { SearchField, SearchFieldIcon } from "./search-field.tsx";
 import {
   replaceSidebarSection$,
   sidebarSection$,
@@ -176,7 +168,10 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
   };
   const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar;
   const keys = (
-    <span className="pointer-events-none flex shrink-0 gap-0.5" aria-hidden>
+    <span
+      className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center gap-0.5 text-muted-foreground"
+      aria-hidden
+    >
       {getShortcutParts(shortcut.binding).map((part) => {
         return <Kbd key={part}>{part}</Kbd>;
       })}
@@ -192,12 +187,10 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         }}
         aria-keyshortcuts={shortcut.ariaKeyShortcuts}
         aria-label={labels.chats}
-        className="w-full justify-start gap-2 rounded-lg bg-state-hover px-2.5 text-sm font-normal text-muted-foreground hover:bg-state-selected"
+        className="w-full justify-start bg-state-hover pl-9 pr-14 font-normal hover:bg-state-selected pointer-coarse:h-11"
       >
-        <Search />
-        <span className="min-w-0 flex-1 truncate text-left">
-          {labels.chats}
-        </span>
+        <SearchFieldIcon />
+        <span className="truncate leading-[normal]">{labels.chats}</span>
         {keys}
       </Button>
     );
@@ -216,7 +209,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           autoComplete: "off",
           "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
           className:
-            "border-transparent bg-state-hover pr-14 hover:bg-state-selected focus:bg-input",
+            "border-0 bg-state-hover pr-14 hover:bg-state-selected focus:bg-input focus:inset-ring focus:inset-ring-primary pointer-coarse:pr-14",
           onKeyDown: (event) => {
             if (
               event.key === "Enter" &&
@@ -230,11 +223,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           },
         }}
       />
-      {!search && (
-        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground">
-          {keys}
-        </div>
-      )}
+      {!search && keys}
     </div>
   );
 }
