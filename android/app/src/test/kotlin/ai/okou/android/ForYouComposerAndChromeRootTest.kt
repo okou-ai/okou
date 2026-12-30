@@ -631,7 +631,10 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         if (imeHeight > 0.dp) {
             assertEquals(forYou.left, plus.bounds().left)
             assertEquals(plus.bounds().right + 8.dp, editor.left)
-            assertEquals(send.bounds().left - 4.dp, editor.right)
+            // The filled button is centered in a larger touch target.
+            val sendLeft =
+                with(compose.density) { send.fetchSemanticsNode().touchBoundsInRoot.left.toDp() }
+            assertEquals(sendLeft - 4.dp, editor.right)
         } else {
             val surface = OkouComposerSurfaceDefaults
             assertEquals(forYou.left + surface.openToolbarInset, plus.bounds().left)
