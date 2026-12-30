@@ -71,15 +71,21 @@ export function OAuthConsentPage({
           <div
             className={
               request
-                ? surfaceVariants({
-                    className:
-                      "grid grid-cols-1 overflow-hidden min-[52rem]:grid-cols-2 min-[52rem]:grid-rows-[1fr_auto]",
-                  })
+                ? "grid grid-cols-1 gap-y-5 min-[52rem]:grid-cols-[minmax(0,7fr)_minmax(0,8fr)] min-[52rem]:grid-rows-[1fr_auto_auto_1fr] min-[52rem]:gap-x-8 min-[52rem]:gap-y-0 lg:gap-x-16"
                 : undefined
             }
           >
             {request && <McpExamples request={request} />}
-            <div className="min-w-0 self-center min-[52rem]:row-span-2">
+            <div
+              className={cn(
+                "min-w-0 self-center",
+                request &&
+                  surfaceVariants({
+                    className:
+                      "overflow-hidden min-[52rem]:col-start-2 min-[52rem]:row-span-4 min-[52rem]:row-start-1",
+                  }),
+              )}
+            >
               {verification.state === "loading" ? (
                 <div ref={loadingRef}>
                   <OAuthConsentLoadingFallback />
@@ -96,7 +102,7 @@ export function OAuthConsentPage({
               )}
             </div>
             {request && (
-              <div className="flex justify-center border-t border-border bg-gray-50 px-4 py-3 min-[52rem]:border-t-0 min-[52rem]:border-r min-[52rem]:pb-6">
+              <div className="flex min-w-0 justify-center min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:pt-6">
                 <ContinueOnWeb />
               </div>
             )}

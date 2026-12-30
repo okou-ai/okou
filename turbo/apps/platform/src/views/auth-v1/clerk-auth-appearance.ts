@@ -89,7 +89,7 @@ export function getClerkOAuthConsentAppearance(
   embedded = false,
 ): ClerkAppearance {
   const appearance = getClerkAuthAppearance(homeUrl, theme);
-  // The split layout supplies a single frame around the guide and Clerk.
+  // The split layout supplies the frame around the embedded consent form.
   if (embedded) {
     // Clerk loads this small, square badge with anonymous CORS. Use the
     // same-origin app icon so the mark also loads on preview domains.

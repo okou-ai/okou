@@ -23,9 +23,22 @@ import { useTranslation } from "react-i18next";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { settingsIcon } from "../okou-page/components/settings/settings-icon-assets.ts";
+import {
+  computerUseInstallIllustrationImg,
+  emptyAutomationsImg,
+  emptySearchImg,
+  noConnectorImg,
+} from "../okou-page/platform-assets.ts";
 import { McpIllustration } from "./mcp-illustration.tsx";
 
 const examples = ["computer", "agents", "files", "apps"] as const;
+
+const illustrations = {
+  computer: computerUseInstallIllustrationImg,
+  agents: emptyAutomationsImg,
+  files: emptySearchImg,
+  apps: noConnectorImg,
+} as const;
 
 export function McpExamples({
   request,
@@ -49,14 +62,14 @@ export function McpExamples({
       : undefined);
 
   return (
-    <aside className="flex min-w-0 flex-col justify-center border-b border-border bg-gray-50 p-4 sm:p-6 min-[52rem]:border-r min-[52rem]:border-b-0 lg:p-8">
-      <Tabs
-        defaultValue="computer"
-        className="@container grid min-w-0 grid-cols-1 gap-4 sm:gap-6"
-      >
+    <aside className="min-w-0 min-[52rem]:col-start-1 min-[52rem]:row-start-2">
+      {/* Keep one tab list between the active example and its prompt. The
+          panel shares those rows so the list stays mounted and keeps focus. */}
+      <Tabs defaultValue="computer" className="@container grid grid-cols-1">
         <TabsList
+          variant="plain"
           indicator
-          className="flex h-auto w-full flex-wrap items-stretch @max-2xs:grid @max-2xs:grid-cols-2"
+          className="relative z-10 col-start-1 row-start-2 flex h-auto w-full flex-wrap items-stretch @max-2xs:grid @max-2xs:grid-cols-2"
           aria-label={t(($) => {
             return $.auth.mcp.examples;
           })}
@@ -66,7 +79,7 @@ export function McpExamples({
               <TabsTrigger
                 key={id}
                 value={id}
-                className="h-auto min-h-8 min-w-0 grow shrink px-2 py-1 text-xs whitespace-normal sm:text-sm"
+                className="h-auto min-h-8 min-w-0 grow shrink px-2 py-1 text-xs whitespace-normal @sm:min-h-9 @sm:text-sm"
               >
                 {t(($) => {
                   return $.auth.mcp[id].tab;
@@ -80,29 +93,38 @@ export function McpExamples({
             <TabsContent
               key={id}
               value={id}
-              className="grid min-w-0 gap-4 sm:gap-6"
+              className="col-start-1 row-span-3 row-start-1 grid min-w-0 grid-rows-subgrid"
             >
-              <McpIllustration
-                client={client}
-                logo={logo}
-                example={id}
-                target={t(($) => {
-                  return $.auth.mcp[id].target;
-                })}
-              />
-              <div className="grid gap-1.5">
-                <h1 className="text-xl font-semibold tracking-tight text-balance sm:text-2xl">
-                  {t(($) => {
-                    return $.auth.mcp[id].title;
+              <div className="grid min-w-0 gap-5 pb-5 text-center @sm:gap-6 @sm:pb-6">
+                <div className="grid justify-items-center gap-3 @sm:gap-4">
+                  <img
+                    src={illustrations[id]}
+                    alt=""
+                    className="h-16 w-auto object-contain sm:h-28"
+                  />
+                  <div className="grid gap-1.5 @sm:gap-2">
+                    <h1 className="text-xl leading-tight font-semibold tracking-tight text-balance @sm:text-[28px]">
+                      {t(($) => {
+                        return $.auth.mcp[id].title;
+                      })}
+                    </h1>
+                    <p className="text-sm text-muted-foreground @sm:text-base">
+                      {t(($) => {
+                        return id === "apps"
+                          ? $.auth.mcp.approveApp
+                          : $.auth.mcp.approveComputer;
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <McpIllustration
+                  client={client}
+                  logo={logo}
+                  example={id}
+                  target={t(($) => {
+                    return $.auth.mcp[id].target;
                   })}
-                </h1>
-                <p className="text-sm text-muted-foreground">
-                  {t(($) => {
-                    return id === "apps"
-                      ? $.auth.mcp.approveApp
-                      : $.auth.mcp.approveComputer;
-                  })}
-                </p>
+                />
               </div>
               <ExamplePrompt
                 client={client}
@@ -127,9 +149,15 @@ function ExamplePrompt({
 }) {
   const { t } = useTranslation();
   return (
-    <Card className="grid gap-2 p-3 sm:p-4">
+    <Card
+      surface="composer"
+      className="row-start-3 mt-2 grid min-w-0 gap-2 p-4 pb-3 @sm:p-5 @sm:pb-3"
+    >
+      <p className="text-sm leading-relaxed select-text @sm:text-base">
+        {prompt}
+      </p>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium wrap-anywhere">
+        <span className="text-xs wrap-anywhere text-muted-foreground @sm:text-sm">
           {t(
             ($) => {
               return $.auth.mcp.paste;
@@ -150,21 +178,21 @@ function ExamplePrompt({
             return (
               <Button
                 ref={ref}
-                variant="neutral"
-                size="sm"
+                showTooltip
+                variant="quiet"
+                size="icon-sm"
+                aria-label={t(($) => {
+                  return copied ? $.chat.actions.copied : $.chat.actions.copy;
+                })}
                 onClick={onClick}
                 aria-live="polite"
               >
                 {children}
-                {t(($) => {
-                  return copied ? $.chat.actions.copied : $.chat.actions.copy;
-                })}
               </Button>
             );
           }}
         />
       </div>
-      <p className="text-sm leading-relaxed select-text">{prompt}</p>
     </Card>
   );
 }

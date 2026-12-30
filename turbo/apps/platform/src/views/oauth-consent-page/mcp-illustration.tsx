@@ -1,5 +1,4 @@
-import { Card } from "@okouai/ui";
-import { Bot, Folder, Monitor, Terminal } from "lucide-react";
+import { ArrowRight, Bot, Folder, Monitor, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import {
@@ -18,7 +17,7 @@ function Destination({ example }: { readonly example: Example }) {
             <ConnectorIcon
               key={slug}
               icon={connectorCatalogIcon(slug)}
-              className="size-3 sm:size-4"
+              className="size-3 @sm:size-4"
             />
           );
         })}
@@ -26,7 +25,16 @@ function Destination({ example }: { readonly example: Example }) {
     );
   }
   const Icon = { computer: Monitor, agents: Bot, files: Folder }[example];
-  return <Icon className="size-6 sm:size-8" />;
+  return <Icon className="size-8 @sm:size-10" strokeWidth={1.6} />;
+}
+
+function ConnectionArrow() {
+  return (
+    <div className="flex w-5 items-center text-muted-foreground @2xs:w-8 @sm:w-12">
+      <span className="grow border-t border-dashed border-gray-500" />
+      <ArrowRight size={16} className="-ml-1" />
+    </div>
+  );
 }
 
 export function McpIllustration({
@@ -42,43 +50,41 @@ export function McpIllustration({
 }) {
   const { t } = useTranslation();
   return (
-    <figure className="grid gap-2">
+    <figure className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] gap-x-1 gap-y-2">
       <div
         aria-hidden="true"
-        className="relative isolate grid grid-cols-3 justify-items-center before:absolute before:inset-x-1/6 before:top-1/2 before:-z-10 before:border-t before:border-dashed before:border-gray-400"
+        className="col-span-full grid grid-cols-subgrid place-items-center"
       >
-        <Card className="relative grid size-12 place-items-center sm:size-16">
-          <Terminal className="size-6 sm:size-8" />
+        <div className="relative grid size-8 place-items-center @sm:size-10">
+          <Terminal className="size-full" />
           {logo?.startsWith("https://") && (
             <img
               key={logo}
               src={logo}
               alt=""
               referrerPolicy="no-referrer"
-              className="absolute inset-0 size-full bg-[#ffffff] object-contain p-2 sm:p-3"
+              className="absolute inset-0 size-full bg-gray-50 object-contain dark:rounded-lg dark:bg-[#ffffff] dark:p-1"
               onError={(event) => {
                 event.currentTarget.hidden = true;
               }}
             />
           )}
-        </Card>
-        <Card className="grid size-12 place-items-center sm:size-16">
-          <OkouLogomark className="size-7 text-primary sm:size-9" />
-        </Card>
-        <Card className="grid size-12 place-items-center sm:size-16">
-          <Destination example={example} />
-        </Card>
+        </div>
+        <ConnectionArrow />
+        <OkouLogomark className="size-9 text-primary @sm:size-11" />
+        <ConnectionArrow />
+        <Destination example={example} />
       </div>
-      <figcaption className="grid grid-cols-3 items-start text-center text-xs font-medium wrap-anywhere sm:text-sm">
+      <figcaption className="col-span-full grid grid-cols-subgrid items-start text-center text-xs font-medium wrap-anywhere @sm:text-sm">
         <bdi className="line-clamp-2" title={client}>
           {client}
         </bdi>
-        <span>
+        <span className="col-start-3">
           {t(($) => {
             return $.auth.mcp.service;
           })}
         </span>
-        <span>{target}</span>
+        <span className="col-start-5">{target}</span>
       </figcaption>
     </figure>
   );
