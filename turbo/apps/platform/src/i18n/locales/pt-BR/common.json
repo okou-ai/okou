@@ -75,7 +75,7 @@
       "allArtifacts": "Todos os artefatos",
       "gitChanges": "Alterações do Git",
       "openChat": "Mantenha {{modifier}} pressionado e clique em uma conversa na barra lateral para abri-la aqui.",
-      "sidebarDescription": "Clique em um conector, dispositivo ou artefato para vê-lo aqui.",
+      "sidebarDescription": "Clique em um dispositivo ou artefato para vê-lo aqui.",
       "sidebarOpenChat": "Para chats, segure {{modifier}} ao clicar.",
       "sidebarTitle": "Abrir pela barra lateral",
       "title": "Abrir no painel direito"
@@ -145,16 +145,19 @@
       "searchWorkspace": "Buscar no espaço de trabalho",
       "showChatList": "Mostrar lista de conversas",
       "workspace": {
+        "addConnector": "Adicionar conector",
         "attention": "Requer atenção",
         "earlier": "Anteriores",
         "hide": "Ocultar barra lateral",
-        "notConnected": "Não conectado",
+        "more": "Mais opções para {{name}}",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir em nova guia",
         "searchChats": "Pesquisar chats",
         "searchConnectors": "Pesquisar conectores",
         "skills": "Habilidades",
-        "unavailable": "Indisponível"
+        "unavailable": "Indisponível",
+        "unpaired": "Não pareado",
+        "updates": "Atualizações"
       },
       "workspaceSwitcher": {
         "create": "Criar espaço de trabalho",

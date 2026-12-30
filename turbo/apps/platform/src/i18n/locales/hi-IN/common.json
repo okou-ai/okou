@@ -74,7 +74,7 @@
       "allArtifacts": "सभी आर्टिफ़ैक्ट",
       "gitChanges": "Git के बदलाव",
       "openChat": "किसी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर साइडबार में उस चैट पर क्लिक करें।",
-      "sidebarDescription": "किसी कनेक्टर, डिवाइस या आर्टिफ़ैक्ट को यहाँ देखने के लिए उस पर क्लिक करें।",
+      "sidebarDescription": "किसी डिवाइस या आर्टिफ़ैक्ट को यहाँ देखने के लिए उस पर क्लिक करें।",
       "sidebarOpenChat": "चैट पर क्लिक करते समय {{modifier}} दबाए रखें।",
       "sidebarTitle": "साइडबार से खोलें",
       "title": "दाएँ पैनल में खोलें"
@@ -144,16 +144,19 @@
       "searchWorkspace": "वर्कस्पेस खोजें",
       "showChatList": "चैट सूची दिखाएं",
       "workspace": {
+        "addConnector": "कनेक्टर जोड़ें",
         "attention": "ध्यान देना ज़रूरी है",
         "earlier": "इससे पहले",
         "hide": "साइडबार छिपाएँ",
-        "notConnected": "कनेक्ट नहीं है",
+        "more": "{{name}} के लिए और विकल्प",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
-        "unavailable": "उपलब्ध नहीं है"
+        "unavailable": "उपलब्ध नहीं है",
+        "unpaired": "पेयर नहीं किया गया",
+        "updates": "अपडेट"
       },
       "workspaceSwitcher": {
         "create": "वर्कस्पेस बनाएं",
