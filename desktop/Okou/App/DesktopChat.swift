@@ -149,17 +149,35 @@ final class DesktopChat {
   }
 
   func open(
-    identity: DesktopSessionIdentity, destination: URL, source: ClerkSessionSource,
+    identity: DesktopSessionIdentity, destination: URL, session: DesktopSessionCoordinator,
     settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
-    onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
+    onOpened: @escaping () -> Void, onFailure: @escaping () -> Void,
+    allowSessionRetry: Bool = true
   ) {
-    @MainActor func stillSignedIn() -> Bool {
-      let snapshot = source.snapshot
-      return snapshot.active && snapshot.identity == identity
-    }
-    guard let orgId = identity.organizationId, stillSignedIn() else {
+    @MainActor func fail() {
       stop()
-      onFailure()
+      if session.validateChatSession(identity) { onFailure() }
+    }
+
+    @MainActor func recoverSession() {
+      let pendingSettings = wantsSettings
+      // Retire the old pipe first. Opening another window or signing out cancels recovery.
+      stop()
+      reader = Task {
+        switch await session.recoverChatSession(for: identity, allowRetry: allowSessionRetry) {
+        case .ignore: return
+        case .showFailure: onFailure()
+        case .reopen:
+          open(
+            identity: identity, destination: destination, session: session,
+            settings: pendingSettings, onRequest: onRequest, onOpened: onOpened,
+            onFailure: onFailure, allowSessionRetry: false)
+        }
+      }
+    }
+
+    guard let orgId = identity.organizationId, session.validateChatSession(identity) else {
+      stop()
       return
     }
     if owner == identity, let input {
@@ -172,8 +190,7 @@ final class DesktopChat {
         try input.write(contentsOf: Data((settings ? "settings\n" : "show\n").utf8))
         onOpened()
       } catch {
-        stop()
-        onFailure()
+        fail()
       }
       return
     }
@@ -190,12 +207,12 @@ final class DesktopChat {
     let writer = commands.fileHandleForWriting
     do {
       guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-        onFailure()
+        fail()
         return
       }
       try process.run()
     } catch {
-      onFailure()
+      fail()
       return
     }
     wantsSettings = settings
@@ -205,20 +222,25 @@ final class DesktopChat {
     timeout = Task {
       do { try await Task.sleep(for: .seconds(60)) } catch { return }
       guard child === process, !ready else { return }
-      stop()
-      onFailure()
+      fail()
     }
     reader = Task {
       do {
         var sent = false
         readEvents: for try await line in events.fileHandleForReading.bytes.lines {
           guard child === process else { return }
-          guard stillSignedIn() else { break }
+          guard session.validateChatSession(identity) else { break }
           switch line {
           case "prepare" where !sent:
-            let transfer = try await Clerk.shared.auth.prepareSessionTransfer(
-              destination: destination, presentation: .webView)
-            guard child === process, stillSignedIn() else { break readEvents }
+            let transfer: SessionTransfer
+            do {
+              transfer = try await Clerk.shared.auth.prepareSessionTransfer(
+                destination: destination, presentation: .webView)
+            } catch {
+              if child === process { recoverSession() }
+              return
+            }
+            guard child === process, session.validateChatSession(identity) else { break readEvents }
             let message = Handoff(
               previewCredential: previewCredential, usePreviewGateway: usePreviewGateway,
               destination: destination, transfer: transfer.url, userId: identity.userId, orgId: orgId)
@@ -238,9 +260,11 @@ final class DesktopChat {
           case "closed":
             stop()
             return
+          case "auth-failed":
+            recoverSession()
+            return
           case "failed":
-            stop()
-            onFailure()
+            fail()
             return
           default:
             if ready, let request = DesktopChatRequest.parse(line) {
@@ -253,8 +277,7 @@ final class DesktopChat {
         // Neither the transfer URL nor errors containing it belong in logs or UI.
       }
       guard child === process else { return }
-      stop()
-      onFailure()
+      fail()
     }
   }
 

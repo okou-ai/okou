@@ -21,10 +21,11 @@ public struct DesktopSessionSnapshot: Sendable, Equatable {
 
   public init(
     loaded: Bool, active: Bool, identity: DesktopSessionIdentity?,
-    email: String? = nil, organizationName: String? = nil
+    email: String? = nil, organizationName: String? = nil, expiresAt: Date? = nil
   ) {
     self.loaded = loaded
-    self.active = active
+    // The cached SDK status can still be active after the absolute session deadline.
+    self.active = active && (expiresAt ?? .distantFuture) > Date()
     self.identity = identity
     self.email = email
     self.organizationName = organizationName
@@ -126,6 +127,31 @@ public final class DesktopSessionCoordinator {
     receiveSnapshot()
     requestRefresh(refreshSource: refreshSource)
     while let task = refreshTask { await task.value }
+  }
+
+  /// A helper event can arrive before Clerk's observation callback.
+  public func validateChatSession(_ owner: DesktopSessionIdentity) -> Bool {
+    guard !paused, !stopped, state.webChatIdentity == owner else { return false }
+    let snapshot = source.snapshot
+    guard snapshot.active, snapshot.identity == owner else {
+      receiveSnapshot()
+      return false
+    }
+    return true
+  }
+
+  public enum ChatRecovery: Equatable {
+    case ignore, reopen, showFailure
+  }
+
+  public func recoverChatSession(
+    for owner: DesktopSessionIdentity, allowRetry: Bool
+  ) async -> ChatRecovery {
+    guard validateChatSession(owner) else { return .ignore }
+    // The Web session has its own lifetime. Only Native can authorize a fresh transfer.
+    await synchronize(refreshSource: true)
+    guard !Task.isCancelled, validateChatSession(owner) else { return .ignore }
+    return allowRetry && !state.retryingConnection ? .reopen : .showFailure
   }
 
   private func receiveSnapshot() {
@@ -428,7 +454,10 @@ public final class DesktopSessionCoordinator {
   private func checkIdentity(_ identity: DesktopSessionIdentity, generation current: Int) throws {
     try checkLifetime(current)
     let snapshot = source.snapshot
-    guard snapshot.active, snapshot.identity == identity else { throw CancellationError() }
+    guard snapshot.active, snapshot.identity == identity else {
+      receiveSnapshot()
+      throw CancellationError()
+    }
   }
 
   private func boundedSourceRefresh() async throws {

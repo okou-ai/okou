@@ -18,6 +18,10 @@ Closing chat leaves the host running. Sign-in, required updates and startup
 recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
+If the chat session ends, Desktop checks the native account and workspace
+before trying one fresh transfer. An expired native session returns to the
+welcome window. Choose **Sign in** to continue in the browser.
+
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
 The File menu follows the same rule. The chat and native windows share one

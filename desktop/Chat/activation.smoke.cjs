@@ -11,7 +11,14 @@ const { app, BrowserWindow, Menu, session } = require("electron");
 const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle) {
-  const chat = spawn(process.execPath, [__filename, bundle], {
+  await checkChat(bundle, "activation", 0, ["reopened", "native-menu", "closed"]);
+  await checkChat(bundle, "auth", 0, ["auth-failed"]);
+  await checkChat(bundle, "renderer", 1, ["failed"]);
+  await checkChat(bundle, "load", 1, ["failed"]);
+}
+
+async function checkChat(bundle, scenario, exitCode, expected) {
+  const chat = spawn(process.execPath, [__filename, scenario, bundle], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const finished = once(chat, "close");
@@ -38,20 +45,14 @@ async function checkActivation(bundle) {
       assert.ok(app.dock.isVisible());
     }
   }
-  assert.equal((await finished)[0], 0);
-  assert.deepEqual(events, [
-    "prepare",
-    "ready",
-    "reopened",
-    "native-menu",
-    "closed",
-  ]);
-  console.log(
-    "Chat exchanged Dock ownership, reopened the same window and quit independently",
-  );
+  app.setActivationPolicy("regular");
+  assert.equal((await finished)[0], exitCode, scenario);
+  assert.deepEqual(events, ["prepare", "ready", ...expected], scenario);
+  console.log("Chat", scenario, events);
 }
 
-function runChat() {
+function runChat(scenario) {
+  let failLoad = false;
   process.on("uncaughtException", (error) => {
     console.error(error);
     app.exit(1);
@@ -59,6 +60,7 @@ function runChat() {
   app.whenReady().then(() => {
     session.fromPartition("okou-chat").protocol.handle("https", (request) => {
       if (request.url !== origin) return new Response(null, { status: 404 });
+      if (failLoad) return Response.error();
       assert.equal(app.dock.isVisible(), false);
       return new Response(
         '<!doctype html><script>window.okouDesktop.verify("user","org")</script>',
@@ -70,6 +72,22 @@ function runChat() {
     setImmediate(() => {
       assert.ok(app.dock.isVisible());
       assert.ok(Menu.getApplicationMenu().getMenuItemById("settings").enabled);
+      if (scenario === "auth") {
+        void win.webContents.executeJavaScript("window.okouDesktop.failed()");
+        return;
+      }
+      if (scenario === "renderer") {
+        win.webContents.once("render-process-gone", (_, details) => {
+          console.error("Test renderer exited", details.reason, details.exitCode);
+        });
+        win.webContents.forcefullyCrashRenderer();
+        return;
+      }
+      if (scenario === "load") {
+        failLoad = true;
+        win.webContents.reload();
+        return;
+      }
       win.close();
       assert.equal(win.isVisible(), false);
       app.emit("activate", {}, false);
@@ -87,5 +105,5 @@ function runChat() {
   require(path.join(process.argv.at(-1), "main.cjs"));
 }
 
-if (process.argv.includes(__filename)) runChat();
+if (process.argv.includes(__filename)) runChat(process.argv.at(-2));
 module.exports = { checkActivation };

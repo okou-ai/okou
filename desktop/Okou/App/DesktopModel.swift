@@ -545,7 +545,7 @@ final class DesktopModel: ObservableObject {
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
-      identity: identity, destination: configuration.platformUrl, source: clerkSession,
+      identity: identity, destination: configuration.platformUrl, session: sessionCoordinator,
       settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
