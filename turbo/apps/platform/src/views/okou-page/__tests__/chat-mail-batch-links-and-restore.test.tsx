@@ -232,9 +232,7 @@ test.each([
       });
       await requested.promise;
       if (restorePanel) {
-        click(
-          await findMailButton("Keep panel open when switching chats or pages"),
-        );
+        click(await findMailButton("Pin panel"));
         click(await findMailButton("Toggle right panel"));
       }
       const current = new URLSearchParams(location.search);
