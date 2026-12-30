@@ -528,7 +528,13 @@ class WorkflowModel(
         }
         if (catalogChanged) repository.invalidateCommands()
         if (memberCatalogChanged) imports.invalidateResults()
-        if (!foreground) return
+        if (!foreground) {
+            // A kept shared-access retry only reads the role; preserve a full detail refresh.
+            if (rulesChanged && detailLoad != null && detailRetryWait === detailLoad) {
+                detailPendingRefresh = true
+            }
+            return
+        }
 
         if (visible || searchingCatalog) {
             refresh(
@@ -664,8 +670,12 @@ class WorkflowModel(
             loadDirectoryRules()
         }
         if (selected == workflowId && detailLoad?.isActive == true) {
-            cancelDetailRead()
-            loadDetail(workflowId)
+            if (detailRetryWait === detailLoad) {
+                detailPendingRefresh = true
+            } else {
+                cancelDetailRead()
+                loadDetail(workflowId)
+            }
         }
     }
 
@@ -766,8 +776,8 @@ class WorkflowModel(
 
     private fun cancelDetailRead(keepScheduledRetry: Boolean = false) {
         val retiring = detailLoad
-        detailPendingRefresh = false
         if (retiring != null && keepScheduledRetry && detailRetryWait === retiring) return
+        detailPendingRefresh = false
         retiring?.cancel()
         detailLoad = null
         if (detailRetryWait === retiring) detailRetryWait = null

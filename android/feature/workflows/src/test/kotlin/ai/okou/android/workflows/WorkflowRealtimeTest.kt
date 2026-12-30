@@ -851,4 +851,112 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
             assertEquals(1, auth.failures.size)
         }
     }
+
+    @Test
+    fun sharedAccessPauseKeepsQueuedDetailResyncWithoutExpandingRetryBudget() {
+        val confirmed =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.VIEWER,
+                canEdit = false,
+                canManage = true,
+            )
+        for (resyncWhilePaused in listOf(false, true)) {
+            workflowTest {
+                val accessTimes = mutableListOf<Long>()
+                service.detail =
+                    service.detail.copy(
+                        displayName = "Stale",
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                    )
+                service.catalogRead = {
+                    listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC))
+                }
+                service.access = {
+                    accessTimes += currentTime
+                    if (accessTimes.size == 1) throw httpError(429, retryAfter = 9)
+                    confirmed
+                }
+
+                openWorkflow()
+                assertEquals(1, service.detailReads)
+                service.detailRead = { service.detail.copy(displayName = "Fresh") }
+
+                advance(1_000)
+                if (!resyncWhilePaused) act { model.realtimeChanged(resync = true) }
+                act { model.foregroundChanged(false) }
+                if (resyncWhilePaused) act { model.realtimeChanged(resync = true) }
+                advance(1_000)
+                act { model.foregroundChanged(true) }
+                advance(7_000)
+
+                assertEquals(listOf(0L, 9_000L, 9_000L), accessTimes)
+                assertEquals(2, service.detailReads)
+                assertEquals("Fresh", ui.detail?.displayName)
+                assertEquals(confirmed, ui.access)
+                assertNull(ui.detailFailure)
+            }
+            workflowTest {
+                val accessTimes = mutableListOf<Long>()
+                service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+                service.catalogRead = {
+                    listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC))
+                }
+                service.access = {
+                    accessTimes += currentTime
+                    throw httpError(429, retryAfter = 9)
+                }
+
+                openWorkflow()
+                advance(1_000)
+                if (!resyncWhilePaused) act { model.realtimeChanged(resync = true) }
+                act { model.foregroundChanged(false) }
+                if (resyncWhilePaused) act { model.realtimeChanged(resync = true) }
+                advance(1_000)
+                act { model.foregroundChanged(true) }
+                advance(25_000)
+
+                assertEquals(listOf(0L, 9_000L, 18_000L), accessTimes)
+                assertEquals(1, service.detailReads)
+                assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+            }
+        }
+    }
+
+    @Test
+    fun movedRunKeepsWorkflowDetailRetryDeadlineAndAttemptLimit() {
+        for (recovers in listOf(false, true)) workflowTest {
+            val target = service.boundRule()
+            val moved = target.copy(workflow = null, chatThreadId = "two")
+            val receipt = CompletableDeferred<WorkflowRunResponse>()
+            service.chatRead = { listOf(target) }
+            service.manualRun = { receipt.await() }
+            showChat("one")
+            act { model.runChatAutomation("one", target.id) }
+            showChat(null)
+
+            val detailTimes = mutableListOf<Long>()
+            service.detailRead = {
+                detailTimes += currentTime
+                if (!recovers || detailTimes.size == 1) throw httpError(429, retryAfter = 9)
+                service.detail.copy(automations = listOf(moved))
+            }
+            openWorkflow(workflowId)
+            assertEquals(listOf(0L), detailTimes)
+
+            advance(1_000)
+            completeAndRun(receipt, WorkflowRunResponse("two", null))
+            assertEquals(listOf(0L), detailTimes)
+
+            advance(if (recovers) 8_000 else 26_000)
+            if (recovers) {
+                assertEquals(listOf(0L, 9_000L), detailTimes)
+                assertEquals(listOf(moved), automations)
+                assertNull(ui.detailFailure)
+            } else {
+                assertEquals(listOf(0L, 9_000L, 18_000L), detailTimes)
+                assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+            }
+        }
+    }
 }
