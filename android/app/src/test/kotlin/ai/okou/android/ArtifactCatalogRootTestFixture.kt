@@ -20,6 +20,7 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import okhttp3.mockwebserver.*
@@ -52,6 +53,8 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
     internal val chatCatalog
         get() = ready.chatArtifacts.observeCatalog(ArtifactQuery(chatThreadId = CHAT_PERSONAL))
 
+    protected var retiringCatalogJob: Job? = null
+
     @After
     fun close() {
         val application = RuntimeEnvironment.getApplication() as ChatListApplication
@@ -59,6 +62,11 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
         // Accepted catalog removals can still update files after their Room transaction ends.
         runAllCleanups(
             { closeAndDrainReadyJobs() },
+            {
+                retiringCatalogJob?.let { job ->
+                    waitMainIdle("retired chat artifact writes") { job.isCompleted }
+                }
+            },
             { if (application is PendingChatAttachmentApplication) application.closeJournal() },
             { application.fixture.close() },
             { application.cacheSnapshot.restore() },

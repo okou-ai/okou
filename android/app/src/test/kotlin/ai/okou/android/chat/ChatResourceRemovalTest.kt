@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -444,6 +445,51 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
             assertReopenedWithdrawalState(api, store, identity.copy(sessionId = "replacement"))
         }
     }
+
+    @Test
+    fun restoringAfterRetiredCatalogWritesPreservesTheSnapshotForTheNextOwner() =
+        runChatApiTest { api ->
+            val root = temporary.newFolder()
+            withArtifactCache(root) { it.seed(CHAT_PERSONAL) }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val store =
+                ChatCacheStore(ApplicationProvider.getApplicationContext(), root, dispatcher)
+            val snapshot = ChatCacheSnapshot(root, store)
+            store.useCache {
+                withTestMain(dispatcher) {
+                    val owners = ViewModelStore()
+                    val lease = store.open(identity) { true }
+                    val model =
+                        owners.own(
+                            "catalog",
+                            ArtifactCatalogModel(api.service.artifacts, ChatArtifactCache(lease)) {
+                                throw it
+                            },
+                        )
+                    val writer = model.scope.coroutineContext.job
+                    // Retire before the dispatcher runs the accepted disk removals.
+                    try {
+                        model.evictDeniedCatalogs()
+                    } finally {
+                        lease.close()
+                        owners.clear()
+                    }
+                    val pendingAtRetirement = writer.isCancelled && !writer.isCompleted
+                    writer.join()
+                    assertTrue("A withdrawal must outlive retirement", pendingAtRetirement)
+                }
+                store.withLease { lease ->
+                    val cleared = ChatArtifactCache(lease)
+                    assertNull(cleared.loadArtifactCatalog(CHAT_PERSONAL))
+                    assertNull(cleared.loadRelatedResources(CHAT_PERSONAL))
+                }
+                snapshot.restore()
+            }
+            withArtifactCache(root) {
+                assertEquals(page, it.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
+            }
+        }
 
     @Test
     fun queuedWorkspaceDenialAndReplacementSavesRespectOwnerOrderAndBoundaries() =
