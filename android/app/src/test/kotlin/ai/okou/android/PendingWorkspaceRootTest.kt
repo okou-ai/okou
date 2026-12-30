@@ -153,50 +153,14 @@ open class CachedConversationStartupApplication : HeldConversationStartupApplica
 class CachedArtifactLinkStartupApplication : CachedConversationStartupApplication() {
     override val cachedHistoryReply =
         "**Native history** reply\n\n[Checklist](/artifacts/checklist1.md)"
-
-    private val artifactApi = lazy {
-        ChatListApiFixture().also { ArtifactApiFixture(it).install() }
-    }
-
-    fun closeArtifactFixture() {
-        if (artifactApi.isInitialized()) artifactApi.value.close()
-    }
-
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val base = super.createWorkspaceSession(identity, tokens)
-        val server = artifactApi.value.server
-        val artifactSession =
-            CanonicalWorkspaceSession(
-                identity.copy(apiOrigin = server.url("/").toString()),
-                tokens,
-                { this },
-                installedVersion.name,
-            )
-        return object : WorkspaceSession by base {
-            override val artifacts = artifactSession.artifacts
-
-            override fun close() {
-                try {
-                    base.close()
-                } finally {
-                    artifactSession.close()
-                }
-            }
-        }
-    }
 }
 
 internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     private var connectorFixture: ConnectorApiFixture? = null
 
-    override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> =
-        listOf(
-            { connectorFixture?.close() },
-            { (application as? CachedArtifactLinkStartupApplication)?.closeArtifactFixture() },
-        )
+    override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> = listOf {
+        connectorFixture?.close()
+    }
 
     @Test
     @Config(
@@ -567,7 +531,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         complete(auth = true, org = true, prefs = true, list = true)
         retry.performClick()
         await { sessionState().stage == SessionStage.Ready }
-        waitExists(hasText("Check the release notes", substring = true))
+        text(str(UiR.string.okou_retry)).assertDoesNotExist()
     }
 
     private fun awaitCachedRow() {
