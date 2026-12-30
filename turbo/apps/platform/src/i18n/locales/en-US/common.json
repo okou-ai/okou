@@ -6594,6 +6594,12 @@
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
+        "imagePreview": {
+          "description": "Changing the view in the image toolbar also updates this setting.",
+          "dialog": "Dialog",
+          "sidebar": "Sidebar",
+          "title": "Image preview"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

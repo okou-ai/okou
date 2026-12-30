@@ -6563,6 +6563,12 @@
           "title": "기본 모델"
         },
         "description": "새 채팅의 기본값과 메시지 전송 방식을 선택하세요.",
+        "imagePreview": {
+          "description": "이미지 도구 모음에서 보기 방식을 바꾸면 이 설정도 변경됩니다.",
+          "dialog": "대화 상자",
+          "sidebar": "사이드바",
+          "title": "이미지 미리보기 방식"
+        },
         "sectionTitle": "채팅"
       },
       "debug": {

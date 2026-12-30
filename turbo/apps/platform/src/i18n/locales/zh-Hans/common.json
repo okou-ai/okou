@@ -6563,6 +6563,12 @@
           "title": "默认模型"
         },
         "description": "设置新聊天的默认项和消息发送方式。",
+        "imagePreview": {
+          "description": "在图片工具栏切换预览方式后，这里的设置也会更新。",
+          "dialog": "弹窗",
+          "sidebar": "侧栏",
+          "title": "图片预览方式"
+        },
         "sectionTitle": "聊天"
       },
       "debug": {
