@@ -1834,6 +1834,8 @@ class ConnectorModel(
 
     fun dismissAction() = authorization.dismissAction()
 
+    internal fun clearInlineAuthorization() = authorization.clear()
+
     private fun invalidateConnectionReads(keepScheduledRetry: Boolean = false) {
         cancelDetailReads(keepScheduledRetry)
         invalidateDirectoryConnectionReads(keepScheduledRetry)

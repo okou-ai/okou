@@ -92,16 +92,65 @@ internal class ConversationGmailAuthorizationTest : ConnectorModelTestFixture() 
     }
 
     @Test
-    fun providerCancellationDoesNotSubmitACode() = withNativeAttempt { api, model, id, result ->
-        model.cancelGoogleNativeAuthorization(id)
+    fun cancellingDuringStartCannotLaunchTheRetiredGrantForTheNextCard() =
+        withSingleThreadMainModel { api, model ->
+            val overlay = ConversationConnectorAuthorization(model, ConnectorTestOverlays)
+            val start = SuspendGate()
+            api.onReverify = start::hold
+            withTimeout(10.seconds) {
+                completeOnExit(start.release) {
+                    val first = async { overlay.authorizeGmail(null) }
+                    start.started.await()
+                    first.cancelAndJoin()
+                    assertNull(overlay.owner.value)
+                    assertNull(model.uiState.value.action)
+                    api.onReverify = null
+                }
+
+                val next = async { overlay.authorizeGmail(null) }
+                model.await {
+                    it.action?.busy == false &&
+                        it.action.authorization is ConnectorAuthorization.Browser
+                }
+                model.dismissAction()
+                assertEquals(GmailSignIn.Cancelled, next.await())
+                assertEquals(1, api.oauthStartRequests.get())
+            }
+        }
+
+    @Test
+    fun cancellingDuringReceiptVerificationCannotAuthorizeTheNextOwner() =
+        withNativeAttempt { api, id, result ->
+            val receipt = SuspendGate()
+            api.onToken = {
+                if (connector.uiState.value.action?.reconciling == true) receipt.hold()
+            }
+            val mail = ConversationAuthorizationOwner.MailDraft
+            completeOnExit(receipt.release) {
+                connector.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
+                receipt.started.await()
+                result.cancelAndJoin()
+                assertTrue(tryAcquire(mail, "gmail"))
+                assertTrue(canDismiss)
+            }
+            connector.await { it.accounts.data != null }
+            assertNull(connector.uiState.value.action)
+            assertTrue(isOwnedBy(mail))
+            release(mail)
+            assertEquals(1, api.googleNativeCallbackRequests.size)
+        }
+
+    @Test
+    fun providerCancellationDoesNotSubmitACode() = withNativeAttempt { api, id, result ->
+        connector.cancelGoogleNativeAuthorization(id)
         assertEquals(GmailSignIn.Cancelled, result.await())
         assertTrue(api.googleNativeCallbackRequests.isEmpty())
     }
 
     @Test
-    fun providerRefusalCannotSupplyAConnection() = withNativeAttempt { api, model, id, result ->
+    fun providerRefusalCannotSupplyAConnection() = withNativeAttempt { api, id, result ->
         api.googleNativeCallbackErrorMessage = "Access denied"
-        model.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
+        connector.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
         assertEquals(GmailSignIn.Failed, result.await())
         assertEquals(1, api.googleNativeCallbackRequests.size)
         assertEquals(0, api.oauthCompletionRequests.get())
@@ -109,16 +158,16 @@ internal class ConversationGmailAuthorizationTest : ConnectorModelTestFixture() 
 
     @Test
     fun verifiedNativeReturnProvidesTheRequestedAccount() =
-        withNativeAttempt(CONNECTOR_GMAIL_ACCOUNT) { api, model, id, result ->
-            model.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
+        withNativeAttempt(CONNECTOR_GMAIL_ACCOUNT) { api, id, result ->
+            connector.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
             assertEquals(GmailSignIn.Connected(CONNECTOR_GMAIL_ACCOUNT), result.await())
             assertEquals(1, api.googleNativeCallbackRequests.size)
         }
 
     @Test
     fun aReceiptForADifferentGmailAccountCannotCompleteReconnect() =
-        withNativeAttempt(CONNECTOR_EXTRA_GOOGLE_ACCOUNT) { api, model, id, result ->
-            model.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
+        withNativeAttempt(CONNECTOR_EXTRA_GOOGLE_ACCOUNT) { api, id, result ->
+            connector.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
             assertEquals(GmailSignIn.Failed, result.await())
             assertEquals(1, api.googleNativeCallbackRequests.size)
             assertTrue(api.oauthCompletionRequests.get() > 0)
@@ -126,14 +175,14 @@ internal class ConversationGmailAuthorizationTest : ConnectorModelTestFixture() 
 
     @Test
     fun lostCallbackResponseWaitsForTheReceiptAcrossPauseAndResume() =
-        withNativeAttempt { api, model, id, result ->
+        withNativeAttempt { api, id, result ->
             api.loseFirstGoogleNativeCallbackReply = true
-            model.pause()
-            model.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
-            model.awaitProblem(ConnectorProblem.VerificationPending)
+            connector.pause()
+            connector.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
+            connector.awaitProblem(ConnectorProblem.VerificationPending)
             assertFalse(result.isCompleted)
             assertEquals(0, api.oauthCompletionRequests.get())
-            model.resume()
+            connector.resume()
             assertEquals(GmailSignIn.Connected(CONNECTOR_GMAIL_ACCOUNT), result.await())
             assertEquals(1, api.googleNativeCallbackRequests.size)
             assertTrue(api.oauthCompletionRequests.get() > 0)
@@ -142,7 +191,11 @@ internal class ConversationGmailAuthorizationTest : ConnectorModelTestFixture() 
     private fun withNativeAttempt(
         reconnectId: String? = null,
         verify:
-            suspend (ConnectorApiFixture, ConnectorModel, String, Deferred<GmailSignIn>) -> Unit,
+            suspend ConversationConnectorAuthorization.(
+                ConnectorApiFixture,
+                String,
+                Deferred<GmailSignIn>,
+            ) -> Unit,
     ) = withSingleThreadMainModel { api, model ->
         api.enableAndroidGoogleNative = true
         if (reconnectId != null) {
@@ -161,7 +214,7 @@ internal class ConversationGmailAuthorizationTest : ConnectorModelTestFixture() 
             assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
             assertEquals(GmailSignIn.Failed, overlay.authorizeGmail(null))
             assertTrue(overlay.isOwnedBy(ConversationAuthorizationOwner.Gmail))
-            verify(api, model, step.attemptId, result)
+            overlay.verify(api, step.attemptId, result)
             assertNull(overlay.owner.value)
             assertEquals(1, api.oauthStartRequests.get())
         }
