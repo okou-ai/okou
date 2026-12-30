@@ -85,15 +85,18 @@ private struct ChatSearchListReadStatusContent: View {
 }
 
 private struct ChatSearchContent: View {
+  @Environment(\.workflowAsSkills) private var asSkills
+
   enum Scope: CaseIterable, Hashable {
     case all, chats, messages, workflows, artifacts
 
-    var title: LocalizedStringKey {
+    func title(asSkills: Bool) -> LocalizedStringKey {
       switch self {
       case .all: "All"
       case .chats: "Chats"
       case .messages: "Messages"
-      case .workflows: "Workflows"
+      case .workflows:
+        asSkills ? "\(String(localized: "Skills", table: "ComposerSkills"))" : "Workflows"
       case .artifacts: "Artifacts"
       }
     }
@@ -163,7 +166,9 @@ private struct ChatSearchContent: View {
           // On the search field's and the rows' leading edge.
           OkouChipRail(inset: OkouSpace.lg) {
             ForEach(Scope.allCases, id: \.self) { item in
-              OkouChip(title: Text(item.title), isSelected: scope == item) { scope = item }
+              OkouChip(title: Text(item.title(asSkills: asSkills)), isSelected: scope == item) {
+                scope = item
+              }
             }
           }
         },
@@ -250,7 +255,7 @@ private struct ChatSearchContent: View {
     let showsAll = scope == .workflows
     if (showsAll || !field.keyword.isEmpty) && !workflows.isEmpty {
       Section {
-        sectionTitle { Text("Workflows").okouSectionHeader() }
+        sectionTitle { Text(Scope.workflows.title(asSkills: asSkills)).okouSectionHeader() }
         ForEach(workflows) { workflow in
           Button {
             openWorkflow(workflow)
@@ -276,7 +281,10 @@ private struct ChatSearchContent: View {
         }
       }
     } else if showsAll, isLoadingWorkflows {
-      OkouLoadingRow("Loading workflows…")
+      OkouLoadingRow(
+        asSkills
+          ? "\(String(localized: "Loading skills…", table: "ComposerSkills"))"
+          : "Loading workflows…")
     } else if showsAll, let error = workflowsError {
       OkouLoadErrorRow(message: error) { search.retryWorkflows() }
     }

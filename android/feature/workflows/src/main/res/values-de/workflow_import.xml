@@ -9,4 +9,5 @@
     <string name="workflow_imported">Als private Workflows importiert</string>
     <string name="workflow_copy_failed">Anweisungen konnten nicht kopiert werden. Versuche es erneut.</string>
     <string name="workflow_import_results_failed">Importierte Skills konnten nicht aktualisiert werden.</string>
+    <string name="skill_imported">Als private Skills importiert</string>
 </resources>

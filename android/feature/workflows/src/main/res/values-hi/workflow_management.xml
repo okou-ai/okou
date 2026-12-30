@@ -24,4 +24,9 @@
     <string name="workflow_replace">बदलें</string>
     <string name="workflow_shared_editable">वर्कस्पेस में शेयर किया गया · बदलाव कर सकते हैं</string>
     <string name="workflow_edit_unavailable">अभी बदलाव नहीं कर सकते। आपके बदलाव सुरक्षित हैं।</string>
+    <string name="skill_delete_file_note">इस स्किल से “%1$s” हमेशा के लिए हटाएँ?</string>
+    <string name="skill_delete_skill">स्किल हटाएँ</string>
+    <string name="skill_files_missing">कुछ फ़ाइलें लोड नहीं हुईं। बदलाव से पहले स्किल फिर खोलें।</string>
+    <string name="skill_sharing_note">दर्शक स्किल चला सकते हैं। संपादक निर्देश और फ़ाइलें भी बदल सकते हैं।</string>
+    <string name="skill_unshare_note">दूसरे सदस्य इस स्किल का उपयोग नहीं कर पाएँगे।</string>
 </resources>

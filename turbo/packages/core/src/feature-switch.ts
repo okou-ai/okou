@@ -54,6 +54,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Offer subscription and local computer setup on the developer onboarding link.",
     enabled: true,
   },
+  [FeatureSwitchKey.WorkflowAsSkills]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Show workflows as Skills in the app. Existing workflows and automations keep working.",
+    enabled: false,
+  },
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
     description:

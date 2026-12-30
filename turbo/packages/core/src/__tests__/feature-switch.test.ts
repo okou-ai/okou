@@ -126,6 +126,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.ChallengeTemplates,
     FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {

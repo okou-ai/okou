@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import jsQR from "jsqr";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -112,7 +113,7 @@ function servePanel(data: GetStartedStatus, gate?: () => Promise<void>) {
     return respond(200, data);
   });
 }
-async function home(admin = true) {
+async function home(admin = true, asSkills = false) {
   mockNow(new Date(clock), context.signal);
   const org = {
     id: "org_workshop",
@@ -130,6 +131,7 @@ async function home(admin = true) {
     context,
     path: "/",
     host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
     auth: {
       user: { id: "user_harbor", fullName: "Harbor reader" },
       organization: {
@@ -524,6 +526,21 @@ test("get-started-entry-018 browsing connectors leaves the quest dialog for the 
     expect(dialog).not.toBeInTheDocument();
   });
   await screen.findByRole("heading", { name: "Connectors" });
+});
+
+test("Skills leaves the Get Started workflow quest and its directory link unchanged", async () => {
+  serve(rewards());
+  await home(true, true);
+  await open();
+  const dialog = await intro("workflow");
+  expect(
+    within(dialog).getByText(
+      "Turn a job you repeat into a workflow the team can run.",
+    ),
+  ).toBeInTheDocument();
+  await expect(
+    findFastControl("link", "Browse workflows", dialog),
+  ).resolves.toHaveAttribute("href", "/workflows");
 });
 
 test("Choosing a suggested workflow closes its introduction and fills the composer with its prompt", async () => {

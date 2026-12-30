@@ -3,6 +3,7 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
 interface UseCase {
   readonly id: string;
   readonly prompt: string;
+  readonly skillPrompt?: string;
   readonly connectorSlugs?: readonly ConnectorSlug[];
 }
 
@@ -89,6 +90,8 @@ const categories: readonly Category[] = [
         id: "gitlab-to-github-migration-helper",
         prompt:
           "Set up a workflow that mirrors GitLab issues to GitHub issues and notifies on Slack when new items are synced",
+        skillPrompt:
+          "Set up a skill that mirrors GitLab issues to GitHub issues and notifies on Slack when new items are synced",
         connectorSlugs: ["gitlab", "github", "slack"],
       },
       {
@@ -187,6 +190,8 @@ const categories: readonly Category[] = [
         id: "youtube-to-x-thread-repurposer",
         prompt:
           "Set up a workflow that monitors my YouTube channel for new videos, creates a summary page in Notion, and generates a promotional X thread",
+        skillPrompt:
+          "Set up a skill that monitors my YouTube channel for new videos, creates a summary page in Notion, and generates a promotional X thread",
         connectorSlugs: ["youtube", "notion", "x"],
       },
       {
@@ -199,6 +204,8 @@ const categories: readonly Category[] = [
         id: "dev-to-auto-publisher",
         prompt:
           "Set up a workflow that publishes Notion pages tagged as 'ready' to Dev.to and posts a link on X",
+        skillPrompt:
+          "Set up a skill that publishes Notion pages tagged as 'ready' to Dev.to and posts a link on X",
         connectorSlugs: ["devto", "notion", "x"],
       },
       {
@@ -241,6 +248,8 @@ const categories: readonly Category[] = [
         id: "loops-email-campaign",
         prompt:
           "Set up a workflow that drafts email campaigns from Notion content and sends them through Loops",
+        skillPrompt:
+          "Set up a skill that drafts email campaigns from Notion content and sends them through Loops",
         connectorSlugs: ["loops", "notion"],
       },
       {
@@ -258,12 +267,16 @@ const categories: readonly Category[] = [
         id: "fal-ai-image-generation",
         prompt:
           "Set up a workflow that takes product descriptions from Notion, generates marketing images using Fal, and saves them to Google Drive",
+        skillPrompt:
+          "Set up a skill that takes product descriptions from Notion, generates marketing images using Fal, and saves them to Google Drive",
         connectorSlugs: ["fal", "notion", "google-drive"],
       },
       {
         id: "cloudinary-media-optimizer",
         prompt:
           "Set up a workflow that takes images from Google Drive, optimizes them with Cloudinary for web use, and logs the results in Notion",
+        skillPrompt:
+          "Set up a skill that takes images from Google Drive, optimizes them with Cloudinary for web use, and logs the results in Notion",
         connectorSlugs: ["cloudinary-mcp", "google-drive", "notion"],
       },
     ],
@@ -311,6 +324,8 @@ const categories: readonly Category[] = [
         id: "bitrix24-lead-nurture",
         prompt:
           "Set up a lead nurture workflow that monitors Bitrix24 for new leads, creates follow-up tasks, and notifies sales on Slack",
+        skillPrompt:
+          "Set up a lead nurture skill that monitors Bitrix24 for new leads, creates follow-up tasks, and notifies sales on Slack",
         connectorSlugs: ["bitrix", "slack"],
       },
     ],
@@ -328,6 +343,8 @@ const categories: readonly Category[] = [
         id: "intercom-conversation-triager",
         prompt:
           "Set up a workflow that takes Intercom conversations, classifies them, and creates structured tasks in Notion",
+        skillPrompt:
+          "Set up a skill that takes Intercom conversations, classifies them, and creates structured tasks in Notion",
         connectorSlugs: ["intercom", "notion"],
       },
       {
@@ -340,6 +357,8 @@ const categories: readonly Category[] = [
         id: "chatwoot-notion-support-log",
         prompt:
           "Set up a workflow that takes Chatwoot customer conversations, categorizes them by topic, and creates structured entries in Notion",
+        skillPrompt:
+          "Set up a skill that takes Chatwoot customer conversations, categorizes them by topic, and creates structured entries in Notion",
         connectorSlugs: ["chatwoot", "notion", "slack"],
       },
     ],
@@ -363,6 +382,8 @@ const categories: readonly Category[] = [
         id: "pdf-contract-processor",
         prompt:
           "Set up a workflow that processes PDF contracts, extracts key dates and terms into Notion, and sends Slack reminders before expiration dates",
+        skillPrompt:
+          "Set up a skill that processes PDF contracts, extracts key dates and terms into Notion, and sends Slack reminders before expiration dates",
         connectorSlugs: ["pdfco", "notion", "slack"],
       },
       {
@@ -375,12 +396,16 @@ const categories: readonly Category[] = [
         id: "google-drive-file-organizer",
         prompt:
           "Set up a workflow that watches Google Drive for new files, classifies them by content, and moves them into the right folders",
+        skillPrompt:
+          "Set up a skill that watches Google Drive for new files, classifies them by content, and moves them into the right folders",
         connectorSlugs: ["google-drive"],
       },
       {
         id: "google-docs-notion-migrator",
         prompt:
           "Set up a workflow that converts a folder of Google Docs into Notion pages, preserving headings, tables, and images",
+        skillPrompt:
+          "Set up a skill that converts a folder of Google Docs into Notion pages, preserving headings, tables, and images",
         connectorSlugs: ["google-docs", "notion"],
       },
       {
@@ -422,6 +447,8 @@ const categories: readonly Category[] = [
         id: "personal-weekly-digest",
         prompt:
           "Create a personal weekly report workflow that merges GitHub PRs, Gmail, and Calendar data into a summary and sends it to Slack",
+        skillPrompt:
+          "Create a personal weekly report skill that merges GitHub PRs, Gmail, and Calendar data into a summary and sends it to Slack",
         connectorSlugs: ["github", "gmail", "google-calendar", "slack"],
       },
       {
@@ -487,6 +514,8 @@ const categories: readonly Category[] = [
         id: "tl-dv-meeting-recap",
         prompt:
           "Set up a workflow that takes tl;dv meeting recordings, generates a summary with action items in Notion, and posts highlights to Slack",
+        skillPrompt:
+          "Set up a skill that takes tl;dv meeting recordings, generates a summary with action items in Notion, and posts highlights to Slack",
         connectorSlugs: ["tldv", "notion", "slack"],
       },
       {

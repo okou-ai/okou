@@ -6,6 +6,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.workflowLabel
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,8 +84,10 @@ fun ConversationTriggerSource(
                         WorkflowTriggerKind.Event ->
                             R.string.conversation_trigger_event to UiR.drawable.okou_ic_account_tree
                         WorkflowTriggerKind.Unknown ->
-                            R.string.conversation_trigger_workflow to
-                                UiR.drawable.okou_ic_account_tree
+                            workflowLabel(
+                                R.string.conversation_trigger_workflow,
+                                R.string.conversation_trigger_skill,
+                            ) to UiR.drawable.okou_ic_account_tree
                     }
                 namedTrigger(stringResource(labelId), origin.name) to iconId
             }

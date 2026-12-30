@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
 import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import {
@@ -24,7 +26,10 @@ import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import {
+  composerWorkflow,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -232,6 +237,46 @@ test("opens a new Project using an existing folder immediately and shows its ski
   gate.resolve();
   const menu = await screen.findByTestId("slash-workflow-menu");
   await findFastControl("button", /folder-recap/, menu);
+});
+
+test("Skills distinguishes same-name Okou and folder commands in the slash menu", async () => {
+  installDesktopDevice();
+  const local = {
+    ...project("Local repo"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/dev/okou",
+  };
+  const name = "folder-recap";
+  const workflow = composerWorkflow(name, null);
+  context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+    return respond(200, [workflow]);
+  });
+  context.mocks.api(projectsContract.skills, ({ params, respond }) => {
+    return respond(200, {
+      projectId: params.id,
+      revision: "1:0",
+      skills: [
+        {
+          name,
+          description: "Summarize",
+          argumentHint: null,
+          path: ".agents/skills/folder-recap/SKILL.md",
+          scope: "workspace",
+        },
+      ],
+    });
+  });
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id,
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
+  });
+  const editor = await findComposerEditor();
+  await userEvent.click(editor);
+  await userEvent.keyboard("/folder");
+  const menu = await screen.findByTestId("slash-workflow-menu");
+  await findFastControl("button", /folder-recap.*Workspace skill/, menu);
+  click(await findFastControl("button", /folder-recap.*Okou skill/, menu));
+  expect(editor).toHaveTextContent("/folder-recap");
 });
 
 test("reports an offline computer from the node tunnel", async () => {

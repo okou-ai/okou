@@ -159,4 +159,5 @@
     <string name="chat_manage">Gérer la discussion</string>
     <string name="chat_sync_failed">Impossible d’actualiser les discussions</string>
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
+    <string name="chat_search_skill_match">Skill</string>
 </resources>

@@ -57,6 +57,7 @@ import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberSingleChoiceSharingDraft
+import ai.okou.android.workflowLabel
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.DrawableRes
@@ -1248,7 +1249,12 @@ private fun CustomConnectorShareSheet(
         )
         if (form.revoking) {
             ShareLinkNote(
-                stringResource(R.string.connector_custom_share_revoke),
+                stringResource(
+                    workflowLabel(
+                        R.string.connector_custom_share_revoke,
+                        R.string.connector_custom_share_revoke_skills,
+                    ),
+                ),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }

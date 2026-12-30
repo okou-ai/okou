@@ -60,6 +60,7 @@ import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedKey
 import ai.okou.android.visibleSearchRows
+import ai.okou.android.workflowLabel
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceHubListBottomPadding
@@ -142,7 +143,8 @@ fun WorkflowScopeFilterButton(
     WorkspaceToolFilterButton(
         active = scope != WorkflowScope.All,
         stateDescription = stringResource(scope.label),
-        contentDescription = R.string.workflow_scope_filter,
+        contentDescription =
+            workflowLabel(R.string.workflow_scope_filter, R.string.skill_scope_filter),
         testTag = "workflow_scope_filter",
         onMenuOpened = onMenuOpened,
         focusRequester = focusRequester,
@@ -382,13 +384,22 @@ fun WorkflowDetailHost(
                         if (editor != null && state.viewingFile)
                             stringResource(R.string.workflow_files)
                         else if (editor != null) stringResource(UiR.string.okou_action_edit)
-                        else stringResource(R.string.workspace_workflows),
+                        else
+                            stringResource(
+                                workflowLabel(
+                                    R.string.workspace_workflows,
+                                    R.string.workspace_skills,
+                                ),
+                            ),
                     onBack = ::back,
                     backEnabled = !state.writing,
                 )
             }
             when {
-                workflowId == null -> WorkflowPlaceholder(R.string.workflow_select)
+                workflowId == null ->
+                    WorkflowPlaceholder(
+                        workflowLabel(R.string.workflow_select, R.string.skill_select),
+                    )
                 detail == null || model == null ->
                     key(workflowId) {
                         WorkflowPendingDetail(
@@ -662,7 +673,7 @@ fun WorkflowCatalogBody(
                 when {
                     privateRows.isNotEmpty() -> UiR.string.okou_access_only_me
                     sharedRows.isNotEmpty() -> R.string.workflow_shared
-                    else -> R.string.workspace_workflows
+                    else -> workflowLabel(R.string.workspace_workflows, R.string.workspace_skills)
                 }
         }
     val accessFeedback =
@@ -674,7 +685,12 @@ fun WorkflowCatalogBody(
         if (catalog == null) emptyList()
         else
             listOfNotNull(
-                state.catalogFailure.notice(R.string.workflow_catalog_refresh_failed),
+                state.catalogFailure.notice(
+                    workflowLabel(
+                        R.string.workflow_catalog_refresh_failed,
+                        R.string.skill_catalog_refresh_failed,
+                    ),
+                ),
                 state.rulesFailure.notice(
                     if (state.rules == null) R.string.workflow_rules_load_failed
                     else R.string.workflow_refresh_failed,
@@ -758,7 +774,9 @@ fun WorkflowCatalogBody(
         if (unavailable) {
             headerRow()
             Box(Modifier.fillMaxWidth()) {
-                WorkflowInitialReadError(R.string.workflow_unavailable)
+                WorkflowInitialReadError(
+                    workflowLabel(R.string.workflow_unavailable, R.string.skill_unavailable),
+                )
             }
             return@Column
         }
@@ -982,9 +1000,9 @@ private fun WorkflowEmpty(
     val scoped = scope != WorkflowScope.All
     val title =
         when {
-            hasQuery -> R.string.workflow_no_matches
-            scoped -> R.string.workflow_empty_scope
-            else -> R.string.workflow_empty
+            hasQuery -> workflowLabel(R.string.workflow_no_matches, R.string.skill_no_matches)
+            scoped -> workflowLabel(R.string.workflow_empty_scope, R.string.skill_empty_scope)
+            else -> workflowLabel(R.string.workflow_empty, R.string.skill_empty)
         }
     val recovery: (@Composable () -> Unit)? =
         if (!hasQuery && !scoped) null
@@ -1223,7 +1241,12 @@ private fun WorkflowDetailPane(
                     WorkflowTab.Instructions -> {
                         item(key = "workflow_instructions_section") {
                             Column(bodyFade) {
-                                WorkflowSectionHeader(R.string.workflow_instructions_heading) {
+                                WorkflowSectionHeader(
+                                    workflowLabel(
+                                        R.string.workflow_instructions_heading,
+                                        R.string.skill_instructions_heading,
+                                    ),
+                                ) {
                                     if (state.contentEditable) {
                                         WorkflowEditorAction(
                                             R.string.workflow_edit_instructions,
@@ -1255,7 +1278,12 @@ private fun WorkflowDetailPane(
                                             )
                                     }
                                     if (!complete && state.detailReadStart == null)
-                                        WorkflowNotice(R.string.workflow_files_missing)
+                                        WorkflowNotice(
+                                            workflowLabel(
+                                                R.string.workflow_files_missing,
+                                                R.string.skill_files_missing,
+                                            ),
+                                        )
                                 }
                             }
                             items(detail.files.orEmpty(), key = { "file:" + it.path }) { file ->
@@ -1352,7 +1380,8 @@ private fun WorkflowDetailPane(
             notice =
                 when {
                     command != null -> useError
-                    detail.shadowedBy != null -> R.string.workflow_shadowed
+                    detail.shadowedBy != null ->
+                        workflowLabel(R.string.workflow_shadowed, R.string.skill_shadowed)
                     else -> R.string.workflow_command_unavailable
                 },
             onUse = {
@@ -1388,7 +1417,9 @@ private fun WorkflowPendingDetail(
                     }
                 }
                 WorkflowReadFailure.Unavailable ->
-                    WorkflowInitialReadError(R.string.workflow_unavailable)
+                    WorkflowInitialReadError(
+                        workflowLabel(R.string.workflow_unavailable, R.string.skill_unavailable),
+                    )
                 is WorkflowReadFailure.Failed ->
                     WorkflowReadFailureContent(
                         Modifier.fillMaxSize()

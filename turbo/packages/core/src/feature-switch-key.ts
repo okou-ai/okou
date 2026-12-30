@@ -5,6 +5,7 @@
  */
 export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
+  WorkflowAsSkills = "workflowAsSkills",
   UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
   TerminalColorThemes = "terminalColorThemes",
