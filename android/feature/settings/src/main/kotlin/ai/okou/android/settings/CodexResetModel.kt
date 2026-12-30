@@ -77,7 +77,7 @@ class CodexResetModel(
 
     fun deactivate(request: CodexResetRequest) {
         if (!cards.deactivate(request)) return
-        cancelRead(request)
+        reads[request]?.cancel(keepScheduledRetry = true)
         pruneInactive(request)
     }
 
@@ -93,10 +93,6 @@ class CodexResetModel(
     }
 
     private fun isReading(request: CodexResetRequest): Boolean = reads[request]?.running == true
-
-    private fun cancelRead(request: CodexResetRequest) {
-        reads.remove(request)?.cancel()
-    }
 
     private fun canRead(request: CodexResetRequest): Boolean {
         if (!cards.isVisible(request) || cards.hasJob(request)) return false

@@ -237,7 +237,7 @@ class BankingActionModel(
             }
             pruneContinuations()
         }
-        if (visible.isEmpty()) statusRead.cancel()
+        if (visible.isEmpty()) statusRead.cancel(keepScheduledRetry = true)
     }
 
     fun refresh() {
