@@ -188,5 +188,12 @@ class CaptureScenario {
             back().click()
             view.awaitFrame { !last.layoutInfo.isAttached }
             row()
+            repeat(24) { round ->
+                view.awaitFrame { true }
+                scenario.onActivity { activity ->
+                    timeTitles(activity, round, old = round % 2 == 0)
+                    timeTitles(activity, round, old = round % 2 != 0)
+                }
+            }
         }
 }
