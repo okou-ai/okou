@@ -528,20 +528,30 @@ test("get-started-entry-018 browsing connectors leaves the quest dialog for the 
   await screen.findByRole("heading", { name: "Connectors" });
 });
 
-test("Skills leaves the Get Started workflow quest and its directory link unchanged", async () => {
-  serve(rewards());
-  await home(true, true);
-  await open();
-  const dialog = await intro("workflow");
-  expect(
-    within(dialog).getByText(
-      "Turn a job you repeat into a workflow the team can run.",
-    ),
-  ).toBeInTheDocument();
-  await expect(
-    findFastControl("link", "Browse workflows", dialog),
-  ).resolves.toHaveAttribute("href", "/workflows");
-});
+test.each([
+  { asSkills: false, directory: "/workflows" },
+  { asSkills: true, directory: "/skills" },
+])(
+  "Get Started keeps the quest copy and opens $directory",
+  async ({ asSkills, directory }) => {
+    serve(rewards());
+    await home(true, asSkills);
+    await open();
+    const dialog = await intro("workflow");
+    expect(
+      within(dialog).getByText(
+        "Turn a job you repeat into a workflow the team can run.",
+      ),
+    ).toBeInTheDocument();
+    const browse = await findFastControl("link", "Browse workflows", dialog);
+    expect(browse).toHaveAttribute("href", directory);
+    click(browse);
+    await waitFor(() => {
+      expect(location.pathname).toBe(directory);
+      expect(dialog).not.toBeInTheDocument();
+    });
+  },
+);
 
 test("Choosing a suggested workflow closes its introduction and fills the composer with its prompt", async () => {
   serve(rewards());
