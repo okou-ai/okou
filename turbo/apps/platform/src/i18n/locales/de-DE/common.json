@@ -6360,6 +6360,7 @@
           "preparing": "Vorbereiten...",
           "reconnectAction": "Verbinden Sie ChatGPT erneut",
           "reconnectTitle": "Codex erneut verbinden",
+          "regionUnavailable": "Dieses Abonnement ist in deiner aktuellen Region nicht verfügbar.",
           "signIn": "Melden Sie sich mit ChatGPT an"
         },
         "planUsageNotice": "Aufgaben, die über dieses Abo laufen, zählen zu dessen Nutzungslimit und verbrauchen keine Okou-Credits."

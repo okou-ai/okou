@@ -1,6 +1,7 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
+import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -19,6 +20,7 @@ import {
 } from "../services/model-provider-device-auth.service";
 import {
   cancelDeviceSession$,
+  type DeviceAuthFailure,
   type DeviceProvider,
 } from "../services/model-provider-device-session.service";
 
@@ -33,7 +35,14 @@ const modelProviderWriteAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
-function unavailable(provider: DeviceProvider, message: string) {
+function deviceAuthFailure(
+  provider: DeviceProvider,
+  failure: DeviceAuthFailure,
+) {
+  const { message } = failure;
+  if (failure.code) {
+    return createErrorResponse(failure.code, message);
+  }
   const code = {
     "claude-code": "CLAUDE_CODE_DEVICE_AUTH_UNAVAILABLE",
     codex: "CODEX_DEVICE_AUTH_UNAVAILABLE",
@@ -77,7 +86,7 @@ function startRoute(provider: DeviceProvider): RouteEntry {
     );
     signal.throwIfAborted();
     return result.status === "error"
-      ? unavailable(provider, result.message)
+      ? deviceAuthFailure(provider, result)
       : { status: 200 as const, body: result };
   });
 
@@ -140,7 +149,7 @@ function completeRoute(provider: DeviceProvider): RouteEntry {
         return result.response;
       }
       case "error": {
-        return unavailable(provider, result.message);
+        return deviceAuthFailure(provider, result);
       }
     }
   });

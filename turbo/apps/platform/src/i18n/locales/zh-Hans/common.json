@@ -6332,6 +6332,7 @@
           "preparing": "准备中…",
           "reconnectAction": "重新连接 ChatGPT",
           "reconnectTitle": "重新连接 Codex",
+          "regionUnavailable": "你所在的地区无法使用此订阅。",
           "signIn": "使用 ChatGPT 登录"
         },
         "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。"

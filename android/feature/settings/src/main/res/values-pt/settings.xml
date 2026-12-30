@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">Confira o que você colou e tente novamente.</string>
     <string name="settings_account_expired">O login expirou. Comece de novo.</string>
     <string name="settings_account_link_failed">Não foi possível vincular a conta. Tente novamente.</string>
+    <string name="settings_account_region_unavailable">Esta assinatura não está disponível na sua região atual.</string>
     <string name="settings_model_account_fallback">Conta %1$d</string>
     <string name="settings_account_switching">Trocando…</string>
     <string name="settings_account_switch_failed">Não foi possível trocar de conta.</string>

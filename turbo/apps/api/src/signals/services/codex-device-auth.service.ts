@@ -1,6 +1,7 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { coerce, object, string } from "zod";
+import { coerce, literal, object, string } from "zod";
 
+import type { DeviceAuthFailure } from "./model-provider-device-session.service";
 import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
 import { safeJsonParse, settle } from "../utils";
 
@@ -21,6 +22,10 @@ const codexDeviceUserCodeResponseSchema = object({
     .default(CODEX_DEVICE_AUTH_POLL_INTERVAL_SECONDS),
 });
 
+const unsupportedRegionSchema = object({
+  error: object({ code: literal("unsupported_country_region_territory") }),
+});
+
 const codexDeviceTokenResponseSchema = object({
   authorization_code: string().min(1),
   code_challenge: string().min(1),
@@ -39,6 +44,10 @@ type CodexDeviceUserCode = {
   readonly interval: number;
 };
 
+interface CodexAuthFailure extends DeviceAuthFailure {
+  readonly status: "error";
+}
+
 type CodexDeviceTokenPollResult =
   | {
       readonly status: "pending";
@@ -48,10 +57,7 @@ type CodexDeviceTokenPollResult =
       readonly authorizationCode: string;
       readonly codeVerifier: string;
     }
-  | {
-      readonly status: "error";
-      readonly message: string;
-    };
+  | CodexAuthFailure;
 
 type CodexOAuthTokens = {
   readonly idToken: string;
@@ -68,15 +74,24 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   return parsed;
 }
 
-async function readErrorMessage(
+async function readAuthFailure(
   response: Response,
   fallback: string,
-): Promise<string> {
-  const text = await response.text();
-  const trimmed = text.trim();
-  return trimmed
-    ? `${fallback}: ${trimmed.slice(0, 500)}`
-    : `${fallback} with status ${response.status}`;
+): Promise<CodexAuthFailure> {
+  const text = (await response.text()).trim();
+  if (unsupportedRegionSchema.safeParse(safeJsonParse(text)).success) {
+    return {
+      status: "error",
+      code: "CODEX_UNSUPPORTED_REGION",
+      message: "This subscription is unavailable in your current region.",
+    };
+  }
+  return {
+    status: "error",
+    message: text
+      ? `${fallback}: ${text.slice(0, 500)}`
+      : `${fallback} with status ${response.status}`,
+  };
 }
 
 async function fetchOpenAiAuthResponse(
@@ -99,7 +114,7 @@ async function fetchOpenAiAuthResponse(
 
 export async function requestOpenAiDeviceUserCode(
   _signal: AbortSignal,
-): Promise<CodexDeviceUserCode> {
+): Promise<CodexDeviceUserCode | CodexAuthFailure> {
   const response = await fetchOpenAiAuthResponse(
     `${CODEX_DEVICE_AUTH_API_BASE_URL}/deviceauth/usercode`,
     {
@@ -112,9 +127,7 @@ export async function requestOpenAiDeviceUserCode(
     [200],
   );
   if (!response.ok) {
-    throw new Error(
-      await readErrorMessage(response, "Codex device code request failed"),
-    );
+    return readAuthFailure(response, "Codex device code request failed");
   }
 
   const parsed = codexDeviceUserCodeResponseSchema.safeParse(
@@ -156,14 +169,13 @@ export async function pollOpenAiDeviceToken(
     [200, 403, 404],
   );
 
-  if (response.status === 403 || response.status === 404) {
-    return { status: "pending" };
-  }
   if (!response.ok) {
-    return {
-      status: "error",
-      message: await readErrorMessage(response, "Codex device auth failed"),
-    };
+    const failure = await readAuthFailure(response, "Codex device auth failed");
+    // OpenAI also uses 403 and 404 while the user has not approved the code.
+    if (!failure.code && (response.status === 403 || response.status === 404)) {
+      return { status: "pending" };
+    }
+    return failure;
   }
 
   const parsed = codexDeviceTokenResponseSchema.safeParse(
@@ -188,7 +200,7 @@ export async function exchangeOpenAiAuthorizationCode(
     readonly codeVerifier: string;
   },
   _signal: AbortSignal,
-): Promise<CodexOAuthTokens> {
+): Promise<CodexOAuthTokens | CodexAuthFailure> {
   const response = await fetchOpenAiAuthResponse(
     `${CODEX_DEVICE_AUTH_ISSUER}/oauth/token`,
     {
@@ -206,9 +218,7 @@ export async function exchangeOpenAiAuthorizationCode(
   );
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorMessage(response, "Codex token exchange failed"),
-    );
+    return readAuthFailure(response, "Codex token exchange failed");
   }
 
   const parsed = codexOAuthTokenResponseSchema.safeParse(

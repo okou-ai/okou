@@ -6414,6 +6414,7 @@
           "preparing": "Préparation...",
           "reconnectAction": "Reconnecter ChatGPT",
           "reconnectTitle": "Reconnecter Codex",
+          "regionUnavailable": "Cet abonnement n’est pas disponible dans votre région actuelle.",
           "signIn": "Se connecter avec ChatGPT"
         },
         "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou."

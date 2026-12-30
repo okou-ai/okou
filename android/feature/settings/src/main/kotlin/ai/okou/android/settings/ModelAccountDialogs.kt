@@ -242,7 +242,14 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
         )
     val session = link.session
     val submitting = link.phase == LinkPhase.Submitting
-    val restart = link.phase == LinkPhase.Expired || link.phase == LinkPhase.Failed
+    val failureMessage =
+        when (link.phase) {
+            LinkPhase.Expired -> R.string.settings_account_expired
+            LinkPhase.UnsupportedRegion -> R.string.settings_account_region_unavailable
+            LinkPhase.Failed -> R.string.settings_account_link_failed
+            else -> null
+        }
+    val restart = failureMessage != null
     val device = link.provider == ModelAccountProvider.ChatGPT
     // Do not let a pasted authorization code or redirect URL enter a saved-state bundle.
     val field = remember(session) { TextFieldState() }
@@ -300,13 +307,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                 )
             }
             when {
-                restart ->
-                    AccountError(
-                        stringResource(
-                            if (link.phase == LinkPhase.Expired) R.string.settings_account_expired
-                            else R.string.settings_account_link_failed,
-                        ),
-                    )
+                failureMessage != null -> AccountError(stringResource(failureMessage))
                 session == null ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

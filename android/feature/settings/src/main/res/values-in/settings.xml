@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">Periksa nilai yang ditempel dan coba lagi.</string>
     <string name="settings_account_expired">Waktu masuk habis. Mulai lagi.</string>
     <string name="settings_account_link_failed">Tidak dapat menghubungkan akun. Coba lagi.</string>
+    <string name="settings_account_region_unavailable">Langganan ini tidak tersedia di wilayah Anda saat ini.</string>
     <string name="settings_model_account_fallback">Akun %1$d</string>
     <string name="settings_account_switching">Mengganti…</string>
     <string name="settings_account_switch_failed">Gagal mengganti akun.</string>

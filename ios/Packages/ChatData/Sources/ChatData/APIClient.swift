@@ -29,6 +29,10 @@ public enum APIClientError: LocalizedError, Sendable {
 
   public var errorDescription: String? {
     switch self {
+    case .http(400, _, "CODEX_UNSUPPORTED_REGION", _):
+      String(
+        localized: "This subscription is unavailable in your current region.",
+        table: "Subscriptions")
     case .http(401, _, _, _): "Your session expired. Sign in again."
     case .http(426, _, _, _): "Update Okou to continue."
     case .http(402, _, "INSUFFICIENT_CREDITS", _):

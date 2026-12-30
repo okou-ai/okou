@@ -6332,6 +6332,7 @@
           "preparing": "준비 중...",
           "reconnectAction": "ChatGPT 재연결",
           "reconnectTitle": "Codex 재연결",
+          "regionUnavailable": "현재 계신 지역에서는 이 구독을 사용할 수 없습니다.",
           "signIn": "ChatGPT로 로그인"
         },
         "planUsageNotice": "이 요금제로 실행한 작업은 요금제 사용량에 포함되며 Okou 크레딧을 소모하지 않아요."

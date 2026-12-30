@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">Revisa lo que has pegado y vuelve a intentarlo.</string>
     <string name="settings_account_expired">El inicio de sesión ha caducado. Empieza de nuevo.</string>
     <string name="settings_account_link_failed">No se pudo vincular la cuenta. Inténtalo de nuevo.</string>
+    <string name="settings_account_region_unavailable">Esta suscripción no está disponible en tu región actual.</string>
     <string name="settings_model_account_fallback">Cuenta %1$d</string>
     <string name="settings_account_switching">Cambiando…</string>
     <string name="settings_account_switch_failed">No se pudo cambiar de cuenta.</string>

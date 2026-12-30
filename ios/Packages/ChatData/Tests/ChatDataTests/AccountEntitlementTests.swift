@@ -130,6 +130,23 @@ final class AccountEntitlementTests: XCTestCase {
     XCTAssertNil(ChatSubscriptionResetAction.parse("https://other.invalid" + link, webURL: web))
   }
 
+  func testCodexSignInExplainsAnUnsupportedRegion() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("POST", "/api/model-providers/codex/device-auth/sessions")
+      return .init(
+        status: 400,
+        body: #"{"error":{"code":"CODEX_UNSUPPORTED_REGION","message":"Region unsupported"}}"#)
+    }
+    do {
+      _ = try await PersonalSubscriptionService(client: api.client).start(
+        type: .codex, accountID: nil)
+      XCTFail("Expected a region restriction")
+    } catch let error as APIClientError {
+      XCTAssertEqual(
+        error.localizedDescription, "This subscription is unavailable in your current region.")
+    }
+  }
+
   func testReconnectingCodexTargetsTheExistingPersonalAccount() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in

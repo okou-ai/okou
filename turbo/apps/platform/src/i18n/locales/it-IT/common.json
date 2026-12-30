@@ -6414,6 +6414,7 @@
           "preparing": "Preparazione...",
           "reconnectAction": "Riconnetti ChatGPT",
           "reconnectTitle": "Riconnetti Codex",
+          "regionUnavailable": "Questo abbonamento non è disponibile nella tua area geografica attuale.",
           "signIn": "Accedi con ChatGPT"
         },
         "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou."
