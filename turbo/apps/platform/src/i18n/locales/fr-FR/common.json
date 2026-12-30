@@ -1797,8 +1797,7 @@
         "unpin": "Désépingler la discussion"
       },
       "slashPanel": {
-        "hint": "Rechercher des actions et workflows…",
-        "useTemplate": "Utiliser le modèle {{title}}"
+        "hint": "Rechercher des actions et workflows…"
       },
       "temporarilySwitchTo": "Passer temporairement à",
       "thisChatOnly": "Ce chat uniquement",
@@ -3541,7 +3540,6 @@
           "title": "Atouts du produit"
         }
       },
-      "reset": "Voir tous les exemples",
       "search": "Rechercher",
       "title": "Exemples de sites",
       "use": "Utiliser cet exemple"

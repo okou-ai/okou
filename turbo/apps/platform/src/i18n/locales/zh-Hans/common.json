@@ -1778,8 +1778,7 @@
         "unpin": "取消置顶"
       },
       "slashPanel": {
-        "hint": "搜索操作或工作流…",
-        "useTemplate": "使用模板 {{title}}"
+        "hint": "搜索操作或工作流…"
       },
       "temporarilySwitchTo": "临时切换到",
       "thisChatOnly": "仅本次对话",
@@ -3481,7 +3480,6 @@
           "title": "产品卖点一览"
         }
       },
-      "reset": "查看全部示例",
       "search": "搜索网站示例",
       "title": "网站示例",
       "use": "用这个示例"

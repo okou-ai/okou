@@ -24,7 +24,6 @@ function websitePreviewConfirmation(item: ComposerWebsitePreview) {
       kind: "example" as const,
       selection: null,
       prompt: item.referencePrompt,
-      fromPage: item.fromPage === true,
     };
   }
   const selection = websitePreview(item);
@@ -35,7 +34,6 @@ function websitePreviewConfirmation(item: ComposerWebsitePreview) {
     kind: "example" as const,
     selection,
     prompt: item.examplePrompt,
-    fromPage: item.fromPage === true,
   };
 }
 
@@ -130,37 +128,35 @@ function WebsiteTemplatePreviewDialog({
             />
           </div>
         </div>
-        {(item.fromPage || examplePrompt !== undefined) && (
-          <div className="flex shrink-0 items-center justify-end gap-3 px-6 pb-4">
+        <div className="flex shrink-0 items-center justify-end gap-3 px-6 pb-4">
+          {examplePrompt !== undefined && (
+            <p className="mr-auto min-w-0 text-sm text-muted-foreground">
+              {examplePrompt}
+            </p>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0"
+            onClick={() => {
+              detach(
+                confirmPreview(websitePreviewConfirmation(item), lifetime),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            {examplePrompt === undefined
+              ? t(($) => {
+                  return $.artifacts.templates.useThisTemplate;
+                })
+              : t(($) => {
+                  return $.chat.websiteExamples.use;
+                })}
             {examplePrompt !== undefined && (
-              <p className="mr-auto min-w-0 text-sm text-muted-foreground">
-                {examplePrompt}
-              </p>
+              <ArrowUpRight size={14} aria-hidden />
             )}
-            <Button
-              type="button"
-              size="sm"
-              className="shrink-0"
-              onClick={() => {
-                detach(
-                  confirmPreview(websitePreviewConfirmation(item), lifetime),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              {examplePrompt === undefined
-                ? t(($) => {
-                    return $.artifacts.templates.useThisTemplate;
-                  })
-                : t(($) => {
-                    return $.chat.websiteExamples.use;
-                  })}
-              {examplePrompt !== undefined && (
-                <ArrowUpRight size={14} aria-hidden />
-              )}
-            </Button>
-          </div>
-        )}
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

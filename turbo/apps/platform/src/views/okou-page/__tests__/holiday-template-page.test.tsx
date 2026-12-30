@@ -22,15 +22,18 @@ import {
 
 const context = testContext();
 
-async function start(enabled: boolean, templatePages = false, newYear = false) {
+async function start(
+  enabled: boolean,
+  websiteCategories = false,
+  newYear = false,
+) {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.HolidayTemplates]: enabled,
       [FeatureSwitchKey.NewYear]: newYear,
-      [FeatureSwitchKey.PresentationTemplatePage]: templatePages,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: templatePages,
+      [FeatureSwitchKey.ComposerWebsiteCategories]: websiteCategories,
     },
   });
   return screen.findByRole("region", { name: "Create" });

@@ -59,7 +59,6 @@ export enum FeatureSwitchKey {
   CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
-  PresentationTemplatePage = "presentationTemplatePage",
   PresentationColorThemes = "presentationColorThemes",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",

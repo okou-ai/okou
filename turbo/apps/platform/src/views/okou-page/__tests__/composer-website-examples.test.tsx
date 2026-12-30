@@ -21,13 +21,12 @@ import {
 const context = testContext();
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function setupWebsitePage(templatePage = true) {
+async function setupWebsitePage() {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-      [FeatureSwitchKey.PresentationTemplatePage]: templatePage,
     },
   });
 }
@@ -84,7 +83,6 @@ test("a website example matches its displayed name, English example name and cat
     locale: "es-ES",
     featureSwitches: {
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
     },
   });
   const gallery = await openWebsite();
@@ -260,18 +258,16 @@ test("Create reopens on Website among its type tabs after Research", async () =>
 
 test("Website from the Create card shows only its examples under its own title and closes from that line", async () => {
   mockTemplateChat();
-  await setupWebsitePage(false);
+  await setupWebsitePage();
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Website", create));
   await screen.findByRole("region", { name: "Website examples" });
-  // The card has given way to the tray, which keeps Create's name and titles
-  // its panel with the kind it opened on.
-  const tray = screen.getByRole("region", { name: "Create" });
+  const page = screen.getByRole("region", { name: "Website" });
   expect(
-    within(tray).getByRole("heading", { name: "Website" }),
+    within(page).getByRole("heading", { name: "Website" }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("tablist", { name: "Create" })).toBeNull();
-  click(getNamedButton("All capabilities", tray));
+  click(getNamedButton("All capabilities", page));
   await waitFor(() => {
     expect(
       screen.queryByRole("region", { name: "Website examples" }),
@@ -287,14 +283,7 @@ test("Website from the Create card shows only its examples under its own title a
 });
 
 test("narrowing a scrolled template page shows its catalog from the top", async () => {
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-    },
-  });
+  await setupWebsitePage();
   const panel = await openWebsite();
   const card = await within(panel).findByLabelText("Conference registration");
   const scroller = card.closest<HTMLElement>("[data-template-scroller]")!;
@@ -310,108 +299,87 @@ test("narrowing a scrolled template page shows its catalog from the top", async 
   ).toBe(0);
 });
 
-test.each([false, true])(
-  "plain website templates show static covers with page=%s",
-  async (page) => {
-    mockTemplateChat();
-    await setupPage({
-      context,
-      path: "/",
-      featureSwitches: {
-        [FeatureSwitchKey.PresentationTemplatePage]: page,
-        [FeatureSwitchKey.ComposerWebsiteCategories]: false,
-      },
-    });
-    const panel = await openCreateTab("Website");
-    const card = await within(panel).findByLabelText(
-      page ? "Cobalt" : "Use template Cobalt",
-    );
-    expect(card.querySelector("img")).toBeInTheDocument();
-    expect(card.querySelector("video")).toBeNull();
-  },
-);
+test("plain website templates show static covers", async () => {
+  mockTemplateChat();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerWebsiteCategories]: false,
+    },
+  });
+  const panel = await openCreateTab("Website");
+  const card = await within(panel).findByLabelText("Cobalt");
+  expect(card.querySelector("img")).toBeInTheDocument();
+  expect(card.querySelector("video")).toBeNull();
+});
 
-test.each([false, true])(
-  "website example previews follow visibility and reduced motion with page=%s",
-  async (page) => {
-    mockTemplateChat();
-    const reduced = (query: string) => {
-      return (
-        query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
-        query === "(prefers-reduced-motion: reduce)"
-      );
-    };
-    const media = context.mocks.browser.matchMedia(reduced);
-    const playing = new Set<HTMLMediaElement>();
-    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
-      this: HTMLMediaElement,
-    ) {
-      playing.add(this);
-      this.dispatchEvent(new Event("playing"));
-      return Promise.resolve();
-    });
-    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
-      this: HTMLMediaElement,
-    ) {
-      playing.delete(this);
-    });
-    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(
-      function (this: HTMLMediaElement) {
-        return !playing.has(this);
-      },
+test("website example previews follow visibility and reduced motion", async () => {
+  mockTemplateChat();
+  const reduced = (query: string) => {
+    return (
+      query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
+      query === "(prefers-reduced-motion: reduce)"
     );
-    await setupPage({
-      context,
-      path: "/",
-      featureSwitches: {
-        [FeatureSwitchKey.PresentationTemplatePage]: page,
-        [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-      },
-    });
-    const panel = await openWebsite();
-    const poster = await within(panel).findByLabelText(
-      "Court and lesson booking",
-    );
-    expect(poster.querySelector("img")).toBeInTheDocument();
-    expect(poster.querySelector("video")).toBeNull();
+  };
+  const media = context.mocks.browser.matchMedia(reduced);
+  const playing = new Set<HTMLMediaElement>();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    playing.add(this);
+    this.dispatchEvent(new Event("playing"));
+    return Promise.resolve();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    playing.delete(this);
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(
+    function (this: HTMLMediaElement) {
+      return !playing.has(this);
+    },
+  );
+  await setupWebsitePage();
+  const panel = await openWebsite();
+  const poster = await within(panel).findByLabelText(
+    "Court and lesson booking",
+  );
+  expect(poster.querySelector("img")).toBeInTheDocument();
+  expect(poster.querySelector("video")).toBeNull();
 
-    const card = await within(panel).findByLabelText("Conference registration");
-    const video = card.querySelector("video")!;
-    const scroller = card.closest<HTMLElement>(
-      page ? "[data-template-scroller]" : '[data-slot="scroll-area-viewport"]',
-    )!;
-    const viewport = page
-      ? scroller
-      : card.closest<HTMLElement>('[data-slot="scroll-area-root"]')!;
-    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(0, 100, 900, 250),
-    );
-    const position = vi
-      .spyOn(video, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(10, 120, 208, 117));
-    expect(card.querySelector("img")).toBeInTheDocument();
-    expect(video).not.toHaveAttribute("src");
-    media.setMatches((query) => {
-      return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
-    });
-    expect(video.paused).toBeFalsy();
-    expect(video.src).toContain("/website/motion/events-cobalt-");
-    expect(video.muted).toBeTruthy();
-    expect(video.loop).toBeTruthy();
-    position.mockReturnValue(new DOMRect(10, 370, 208, 117));
-    fireEvent.scroll(scroller);
-    await waitFor(() => {
-      expect(video.paused).toBeTruthy();
-    });
-    position.mockReturnValue(new DOMRect(10, 120, 208, 117));
-    fireEvent.scroll(scroller);
-    await waitFor(() => {
-      expect(video.paused).toBeFalsy();
-    });
-    media.setMatches(reduced);
+  const card = await within(panel).findByLabelText("Conference registration");
+  const video = card.querySelector("video")!;
+  const scroller = card.closest<HTMLElement>("[data-template-scroller]")!;
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 100, 900, 250),
+  );
+  const position = vi
+    .spyOn(video, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(10, 120, 208, 117));
+  expect(card.querySelector("img")).toBeInTheDocument();
+  expect(video).not.toHaveAttribute("src");
+  media.setMatches((query) => {
+    return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
+  });
+  expect(video.paused).toBeFalsy();
+  expect(video.src).toContain("/website/motion/events-cobalt-");
+  expect(video.muted).toBeTruthy();
+  expect(video.loop).toBeTruthy();
+  position.mockReturnValue(new DOMRect(10, 370, 208, 117));
+  fireEvent.scroll(scroller);
+  await waitFor(() => {
     expect(video.paused).toBeTruthy();
-  },
-);
+  });
+  position.mockReturnValue(new DOMRect(10, 120, 208, 117));
+  fireEvent.scroll(scroller);
+  await waitFor(() => {
+    expect(video.paused).toBeFalsy();
+  });
+  media.setMatches(reduced);
+  expect(video.paused).toBeTruthy();
+});
 
 test("the Holiday category lists all New Year and Christmas websites once with preview, search and switching", async () => {
   const chat = mockTemplateChat();
@@ -530,7 +498,7 @@ test("the Holiday category renders immediately without waiting for the remote te
     await gate.promise;
     return respond(200, buildBuiltinTemplatesResponse());
   });
-  await setupWebsitePage(false);
+  await setupWebsitePage();
   const gallery = await openWebsite();
   expect(gallery).toHaveAttribute("aria-busy", "true");
   click(await findAction("tab", "Holiday", gallery));

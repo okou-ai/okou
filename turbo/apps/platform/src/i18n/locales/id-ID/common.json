@@ -1778,8 +1778,7 @@
         "unpin": "Lepas sematan"
       },
       "slashPanel": {
-        "hint": "Cari tindakan dan alur kerja…",
-        "useTemplate": "Gunakan templat {{title}}"
+        "hint": "Cari tindakan dan alur kerja…"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
       "thisChatOnly": "Hanya chat ini",
@@ -3481,7 +3480,6 @@
           "title": "Sekilas manfaat produk"
         }
       },
-      "reset": "Lihat semua contoh",
       "search": "Cari contoh",
       "title": "Contoh situs web",
       "use": "Gunakan contoh ini"

@@ -1797,8 +1797,7 @@
         "unpin": "Sblocca chat"
       },
       "slashPanel": {
-        "hint": "Cerca azioni e flussi di lavoro…",
-        "useTemplate": "Usa il modello {{title}}"
+        "hint": "Cerca azioni e flussi di lavoro…"
       },
       "temporarilySwitchTo": "Passa temporaneamente a",
       "thisChatOnly": "Solo questa chat",
@@ -3541,7 +3540,6 @@
           "title": "I vantaggi del prodotto"
         }
       },
-      "reset": "Mostra tutti gli esempi",
       "search": "Cerca esempi",
       "title": "Esempi di siti web",
       "use": "Usa questo esempio"

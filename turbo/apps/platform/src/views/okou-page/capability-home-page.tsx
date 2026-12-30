@@ -40,11 +40,7 @@ import {
   CapabilityTray,
   CapabilityCloseButton,
 } from "./composer-capability-tray.tsx";
-import {
-  CreateTemplatePage,
-  isCreateTask,
-  useTemplatePages,
-} from "./create-template-page.tsx";
+import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import {
   HolidayTemplatePage,
   HolidayTemplateEntry,
@@ -352,13 +348,7 @@ function BuildCapabilityCard({
   );
 }
 
-function CapabilityCards({
-  signals,
-  templatePages,
-}: {
-  readonly signals: ComposerSignals;
-  readonly templatePages: boolean;
-}) {
+function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
     return $.chat.capabilityHome.create.title;
@@ -401,7 +391,7 @@ function CapabilityCards({
               kind: "task",
               task: CREATE_TASKS[0].task,
               cover: true,
-              transition: !templatePages,
+              transition: false,
             });
           }}
         />
@@ -425,7 +415,7 @@ function CapabilityCards({
                   swap({
                     kind: "task",
                     task,
-                    transition: !templatePages,
+                    transition: false,
                   });
                 }}
               >
@@ -491,12 +481,10 @@ function homeContainerClassName({
 function CapabilityHomeOverview({
   signals,
   heading,
-  templatePages,
   holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly heading?: ReactNode;
-  readonly templatePages: boolean;
   readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
   const holidayEntry = holidayTemplates && (
@@ -525,7 +513,7 @@ function CapabilityHomeOverview({
         </div>
       )}
       <HomeAgentSessions>
-        <CapabilityCards signals={signals} templatePages={templatePages} />
+        <CapabilityCards signals={signals} />
       </HomeAgentSessions>
       <CapabilityHomeCompliance />
     </div>
@@ -546,12 +534,11 @@ export function CapabilityHomeContent({
   const selected = useGet(signals.taskChips.home.task$);
   const swap = useHomeSwap(signals);
   const open = selected !== null;
-  const templatePages = useTemplatePages();
   const holidayTemplates = useHolidayTemplates();
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
   const holidayPage =
     holidayTemplates !== undefined && holidayOpen && selected === "website";
-  const createPage = templatePages && isCreateTask(selected);
+  const createPage = isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
@@ -560,7 +547,7 @@ export function CapabilityHomeContent({
       }}
     />
   );
-  if (createPage && !holidayPage) {
+  if (!holidayPage && isCreateTask(selected)) {
     return (
       <main key="templates" className={TEMPLATE_PAGE_MAIN}>
         <CreateTemplatePage
@@ -616,10 +603,9 @@ export function CapabilityHomeContent({
           <CapabilityHomeOverview
             signals={signals}
             heading={heading}
-            templatePages={templatePages}
             holidayTemplates={holidayTemplates}
           />
-        ) : (
+        ) : isCreateTask(selected) ? null : (
           <>
             {heading !== undefined && (
               <div

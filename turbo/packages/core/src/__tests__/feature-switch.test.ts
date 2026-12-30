@@ -99,7 +99,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
     [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
-    [FeatureSwitchKey.PresentationTemplatePage, "released"],
     [FeatureSwitchKey.PresentationColorThemes, "released"],
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],

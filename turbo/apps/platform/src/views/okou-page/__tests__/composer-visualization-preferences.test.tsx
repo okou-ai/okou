@@ -109,7 +109,6 @@ test("side chat chart choices and searches stay separate when switching tasks", 
     ...workspace.pageOptions,
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
     featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
     },
   });

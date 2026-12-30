@@ -1778,8 +1778,7 @@
         "unpin": "고정 해제"
       },
       "slashPanel": {
-        "hint": "작업과 워크플로 검색…",
-        "useTemplate": "템플릿 {{title}} 사용"
+        "hint": "작업과 워크플로 검색…"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
       "thisChatOnly": "이 채팅에만 적용",
@@ -3481,7 +3480,6 @@
           "title": "한눈에 보는 제품 장점"
         }
       },
-      "reset": "모든 예시 보기",
       "search": "웹사이트 예시 검색",
       "title": "웹사이트 예시",
       "use": "이 예시 사용"

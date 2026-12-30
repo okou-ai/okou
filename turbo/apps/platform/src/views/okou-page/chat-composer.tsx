@@ -1856,7 +1856,7 @@ export function ComposerPresentationRecommendations({
   signals,
   page,
 }: {
-  readonly page?: TemplatePage;
+  readonly page: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -1887,14 +1887,13 @@ export function ComposerPresentationRecommendations({
   });
   return (
     <div
-      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
+      className={TEMPLATE_PAGE_FILL}
       role="group"
       aria-label={label}
       aria-busy={isLoading || undefined}
     >
       <BuiltinTemplateError />
       <TemplateCategoryFilter
-        page={page}
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
@@ -1905,18 +1904,17 @@ export function ComposerPresentationRecommendations({
         <TabsContent
           value={activePanel.value}
           className={cn(
-            "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
-            page && TEMPLATE_PAGE_FILL,
+            "@max-sm:[&_[data-rail-track]]:grid-cols-2",
+            TEMPLATE_PAGE_FILL,
           )}
         >
-          <TemplateCategoryBody page={page}>
+          <TemplateCategoryBody>
             <TemplateSearchResults
               page={page}
               catalogReady={catalogReady}
               count={items.length + (all ? custom.length : 0)}
             >
               <PresentationRail
-                page={!!page}
                 signals={signals}
                 items={items}
                 custom={custom}
@@ -1959,13 +1957,11 @@ function PresentationColorSwatches({
 
 function ThemedPresentationTemplateCard({
   item,
-  page,
   signals,
   onPreview,
   onSelect,
 }: {
   readonly item: PresentationTemplateItem;
-  readonly page: boolean;
   readonly signals: ComposerSignals;
   readonly onPreview: () => void;
   readonly onSelect: (value: GenerationTemplateRequest) => void;
@@ -1985,7 +1981,6 @@ function ThemedPresentationTemplateCard({
   return (
     <TemplateSuggestionCard
       title={item.title}
-      page={page}
       captionAction={
         <PresentationColorSwatches
           item={item}
@@ -2018,7 +2013,6 @@ function PresentationRail({
   custom,
   all,
   isLoading,
-  page,
   searching,
 }: {
   readonly signals: ComposerSignals;
@@ -2026,7 +2020,6 @@ function PresentationRail({
   readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
   readonly all: boolean;
   readonly isLoading: boolean;
-  readonly page: boolean;
   readonly searching: boolean;
 }) {
   const { t } = useTranslation();
@@ -2045,7 +2038,6 @@ function PresentationRail({
             <TemplateSuggestionCard
               key={template.id}
               title={template.title}
-              page={page}
               onPreview={() => {
                 previewRecommendation({
                   type: "custom",
@@ -2102,7 +2094,6 @@ function PresentationRail({
               <ThemedPresentationTemplateCard
                 key={item.slug}
                 item={item}
-                page={page}
                 signals={signals}
                 onPreview={onPreview}
                 onSelect={selection.onChange}
@@ -2114,7 +2105,6 @@ function PresentationRail({
             <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
-              page={page}
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
@@ -2142,7 +2132,7 @@ function PresentationRail({
   ];
   return (
     <ComposerRail
-      page={page}
+      page
       rail="templates:presentation"
       itemWidth={200}
       items={cards}

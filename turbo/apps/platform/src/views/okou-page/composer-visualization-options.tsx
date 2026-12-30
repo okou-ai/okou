@@ -13,10 +13,6 @@ import { TEMPLATE_CARD, TemplateCardFace } from "./template-card.tsx";
 import { CURATED_VISUALIZATION_CHARTS } from "./composer-visualization-chart-data.ts";
 import { VisualizationChartPreview } from "./composer-visualization-previews.tsx";
 import {
-  COMPOSER_SECTION_LABEL,
-  ComposerOutputPicker,
-} from "./composer-output-picker.tsx";
-import {
   TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   TemplatePageHeader,
@@ -25,35 +21,6 @@ import {
   type TemplatePage,
 } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
-
-function VisualizationOutputPicker({
-  signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
-  const outputFormat = t(($) => {
-    return $.chat.taskChips.visualization.outputFormat;
-  });
-  const outputs = t(
-    ($) => {
-      return $.chat.taskChips.visualization.outputs;
-    },
-    { returnObjects: true },
-  );
-  const selectedOutput = useGet(signals.taskChips.visualization.output$);
-  const setOutput = useSet(signals.taskChips.visualization.setOutput$);
-  return (
-    <ComposerOutputPicker
-      label={outputFormat}
-      options={VISUALIZATION_OUTPUTS.map((value) => {
-        return { value, label: outputs[value] };
-      })}
-      selectedValue={selectedOutput}
-      onSelect={setOutput}
-    />
-  );
-}
 
 function VisualizationChartButton({
   chart,
@@ -114,67 +81,6 @@ function VisualizationChartButton({
         </span>
       </TemplateCardFace>
     </ToggleButton>
-  );
-}
-
-function VisualizationChartPicker({
-  signals,
-  page,
-}: {
-  readonly page: boolean;
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
-  const preferredCharts = t(($) => {
-    return $.chat.taskChips.visualization.preferredCharts;
-  });
-  return (
-    <div
-      className="flex min-w-0 flex-col gap-3"
-      role="group"
-      aria-label={preferredCharts}
-    >
-      <p className={COMPOSER_SECTION_LABEL}>{preferredCharts}</p>
-      <ComposerRail
-        page={page}
-        rail="charts"
-        // The shelf labels its own wrapper, so the rail inside stays unnamed:
-        // two groups of the same name would be two things to address.
-        itemWidth={200}
-        items={CURATED_VISUALIZATION_CHARTS.map((chart) => {
-          return (
-            <VisualizationChartButton
-              key={chart}
-              chart={chart}
-              signals={signals}
-            />
-          );
-        })}
-      />
-    </div>
-  );
-}
-
-export function ComposerVisualizationOptions({
-  signals,
-  page,
-}: {
-  readonly page: boolean;
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
-  const panelLabel = t(($) => {
-    return $.chat.taskChips.visualization.panelLabel;
-  });
-  return (
-    <section
-      className="flex min-w-0 flex-col gap-6"
-      role="region"
-      aria-label={panelLabel}
-    >
-      <VisualizationOutputPicker signals={signals} />
-      <VisualizationChartPicker page={page} signals={signals} />
-    </section>
   );
 }
 
@@ -263,7 +169,7 @@ export function ComposerVisualizationPage({
           </ToggleGroup>
         </div>
       </TemplatePageHeader>
-      <TemplateCategoryBody page={page}>
+      <TemplateCategoryBody>
         <div role="group" aria-label={copy.preferredCharts} className="min-w-0">
           {charts.length === 0 ? (
             <TemplateSearchEmpty message={copy.noCharts} />

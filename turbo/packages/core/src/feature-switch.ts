@@ -306,12 +306,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
-  [FeatureSwitchKey.PresentationTemplatePage]: {
-    maintainer: "tongx@okou.ai",
-    description:
-      "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
-    enabled: true,
-  },
   [FeatureSwitchKey.PresentationColorThemes]: {
     maintainer: "bingjie@okou.ai",
     description:
