@@ -217,6 +217,7 @@ test("renders workspace examples and nested help", async () => {
 
 test("shows a valid recap example for workflow saves", async () => {
   await workflowCommand.parseAsync(["guide"], { from: "user" });
+  expect(text()).toContain("A workflow defines what to do.");
   expect(text()).toContain("--recap-file");
   const example = text().match(/\{.*\}/u)?.[0];
   expect(workflowRecapSchema.safeParse(JSON.parse(example!)).success).toBe(
