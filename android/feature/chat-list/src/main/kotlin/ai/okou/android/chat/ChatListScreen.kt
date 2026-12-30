@@ -272,7 +272,6 @@ fun ChatListScreen(
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
-    startupRecovery: @Composable (() -> Unit)?,
     ground: () -> Color,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
@@ -594,11 +593,9 @@ fun ChatListScreen(
                     missingUnread -> state.indicatorsSkeletonStartedAt
                     else -> state.listSkeletonStartedAt
                 }
-            if (startupRecovery != null && startedAt == null) false
-            else
-                key(state.filter) {
-                    rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
-                }
+            key(state.filter) {
+                rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
+            }
         }
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
@@ -779,7 +776,6 @@ fun ChatListScreen(
                         }
                         if (inlineControls != null) inlineControls()
                         else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
-                        startupRecovery?.invoke()
                         if (!hasUsableList && skeletonVisible) {
                             OkouLoadingRow(
                                 stringResource(R.string.chat_loading),

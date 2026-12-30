@@ -127,7 +127,6 @@ internal data class OkouAppConfig(
 internal data class OkouAppHost(
     val settingsContent: SettingsPageContent,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
-    val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
     val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
@@ -147,7 +146,8 @@ internal fun OkouApp(
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val startupPhase =
-        if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
+        if (config.sessionStage == SessionStage.Unavailable) ChatReadPhase.Idle
+        else ChatReadPhase.Loading
     val listState =
         models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
@@ -356,14 +356,11 @@ private fun WorkspaceContentHost(
                     state = state,
                     frame = retainedFrame,
                     workspaceAvatar = host.workspaceAvatar,
-                    startupRecovery = host.startupRecovery,
                     fullCodeReader = fullCodeReader,
                 )
             }
-            is WorkspaceScreen.DirectConnector ->
-                WorkspaceDirectConnectorHost(page, state, host.startupRecovery)
-            is WorkspaceScreen.DirectWorkflow ->
-                WorkspaceDirectWorkflowHost(page.route, state, host.startupRecovery)
+            is WorkspaceScreen.DirectConnector -> WorkspaceDirectConnectorHost(page, state)
+            is WorkspaceScreen.DirectWorkflow -> WorkspaceDirectWorkflowHost(page.route, state)
             is WorkspaceScreen.Settings -> {
                 DisposableEffect(Unit) {
                     mountedSettingsScenes++

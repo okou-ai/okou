@@ -20,6 +20,7 @@ class BoundedReadRetryTest {
     private suspend fun <T> TestScope.retryForeground(
         foreground: MutableStateFlow<Boolean>,
         clock: TimeSource = testScheduler.timeSource,
+        retryWait: InterruptibleRetryWait? = null,
         read: suspend () -> T,
     ): T? =
         retryContinuousForegroundRead(
@@ -27,6 +28,7 @@ class BoundedReadRetryTest {
             foreground = foreground,
             clock = clock,
             onFailure = { _, retryable -> retryable },
+            retryWait = retryWait,
             read = read,
         )
 
@@ -49,6 +51,51 @@ class BoundedReadRetryTest {
         assertTrue(wait.advance())
         assertFalse(wait.advance())
         assertEquals(500L, job.await())
+    }
+
+    @Test
+    fun retryContinuousForegroundReadAdvancesBackoffManuallyAndStillHonorsRetryAfter() = runTest {
+        val foreground = MutableStateFlow(true)
+        val wait = InterruptibleRetryWait()
+        val times = mutableListOf<Long>()
+        val result = async {
+            retryForeground(foreground, retryWait = wait) {
+                times += testScheduler.currentTime
+                when (times.size) {
+                    1,
+                    2,
+                    3 -> throw httpError(503)
+                    4 -> throw httpError(503)
+                    5 -> throw httpError(429, retryAfter = 5)
+                    else -> "ready"
+                }
+            }
+        }
+        runCurrent()
+        // Advance past 3s + 3s so the 3rd failure enters a 6s backoff wait.
+        advanceAndRun(6_000)
+        assertEquals(listOf(0L, 3_000L, 6_000L), times)
+
+        // Manual retry wakes the 6s wait at +1s and resets backoff to 3s.
+        advanceAndRun(1_000)
+        assertTrue(wait.advance())
+        runCurrent()
+        assertEquals(listOf(0L, 3_000L, 6_000L, 7_000L), times)
+
+        // Next failure waits the reset 3s (not 12s), then hits Retry-After 5s.
+        advanceAndRun(2_999)
+        assertEquals(4, times.size)
+        advanceAndRun(1)
+        assertEquals(listOf(0L, 3_000L, 6_000L, 7_000L, 10_000L), times)
+
+        // Manual advance does not bypass server Retry-After.
+        advanceAndRun(1_000)
+        assertFalse(wait.advance())
+        runCurrent()
+        assertEquals(5, times.size)
+        advanceAndRun(4_000)
+        assertEquals("ready", result.await())
+        assertEquals(listOf(0L, 3_000L, 6_000L, 7_000L, 10_000L, 15_000L), times)
     }
 
     @Test

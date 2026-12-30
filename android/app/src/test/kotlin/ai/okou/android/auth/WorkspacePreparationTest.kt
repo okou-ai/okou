@@ -1,10 +1,13 @@
 package ai.okou.android.auth
 
 import ai.okou.android.TestAuthentication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
+import ai.okou.android.expectAfter
 import ai.okou.android.runStep
 import ai.okou.android.testOrganization
 import ai.okou.android.testPreferences
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -120,6 +123,86 @@ class WorkspacePreparationTest : SessionModelTestFixture() {
             } finally {
                 delayed.complete(Unit)
             }
+        }
+    }
+
+    @Test
+    fun uncachedStartupRetriesRefreshMembershipsAndOrganizationInForegroundWithoutUnavailable() {
+        val auth = TestAuthentication()
+        var refreshAttempts = 0
+        var membershipAttempts = 0
+        var orgAttempts = 0
+        auth.refreshAction = {
+            if (++refreshAttempts == 1) throw ApiFailure.Network(IOException("slow refresh"))
+        }
+        auth.membershipsAction = {
+            if (++membershipAttempts == 1) throw httpError(503)
+            auth.available
+        }
+        check(
+            auth,
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    if (++orgAttempts == 1) throw httpError(503)
+                    testOrganization()
+                }
+            },
+        ) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            assertEquals(1, refreshAttempts)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+
+            // Pause while backgrounded, then resume immediately on foreground return.
+            model.foregroundChanged(false)
+            expectAfter(10_000) { assertEquals(1, refreshAttempts) }
+            runStep { model.foregroundChanged(true) }
+            assertEquals(2, refreshAttempts)
+            assertEquals(1, membershipAttempts)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+
+            expectAfter(3_000) { assertEquals(2, membershipAttempts) }
+            assertEquals(1, orgAttempts)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+
+            expectAfter(3_000) { assertEquals(2, orgAttempts) }
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals("org-a", model.readyWorkspace().identity.workspaceId)
+        }
+    }
+
+    @Test
+    fun cachedStartupTransientRefreshAndMetadataFailuresStayInLoadingWorkspace() {
+        val auth = memberAuth()
+        var refreshAttempts = 0
+        var prefAttempts = 0
+        auth.refreshAction = { if (++refreshAttempts == 1) throw httpError(503) }
+        check(
+            auth,
+            configure = { resource ->
+                resource.loadPreferences = {
+                    if (++prefAttempts == 1) throw httpError(503)
+                    testPreferences()
+                }
+            },
+        ) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            assertEquals(1, refreshAttempts)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+            assertFalse(model.uiState.value.retrying)
+            assertTrue(model.uiState.value.opening is OpeningWorkspace.Cached)
+
+            expectAfter(3_000) { assertEquals(2, refreshAttempts) }
+            assertEquals(1, prefAttempts)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+            assertTrue(model.uiState.value.opening is OpeningWorkspace.Authorized)
+
+            expectAfter(3_000) { assertEquals(2, prefAttempts) }
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
         }
     }
 }

@@ -47,7 +47,6 @@ internal fun WorkspaceHubStandalone(
     isWorkspaceAdmin: Boolean = false,
     onManageCloudLimit: (() -> Boolean)? = { false },
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
 ) {
@@ -482,7 +481,6 @@ internal fun WorkspaceHubStandalone(
                     searchInputFocus = searchInputFocus,
                     wide = wide,
                     workspaceReady = actionsEnabled,
-                    startupRecovery = startupRecovery,
                     searchWorkflowsAvailable = workflows != null,
                     searchArtifactsAvailable = artifacts != null,
                     searchConnectorsAvailable = connectors != null,
@@ -608,7 +606,6 @@ internal fun WorkspaceHubStandalone(
                                 model = null,
                                 state = null,
                                 actionsEnabled = actionsEnabled,
-                                startupRecovery = startupRecovery,
                                 workflowId = workflowRoute.id,
                                 tab = workflowRoute.tab,
                                 draftReturn = workflowRoute.draftReturn,
@@ -657,7 +654,6 @@ internal fun WorkspaceHubStandalone(
                             wide = wide,
                             detailAnnouncements = connectorDetailAnnouncements,
                             actionsEnabled = actionsEnabled,
-                            startupRecovery = startupRecovery,
                             onBack = ::closeConnectorDetail,
                             pendingEditorExit = pendingConnectorEditorExit,
                             dismissEditorExit = { pendingConnectorEditorExit = null },
@@ -681,7 +677,6 @@ internal fun WorkspaceHubStandalone(
                             wide = wide,
                             detailAnnouncements = computersDetailAnnouncements,
                             actionsEnabled = actionsEnabled,
-                            startupRecovery = startupRecovery,
                             onBack = ::closeComputerDetail,
                             onNewChat = onNewComputerChat,
                             onDeleted = { deletedId ->
@@ -707,7 +702,6 @@ internal fun WorkspaceHubStandalone(
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
                                 onBack = ::closeArtifactDetail,
-                                startupRecovery = startupRecovery,
                                 actions = rememberArtifactPreviewActions(onSource = {}),
                             )
                         }

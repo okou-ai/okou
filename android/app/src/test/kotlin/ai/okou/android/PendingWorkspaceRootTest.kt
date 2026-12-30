@@ -256,9 +256,30 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun lateOrganizationDenialRetiresTheVisibleCachedWorkspace() {
         complete(auth = true)
         awaitCachedRow()
-        onIdle { app.organizationResponse.completeExceptionally(httpError(403)) }
+        onIdle { app.organizationResponse.completeExceptionally(httpError(403, "FORBIDDEN")) }
         text(str(R.string.auth_access_removed)).assertIsDisplayed()
         assertMissing(tag("chat_list"), text(CACHED_CHAT), desc("Settings"))
+    }
+
+    @Test
+    @Config(application = FreshWorkspaceAccessApplication::class)
+    fun transientStartupAndBareProxyForbiddenKeepCachedWorkspaceVisible() {
+        awaitCachedRow()
+        val firstAuth = app.authorizationResponse
+        val retryAuth = CompletableDeferred<Unit>()
+        onIdle {
+            app.authorizationResponse = retryAuth
+            firstAuth.completeExceptionally(httpError(429, retryAfter = 0L))
+        }
+        await { sessionState().stage == SessionStage.LoadingWorkspace && sessionState().working }
+        text(CACHED_CHAT).assertIsDisplayed()
+        assertMissing(str(R.string.auth_unavailable), str(R.string.auth_access_removed))
+        onIdle { retryAuth.complete(Unit) }
+        await { sessionState().opening is OpeningWorkspace.Authorized }
+        onIdle { app.organizationResponse.completeExceptionally(httpError(403)) }
+        await { sessionState().stage == SessionStage.Unavailable && !sessionState().working }
+        text(CACHED_CHAT).assertIsDisplayed()
+        assertMissing(str(R.string.auth_access_removed), str(R.string.auth_unavailable))
     }
 
     private fun awaitCachedRow() {

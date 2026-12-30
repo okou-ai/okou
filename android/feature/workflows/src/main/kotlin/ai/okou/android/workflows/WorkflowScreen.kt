@@ -180,7 +180,6 @@ fun WorkflowDetailHost(
     modifier: Modifier = Modifier,
     initialRuleId: String? = null,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     pendingDiscardAction: (() -> Unit)? = null,
     onClearPendingDiscard: () -> Unit = {},
     onDeleted: (String) -> Unit = {},
@@ -211,7 +210,6 @@ fun WorkflowDetailHost(
         workflowId != null &&
             waitingForDetail &&
             state.detailFailure == null &&
-            startupRecovery == null &&
             key(workflowId) {
                 rememberContentPresentationSkeleton(
                     state.detailReadStart?.takeIf { it.workflowId == workflowId }?.startedAt,
@@ -378,7 +376,6 @@ fun WorkflowDetailHost(
                             wide,
                             state.detailFailure,
                             showSkeleton = showDetailSkeleton,
-                            startupRecovery = startupRecovery.takeUnless { wide },
                             feedback = detailFeedback,
                         )
                     }
@@ -593,7 +590,6 @@ fun WorkflowCatalogBody(
     canNavigate: Boolean,
     canCreate: Boolean,
     waitingForWorkspace: Boolean,
-    startupRecovery: (@Composable () -> Unit)?,
     keepCreateFocus: Boolean,
     createError: Int?,
     onCreate: () -> Unit,
@@ -762,11 +758,6 @@ fun WorkflowCatalogBody(
                                 .pageBottomInset()
                                 .padding(horizontal = 16.dp),
                         )
-                    }
-                catalog == null && startupRecovery != null ->
-                    Column(Modifier.fillMaxSize()) {
-                        headerRow()
-                        Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                     }
                 catalog == null ->
                     Column(Modifier.fillMaxSize()) {
@@ -1352,7 +1343,6 @@ private fun WorkflowPendingDetail(
     wide: Boolean,
     failure: WorkflowReadFailure?,
     showSkeleton: Boolean,
-    startupRecovery: (@Composable () -> Unit)?,
     feedback: @Composable () -> Unit,
 ) {
     val listPadding = workflowDetailPadding(wide)
@@ -1362,11 +1352,7 @@ private fun WorkflowPendingDetail(
         body = {
             when (failure) {
                 null -> {
-                    if (startupRecovery != null) {
-                        Box(Modifier.padding(horizontal = workspaceDetailHorizontalInset(wide))) {
-                            startupRecovery()
-                        }
-                    } else if (showSkeleton) {
+                    if (showSkeleton) {
                         WorkflowDetailSkeleton(Modifier.padding(listPadding))
                     }
                 }

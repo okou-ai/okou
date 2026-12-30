@@ -189,13 +189,20 @@ internal fun SessionEntryScreen(
         }
         if (state.stage == SessionStage.InitializationFailed) {
             SessionAction(UiR.string.okou_retry, retry, treatment = OkouActionTreatment.Primary)
-        } else if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
+        } else if (unavailable || canCheckWorkspace || canSignOut || showCreateWorkspace) {
             // As iOS sign-in: one full-width stack, the filled amber button only for the
             // commit (creating a workspace) and neutral tonal buttons for the rest.
             Column(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
             ) {
+                if (unavailable) {
+                    SessionAction(
+                        UiR.string.okou_retry,
+                        retry,
+                        treatment = OkouActionTreatment.Primary,
+                    )
+                }
                 if (noWorkspace && showCreateWorkspace) {
                     SessionAction(
                         R.string.auth_create_workspace,

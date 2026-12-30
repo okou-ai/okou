@@ -141,7 +141,6 @@ fun ComputerDetailHost(
     modifier: Modifier = Modifier,
     onNewChat: (suspend (String, String) -> Boolean)? = null,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -393,7 +392,6 @@ fun ComputerDetailHost(
                 if (device == null) {
                     val showSkeleton =
                         displayedState.directoryFailure == null &&
-                            startupRecovery == null &&
                             rememberContentPresentationSkeleton(
                                 displayedState.directoryStartedAt,
                                 preparing = model == null,
@@ -416,8 +414,6 @@ fun ComputerDetailHost(
                                 R.string.computers_load_failed,
                                 pane.padding(horizontal = inset),
                             )
-                        startupRecovery != null && !wide ->
-                            Box(pane.padding(horizontal = inset)) { startupRecovery() }
                         showSkeleton ->
                             ComputerDetailSkeleton(
                                 pane.padding(horizontal = inset).padding(top = OkouSpace.sm),

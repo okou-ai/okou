@@ -199,7 +199,6 @@ fun DirectConnectorDetailScreen(
     model: ConnectorModel?,
     slug: String,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     ownsVisibility: Boolean = true,
     handleSystemBack: Boolean = true,
     state: ConnectorUiState =
@@ -239,7 +238,6 @@ fun DirectConnectorDetailScreen(
         wide = false,
         detailAnnouncements = detailAnnouncements,
         actionsEnabled = actionsEnabled,
-        startupRecovery = startupRecovery,
         onBack = ::closeDetail,
         modifier = Modifier.fillMaxSize(),
     )
@@ -257,7 +255,6 @@ fun ConnectorDetailHost(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
     pendingEditorExit: (() -> Unit)? = null,
@@ -491,7 +488,6 @@ fun ConnectorDetailHost(
                             wide,
                             detailAnnouncements,
                             actionsEnabled = actionsEnabled,
-                            startupRecovery = startupRecovery,
                             scroll = detailScroll,
                             permissionsFocus = permissionsFocus,
                             moreFocus = moreFocus,
@@ -635,7 +631,6 @@ fun ConnectorCatalogBody(
     fallbackFocus: FocusRequester,
     rowStillPresent: (ConnectorTarget) -> Boolean,
     waitingForWorkspace: Boolean,
-    startupRecovery: (@Composable () -> Unit)?,
     onClearQuery: () -> Unit,
     setScope: (ConnectorDirectoryScope) -> Unit,
     setCategory: (String?) -> Unit,
@@ -719,7 +714,6 @@ fun ConnectorCatalogBody(
     val showSkeleton =
         sections == null &&
             (failure == null || startedAt != null) &&
-            startupRecovery == null &&
             key(scope, filter) {
                 val readScope: Any? =
                     if (
@@ -902,8 +896,6 @@ fun ConnectorCatalogBody(
                 if (sections == null || sections.isEmpty) {
                     item {
                         when {
-                            sections == null && startupRecovery != null ->
-                                Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                             sections == null ->
                                 if (showSkeleton) {
                                     ConnectorDirectorySkeleton(

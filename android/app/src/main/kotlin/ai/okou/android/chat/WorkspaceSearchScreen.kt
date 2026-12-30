@@ -257,7 +257,6 @@ internal fun WorkspaceSearchScreen(
     guardResultNavigation: (() -> Unit) -> Unit = { it() },
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
     trailingFilter: (@Composable (onMenuOpened: () -> Unit) -> Unit)? = null,
-    startupRecovery: (@Composable () -> Unit)? = null,
     includeToolbar: Boolean = true,
     searchInputFocus: WorkspaceSearchInputFocus = remember { WorkspaceSearchInputFocus() },
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
@@ -423,11 +422,6 @@ internal fun WorkspaceSearchScreen(
                 WorkspaceSearchType.Chats,
                 WorkspaceSearchType.Messages ->
                     Column(Modifier.fillMaxSize()) {
-                        if (startupRecovery != null) {
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                                startupRecovery()
-                            }
-                        }
                         SearchResults(
                             resultList,
                             resultThreads,

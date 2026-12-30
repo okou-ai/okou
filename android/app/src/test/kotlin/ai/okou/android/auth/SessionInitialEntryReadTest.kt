@@ -267,6 +267,34 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun manualRetryOnUnavailableEntryReadAdvancesBackoffImmediately() {
+        val auth = noWorkspaceAuth()
+        val reads = EntryReads(auth)
+        reads.memberships.onRetry = { auth.available }
+        reads.invitations.onRetry = { attempt ->
+            if (attempt <= 3) throw httpError(503)
+            listOf(sampleInvitation)
+        }
+        check(auth) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            runStep { reads.invitations.fail(httpError(503)) }
+            expectAfter(6_000L) { assertEquals(3, reads.invitations.attempts) }
+            val unavailable = model.uiState.value
+            assertEquals(SessionStage.Unavailable, unavailable.stage)
+            assertTrue(unavailable.entryReadFailed)
+            assertTrue(unavailable.retrying)
+
+            // Next scheduled backoff is 6s; tapping retry advances immediately at +1s.
+            expectAfter(1_000L) { assertEquals(3, reads.invitations.attempts) }
+            runStep { model.retry(unavailable.generation) }
+            reads.assertAttempts(4)
+            val settled = model.uiState.value
+            settled.assertPicker(auth)
+            assertFalse(settled.entryReadFailed)
+        }
+    }
+
+    @Test
     fun initialEntryNonRetryableInvitationFailureCancelsMembershipsWithoutEmptyFallback() {
         val auth = noWorkspaceAuth()
         val reads = EntryReads(auth)

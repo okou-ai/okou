@@ -940,7 +940,7 @@ internal fun TestChatListScreen(
     expandProjects: Set<String> = emptySet(),
     composerState: State<ComposerState>? = null,
     manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
-    startupRecovery: (@Composable () -> Unit)? = null,
+    barLeading: (@Composable () -> Unit)? = null,
 ) {
     val names = remember(chatActionsEnabled) { WorkspaceNamePresentation() }
     (names.editor as? ChatManagement)?.let { active ->
@@ -982,10 +982,10 @@ internal fun TestChatListScreen(
         chatActionsEnabled = chatActionsEnabled,
         cachedRowsOpen = false,
         startupPending = false,
-        startupRecovery = startupRecovery,
         ground = { Color.White },
         forYou = forYou,
         expandProjects = expandProjects,
+        barLeading = barLeading,
         feedback = {},
     )
 }
