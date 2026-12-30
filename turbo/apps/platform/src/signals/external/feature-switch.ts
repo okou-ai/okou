@@ -79,9 +79,6 @@ export const workspaceSidebarEnabled$ = computed((get) => {
 export const workspacePanelToggleEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelToggle];
 });
-export const imagePanelThumbnails$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
-});
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });

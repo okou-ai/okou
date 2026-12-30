@@ -100,7 +100,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.NewYear, "released"],
     [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
     [FeatureSwitchKey.PresentationColorThemes, "released"],
-    [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
     [FeatureSwitchKey.AppStoreConnect, "released"],

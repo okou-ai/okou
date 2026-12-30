@@ -10,7 +10,6 @@ import {
 } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { imagePanelThumbnails$ } from "../../signals/external/feature-switch.ts";
 import {
   imageFullscreen$,
   imageGallery$,
@@ -37,7 +36,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
   const fullscreen = useGet(imageFullscreen$);
-  const showThumbnails = useGet(imagePanelThumbnails$);
   const gallery = useLoadable(imageGallery$);
   const loading =
     gallery.state === "loading" ||
@@ -45,7 +43,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const { current, thumbnails, previous, next } = selectGalleryEntry(
     gallery.state === "hasData" ? gallery.data : null,
     location.imageId,
-    showThumbnails,
   );
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current && loading) {
@@ -93,7 +90,7 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
         )
       }
       imageNavigation={{
-        keyboardOnly: Boolean(thumbnails),
+        keyboardOnly: true,
         onPrevious: previous
           ? () => {
               move(previous);
