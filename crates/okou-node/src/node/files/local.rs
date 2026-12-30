@@ -17,11 +17,11 @@ use std::{
 static PUBLICATION: Mutex<()> = Mutex::new(());
 
 /// Android supplies the same fields from Os.fstat on its open read descriptor.
-#[derive(serde::Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq)]
 pub struct FileVersion {
     dev: i64,
     ino: i64,
-    size: u64,
+    pub(super) size: u64,
     mtime: i64,
     mtime_ns: i64,
     ctime: i64,
@@ -38,6 +38,21 @@ impl From<&fs::Metadata> for FileVersion {
             mtime_ns: meta.mtime_nsec(),
             ctime: meta.ctime(),
             ctime_ns: meta.ctime_nsec(),
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<&rustix::fs::Stat> for FileVersion {
+    fn from(meta: &rustix::fs::Stat) -> Self {
+        Self {
+            dev: meta.st_dev as _,
+            ino: meta.st_ino as _,
+            size: meta.st_size as u64,
+            mtime: meta.st_mtime,
+            mtime_ns: meta.st_mtime_nsec as _,
+            ctime: meta.st_ctime,
+            ctime_ns: meta.st_ctime_nsec as _,
         }
     }
 }
