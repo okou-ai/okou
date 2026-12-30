@@ -339,6 +339,9 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
 export function MailPanel({ target }: { target: MailPanelTarget }) {
   const close = useSet(closeMailPanel$);
   const session = useGet(authenticatedSessionKey$);
+  if (target.type === "batch-preview") {
+    return <BatchPreview target={target} onClose={close} />;
+  }
   return target.type === "email-batch" ? (
     <MailDraftBatchPanel
       key={target.signals.batchId}
@@ -354,6 +357,35 @@ export function MailPanel({ target }: { target: MailPanelTarget }) {
       ])}
       target={target}
     />
+  );
+}
+
+function BatchPreview({
+  target,
+  onClose,
+}: {
+  target: Extract<MailPanelTarget, { type: "batch-preview" }>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const batch = useLoadable(target.signals.storedBatch$);
+  const unavailable =
+    batch.state === "hasError" || (batch.state === "hasData" && !batch.data);
+  return (
+    <Panel aria-busy={!unavailable}>
+      <ThreadPanelHeader
+        title={t(($) => {
+          return $.chat.mail.batch.review;
+        })}
+        onClose={onClose}
+      />
+      <PanelBody>
+        {unavailable &&
+          t(($) => {
+            return $.chat.mail.unavailable;
+          })}
+      </PanelBody>
+    </Panel>
   );
 }
 

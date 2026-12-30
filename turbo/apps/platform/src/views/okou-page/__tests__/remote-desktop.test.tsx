@@ -1909,6 +1909,37 @@ test("Mac pop-out opens the requested shell even before its snapshot arrives", a
   expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
 });
 
+test("A Mac terminal URL waits for a gesture while the window controls work", async () => {
+  const connectionId = crypto.randomUUID();
+  const session = crypto.randomUUID();
+  const { open } = macComputer({ supportsTerminalSession: true });
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, { devices: [] });
+  });
+  try {
+    await setupPage({
+      context,
+      path:
+        "/?pnl_type=terminal&pnl_connectionId=" +
+        connectionId +
+        "&pnl_sessionId=" +
+        session,
+    });
+    const popout = await findFastControl("button", "Open in a new window");
+    expect(screen.queryByLabelText("Terminal input")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    click(popout);
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      "terminal",
+      connectionId,
+      session,
+    );
+  } finally {
+    gate.resolve();
+  }
+});
 test("Mac Terminal needs a fresh click after viewer access is withdrawn and restored", async () => {
   const connectionId = crypto.randomUUID();
   const { update } = macComputer();
@@ -2617,6 +2648,53 @@ test("an Agent instance link opens once its computer supplies the directory", as
   });
 });
 
+test.each([
+  ["terminal", "terminal"],
+  ["agent", "localAgent"],
+  ["desktop", "desktop"],
+] as const)(
+  "%s window and layout actions work before device discovery",
+  async (type, key) => {
+    const id = crypto.randomUUID();
+    const gate = context.mocks.deferred<void>();
+    context.mocks.browser.matchMedia((query) => {
+      return query.includes("min-width");
+    });
+    context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+      await gate.promise;
+      return respond(200, { devices: [] });
+    });
+    try {
+      await setupPage({
+        context,
+        path: "/?pnl_type=" + type + "&pnl_connectionId=" + id,
+        featureSwitches: {
+          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+        },
+      });
+      const popout = "Open in a new window";
+      await expect(findFastControl("link", popout)).resolves.toHaveAttribute(
+        "href",
+        "/connectors?scope=remote-control&" + key + "=" + id,
+      );
+      click(await findFastControl("button", "Enter fullscreen"));
+      const exit = await findFastControl("button", "More options");
+      fireEvent.keyDown(exit, { key: "Escape" });
+      click(
+        await findFastControl(
+          "button",
+          "Keep panel open when switching chats or pages",
+        ),
+      );
+      click(await findFastControl("button", "Toggle right panel"));
+      expect(location.search).toContain("pnl_pinned=1");
+      expect(location.search).toContain("pnl_collapsed=1");
+    } finally {
+      gate.resolve();
+    }
+  },
+);
 test("Agent deep links stay on the dashboard without host capability", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, false);

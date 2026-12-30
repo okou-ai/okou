@@ -20,10 +20,8 @@ import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
 
 export function WorkspacePanelToggle({
   pressed,
-  disabled,
 }: {
   readonly pressed: boolean;
-  readonly disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const toggle = useSet(toggleWorkspacePanel$);
@@ -51,8 +49,6 @@ export function WorkspacePanelToggle({
                 "shrink-0 aria-pressed:hover:bg-primary/15",
               )}
               iconSize="md"
-              disabled={disabled}
-              focusableWhenDisabled
               onClick={() => {
                 detach(toggle(page), Reason.DomCallback);
               }}
@@ -66,11 +62,7 @@ export function WorkspacePanelToggle({
   );
 }
 
-export function WorkspacePanelPin({
-  disabled,
-}: {
-  readonly disabled?: boolean;
-}) {
+export function WorkspacePanelPin() {
   const { t } = useTranslation();
   const enabled = useGet(panelPinEnabled$);
   const pinned = useGet(panelPinned$);
@@ -85,7 +77,6 @@ export function WorkspacePanelPin({
       })}
       aria-pressed={pinned}
       className={CHAT_HEADER_OPEN_CLASS}
-      disabled={disabled}
       onClick={() => {
         toggle();
       }}
@@ -107,12 +98,8 @@ export function WorkspacePanelClose({
   }
   return (
     <>
-      <WorkspacePanelPin disabled={props.disabled} />
-      {action ? (
-        <WorkspacePanelToggle pressed disabled={props.disabled} />
-      ) : (
-        <PanelClose {...props} />
-      )}
+      <WorkspacePanelPin />
+      {action ? <WorkspacePanelToggle pressed /> : <PanelClose {...props} />}
     </>
   );
 }

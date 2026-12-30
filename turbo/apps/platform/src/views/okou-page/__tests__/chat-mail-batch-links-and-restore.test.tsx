@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -214,6 +215,9 @@ test.each([
       pnl_threadId: RUN_THREAD_ID,
       pnl_batchId: batchId,
     });
+    context.mocks.browser.matchMedia((query) => {
+      return query.includes("min-width");
+    });
     const path = restorePanel ? `${RUN_PATH}?${params.toString()}` : RUN_PATH;
     try {
       await setupPage({
@@ -221,8 +225,23 @@ test.each([
         path,
         host: "app.okou.ai",
         ...batchMailPageFixture(),
+        featureSwitches: {
+          ...batchMailPageFixture().featureSwitches,
+          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+        },
       });
       await requested.promise;
+      if (restorePanel) {
+        click(
+          await findMailButton("Keep panel open when switching chats or pages"),
+        );
+        click(await findMailButton("Toggle right panel"));
+      }
+      const current = new URLSearchParams(location.search);
+      expect(current.has("pnl_collapsed")).toBe(restorePanel);
+      expect(current.has("pnl_pinned")).toBe(restorePanel);
+      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
       await screen.findByText("Read this while the batch loads.");
       const loading = await findMailButton("Review batch emails");
       expect(loading).toHaveAttribute("aria-busy", "true");

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import {
   thisMac$,
+  canOpenViewer,
   openMacAgent$,
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
@@ -10,7 +11,6 @@ import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
-  Panel,
   Button,
   PanelBody,
   PanelHeader,
@@ -248,6 +248,7 @@ function useNode(connectionId: string) {
     device,
     kind: connection?.kind,
     native: mac !== undefined,
+    known: devices !== undefined,
   };
 }
 function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
@@ -258,7 +259,10 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
   const open = useSet(openMacViewer$);
   const openAgent = useSet(openMacAgent$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
-    if (tab === "terminal" && session && !mac?.supportsTerminalSession) {
+    if (
+      !canOpenViewer(mac, tab, connectionId) ||
+      (tab === "terminal" && session && !mac?.supportsTerminalSession)
+    ) {
       return undefined;
     }
     return () => {
@@ -574,14 +578,15 @@ function NodeControls({
   tab,
   connectionId,
   onClose,
+  popout,
 }: SidebarProps & {
   readonly node: ReturnType<typeof useNode>;
   readonly tab: NodeTab;
+  readonly popout: ReturnType<typeof usePopout>;
 }) {
   const { t } = useTranslation();
   const { title, kind } = node;
   const fullscreen = useGet(sidebarViewport.active$);
-  const popout = usePopout(tab, connectionId, onClose);
   const disconnect = useSet(nodePanel.disconnect$);
   const phase = useGet(nodePanel.desktop.phase$);
   const controlling = phase === "controlling";
@@ -673,7 +678,13 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   const agentOpen = useGet(nodePanel.agentOpen$);
   const select = useSet(nodePanel.select$);
   const supported = { dashboard: true, agent, desktop, terminal };
-  const tab = requested && supported[requested] ? requested : "dashboard";
+  // The URL identifies the window before the directory responds. The
+  // actual terminal, desktop and agent still require confirmed capability.
+  const tab =
+    requested && (!node.known || supported[requested])
+      ? requested
+      : "dashboard";
+  const popout = usePopout(tab, connectionId, onClose);
   const disconnect = useSet(nodePanel.disconnect$);
   const terminalOpen = useGet(nodePanel.terminalOpen$);
   const desktopOpen = useGet(nodePanel.desktopOpen$);
@@ -683,7 +694,10 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
       (requested === "desktop" && (!desktopOpen || !desktop)))
   ) {
     return (
-      <Panel aria-label={title}>
+      <RemoteViewport sidebar label={title}>
+        <PanelHeader className="justify-end">
+          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
+        </PanelHeader>
         <MacViewerPrompt
           action={requested}
           connectionId={connectionId}
@@ -692,7 +706,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           }}
           onClose={onClose}
         />
-      </Panel>
+      </RemoteViewport>
     );
   }
   return (
@@ -708,6 +722,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         className="relative flex flex-col"
       >
         <NodeControls
+          popout={popout}
           node={node}
           tab={tab}
           connectionId={connectionId}

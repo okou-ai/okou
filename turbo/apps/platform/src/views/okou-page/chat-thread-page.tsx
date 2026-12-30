@@ -1,4 +1,3 @@
-import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -419,7 +418,10 @@ import {
   unloadRightThread$,
   currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
-import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
+import {
+  sideChatVisible$,
+  type ChatThreadPaneState,
+} from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
@@ -594,7 +596,6 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
   const shareOnly = useGet(workspacePanelToggleEnabled$) && side;
   const close = useSet(unloadRightThread$);
-  const transitioning = useChatHeaderTransitioning(thread);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -613,11 +614,8 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           </SettledChatThreadActions>
         )}
       </div>
-      <SettledChatThreadActions thread={thread}>
-        <ChatPageActions
-          disabled={transitioning}
-          onClose={side ? close : undefined}
-        >
+      <ChatPageActions onClose={side ? close : undefined}>
+        <SettledChatThreadActions thread={thread}>
           <ChatHeaderIconButton
             thread={thread}
             icon={<Share2 />}
@@ -643,8 +641,8 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
               <DesktopChatThreadMoreMenu thread={thread} />
             </>
           )}
-        </ChatPageActions>
-      </SettledChatThreadActions>
+        </SettledChatThreadActions>
+      </ChatPageActions>
     </>
   );
 }
@@ -2208,44 +2206,48 @@ function ChatThread({
   );
 }
 
-function MissingChatThread({ threadId }: { threadId: string }) {
-  const { t } = useTranslation();
-  return (
-    <Panel
-      render={<section />}
-      aria-label={t(($) => {
-        return $.chat.thread.ariaLabel;
-      })}
-      className={chatPaneClassName}
-      data-chat-thread-container-id={threadId}
-      tabIndex={-1}
-    >
-      <ChatThreadNotFound />
-    </Panel>
-  );
-}
-
 function ChatThreadPane({
   isMain,
   pane,
 }: {
   isMain?: boolean;
-  pane: Exclude<ChatThreadPaneState, null>;
+  pane: ChatThreadPaneState;
 }) {
-  return pane.kind === "thread" ? (
-    <ChatThread
-      key={pane.thread.threadId}
-      isMain={isMain}
-      thread={pane.thread}
-    />
-  ) : (
-    <MissingChatThread threadId={pane.threadId} />
+  const { t } = useTranslation();
+  const close = useSet(unloadRightThread$);
+  if (pane?.kind === "thread") {
+    return (
+      <ChatThread
+        key={pane.thread.threadId}
+        isMain={isMain}
+        thread={pane.thread}
+      />
+    );
+  }
+
+  // Keep the window controls available without displaying a previous chat.
+  const title = t(($) => {
+    return $.chat.thread.ariaLabel;
+  });
+  return (
+    <Panel
+      render={<section />}
+      aria-label={title}
+      aria-busy={!pane}
+      className={chatPaneClassName}
+      data-chat-thread-container-id={pane?.threadId}
+      tabIndex={-1}
+    >
+      {!isMain && <ThreadPanelHeader title={title} onClose={close} />}
+      {pane && <ChatThreadNotFound />}
+    </Panel>
   );
 }
 
 export function SideChatPanel() {
   const pane = useGet(currentRightPane$);
-  return pane && <ChatThreadPane pane={pane} />;
+  const current = useGet(sideChatVisible$);
+  return <ChatThreadPane pane={current ? pane : null} />;
 }
 
 export function ThreadAutomationsSidebarSlot({
