@@ -369,15 +369,23 @@ describe("okou browser user-action commands", () => {
   });
 
   it.each([
-    { key: "", target: "#private", property: "key" },
-    { key: "name", target: "  ", property: "target" },
+    { field: { key: "", target: "#private" }, property: "key" },
+    { field: { key: "name", target: "  " }, property: "target" },
+    {
+      field: { key: "pair", targets: ["#private", " "] },
+      property: "targets[1]",
+    },
+    {
+      field: { key: "pair", targets: [42, "#private"] },
+      property: "targets[0]",
+    },
   ])(
-    "reports the invalid $property on a single field following a group",
-    async ({ key, target, property }) => {
+    "reports the invalid $property on a field following a group",
+    async ({ field, property }) => {
       await expect(
         requestFields(
           { ...codeField, targets: ["@e1", "@e2"] },
-          { key, label: "Name", fieldKind: "text", required: true, target },
+          { ...field, label: "Name", fieldKind: "text", required: true },
         ),
       ).rejects.toThrow("process.exit called");
       const output = consoleError.mock.calls.flat().join("\n");

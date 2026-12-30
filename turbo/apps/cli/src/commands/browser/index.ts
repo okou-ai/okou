@@ -30,6 +30,7 @@ import {
   string,
   type infer as zInfer,
 } from "zod";
+import type { $ZodIssue } from "zod/v4/core";
 
 import {
   createBrowserUserAction,
@@ -170,6 +171,33 @@ function collectInputField(
   return [...previous, value];
 }
 
+function inputFieldErrorReason(issue: $ZodIssue | undefined): string {
+  switch (issue?.path[1]) {
+    case "key":
+      return issue.code === "custom"
+        ? "key must be unique"
+        : `key must be 1-${BROWSER_USER_ACTION_MAX_KEY_LENGTH} characters`;
+    case "label":
+      return `label must be 1-${BROWSER_USER_ACTION_MAX_LABEL_LENGTH} characters`;
+    case "description":
+      return `description must be at most ${BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH} characters`;
+    case "fieldKind":
+      return `fieldKind must be ${browserUserActionFieldKindSchema.options.join(", ")}`;
+    case "required":
+      return "required must be true or false";
+    case "target":
+      return `target must be 1-${BROWSER_INPUT_TARGET_MAX_LENGTH} characters`;
+    case "targets": {
+      const slot = issue.path[2];
+      return typeof slot === "number"
+        ? `targets[${slot}] must be a string of 1-${BROWSER_INPUT_TARGET_MAX_LENGTH} characters`
+        : `use one target or, for text and one_time_code, at least two targets (up to ${BROWSER_USER_ACTION_MAX_FIELDS} controls total)`;
+    }
+    default:
+      return `provide 1-${BROWSER_USER_ACTION_MAX_FIELDS} fields with only supported properties`;
+  }
+}
+
 function parseInputFields(
   values: readonly string[],
 ): readonly BrowserInputFieldOption[] {
@@ -189,30 +217,11 @@ function parseInputFields(
   if (!fields.success) {
     const issue = fields.error.issues[0];
     const index = issue?.path[0];
-    const property = issue?.path[1];
     const position = typeof index === "number" ? index + 1 : null;
     const location = position === null ? "--field" : `--field ${position}`;
-    const reason =
-      property === "key"
-        ? issue?.code === "custom"
-          ? "key must be unique"
-          : `key must be 1-${BROWSER_USER_ACTION_MAX_KEY_LENGTH} characters`
-        : property === "label"
-          ? `label must be 1-${BROWSER_USER_ACTION_MAX_LABEL_LENGTH} characters`
-          : property === "description"
-            ? `description must be at most ${BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH} characters`
-            : property === "fieldKind"
-              ? `fieldKind must be ${browserUserActionFieldKindSchema.options.join(", ")}`
-              : property === "required"
-                ? "required must be true or false"
-                : property === "target"
-                  ? `target must be 1-${BROWSER_INPUT_TARGET_MAX_LENGTH} characters`
-                  : property === "targets"
-                    ? `use one target or, for text and one_time_code, at least two targets (up to ${BROWSER_USER_ACTION_MAX_FIELDS} controls total)`
-                    : `provide 1-${BROWSER_USER_ACTION_MAX_FIELDS} fields with only supported properties`;
     throw new BrowserInputRequestError(
       "BROWSER_INPUT_INVALID_FIELD",
-      `${location}: ${reason}`,
+      `${location}: ${inputFieldErrorReason(issue)}`,
       position === null
         ? "Correct the --field options and rerun input-request."
         : `Correct --field ${position} and rerun input-request.`,

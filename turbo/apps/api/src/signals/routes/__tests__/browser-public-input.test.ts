@@ -638,6 +638,49 @@ test("fills one code across six exact controls alongside an independent field", 
   expect(JSON.stringify(await current.get())).not.toContain("012034");
 });
 
+test.each([
+  { after: "name", removed: "last", written: ["name"] },
+  { after: "middle", removed: "first", written: ["name", "first", "middle"] },
+])(
+  "stops filling a split code when changing $after removes $removed",
+  async ({ after, removed, written }) => {
+    const { action, page, createBody, featureActor } = await browserForm([
+      { key: "name", type: "text", kind: "text" },
+      { key: "first", type: "tel", kind: "one_time_code" },
+      { key: "middle", type: "tel", kind: "one_time_code" },
+      { key: "last", type: "tel", kind: "one_time_code" },
+    ]);
+    await updateFeatureSwitchesForUser(context, featureActor, {
+      browserInputTargets: true,
+    });
+    const body = createBody(["name"]);
+    body.fields.push({
+      key: "code",
+      label: "Code",
+      fieldKind: "one_time_code",
+      required: true,
+      backendNodeIds: [2, 3, 4],
+    });
+    const current = await action(body);
+    page.byKey(after).afterChange = () => {
+      page.byKey(removed).isConnected = false;
+    };
+    const result = await accept(
+      current.apply([
+        { key: "name", value: "Ada" },
+        { key: "code", value: "012" },
+      ]),
+      [200],
+    );
+    expect(result.body.state).toBe("uncertain");
+    expect(page.events).toStrictEqual(
+      written.flatMap((key) => {
+        return [`${key}:input`, `${key}:change`];
+      }),
+    );
+  },
+);
+
 test("checks the order and identity of grouped text inputs before and during writes", async () => {
   const { action, page, api, runHeaders, createBody, featureActor } =
     await browserForm([

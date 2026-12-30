@@ -3027,10 +3027,12 @@ async function validateBrowserUseApplyValues(
 
 function browserUseControlMatcherSource(): string {
   return `${browserUseFieldOrder}
-          const matches = (control, spec, final) => {
+          const matches = (index, final) => {
+            const control = controls[index];
+            const spec = specs[index];
             if (!control.isConnected || control.ownerDocument !== document ||
                 control.getRootNode() !== document || control.matches(":disabled")) return false;
-            if (spec.continuesField && !follows(controls[controls.indexOf(control) - 1], control)) return false;
+            if (spec.continuesField && !follows(controls[index - 1], control)) return false;
             if (spec.kind === "radio") {
               if (!(control instanceof HTMLInputElement) || control.type !== "radio" ||
                   control.getRootNode() !== document || control.name !== spec.name ||
@@ -3123,14 +3125,18 @@ function browserUseControlWriterFunction(): string {
           }
           if (memberOffset !== rest.length) return false;
           ${browserUseControlMatcherSource()}
-          if (firstSpec.verifyOnly === true) {
-            return controls.every((control, index) => matches(control, specs[index], true));
-          }
-          if (!controls.every((control, index) => matches(control, specs[index], false))) return false;
+          const matchesAll = (final) => controls.every((_, index) => matches(index, final));
+          if (firstSpec.verifyOnly === true) return matchesAll(true);
+          if (!matchesAll(false)) return false;
+          let fieldStart = 0;
           for (let index = 0; index < controls.length; index += 1) {
             const control = controls[index];
             const spec = specs[index];
-            if (!matches(control, spec, false)) return false;
+            // A preceding input or change handler can replace any slot in this field.
+            if (!spec.continuesField) fieldStart = index;
+            for (let slot = fieldStart; slot === fieldStart || specs[slot]?.continuesField; slot += 1) {
+              if (!matches(slot, false)) return false;
+            }
             if (spec.kind === "radio") {
               if (spec.index === null || spec.index === spec.selectedIndex) continue;
               const target = spec.members[spec.index < 0 ? spec.selectedIndex : spec.index];
@@ -3162,7 +3168,7 @@ function browserUseControlWriterFunction(): string {
             control.dispatchEvent(new Event("input", { bubbles: true }));
             control.dispatchEvent(new Event("change", { bubbles: true }));
           }
-          return controls.every((control, index) => matches(control, specs[index], true));
+          return matchesAll(true);
         }`;
 }
 
