@@ -18,6 +18,7 @@ import {
 import { cn, Sheet, SheetContent, SheetTitle } from "@okouai/ui";
 import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import {
+  macWorkspaceTitlebar$,
   sidebarDrawerOpen$,
   setSidebarDrawerOpen$,
 } from "../../signals/okou-page/nav.ts";
@@ -288,7 +289,7 @@ interface FrameProps {
 
 // CSS owns layout, including the first paint. Keep the two breakpoints
 // aligned with threadPanelSplitQuery$ for scroll restoration and selection.
-function paneClasses(open: boolean, unified: boolean) {
+function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
   if (!open) {
     return {
       chat: "md:rounded-r-2xl",
@@ -298,8 +299,12 @@ function paneClasses(open: boolean, unified: boolean) {
   return unified
     ? {
         chat: "hidden min-[838px]:flex min-[838px]:basis-0 md:max-workspace-wide:rounded-l-2xl",
-        panel:
+        panel: cn(
           "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border",
+          // When the panel replaces the chat, keep its toolbar below the
+          // window buttons. Otherwise only the leading chat needs the inset.
+          titlebar && "[--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
+        ),
       }
     : {
         chat: "hidden xl:flex xl:basis-0",
@@ -317,12 +322,13 @@ function SplitPane({
   panel,
 }: FrameProps & { readonly panel: WorkspacePanel }) {
   const unified = useGet(workspaceSidebar$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const session = useGet(panelSession$);
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
   const visible = panel.open && !collapsed;
   const open = visible && !panel.overlay;
-  const panes = paneClasses(open, unified);
+  const panes = paneClasses(open, unified, titlebar);
   const { animateEntry = true, fullscreen } = panel;
   const width = useGet(workspacePanelWidth$);
   const resizing = useGet(workspacePanelResizing$);
@@ -400,6 +406,8 @@ export function PageFrame(props: FrameProps) {
   const hidden = useGet(storedChatListHidden$);
   const unified = useGet(workspaceSidebar$);
   const panelHidden = useGet(panelCollapsed$);
+  const split = !!panel?.open && !panel.overlay && !panelHidden;
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const drawerOpen = useGet(sidebarDrawerOpen$);
   const collapsed = hidden || drawerOpen;
   const hasLeft = !pwaNavigation && Boolean(sidebar);
@@ -409,14 +417,18 @@ export function PageFrame(props: FrameProps) {
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className={cn(
         unified && "md:ml-2",
+        // The leading toolbar takes over from the sidebar when it folds or
+        // becomes a drawer. Electron clears this inset in macOS fullscreen.
+        titlebar &&
+          collapsed &&
+          "[--mac-workspace-start:env(titlebar-area-x,0px)]",
+        titlebar &&
+          split &&
+          "max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
         "group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
       )}
     >
-      {hasLeft && (
-        <Sidebar split={!!panel?.open && !panel.overlay && !panelHidden}>
-          {sidebar}
-        </Sidebar>
-      )}
+      {hasLeft && <Sidebar split={split}>{sidebar}</Sidebar>}
       {panel ? (
         <SplitPane {...props} panel={panel} />
       ) : (

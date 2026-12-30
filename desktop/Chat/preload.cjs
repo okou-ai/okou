@@ -160,6 +160,8 @@ if (
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    setWorkspaceTitlebar: (enabled) =>
+      ipcRenderer.send("chat:workspace-titlebar", enabled),
     onWindowVisibilityChange: (listener) => {
       visibilityListeners.add(listener);
       listener(windowVisible);

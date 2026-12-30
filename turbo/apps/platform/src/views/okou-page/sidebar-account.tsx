@@ -46,7 +46,10 @@ import {
   refreshAccountMenuOnOpen$,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import type { AccountAction } from "../../signals/okou-page/nav.ts";
+import {
+  macWorkspaceTitlebar$,
+  type AccountAction,
+} from "../../signals/okou-page/nav.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   openDefaultSettings$,
@@ -73,6 +76,7 @@ import { i18n } from "../../i18n/index.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { SidebarSubscriptionUsage } from "./sidebar-subscription-entry.tsx";
 import { EmbeddedGuide } from "./embedded-guide.tsx";
+import { OrgSwitcher, PendingInvitationsBadge } from "./org-switcher.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
 
@@ -128,7 +132,19 @@ function renderAccountTrigger(
   visible: boolean,
   avatarShape: "circle" | "square",
   expanded: boolean,
+  workspaceMenu: boolean,
 ) {
+  const avatar = visible ? (
+    <UserAvatar
+      imageUrl={display.imageUrl}
+      name={display.name}
+      initial={display.initial}
+      size="md+"
+      shape={avatarShape}
+    />
+  ) : (
+    <ThumbnailPlaceholder size="md+" shape={avatarShape} />
+  );
   return (
     <Button
       showTooltip={!expanded}
@@ -140,16 +156,13 @@ function renderAccountTrigger(
         expanded ? "min-w-0 flex-1 justify-start gap-2 px-1" : "shrink-0 p-0"
       }
     >
-      {visible ? (
-        <UserAvatar
-          imageUrl={display.imageUrl}
-          name={display.name}
-          initial={display.initial}
-          size="md+"
-          shape={avatarShape}
-        />
+      {workspaceMenu ? (
+        <span className="relative shrink-0">
+          {avatar}
+          <PendingInvitationsBadge />
+        </span>
       ) : (
-        <ThumbnailPlaceholder size="md+" shape={avatarShape} />
+        avatar
       )}
       {expanded && visible && (
         <>
@@ -767,6 +780,7 @@ export function AccountDropdown({
   const pageSignal = useGet(pageSignal$);
   // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatarShape = "square";
+  const workspaceMenu = useGet(macWorkspaceTitlebar$) && expanded;
 
   const handleMenuOpenChange = (open: boolean) => {
     if (!open) {
@@ -791,6 +805,7 @@ export function AccountDropdown({
             accountVisible,
             avatarShape,
             expanded,
+            workspaceMenu,
           )}
         />
 
@@ -804,6 +819,7 @@ export function AccountDropdown({
             display={accountDisplay}
             visible={accountVisible}
           />
+          {workspaceMenu && <OrgSwitcher submenu />}
           <AccountUsageGroup
             onOpenCreditBalance={handleOpenCreditBalance}
             onOpenModel={handleOpenModel}

@@ -46,6 +46,16 @@ export const desktopChatList$ = computed((get) => {
   );
 });
 
+// The hosted app ships separately. Only a Mac helper that can move the
+// native buttons may give the workspace sheet the top of the window.
+export const macWorkspaceTitlebar$ = computed((get) => {
+  return (
+    !!window.okouDesktop?.setWorkspaceTitlebar &&
+    get(desktopChatList$) &&
+    get(workspaceSidebar$)
+  );
+});
+
 export const sidebarWithPanel$ = computed((get) => {
   return (
     get(workspaceSidebar$) && !!get(panelSession$) && !get(panelCollapsed$)

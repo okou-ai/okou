@@ -8,7 +8,7 @@ const { once } = require("node:events");
 const { mkdtempSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { app, BrowserWindow, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu } = require("electron");
 const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle, waitingFor) {
@@ -90,9 +90,17 @@ async function checkReload(win, setStatus) {
   };
   const verify = () =>
     contents.executeJavaScript('window.okouDesktop.verify("user","org")');
+  const original = win.getWindowButtonPosition();
+  const moved = once(ipcMain, "chat:workspace-titlebar");
+  await contents.executeJavaScript(
+    "window.okouDesktop.setWorkspaceTitlebar(true)",
+  );
+  await moved;
+  assert.deepEqual(win.getWindowButtonPosition(), { x: 29, y: 30 });
   setStatus(200);
   win.close();
   await reload();
+  assert.deepEqual(win.getWindowButtonPosition(), original);
   app.emit("activate", {}, false);
   assert.equal(win.isVisible(), false);
   win.close();
