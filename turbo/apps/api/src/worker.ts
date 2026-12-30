@@ -348,3 +348,4 @@ async function tail(
 }
 
 export default { fetch: workerFetch, scheduled, tail };
+// Runtime verification preview marker 2026-12-30.
