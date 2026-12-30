@@ -128,67 +128,6 @@ async fn relayed_trees() -> TestResult {
 }
 
 #[tokio::test]
-async fn tree_upload_requires_a_valid_manifest_limit() -> TestResult {
-    async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        for headers in [
-            vec![],
-            vec![("Okou-Tree-Window", "2048")],
-            vec![("Okou-Tree-Manifest", "512")],
-        ] {
-            let mut request = hyper::Request::post("/v1/fs/tree")
-                .header("Host", "node")
-                .header("Connection", "Upgrade")
-                .header("Upgrade", "okou-tree/1");
-            for (name, value) in headers {
-                request = request.header(name, value);
-            }
-            let request = request.body(http_body_util::Full::new(bytes::Bytes::from_static(
-                br#"{"direction":"upload","path":"~/dest"}"#,
-            )))?;
-            let response = session.request(SCOPE_FS, request).await?;
-            assert_eq!(response.status(), 400);
-            assert!(!home.join("dest").exists());
-        }
-        Ok(())
-    }
-    with_file_grant(Vec::new(), check).await
-}
-
-#[tokio::test]
-async fn download_negotiates_manifest_limit() -> TestResult {
-    use okou_node::node::frame::{read_json, write_json};
-
-    async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        fs::create_dir(home.join("source"))?;
-        for i in 0..8 {
-            fs::create_dir(home.join(format!("source/{i}")))?;
-        }
-        let request = hyper::Request::post("/v1/fs/tree")
-            .header("Host", "node")
-            .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-tree/1")
-            .header("Okou-Tree-Manifest", 2048)
-            .body(http_body_util::Full::new(bytes::Bytes::from_static(
-                br#"{"direction":"download","path":"~/source"}"#,
-            )))?;
-        let response = session.request(SCOPE_FS, request).await?;
-        assert_eq!(response.status(), 101);
-        assert_eq!(
-            response.headers().get("okou-tree-manifest").unwrap(),
-            "2048"
-        );
-        let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(response).await?);
-        let frame = read_json::<Vec<Value>>(&mut io).await?;
-        assert_eq!(frame.len(), 18);
-        write_json(&mut io, &json!({"copy":[],"compare":[]})).await?;
-        assert_eq!(read_json::<String>(&mut io).await?, "commit");
-        write_json(&mut io, &"committed").await?;
-        Ok(())
-    }
-    with_file_grant(Vec::new(), check).await
-}
-
-#[tokio::test]
 async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
         use okou_node::node::frame::{read_json, write_json};
@@ -200,7 +139,6 @@ async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult
             .header("Host", "node")
             .header("Connection", "Upgrade")
             .header("Upgrade", "okou-tree/1")
-            .header("Okou-Tree-Manifest", 2048)
             .body(http_body_util::Full::new(bytes::Bytes::from_static(
                 br#"{"direction":"upload","path":"~/current/root"}"#,
             )))?;

@@ -1111,7 +1111,7 @@ never changes transport on failure.
 
 Desktop and standalone advertise `tree` independently of `transfer`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`, `Okou-Tree-Manifest: 2048`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`
 and a JSON body such as
 `{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
 direction. Require the feature and a matching 101 response. The same size,
@@ -1142,8 +1142,6 @@ The sender only keeps directory cursors for the current traversal and
 opens regular files as needed. Before reading a digest or file data,
 reopen without following a replacement link and verify the open file
 against the offered version.
-
-Both the request and the 101 response require `Okou-Tree-Manifest: 2048`.
 
 After upgrade the source streams depth-first arrays of up to 256 entries
 in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply

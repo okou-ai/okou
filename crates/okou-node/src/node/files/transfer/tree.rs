@@ -9,7 +9,6 @@ mod tests;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::StatusCode;
-use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,7 +29,6 @@ use crate::node::{
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
-const MANIFEST_HEADER: HeaderName = HeaderName::from_static("okou-tree-manifest");
 const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -68,16 +66,8 @@ impl ReceiverBudget {
     }
 }
 
-fn check_manifest_limit(headers: &HeaderMap) -> files::Result<()> {
-    if headers.get(MANIFEST_HEADER) == Some(&HeaderValue::from(MAX_WINDOW)) {
-        Ok(())
-    } else {
-        Err(Error::BadRequest("Invalid tree manifest limit"))
-    }
-}
-
-// A short array (including a split at 64 KiB), the end of the tree, or the
-// fixed manifest bound ends a window. No extra round trip or delimiter.
+// A short array (including a split at 64 KiB), the end of the tree, or
+// MAX_WINDOW ends a window. No extra round trip or delimiter.
 fn more_frames(frame_len: usize, total: usize, open: bool) -> bool {
     frame_len == MAX_ENTRIES && total < MAX_WINDOW && open
 }
@@ -242,23 +232,6 @@ impl Endpoint {
         }
     }
 
-    fn request(&self, remote: &str) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
-        let direction = match self {
-            Self::Send(_) => Direction::Upload,
-            Self::Receive(..) => Direction::Download,
-        };
-        let path = files::target_address(remote.to_owned())?;
-        let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
-        Ok(hyper::Request::post(ROUTE)
-            .header("Host", "node")
-            .header("Connection", "Upgrade")
-            .header("Upgrade", PROTOCOL)
-            .header(MANIFEST_HEADER, MAX_WINDOW)
-            .header("Content-Type", "application/json")
-            .body(Full::new(Bytes::from(body)))
-            .map_err(io::Error::other)?)
-    }
-
     async fn transfer(
         self,
         io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -314,12 +287,10 @@ impl Drop for Activity {
 
 pub(super) async fn accept(
     host: Native<'_>,
-    headers: &HeaderMap,
     bytes: &[u8],
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
-    check_manifest_limit(headers)?;
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
     let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
@@ -358,10 +329,22 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    Ok(http::upgrade_response(
-        PROTOCOL,
-        &[(MANIFEST_HEADER, HeaderValue::from(MAX_WINDOW))],
-    ))
+    Ok(http::upgrade_response(PROTOCOL, &[]))
+}
+
+fn request(
+    direction: Direction,
+    remote: &str,
+) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
+    let path = files::target_address(remote.to_owned())?;
+    let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
+    Ok(hyper::Request::post(ROUTE)
+        .header("Host", "node")
+        .header("Connection", "Upgrade")
+        .header("Upgrade", PROTOCOL)
+        .header("Content-Type", "application/json")
+        .body(Full::new(Bytes::from(body)))
+        .map_err(io::Error::other)?)
 }
 
 async fn run(
@@ -381,7 +364,6 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
-    check_manifest_limit(response.headers())?;
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
@@ -400,7 +382,7 @@ impl IrohSession {
     ) -> Result<Stats, TransferError> {
         let local = Endpoint::local(direction, local).await?;
         let response = self
-            .request(SCOPE_FS, local.request(remote)?)
+            .request(SCOPE_FS, request(direction, remote)?)
             .await
             .map_err(TransferError::Rejected)?;
         run(response, local).await
