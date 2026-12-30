@@ -160,11 +160,11 @@ final class StartingAChatTests: XCTestCase {
     return app.forYou
   }
 
-  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
+  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async throws {
     let feed = await completedForYou(responses: [
       .init(body: #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#),
       .init(body: "null"),
-      .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable")
+      try .accessFailure(403, message: "Reflection unavailable")
     ])
     await feed.loadReflection()
     XCTAssertEqual(feed.deck.reflection, "First line\nSecond line")
@@ -175,11 +175,11 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertTrue(feed.deck.loaded)
   }
 
-  func testRefreshingTheLetterKeepsTheNewResultWhenTheInitialReadFailsLate() async {
+  func testRefreshingTheLetterKeepsTheNewResultWhenTheInitialReadFailsLate() async throws {
     let initial = DraftRequest(expectation(description: "Initial letter request"))
     let feed = await completedForYou(
       responses: [
-        .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable"),
+        try .accessFailure(403, message: "Reflection unavailable"),
         .init(body: #"{"content":"Fresh letter","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#)
       ], holdingFirst: initial)
     async let first: Void = feed.loadReflection()
