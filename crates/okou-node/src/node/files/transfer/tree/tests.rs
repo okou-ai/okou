@@ -1130,6 +1130,131 @@ async fn carried_over_open_branch_closes_before_deep_sibling_branch_within_budge
 }
 
 #[tokio::test]
+async fn single_file_batches_after_carried_over_branch_respect_directory_limit() {
+    use nix::sys::resource::{Resource, setrlimit};
+    use std::os::unix::fs::PermissionsExt;
+
+    const CHILD: &str = "OKOU_TREE_SINGLE_BATCH_FD_LIMIT";
+    const DEPTH: usize = 58;
+    if std::env::var_os(CHILD).is_some() {
+        // Without bounding Pending::Single, holding branch A (58 open dirs from
+        // window 0) alongside branch B (58 dirs = 117 total) hits EMFILE at 100 FDs.
+        setrlimit(Resource::RLIMIT_NOFILE, 100, 100).unwrap();
+        for (large, existing_depth) in [(false, 0), (true, 0), (true, DEPTH), (true, 30)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dst = tmp.path().join("dst");
+            let mut dst_b = dst.clone();
+            let mut existing_prefix = dst.clone();
+            for i in 0..DEPTH {
+                dst_b = dst_b.join(format!("b{i}"));
+                if i < existing_depth {
+                    existing_prefix = existing_prefix.join(format!("b{i}"));
+                }
+            }
+            if existing_depth > 0 {
+                fs::create_dir_all(&existing_prefix).unwrap();
+            }
+            if existing_depth == DEPTH {
+                fs::write(dst_b.join("leaf"), b"old").unwrap();
+            }
+
+            let file_size = if large { MAX_BYTES + 1 } else { 4 };
+            let dest = Target::pin(dst.clone()).await.unwrap();
+            let (mut peer, io) = duplex(64 * 1024);
+            let send = async move {
+                // Window 0 opens root + DEPTH nested dirs in branch A and writes
+                // one seed file so all 59 dirs stay pinned across the boundary.
+                let mut window0 = Vec::with_capacity(DEPTH + 2);
+                window0.push(directory("", 0o755));
+                for i in 0..DEPTH {
+                    window0.push(directory(&format!("a{i}"), 0o755));
+                }
+                window0.push(stamped_file("seed", 3, 1710000000, 1));
+                frame::write_json(&mut peer, &window0).await.unwrap();
+                assert_eq!(
+                    frame::read_json::<Value>(&mut peer).await.unwrap(),
+                    json!({"copy":[0],"compare":[]})
+                );
+                peer.write_all(b"nil").await.unwrap();
+                frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+                assert_eq!(
+                    frame::read_json::<String>(&mut peer).await.unwrap(),
+                    stream::COMMITTED
+                );
+
+                // Window 1 leaves branch A (into early_finish_dirs) and writes a
+                // single non-packed file inside deep sibling branch B.
+                let mut window1 = Vec::with_capacity(DEPTH * 3 + 2);
+                window1.extend(std::iter::repeat_n(json!("leave"), DEPTH));
+                for i in 0..DEPTH {
+                    let mode = if existing_depth < DEPTH && i + 1 == DEPTH {
+                        0o555
+                    } else {
+                        0o755
+                    };
+                    window1.push(directory(&format!("b{i}"), mode));
+                }
+                window1.push(stamped_file("leaf", file_size, 1710000000, 2));
+                window1.extend(std::iter::repeat_n(json!("leave"), DEPTH + 1));
+                frame::write_json(&mut peer, &window1).await.unwrap();
+                assert_eq!(
+                    frame::read_json::<Value>(&mut peer).await.unwrap(),
+                    json!({"copy":[0],"compare":[]})
+                );
+                if large {
+                    let zeros = vec![0u8; 64 * 1024];
+                    let mut remaining = (file_size - 4) as usize;
+                    while remaining > 0 {
+                        let n = remaining.min(zeros.len());
+                        peer.write_all(&zeros[..n]).await.unwrap();
+                        remaining -= n;
+                    }
+                    peer.write_all(b"tail").await.unwrap();
+                } else {
+                    peer.write_all(b"tiny").await.unwrap();
+                }
+                frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+                assert_eq!(
+                    frame::read_json::<String>(&mut peer).await.unwrap(),
+                    stream::COMMITTED
+                );
+            };
+            let (received, ()) = tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES), send);
+            let received = received.unwrap();
+            assert_eq!(received.files, 2);
+            assert_eq!(received.manifest_windows, 2);
+
+            let dst_leaf = dst_b.join("leaf");
+            if large {
+                assert_eq!(fs::metadata(&dst_leaf).unwrap().len(), file_size);
+                let mut f = fs::File::open(&dst_leaf).unwrap();
+                let mut tail = [0u8; 4];
+                std::io::Seek::seek(&mut f, std::io::SeekFrom::End(-4)).unwrap();
+                std::io::Read::read_exact(&mut f, &mut tail).unwrap();
+                assert_eq!(&tail, b"tail");
+            } else {
+                assert_eq!(fs::read(&dst_leaf).unwrap(), b"tiny");
+            }
+            if existing_depth < DEPTH {
+                assert!(fs::metadata(&dst_b).unwrap().permissions().readonly());
+                fs::set_permissions(&dst_b, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        return;
+    }
+
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "node::files::transfer::tree::tests::single_file_batches_after_carried_over_branch_respect_directory_limit",
+        ])
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[tokio::test]
 async fn source_link_changed_between_data_batches_rejects_final_commit() {
     use std::os::unix::fs::symlink;
     use tokio::io::AsyncReadExt;

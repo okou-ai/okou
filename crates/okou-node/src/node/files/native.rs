@@ -651,11 +651,15 @@ impl StagedFile {
         ))
     }
 
-    fn apply_creation_mode(&self, file: &fs::File, requested: Mode) -> io::Result<()> {
+    fn apply_creation_mode(
+        target_dir: &Arc<WriteDirectory>,
+        file: &fs::File,
+        requested: Mode,
+    ) -> io::Result<()> {
         // Let the kernel apply the receiving directory's defaults and umask
         // to an empty sibling. The data stage stays private during transfer,
         // and we never change the process-wide umask on a worker thread.
-        let (_probe, empty) = Self::create(self.directory.clone(), requested)?;
+        let (_probe, empty) = Self::create(target_dir.clone(), requested)?;
         let allowed = Mode::from_raw_mode(empty.metadata()?.mode() as _);
         rustix::fs::fchmod(file, requested & allowed)?;
         Ok(())
@@ -682,7 +686,7 @@ impl StagedFile {
         if matches!(mode, WriteMode::Create)
             && let Some(requested) = attributes.map(|a| a.mode)
         {
-            self.apply_creation_mode(file, requested)?;
+            Self::apply_creation_mode(&self.directory, file, requested)?;
         }
         // A restrictive umask can prevent reopening the staging name for writing.
         let version = local::publish_in(
@@ -694,6 +698,32 @@ impl StagedFile {
         )?;
         self.published = true;
         Ok(version)
+    }
+
+    fn publish_into(
+        mut self,
+        target_dir: &Arc<WriteDirectory>,
+        file: &fs::File,
+        target: &Path,
+        attributes: FileAttributes,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        file.set_modified(attributes.modified)?;
+        file.sync_all()?;
+        check_active(cancelled)?;
+        check_parent(target, &target_dir.handle)?;
+        Self::apply_creation_mode(target_dir, file, attributes.mode)?;
+        let name = target
+            .file_name()
+            .ok_or(Error::BadRequest("Expected a file name"))?;
+        local::rename_exclusive_between(
+            self.directory.handle.as_fd(),
+            Path::new(&self.name),
+            target_dir.handle.as_fd(),
+            Path::new(name),
+        )?;
+        self.published = true;
+        Ok(())
     }
 }
 
@@ -997,6 +1027,20 @@ impl Upload {
                 ..Default::default()
             });
             Ok(version)
+        })
+        .await
+    }
+
+    pub(super) async fn finish_into(
+        mut self,
+        target_dir: Arc<WriteDirectory>,
+        attributes: FileAttributes,
+    ) -> Result<()> {
+        self.file.flush().await?;
+        let file = self.file.into_std().await;
+        run_change(move |cancelled| {
+            self.stage
+                .publish_into(&target_dir, &file, &self.path, attributes, cancelled)
         })
         .await
     }

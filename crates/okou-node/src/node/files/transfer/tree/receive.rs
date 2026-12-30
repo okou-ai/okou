@@ -297,6 +297,83 @@ impl DeferredDir {
         Ok(opened)
     }
 
+    // Open an existing directory directly without pinning its unopened existing
+    // ancestors. Keeps transient traversal handles bounded to two descriptors.
+    fn open_leaf_existing(
+        self: &Arc<Self>,
+        cancelled: &CancellationToken,
+        open_dirs: &AtomicUsize,
+    ) -> files::Result<Arc<WriteDirectory>> {
+        {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            match &*state {
+                DirState::Open(dir) => return Ok(dir.clone()),
+                DirState::Finished => {
+                    return Err(Error::Internal("Directory already finished".into()));
+                }
+                DirState::Unopened => {}
+            }
+        }
+        let mut chain = Vec::new();
+        let mut current = self.clone();
+        let mut parent_wd = loop {
+            chain.push(current.clone());
+            match &current.parent {
+                DirParent::RootParent(wd) => {
+                    native::check_parent(&current.path, &wd.handle)?;
+                    break wd.clone();
+                }
+                DirParent::Dir(parent) => {
+                    if let Some(wd) = parent.open_handle() {
+                        check_location(&parent.path, &wd.handle)?;
+                        break wd;
+                    }
+                    current = parent.clone();
+                }
+            }
+        };
+        chain.reverse();
+        for dir in &chain {
+            native::check_active(cancelled)?;
+            let initial = dir.initial().ok_or_else(|| {
+                Error::Internal("Expected existing directory in ancestor chain".into())
+            })?;
+            parent_wd = open_existing_child(&parent_wd, &dir.path, initial)?;
+        }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        *state = DirState::Open(parent_wd.clone());
+        open_dirs.fetch_add(1, Ordering::Relaxed);
+        Ok(parent_wd)
+    }
+
+    // Find or open the deepest existing/open ancestor for staging a large file
+    // whose new descendant directories cannot open until early_finish_dirs closes.
+    fn staging_anchor(
+        self: &Arc<Self>,
+        cancelled: &CancellationToken,
+        open_dirs: &AtomicUsize,
+    ) -> files::Result<Arc<WriteDirectory>> {
+        let mut current = self.clone();
+        loop {
+            match &current.parent {
+                DirParent::RootParent(wd) => {
+                    native::check_parent(&current.path, &wd.handle)?;
+                    return Ok(wd.clone());
+                }
+                DirParent::Dir(parent) => {
+                    if let Some(wd) = parent.open_handle() {
+                        check_location(&parent.path, &wd.handle)?;
+                        return Ok(wd);
+                    }
+                    if parent.is_existing() {
+                        return parent.open_leaf_existing(cancelled, open_dirs);
+                    }
+                    current = parent.clone();
+                }
+            }
+        }
+    }
+
     fn finish_self(
         self: &Arc<Self>,
         cancelled: &CancellationToken,
@@ -1113,55 +1190,89 @@ impl Prepared {
         while let Some(batch) = batches.next() {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
-            let pending = if count == 1 && !super::packed(size) {
-                let file = batch
-                    .into_iter()
-                    .next()
-                    .ok_or(Error::BadRequest("Missing tree file"))?;
-                let (dest, deferred_parent) = match file.parent {
-                    FileParent::RootParent(directory) => (
-                        Destination {
-                            path: file.path,
-                            existing: file.existing,
-                            directory,
-                        },
-                        None,
-                    ),
-                    FileParent::Dir(parent) => {
-                        let open = open_dirs.clone();
-                        let dir = parent.clone();
-                        let directory =
-                            native::run_change(move |cancelled| dir.materialize(cancelled, &open))
-                                .await?;
-                        (
+            let fits_single = match batch.first() {
+                Some(file) if count == 1 && !super::packed(size) => {
+                    let unopened = match &file.parent {
+                        FileParent::RootParent(_) => 0,
+                        FileParent::Dir(parent) => parent.unopened_chain(&HashSet::new()).len(),
+                    };
+                    open_dirs.load(Ordering::Acquire) + unopened <= directory_limit
+                }
+                _ => false,
+            };
+            let pending =
+                if count == 1 && !super::packed(size) && (fits_single || size > super::MAX_BYTES) {
+                    let file = batch
+                        .into_iter()
+                        .next()
+                        .ok_or(Error::BadRequest("Missing tree file"))?;
+                    let (dest, deferred_parent, deferred_target) = match file.parent {
+                        FileParent::RootParent(directory) => (
                             Destination {
                                 path: file.path,
                                 existing: file.existing,
                                 directory,
                             },
-                            Some(parent),
-                        )
-                    }
+                            None,
+                            false,
+                        ),
+                        FileParent::Dir(parent) => {
+                            let open = open_dirs.clone();
+                            let dir = parent.clone();
+                            let (directory, deferred_target) = if fits_single {
+                                let directory = native::run_change(move |cancelled| {
+                                    dir.materialize(cancelled, &open)
+                                })
+                                .await?;
+                                (directory, false)
+                            } else if parent.is_existing() {
+                                let directory = native::run_change(move |cancelled| {
+                                    dir.open_leaf_existing(cancelled, &open)
+                                })
+                                .await?;
+                                (directory, false)
+                            } else {
+                                let directory = native::run_change(move |cancelled| {
+                                    dir.staging_anchor(cancelled, &open)
+                                })
+                                .await?;
+                                (directory, true)
+                            };
+                            (
+                                Destination {
+                                    path: file.path,
+                                    existing: file.existing,
+                                    directory,
+                                },
+                                Some(parent),
+                                deferred_target,
+                            )
+                        }
+                    };
+                    let mut stage = dest.stage(None).await?;
+                    stream::read_data(io, &mut stage, file.size).await?;
+                    stats.payload_bytes += size;
+                    Pending::Single(
+                        Box::new(stage),
+                        file.attrs,
+                        deferred_parent,
+                        deferred_target,
+                    )
+                } else {
+                    let (mut data, encoded_len) = match prefetched.take() {
+                        Some(block) => block,
+                        None => read_block(io, size as usize).await?,
+                    };
+                    stats.payload_bytes += encoded_len;
+                    let files = batch
+                        .into_iter()
+                        .map(|file| {
+                            let bytes = data.split_to(file.size as usize);
+                            (file, bytes)
+                        })
+                        .collect();
+                    Pending::Buffered(files)
                 };
-                let mut stage = dest.stage(None).await?;
-                stream::read_data(io, &mut stage, file.size).await?;
-                stats.payload_bytes += size;
-                Pending::Single(Box::new(stage), file.attrs, deferred_parent)
-            } else {
-                let (mut data, encoded_len) = match prefetched.take() {
-                    Some(block) => block,
-                    None => read_block(io, size as usize).await?,
-                };
-                stats.payload_bytes += encoded_len;
-                let files = batch
-                    .into_iter()
-                    .map(|file| {
-                        let bytes = data.split_to(file.size as usize);
-                        (file, bytes)
-                    })
-                    .collect();
-                Pending::Buffered(files)
-            };
             if frame::read_json::<String>(io).await? != stream::COMMIT {
                 return Err(
                     Error::BadRequest("Expected tree commit after source verification").into(),
@@ -1252,7 +1363,7 @@ async fn read_block(
 }
 
 enum Pending {
-    Single(Box<Upload>, FileAttributes, Option<Arc<DeferredDir>>),
+    Single(Box<Upload>, FileAttributes, Option<Arc<DeferredDir>>, bool),
     Buffered(Vec<(CopyFile, Bytes)>),
 }
 
@@ -1268,8 +1379,20 @@ impl Pending {
         open_dirs: &Arc<AtomicUsize>,
     ) -> files::Result<()> {
         let mut remaining = match self {
-            Self::Single(stage, attrs, deferred_parent) => {
-                stage.finish(Some(attrs)).await?;
+            Self::Single(stage, attrs, deferred_parent, deferred_target) => {
+                if deferred_target {
+                    let parent = deferred_parent.as_ref().ok_or_else(|| {
+                        Error::Internal("Missing deferred target directory".into())
+                    })?;
+                    let open = open_dirs.clone();
+                    let dir = parent.clone();
+                    let target_dir =
+                        native::run_change(move |cancelled| dir.materialize(cancelled, &open))
+                            .await?;
+                    stage.finish_into(target_dir, attrs).await?;
+                } else {
+                    stage.finish(Some(attrs)).await?;
+                }
                 if let Some(parent) = deferred_parent {
                     let open = open_dirs.clone();
                     native::run_change(move |cancelled| parent.complete_file_op(cancelled, &open))

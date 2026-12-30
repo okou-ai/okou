@@ -84,16 +84,31 @@ impl From<rustix::io::Errno> for Error {
     }
 }
 
+pub(super) fn rename_exclusive_between(
+    from_dir: BorrowedFd<'_>,
+    source: &Path,
+    to_dir: BorrowedFd<'_>,
+    destination: &Path,
+) -> Result<()> {
+    match renameat_with(
+        from_dir,
+        source,
+        to_dir,
+        destination,
+        RenameFlags::NOREPLACE,
+    ) {
+        Ok(()) => Ok(()),
+        Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),
+        Err(err) => Err(io::Error::from(err).into()),
+    }
+}
+
 pub(super) fn rename_exclusive(
     dir: BorrowedFd<'_>,
     source: &Path,
     destination: &Path,
 ) -> Result<()> {
-    match renameat_with(dir, source, dir, destination, RenameFlags::NOREPLACE) {
-        Ok(()) => Ok(()),
-        Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),
-        Err(err) => Err(io::Error::from(err).into()),
-    }
+    rename_exclusive_between(dir, source, dir, destination)
 }
 
 /// An existing user file is not an upload stage. Never chmod it or transfer an
