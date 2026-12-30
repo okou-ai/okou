@@ -153,6 +153,7 @@ export const chatActionSchema = discriminatedUnion("actionType", [
 ]);
 export type ChatAction = Infer<typeof chatActionSchema>;
 export const chatActionDialogSchema = object({
+  connectorTarget: connectorAccountTargetSchema.optional(),
   title: string().min(1),
   description: string(),
   details: array(string()),

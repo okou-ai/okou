@@ -664,8 +664,9 @@ function actionLinkFromToken(
   const suffix = isBareLink ? token.raw.slice(url.length) : "";
   return {
     markdown:
-      (token.raw.startsWith("[") ? retainedActionLabel(token.tokens) : "") +
-      suffix,
+      (token.raw.startsWith("[") && token.text.trim() !== url
+        ? retainedActionLabel(token.tokens)
+        : "") + suffix,
     matches: [
       {
         source: token.raw.slice(0, token.raw.length - suffix.length),
@@ -785,6 +786,7 @@ function retainedActionMarkdown(
   if (
     actionLine.matches.length === 1 &&
     first &&
+    !(first.block.type === "chat-action" && actionLine.markdown.trim()) &&
     stripMarkdownLineDecorations(line) ===
       stripMarkdownLineDecorations(first.source)
   ) {

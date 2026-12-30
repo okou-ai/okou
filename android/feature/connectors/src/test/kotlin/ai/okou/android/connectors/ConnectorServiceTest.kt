@@ -18,6 +18,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectorServiceTest {
+    @Test
+    fun confirmationUsesOnlyTheVerifiedTargetAndNeverStartsAuthorization() =
+        withConnectorService { fixture, service ->
+            fixture.icons = mapOf("google-drive" to FixtureConnectorIcon("drive-v2"))
+            val visual =
+                service.confirmationVisual(Target.Builtin("google-drive")) as ConnectorVisual.Brand
+            assertEquals("drive-v2.svg", visual.icon?.url?.pathSegments?.last())
+            assertNull(service.confirmationVisual(Target.Builtin("github")))
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
+        }
+
     private fun withConnectorService(
         block: suspend (ConnectorApiFixture, ConnectorService) -> Unit,
     ) = runBlocking { ConnectorApiFixture().use { block(it, it.service) } }

@@ -73,6 +73,42 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     }
 
     @Test
+    fun confirmationRetainsTheWholeLabelOnceAndWaitsForStreamingBoundaries() {
+        val url = BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$actionId"
+        val label = "Choose **Drive** account second@example.invalid"
+        val hooks =
+            MarkdownParseHooks(
+                classifyAction = { destination, _, _ -> action(destination) },
+                standaloneParagraphAction = ::classifyStandaloneConversationAction,
+            )
+        fun parse(source: String, streaming: Boolean = false) =
+            (markdownBlocks(
+                        source,
+                        interactiveLinks = true,
+                        requireUrlTerminator = streaming,
+                        parseHooks = hooks,
+                    )
+                    .single() as MarkdownBlock.Paragraph)
+                .content
+        val labeled = parse("[$label]($url)", streaming = true)
+        val card = labeled.actions.single()
+        assertEquals(ExternalBlock.Approval(url, actionId, threadId), card.payload)
+        assertEquals(
+            "Choose Drive account second@example.invalid",
+            labeled.text.text.substring(0, card.start),
+        )
+        assertTrue(card.retainsLabel)
+        assertEquals(card.start, card.end)
+        val bare = parse(url).actions.single()
+        assertEquals(0, bare.start)
+        assertEquals(url.length, bare.end)
+        assertFalse(bare.retainsLabel)
+        assertTrue(parse(url, streaming = true).actions.isEmpty())
+        assertTrue(parse("[Select]($url", streaming = true).actions.isEmpty())
+        assertTrue(parse("[$label]($url.)").actions.isEmpty())
+    }
+
+    @Test
     fun onlyCanonicalActionUrlsBecomeApprovals() {
         val path = "/actions/$actionId"
         val url = BuildConfig.WEB_ORIGIN.trimEnd('/') + path
@@ -94,6 +130,8 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "$url#approve",
                 "$path/",
                 "/actions/not-a-uuid",
+                "/connectors/oauth/confirm?attemptId=$actionId",
+                ".$path",
             )) {
             assertNull(legacy, action(legacy))
             assertNull(legacy, classifyStandaloneConversationAction(legacy))

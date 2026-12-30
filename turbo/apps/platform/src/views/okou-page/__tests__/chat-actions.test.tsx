@@ -1,3 +1,8 @@
+import { builtinConnectorsMainContract } from "@okouai/api-contracts/contracts/connectors";
+import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { customConnector } from "./connector-page-test-helpers.ts";
+import { connectedConnectorResponse } from "./chat-capability-connector-test-helpers.ts";
+import { eventBodyPlan } from "../../../signals/chat-page/parse-body-blocks.ts";
 import {
   chatActionsContract,
   type ChatActionView,
@@ -132,6 +137,9 @@ test("historical, modified and foreign URLs stay ordinary links without action r
     "https://api.okou.ai" + path,
     url + "?duration=always",
     url + "#approve",
+    "https://app.okou.ai/connectors/oauth/confirm?attemptId=" + id,
+    "." + path,
+    url + ".",
     "https://app.okou.ai/actions/" + id.toUpperCase(),
     "https://app.okou.ai/actions/00000000-0000-0000-0000-000000000000",
   ];
@@ -185,4 +193,134 @@ test("a narrowed policy forces a new review before a second submission", async (
   await user.click(modal.getByText(/1 hour/i));
   await card.findByText("Approved");
   expect(writes[1]).toStrictEqual({ choice: "approve", duration: "1h" });
+});
+
+function authorization(): ChatActionView {
+  const view = request();
+  return {
+    ...view,
+    request: {
+      actionType: "connector.authorize",
+      arguments: { attemptId: crypto.randomUUID() },
+    },
+    dialog: {
+      ...view.dialog,
+      actions: [],
+      details: [],
+      reviewRequired: true,
+      connectorTarget: { kind: "builtin", connectorSlug: "github" },
+    },
+  };
+}
+test("a standalone account hint survives with formatting and cannot choose the provider or complete an attempt", async () => {
+  const view = authorization();
+  context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      connectors: [
+        connectedConnectorResponse({ slug: "github", authMethod: "oauth" }),
+      ],
+    });
+  });
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(`[Choose **Drive** account second@example.test](${url})`);
+  const card = await screen.findByTestId("chat-action-card");
+  const label = screen.getByText("Drive", { selector: "strong" });
+  expect(label.closest("p")).toHaveTextContent(
+    "Choose Drive account second@example.test",
+  );
+  expect(label.closest("a")).toBeNull();
+  expect(
+    label.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const connect = await within(card).findByText("Connect", { selector: "a" });
+  expect(connect).toHaveAttribute("href", url);
+  expect(connect).toHaveAttribute("target", "_blank");
+  expect(card).toHaveTextContent("Connect account");
+  await waitFor(() => {
+    expect(card.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://api.okou.ai/api/connector-catalog/github/icon",
+    );
+  });
+  expect(card.querySelector("button")).toBeNull();
+});
+test("a bare action opens the verified custom connector and does not repeat its address", async () => {
+  const custom = customConnector();
+  const view = authorization();
+  view.dialog.connectorTarget = {
+    kind: "custom",
+    customConnectorId: custom.id,
+  };
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [custom] });
+  });
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(path + ".");
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await expect(
+    card.findByLabelText(custom.displayName),
+  ).resolves.toBeInTheDocument();
+  expect(card.getByText("Connect", { selector: "a" })).toHaveAttribute(
+    "href",
+    path,
+  );
+  expect(screen.queryByText(path)).toBeNull();
+});
+test("missing branding uses a link glyph and never chooses a default connection", async () => {
+  const view = authorization();
+  view.dialog.connectorTarget = {
+    kind: "custom",
+    customConnectorId: crypto.randomUUID(),
+  };
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [customConnector()] });
+  });
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(url);
+  const card = await screen.findByTestId("chat-action-card");
+  await within(card).findByText("Connect account");
+  await waitFor(() => {
+    expect(card.querySelector("svg")).toBeVisible();
+  });
+  expect(card.querySelector("img")).toBeNull();
+  expect(within(card).getByText("Connect", { selector: "a" })).toHaveAttribute(
+    "href",
+    url,
+  );
+});
+test("an expired request offers no path to confirmation", async () => {
+  const view = authorization();
+  view.status = "expired";
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(url);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Expired");
+  expect(card.queryByText("Connect", { selector: "a" })).toBeNull();
+});
+test("streaming action links require an unambiguous closing boundary", () => {
+  function plan(text: string) {
+    return eventBodyPlan(text, {
+      chatActionContext: { threadId: RUN_THREAD_ID, streaming: true },
+      requireUrlTerminator: true,
+    }).descriptors;
+  }
+  for (const text of [
+    url,
+    path,
+    url + ".",
+    "[Connect](" + url,
+    url + "?attemptId=" + id + " ",
+  ]) {
+    expect(plan(text)).toHaveLength(0);
+  }
+  expect(plan("[请使用第二个 Google 账号](" + path + ")")).toHaveLength(1);
+  expect(plan(path + " next")).toHaveLength(1);
 });

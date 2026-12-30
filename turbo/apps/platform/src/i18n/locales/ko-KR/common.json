@@ -1826,6 +1826,10 @@
       "downloadMacos": "macOS용 다운로드",
       "unsupportedIntelMac": "Apple 실리콘 Mac 필요"
     },
+    "connectorConfirmation": {
+      "description": "계속하기 전에 계정과 권한을 확인하세요.",
+      "title": "계정 연결"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "관리자에게 활성화를 요청하세요",

@@ -28,6 +28,94 @@ data class ChatActionViewRequest(
     val `actionType`: String,
 )
 
+@Serializable(with = ChatActionViewDialogConnectorTargetSerializer::class)
+sealed interface ChatActionViewDialogConnectorTarget
+
+@Serializable
+enum class ChatActionViewDialogConnectorTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ChatActionViewDialogConnectorTargetVariant1(
+    val `kind`: ChatActionViewDialogConnectorTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ChatActionViewDialogConnectorTarget
+
+@Serializable
+enum class ChatActionViewDialogConnectorTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ChatActionViewDialogConnectorTargetVariant2(
+    val `kind`: ChatActionViewDialogConnectorTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ChatActionViewDialogConnectorTarget
+
+object ChatActionViewDialogConnectorTargetSerializer :
+    KSerializer<ChatActionViewDialogConnectorTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.ChatActionViewDialogConnectorTarget",
+        )
+
+    override fun deserialize(decoder: Decoder): ChatActionViewDialogConnectorTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ChatActionViewDialogConnectorTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ChatActionViewDialogConnectorTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ChatActionViewDialogConnectorTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionViewDialogConnectorTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionViewDialogConnectorTargetVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown ChatActionViewDialogConnectorTarget variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionViewDialogConnectorTarget) {
+        when (value) {
+            is ChatActionViewDialogConnectorTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ChatActionViewDialogConnectorTargetVariant1.serializer(),
+                    value,
+                )
+            is ChatActionViewDialogConnectorTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ChatActionViewDialogConnectorTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
 @Serializable
 data class ChatActionViewDialogActionsItem(
     val `id`: String,
@@ -36,6 +124,7 @@ data class ChatActionViewDialogActionsItem(
 
 @Serializable
 data class ChatActionViewDialog(
+    val `connectorTarget`: ChatActionViewDialogConnectorTarget? = null,
     val `title`: String,
     val `description`: String,
     val `details`: List<String>,

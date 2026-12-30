@@ -7,7 +7,10 @@ import okhttp3.HttpUrl
 /** App-owned external conversation action blocks supplied through [WorkspaceExternalActions]. */
 internal sealed interface ExternalConversationActionBlock : ConversationActionBlock.External {
     data class Approval(override val originalUrl: String, val id: String, val threadId: String?) :
-        ExternalConversationActionBlock
+        ExternalConversationActionBlock, MarkdownActionAfterLabel {
+        override val usesLinkFocus: Boolean
+            get() = true
+    }
 
     data class Connector(
         override val originalUrl: String,

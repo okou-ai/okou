@@ -13,7 +13,12 @@ import {
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { useGet, useSet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ShieldCheck } from "lucide-react";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "./components/settings/connector-icons.tsx";
+import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
+import { Link2, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatActionSignals } from "../../signals/chat-page/chat-action.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -22,6 +27,33 @@ import {
   ChatActionCard,
   ChatActionCardBody,
 } from "./components/chat-action-card.tsx";
+
+function ConnectorConfirmationIcon({
+  signals,
+}: {
+  signals: ChatActionSignals;
+}) {
+  const icon = useLoadable(signals.icon$);
+  if (icon.state === "loading") {
+    return <ConnectorIcon icon={undefined} size={22} />;
+  }
+  if (icon.state === "hasError" || !icon.data) {
+    return <Link2 size={22} aria-hidden />;
+  }
+  return typeof icon.data === "string" ? (
+    <span className="relative inline-flex shrink-0 [&:has(img[hidden])>svg]:block">
+      <ConnectorIcon icon={connectorCatalogIcon(icon.data)} size={22} />
+      <Link2 className="absolute inset-0 hidden" size={22} aria-hidden />
+    </span>
+  ) : (
+    <CustomConnectorIcon
+      id={icon.data.id}
+      iconDataUrl={icon.data.iconDataUrl}
+      displayName={icon.data.displayName}
+      size={22}
+    />
+  );
+}
 
 function truncated(root: HTMLElement) {
   return Array.from(root.querySelectorAll("[data-chat-summary]")).some(
@@ -39,73 +71,48 @@ export function ApprovalCard({
   const { t } = useTranslation();
   const open = useGet(signals.details$);
   const show = useSet(signals.setDetails$);
+  const state = useApproval(signals);
   const {
     pending,
     dialog,
-    approve,
     handoff,
     canDeny,
     title,
     description,
     error,
     allow,
-    changed,
     decide,
     view,
-  } = useApproval(signals);
+  } = state;
+  const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
       <ChatActionCard data-testid="chat-action-card">
         <ChatActionCardBody
-          icon={<ShieldCheck aria-hidden size={22} />}
-          title={title}
-          description={description}
+          icon={
+            oauth ? (
+              <ConnectorConfirmationIcon signals={signals} />
+            ) : (
+              <ShieldCheck aria-hidden size={22} />
+            )
+          }
+          title={
+            oauth
+              ? t(($) => {
+                  return $.chat.connectorConfirmation.title;
+                })
+              : title
+          }
+          description={
+            oauth && view.status === "pending"
+              ? t(($) => {
+                  return $.chat.connectorConfirmation.description;
+                })
+              : description
+          }
           error={error}
         >
-          {dialog && (
-            <Button
-              variant="neutral"
-              onClick={() => {
-                return show(true);
-              }}
-            >
-              {t(($) => {
-                return $.chat.approval.details;
-              })}
-            </Button>
-          )}
-          {approve && (
-            <div
-              onClickCapture={(event) => {
-                reviewBeforeApproval(
-                  event,
-                  changed || Boolean(dialog?.reviewRequired),
-                  show,
-                );
-              }}
-            >
-              {allow}
-            </div>
-          )}
-          {handoff && (
-            <Button
-              disabled={pending}
-              onClick={() => {
-                return show(true);
-              }}
-            >
-              {t(($) => {
-                return $.chat.approval.review;
-              })}
-            </Button>
-          )}
-          {view?.status === "pending" && !approve && !handoff && (
-            <a className={buttonVariants()} href={signals.originalUrl}>
-              {t(($) => {
-                return $.chat.approval.review;
-              })}
-            </a>
-          )}
+          <ApprovalControls signals={signals} state={state} />
         </ChatActionCardBody>
       </ChatActionCard>
       <Dialog open={open} onOpenChange={show}>
@@ -157,6 +164,85 @@ export function ApprovalCard({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function ApprovalControls({
+  signals,
+  state,
+}: {
+  signals: ChatActionSignals;
+  state: ReturnType<typeof useApproval>;
+}) {
+  const { t } = useTranslation();
+  const { pending, dialog, approve, handoff, allow, changed, view } = state;
+  const show = useSet(signals.setDetails$);
+  const signal = useViewSignal();
+  const watchReturn = useSet(signals.watchReturn$);
+  if (view?.request.actionType === "connector.authorize") {
+    return view.status === "pending" ? (
+      <a
+        className={buttonVariants()}
+        href={signals.originalUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => {
+          watchReturn(signal);
+        }}
+      >
+        {t(($) => {
+          return $.connectors.actions.connect;
+        })}
+      </a>
+    ) : null;
+  }
+  return (
+    <>
+      {dialog && (
+        <Button
+          variant="neutral"
+          onClick={() => {
+            return show(true);
+          }}
+        >
+          {t(($) => {
+            return $.chat.approval.details;
+          })}
+        </Button>
+      )}
+      {approve && (
+        <div
+          onClickCapture={(event) => {
+            reviewBeforeApproval(
+              event,
+              changed || Boolean(dialog?.reviewRequired),
+              show,
+            );
+          }}
+        >
+          {allow}
+        </div>
+      )}
+      {handoff && (
+        <Button
+          disabled={pending}
+          onClick={() => {
+            return show(true);
+          }}
+        >
+          {t(($) => {
+            return $.chat.approval.review;
+          })}
+        </Button>
+      )}
+      {view?.status === "pending" && !approve && !handoff && (
+        <a className={buttonVariants()} href={signals.originalUrl}>
+          {t(($) => {
+            return $.chat.approval.review;
+          })}
+        </a>
+      )}
+    </>
   );
 }
 

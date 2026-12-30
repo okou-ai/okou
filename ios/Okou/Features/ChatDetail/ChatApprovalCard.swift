@@ -5,6 +5,9 @@ struct ChatApprovalCard: View {
   let api: ChatActionClient
   let url: URL
   let loadsState: Bool
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var icon: ChatConnectorConfirmationIcon?
+  @ScaledMetric(relativeTo: .body) private var side = OkouIconSize.inline
   @State private var view: ChatActionView?
   @State private var selected: String?
   @State private var presented = false
@@ -25,7 +28,47 @@ struct ChatApprovalCard: View {
     }
   }
 
+  @ViewBuilder private var connectorMark: some View {
+    if case .catalog(let catalog) = icon {
+      ConnectorLogo(icon: catalog, fallback: "link", pointSize: OkouIconSize.inline)
+    } else if case .customPNG(let bytes) = icon, let image = UIImage(data: bytes) {
+      Image(uiImage: image).renderingMode(.original).resizable().scaledToFit()
+        .frame(width: side, height: side)
+    } else {
+      OkouIcon("link", size: OkouIconSize.inline)
+    }
+  }
+
   var body: some View {
+    Group {
+      if let view, view.isConnectorAuthorization {
+        if view.status == "pending" {
+          Link(destination: url) {
+            ChatCardSummary(
+              title: String(localized: "Connect account"), icon: connectorMark,
+              subtitle: nil, status: String(localized: "Connect"))
+          }
+          .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
+        } else {
+          ChatCardSummary(
+            title: String(localized: "Connect account"), icon: connectorMark,
+            subtitle: nil, status: status, showsDisclosure: false)
+        }
+      } else {
+        reviewButton
+      }
+    }
+    .task(id: loadsState) { if loadsState { await refresh() } }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active, loadsState, view?.isConnectorAuthorization == true,
+        view?.status == "pending"
+      {
+        Task { await refresh() }
+      }
+    }
+  }
+
+  private var reviewButton: some View {
     Button {
       presented = true
     } label: {
@@ -34,7 +77,6 @@ struct ChatApprovalCard: View {
         icon: "checkmark.shield", subtitle: nil, status: status)
     }
     .buttonStyle(.plain)
-    .task(id: loadsState) { if loadsState { await refresh() } }
     .sheet(isPresented: $presented) {
       NavigationStack {
         List {
@@ -86,8 +128,16 @@ struct ChatApprovalCard: View {
 
   private func refresh() async {
     do {
-      view = try await api.read()
+      let current = try await api.read()
+      try Task.checkCancellation()
+      errorMessage = nil
+      view = current
       selected = nil
+      icon = nil
+      if current.isConnectorAuthorization, current.status == "pending" {
+        let mark = try? await api.confirmationIcon(for: current)
+        if !Task.isCancelled, view?.status == "pending" { icon = mark }
+      }
     } catch {
       guard !Task.isCancelled else { return }
       view = nil

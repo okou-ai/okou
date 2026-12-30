@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
@@ -15,32 +17,49 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant1Duration
 import ai.okou.android.api.generated.ChatActionDecisionVariant2
 import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
+import ai.okou.android.api.generated.ChatActionViewDialogConnectorTargetVariant1
+import ai.okou.android.api.generated.ChatActionViewDialogConnectorTargetVariant2
 import ai.okou.android.api.generated.ChatActionViewStatus
+import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.ConnectorVisual
+import ai.okou.android.connectors.ConnectorVisualMark
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class ApprovalService(private val transport: ApiTransport, private val verify: suspend () -> Unit) {
     private val api = transport.createService<CanonicalApi>()
@@ -87,6 +106,8 @@ internal fun ApprovalCard(
     action: ExternalConversationActionBlock.Approval,
     service: ApprovalService,
     modifier: Modifier,
+    links: ConversationLinkActions?,
+    focusKey: String,
 ) {
     val scope = rememberCoroutineScope()
     val browser = LocalUriHandler.current
@@ -115,7 +136,13 @@ internal fun ApprovalCard(
             error = R.string.chat_approval_unavailable
         }
     }
-    LaunchedEffect(action, service) { refresh() }
+    val resumed = rememberDestinationResumed()
+    LaunchedEffect(action, service, resumed) {
+        if (resumed && (current == null || current?.request?.actionType == "connector.authorize")) {
+            error = null
+            refresh()
+        }
+    }
     val view = current
     val status =
         when (view?.status) {
@@ -131,17 +158,54 @@ internal fun ApprovalCard(
         }
     val description =
         (error ?: status)?.let { stringResource(it) } ?: view?.dialog?.description.orEmpty()
-    Card(modifier = modifier.fillMaxWidth().clickable { open = true }) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(description, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (view?.request?.actionType == "connector.authorize") {
+        val pending = view.status == ChatActionViewStatus.PENDING
+        val target =
+            when (val verified = view.dialog.connectorTarget) {
+                is ChatActionViewDialogConnectorTargetVariant1 ->
+                    ConnectorTarget.Builtin(verified.connectorSlug)
+                is ChatActionViewDialogConnectorTargetVariant2 ->
+                    ConnectorTarget.Custom(verified.customConnectorId)
+                null -> null
+            }
+        val stores = LocalConversationActionCards.current?.connectors
+        val visual =
+            if (
+                pending && target != null && stores != null && LocalDestinationInteractive.current
+            ) {
+                key(stores, action, target) {
+                    val source = remember { stores.confirmationVisual(target) }
+                    source.collectAsStateWithLifecycle(initialValue = null).value
+                }
+            } else null
+        val focus = remember { FocusRequester() }
+        val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        val link = ConversationLink.Web(action.originalUrl.toHttpUrl())
+        val enabled = pending && links?.canOpen(link) == true
+        LaunchedWhenInteractive(links?.restoreKey, enabled) {
+            if (links?.restoreKey == focusKey) {
+                if (enabled && keyboard) focus.requestFocus()
+                links.restored()
+            }
         }
+        ApprovalSummary(
+            modifier = modifier,
+            visual = visual,
+            status = if (pending) null else description,
+            focus = focus,
+            enabled = enabled,
+            onOpen = { links?.open(link, focusKey) },
+        )
+        return
     }
+    ConversationApprovalCard(
+        title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
+        icon = UiR.drawable.okou_ic_shield_check,
+        status = description,
+        testTag = "chat-action-card",
+        modifier = modifier,
+        onOpen = { open = true },
+    )
     if (!open) return
     SettingsSheet(
         title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
@@ -212,5 +276,47 @@ internal fun ApprovalCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ApprovalSummary(
+    visual: ConnectorVisual?,
+    modifier: Modifier = Modifier,
+    status: String? = null,
+    focus: FocusRequester? = null,
+    enabled: Boolean = true,
+    onOpen: () -> Unit,
+) {
+    ConversationApprovalCard(
+        title = stringResource(ConnectorsR.string.connector_connect),
+        icon = UiR.drawable.okou_ic_link,
+        leadingIcon =
+            if (visual == null) null
+            else {
+                { ConnectorConfirmationLogo(visual) }
+            },
+        status = status ?: stringResource(ConnectorsR.string.connector_connect_button),
+        testTag = "chat-action-card",
+        modifier = modifier,
+        focusRequester = focus,
+        enabled = enabled,
+        onOpen = onOpen,
+    )
+}
+
+@Composable
+private fun ConnectorConfirmationLogo(visual: ConnectorVisual) {
+    when (visual) {
+        is ConnectorVisual.Custom -> ConnectorVisualMark(visual, OkouIconSize.inline)
+        is ConnectorVisual.Brand ->
+            ConnectorMark(visual.icon, OkouIconSize.inline) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_link),
+                    contentDescription = null,
+                    modifier = Modifier.size(OkouIconSize.inline),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
     }
 }

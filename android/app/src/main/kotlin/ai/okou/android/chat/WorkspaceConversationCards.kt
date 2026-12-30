@@ -167,7 +167,8 @@ internal fun ExternalConversationCard(
     when (action) {
         is ExternalConversationActionBlock.Approval -> {
             val service = LocalConversationActionCards.current?.approvals
-            if (service != null) ApprovalCard(action, service, modifier) else inlineText()
+            if (service != null) ApprovalCard(action, service, modifier, links, cardFocusKey)
+            else inlineText()
         }
         is ExternalConversationActionBlock.RemoteDevice ->
             RemoteDeviceConversationCard(action.request, modifier)

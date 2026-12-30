@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { mcpElicitationInvocationSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { decryptPersistentSecretValue } from "./crypto.utils";
-import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
+import { previewConnectorAuthorization$ } from "./connector-oauth-confirmation.service";
 import { v5 as uuidv5 } from "uuid";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { linkWalletSpends } from "@okouai/db/schema/link-wallet";
@@ -215,28 +215,26 @@ const emailReviewDialog$ = command(
 
 const connectorAuthorizeDialog$ = command(
   async (
-    { get },
-    owner: ActionOwner,
-    request: Extract<ChatAction, { actionType: "connector.authorize" }>,
+    { set },
+    attemptId: string,
     signal: AbortSignal,
   ): Promise<ChatActionDialog | undefined> => {
-    const [attempt] = await get(db$)
-      .select({ id: connectorOauthStates.id })
-      .from(connectorOauthStates)
-      .where(
-        and(
-          eq(connectorOauthStates.id, request.arguments.attemptId),
-          eq(connectorOauthStates.orgId, owner.orgId),
-          eq(connectorOauthStates.userId, owner.userId),
-          sql`${connectorOauthStates.expiresAt}>statement_timestamp() AND ${connectorOauthStates.consumedAt} IS NULL`,
-        ),
-      );
+    // Resolve the same user, workspace, target and version as the confirmation
+    // page. Neither message text nor an existing account identifies an attempt.
+    const pending = await set(
+      previewConnectorAuthorization$,
+      attemptId,
+      signal,
+    );
     signal.throwIfAborted();
-    return attempt
-      ? review(
-          "Review connector authorization",
-          "Verify the account and requested scopes before continuing.",
-        )
+    return pending
+      ? {
+          ...review(
+            "Connect account",
+            "Verify the account and requested scopes before continuing.",
+          ),
+          connectorTarget: pending.target,
+        }
       : undefined;
   },
 );
@@ -479,7 +477,11 @@ export const actionDialog$ = command(
         return set(emailReviewDialog$, owner, request, threadId, signal);
       }
       case "connector.authorize": {
-        return set(connectorAuthorizeDialog$, owner, request, signal);
+        return set(
+          connectorAuthorizeDialog$,
+          request.arguments.attemptId,
+          signal,
+        );
       }
       case "connector.connect": {
         return set(connectorConnectDialog$, owner, request, signal);
@@ -861,7 +863,12 @@ export const loadChatAction$ = command(
       arguments: row.arguments,
     }).data;
     const issued = chatActionDialogSchema.safeParse(row.dialog).data;
-    if (!request || !issued) {
+    if (
+      !request ||
+      !issued ||
+      (request.actionType === "connector.authorize" &&
+        request.arguments.attemptId !== row.providerAttemptId)
+    ) {
       return;
     }
     if (row.chatThreadId) {

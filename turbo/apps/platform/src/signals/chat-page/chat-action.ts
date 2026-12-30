@@ -1,3 +1,4 @@
+import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { command, computed, state } from "ccstate";
@@ -56,6 +57,40 @@ function validateAction(
   return view;
 }
 
+function openHandoff(
+  view: ChatActionView,
+  decision: ChatActionDecision,
+  url: string,
+) {
+  const target = new URL(url);
+  if (
+    decision.choice === "open" &&
+    view.request.actionType === "channel.connect" &&
+    target.href ===
+      new URL(
+        INTEGRATION_SETTINGS_PATHS[view.request.arguments.channel],
+        location.origin,
+      ).href
+  ) {
+    location.assign(target.href);
+    return;
+  }
+  if (
+    decision.choice !== "open" ||
+    target.protocol !== "https:" ||
+    target.username ||
+    target.password ||
+    !(
+      target.hostname === "link.com" ||
+      target.hostname.endsWith(".link.com") ||
+      target.hostname === "hooks.stripe.com"
+    )
+  ) {
+    throw new Error("Invalid wallet destination");
+  }
+  location.assign(target.href);
+}
+
 export function createChatActionSignals(descriptor: ActionDescriptor) {
   const { actionId } = descriptor;
   const params = { actionId };
@@ -77,6 +112,19 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     return response.status === 200
       ? validateAction(descriptor, response.body)
       : null;
+  });
+  const icon$ = computed(async (get) => {
+    const view = await get(view$);
+    const target = view?.dialog.connectorTarget;
+    if (view?.request.actionType !== "connector.authorize" || !target) {
+      return null;
+    }
+    if (target.kind === "builtin") {
+      return target.connectorSlug;
+    }
+    return (await get(customConnectors$)).find((item) => {
+      return item.id === target.customConnectorId;
+    });
   });
   const submit$ = command(
     async ({ get, set }, decision: ChatActionDecision, signal: AbortSignal) => {
@@ -119,33 +167,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       );
       signal.throwIfAborted();
       if (response.status === 202) {
-        const target = new URL(response.body.url);
-        if (
-          decision.choice === "open" &&
-          view.request.actionType === "channel.connect" &&
-          target.href ===
-            new URL(
-              INTEGRATION_SETTINGS_PATHS[view.request.arguments.channel],
-              location.origin,
-            ).href
-        ) {
-          location.assign(target.href);
-          return;
-        }
-        if (
-          decision.choice !== "open" ||
-          target.protocol !== "https:" ||
-          target.username ||
-          target.password ||
-          !(
-            target.hostname === "link.com" ||
-            target.hostname.endsWith(".link.com") ||
-            target.hostname === "hooks.stripe.com"
-          )
-        ) {
-          throw new Error("Invalid wallet destination");
-        }
-        location.assign(target.href);
+        openHandoff(view, decision, response.body.url);
         return;
       }
       if (response.status === 409) {
@@ -166,6 +188,19 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
   return {
     ...descriptor,
     view$,
+    icon$,
+    // A return to chat only triggers another authenticated read.
+    watchReturn$: command(({ set }, signal: AbortSignal) => {
+      window.addEventListener(
+        "focus",
+        () => {
+          set(reload$, (n) => {
+            return n + 1;
+          });
+        },
+        { once: true, signal },
+      );
+    }),
     submit$,
     details$: computed((get) => {
       return get(details$);

@@ -1,5 +1,10 @@
 import Foundation
 
+public enum ChatConnectorConfirmationIcon: Sendable {
+  case catalog(ChatConnectorIcon)
+  case customPNG(Data)
+}
+
 /// Only the server resolves the business arguments. Provider flows stay on their own review pages.
 public struct ChatActionView: Sendable, Decodable {
   public struct Dialog: Sendable, Decodable {
@@ -7,6 +12,7 @@ public struct ChatActionView: Sendable, Decodable {
       public let id: String
       public let durations: [String]?
     }
+    public let connectorTarget: ChatConnectorTarget?
     public let title: String
     public let description: String
     public let details: [String]
@@ -21,6 +27,8 @@ public struct ChatActionView: Sendable, Decodable {
   public let dialog: Dialog
   public let status: String
   public let continued: Bool
+
+  public var isConnectorAuthorization: Bool { request.actionType == "connector.authorize" }
 
   public var approval: Dialog.Option? {
     status == "pending" ? dialog.actions.first { $0.id == "approve" } : nil
@@ -56,12 +64,41 @@ public struct ChatActionClient: Sendable {
         "/api/chat/actions/\(id.uuidString.lowercased())", as: ChatActionView.self))
   }
 
+  public func confirmationIcon(for view: ChatActionView) async throws
+    -> ChatConnectorConfirmationIcon?
+  {
+    let current = try checked(view)
+    guard current.isConnectorAuthorization, current.status == "pending",
+      let target = current.dialog.connectorTarget
+    else { return nil }
+    if target.kind == "builtin", let slug = target.connectorSlug,
+      slug.range(of: "^[a-z0-9][a-z0-9-]*$", options: .regularExpression) != nil
+    {
+      let item = try await ChatComposerAccess(client: client).catalogConnector(slug: slug)
+      return item.icon.map(ChatConnectorConfirmationIcon.catalog)
+    }
+    guard target.kind == "custom", let id = target.customConnectorId, UUID(uuidString: id) != nil
+    else { return nil }
+    struct Custom: Decodable, Sendable {
+      let id: String
+      let iconDataUrl: String?
+    }
+    let connector: Custom = try await client.request("/api/custom-connectors/\(id)")
+    // Private logos are bounded PNG data URLs. Never resolve them through the public logo cache.
+    let prefix = "data:image/png;base64,"
+    guard connector.id.lowercased() == id.lowercased(), let url = connector.iconDataUrl,
+      url.hasPrefix(prefix), let data = Data(base64Encoded: String(url.dropFirst(prefix.count))),
+      data.count <= 128 * 1024, data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10])
+    else { return nil }
+    return .customPNG(data)
+  }
+
   public func decide(_ view: ChatActionView, allow: Bool, duration: String?) async throws
     -> ChatActionView
   {
     let current = try checked(view)
     let choice = allow ? "approve" : "deny"
-    guard current.status == "pending",
+    guard !current.isConnectorAuthorization, current.status == "pending",
       let option = current.dialog.actions.first(where: { $0.id == choice }),
       duration.map({ option.durations?.contains($0) == true }) ?? (option.durations ?? []).isEmpty
     else { throw APIClientError.incompatibleData }

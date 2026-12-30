@@ -1826,6 +1826,10 @@
       "downloadMacos": "Unduh untuk macOS",
       "unsupportedIntelMac": "Memerlukan Mac Apple silicon"
     },
+    "connectorConfirmation": {
+      "description": "Periksa akun dan izin sebelum melanjutkan.",
+      "title": "Hubungkan akun"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Minta admin untuk mengaktifkan",

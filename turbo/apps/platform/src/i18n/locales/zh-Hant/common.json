@@ -1826,6 +1826,10 @@
       "downloadMacos": "下載 macOS 版",
       "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac"
     },
+    "connectorConfirmation": {
+      "description": "繼續前，請確認帳號和權限。",
+      "title": "連結帳號"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "請管理員開啟",

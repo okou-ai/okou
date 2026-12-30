@@ -1828,6 +1828,10 @@
       "downloadMacos": "Für macOS herunterladen",
       "unsupportedIntelMac": "Erfordert einen Apple Silicon Mac"
     },
+    "connectorConfirmation": {
+      "description": "Prüfe das Konto und die Berechtigungen, bevor du fortfährst.",
+      "title": "Konto verbinden"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Lassen Sie diese Integration von einem Admin freischalten",

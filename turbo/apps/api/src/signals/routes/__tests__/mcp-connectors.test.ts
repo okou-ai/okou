@@ -157,7 +157,11 @@ async function confirmRunRequest(
   connectionId: string,
   link: string,
 ) {
-  const confirmationId = await requestAttempt(link, bdd.authenticate(actor));
+  const confirmationId = await requestAttempt(
+    link,
+    bdd.authenticate(actor),
+    connectorId,
+  );
   const confirmed = await accept(
     startOAuth(
       context,
@@ -1665,7 +1669,11 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       expect(reauth.body.kind).toBe("oauth");
-      const id = await requestAttempt(reauth.body.authorizationUrl, headers);
+      const id = await requestAttempt(
+        reauth.body.authorizationUrl,
+        headers,
+        connector.id,
+      );
       const account = {
         intent: "reconnect" as const,
         connectionId: initialAccount.id,
@@ -1683,6 +1691,30 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         scopes: ["mcp.read", "mcp.write"],
         target: { kind: "custom", customConnectorId: connector.id },
       });
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const params = {
+        actionId: new URL(reauth.body.authorizationUrl).pathname.slice(9),
+      };
+      // A replacement account must not consume or retarget this confirmation.
+      await accept(
+        customOAuth.start({
+          params: { id: connector.id },
+          headers,
+          extraHeaders: { origin: browserOrigin },
+          body: {
+            account: { intent: "add" },
+            completion: { mode: "web", confirmationId: id },
+          },
+        }),
+        [400],
+      );
+      const unchanged = await accept(actions.get({ headers, params }), [200]);
+      expect(unchanged.body.status).toBe("pending");
+      expect(unchanged.body.dialog.connectorTarget).toStrictEqual(
+        preview.body.pendingAuthorization?.target,
+      );
       const confirmed = await accept(
         customOAuth.start({
           params: { id: connector.id },
@@ -1716,15 +1748,21 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       const cookie = confirmed.headers.get("set-cookie")?.split(";")[0] ?? "";
-      const completed = await accept(
-        completion.complete({
+      const finish = () => {
+        return completion.complete({
           headers,
           extraHeaders: { origin: browserOrigin, cookie },
           body: { kind: "return", attemptId: id, ticket: staged.body.ticket },
-        }),
-        [200],
-      );
+        });
+      };
+      const completed = await accept(finish(), [200]);
       expect(completed.body.status).toBe("success");
+      const receipt = await accept(actions.get({ headers, params }), [200]);
+      expect(receipt.body.status).toBe("completed");
+      expect(receipt.body.continued).toBeFalsy();
+      await accept(finish(), [400]);
+      const replayed = await accept(actions.get({ headers, params }), [200]);
+      expect(replayed.body).toStrictEqual(receipt.body);
 
       const updatedAccounts = await connectors.listCustomConnectorAccounts(
         actor,
@@ -1835,6 +1873,7 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
 async function requestAttempt(
   link: string,
   headers: { authorization?: string },
+  customConnectorId: string,
 ) {
   const url = new URL(link);
   expect(url.pathname + url.search).toMatch(/^\/actions\/[0-9a-f-]{36}$/u);
@@ -1848,5 +1887,10 @@ async function requestAttempt(
   if (action.body.request.actionType !== "connector.authorize") {
     throw new Error("Missing authenticated connector confirmation");
   }
+  expect(action.body.status).toBe("pending");
+  expect(action.body.dialog.connectorTarget).toStrictEqual({
+    kind: "custom",
+    customConnectorId,
+  });
   return action.body.request.arguments.attemptId;
 }

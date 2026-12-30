@@ -2,6 +2,7 @@ package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.chat.ApprovalSummary
 import ai.okou.android.chat.ConversationActionButtons
 import ai.okou.android.chat.ConversationActionCard
 import ai.okou.android.chat.ConversationActionNote
@@ -13,6 +14,8 @@ import ai.okou.android.chat.ConversationResourceCardTitle
 import ai.okou.android.chat.ConversationResourceCardTrailingIcon
 import ai.okou.android.chat.MarkdownBlocks
 import ai.okou.android.chat.markdownBlocks
+import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorVisual
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -25,10 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * The Message cards & sheets page. iOS renders its live card fixture (`ChatCardsGallery`); this
@@ -41,6 +46,34 @@ import androidx.compose.ui.res.painterResource
 internal fun CatalogChatCards() {
     var showsSheet by rememberSavedBoolean()
     OkouCatalogPage(CatalogPage.ChatCards) {
+        OkouCatalogSection("Account confirmation", source = "Okou") {
+            var opened by remember { mutableStateOf<String?>(null) }
+            val github = remember {
+                ConnectorVisual.Brand(
+                    ConnectorBrandIcon(
+                        "https://api.okou.ai/api/connector-catalog/github/icon".toHttpUrl(),
+                        invertInDarkMode = true,
+                        scale = 1f,
+                    ),
+                )
+            }
+            val custom = remember {
+                ConnectorVisual.Custom(
+                    "75000000-0000-4000-8000-000000000010",
+                    "Acme",
+                    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAgUlEQVR4nO3WMQ7AIAwDQN7Q13bh7XTqUhUSm0CIFEuMOIdAastV7+a5SgISEBrwxgXwzVZAL1sAUpYCtFkCQGMKkIbMIESAtpxFDAFoKYPoAtgTofvOBbhfwRGPUFvODlcDRkNmhkMABIF0xvoYWdy5CeAPwfbE/SWzWglIgDvgAU1leYC8S7EDAAAAAElFTkSuQmCC",
+                )
+            }
+            Text("Use the second GitHub account")
+            ApprovalSummary(github) { opened = "GitHub" }
+            Text("Custom connector")
+            ApprovalSummary(custom) { opened = "Acme" }
+            Text("Missing logo")
+            ApprovalSummary(null) { opened = "Review" }
+            ApprovalSummary(null, status = "Expired", enabled = false) {}
+            ApprovalSummary(null, status = "Completed", enabled = false) {}
+            opened?.let { Text("Local preview · $it · No authorization sent") }
+        }
         OkouCatalogSection("Action cards", source = "Okou") {
             ConversationActionCard(
                 title = null,

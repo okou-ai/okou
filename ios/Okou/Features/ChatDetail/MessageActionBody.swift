@@ -78,9 +78,6 @@ enum MessageActionBody {
         guard range.lowerBound >= cursor else { continue }
         let block: Block
         if let approval = approvalBlock(value, webURL: webURL) {
-          guard !isStreaming,
-            run.link != nil || standaloneActionURL(content, before: range.lowerBound)
-          else { continue }
           block = approval
         } else if ChatElicitation.trustedURL(value, webURL: webURL) != nil {
           guard !isStreaming,
@@ -94,19 +91,47 @@ enum MessageActionBody {
         } else {
           continue
         }
-        if cursor < range.lowerBound {
-          blocks.append(.markdown(AttributedString(content[cursor..<range.lowerBound])))
-        }
-        if blocks.last == block {
-          // Formatting can split one linked label into multiple attributed runs.
-        } else {
-          blocks.append(block)
-        }
-        cursor = range.upperBound
+        guard
+          let (prose, end) = precedingProse(
+            for: block, in: content, from: cursor, range: range, isStreaming: isStreaming)
+        else { continue }
+        if !prose.characters.isEmpty { blocks.append(.markdown(prose)) }
+        if blocks.last != block { blocks.append(block) }
+        cursor = end
       }
     }
     if cursor < content.endIndex { blocks.append(.markdown(AttributedString(content[cursor...]))) }
     return blocks
+  }
+
+  private static func precedingProse(
+    for block: Block, in content: AttributedString, from cursor: AttributedString.Index,
+    range: Range<AttributedString.Index>, isStreaming: Bool
+  ) -> (AttributedString, AttributedString.Index)? {
+    var prose = AttributedString(content[cursor..<range.lowerBound])
+    guard case .chatAction = block else { return (prose, range.upperBound) }
+    let end: AttributedString.Index
+    if let (link, labelRange) = content[range.lowerBound...].runs[\.link].first, let link {
+      // Only the written label identifies which account to choose. Preserve all styled runs.
+      var label = AttributedString(content[labelRange])
+      if String(label.characters) != link.absoluteString {
+        label.link = nil
+        prose += label
+        return (prose, labelRange.upperBound)
+      }
+      end = labelRange.upperBound
+    } else {
+      guard standaloneActionURL(content, before: range.lowerBound) else { return nil }
+      end = range.upperBound
+    }
+    // Foundation may already have linked a bare URL. A period at the stream
+    // tail alone does not prove that the next chunk cannot extend its query.
+    if isStreaming {
+      let suffix = content[end...].characters.drop(while: { ".,;!".contains($0) })
+      guard let next = suffix.first, next.isWhitespace || ")]}>）】》」』，。；：！？、".contains(next)
+      else { return nil }
+    }
+    return (prose, end)
   }
 
   private static func otherAction(_ value: String, webURL: URL, threadID: String)

@@ -1839,6 +1839,10 @@
       "downloadMacos": "Baixar para macOS",
       "unsupportedIntelMac": "Requer um Mac com chip da Apple"
     },
+    "connectorConfirmation": {
+      "description": "Confira a conta e as permissões antes de continuar.",
+      "title": "Conectar conta"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Peça a um administrador para habilitar",

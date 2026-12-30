@@ -1839,6 +1839,10 @@
       "downloadMacos": "Télécharger pour macOS",
       "unsupportedIntelMac": "Nécessite un Mac Apple silicon"
     },
+    "connectorConfirmation": {
+      "description": "Vérifiez le compte et les autorisations avant de continuer.",
+      "title": "Connecter un compte"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Demandez à un administrateur de l'activer",

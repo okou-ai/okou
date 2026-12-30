@@ -1826,6 +1826,10 @@
       "downloadMacos": "下载 macOS 版",
       "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac"
     },
+    "connectorConfirmation": {
+      "description": "继续前，请核对账号和权限。",
+      "title": "连接账号"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "请管理员开启",

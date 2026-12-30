@@ -1828,6 +1828,10 @@
       "downloadMacos": "macOS के लिए डाउनलोड करें",
       "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है"
     },
+    "connectorConfirmation": {
+      "description": "आगे बढ़ने से पहले खाते और अनुमतियों की जाँच करें।",
+      "title": "खाता कनेक्ट करें"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "इसे चालू करने के लिए एडमिन से कहें",

@@ -1826,6 +1826,10 @@
       "downloadMacos": "macOS をダウンロード",
       "unsupportedIntelMac": "AppleシリコンMacが必要です"
     },
+    "connectorConfirmation": {
+      "description": "続行する前にアカウントと権限を確認してください。",
+      "title": "アカウントを接続"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "管理者に有効化を依頼してください",

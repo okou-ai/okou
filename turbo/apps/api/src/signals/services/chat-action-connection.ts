@@ -1,5 +1,6 @@
 import { command } from "ccstate";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { connectorOauthCompletions } from "@okouai/db/schema/connector-oauth-state";
+import { and, eq, exists, gt, isNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -32,6 +33,24 @@ export const completeConnectionAction$ = command(
           eq(actions.orgId, receipt.orgId),
           eq(actions.userId, receipt.userId),
           eq(actions.actionType, "connector.authorize"),
+          sql`${actions.arguments}->>'attemptId' = ${receipt.attemptId}`,
+          exists(
+            db
+              .select({ id: connectorOauthCompletions.id })
+              .from(connectorOauthCompletions)
+              .where(
+                and(
+                  eq(connectorOauthCompletions.id, receipt.attemptId),
+                  eq(connectorOauthCompletions.orgId, receipt.orgId),
+                  eq(connectorOauthCompletions.userId, receipt.userId),
+                  eq(
+                    connectorOauthCompletions.connectionId,
+                    receipt.connectionId,
+                  ),
+                  gt(connectorOauthCompletions.expiresAt, nowDate()),
+                ),
+              ),
+          ),
           eq(actions.providerAttemptId, receipt.attemptId),
           eq(actions.schemaVersion, 1),
           isNull(actions.outcome),
