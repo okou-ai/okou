@@ -3354,9 +3354,6 @@
       "unmuted": "Notifications de la discussion réactivées"
     },
     "voice": {
-      "cleanupFailed": "Le texte a été ajouté, mais l’enregistrement sauvegardé n’a pas pu être supprimé.",
-      "createRecordingFailed": "Impossible de créer le brouillon vocal.",
-      "detectionFailed": "La détection de la parole est indisponible. Votre enregistrement est conservé.",
       "discarding": "Suppression du brouillon vocal...",
       "discardRecording": "Supprimer l'enregistrement",
       "discardRecordingFailed": "Impossible de supprimer le brouillon vocal.",

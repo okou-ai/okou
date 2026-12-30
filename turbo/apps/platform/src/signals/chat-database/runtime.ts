@@ -12,7 +12,6 @@ import type {
 import type { IDBPDatabase } from "idb";
 
 import { fetchStartupResource } from "../../lib/resource-fetch.ts";
-import { captureSentryLogError, sentryLogContext } from "../../lib/sentry.ts";
 import { now } from "../../lib/time.ts";
 import type { ApiClientFactory } from "../api-client.ts";
 import { createChatIdbOpener } from "../external/chat-idb-opener.ts";
@@ -32,7 +31,7 @@ import {
   type MetadataEventResult,
 } from "../external/idb-metadata-event-store.ts";
 import { logger } from "../log.ts";
-import { isAbortError, settle } from "../utils.ts";
+import { settle } from "../utils.ts";
 import { ChatDatabaseHttpError } from "./http-error.ts";
 import {
   createChatThreadEventSource,
@@ -99,7 +98,7 @@ interface ChatDatabaseEntry {
 }
 
 interface ChatEventBatchWrite {
-  readonly dataKey: ChatEventDataKey;
+  readonly threadId: string;
   readonly rows: readonly ChatEventRow[];
   readonly cursor: ChatEventCursor;
 }
@@ -108,13 +107,6 @@ interface ChatDatabaseRuntimeOptions {
   readonly identity: ChatDatabaseIdentity;
   readonly onVersionChange: () => void;
   readonly createContractClient: ApiClientFactory;
-}
-
-class ChatThreadNotFoundError extends Error {
-  constructor() {
-    super("Chat thread not found");
-    this.name = "ChatThreadNotFoundError";
-  }
 }
 
 function dataKeyDiagnosticDetails(
@@ -155,37 +147,6 @@ function logDataKeyError(
   error: unknown,
 ): void {
   L.debug(operation, { ...dataKeyDiagnosticDetails(dataKey, identity), error });
-}
-
-function reportDataKeyError(
-  dataKey: ChatDatabaseDataKey,
-  identity: ChatDatabaseIdentity,
-  error: unknown,
-): void {
-  logDataKeyError(dataKey, identity, "query.error", error);
-  if (isAbortError(error)) {
-    return;
-  }
-  const details = dataKeyDiagnosticDetails(dataKey, identity);
-  const context = sentryLogContext({
-    contexts: {
-      chat_database: { org_id: identity.orgId },
-      ...(error instanceof ChatDatabaseHttpError
-        ? { response: { status_code: error.status } }
-        : {}),
-    },
-    tags: {
-      "chat_database.dataset": dataKey.kind,
-      "chat_database.operation": "query.error",
-    },
-    user: { id: identity.userId },
-  });
-  captureSentryLogError("ChatDatabase", [
-    "query.error",
-    error,
-    details,
-    context,
-  ]);
 }
 
 function mergeChatEventRows(
@@ -258,20 +219,13 @@ export class ChatDatabaseRuntime {
     effectiveSignal.throwIfAborted();
     const { dataKey } = query;
     const startedAt = now();
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const result = await settle(
-      this.queryData(query, effectiveSignal, syncChatEvents),
-      effectiveSignal,
-    );
-    if (!result.ok) {
-      reportDataKeyError(dataKey, this.identity, result.error);
-      throw result.error;
-    }
+    const result = await this.queryData(query, effectiveSignal, syncChatEvents);
+    effectiveSignal.throwIfAborted();
     L.debug("query.finish", {
       ...dataKeyDiagnosticDetails(dataKey, this.identity),
       durationMs: now() - startedAt,
     });
-    return result.value;
+    return result;
   }
 
   async readCachedChatEvent(threadId: string, eventId: string) {
@@ -324,36 +278,14 @@ export class ChatDatabaseRuntime {
     if (threadIds.length === 0) {
       return [];
     }
-    const firstThreadId = threadIds[0];
-    if (!firstThreadId) {
-      throw new Error("ChatEvent catch-up requires a diagnostic data key");
-    }
-    const diagnosticDataKey: ChatEventDataKey = {
-      kind: "chat-event",
-      threadId: firstThreadId,
-    };
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const cachedCursorsResult = await settle(
-      this.runIndexedDbOperation(
-        createIdbEventRowStores,
-        (stores) => {
-          return stores.readStore.readCursors(threadIds, effectiveSignal);
-        },
-        effectiveSignal,
-      ),
+    const cachedCursors = await this.runIndexedDbOperation(
+      createIdbEventRowStores,
+      (stores) => {
+        return stores.readStore.readCursors(threadIds, effectiveSignal);
+      },
       effectiveSignal,
     );
-    if (!cachedCursorsResult.ok) {
-      logDataKeyError(
-        diagnosticDataKey,
-        this.identity,
-        "indexeddb.chat-event-cursors.read.error",
-        cachedCursorsResult.error,
-      );
-    }
-    const cachedCursors = cachedCursorsResult.ok
-      ? cachedCursorsResult.value
-      : new Map<string, ChatEventCursor>();
+    effectiveSignal.throwIfAborted();
     const cursors = new Map<string, ChatEventCursor>(
       threadIds.map((threadId) => {
         const cursor: ChatEventCursor = cachedCursors.get(threadId) ?? {
@@ -390,16 +322,13 @@ export class ChatDatabaseRuntime {
         ? []
         : [
             {
-              dataKey: { kind: "chat-event", threadId },
+              threadId,
               rows,
               cursor: { lastEventId: last.id, lastSeqId: last.seqId },
             },
           ];
     });
-    const batchWritten = await this.persistChatEventBatch(
-      writes,
-      effectiveSignal,
-    );
+    await this.persistChatEventBatch(writes, effectiveSignal);
     const rebuiltThreadIds: string[] = [];
     for (const threadId of response.body.notFoundThreads) {
       effectiveSignal.throwIfAborted();
@@ -413,11 +342,9 @@ export class ChatDatabaseRuntime {
       }
     }
     return [
-      ...(batchWritten
-        ? writes.map(({ dataKey }) => {
-            return dataKey.threadId;
-          })
-        : []),
+      ...writes.map(({ threadId }) => {
+        return threadId;
+      }),
       ...rebuiltThreadIds,
     ];
   }
@@ -464,40 +391,18 @@ export class ChatDatabaseRuntime {
   private async persistChatEventBatch(
     writes: readonly ChatEventBatchWrite[],
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<void> {
     if (writes.length === 0) {
-      return true;
+      return;
     }
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const written = await settle(
-      this.runIndexedDbOperation(
-        createIdbEventRowStores,
-        (stores) => {
-          return stores.writeStore.upsertRowsAndCursors(
-            writes.map(({ dataKey, rows, cursor }) => {
-              return { threadId: dataKey.threadId, rows, cursor };
-            }),
-            signal,
-          );
-        },
-        signal,
-      ),
+    await this.runIndexedDbOperation(
+      createIdbEventRowStores,
+      (stores) => {
+        return stores.writeStore.upsertRowsAndCursors(writes, signal);
+      },
       signal,
     );
-    if (!written.ok) {
-      const firstWrite = writes[0];
-      if (!firstWrite) {
-        throw new Error("ChatEvent batch write diagnostic is missing");
-      }
-      logDataKeyError(
-        firstWrite.dataKey,
-        this.identity,
-        "indexeddb.chat-event-batch.write.error",
-        written.error,
-      );
-      return false;
-    }
-    return true;
+    signal.throwIfAborted();
   }
 
   private async replaceChatEventsFromSnapshot(
@@ -505,68 +410,18 @@ export class ChatDatabaseRuntime {
     dataKey: ChatEventDataKey,
     signal: AbortSignal,
   ): Promise<boolean> {
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const snapshot = await settle(
-      this.fetchChatEventSnapshot(client, dataKey, signal),
+    const snapshot = await this.fetchChatEventSnapshot(client, dataKey, signal);
+    const state = await this.fetchChatEventRows(
+      { client, dataKey },
+      {
+        remoteRows: snapshot.rows,
+        cursor: snapshot.cursor,
+        cursorFromServer: true,
+        replacedCache: true,
+      },
       signal,
     );
-    if (!snapshot.ok) {
-      if (snapshot.error instanceof ChatThreadNotFoundError) {
-        return await this.clearChatEventCache(dataKey, signal);
-      }
-      throw snapshot.error;
-    }
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const state = await settle(
-      this.fetchChatEventRows(
-        { client, dataKey },
-        {
-          remoteRows: snapshot.value.rows,
-          cursor: snapshot.value.cursor,
-          cursorFromServer: true,
-          replacedCache: true,
-        },
-        signal,
-      ),
-      signal,
-    );
-    if (!state.ok) {
-      if (
-        state.error instanceof ChatDatabaseHttpError &&
-        state.error.status === 404
-      ) {
-        return await this.clearChatEventCache(dataKey, signal);
-      }
-      throw state.error;
-    }
-    return await this.persistChatEventRows(dataKey, state.value, signal);
-  }
-
-  private async clearChatEventCache(
-    dataKey: ChatEventDataKey,
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const cleared = await settle(
-      this.runIndexedDbOperation(
-        createIdbEventRowStores,
-        (stores) => {
-          return stores.writeStore.clearThread(dataKey.threadId, signal);
-        },
-        signal,
-      ),
-      signal,
-    );
-    if (!cleared.ok) {
-      logDataKeyError(
-        dataKey,
-        this.identity,
-        "indexeddb.chat-event.clear.error",
-        cleared.error,
-      );
-      return false;
-    }
-    return true;
+    return await this.persistChatEventRows(dataKey, state, signal);
   }
 
   private async queryData<TKey extends ChatDatabaseDataKey>(
@@ -834,7 +689,7 @@ export class ChatDatabaseRuntime {
     signal.throwIfAborted();
     if (snapshot.status === 404) {
       if (snapshot.body.error.code !== "CHAT_EVENT_SNAPSHOT_NOT_FOUND") {
-        throw new ChatThreadNotFoundError();
+        throw new ChatDatabaseHttpError(snapshot.status);
       }
       return {
         rows: [],
@@ -911,12 +766,7 @@ export class ChatDatabaseRuntime {
       };
     }
     state = await loadMetadataEventTail(source, state, signal);
-    state = await this.maybeRebaseMetadataEventSnapshot(
-      dataKey,
-      source,
-      state,
-      signal,
-    );
+    state = await this.maybeRebaseMetadataEventSnapshot(source, state, signal);
     if (!state.replacement && state.newEvents.length === 0) {
       return state.result;
     }
@@ -963,7 +813,6 @@ export class ChatDatabaseRuntime {
     TSnapshot extends MetadataSnapshot,
     TEvent extends MetadataEvent,
   >(
-    dataKey: ChatDatabaseDataKey,
     source: MetadataEventSource<TSnapshot, TEvent>,
     state: MetadataEventRemoteState<TSnapshot, TEvent>,
     signal: AbortSignal,
@@ -975,21 +824,12 @@ export class ChatDatabaseRuntime {
     ) {
       return state;
     }
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const rebasedSnapshot = await settle(source.snapshot(signal), signal);
-    if (!rebasedSnapshot.ok) {
-      const error = rebasedSnapshot.error;
-      if (!(error instanceof ChatDatabaseHttpError) || error.status < 500) {
-        throw error;
-      }
-      // Compaction is optional: the synchronized tail is still authoritative.
-      logDataKeyError(dataKey, this.identity, "snapshot-rebase.skip", error);
-      return state;
-    }
+    const snapshot = await source.snapshot(signal);
+    signal.throwIfAborted();
     return await loadMetadataEventTail(
       source,
       {
-        result: { snapshot: rebasedSnapshot.value, events: [] },
+        result: { snapshot, events: [] },
         replacement: true,
         cursorFromServerSnapshot: true,
         newEvents: [],

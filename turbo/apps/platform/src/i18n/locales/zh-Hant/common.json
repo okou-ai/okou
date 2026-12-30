@@ -3294,9 +3294,6 @@
       "unmuted": "已取消靜音"
     },
     "voice": {
-      "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
-      "createRecordingFailed": "無法建立語音草稿。",
-      "detectionFailed": "語音偵測暫時無法使用。",
       "discarding": "正在刪除語音草稿…",
       "discardRecording": "放棄錄音",
       "discardRecordingFailed": "無法捨棄語音草稿。",

@@ -234,7 +234,7 @@ export function MobileChatThreadMoreMenu({
   const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const pinned = useGet(thread.pin.pinned$);
-  const setPinned = useSet(thread.pin.setPinned$);
+  const [pinLoadable, setPinned] = useLoadableSet(thread.pin.setPinned$);
   const openRename = useSet(openRenameChatThreadDialogForThreadId$);
   const archived = useGet(thread.threadMeta$)?.archived === true;
   const [archiveLoadable, archive] = useLoadableSet(
@@ -258,6 +258,7 @@ export function MobileChatThreadMoreMenu({
       <DropdownMenuContent align="end" className="min-w-48">
         <DropdownMenuItem
           className="min-h-11"
+          disabled={pinLoadable.state === "loading"}
           onClick={() => {
             detach(setPinned(!pinned, viewSignal), Reason.DomCallback);
           }}

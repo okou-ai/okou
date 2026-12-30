@@ -43,13 +43,7 @@ import {
   createDraftSignals,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import {
-  debounceCommand,
-  detach,
-  onDomEventFn,
-  Reason,
-  settle,
-} from "../utils.ts";
+import { debounceCommand, detach, onDomEventFn, Reason } from "../utils.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
 import { createChatRunUsageSignals } from "./chat-run-usage.ts";
@@ -2000,6 +1994,10 @@ function createChatEventPresentationLifecycle({
   >;
   readonly initialEventsReady$: State<boolean>;
 }) {
+  const request$ = state<Promise<void> | null>(null);
+  const initialEventsRequest$ = computed((get) => {
+    return get(request$);
+  });
   const setup$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
       set(
@@ -2011,25 +2009,22 @@ function createChatEventPresentationLifecycle({
       set(watchVisibility$, signal);
       set(subscribeEstimates$, signal);
       await set(syncVisibleEventTrees$, false, signal);
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(set(chatEvents.setup$, signal), signal);
-      if (!result.ok) {
-        set(initialEventsReady$, true);
-        throw result.error;
-      }
+      signal.throwIfAborted();
+      const setup = set(chatEvents.setup$, signal);
+      set(request$, setup);
+      await setup;
     },
   );
   const catchUp$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(set(chatEvents.catchUp$, signal), signal);
+      const catchUp = set(chatEvents.catchUp$, signal);
+      set(request$, catchUp);
+      await catchUp;
+      signal.throwIfAborted();
       set(initialEventsReady$, true);
-      if (!result.ok) {
-        throw result.error;
-      }
     },
   );
-  return { setup$, catchUp$ };
+  return { setup$, catchUp$, initialEventsRequest$ };
 }
 
 const EARLIER_GROUPS_LOAD_TOP_THRESHOLD_PX = 100;
@@ -2944,6 +2939,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     transcriptPages: events.transcriptPages,
     visibleRunUsageSignals$: events.visibleRunUsageSignals$,
     initialEventsReady$: events.initialEventsReady$,
+    initialEventsRequest$: events.initialEventsRequest$,
     assistantErrorRecovery$: events.assistantErrorRecovery$,
     assistantErrorRecoveryEventId$: events.assistantErrorRecoveryEventId$,
     retryAssistantError$: events.retryAssistantError$,

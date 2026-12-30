@@ -3314,9 +3314,6 @@
       "unmuted": "Stummschaltung aufgehoben"
     },
     "voice": {
-      "cleanupFailed": "Der Text wurde eingefügt, aber die gespeicherte Aufnahme konnte nicht entfernt werden.",
-      "createRecordingFailed": "Der Sprachentwurf konnte nicht erstellt werden.",
-      "detectionFailed": "Die Spracherkennung ist nicht verfügbar. Deine Aufnahme bleibt gespeichert.",
       "discarding": "Sprachentwurf wird entfernt...",
       "discardRecording": "Aufnahme verwerfen",
       "discardRecordingFailed": "Der Sprachentwurf konnte nicht verworfen werden.",

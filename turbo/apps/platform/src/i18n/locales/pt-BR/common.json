@@ -3354,9 +3354,6 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
-      "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
-      "detectionFailed": "A detecção de fala está indisponível. Sua gravação foi preservada.",
       "discarding": "Removendo rascunho de voz...",
       "discardRecording": "Descartar gravação",
       "discardRecordingFailed": "Não foi possível descartar o rascunho de voz.",

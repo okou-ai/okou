@@ -3294,9 +3294,6 @@
       "unmuted": "已取消静音"
     },
     "voice": {
-      "cleanupFailed": "文字已添加，但保存的录音没能删除。",
-      "createRecordingFailed": "无法创建语音草稿。",
-      "detectionFailed": "语音检测暂不可用。你的录音已保留。",
       "discarding": "正在删除语音草稿…",
       "discardRecording": "放弃录音",
       "discardRecordingFailed": "无法丢弃语音草稿。",

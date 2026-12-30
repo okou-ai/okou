@@ -1220,6 +1220,38 @@ test.each([
   },
 );
 
+test.each(["Error", "AbortError"])(
+  "a draft subscription failure stops opening the chat before reading the draft (%s)",
+  async (name) => {
+    const thread = continuityThread(765, 1, "Shared notes");
+    const workspace = installContinuityWorkspace(context, {
+      caseId: 765,
+      threads: [thread],
+    });
+    const subscription = context.mocks.ably.deferSubscribeOnChannel(
+      "user-org:chat-list-user-965:chat-list-org-965",
+      "draftChanged:" + thread.id,
+    );
+    let reads = 0;
+    context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+      reads++;
+      return respond(200, textContinuityDraft("Old notes"));
+    });
+    const page = await startPage({
+      context,
+      path: "/chats/" + thread.id,
+      ...workspace.pageOptions,
+      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+    });
+    await subscription.started;
+    const failure = new Error("Draft subscription failed");
+    failure.name = name;
+    subscription.fail(failure);
+    await expect(page.ready).rejects.toBe(failure);
+    expect(reads).toBe(0);
+  },
+);
+
 test("a draft notification before the save receipt still applies a concurrent deletion at the same revision", async () => {
   const initial = {
     epoch: 0,

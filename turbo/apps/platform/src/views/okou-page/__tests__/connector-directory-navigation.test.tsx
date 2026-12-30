@@ -1,3 +1,4 @@
+import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { browserAuthMethod } from "./chat-capability-connector-test-helpers.ts";
 
@@ -250,4 +251,19 @@ test("reopening the same directory keyword after leaving mid-search reads the ca
   window.dispatchEvent(new PopStateEvent("popstate"));
   await expect(findButton("Connect GitHub")).resolves.toBeEnabled();
   expect(screen.getByPlaceholderText("Find connectors")).toHaveValue("github");
+});
+
+test("A failed account lookup leaves the connector catalog browsable", async () => {
+  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Accounts unavailable" },
+    });
+  });
+  await setupPage({ context, path: "/connectors?keywords=github" });
+  await screen.findByText("GitHub");
+  await expect(
+    within(getConnectorCard("GitHub")).findByText(
+      "Accounts are unavailable for this connector.",
+    ),
+  ).resolves.toBeInTheDocument();
 });

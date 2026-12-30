@@ -8,7 +8,7 @@ import {
   agentPhoneLinkStatus$,
   createAgentPhoneLinkCode$,
 } from "../okou-page/agentphone.ts";
-import { connectDiscordFromWorks$ } from "../okou-page/discord-connect-signals.ts";
+import { startDiscordAuthorization$ } from "../okou-page/discord.ts";
 import { authorizeTelegramBot$ } from "../okou-page/telegram-authorization.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 
@@ -106,6 +106,6 @@ export const connectOnboardingTelegram$ = command(
 export const connectOnboardingDiscord$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     set(captureSourceOnboardingChannelClicked$, "discord", true);
-    await set(connectDiscordFromWorks$, {}, signal);
+    await set(startDiscordAuthorization$, {}, signal);
   },
 );
