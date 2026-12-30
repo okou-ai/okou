@@ -32,7 +32,7 @@ import {
   accountMenuCodexResetDialog$,
   setAccountMenuCodexResetDialog$,
 } from "../../signals/okou-page/settings/personal-model-providers.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
@@ -424,7 +424,7 @@ export function AccountCodexResetDialog() {
   const [reset, confirmReset] = useLoadableSet(
     confirmAccountMenuCodexUsageReset$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (
     <CodexResetUsageDialog
@@ -436,7 +436,7 @@ export function AccountCodexResetDialog() {
         setDialog({ ...dialog, open });
       }}
       onConfirm={() => {
-        detach(confirmReset(pageSignal), Reason.DomCallback);
+        detach(confirmReset(viewSignal), Reason.DomCallback);
       }}
     />
   );

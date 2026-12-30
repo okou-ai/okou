@@ -1,4 +1,4 @@
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import { panelSearchParams$, updatePanelSearchParams$ } from "../route.ts";
 
 import { fetchNodeJson, type NodeFsTunnel } from "../node-tunnel-transport.ts";
 import type { GitStatus } from "./project-git.ts";
@@ -43,13 +43,13 @@ export const selectGitFile$ = command(
     const params = new URLSearchParams(get(panelSearchParams$));
     if (!choice) {
       clearFileSelection(params);
-      set(replacePanelParams$, params);
+      set(updatePanelSearchParams$, params);
       return;
     }
     params.set("pnl_file", choice.file);
     params.set("pnl_change", choice.kind);
     params.set("pnl_view", choice.raw ? "file" : "diff");
-    set(replacePanelParams$, params);
+    set(updatePanelSearchParams$, params);
   },
 );
 

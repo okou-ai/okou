@@ -6,7 +6,7 @@ import { createCatalogSelectionSignals } from "../artifacts-page/create-artifact
 import {
   panelSearchParams$,
   panelRouteParams$,
-  replacePanelParams$,
+  updatePanelSearchParams$,
 } from "../route.ts";
 
 const sharedThreadSelection = createCatalogSelectionSignals(
@@ -37,7 +37,7 @@ export const toggleDirectoryFullscreen$ = command(
     } else {
       params.set("pnl_fullscreen", "1");
     }
-    set(replacePanelParams$, params);
+    set(updatePanelSearchParams$, params);
     await set(refreshWorkspaceLayout$, signal);
   },
 );

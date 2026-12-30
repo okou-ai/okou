@@ -1,3 +1,5 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
@@ -383,12 +385,17 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
+  const sidebar = useGet(sidebarRouter.session$);
   const unified = useGet(workspaceModeEnabled$);
   return (
     <PageLayout
       sidebar={
         unified ? (
-          <WorkspaceSidebar />
+          sidebar && (
+            <ViewLifetime value={sidebar.signal}>
+              <WorkspaceSidebar />
+            </ViewLifetime>
+          )
         ) : hasList ? (
           <ChatListColumn />
         ) : undefined

@@ -1,3 +1,4 @@
+import { PanelTabs } from "./panel-tabs.tsx";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -397,6 +398,7 @@ function SplitPane({
           {session && !panel.overlay && (
             <ViewLifetime value={session.signal}>
               {open && <span ref={ready} hidden />}
+              {unified && open && <PanelTabs />}
               {panel.content}
             </ViewLifetime>
           )}

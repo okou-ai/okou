@@ -1,4 +1,4 @@
-import { updatePanelParams$ } from "../route.ts";
+import { navigatePanel$ } from "../route.ts";
 import { command, computed, state, type Command } from "ccstate";
 
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
@@ -117,7 +117,7 @@ export const clearPanelThread$ = command(({ set }) => {
   set(rightPane.clear$);
 });
 export const unloadRightThread$ = command(({ set }) => {
-  set(updatePanelParams$, new URLSearchParams());
+  set(navigatePanel$, new URLSearchParams());
 });
 
 const resolvePaneThread$ = command(

@@ -1,3 +1,4 @@
+import { PanelTabs } from "./panel-tabs.tsx";
 import type { ComponentProps } from "react";
 import { PanelRight, Pin } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
@@ -11,7 +12,7 @@ import {
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { panelPinned$, togglePanelPin$ } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
 
@@ -23,40 +24,44 @@ export function WorkspacePanelToggle({
   const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const toggle = useSet(toggleWorkspacePanel$);
-  const page = useGet(pageSignal$);
+  const signal = useViewSignal();
   const action = useGet(chatPanelToggle$);
+  const enabled = useGet(desktopWorkspaceMode$);
   if (action !== (pressed ? "hide" : "show")) {
     return null;
   }
   const shortcut = shortcuts.toggleWorkspacePanel;
   return (
-    <ShortcutTooltipGroup
-      items={[
-        {
-          shortcut: shortcut.binding,
-          trigger: (
-            <PanelAction
-              showTooltip={false}
-              aria-label={t(($) => {
-                return $.appShell.shortcutHelp.shortcuts.togglePanel;
-              })}
-              aria-pressed={pressed}
-              aria-keyshortcuts={shortcut.ariaKeyShortcuts}
-              className={cn(
-                CHAT_HEADER_OPEN_CLASS,
-                "shrink-0 aria-pressed:hover:bg-primary/15",
-              )}
-              iconSize="md"
-              onClick={() => {
-                detach(toggle(page), Reason.DomCallback);
-              }}
-            >
-              <PanelRight />
-            </PanelAction>
-          ),
-        },
-      ]}
-    />
+    <>
+      {enabled && !pressed && <PanelTabs menu />}
+      <ShortcutTooltipGroup
+        items={[
+          {
+            shortcut: shortcut.binding,
+            trigger: (
+              <PanelAction
+                showTooltip={false}
+                aria-label={t(($) => {
+                  return $.appShell.shortcutHelp.shortcuts.togglePanel;
+                })}
+                aria-pressed={pressed}
+                aria-keyshortcuts={shortcut.ariaKeyShortcuts}
+                className={cn(
+                  CHAT_HEADER_OPEN_CLASS,
+                  "shrink-0 aria-pressed:hover:bg-primary/15",
+                )}
+                iconSize="md"
+                onClick={() => {
+                  detach(toggle(signal), Reason.DomCallback);
+                }}
+              >
+                <PanelRight />
+              </PanelAction>
+            ),
+          },
+        ]}
+      />
+    </>
   );
 }
 

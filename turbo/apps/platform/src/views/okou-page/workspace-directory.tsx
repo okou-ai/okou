@@ -50,7 +50,7 @@ import {
   sidebarCustomConnectors$,
 } from "../../signals/okou-page/workspace-directory.ts";
 import type { SidebarSection } from "../../signals/okou-page/workspace-sidebar-mode.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { calendarDay } from "../artifacts-page/calendar-day.ts";
 import {
@@ -399,7 +399,7 @@ function ArtifactRows() {
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const filter = useGet(directoryFilter$);
   const selected = useGet(panelSearchParams$).get("pnl_artifactId");
   const collapsed = useGet(panelCollapsed$);

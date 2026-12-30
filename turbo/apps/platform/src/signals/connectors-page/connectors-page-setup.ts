@@ -1,3 +1,4 @@
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { searchParams$ } from "../route.ts";
 import { setupAgentCatalog$ } from "../agent-catalog.ts";
 import { thisMac$ } from "../desktop-computer.ts";
@@ -32,8 +33,10 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
 });
 
 export const setupConnectorsPage$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(subscribeBuiltinConnectorChanges$, signal);
+  async ({ get, set }, signal: AbortSignal) => {
+    if (!get(workspaceModeEnabled$)) {
+      set(subscribeBuiltinConnectorChanges$, signal);
+    }
     const customInitialization = set(openLinkedCustomConnector$, signal);
     set(showConnectors$, signal);
     set(

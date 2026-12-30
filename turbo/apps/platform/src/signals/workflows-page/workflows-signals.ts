@@ -39,7 +39,7 @@ import {
   searchParams$,
   sidebarSearchParams$,
   sidebarSection$,
-  replaceSidebarParams$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
 import {
   isWorkflowDetailRouteKey,
@@ -277,7 +277,7 @@ const directoryQuery$ = computed((get) => {
     return {
       params: get(sidebarSearchParams$),
       keys: workflowDirectoryKeys,
-      replace$: replaceSidebarParams$,
+      replace$: updateSidebarSearchParams$,
     };
   }
   return {

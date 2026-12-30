@@ -32,6 +32,7 @@ import {
   replaceSearchParams$,
   searchParams$,
   updateSearchParams$,
+  pageRouter,
 } from "../../route.ts";
 import { resetShortcutEditor$ } from "./shortcut-editor.ts";
 import { reloadIndexedDbDiagnostics$ } from "../../chat-database/signals.ts";
@@ -351,12 +352,15 @@ export const dismissBillingPlans$ = command(({ get, set }) => {
 });
 
 export const setSettingsDialogOpen$ = command(
-  async ({ get, set }, open: boolean, pageSignal: AbortSignal) => {
+  async ({ get, set }, open: boolean, source: AbortSignal) => {
     if (!open) {
       set(closeSettingsModal$);
       return;
     }
 
+    // Settings navigates the page even when opened from a persistent sidebar.
+    source.throwIfAborted();
+    const pageSignal = get(pageRouter.session$)?.signal ?? source;
     set(invalidateEmailSubscription$);
     set(refreshWalletConnection$);
     if (!get(internalSettingsDialogOpen$)) {

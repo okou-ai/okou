@@ -34,7 +34,7 @@ import {
   detachedNavigateTo$,
   panelSearchParams$,
   pathParams$,
-  updatePanelParams$,
+  navigatePanel$,
 } from "./route.ts";
 
 // A viewer can still read and download the artifact if management is unavailable.
@@ -174,7 +174,7 @@ export const deleteArtifact$ = command(
     set(reloadCatalog$);
     if (origin === "workspace") {
       if (get(panelSearchParams$).get("pnl_artifactId") === artifactId) {
-        set(updatePanelParams$, new URLSearchParams());
+        set(navigatePanel$, new URLSearchParams());
       }
       return;
     }
@@ -204,7 +204,7 @@ export const deleteArtifact$ = command(
     if (thread && !pageSignal.aborted) {
       set(closeDeletedThreadArtifact$, thread, pageSignal);
     } else {
-      set(updatePanelParams$, new URLSearchParams());
+      set(navigatePanel$, new URLSearchParams());
     }
   },
 );

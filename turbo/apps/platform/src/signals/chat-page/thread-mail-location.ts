@@ -1,5 +1,5 @@
 import { panelParams } from "./panel-location.ts";
-import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
+import { panelSearchParams$, navigatePanel$ } from "../route.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 import { detach, Reason } from "../utils.ts";
 import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
@@ -116,7 +116,7 @@ export const closeThreadMailLocation$ = command(
     ) {
       return;
     }
-    set(updatePanelParams$, new URLSearchParams());
+    set(navigatePanel$, new URLSearchParams());
     detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
     document
       .getElementById(`mail-trigger-${location.threadId}`)

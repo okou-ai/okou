@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import { panelSearchParams$, updatePanelSearchParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -200,6 +200,6 @@ export const navigateGallery$ = command(({ get, set }, imageId: string) => {
   if (imageId && imageId !== get(imageLocation$)?.imageId) {
     const next = new URLSearchParams(get(panelSearchParams$));
     next.set("pnl_imageId", imageId);
-    set(replacePanelParams$, next);
+    set(updatePanelSearchParams$, next);
   }
 });
