@@ -6369,6 +6369,7 @@
           "signIn": "Masuk dengan ChatGPT"
         },
         "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
+        "subscriptionScopeNotice": "Langganan Anda hanya digunakan untuk menjalankan tugas Anda sendiri di komputer cloud Okou.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
