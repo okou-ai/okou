@@ -250,21 +250,31 @@ internal constructor(
         selected: FolderEntry? = null,
     ): List<FolderEntry> {
         val previous = snapshot.entries.orEmpty().associateBy { it.folder.mount }
+        // Defer the lookup to inspect for cancellation and per-folder error handling.
+        val grants by lazy(LazyThreadSafetyMode.NONE) { readGrants() }
         return folders.map { saved ->
             if (selected != null && saved.mount == selected.folder.mount)
                 return@map selected.copy(folder = saved)
-            val entry = previous[saved.mount] ?: return@map inspect(saved, signal)
+            val entry = previous[saved.mount]
             // Keep the last provider name through settings changes and loss of access.
-            val folder = saved.copy(name = entry.folder.name)
-            if (refresh) inspect(folder, signal) else entry.copy(folder = folder)
+            val folder = if (entry == null) saved else saved.copy(name = entry.folder.name)
+            when {
+                !refresh && entry != null -> entry.copy(folder = folder)
+                refresh && folders.size > 1 -> inspect(folder, signal) { grants[it] }
+                else -> inspect(folder, signal)
+            }
         }
     }
 
-    private fun inspect(folder: PhoneFolder, signal: CancellationSignal): FolderEntry {
+    private inline fun inspect(
+        folder: PhoneFolder,
+        signal: CancellationSignal,
+        grantFor: (Uri) -> UriPermission? = ::readGrant,
+    ): FolderEntry {
         signal.throwIfCanceled()
         return try {
             val uri = folder.uri
-            val grant = readGrant(uri) ?: return FolderEntry(folder, FolderMode.Lost)
+            val grant = grantFor(uri) ?: return FolderEntry(folder, FolderMode.Lost)
             val tree = tree(uri, signal)
             val root = tree.directory()
             FolderEntry(folder.copy(name = root.name), tree.mode(grant.isWritePermission, root))

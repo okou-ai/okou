@@ -1364,9 +1364,10 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
     expect(launched.execution.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS).toBe(
       "1",
     );
-    expect(system).toContain("call saved Okou workflows Skills");
+    expect(system).toContain("Call saved Okou instructions Skills.");
     expect(system).toContain("An Automation defines when to run it.");
-    expect(system).toContain("okou workflow guide");
+    expect(system).toContain("okou skill guide");
+    expect(system).toContain("okou skill automation");
     expect(system).toContain("Triggers denote existing executions.");
     const eventId = randomUUID();
     signIn(setup.actor);
@@ -1399,7 +1400,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
     for (const message of [launched.execution.prompt, active.prompt]) {
       expect(message).toContain(prompt);
       expect(message).toContain(templateId);
-      expect(message).toContain("Run okou workflow guide");
+      expect(message).toContain("Run okou skill guide");
       expect(message).toContain("create or remix a skill");
       expect(message).toContain("Create the skill draft first.");
       expect(message).toContain(

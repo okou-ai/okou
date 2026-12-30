@@ -19,8 +19,8 @@ export type WorkspaceSection = SidebarSection | "workflows";
 
 export function sidebarSection(params: URLSearchParams): WorkspaceSection {
   const section = params.get("sb_type");
-  if (section === "workflows") {
-    return section;
+  if (section === "workflows" || section === "skills") {
+    return "workflows";
   }
   return (
     sidebarSections.find((value) => {
@@ -29,10 +29,12 @@ export function sidebarSection(params: URLSearchParams): WorkspaceSection {
   );
 }
 
-export function sectionParams(section: WorkspaceSection) {
+export function sectionParams(section: WorkspaceSection, asSkills = false) {
   return section === "chats"
     ? new URLSearchParams()
-    : new URLSearchParams({ sb_type: section });
+    : new URLSearchParams({
+        sb_type: section === "workflows" && asSkills ? "skills" : section,
+      });
 }
 
 export const workflowDirectoryKeys = {

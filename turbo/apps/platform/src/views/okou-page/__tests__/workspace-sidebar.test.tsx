@@ -1795,6 +1795,29 @@ test("A connector permissions bookmark returns to the mobile directory with its 
   ).resolves.toHaveValue("gm");
 });
 
+test("a saved directory bookmark keeps its filter and links in Skills mode", async () => {
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  const page = mobilePage("/workflows?q=sales&filter=private");
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.WorkflowAsSkills]: true,
+    },
+  });
+  const link = await findFastControl("link", "Open Sales Research");
+  expect(query().get("sb_type")).toBe("skills");
+  expect(query().get("sb_search")).toBe("sales");
+  expect(query().get("sb_filter")).toBe("private");
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringContaining("/skills/" + workflow.id + "/automations"),
+  );
+});
+
 test("The Workflows bookmark opens the directory under Me and keeps the query across detail navigation", async () => {
   const workflow = salesWorkflow(context);
   serveWorkflows(context, () => {

@@ -243,7 +243,13 @@ internal class GmailTriggerModelTest {
                 val post = server.requireRequest("POST", path)
                 assertEquals(confirmation(connection, connection), post.jsonBody())
                 assertEquals(4, server.requestCount)
-                assertEquals(id, composer.writes.single().clientEventId)
+                val request = composer.writes.single()
+                assertEquals(id, request.clientEventId)
+                val info =
+                    (request.userMessage.parts.last()
+                            as SendRequestVariant1UserMessagePartsItemVariant7)
+                        .text
+                assertTrue(info.contains("okou workflow automation show $id"))
             }
         }
 
@@ -251,6 +257,8 @@ internal class GmailTriggerModelTest {
     fun explicitSelectionCreatesOnceAndSendsWebCompatibleInput() =
         withMockApiTransport { server, transport ->
             runTest {
+                switches.value =
+                    FeatureSwitchSnapshot(full = setOf(GmailReviewSwitch, "workflowAsSkills"))
                 val model = model(transport)
                 server.enqueue(
                     review(
@@ -296,7 +304,7 @@ internal class GmailTriggerModelTest {
                 assertEquals(prompt, actual)
                 val info = (parts.last() as SendRequestVariant1UserMessagePartsItemVariant7).text
                 assertTrue(info.contains(event))
-                assertTrue(info.contains("okou workflow automation show $id"))
+                assertTrue(info.contains("okou skill automation show $id"))
             }
         }
 
