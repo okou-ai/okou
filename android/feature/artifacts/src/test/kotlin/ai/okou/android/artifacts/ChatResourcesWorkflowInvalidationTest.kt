@@ -577,6 +577,214 @@ class ChatResourcesWorkflowInvalidationTest {
         }
     }
 
+    @Test
+    fun queuedWithdrawalAndSplitDeletionSurviveModelRetirementWhileOrdinaryWorkCancels() {
+        val item = ArtifactItem("old", "Old", ArtifactKind.File, 1L)
+        val old = ConfirmedArtifactCatalog(ArtifactPage(listOf(item), null), 1L)
+        val sibling = RelatedChatResource("sibling", "Sibling", "2026-01-02T00:00:00Z", true)
+        val savedRelated =
+            ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(listOf(sibling), 1L))
+        val saveStarted = CompletableDeferred<Unit>()
+        val releaseSave = CompletableDeferred<Unit>()
+        val saveCancelled = CompletableDeferred<Unit>()
+        val cache =
+            InMemoryResourcesCache(
+                onSaveArtifactCatalog = { threadId ->
+                    if (threadId == TEST_CHAT_IN_PROJECT) {
+                        saveStarted.complete(Unit)
+                        try {
+                            releaseSave.await()
+                        } catch (cancelled: CancellationException) {
+                            saveCancelled.complete(Unit)
+                            throw cancelled
+                        }
+                    }
+                },
+            )
+        val unavailable = MutableStateFlow(emptySet<String>())
+        try {
+            withArtifactCatalogModel(cache = cache, unavailableThreads = unavailable) {
+                api,
+                model,
+                owners ->
+                cache.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+                cache.saveRelatedResources(TEST_CHAT_PERSONAL, savedRelated)
+                api.onPath("/api/artifacts/catalog") {
+                    singleArtifactCatalogJson("busy").toJsonResponse()
+                }
+                model.setActive(true, chatB)
+                saveStarted.await()
+
+                unavailable.value = setOf(TEST_CHAT_PERSONAL)
+                runCurrent()
+                owners.close()
+                saveCancelled.await()
+
+                api.onPath("/api/artifacts/catalog") { MockResponse().setResponseCode(503) }
+                api.onPath("/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children") {
+                    MockResponse().setResponseCode(503)
+                }
+                api.onPath("/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications") {
+                    MockResponse().setResponseCode(503)
+                }
+                withRecreatedModel(api, cache) { recreated ->
+                    recreated.setActive(true, chatA)
+                    val failed =
+                        recreated.observeCatalog(chatA).first {
+                            it.failedRead == ArtifactCatalogFailure.Initial &&
+                                it.relatedChats.failure == RelatedChatReadFailure.Temporary
+                        }
+                    assertNull(failed.page)
+                    assertNull(failed.relatedChats.confirmed)
+                }
+            }
+        } finally {
+            releaseSave.complete(Unit)
+        }
+
+        val deleteStarted = CompletableDeferred<Unit>()
+        val releaseDelete = CompletableDeferred<Unit>()
+        val splitCache =
+            InMemoryResourcesCache(
+                onDeleteArtifactCatalog = { threadId ->
+                    if (threadId == TEST_CHAT_PERSONAL) {
+                        deleteStarted.complete(Unit)
+                        releaseDelete.await()
+                    }
+                },
+            )
+        val splitUnavailable = MutableStateFlow(emptySet<String>())
+        try {
+            withArtifactCatalogModel(cache = splitCache, unavailableThreads = splitUnavailable) {
+                _,
+                model,
+                owners ->
+                splitCache.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+                splitCache.saveRelatedResources(TEST_CHAT_PERSONAL, savedRelated)
+                runCurrent()
+                splitUnavailable.value = setOf(TEST_CHAT_PERSONAL)
+                deleteStarted.await()
+
+                owners.clear()
+                releaseDelete.complete(Unit)
+                owners.close()
+                assertNull(splitCache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+                assertNull(splitCache.loadRelatedResources(TEST_CHAT_PERSONAL))
+
+                // Post-clear eviction on the retired model cannot remove a replacement.
+                splitCache.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+                model.evictDeniedCatalogs()
+                model.invalidateArtifacts(setOf(item.id))
+                runCurrent()
+                assertEquals(old, splitCache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+            }
+        } finally {
+            releaseDelete.complete(Unit)
+        }
+    }
+
+    @Test
+    fun withdrawalCancelsSameChatSaveAndPreservesOverlappingSessionRemovals() {
+        val saveStarted = CompletableDeferred<Unit>()
+        val releaseSave = CompletableDeferred<Unit>()
+        val saveCancelled = CompletableDeferred<Unit>()
+        val cache =
+            InMemoryResourcesCache(
+                onSaveArtifactCatalog = { threadId ->
+                    if (threadId == TEST_CHAT_PERSONAL) {
+                        saveStarted.complete(Unit)
+                        try {
+                            releaseSave.await()
+                        } catch (cancelled: CancellationException) {
+                            saveCancelled.complete(Unit)
+                            throw cancelled
+                        }
+                    }
+                },
+            )
+        val unavailable = MutableStateFlow(emptySet<String>())
+        try {
+            withArtifactCatalogModel(cache = cache, unavailableThreads = unavailable) {
+                api,
+                model,
+                _ ->
+                api.onPath("/api/artifacts/catalog") {
+                    singleArtifactCatalogJson("stale").toJsonResponse()
+                }
+                model.setActive(true, chatA)
+                saveStarted.await()
+
+                unavailable.value = setOf(TEST_CHAT_PERSONAL)
+                runCurrent()
+                saveCancelled.await()
+                releaseSave.complete(Unit)
+                runCurrent()
+                assertNull(cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+            }
+        } finally {
+            releaseSave.complete(Unit)
+        }
+
+        runTest {
+            val firstDeleteStarted = CompletableDeferred<Unit>()
+            val releaseFirstDelete = CompletableDeferred<Unit>()
+            var deleteCalls = 0
+            val firstInvalidateStarted = CompletableDeferred<Unit>()
+            val releaseFirstInvalidate = CompletableDeferred<Unit>()
+            var invalidateCalls = 0
+            val disk =
+                InMemoryResourcesCache(
+                    onDeleteArtifactCatalog = {
+                        if (++deleteCalls == 1) {
+                            firstDeleteStarted.complete(Unit)
+                            releaseFirstDelete.await()
+                        } else {
+                            throw IOException("disk full")
+                        }
+                    },
+                    onInvalidateArtifactCatalogs = {
+                        if (++invalidateCalls == 1) {
+                            firstInvalidateStarted.complete(Unit)
+                            releaseFirstInvalidate.await()
+                        } else {
+                            throw IOException("disk full")
+                        }
+                    },
+                )
+            val session = SessionArtifactCache(disk)
+            val item = ArtifactItem("file", "Old", ArtifactKind.File, 1L)
+            val old = ConfirmedArtifactCatalog(ArtifactPage(listOf(item), null), 1L)
+            disk.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+
+            try {
+                val firstDelete = launch { session.deleteArtifactCatalog(TEST_CHAT_PERSONAL) }
+                firstDeleteStarted.await()
+                assertTrue(
+                    runCatching { session.deleteArtifactCatalog(TEST_CHAT_PERSONAL) }.isFailure,
+                )
+                releaseFirstDelete.complete(Unit)
+                firstDelete.join()
+                disk.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+                assertNull(session.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+
+                val firstInvalidate = launch {
+                    session.invalidateArtifactCatalogs(setOf(item.id))
+                }
+                firstInvalidateStarted.await()
+                assertTrue(
+                    runCatching { session.invalidateArtifactCatalogs(setOf(item.id)) }.isFailure,
+                )
+                releaseFirstInvalidate.complete(Unit)
+                firstInvalidate.join()
+                disk.saveArtifactCatalog(TEST_CHAT_IN_PROJECT, old, null)
+                assertNull(session.loadArtifactCatalog(TEST_CHAT_IN_PROJECT))
+            } finally {
+                releaseFirstDelete.complete(Unit)
+                releaseFirstInvalidate.complete(Unit)
+            }
+        }
+    }
+
     private suspend fun TestScope.withRecreatedModel(
         api: ArtifactsTestApi,
         cache: ArtifactCatalogCache,
@@ -629,7 +837,7 @@ private class InMemoryResourcesCache(
     private val onLoadWorkflows: (suspend () -> ConfirmedWorkflowResources?)? = null,
     private val onSaveWorkflows: (suspend (ConfirmedWorkflowResources?) -> Unit)? = null,
     private val onDeleteArtifactCatalog: (suspend (String?) -> Unit)? = null,
-    private val onSaveArtifactCatalog: (() -> Unit)? = null,
+    private val onSaveArtifactCatalog: (suspend (String) -> Unit)? = null,
     private val onDeleteRelatedResources: (suspend (String?) -> Unit)? = null,
     private val onInvalidateArtifactCatalogs: (suspend (Set<String>) -> Unit)? = null,
 ) : ArtifactCatalogCache {
@@ -647,7 +855,7 @@ private class InMemoryResourcesCache(
         snapshot: ConfirmedArtifactCatalog,
         appendedTo: ConfirmedArtifactCatalog?,
     ) {
-        onSaveArtifactCatalog?.invoke()
+        onSaveArtifactCatalog?.invoke(threadId)
         catalogs[threadId] = snapshot
     }
 

@@ -24,8 +24,8 @@ interface ArtifactCatalogCache {
     suspend fun deleteRelatedResources(threadId: String?)
 }
 
-// The model serializes writes and joins them before restoring. A failed removal hides
-// the affected snapshots until deletion succeeds or each is fully replaced on disk.
+// The model serializes writes per dataset and joins them before restoring. A failed removal
+// hides the affected snapshots until deletion succeeds or each is fully replaced on disk.
 internal class SessionArtifactCache(private val disk: ArtifactCatalogCache) :
     ArtifactCatalogCache by disk {
     private val catalogs = PendingRemovals()
@@ -70,13 +70,16 @@ internal class SessionArtifactCache(private val disk: ArtifactCatalogCache) :
 private class PendingRemovals {
     // A null thread covers the workspace. Keep a replacement per chat only while a
     // removal can affect more than one chat.
-    private val threads = mutableSetOf<String?>()
+    private val threadRevokedAt = mutableMapOf<String?, Long>()
     private val replacedAt = mutableMapOf<String, Long>()
     private val revokedAt = mutableMapOf<String, Long>()
-    private var artifactRevision = 0L
+    private var revision = 0L
 
-    fun blocks(threadId: String) =
-        threadId in threads || (null in threads && threadId !in replacedAt)
+    fun blocks(threadId: String): Boolean {
+        if (threadId in threadRevokedAt) return true
+        val workspace = threadRevokedAt[null] ?: return false
+        return (replacedAt[threadId] ?: 0L) < workspace
+    }
 
     fun blocksPage(threadId: String, page: ArtifactPage): Boolean {
         if (revokedAt.isEmpty()) return false
@@ -85,29 +88,32 @@ private class PendingRemovals {
     }
 
     fun replaced(threadId: String) {
-        threads.remove(threadId)
-        if (null in threads || revokedAt.isNotEmpty()) replacedAt[threadId] = artifactRevision
+        threadRevokedAt.remove(threadId)
+        if (null in threadRevokedAt || revokedAt.isNotEmpty()) replacedAt[threadId] = revision
     }
 
     suspend fun invalidate(ids: Set<String>, removeRows: suspend (Set<String>) -> Unit) {
         // The same file can appear in several chats and be withdrawn again after a rewrite.
-        artifactRevision++
-        for (id in ids) revokedAt[id] = artifactRevision
+        val rev = ++revision
+        for (id in ids) revokedAt[id] = rev
         removeRows(ids)
-        revokedAt.keys.removeAll(ids)
-        if (revokedAt.isEmpty() && null !in threads) replacedAt.clear()
+        for (id in ids) {
+            if (revokedAt[id] == rev) revokedAt.remove(id)
+        }
+        if (revokedAt.isEmpty() && null !in threadRevokedAt) replacedAt.clear()
     }
 
     suspend fun delete(threadId: String?, removeRows: suspend (String?) -> Unit) {
+        val rev = ++revision
         if (threadId == null) {
-            threads.clear()
+            threadRevokedAt.clear()
             revokedAt.clear()
             replacedAt.clear()
         } else {
             replacedAt.remove(threadId)
         }
-        threads.add(threadId)
+        threadRevokedAt[threadId] = rev
         removeRows(threadId)
-        threads.remove(threadId)
+        if (threadRevokedAt[threadId] == rev) threadRevokedAt.remove(threadId)
     }
 }

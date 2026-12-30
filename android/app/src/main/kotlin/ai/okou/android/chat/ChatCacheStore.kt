@@ -492,14 +492,20 @@ internal constructor(
         }
 
         internal suspend fun <T> writeWorkflowResources(serializer: KSerializer<T>, data: T?) {
+            if (data == null) {
+                checkActive()
+                withContext(NonCancellable) {
+                    workflowsLock.withLock {
+                        withContext(dispatcher) { workflowsFile.evict() }
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                return
+            }
             withContext(dispatcher) {
                 workflowsLock.withLock {
-                    if (data == null) {
-                        checkActive()
-                        workflowsFile.evict()
-                    } else {
-                        workflowsFile.writeCurrent(serializer, data)
-                    }
+                    currentCoroutineContext().ensureActive()
+                    workflowsFile.writeCurrent(serializer, data)
                 }
             }
         }
