@@ -42,6 +42,7 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   macWorkspaceTitlebar$,
+  sidebarDrawerOpen$,
   shouldHandleShortcutPress,
 } from "../../signals/okou-page/nav.ts";
 import { SearchField, SearchFieldIcon } from "./search-field.tsx";
@@ -586,11 +587,57 @@ function DirectoryHeading({ section }: { readonly section: WorkspaceSection }) {
   );
 }
 
+export function WorkspaceSidebarHeader({
+  pinned = false,
+  hidden = false,
+}: {
+  readonly pinned?: boolean;
+  readonly hidden?: boolean;
+}) {
+  const { t } = useTranslation();
+  const titlebar = useGet(macWorkspaceTitlebar$);
+  const mobile = useGet(mobileChatViewport$);
+  return (
+    <div
+      className={cn(
+        SIDEBAR_INSET_CLASS,
+        "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+        titlebar ? "h-12 justify-between" : "h-14",
+        pinned &&
+          "absolute top-0 inset-x-0 z-1 min-w-max gap-1 [&_a]:[-webkit-user-drag:none]",
+        titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
+      )}
+    >
+      <ThreeColumnChatListToggle
+        hidden={hidden}
+        showTooltip
+        aria-label={
+          hidden
+            ? t(($) => {
+                return $.appShell.sidebar.workspace.open;
+              })
+            : t(($) => {
+                return $.appShell.sidebar.workspace.hide;
+              })
+        }
+      />
+      {!titlebar && (
+        <div className="min-w-0 flex-1">
+          <OrgSwitcher sidebar />
+        </div>
+      )}
+      {!mobile && <WorkspaceCreateMenu />}
+    </div>
+  );
+}
+
 export function WorkspaceSidebar() {
   const { t } = useTranslation();
   const section = useGet(sidebarSection$);
   const titlebar = useGet(macWorkspaceTitlebar$);
   const mobile = useGet(mobileChatViewport$);
+  const drawer = useGet(sidebarDrawerOpen$);
+  const pinned = titlebar && !drawer;
   // Touch rows have their own virtual geometry and scroll anchor.
   if (mobile && section === "chats") {
     return (
@@ -602,28 +649,12 @@ export function WorkspaceSidebar() {
   return (
     <aside
       data-testid={section === "chats" ? "chat-list-column" : undefined}
-      className="flex h-full min-w-0 flex-1 flex-col bg-background md:bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
+      className={cn(
+        "flex h-full min-w-0 flex-1 flex-col bg-background md:bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]",
+        pinned && "min-w-(--chat-list-width) pt-12",
+      )}
     >
-      <div
-        className={cn(
-          SIDEBAR_INSET_CLASS,
-          "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
-          titlebar ? "h-12" : "h-14",
-          titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
-        )}
-      >
-        <ThreeColumnChatListToggle
-          hidden={false}
-          showTooltip
-          aria-label={t(($) => {
-            return $.appShell.sidebar.workspace.hide;
-          })}
-        />
-        <div className="min-w-0 flex-1">
-          {!titlebar && <OrgSwitcher sidebar />}
-        </div>
-        {!mobile && <WorkspaceCreateMenu />}
-      </div>
+      {!pinned && <WorkspaceSidebarHeader />}
       <DirectoryHeading section={section} />
       <div
         className={cn(

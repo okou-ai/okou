@@ -675,10 +675,10 @@ function PageLayout({
         activeRoute !== "project" && (
           <div
             className={cn(
-              "shrink-0 empty:hidden [&>div]:mt-2",
+              "shrink-0 [&>div]:mt-2",
               titlebar
-                ? "pl-[max(0.75rem,var(--mac-workspace-start,0px))] pr-3"
-                : "mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3",
+                ? "pl-[max(0.75rem,var(--mac-workspace-start,0px))] pr-3 group-data-[chat-list=collapsed]/workspace-sheet:min-h-12"
+                : "empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3",
             )}
           >
             <SidebarReveal />
