@@ -575,4 +575,4 @@ fun testPreferences() =
     )
 
 const val TEST_PREFERENCES =
-    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"memoryInitialized":true}"""
+    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"threadRecentsCollapsed":true,"threadRecentsExpandedRows":3,"debugRunUntil":null,"memoryInitialized":true}"""

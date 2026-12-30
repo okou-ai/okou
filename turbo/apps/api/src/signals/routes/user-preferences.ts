@@ -80,6 +80,16 @@ const updateUserPreferencesInner$ = command(
         "Presentation format preferences require a human session",
       );
     }
+    if (
+      body.data.threadRecentsCollapsed !== undefined ||
+      body.data.threadRecentsExpandedRows !== undefined
+    ) {
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.ThreadRecents, switches)) {
+        return badRequestMessage("Thread Recents is not enabled");
+      }
+    }
     if (body.data.debugRunDuration !== undefined) {
       if (
         auth.tokenType !== "session" ||

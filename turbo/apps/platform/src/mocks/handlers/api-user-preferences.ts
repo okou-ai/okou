@@ -13,6 +13,8 @@ export function defaultPreferences(): UserPreferences {
     sendMode: "enter",
     cloudBrowserEnabledByDefault: true,
     forYouCoverId: null,
+    threadRecentsCollapsed: true,
+    threadRecentsExpandedRows: 3,
     theme: "system",
     colorTheme: null,
     presentationFormat: null,

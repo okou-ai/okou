@@ -93,8 +93,13 @@ export const updateUserPreference$ = command(
     signal: AbortSignal,
   ) => {
     const format = update.presentationFormat;
-    const assertCurrent =
-      format === undefined ? undefined : await get(authenticatedSessionGuard$);
+    const guardSession =
+      format !== undefined ||
+      update.threadRecentsCollapsed !== undefined ||
+      update.threadRecentsExpandedRows !== undefined;
+    const assertCurrent = guardSession
+      ? await get(authenticatedSessionGuard$)
+      : undefined;
     signal.throwIfAborted();
     assertCurrent?.();
     const client = get(apiClient$)(userPreferencesContract, {

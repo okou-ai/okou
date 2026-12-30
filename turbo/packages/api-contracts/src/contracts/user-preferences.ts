@@ -3,6 +3,7 @@ import {
   boolean,
   iso,
   literal,
+  number,
   object,
   string,
   enum as zEnum,
@@ -10,6 +11,7 @@ import {
 } from "zod";
 import { initContract, authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
+import { RECENT_CHAT_THREAD_LIMIT } from "../validators/chat-threads";
 import { presentationOutputFormatSchema } from "../validators/presentation-output-format";
 import {
   colorThemeSchema,
@@ -37,6 +39,12 @@ export type SendMode = zInfer<typeof sendModeSchema>;
 export const themePreferenceSchema = zEnum(["light", "dark", "system"]);
 export type ThemePreference = zInfer<typeof themePreferenceSchema>;
 
+// Zero visible rows means collapsed. Preserve the height to restore on open.
+const threadRecentsExpandedRowsSchema = number()
+  .int()
+  .min(1)
+  .max(RECENT_CHAT_THREAD_LIMIT);
+
 export const userPreferencesSchema = object({
   timezone: string().nullable(),
   locale: userLocaleSchema.nullable(),
@@ -47,6 +55,8 @@ export const userPreferencesSchema = object({
   colorTheme: colorThemeSchema.nullable(),
   presentationFormat: presentationOutputFormatSchema.nullable(),
   forYouCoverId: string().min(1).max(64).nullable(),
+  threadRecentsCollapsed: boolean(),
+  threadRecentsExpandedRows: threadRecentsExpandedRowsSchema,
   debugRunUntil: iso.datetime().nullable(),
   // False until this member's memory storage has a HEAD. The Web App then
   // calls the idempotent initialize route before starting runs; run creation
@@ -68,6 +78,8 @@ export const updateUserPreferencesRequestSchema = object({
   colorTheme: colorThemeSchema.optional(),
   presentationFormat: presentationOutputFormatSchema.optional(),
   forYouCoverId: string().min(1).max(64).nullable().optional(),
+  threadRecentsCollapsed: boolean().optional(),
+  threadRecentsExpandedRows: threadRecentsExpandedRowsSchema.optional(),
   debugRunDuration: zEnum(DEBUG_RUN_DURATIONS).optional(),
 }).refine(
   (data) => {
