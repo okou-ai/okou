@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.artifacts.*
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorService
@@ -30,6 +31,44 @@ import org.junit.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.robolectric.annotation.*
+
+class CachedMentionApplication : FreshWorkspaceAccessApplication() {
+    override val cachedArtifacts =
+        ArtifactSyncPage(
+            "user-a",
+            "org-a",
+            true,
+            1,
+            false,
+            listOf(
+                ArtifactSyncPageUpsertsItem(
+                    CHAT_PERSONAL,
+                    ArtifactCatalogArtifactsItemVariant2(
+                        id = MentionArtifactId,
+                        title = "Orchid.png",
+                        kind = ArtifactCatalogArtifactsItemVariant2Kind.IMAGE,
+                        thumbnail = null,
+                        createdAt = CHAT_DATE,
+                        updatedAt = CHAT_DATE,
+                    ),
+                ),
+            ),
+            emptyList(),
+        )
+
+    override fun createWorkspaceSession(
+        identity: WorkspaceIdentity,
+        tokens: WorkspaceTokenProvider,
+    ): WorkspaceSession {
+        val base = super.createWorkspaceSession(identity, tokens)
+        return object : WorkspaceSession by base {
+            override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                authorizationResponse.await()
+                return EnabledFeatureSwitches(listOf("artifactLocalSync"))
+            }
+        }
+    }
+}
 
 class StaleCachedWorkspaceApplication : FreshWorkspaceAccessApplication() {
     override val chatCacheAgeMillis = 11 * 60_000L
@@ -184,6 +223,22 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertNotEnabled(tag("chat-options-button"), desc("Send"))
         complete(org = true, waitAuthorized = true)
         input.assertIsFocused().assert(hasText("Draft under the identified workspace"))
+    }
+
+    @Test
+    @Config(application = CachedMentionApplication::class)
+    fun cachedStartupInsertsArtifactMentionWhileAccessRefreshIsPending() {
+        waitExists(hasText(CACHED_CHAT))
+        openStartupDraft()
+        val input = tag("message_input")
+        input.performClick().performTextInput("@Orchid")
+        val choice = hasContentDescription("Orchid.png, Artifact · $CACHED_CHAT")
+        waitExists(choice)
+        node(choice).performClick()
+        input.assertRawDraft("Orchid.png ")
+        desc("Send").assertIsNotEnabled()
+        complete(auth = true, org = true, waitAuthorized = true)
+        input.assertIsFocused().assertRawDraft("Orchid.png ")
     }
 
     private fun openStartupDraft() {
