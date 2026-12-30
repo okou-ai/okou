@@ -15,11 +15,7 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import {
-  EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-  STAFF_ORG_ID_HASHES,
-  fnv1a,
-} from "./identity-hash";
+import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -77,23 +73,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Show Agent sessions above the home composer.",
     enabled: true,
   },
-  [FeatureSwitchKey.KeepPanelOnNavigation]: {
-    maintainer: "ethan@okou.ai",
-    description: "Pin the right panel to keep it open across chats and pages.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WorkspaceSidebar]: {
+  [FeatureSwitchKey.WorkspaceMode]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Browse chats, connectors, devices and artifacts in a single desktop sidebar. Open details alongside your chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WorkspacePanelToggle]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show the right panel button and guide on Home, project and chat pages. Keep only Share in side chat headers.",
+      "Browse chats, connectors, devices and artifacts in one desktop sidebar. Toggle the right panel and pin it across chats and pages.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -459,10 +442,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
-    enabledOrgIdHashes: [
-      ...STAFF_ORG_ID_HASHES,
-      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-    ],
   },
 };
 

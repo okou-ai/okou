@@ -62,10 +62,8 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.SessionRestore,
-    FeatureSwitchKey.KeepPanelOnNavigation,
-    FeatureSwitchKey.WorkspacePanelToggle,
+    FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
@@ -127,8 +125,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("keeps challenge templates opt-in for all workspaces", () => {
-    const key = FeatureSwitchKey.ChallengeTemplates;
+  it.each([
+    FeatureSwitchKey.UsageSubscriptionTokens,
+    FeatureSwitchKey.ChallengeTemplates,
+  ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
       expect(getAllFeatureStates({ orgId })[key]).toBe(false);

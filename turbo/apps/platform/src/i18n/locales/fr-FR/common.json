@@ -6534,10 +6534,16 @@
       }
     },
     "paidTools": {
-      "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
-      "descriptionWithNativeFallback": "Ces outils consomment automatiquement des crédits intégrés si nécessaire. Désactivez-en un pour ne plus utiliser l'outil d'Okou ; les abonnements compatibles peuvent toujours utiliser le leur.",
+      "catalogError": "Certains outils n’ont pas pu être chargés.",
+      "covers": "Couvre {{platforms}}",
+      "description": "Okou utilise ces outils automatiquement lorsqu’une tâche en a besoin. Ils consomment vos crédits.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
-      "imageGenerationDescription": "Générez des images avec des crédits Okou. Une fois désactivé, les abonnements compatibles utilisent leur propre outil d'image.",
+      "groups": {
+        "customers": "Clients et marchés",
+        "everyday": "Quotidien",
+        "growth": "Croissance et concurrents",
+        "more": "Autres outils"
+      },
       "imageModel": {
         "flux": "Photos de produits et textures détaillées",
         "gptImage": "Compositions complexes et consignes précises",
@@ -6555,19 +6561,23 @@
       "loadError": "Impossible de charger vos paramètres.",
       "loading": "Chargement de vos paramètres…",
       "openSettings": "Ouvrir les paramètres",
+      "retry": "Réessayer",
       "saveError": "Votre modification n’a pas été enregistrée.",
       "saving": "Enregistrement…",
       "title": "Outils intégrés",
       "tools": {
         "image-generation": {
           "description": "Créez des images avec les modèles intégrés.",
-          "name": "Génération d’images"
+          "name": "Génération d’images",
+          "offDescription": "Les abonnements compatibles utilisent toujours leur propre outil d’image."
         },
         "web-search": {
           "description": "Trouvez des informations actuelles sur le web.",
-          "name": "Recherche web"
+          "name": "Recherche web",
+          "offDescription": "Les abonnements compatibles utilisent toujours leur propre recherche web."
         }
-      }
+      },
+      "viewUsage": "Voir l’utilisation"
     },
     "preferences": {
       "appearance": {

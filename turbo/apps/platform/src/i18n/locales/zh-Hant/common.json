@@ -6449,10 +6449,16 @@
       }
     },
     "paidTools": {
-      "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
-      "descriptionWithNativeFallback": "這些工具會在需要時自動消耗內建積分。關閉後不再使用 Okou 託管工具；支援的個人訂閱仍可使用其內建能力。",
+      "catalogError": "部分工具未能載入。",
+      "covers": "涵蓋 {{platforms}}",
+      "description": "Okou 會在任務需要時自動使用這些工具，並消耗你的積分。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
-      "imageGenerationDescription": "使用 Okou 積分生成圖片。關閉後，支援的個人訂閱會改用內建生圖工具。",
+      "groups": {
+        "customers": "客戶與市場",
+        "everyday": "日常",
+        "growth": "行銷與競品",
+        "more": "更多工具"
+      },
       "imageModel": {
         "flux": "產品攝影、材質細節與商業視覺",
         "gptImage": "複雜構圖、精細排版與指令還原",
@@ -6470,19 +6476,23 @@
       "loadError": "無法載入你的工具設定。",
       "loading": "正在載入你的工具設定…",
       "openSettings": "開啟內建工具設定",
+      "retry": "重試",
       "saveError": "修改沒有儲存成功。",
       "saving": "正在儲存…",
       "title": "內建工具",
       "tools": {
         "image-generation": {
           "description": "用內建模型生成圖片。",
-          "name": "圖片生成"
+          "name": "圖片生成",
+          "offDescription": "支援的個人訂閱仍會使用內建的生圖工具。"
         },
         "web-search": {
           "description": "在網上查詢最新資訊。",
-          "name": "網頁搜尋"
+          "name": "網頁搜尋",
+          "offDescription": "支援的個人訂閱仍會使用內建的網頁搜尋。"
         }
-      }
+      },
+      "viewUsage": "查看用量"
     },
     "preferences": {
       "appearance": {
