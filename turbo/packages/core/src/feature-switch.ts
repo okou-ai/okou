@@ -54,8 +54,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -158,8 +157,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Open chat images in a dialog or the sidebar and remember the last view.",
-    enabled: false,
-    enabledUserHashes: ["3723789b"],
+    enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -328,7 +326,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",
