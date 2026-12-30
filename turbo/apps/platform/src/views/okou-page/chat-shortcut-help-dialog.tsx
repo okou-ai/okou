@@ -1,7 +1,10 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
-import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
+import {
+  canTogglePanelPin$,
+  canToggleWorkspacePanel$,
+} from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import type { RouteKey } from "../../signals/route-paths.ts";
@@ -35,6 +38,7 @@ type ShortcutLabelId =
   | "setIcon"
   | "showShortcuts"
   | "togglePanel"
+  | "togglePanelPin"
   | "toggleSidebar"
   | "togglePin"
   | "unreadOnly"
@@ -64,6 +68,10 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
   {
     key: GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding,
     labelId: "togglePanel",
+  },
+  {
+    key: GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin.binding,
+    labelId: "togglePanelPin",
   },
   { key: GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding, labelId: "newChat" },
   {
@@ -264,6 +272,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    togglePanelPin: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelPin;
+    }),
     toggleSidebar: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
     }),
@@ -283,6 +294,7 @@ function localizeShortcutSections(
   sections: readonly ShortcutSectionDefinition[],
   desktopChatList: boolean,
   canTogglePanel: boolean,
+  canTogglePanelPin: boolean,
   hasCurrentChatLink: boolean,
 ) {
   const sectionTitles = translatedSectionTitles();
@@ -300,6 +312,9 @@ function localizeShortcutSections(
           }
           if (shortcut.labelId === "togglePanel") {
             return canTogglePanel;
+          }
+          if (shortcut.labelId === "togglePanelPin") {
+            return canTogglePanelPin;
           }
           return desktopChatList || shortcut.labelId !== "toggleSidebar";
         })
@@ -321,12 +336,14 @@ export function ChatShortcutHelpDialog() {
   const activeRoute = useGet(activeRoute$);
   const hasCurrentChatLink = useGet(hasCurrentChatLink$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
+  const canTogglePanelPin = useGet(canTogglePanelPin$);
   const desktopChatList = useGet(desktopChatList$);
   const shortcutSections = () => {
     return localizeShortcutSections(
       shortcutSectionsForRoute(activeRoute),
       desktopChatList,
       canTogglePanel,
+      canTogglePanelPin,
       hasCurrentChatLink,
     );
   };

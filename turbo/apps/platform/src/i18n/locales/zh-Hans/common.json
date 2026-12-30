@@ -70,7 +70,6 @@
     "total": "Token 总数"
   },
   "appShell": {
-    "keepPanelOpen": "切换对话或页面时保留面板",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
@@ -80,6 +79,7 @@
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
+    "pinPanel": "固定面板",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -113,6 +113,7 @@
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
         "togglePanel": "展开或折叠右侧面板",
+        "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
       },
@@ -161,7 +162,8 @@
         "organizationFallback": "组织",
         "switch": "切换工作区"
       }
-    }
+    },
+    "unpinPanel": "取消固定面板"
   },
   "artifacts": {
     "access": {

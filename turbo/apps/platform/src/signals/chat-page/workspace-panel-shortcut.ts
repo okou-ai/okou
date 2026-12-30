@@ -2,6 +2,7 @@ import { command, computed } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import {
+  panelPinEnabled$,
   panelRouteParams$,
   replacePanelParams$,
   updatePanelParams$,
@@ -33,11 +34,19 @@ export const canToggleWorkspacePanel$ = computed((get) => {
   );
 });
 
+const panelExpanded$ = computed((get) => {
+  return !!get(panelSession$) && !get(panelCollapsed$);
+});
+
+export const canTogglePanelPin$ = computed((get) => {
+  return get(panelPinEnabled$) && get(panelExpanded$);
+});
+
 export const chatPanelToggle$ = computed((get) => {
   if (!get(panelGuideAvailable$) || get(mobileChatViewport$)) {
     return null;
   }
-  return get(panelSession$) && !get(panelCollapsed$) ? "hide" : "show";
+  return get(panelExpanded$) ? "hide" : "show";
 });
 
 export const toggleWorkspacePanel$ = command(

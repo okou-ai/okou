@@ -70,7 +70,6 @@
     "total": "Total tokens"
   },
   "appShell": {
-    "keepPanelOpen": "Keep panel open when switching chats or pages",
     "panelStart": {
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
@@ -80,6 +79,7 @@
       "sidebarTitle": "Open from the sidebar",
       "title": "Open in the right panel"
     },
+    "pinPanel": "Pin panel",
     "pwaNavigation": {
       "back": "Back",
       "backToChats": "Back to chats",
@@ -113,6 +113,7 @@
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
         "togglePanel": "Toggle right panel",
+        "togglePanelPin": "Pin / unpin panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },
@@ -161,7 +162,8 @@
         "organizationFallback": "Organization",
         "switch": "Switch workspace"
       }
-    }
+    },
+    "unpinPanel": "Unpin panel"
   },
   "artifacts": {
     "access": {

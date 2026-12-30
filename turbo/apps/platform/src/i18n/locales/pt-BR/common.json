@@ -71,7 +71,6 @@
     "total": "Total de tokens"
   },
   "appShell": {
-    "keepPanelOpen": "Manter o painel aberto ao trocar de conversa ou página",
     "panelStart": {
       "allArtifacts": "Todos os artefatos",
       "gitChanges": "Alterações do Git",
@@ -81,6 +80,7 @@
       "sidebarTitle": "Abrir pela barra lateral",
       "title": "Abrir no painel direito"
     },
+    "pinPanel": "Fixar painel",
     "pwaNavigation": {
       "back": "Voltar",
       "backToChats": "Voltar aos chats",
@@ -114,6 +114,7 @@
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
         "togglePanel": "Mostrar ou ocultar o painel direito",
+        "togglePanelPin": "Fixar / desafixar painel",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
       },
@@ -162,7 +163,8 @@
         "organizationFallback": "Organização",
         "switch": "Trocar de espaço de trabalho"
       }
-    }
+    },
+    "unpinPanel": "Desafixar painel"
   },
   "artifacts": {
     "access": {
