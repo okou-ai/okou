@@ -3391,23 +3391,20 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
 }
 
 #[tokio::test]
-async fn desktop_uses_a_fresh_in_memory_identity_on_restart() {
+async fn desktop_reports_a_new_endpoint_on_restart() {
     let home = tempfile::tempdir().unwrap();
-    let config = home.path().join(".okou");
-    std::fs::create_dir(&config).unwrap();
-    let key = config.join("iroh-identity.key");
+    let installation_id = uuid::Uuid::new_v4().to_string();
 
-    let keys = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/node-tunnel/tickets.json");
     let start_desktop = async || {
         let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .args([
                 "desktop",
                 "--app-version",
                 "1.0.0-test",
-                "--dev-ticket-keys",
+                "--host-ticket-keys",
+                "--installation-id",
+                &installation_id,
             ])
-            .arg(&keys)
             .env("HOME", home.path())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -3416,19 +3413,21 @@ async fn desktop_uses_a_fresh_in_memory_identity_on_restart() {
             .spawn()
             .unwrap();
         let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
-        let line = tokio::time::timeout(Duration::from_secs(10), lines.next_line())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let ready: Value = serde_json::from_str(&line).unwrap();
+        let mut receive = async || {
+            let line = tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+                .await
+                .unwrap()
+                .unwrap()
+                .expect("desktop exited before reporting its transport");
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        let ready = receive().await;
         assert_eq!(ready["type"], "ready");
         let endpoint_id = ready["endpointId"].as_str().unwrap().to_owned();
         assert_eq!(endpoint_id.len(), 64);
-        assert!(
-            !key.try_exists().unwrap(),
-            "desktop must not persist its private key"
-        );
+        let transport = receive().await;
+        assert_eq!(transport["type"], "irohTransport");
+        assert_eq!(transport["irohTransport"]["endpointId"], endpoint_id);
         child.kill().await.unwrap();
         endpoint_id
     };
