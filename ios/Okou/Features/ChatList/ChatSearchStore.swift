@@ -55,8 +55,10 @@ final class ChatSearchStore {
   private let sync: ChatSync
   private let didFail: @MainActor (Error) -> Void
 
-  init(sync: ChatSync, resources: WorkspaceResources, didFail: @escaping @MainActor (Error) -> Void)
-  {
+  init(
+    sync: ChatSync, resources: WorkspaceResources,
+    didFail: @escaping @MainActor (Error) -> Void
+  ) {
     self.sync = sync
     self.didFail = didFail
     stateStore = resources.store
