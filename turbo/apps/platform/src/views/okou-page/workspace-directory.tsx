@@ -332,8 +332,9 @@ function ArtifactRow({
   readonly selected: boolean;
 }) {
   const open = useSet(openDirectoryResource$);
-  const covers = useLastResolved(entry.batch.covers$);
-  const cover = covers?.[artifact.id];
+  const covers = useLoadable(entry.batch.covers$);
+  const cover =
+    covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   const kind = artifactGalleryKind(artifact);
   const label = useArtifactKindLabel(kind);
   return (

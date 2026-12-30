@@ -100,6 +100,7 @@ import {
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
+import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -704,6 +705,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserAuthorizationRequestsContract.apply,
   },
   ...connectorBindings,
+  {
+    domain: "artifacts",
+    name: "syncArtifacts",
+    response: "ArtifactSyncPage",
+    route: artifactSyncContract.read,
+  },
   {
     domain: "artifacts",
     name: "artifactCatalog",
@@ -2395,6 +2402,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: artifactSummarySchema,
     direction: "output",
     reusableOutput: true,
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactSyncPage",
+    schema: artifactSyncContract.read.responses[200],
+    direction: "output",
   },
   {
     domain: "artifacts",

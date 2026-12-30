@@ -1265,6 +1265,10 @@ private constructor(
             null
         }
 
+    fun directoryChanged() {
+        if (activeCatalogState.query.filter != ArtifactFilter.Favorites) readCatalog()
+    }
+
     private fun readCatalog(append: Boolean = false, debounce: Boolean = false) {
         val current = activeCatalogState
         if (!isAuthorized() || !catalogVisible || !foreground) return
