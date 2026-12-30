@@ -57,6 +57,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
+    FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
@@ -100,7 +101,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.NewYear, "released"],
     [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
     [FeatureSwitchKey.PresentationColorThemes, "released"],
-    [FeatureSwitchKey.ChatForms, "released"],
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
     [FeatureSwitchKey.ComposerVoiceOnly, "released"],
     [FeatureSwitchKey.AppStoreConnect, "released"],
@@ -364,6 +364,7 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
+    expect(metadata[FeatureSwitchKey.ChatForms].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
