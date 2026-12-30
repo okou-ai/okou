@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.130.4](https://github.com/okou-ai/okou/compare/api-v3.130.3...api-v3.130.4) (2026-12-30)
+
+
+### Refactoring
+
+* **app:** retire the composer website categories switch ([#61416](https://github.com/okou-ai/okou/issues/61416)) ([574ded2](https://github.com/okou-ai/okou/commit/574ded20f3ac3d8a3f757130265cf0a5475baee2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.126.0
+    * @okouai/core bumped to 8.1064.1
+    * @okouai/db bumped to 3.58.4
+    * @okouai/pi-agent-runtime bumped to 1.59.103
+
 ## [3.130.3](https://github.com/okou-ai/okou/compare/api-v3.130.2...api-v3.130.3) (2026-12-30)
 
 

@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1397.0](https://github.com/okou-ai/okou/compare/app-v0.1396.0...app-v0.1397.0) (2026-12-30)
+
+
+### Features
+
+* **desktop:** surface sign-up and offer local Mac setup during onboarding ([#61394](https://github.com/okou-ai/okou/issues/61394)) ([637016e](https://github.com/okou-ai/okou/commit/637016e149d607402c783319aaa9aefc3a441719))
+
+
+### Bug Fixes
+
+* **app:** keep workspace directory shortcuts in the unified sidebar ([#61398](https://github.com/okou-ai/okou/issues/61398)) ([37d657d](https://github.com/okou-ai/okou/commit/37d657dc625716157378a765e849d62ecc0b5c87))
+* **app:** stop agent directory checks when the connection ends ([#61399](https://github.com/okou-ai/okou/issues/61399)) ([bba5ba0](https://github.com/okou-ai/okou/commit/bba5ba03e31c083802f9ed413fb810bac37061c1))
+
+
+### Refactoring
+
+* **app:** retire the composer website categories switch ([#61416](https://github.com/okou-ai/okou/issues/61416)) ([574ded2](https://github.com/okou-ai/okou/commit/574ded20f3ac3d8a3f757130265cf0a5475baee2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.126.0
+    * @okouai/core bumped to 8.1064.1
+    * @okouai/ui bumped to 1.39.2
+
 ## [0.1396.0](https://github.com/okou-ai/okou/compare/app-v0.1395.0...app-v0.1396.0) (2026-12-30)
 
 
