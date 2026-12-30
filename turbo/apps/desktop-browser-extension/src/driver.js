@@ -929,6 +929,16 @@ export function controller(
         if (!outcome?.dispatched && !outcome?.native) break;
         if (outcome.native) {
           await nativeClick(send, clickId, p, ticket);
+          // Only a confirmed press can account for page-directed focus. A
+          // navigation may already have discarded this isolated document.
+          if (outcome.trackFocus && !interrupted && version === documentVersion)
+            await call(
+              target.objectId,
+              function (id) {
+                globalThis.okouActivity?.finishClick(id);
+              },
+              [clickId],
+            ).catch(() => null);
           if (ticket?.node && ticket === chooser)
             ticket.input = await chosenInput(send, ticket.node, context);
         }
