@@ -125,7 +125,6 @@ import {
   PwaBottomNavigation,
 } from "./pwa-navigation.tsx";
 import { ChatThreadDialogs } from "./sidebar-threads.tsx";
-import { NotFoundPage } from "../not-found-page.tsx";
 import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
@@ -711,7 +710,7 @@ function PageLayout({
   );
 }
 
-function AppLayoutInner({ children }: { children: ReactNode }) {
+export function AppLayout({ children }: { children: ReactNode }) {
   const titlebar = useGet(macWorkspaceTitlebar$);
   const paletteColorTheme = useGet(paletteColorTheme$);
   const unified = useGet(workspaceModeEnabled$);
@@ -767,22 +766,5 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       )}
       {children}
     </div>
-  );
-}
-
-function SidebarRouteGuard({ children }: { children: ReactNode }) {
-  const activeRoute = useGet(activeRoute$);
-  const pwaNavigation = useGet(mobileChatViewport$);
-
-  return activeRoute === "me" && !pwaNavigation ? <NotFoundPage /> : children;
-}
-
-export function AppLayout({ children }: { children: ReactNode }) {
-  // Route availability updates the guard while the shell keeps its element
-  // identity. Route-specific workspace and navigation own their subscriptions.
-  return (
-    <SidebarRouteGuard>
-      <AppLayoutInner>{children}</AppLayoutInner>
-    </SidebarRouteGuard>
   );
 }
