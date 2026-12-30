@@ -472,8 +472,7 @@ private struct WorkflowLabels: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content.environment(
-      \.workflowAsSkills, confirmed?.switches?.isEnabled("workflowAsSkills") == true)
+    content.environment(\.workflowAsSkills, confirmed?.switches?.workflowAsSkills == true)
   }
 }
 

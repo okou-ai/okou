@@ -85,7 +85,9 @@ private struct ChatSearchListReadStatusContent: View {
 }
 
 private struct ChatSearchContent: View {
-  @Environment(\.workflowAsSkills) private var asSkills
+  @Environment(\.workflowAsSkills) private var confirmedAsSkills
+  @LoadableValue private var switches: Loadable<SidebarFeatureSwitches>
+  private var asSkills: Bool { switches.data?.workflowAsSkills ?? confirmedAsSkills }
 
   enum Scope: CaseIterable, Hashable {
     case all, chats, messages, workflows, artifacts
@@ -122,6 +124,7 @@ private struct ChatSearchContent: View {
     self.showsArchived = showsArchived
     self.didOpen = didOpen
     self.openWorkflow = openWorkflow
+    _switches = LoadableValue(task: workspace.search.featureSwitches)
     _messageResults = LoadableValue(task: workspace.search.messagesValue)
     _workflowResults = LoadableValue(task: workspace.search.workflowsValue)
     _artifactResults = LoadableValue(task: workspace.search.artifactsValue)
