@@ -143,16 +143,20 @@
       "searchWorkspace": "ワークスペースを検索",
       "showChatList": "チャットリストを表示",
       "workspace": {
+        "addConnector": "コネクタを追加",
         "attention": "要確認",
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
+        "more": "{{name}} のその他のオプション",
         "notConnected": "未接続",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
-        "unavailable": "利用できません"
+        "unavailable": "利用できません",
+        "unpaired": "未ペアリング",
+        "updates": "アップデート"
       },
       "workspaceSwitcher": {
         "create": "ワークスペースの作成",

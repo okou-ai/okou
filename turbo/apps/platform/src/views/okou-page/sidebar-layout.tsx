@@ -1,3 +1,4 @@
+import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
 import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
@@ -742,6 +743,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
     >
       <ProjectDialogs />
       <ConnectorAccountDialogs />
+      {unified && <RemoteSharingDialog />}
       {unified && route !== "connectors" && <CustomConnectorDirectoryDialogs />}
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />

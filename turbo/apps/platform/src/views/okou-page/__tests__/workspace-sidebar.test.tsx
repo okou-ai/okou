@@ -1,3 +1,8 @@
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import { browserAuthMethod } from "./chat-capability-connector-test-helpers.ts";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -62,10 +67,59 @@ function workspacePage(path: string, enabled = true) {
     label: "GitHub",
     description: "Code and pull requests",
   });
-  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
-    return respond(200, { connector: git });
+  const notion = publicStatusItem({
+    connectorSlug: "notion",
+    label: "Notion",
+    authMethods: [browserAuthMethod()],
+    singleAuthCodeAuthMethodId: "oauth",
+    category: "productivity",
   });
-  mockPublicConnectorStatus(context, [git]);
+  context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+    return respond(200, {
+      connector: params.connectorSlug === "notion" ? notion : git,
+    });
+  });
+  mockPublicConnectorStatus(context, [git, notion], {
+    productivity: 1,
+    "data-automation-infrastructure": 1,
+  });
+  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
+    return respond(200, {
+      builtinConnectors: [
+        {
+          slug: git.slug,
+          label: git.label,
+          icon: git.icon,
+          hasPermissions: false,
+        },
+      ],
+      customConnectors: [],
+    });
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          target: { kind: "builtin", connectorSlug: git.slug },
+          label: git.label,
+          icon: git.icon,
+          hasPermissions: false,
+          accounts: [connectionId, deviceId].map((id, index) => {
+            return {
+              connectionId: id,
+              authMethod: "oauth",
+              externalEmail: null,
+              externalId: null,
+              externalUsername: index === 0 ? "alex-dev" : "alex-work",
+              displayName: null,
+              enabled: true,
+            };
+          }),
+        },
+      ]);
+    },
+  );
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [customConnector()] });
   });
@@ -355,7 +409,7 @@ test("Clearing a directory search returns focus and only a confirmed Enter opens
   expect(query().has("pnl_type")).toBeFalsy();
   fireEvent.keyDown(search, { key: "Enter" });
   await expect(
-    findFastControl("button", "Connect GitHub", panel()),
+    findFastControl("button", "Manage GitHub accounts", panel()),
   ).resolves.toBeEnabled();
 });
 
@@ -363,7 +417,7 @@ test("A connector opens in the panel, survives sidebar changes, then yields to a
   await openWorkspace(threadPath + "?sb_type=connectors");
   await fill(await findComposerEditor(), "Review the release draft");
   click(await button("GitHub"));
-  await findFastControl("button", "Connect GitHub", panel());
+  await findFastControl("button", "Manage GitHub accounts", panel());
   click(await button("Enter fullscreen"));
   expect(query().get("pnl_fullscreen")).toBe("1");
   click(await button("Exit fullscreen"));
@@ -596,7 +650,7 @@ test("Only pinning lets a connector follow a different chat", async () => {
     expect(location.pathname).toBe(threadPath);
   });
   expect(query().has("pnl_type")).toBeFalsy();
-  expect(queryFastControl("button", "Connect GitHub")).toBeNull();
+  expect(queryFastControl("button", "Manage GitHub accounts")).toBeNull();
 });
 
 test("Creating a custom connector opens it beside the current editor without changing the main page filters", async () => {
@@ -604,11 +658,18 @@ test("Creating a custom connector opens it beside the current editor without cha
   mockCustomConnectorStory(context);
   await setupPage(page);
   await fill(await findComposerEditor(), "Review the release draft");
-  await button("GitHub");
-  click(await button("New custom connector"));
+  await fill(
+    await screen.findByPlaceholderText("Search connectors"),
+    "Product",
+  );
+  click(await button("Search all connectors"));
+  const picker = await screen.findByRole("dialog", { name: "Add connector" });
+  expect(within(picker).getByRole("searchbox")).toHaveValue("Product");
+  click(await findFastControl("button", "New custom connector", picker));
   const form = await screen.findByRole("dialog", {
     name: "New custom connector",
   });
+  expect(within(form).getByPlaceholderText("Acme API")).toHaveValue("Product");
   await fill(within(form).getByPlaceholderText("Acme API"), "Product catalog");
   await fill(
     within(form).getByPlaceholderText("https://api.acme.com/v1/"),
@@ -658,4 +719,143 @@ test("A connected service manages permissions in the panel and cancelling return
   await expect(
     findFastControl("button", "Manage Gmail accounts", panel()),
   ).resolves.toBeEnabled();
+  click(await findFastControl("button", "More options for Gmail", panel()));
+  click(await findFastControl("menuitem", "Permissions"));
+  await expect(
+    screen.findByRole("dialog", { name: "Gmail permissions" }),
+  ).resolves.toBeInTheDocument();
+  expect(query().get("pnl_connectorSlug")).toBe("gmail");
+});
+
+test("The connector picker searches beyond saved accounts and offers account management for existing services", async () => {
+  await openWorkspace(threadPath + "?sb_type=connectors");
+  const git = await button("GitHub");
+  await expect(within(git).findByText("alex-dev")).resolves.toBeInTheDocument();
+  expect(within(git).getByText("+1")).toBeInTheDocument();
+  click(await button("Add connector"));
+  const picker = await screen.findByRole("dialog", { name: "Add connector" });
+  await fill(within(picker).getByRole("searchbox"), "notion");
+  await expect(
+    findFastControl("button", "Connect Notion", picker),
+  ).resolves.toBeEnabled();
+  await fill(within(picker).getByRole("searchbox"), "git");
+  click(await findFastControl("button", "Manage GitHub accounts", picker));
+  await expect(
+    screen.findByRole("dialog", { name: "Manage GitHub accounts" }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
+  expect(query().get("pnl_connectorSlug")).toBe("github");
+});
+
+test("The device toolbar opens the installer without replacing the active chat", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Connect device"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
+  await expect(
+    findFastControl("link", "Download for macOS", dialog),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
+});
+
+test("The same device can be renamed from its sidebar menu while its details are open", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(
+    await findFastControl(
+      "button",
+      "More options for Spare Mac",
+      screen.getByRole("complementary"),
+    ),
+  );
+  click(await findFastControl("menuitem", "Rename"));
+  await expect(
+    screen.findByRole("dialog", { name: "Rename device" }),
+  ).resolves.toBeInTheDocument();
+  expect(query().get("pnl_type")).toBe("device");
+});
+
+test("Artifact row actions target the selected file while another preview is open", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  const row = (await button("Release.txt")).parentElement;
+  if (!row) {
+    throw new Error("Missing file row");
+  }
+  click(await findFastControl("button", "More artifact actions", row));
+  click(await findFastControl("menuitem", "Delete"));
+  await expect(
+    screen.findByRole("dialog", { name: "Delete Release.txt?" }),
+  ).resolves.toBeInTheDocument();
+  expect(query().get("pnl_artifactId")).toBe(share.id);
+});
+
+test("Connecting a new service from the picker opens provider authorization beside the draft", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const popup = context.mocks.browser.authWindow();
+  Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
+  context.mocks.browser.open(popup);
+  const destination = "https://notion.example.test/authorize";
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ params, respond }) => {
+      return respond(200, {
+        authorizationUrl:
+          params.connectorSlug === "notion" ? destination : "about:blank",
+        oauthAttemptId: crypto.randomUUID(),
+      });
+    },
+  );
+  await setupPage(page);
+  await fill(await findComposerEditor(), "Keep my draft");
+  click(await button("Add connector"));
+  const dialog = await screen.findByRole("dialog", { name: "Add connector" });
+  click(await findFastControl("button", "Connect Notion", dialog));
+  await waitFor(() => {
+    expect(popup.location.href).toBe(destination);
+  });
+  popup.close();
+  expect(query().get("pnl_connectorSlug")).toBe("notion");
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Keep my draft",
+  );
+});
+
+test("Workspace favorites open the shared favorite preview and keep the chat in place", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const saved = artifact({ id: documentId, title: "Saved review.txt" });
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    return respond(200, {
+      favorites: [
+        { artifactId: documentId, artifact: saved, createdAt: saved.createdAt },
+      ],
+      nextCursor: null,
+    });
+  });
+  const url = "https://files.example.test/saved.txt";
+  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...fileArtifactDetail(saved, {
+        filename: saved.title,
+        contentType: "text/plain",
+        fileId: "a0000000-0000-4000-a000-000000000029",
+        url,
+      }),
+      isOwner: false,
+    });
+  });
+  context.mocks.http.get(url, () => {
+    return HttpResponse.text("Shared review content");
+  });
+  await setupPage(page);
+  await button("Release.txt");
+  click(await button("Filter"));
+  click(await findFastControl("menuitem", "Favorites"));
+  click(await button("Saved review.txt"));
+  await expect(
+    within(panel()).findByText("Shared review content"),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
+  expect(query().get("sb_filter")).toBe("favorites");
 });

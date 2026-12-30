@@ -1,3 +1,10 @@
+import {
+  relativeTimeFormat$,
+  monthDayTimeFormat$,
+} from "../../signals/locale-formatters.ts";
+import { formatRelativeTimestamp } from "../../i18n/format.ts";
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 import { Button, FullscreenPanel, PanelBody, Skeleton } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -127,6 +134,9 @@ function DeviceDetail() {
       : undefined;
   const connection = device?.connections[0];
   const host = useDeviceHost(connection);
+  const relative = useGet(relativeTimeFormat$);
+  const date = useGet(monthDayTimeFormat$);
+  const lastSeen = host?.lastSeenAt ?? connection?.lastSeenAt;
   const open = useSet(openDirectoryResource$);
   if (!device) {
     return <Unavailable loading={devices.state === "loading"} />;
@@ -134,6 +144,7 @@ function DeviceDetail() {
   return (
     <>
       <h2 className="text-xl font-semibold">{device.displayName}</h2>
+      <WorkspaceDeviceControls device={device} connection={connection} />
       {connection && host?.status === "online" ? (
         <Button
           variant="outline"
@@ -147,13 +158,38 @@ function DeviceDetail() {
           })}
         </Button>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return connection
-              ? $.remoteDevices.offline
-              : $.remoteDevices.noConnectionsHelp;
-          })}
-        </p>
+        <>
+          <p className="text-sm text-muted-foreground">
+            {t(($) => {
+              return connection
+                ? $.remoteDevices.offline
+                : $.remoteDevices.noConnectionsHelp;
+            })}
+          </p>
+          {lastSeen && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                ($) => {
+                  return $.remoteDevices.lastSeen;
+                },
+                { time: formatRelativeTimestamp(lastSeen, relative, date) },
+              )}
+            </p>
+          )}
+          {connection ? (
+            <p className="text-sm text-muted-foreground">
+              {t(($) => {
+                return $.computers.reconnect;
+              })}
+            </p>
+          ) : (
+            !device.sharedWithMe && (
+              <div>
+                <AddNodeDialog />
+              </div>
+            )
+          )}
+        </>
       )}
     </>
   );

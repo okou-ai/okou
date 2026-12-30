@@ -143,16 +143,20 @@
       "searchWorkspace": "Search workspace",
       "showChatList": "Show chat list",
       "workspace": {
+        "addConnector": "Add connector",
         "attention": "Needs attention",
         "earlier": "Earlier",
         "hide": "Hide sidebar",
+        "more": "More options for {{name}}",
         "notConnected": "Not connected",
         "open": "Show sidebar",
         "openInNewTab": "Open in a new tab",
         "searchChats": "Search chats",
         "searchConnectors": "Search connectors",
         "skills": "Skills",
-        "unavailable": "Unavailable"
+        "unavailable": "Unavailable",
+        "unpaired": "Not paired",
+        "updates": "Updates"
       },
       "workspaceSwitcher": {
         "create": "Create workspace",

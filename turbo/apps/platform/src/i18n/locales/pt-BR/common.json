@@ -144,16 +144,20 @@
       "searchWorkspace": "Buscar no espaço de trabalho",
       "showChatList": "Mostrar lista de conversas",
       "workspace": {
+        "addConnector": "Adicionar conector",
         "attention": "Requer atenção",
         "earlier": "Anteriores",
         "hide": "Ocultar barra lateral",
+        "more": "Mais opções para {{name}}",
         "notConnected": "Não conectado",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir em nova guia",
         "searchChats": "Pesquisar chats",
         "searchConnectors": "Pesquisar conectores",
         "skills": "Habilidades",
-        "unavailable": "Indisponível"
+        "unavailable": "Indisponível",
+        "unpaired": "Não pareado",
+        "updates": "Atualizações"
       },
       "workspaceSwitcher": {
         "create": "Criar espaço de trabalho",

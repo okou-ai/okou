@@ -143,16 +143,20 @@
       "searchWorkspace": "Cari ruang kerja",
       "showChatList": "Tampilkan daftar chat",
       "workspace": {
+        "addConnector": "Tambahkan konektor",
         "attention": "Perlu perhatian",
         "earlier": "Sebelumnya",
         "hide": "Sembunyikan bilah sisi",
+        "more": "Opsi lainnya untuk {{name}}",
         "notConnected": "Tidak terhubung",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
-        "unavailable": "Tidak tersedia"
+        "unavailable": "Tidak tersedia",
+        "unpaired": "Belum dipasangkan",
+        "updates": "Pembaruan"
       },
       "workspaceSwitcher": {
         "create": "Buat ruang kerja",

@@ -1,3 +1,5 @@
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 import { panelRouteParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
@@ -662,6 +664,7 @@ function NodeControls({
 }
 
 function NodePanel({ connectionId, onClose }: SidebarProps) {
+  const unified = useGet(workspaceSidebar$);
   const node = useNode(connectionId);
   const { title, terminal, desktop, agent, device, native } = node;
   const requested = useGet(nodePanel.tab$);
@@ -719,6 +722,16 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           onClose={onClose}
         />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
+          {unified && device && (
+            <div className="px-4 pt-4">
+              <WorkspaceDeviceControls
+                device={device}
+                connection={device.connections.find((connection) => {
+                  return connection.id === connectionId;
+                })}
+              />
+            </div>
+          )}
           <Dashboard name={title} supported={!!device?.supportsResources} />
         </TabsContent>
         {agent && agentOpen && (

@@ -143,16 +143,20 @@
       "searchWorkspace": "वर्कस्पेस खोजें",
       "showChatList": "चैट सूची दिखाएं",
       "workspace": {
+        "addConnector": "कनेक्टर जोड़ें",
         "attention": "ध्यान देना ज़रूरी है",
         "earlier": "इससे पहले",
         "hide": "साइडबार छिपाएँ",
+        "more": "{{name}} के लिए और विकल्प",
         "notConnected": "कनेक्ट नहीं है",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
-        "unavailable": "उपलब्ध नहीं है"
+        "unavailable": "उपलब्ध नहीं है",
+        "unpaired": "पेयर नहीं किया गया",
+        "updates": "अपडेट"
       },
       "workspaceSwitcher": {
         "create": "वर्कस्पेस बनाएं",

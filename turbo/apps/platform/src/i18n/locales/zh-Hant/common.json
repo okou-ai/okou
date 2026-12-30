@@ -143,16 +143,20 @@
       "searchWorkspace": "搜尋工作區",
       "showChatList": "顯示聊天列表",
       "workspace": {
+        "addConnector": "新增連接器",
         "attention": "需要處理",
         "earlier": "更早",
         "hide": "收合側邊欄",
+        "more": "{{name}} 的更多選項",
         "notConnected": "未連線",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
-        "unavailable": "暫時無法使用"
+        "unavailable": "暫時無法使用",
+        "unpaired": "未配對",
+        "updates": "有更新"
       },
       "workspaceSwitcher": {
         "create": "建立工作區",

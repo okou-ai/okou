@@ -1,3 +1,4 @@
+import { AccountSummary, BuiltinMenu } from "./workspace-connector-actions.tsx";
 import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { ComputersDirectory } from "./computers-directory.tsx";
@@ -217,7 +218,7 @@ function ConnectorsDirectoryToolbar() {
   );
 }
 
-function DirectoryCategoryFilterMenu({
+export function DirectoryCategoryFilterMenu({
   categories,
   categoryCounts,
   categoryFilter,
@@ -332,6 +333,21 @@ function DirectoryCategoryFilterMenu({
   );
 }
 
+export function useDirectoryCategories(
+  catalog: Loadable<PublicConnectorCatalogDiscoveryResponse>,
+  categoryFilter: string | null,
+) {
+  const categoryCounts = discoveryCategoryCounts(catalog);
+  const categories = categoryFilterSections(
+    connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
+    categoryCounts,
+  );
+  const active = categories.find((section) => {
+    return section.category === categoryFilter;
+  });
+  return { categories, categoryCounts, active };
+}
+
 function DirectoryControls() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
@@ -342,14 +358,10 @@ function DirectoryControls() {
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
-  const categoryCounts = discoveryCategoryCounts(catalog);
-  const categories = categoryFilterSections(
-    connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
-    categoryCounts,
+  const { categories, categoryCounts, active } = useDirectoryCategories(
+    catalog,
+    categoryFilter,
   );
-  const active = categories.find((section) => {
-    return section.category === categoryFilter;
-  });
   const breadcrumb = customScope ? undefined : active?.label;
   return (
     <>
@@ -745,7 +757,14 @@ export function SettingsConnectorCard({
   return (
     <ConnectorCard
       variant="accounts"
-      inPanel={inPanel}
+      panel={
+        inPanel
+          ? {
+              summary: <AccountSummary target={"builtin:" + connector.slug} />,
+              menu: <BuiltinMenu connector={connector} inPanel />,
+            }
+          : undefined
+      }
       connector={connector}
       hasAccounts={hasAccounts}
       inventoryStatus={inventoryStatus}
