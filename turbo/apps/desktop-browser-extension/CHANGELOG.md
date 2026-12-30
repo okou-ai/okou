@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.9](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.8...desktop-browser-extension-v0.3.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop-browser-extension:** allow transparent radios with visible labels ([#61460](https://github.com/okou-ai/okou/issues/61460)) ([db6093b](https://github.com/okou-ai/okou/commit/db6093b508d77a781949c69ea9c48f6b8f81f95c))
+
 ## [0.3.8](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.7...desktop-browser-extension-v0.3.8) (2026-12-30)
 
 

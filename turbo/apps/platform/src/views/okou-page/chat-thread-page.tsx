@@ -222,10 +222,11 @@ import {
 } from "./chat-conversation-locator.tsx";
 import {
   chatReplyLayout$,
+  workflowAsSkills$,
   featureSwitches$,
-  workspacePanelToggleEnabled$,
+  workspaceModeEnabled$,
 } from "../../signals/external/feature-switch.ts";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
@@ -596,8 +597,8 @@ export function SettledChatThreadActions({
 
 function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
-  const unified = useGet(workspaceSidebar$);
-  const shareOnly = useGet(workspacePanelToggleEnabled$) && side;
+  const unified = useGet(desktopWorkspaceMode$);
+  const shareOnly = useGet(workspaceModeEnabled$) && side;
   const close = useSet(unloadRightThread$);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
@@ -6592,6 +6593,26 @@ function UserMessageTextActions({
   );
 }
 
+// These two fixed summaries are emitted by workflow-automation-context.service.
+// Only translate them on the automation card. Never rewrite chat text or briefs.
+function automationDisplayText(t: TFunction<"common">, text: string | null) {
+  switch (text) {
+    case "This workflow started on schedule.": {
+      return t(($) => {
+        return $.chat.automations.scheduledStart;
+      });
+    }
+    case "A manual run of this workflow was requested.": {
+      return t(($) => {
+        return $.chat.automations.manualStart;
+      });
+    }
+    default: {
+      return text;
+    }
+  }
+}
+
 function WorkflowUserMessage({
   event,
   thread,
@@ -6601,6 +6622,8 @@ function WorkflowUserMessage({
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
   const { avatarColumn } = useGet(chatReplyLayout$);
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
@@ -6609,8 +6632,9 @@ function WorkflowUserMessage({
     return null;
   }
   const { part } = renderPart;
+  const text = messageDocumentToDisplayText(event.userMessage);
   const workflowBody =
-    messageDocumentToDisplayText(event.userMessage)?.trim() ||
+    (asSkills ? automationDisplayText(t, text) : text)?.trim() ||
     part.automationBrief?.trim();
   const body = workflowBody ? (
     <ChatUserMessageBubble className="whitespace-pre-wrap transition-colors duration-150">

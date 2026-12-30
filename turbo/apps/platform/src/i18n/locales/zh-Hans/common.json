@@ -70,7 +70,6 @@
     "total": "Token 总数"
   },
   "appShell": {
-    "keepPanelOpen": "切换对话或页面时保留面板",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
@@ -80,6 +79,7 @@
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
+    "pinPanel": "固定面板",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -113,6 +113,7 @@
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
         "togglePanel": "展开或折叠右侧面板",
+        "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
       },
@@ -162,7 +163,8 @@
         "organizationFallback": "组织",
         "switch": "切换工作区"
       }
-    }
+    },
+    "unpinPanel": "取消固定面板"
   },
   "artifacts": {
     "access": {
@@ -1471,6 +1473,7 @@
       },
       "lastRun": "上次运行",
       "loadFailed": "无法加载自动化",
+      "manualStart": "已请求手动运行此技能。",
       "match": "匹配条件",
       "matchSummary": {
         "allInboundMessages": "所有收到的邮件",
@@ -1504,6 +1507,7 @@
       "runsIn": "按 {{timezone}} 运行",
       "save": "保存自动化",
       "schedule": "定时任务",
+      "scheduledStart": "此技能已按计划开始运行。",
       "starting": "正在启动…",
       "status": "状态",
       "title": "自动化",
@@ -1803,8 +1807,11 @@
         "loading": "正在加载工作流…",
         "manage": "管理工作流",
         "newWorkflow": "新建工作流",
+        "okouSkill": "Okou 技能",
+        "personalSkill": "个人技能",
         "showMore": "再显示 {{total}} 个",
-        "title": "工作流"
+        "title": "工作流",
+        "workspaceSkill": "工作区技能"
       }
     },
     "computerUse": {
@@ -2796,6 +2803,8 @@
       },
       "workflows": {
         "browse": "浏览工作流",
+        "inboxSkillPrompt": "帮我按紧急程度整理 Gmail 里收到的邮件，并为需要回复的邮件准备草稿。回复由我自己确认后发送。开启之前，帮我确定收件箱范围和分类规则。",
+        "invoicesSkillPrompt": "当我给 Gmail 邮件打上发票标签时，帮我把发票归档到 Google Drive，并可选在 Google Sheets 里记录。开启之前，帮我确定标签、目标文件夹和文件命名规则。",
         "items": {
           "competitors": {
             "description": "追踪定价、产品和对外表述的变化，并附上来源链接。",
@@ -6449,10 +6458,16 @@
       }
     },
     "paidTools": {
-      "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
-      "descriptionWithNativeFallback": "这些工具会在需要时自动消耗内置积分。关闭后不再使用 Okou 托管工具；支持的个人订阅仍可使用其自带能力。",
+      "catalogError": "部分工具没有加载出来。",
+      "covers": "覆盖 {{platforms}}",
+      "description": "Okou 会在任务需要时自动使用这些工具，并消耗你的积分。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
-      "imageGenerationDescription": "使用 Okou 积分生成图片。关闭后，支持的个人订阅会改用自带生图工具。",
+      "groups": {
+        "customers": "客户与市场",
+        "everyday": "日常",
+        "growth": "营销与竞品",
+        "more": "更多工具"
+      },
       "imageModel": {
         "flux": "产品摄影、材质细节与商业视觉",
         "gptImage": "复杂构图、精细排版与指令还原",
@@ -6470,19 +6485,23 @@
       "loadError": "无法加载你的工具设置。",
       "loading": "正在加载你的工具设置…",
       "openSettings": "打开内置工具设置",
+      "retry": "重试",
       "saveError": "修改没有保存成功。",
       "saving": "正在保存…",
       "title": "内置工具",
       "tools": {
         "image-generation": {
           "description": "用内置模型生成图片。",
-          "name": "图片生成"
+          "name": "图片生成",
+          "offDescription": "支持的个人订阅仍会使用自带的生图工具。"
         },
         "web-search": {
           "description": "在网上查找最新信息。",
-          "name": "网页搜索"
+          "name": "网页搜索",
+          "offDescription": "支持的个人订阅仍会使用自带的网页搜索。"
         }
-      }
+      },
+      "viewUsage": "查看用量"
     },
     "preferences": {
       "appearance": {
@@ -7077,6 +7096,240 @@
     "title": "终端",
     "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。"
   },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "技能"
+        },
+        "rail": {
+          "workflows": "技能"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "团队共享技能与 Webhook 触发"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "编辑此自动化。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "高级技能"
+          },
+          "summary": "重复使用，或让它自动运行",
+          "triggers": {
+            "eventPrompt": "帮我用 {{source}} 设置{{task}}。步骤为 {{event}} → {{action}} → {{result}}。先问我使用哪个来源、筛选条件和输出位置。创建技能草稿，启用自动化前先和我确认设置。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "搜索操作或技能…"
+        },
+        "workflows": {
+          "loading": "正在加载技能…",
+          "manage": "管理技能",
+          "newWorkflow": "新建技能",
+          "title": "技能"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "技能"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "技能"
+        },
+        "removeWorkflow": "移除技能模板 {{title}}"
+      },
+      "workflows": {
+        "named": "技能 {{title}}",
+        "open": "打开技能 {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "其他成员将失去访问权限，相关技能可能无法运行。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "返回技能"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "返回技能"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily 网页调研流水线"
+            }
+          }
+        }
+      },
+      "description": "点击任意卡片即可开始对话。它可以变成一次性任务、定期运行的技能，或者一个子智能体。"
+    },
+    "onboarding": {
+      "sourcesFirst": {
+        "skills": {
+          "importedCopy": "已导入为私有技能。"
+        }
+      }
+    },
+    "settings": {
+      "export": {
+        "description": "下载你在 {{assistantName}} 中的聊天、记忆、指令及可访问的技能指令。",
+        "scope": {
+          "filesExcluded": "不包含成果、附件和技能的相关文件。",
+          "workflowInstructions": "你可访问的技能指令"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "浏览技能"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "当 Google Calendar 日程被取消时运行此技能。",
+          "addDescriptionCreated": "当 Google Calendar 创建新日程时运行此技能。",
+          "addDescriptionUpdated": "当 Google Calendar 日程更新时运行此技能。"
+        },
+        "chat": {
+          "addDescription": "指定对话中的任务结束后，自动执行此技能。",
+          "runFinishedDescription": "指定对话中的任务结束后，自动运行此技能。"
+        },
+        "common": {
+          "chooseAutomation": "选择一个用于启动此技能的自动化。",
+          "noAutomationsDescription": "添加自动化，让技能按计划运行，或在特定事件发生时运行。"
+        },
+        "forms": {
+          "addDescription": "当所选 Google Forms 表单收到新回复时运行此技能。"
+        },
+        "github": {
+          "addWebhookDescription": "当收到匹配的 GitHub webhook 事件时运行此技能。",
+          "addWorkflowDescription": "当匹配的 GitHub Actions 工作流运行完成时，执行此技能。"
+        },
+        "gmail": {
+          "addLabelDescription": "当指定的 Gmail 标签被添加时运行此技能。",
+          "addMessageDescription": "当收到匹配的邮件时运行此技能。",
+          "newMessageDescription": "由匹配的邮件触发此技能。"
+        },
+        "meet": {
+          "addDescription": "当 Google Meet 为所连接账号组织的会议生成好转录时运行此技能。"
+        },
+        "notion": {
+          "childPageDialogDescription": "当某个 Notion 页面下创建下一级子页面时运行此技能。",
+          "contentUpdatedDialogDescription": "当 Notion 页面内容更新完成后运行此技能。",
+          "databaseItemDialogDescription": "当有页面被添加到 Notion 数据库时运行此技能。"
+        },
+        "schedule": {
+          "addIntervalDescription": "选择此技能的运行频率。",
+          "addOnceDescription": "选择此技能单次运行的日期和时间。",
+          "addScheduleDescription": "选择此技能的运行时间。",
+          "frequencyIntervalDescription": "按固定间隔运行此技能。",
+          "frequencyOnceDescription": "在指定的日期和时间运行此技能一次。",
+          "frequencyScheduleDescription": "按时间规则运行此技能。"
+        },
+        "webhook": {
+          "addDescription": "为此技能创建一个带签名的接入地址。",
+          "createDescription": "通过带签名的 POST 请求运行此技能。",
+          "upgrade": {
+            "benefitDescription": "创建带签名的接口地址，让外部系统触发技能。",
+            "benefitTitle": "安全地从外部触发技能"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "删除技能",
+        "workflow": "技能",
+        "workflows": "技能"
+      },
+      "detail": {
+        "access": {
+          "help": "选择谁可以使用和编辑此技能。",
+          "ownerHelp": "只有你可以更改访问权限或删除此技能。",
+          "sharedHelp": "只有所有者可以更改访问权限或删除此技能。"
+        },
+        "delete": {
+          "dangerDescription": "删除这个技能及其自动化。此操作无法撤销。",
+          "description": "这是危险操作。删除这个技能，会同时删除绑定在它上面的所有自动化，包括其他用户创建的自动化。",
+          "title": "删除技能"
+        },
+        "files": {
+          "aria": "技能文件",
+          "fileContent": "技能文件内容",
+          "instruction": "技能指令",
+          "instructionPlaceholder": "写下技能指令…",
+          "uploadAria": "上传技能文件"
+        },
+        "metadata": {
+          "aria": "技能信息",
+          "nameHelp": "会显示在技能列表中，以及选择技能时。",
+          "namePlaceholder": "技能名称",
+          "saved": "技能已保存",
+          "slugHelp": "只能包含小写字母、数字和连字符 -。在对话中输入{{command}}就能使用这个技能。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "未找到该技能。",
+        "sectionNavigation": "技能详情栏目",
+        "visibility": {
+          "confirmDescription": "这是危险操作。技能设为私有后，其他成员基于它建立的自动化会停止运行。",
+          "confirmTitle": "把这个技能设为私有？"
+        }
+      },
+      "editor": {
+        "footer": "编辑此技能的指令。",
+        "placeholder": "为此技能编写指令…"
+      },
+      "list": {
+        "directoryDescription": "技能告诉 Okou 怎么做一件事。你可以随时使用，也可以添加自动化，让它定时运行或在特定事件发生时运行。",
+        "empty": {
+          "all": "在对话中描述任务，或让 Okou 把这次的做法保存为技能。"
+        },
+        "filter": "筛选技能",
+        "noResults": "没有匹配的技能",
+        "noWorkflows": "没有技能",
+        "search": "搜索技能…",
+        "sort": {
+          "label": "技能排序"
+        },
+        "title": "技能"
+      },
+      "skillImport": {
+        "description": "在保存技能的应用中运行这段提示词。导入的技能默认仅你可见。",
+        "viewWorkflows": "查看技能"
+      },
+      "workspace": {
+        "copyDescription": "在此工作区创建你自己的私有技能。只会复制你自己的自动化。",
+        "copyExists": "你已有同名私有技能，可打开它继续编辑。",
+        "descriptionHelp": "告诉 Okou 何时使用这个技能。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "有人新建拉取请求时，运行技能，准备一份代码审查清单。"
+      }
+    }
+  },
   "workflows": {
     "automations": {
       "calendar": {
@@ -7641,6 +7894,7 @@
       "ownerLoading": "正在加载作者…",
       "ownerUnavailable": "无法获取作者",
       "search": "搜索工作流…",
+      "skillsIntroduction": "工作流已更名为技能，已有内容和自动化保持不变。你可以随时运行技能，也可以添加自动化，按时间或事件触发。",
       "sort": {
         "alphabetical": "按名称",
         "created": "最近创建",

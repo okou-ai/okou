@@ -1,4 +1,4 @@
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
 import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
 import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
@@ -24,8 +24,7 @@ import {
   mailPanelTarget$,
 } from "../../signals/chat-page/mail-panel.ts";
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
-import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
-import { gitProjectId$ } from "../../signals/projects/project-git.ts";
+import { MailPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   panelStartOpen$,
@@ -382,7 +381,7 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   return (
     <PageLayout
       sidebar={
@@ -569,7 +568,6 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const node = useGet(remotePanel$);
   const nodeFullscreen = useGet(sidebarViewport.active$);
-  const git = useGet(gitProjectId$);
   const close = useClosePanel(closeWorkspacePanel$);
 
   const chat = useGet(sideChatId$);
@@ -632,12 +630,6 @@ function useWorkspacePanel(): WorkspacePanel {
   }
   if (chat) {
     return { open: true, content: <SideChatPanel /> };
-  }
-  if (git) {
-    return {
-      open: true,
-      content: <GitPanel projectId={git} onClose={close} />,
-    };
   }
   if (node) {
     return {
@@ -717,7 +709,7 @@ function PageLayout({
 function AppLayoutInner({ children }: { children: ReactNode }) {
   const titlebar = useGet(macWorkspaceTitlebar$);
   const paletteColorTheme = useGet(paletteColorTheme$);
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const route = useGet(activeRoute$);
   const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);

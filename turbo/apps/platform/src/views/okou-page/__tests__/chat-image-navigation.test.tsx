@@ -335,7 +335,8 @@ test("an open gallery keeps its turn snapshot until reopened after a new reply i
     "chatThreadMessageCreated:" + ATTACHMENT_THREAD_ID,
     { threadId: ATTACHMENT_THREAD_ID },
   );
-  await findNamedLink(later.filename);
+  // The open modal keeps the transcript out of the accessibility tree.
+  await screen.findByText(later.filename);
   expect(queryNamedButton("2 / 2 · later.png", initial)).toBeNull();
   click(await findNamedButton("Close artifact", initial));
   click(await findNamedLink(later.filename));
@@ -1034,14 +1035,9 @@ async function gallery() {
   return owner;
 }
 
-function imageActions(enabled = true) {
-  return {
-    [FeatureSwitchKey.ChatMediaGallery]: true,
-    [FeatureSwitchKey.ImagePreviewMode]: enabled,
-  };
-}
-
-async function chatWithImageActions(enabled = true, quote = false) {
+async function chatWithImageActions(
+  overrides: Partial<Record<FeatureSwitchKey, boolean>> = {},
+) {
   const first = artifactFile("first.png", { contentType: "image/png" });
   const report = artifactFile("report.pdf", { contentType: "application/pdf" });
   const second = artifactFile("second.png", { contentType: "image/png" });
@@ -1069,15 +1065,17 @@ async function chatWithImageActions(enabled = true, quote = false) {
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     featureSwitches: {
-      ...imageActions(enabled),
-      [FeatureSwitchKey.ChatMediaQuote]: quote,
+      [FeatureSwitchKey.ChatMediaGallery]: true,
+      ...overrides,
     },
   });
   return await screen.findByAltText("first.png");
 }
 
 test("the gallery keeps its original link without the image preview switch", async () => {
-  const image = await chatWithImageActions(false);
+  const image = await chatWithImageActions({
+    [FeatureSwitchKey.ImagePreviewMode]: false,
+  });
   expect(queryNamedButton("View image")).toBeNull();
   expect(queryNamedButton("Open in sidebar")).toBeNull();
   click(image);
@@ -1088,7 +1086,7 @@ test("the gallery keeps its original link without the image preview switch", asy
 });
 
 test("one image action group lets the user quote and enlarge independently", async () => {
-  await chatWithImageActions(true, true);
+  await chatWithImageActions({ [FeatureSwitchKey.ChatMediaQuote]: true });
   const actions = await screen.findByRole("group", { name: "first.png" });
   click(await findNamedButton("Quote first.png", actions));
   await expect(findNamedButton("Remove first.png")).resolves.toBeEnabled();
@@ -1108,8 +1106,7 @@ test("The chat panel toggle leaves image dialogs dismissible", async () => {
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     featureSwitches: {
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
-      [FeatureSwitchKey.ImagePreviewMode]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
     },
   });
   click(await findNamedLink("Preview quay.png"));
@@ -1140,7 +1137,6 @@ test("the gallery and library share the dialog choice across page reloads while 
   const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
   await setupPage({
     context: createTestRuntime(context),
-    featureSwitches: imageActions(),
     path,
   });
   const image = await screen.findByRole("dialog", {
@@ -1177,7 +1173,6 @@ test("the gallery and library share the sidebar choice across page reloads while
   const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
   await setupPage({
     context: createTestRuntime(context),
-    featureSwitches: imageActions(),
     path,
   });
   await screen.findByRole("group", { name: filename + " preview" });

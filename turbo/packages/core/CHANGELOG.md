@@ -17,6 +17,39 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1066.0](https://github.com/okou-ai/okou/compare/core-v8.1065.0...core-v8.1066.0) (2026-12-30)
+
+
+### Features
+
+* **app:** unify workspace mode and move subscription token usage to alpha ([#61443](https://github.com/okou-ai/okou/issues/61443)) ([c9a7ca8](https://github.com/okou-ai/okou/commit/c9a7ca8580e6506ffe5cd8dad00cc5348a53da5c))
+* **core:** release unified home, google postmaster and image preview modes ([#61452](https://github.com/okou-ai/okou/issues/61452)) ([c207f56](https://github.com/okou-ai/okou/commit/c207f56cec0ad52e3b85778f4dedbf6a3311b92d))
+
+
+### Bug Fixes
+
+* **core:** distinguish loopback cancellation from interrupted downloads ([#61439](https://github.com/okou-ai/okou/issues/61439)) ([114ed08](https://github.com/okou-ai/okou/commit/114ed08d5c8c910d54abd9255ca77b07b62bb70a))
+
+## [8.1065.0](https://github.com/okou-ai/okou/compare/core-v8.1064.1...core-v8.1065.0) (2026-12-30)
+
+
+### Features
+
+* render subscription sign-in with ghostty and release google ai ([#61400](https://github.com/okou-ai/okou/issues/61400)) ([17c4182](https://github.com/okou-ai/okou/commit/17c41824e801514dede69be069af40104d004720))
+
+
+### Bug Fixes
+
+* **core:** return chat forms to beta ([#61422](https://github.com/okou-ai/okou/issues/61422)) ([66c67b9](https://github.com/okou-ai/okou/commit/66c67b9d7a84563e183969086592bfabe327e3f1))
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.127.0
+
 ## [8.1064.1](https://github.com/okou-ai/okou/compare/core-v8.1064.0...core-v8.1064.1) (2026-12-30)
 
 

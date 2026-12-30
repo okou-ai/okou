@@ -5,13 +5,12 @@
  */
 export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
+  WorkflowAsSkills = "workflowAsSkills",
   UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
   TerminalColorThemes = "terminalColorThemes",
   LocalCodingAgents = "localCodingAgents",
-  KeepPanelOnNavigation = "keepPanelOnNavigation",
-  WorkspaceSidebar = "workspaceSidebar",
-  WorkspacePanelToggle = "workspacePanelToggle",
+  WorkspaceMode = "workspaceMode",
   ThreadRecents = "threadRecents",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   ComposerVoiceOnly = "composerVoiceOnly",

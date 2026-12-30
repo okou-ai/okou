@@ -424,7 +424,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             compose.waitUntil(5_000) { app.transferCalls.isNotEmpty() }
             check(
                 auth,
-                configure = { it.verifyOrganization = { throw httpError(403) } },
+                configure = { it.verifyOrganization = { throw httpError(403, "FORBIDDEN") } },
                 authenticatedWebProfileStore = app.authenticatedWebProfileStore,
             ) { model, _ ->
                 expectCurrent {

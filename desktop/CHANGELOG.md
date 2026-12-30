@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.69.1](https://github.com/okou-ai/okou/compare/desktop-v1.69.0...desktop-v1.69.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.69.0](https://github.com/okou-ai/okou/compare/desktop-v1.68.0...desktop-v1.69.0) (2026-12-30)
+
+
+### Features
+
+* **app:** keep workspace context on new chat and add desktop and pwa shortcuts ([#61429](https://github.com/okou-ai/okou/issues/61429)) ([a0d1aa8](https://github.com/okou-ai/okou/commit/a0d1aa87a98449d8d0bb690ddf15094633eabd16))
+* **desktop:** move Mac window buttons into the workspace sidebar ([#61405](https://github.com/okou-ai/okou/issues/61405)) ([fc5ecf4](https://github.com/okou-ai/okou/commit/fc5ecf4d867f028c4bee40df423401149a553dbe))
+
+
+### Bug Fixes
+
+* **app:** use cmd+k or ctrl+k for search in the workspace sidebar ([#61423](https://github.com/okou-ai/okou/issues/61423)) ([c7ceb79](https://github.com/okou-ai/okou/commit/c7ceb79539130570f9fd601417ed3a1989d70c3d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.68.0](https://github.com/okou-ai/okou/compare/desktop-v1.67.4...desktop-v1.68.0) (2026-12-30)
 
 

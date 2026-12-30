@@ -252,10 +252,18 @@ internal class BankingStatusReadTest {
 
     @Test
     fun resyncDoesNotRestartRateLimitedStatusReads() = runTest {
-        val model = model { throw httpError(429, retryAfter = 9) }
-        model.activate(key)
-        advanceTimeBy(1_000L)
-        model.onChatChanges(resync)
+        val last = SuspendGate()
+        val model = model {
+            if (times.size == 3) last.hold()
+            throw httpError(429, retryAfter = 9)
+        }
+        completeOnExit(last.release) {
+            model.activate(key)
+            advanceTimeBy(1_000L)
+            model.onChatChanges(resync)
+            last.started.await()
+            model.onChatChanges(resync)
+        }
         advanceUntilIdle()
 
         assertEquals(listOf(0L, 9_000L, 18_000L), times)

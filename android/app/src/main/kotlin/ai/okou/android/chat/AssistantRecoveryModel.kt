@@ -4,6 +4,7 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.settings.AssistantRecoveryService
 import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.QuotaPeriod
@@ -70,6 +71,7 @@ class AssistantRecoveryModel(
 
     private var wasActive = active
     private var revision = 0L
+    private var dispatchedRevision = revision
     private var readTicket = 0L
     private var closed = false
     private val observedFailures = mutableMapOf<String, RecoverySelection>()
@@ -81,10 +83,16 @@ class AssistantRecoveryModel(
                 active && selected != null && selected == selection()
             },
             read = {
+                dispatchedRevision = revision
                 val selected = checkNotNull(mutable.value.selection)
                 val checkpoint =
                     history.checkpoint(selected.threadId) ?: throw RecoveryUnavailable()
-                resources(selected, checkpoint, revision)
+                resources(selected, checkpoint, dispatchedRevision)
+            },
+            // A confirmed plan change invalidates the old response. A retry dispatched after
+            // the change already reads the new plan, so only a later change needs another read.
+            rerunPendingOnFailure = { remaining ->
+                dispatchedRevision != revision || rerunWhileRetriesRemain(remaining)
             },
             retryDelay = { error, retries ->
                 if (retries < ChatDependencyRetryCount) dependencyRetryDelayMillis(error, retries)

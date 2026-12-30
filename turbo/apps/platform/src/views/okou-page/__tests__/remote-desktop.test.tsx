@@ -1,3 +1,4 @@
+import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -1819,7 +1820,7 @@ test("the desktop toolbar folds and restores the panel in view-only mode without
   await setupPage({
     context,
     path: `/?pnl_type=desktop&pnl_connectionId=${connectionId}`,
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelToggle]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   const input = await within(panel).findByLabelText("Remote input");
@@ -2026,6 +2027,52 @@ test("Mac Desktop only connects again on request when access returns", async () 
   update({ computersAvailable: true });
   await findFastControl("button", "Open Remote Desktop");
   expect(screen.queryByLabelText("Remote input")).toBeNull();
+});
+
+test("choosing a workspace preserves the open shell and sets the next terminal's folder", async () => {
+  const connectionId = crypto.randomUUID();
+  const local = { ...project("Docs"), connectionId, path: "/Users/dev/docs" };
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const id = crypto.randomUUID();
+  arrangeDesktop({
+    ids: [id],
+    requests,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: { branch: "docs-edit", oid: "abcd1234", files: [] },
+        };
+      }
+      return { status: 404, body: {} };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  await screen.findByLabelText("Terminal input");
+  await findFastControl("tab", "Build");
+  click(await findFastControl("tab", "Projects"));
+  click(await findFastControl("button", /Docs.*docs/u));
+  await screen.findByText("docs-edit");
+  click(await findFastControl("tab", "Terminal"));
+  const shell = await findFastControl("tab", "Build");
+  expect(shell).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(id);
+  fireEvent.input(await screen.findByLabelText("Terminal input"), {
+    target: { value: "pwd" },
+  });
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "input", id, data: "pwd" });
+  });
+  click(shell);
+  click(await findFastControl("menuitem", "New terminal"));
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "create", cwd: local.path });
+  });
 });
 
 test.each(["project", "chat", "Mac chat"])(
@@ -2533,11 +2580,7 @@ test("Devices manages pairing and a single computer never gets a separate home s
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   arrangeDesktop({ ids: [], requests: [], agent: true });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-  });
+  await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
   peer.offline();
   click(await findFastControl("button", "Agent sessions · Build Mac"));
@@ -2587,11 +2630,7 @@ test("home merges computers, updates status and opens only the selected Agent in
   context.mocks.browser.visibilityState("visible");
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [], requests, agent: true });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-  });
+  await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
   await desk.pair("Desk");
   await relay.home();
@@ -2735,8 +2774,7 @@ test.each([
         context,
         path: "/?pnl_type=" + type + "&pnl_connectionId=" + id,
         featureSwitches: {
-          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+          [FeatureSwitchKey.WorkspaceMode]: true,
         },
       });
       const popout = "Open in a new window";
@@ -2748,12 +2786,7 @@ test.each([
       click(await findFastControl("button", "Enter fullscreen"));
       const exit = await findFastControl("button", "More options");
       fireEvent.keyDown(exit, { key: "Escape" });
-      click(
-        await findFastControl(
-          "button",
-          "Keep panel open when switching chats or pages",
-        ),
-      );
+      click(await findFastControl("button", "Pin panel"));
       click(await findFastControl("button", "Toggle right panel"));
       expect(location.search).toContain("pnl_pinned=1");
       expect(location.search).toContain("pnl_collapsed=1");
@@ -4061,30 +4094,40 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   await setupPage({
     context,
     path: "/computers?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await findFastControl("link", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
-  const label = "Keep panel open when switching chats or pages";
+  const label = "Pin panel";
   const pin = await findFastControl("button", label);
+  input.focus();
+  await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
   expect(pin).toHaveAttribute("aria-pressed", "true");
   await waitFor(() => {
     expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
       shell,
     );
   });
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await openWorkspaceSkills();
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
-  click(await findFastControl("link", "Okou"));
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/");
-    expect(input).not.toBeInTheDocument();
+  const unpinned = location.search;
+  fireEvent.keyDown(document, {
+    key: "O",
+    code: "KeyO",
+    ctrlKey: true,
+    shiftKey: true,
   });
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + unpinned);
+  });
+  expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
+  await openWorkspaceSkills();
+  expect(location.search).toBe("");
+  expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {

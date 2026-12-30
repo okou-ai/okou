@@ -301,7 +301,10 @@ internal abstract class WorkflowModelTestFixture {
             error("Unexpected sharing change")
         }
 
-        override suspend fun deleteWorkflow(id: String) = deleteFlow(id)
+        override suspend fun deleteWorkflow(id: String, beforeWrite: () -> Unit) {
+            beforeWrite()
+            deleteFlow(id)
+        }
 
         override suspend fun deleteAutomation(id: String) = deleteRule(id)
 

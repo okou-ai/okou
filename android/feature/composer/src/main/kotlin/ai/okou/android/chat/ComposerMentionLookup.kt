@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.CoalescedRead
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -91,7 +90,6 @@ internal class MentionLookup<T>(
             onSuccess = { if (!request.pending) value = it },
             onFailure = { error, _ -> value = MentionSnapshot(Result.failure(error)) },
             onSessionFailure = sessionFailure,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
         )
 
     fun resume(invalidations: Flow<Unit>) {

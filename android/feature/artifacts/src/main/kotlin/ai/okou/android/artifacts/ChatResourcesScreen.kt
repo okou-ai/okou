@@ -30,6 +30,7 @@ import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.workflowLabel
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
@@ -693,7 +694,12 @@ private fun ChatResourcesList(
                 ) {
                     item(key = "workflows-heading") {
                         WorkspaceSearchGroupHeading(
-                            stringResource(R.string.chat_resources_workflows),
+                            stringResource(
+                                workflowLabel(
+                                    R.string.chat_resources_workflows,
+                                    R.string.chat_resources_skills,
+                                ),
+                            ),
                             Modifier.padding(horizontal = 16.dp),
                             topPadding = 12.dp,
                         )
@@ -725,7 +731,10 @@ private fun ChatResourcesList(
                     if (workflows?.failed == true)
                         item(key = "workflows-read-failure") {
                             ArtifactReadNotice(
-                                R.string.chat_resources_workflows_load_failed,
+                                workflowLabel(
+                                    R.string.chat_resources_workflows_load_failed,
+                                    R.string.chat_resources_skills_load_failed,
+                                ),
                                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }

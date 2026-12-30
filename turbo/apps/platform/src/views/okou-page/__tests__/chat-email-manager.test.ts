@@ -1,3 +1,4 @@
+import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
@@ -102,7 +103,7 @@ async function mount({
   split = false,
   mobile = false,
   review = false,
-  keepPanel = false,
+  workspaceMode = false,
 } = {}) {
   if (mobile) {
     context.mocks.browser.matchMedia(false);
@@ -158,7 +159,7 @@ async function mount({
       "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
     featureSwitches: {
       [FeatureSwitchKey.GoogleOAuthRemediation]: review,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
+      [FeatureSwitchKey.WorkspaceMode]: workspaceMode,
     },
   });
   return mail;
@@ -374,7 +375,7 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
 });
 
 test("an unfinished mail list read belongs to the panel across page navigation and cannot reopen it", async () => {
-  await mount({ keepPanel: true });
+  await mount({ workspaceMode: true });
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   let reads = 0;
@@ -389,9 +390,8 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await manage();
   await started.promise;
   const emails = list();
-  await press("Keep panel open when switching chats or pages", emails);
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await press("Pin panel", emails);
+  await openWorkspaceSkills();
   expect(emails).toBeInTheDocument();
   expect(reads).toBe(1);
 

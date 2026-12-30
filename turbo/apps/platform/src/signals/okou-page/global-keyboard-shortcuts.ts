@@ -3,10 +3,11 @@ import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
-  workspaceSidebar$,
+  desktopWorkspaceMode$,
 } from "./workspace-sidebar-mode.ts";
 import {
   sidebarSection$,
+  togglePanelPin$,
   replaceSidebarSection$,
   detachedNavigateTo$,
 } from "../route.ts";
@@ -20,6 +21,7 @@ import {
 } from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import {
+  canTogglePanelPin$,
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
@@ -49,7 +51,7 @@ export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
       return (
-        get(workspaceSidebar$) &&
+        get(desktopWorkspaceMode$) &&
         get(desktopChatList$) &&
         shouldHandleShortcutPress(event)
       );
@@ -162,6 +164,22 @@ export const setupGlobalKeyboardShortcuts$ = command(
             return set(toggleWorkspacePanel$, signal);
           },
         },
+        [GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin.binding]: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              shouldHandleShortcutPress(event) &&
+              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
+              // Remote desktop and terminal sessions own their keyboard input.
+              !(event.target instanceof HTMLCanvasElement) &&
+              !(event.target instanceof HTMLTextAreaElement) &&
+              get(canTogglePanelPin$)
+            );
+          },
+          run: () => {
+            set(togglePanelPin$);
+          },
+        },
         [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
@@ -180,7 +198,9 @@ export const setupGlobalKeyboardShortcuts$ = command(
         [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
-            return !get(workspaceSidebar$) && shouldHandleShortcutPress(event);
+            return (
+              !get(desktopWorkspaceMode$) && shouldHandleShortcutPress(event)
+            );
           },
           run: actions.searchWorkspace,
         },

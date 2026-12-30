@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.145.4](https://github.com/okou-ai/okou/compare/ios-v0.145.3...ios-v0.145.4) (2026-12-30)
+
+
+### CI
+
+* **ios:** keep trusted queue builds eligible as main advances ([#61431](https://github.com/okou-ai/okou/issues/61431)) ([f6f09f8](https://github.com/okou-ai/okou/commit/f6f09f83bfea3c38033e1f96857848c90033c4d6))
+
 ## [0.145.3](https://github.com/okou-ai/okou/compare/ios-v0.145.2...ios-v0.145.3) (2026-12-30)
 
 

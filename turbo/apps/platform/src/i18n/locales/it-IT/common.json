@@ -71,7 +71,6 @@
     "total": "Token totali"
   },
   "appShell": {
-    "keepPanelOpen": "Mantieni aperto il pannello quando cambi chat o pagina",
     "panelStart": {
       "allArtifacts": "Tutti gli artefatti",
       "gitChanges": "Modifiche Git",
@@ -81,6 +80,7 @@
       "sidebarTitle": "Apri dalla barra laterale",
       "title": "Apri nel pannello di destra"
     },
+    "pinPanel": "Fissa pannello",
     "pwaNavigation": {
       "back": "Indietro",
       "backToChats": "Torna alle chat",
@@ -114,6 +114,7 @@
         "setIcon": "Imposta icona (Ctrl+Maiusc+1-9)",
         "showShortcuts": "Mostra scorciatoie",
         "togglePanel": "Mostra o nascondi il pannello destro",
+        "togglePanelPin": "Fissa / sblocca pannello",
         "togglePin": "Fissa / rimuovi dai fissati la chat",
         "toggleSidebar": "Attiva/disattiva la barra laterale"
       },
@@ -163,7 +164,8 @@
         "organizationFallback": "Organizzazione",
         "switch": "Cambia area di lavoro"
       }
-    }
+    },
+    "unpinPanel": "Sblocca pannello"
   },
   "artifacts": {
     "access": {
@@ -1488,6 +1490,7 @@
       },
       "lastRun": "Ultima esecuzione",
       "loadFailed": "Impossibile caricare le automazioni",
+      "manualStart": "È stata richiesta l’esecuzione manuale di questa skill.",
       "match": "Corrispondenza",
       "matchSummary": {
         "allInboundMessages": "Tutti i messaggi in entrata",
@@ -1521,6 +1524,7 @@
       "runsIn": "Esecuzione in {{timezone}}",
       "save": "Salva l'automazione",
       "schedule": "Programma",
+      "scheduledStart": "Questa skill è stata avviata come previsto.",
       "starting": "Avvio...",
       "status": "Stato",
       "title": "Automazioni",
@@ -1822,8 +1826,11 @@
         "loading": "Caricamento flussi di lavoro...",
         "manage": "Gestisci flussi di lavoro",
         "newWorkflow": "Nuovo flusso di lavoro",
+        "okouSkill": "Skill di Okou",
+        "personalSkill": "Skill personale",
         "showMore": "Mostra altri {{total}}",
-        "title": "Flussi di lavoro"
+        "title": "Flussi di lavoro",
+        "workspaceSkill": "Skill dell’area di lavoro"
       }
     },
     "computerUse": {
@@ -2856,6 +2863,8 @@
       },
       "workflows": {
         "browse": "Esplora i workflow",
+        "inboxSkillPrompt": "Ordina le email in arrivo su Gmail per urgenza e prepara le bozze per quelle che richiedono una risposta. Controllerò e invierò io le risposte. Prima di attivare il flusso, concorda con me quali email includere e quali regole usare.",
+        "invoicesSkillPrompt": "Quando applico l’etichetta delle fatture a un’email in Gmail, archivia la fattura su Google Drive. Chiedimi se voglio anche un registro in Google Sheets. Prima di attivare il flusso, concorda con me l’etichetta, la cartella di destinazione e come nominare i file.",
         "items": {
           "competitors": {
             "description": "Confronta prezzi, funzionalità e comunicazione con i link alle fonti.",
@@ -6534,10 +6543,16 @@
       }
     },
     "paidTools": {
-      "description": "Questi strumenti consumano crediti integrati e Okou li usa automaticamente mentre lavora alle tue attività. Se disattivi uno strumento, Okou non lo userà.",
-      "descriptionWithNativeFallback": "Questi strumenti consumano automaticamente crediti integrati quando necessario. Disattivane uno per smettere di usare lo strumento di Okou; gli abbonamenti supportati possono comunque usare il proprio.",
+      "catalogError": "Impossibile caricare alcuni strumenti.",
+      "covers": "Include {{platforms}}",
+      "description": "Okou usa questi strumenti automaticamente quando un’attività li richiede. Consumano i tuoi crediti.",
       "disabledForCreation": "{{tool}} è disattivato per te",
-      "imageGenerationDescription": "Genera immagini con i crediti Okou. Quando è disattivato, gli abbonamenti supportati usano il proprio strumento per immagini.",
+      "groups": {
+        "customers": "Clienti e mercati",
+        "everyday": "Uso quotidiano",
+        "growth": "Crescita e concorrenti",
+        "more": "Altri strumenti"
+      },
       "imageModel": {
         "flux": "Foto di prodotti e texture dettagliate",
         "gptImage": "Impaginazioni complesse e istruzioni precise",
@@ -6555,19 +6570,23 @@
       "loadError": "Impossibile caricare le impostazioni.",
       "loading": "Caricamento delle impostazioni…",
       "openSettings": "Apri le impostazioni",
+      "retry": "Riprova",
       "saveError": "La modifica non è stata salvata.",
       "saving": "Salvataggio…",
       "title": "Strumenti integrati",
       "tools": {
         "image-generation": {
           "description": "Crea immagini con i modelli integrati.",
-          "name": "Generazione di immagini"
+          "name": "Generazione di immagini",
+          "offDescription": "Gli abbonamenti supportati continuano a usare il proprio strumento per immagini."
         },
         "web-search": {
           "description": "Trova informazioni aggiornate sul web.",
-          "name": "Ricerca web"
+          "name": "Ricerca web",
+          "offDescription": "Gli abbonamenti supportati continuano a usare la propria ricerca web."
         }
-      }
+      },
+      "viewUsage": "Vedi utilizzo"
     },
     "preferences": {
       "appearance": {
@@ -7166,6 +7185,240 @@
     "title": "Terminale",
     "unavailable": "Scegli un altro terminale o chiudi una sessione inutilizzata."
   },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "Skill"
+        },
+        "rail": {
+          "workflows": "Skill"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "Skill di team e webhook"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "Modifica questa automazione."
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "Skill avanzate"
+          },
+          "summary": "Riutilizza o automatizza un’attività",
+          "triggers": {
+            "eventPrompt": "Aiutami a impostare {{task}} con {{source}}. Passaggi: {{event}} → {{action}} → {{result}}. Chiedi quale fonte, quali filtri e dove salvare i risultati. Prepara una bozza della skill e conferma la configurazione prima di attivarla."
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "Cerca azioni e skill…"
+        },
+        "workflows": {
+          "loading": "Caricamento skill...",
+          "manage": "Gestisci skill",
+          "newWorkflow": "Nuova skill",
+          "title": "Skill"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "Skill"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "Skill"
+        },
+        "removeWorkflow": "Rimuovi modello di skill {{title}}"
+      },
+      "workflows": {
+        "named": "Skill {{title}}",
+        "open": "Apri skill {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "Gli altri membri perderanno l’accesso e le loro skill potrebbero interrompersi."
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "Torniamo alle skill"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "Torna alle skill"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Pipeline di ricerca web Tavily"
+            }
+          }
+        }
+      },
+      "description": "Fai clic su qualsiasi scheda per avviare una conversazione. Potrebbe diventare un'attività su richiesta, una skill ricorrente o un agente secondario."
+    },
+    "onboarding": {
+      "sourcesFirst": {
+        "skills": {
+          "importedCopy": "Importata come skill privata."
+        }
+      }
+    },
+    "settings": {
+      "export": {
+        "description": "Scarica chat, memoria, istruzioni e istruzioni delle skill accessibili in {{assistantName}}.",
+        "scope": {
+          "filesExcluded": "Artefatti, allegati e file di supporto delle skill non sono inclusi.",
+          "workflowInstructions": "Istruzioni delle skill a cui puoi accedere"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "Sfoglia le skill"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Esegui questa skill quando un evento del calendario Google viene annullato.",
+          "addDescriptionCreated": "Esegui questa skill quando viene creato un nuovo evento di Google Calendar.",
+          "addDescriptionUpdated": "Esegui questa skill quando viene aggiornato un evento del calendario Google."
+        },
+        "chat": {
+          "addDescription": "Esegui questa skill al termine dell'esecuzione del thread della chat guardato.",
+          "runFinishedDescription": "Esegui al termine dell'esecuzione in uno dei thread della chat."
+        },
+        "common": {
+          "chooseAutomation": "Scegli un'automazione per avviare questa skill.",
+          "noAutomationsDescription": "Aggiungi un’automazione per eseguire questa skill a orari prestabiliti o in risposta a un evento."
+        },
+        "forms": {
+          "addDescription": "Esegui questa skill quando il modulo Google selezionato riceve una nuova risposta."
+        },
+        "github": {
+          "addWebhookDescription": "Esegui questa skill quando arriva un evento webhook GitHub corrispondente.",
+          "addWorkflowDescription": "Esegui questa skill al termine di un'esecuzione corrispondente di GitHub Actions."
+        },
+        "gmail": {
+          "addLabelDescription": "Esegui questa skill quando viene applicata un'etichetta denominata Gmail.",
+          "addMessageDescription": "Esegui questa skill quando arriva un messaggio corrispondente.",
+          "newMessageDescription": "Esegui questa skill dall'e-mail corrispondente."
+        },
+        "meet": {
+          "addDescription": "Esegui questa skill quando Google Meet termina di generare una trascrizione per una riunione organizzata dall'account Google Meet connesso."
+        },
+        "notion": {
+          "childPageDialogDescription": "Esegui questa skill quando viene creata una pagina secondaria diretta in una pagina Notion.",
+          "contentUpdatedDialogDescription": "Esegui questa skill quando viene risolto un aggiornamento del contenuto della pagina Notion.",
+          "databaseItemDialogDescription": "Esegui questa skill quando una pagina viene aggiunta a un database Notion."
+        },
+        "schedule": {
+          "addIntervalDescription": "Scegli la frequenza con cui eseguire questa skill.",
+          "addOnceDescription": "Scegli la data e l'ora in cui questa skill verrà eseguita una volta.",
+          "addScheduleDescription": "Scegli quando eseguire questa skill.",
+          "frequencyIntervalDescription": "Esegui questa skill a intervalli fissi.",
+          "frequencyOnceDescription": "Esegui questa skill una volta per data e ora.",
+          "frequencyScheduleDescription": "Esegui questa skill da una regola temporale."
+        },
+        "webhook": {
+          "addDescription": "Crea un endpoint firmato per questa skill.",
+          "createDescription": "Esegui questa skill da un POST firmato.",
+          "upgrade": {
+            "benefitDescription": "Crea endpoint firmati che avviano skill da sistemi esterni.",
+            "benefitTitle": "Automazioni sicure tramite webhook"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "Elimina skill",
+        "workflow": "Skill",
+        "workflows": "Skill"
+      },
+      "detail": {
+        "access": {
+          "help": "Scegli chi può usare e modificare questa skill.",
+          "ownerHelp": "Solo tu puoi modificare l’accesso o eliminare questa skill.",
+          "sharedHelp": "Solo il proprietario può modificare l’accesso o eliminare questa skill."
+        },
+        "delete": {
+          "dangerDescription": "Elimina questa skill e le relative automazioni. Questa azione non può essere annullata.",
+          "description": "Questa è un'operazione pericolosa. L'eliminazione di questa skill elimina anche ogni automazione a essa associata, comprese le automazioni create da altri utenti.",
+          "title": "Elimina skill"
+        },
+        "files": {
+          "aria": "File della skill",
+          "fileContent": "Contenuto del file della skill",
+          "instruction": "Istruzioni sulla skill",
+          "instructionPlaceholder": "Scrivi istruzioni sulla skill...",
+          "uploadAria": "Carica i file della skill"
+        },
+        "metadata": {
+          "aria": "Metadati della skill",
+          "nameHelp": "Visualizzato negli elenchi delle skill e quando si sceglie una skill.",
+          "namePlaceholder": "Nome della skill",
+          "saved": "Skill salvata",
+          "slugHelp": "Solo lettere minuscole, numeri e -. Utilizza {{command}} nella chat per utilizzare questa skill.",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "Skill non trovata.",
+        "sectionNavigation": "Sezione dei dettagli della skill",
+        "visibility": {
+          "confirmDescription": "Questa è un'operazione pericolosa. Quando la skill diventa privata, le automazioni create da altri membri smettono di essere eseguite.",
+          "confirmTitle": "Rendere privata questa skill?"
+        }
+      },
+      "editor": {
+        "footer": "Modifica le istruzioni di questa skill.",
+        "placeholder": "Scrivi le istruzioni per questa skill…"
+      },
+      "list": {
+        "directoryDescription": "Una skill indica a Okou come svolgere un compito. Avviala quando vuoi o aggiungi un’automazione per decidere quando eseguirla.",
+        "empty": {
+          "all": "Descrivi un’attività in chat o chiedi a Okou di salvare i passaggi come skill."
+        },
+        "filter": "Filtra le skill",
+        "noResults": "Nessuna skill corrispondente",
+        "noWorkflows": "Nessuna skill",
+        "search": "Cerca skill…",
+        "sort": {
+          "label": "Ordina skill"
+        },
+        "title": "Skill"
+      },
+      "skillImport": {
+        "description": "Esegui questo prompt dove conservi le tue skill. Le skill importate sono private per impostazione predefinita.",
+        "viewWorkflows": "Vedi skill"
+      },
+      "workspace": {
+        "copyDescription": "Crea una skill privata in questo spazio di lavoro. Vengono copiate solo le tue automazioni.",
+        "copyExists": "Hai già una skill privata con questo nome. Aprila per continuare.",
+        "descriptionHelp": "Indica a Okou quando usare questa skill."
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "All’apertura di una pull request, avvia una skill che prepari una lista di punti da verificare."
+      }
+    }
+  },
   "workflows": {
     "automations": {
       "calendar": {
@@ -7733,6 +7986,7 @@
       "ownerLoading": "Caricamento autore…",
       "ownerUnavailable": "Autore non disponibile",
       "search": "Cerca flussi di lavoro…",
+      "skillsIntroduction": "I flussi di lavoro ora si chiamano skill. Le istruzioni e le automazioni restano invariate. Avvia una skill quando vuoi o automatizzala in base a un orario o a un evento.",
       "sort": {
         "alphabetical": "Alfabetico",
         "created": "Creati di recente",

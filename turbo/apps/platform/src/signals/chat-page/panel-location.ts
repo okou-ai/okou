@@ -1,6 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { activeRoute$ } from "../active-route.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelRouteParams$, panelSearchParams$, sideChatId } from "../route.ts";
 
@@ -13,7 +13,6 @@ export const panelOwnerKeys = {
   sharedThread: ["artifactId"],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
-  local: ["projectId"],
   mail: ["threadId"],
   mails: ["threadId"],
   "mail-batch": ["threadId"],
@@ -24,10 +23,11 @@ export const panelOwnerKeys = {
   computers: ["threadId"],
   automations: ["threadId"],
   queue: [],
-  agent: ["connectionId", "projectId"],
-  terminal: ["connectionId", "projectId"],
-  desktop: ["connectionId", "projectId"],
-  dashboard: ["connectionId", "projectId"],
+  agent: ["connectionId"],
+  terminal: ["connectionId"],
+  desktop: ["connectionId"],
+  dashboard: ["connectionId"],
+  project: ["connectionId"],
 } as const;
 export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
   return id !== null && Object.hasOwn(panelOwnerKeys, id);
@@ -77,7 +77,7 @@ export function panelParams(
 export const panelGuideAvailable$ = computed((get) => {
   const route = get(activeRoute$);
   return (
-    get(workspacePanelToggleEnabled$) &&
+    get(workspaceModeEnabled$) &&
     (route === "home" || route === "project" || route === "chat")
   );
 });

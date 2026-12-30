@@ -9,6 +9,7 @@ import ai.okou.android.chat.link
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R as WorkflowsR
+import ai.okou.android.workflowLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
@@ -57,7 +58,11 @@ internal fun ConversationUiState.resourceHistory(
                 onOpenWorkflow?.let { open ->
                     ChatResourceHistory.Workflows(
                         ids = references.workflowIds,
-                        fallbackTitle = WorkflowsR.string.workspace_workflows,
+                        fallbackTitle =
+                            workflowLabel(
+                                WorkflowsR.string.workspace_workflows,
+                                WorkflowsR.string.workspace_skills,
+                            ),
                         subtitle = WorkflowsR.string.workflow_automations,
                         open = open,
                     )

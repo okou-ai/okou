@@ -101,6 +101,7 @@ internal class GmailTriggerModelTest {
     @Test
     fun duplicateCardsShareRetryAfterAndResumeRecoversAnExhaustedCheck() = runTest {
         val attempts = mutableListOf<Long>()
+        val last = SuspendGate()
         MockWebServer().use { server ->
             server.start()
             ApiTransport(
@@ -109,8 +110,11 @@ internal class GmailTriggerModelTest {
                         attempts += testScheduler.currentTime
                         when (attempts.size) {
                             1 -> throw ApiFailure.Http(429, null, null, 7)
-                            2,
-                            3 -> throw ApiFailure.Http(503, null, null, null)
+                            2 -> throw httpError(503)
+                            3 -> {
+                                last.hold()
+                                throw httpError(503)
+                            }
                             else -> "token"
                         }
                     },
@@ -126,7 +130,12 @@ internal class GmailTriggerModelTest {
                     model.deactivate(card)
                     repeat(3) { model.onChatChanges(ChatChanges(resync = true)) }
                     model.onConversationReopened(thread)
-                    testScheduler.advanceTimeBy(9_000)
+                    completeOnExit(last.release) {
+                        testScheduler.advanceTimeBy(9_000)
+                        testScheduler.runCurrent()
+                        assertTrue(last.started.isCompleted)
+                        model.onChatChanges(ChatChanges(resync = true))
+                    }
                     testScheduler.runCurrent()
                     assertEquals(listOf(0L, 7_000L, 10_000L), attempts)
                     assertEquals(Unavailable.CheckFailed, model.current(card))

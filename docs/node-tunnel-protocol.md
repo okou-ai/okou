@@ -63,8 +63,11 @@ The initial socket owns the QUIC connection, carries cancellation IDs and
 answers `stats` requests with the selected path, RTT and relay hostnames.
 Each additional socket presents the session handle and verifies a separate
 listener key before carrying one bidirectional stream. Binary messages contain
-up to 64 KiB of stream bytes. An empty binary message closes one direction.
-A reset interrupts both halves even when the data socket is blocked.
+up to 64 KiB of stream bytes. Only an empty binary message signals FIN for
+one direction. A WebSocket close before FIN interrupts the transfer, even
+when the WebSocket closes cleanly. If the V3 control stream ends first, the
+session ends and any download still waiting for its own FIN is interrupted.
+A local reset cancels both halves even when the data socket is blocked.
 
 Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends
@@ -114,6 +117,35 @@ connections. Registration and state sync return HTTP 426. A host that
 advertises `node.update.v1` can also receive `updateRequested` when renewing
 its presence token. Only the current registration receives that notification.
 The host selects and verifies the release through its own updater.
+
+In standalone `--service` mode, abnormal failures recover in-process rather than
+exiting on every failure into a service-manager restart loop. Process-scoped
+state (`RunningNode`, the `<config>.doctor` Unix socket, and macOS screen
+permission monitoring) stays alive across retries while each registration
+attempt creates a fresh `NodeContext` and ephemeral `IrohHost` (awaiting
+`127.0.0.1:18443` loopback teardown between attempts). Unexpected presence
+listener termination, `realtime-token` HTTP 401/409 rejections, and a
+five-minute continuous offline watchdog end the attempt cleanly without waiting
+on local detached terminals. Normal retries use memory-held jittered
+exponential backoff (5 seconds up to 5 minutes). A `v3-access` HTTP 409 gets
+one immediate registration retry so outdated hosts can discover HTTP 426.
+A 409 from `unregister` for the same endpoint preserves that retry. A 401
+from `unregister` cancels it, but preserves any explicit upgrade requirement.
+HTTP 401 and repeated or other HTTP 409 rejections back off for 15–30 minutes.
+Both retry backoff and the unhealthy timer reset only after 60 seconds of
+continuous online attachment. Managed `--service` installations check the
+release manifest immediately on HTTP 426, or after five minutes of continuous
+unhealthiness (rate-limited to a 15–30 minute cooldown with per-version failure
+deduplication), and exit cleanly once only after promoting a verified candidate
+strictly newer than the running version. Healthy online hosts never self-update
+on ordinary releases, foreground `okou-node run` retains single-attempt
+fast-fail behavior, and `SIGTERM`/`SIGINT` cancels backoff sleeps and in-flight
+update downloads immediately.
+
+Before registration, presence token renewal and recovery updates, the service
+checks that its startup credential still matches the configured credential.
+If that check fails, the service backs off without adopting another account.
+It checks again before replacing the executable after a download.
 
 While sessions are active, the host reads access versions on `accessChanged`,
 on reattach and every 30 seconds to catch missed notifications. A temporary
@@ -1093,8 +1125,10 @@ it as unsupported before offering or skipping the file.
   On `false`, continue with the full payload, including when the receiver
   has write access but lacks read permission. Reject an unsupported check
   or malformed reply. Without the header, proceed directly to the payload.
-- The sender streams exactly `size` raw bytes, checks that the source is
-  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
+- The sender streams exactly `size` logical bytes. Send files up to 8 MiB
+  as raw bytes and larger files in [chunks](#large-file-compression).
+  The sender rechecks the source and sends the JSON string `"commit"` or
+  `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of
   stream, incomplete records and source changes discard the unpublished stage.
 - The receiver flushes the stage, sets its modification time, syncs it and
@@ -1112,6 +1146,23 @@ After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
 its local result if the receipt cannot be delivered. A single-file transfer
 never changes transport on failure.
+
+#### Large-file compression
+
+Both `okou-transfer/1` and `okou-tree/1` split each file larger than 8 MiB
+into consecutive 1 MiB chunks. The last chunk can be shorter. Derive each
+chunk's logical length from the remaining file size.
+
+Encode each chunk independently. For chunks of at least 4 KiB, send a
+four-byte big-endian payload length followed by the payload. A length equal
+to the logical length means raw bytes. A smaller positive length means a
+Zstandard frame. Send a tail below 4 KiB as raw bytes without a prefix.
+Count length prefixes as control bytes.
+
+Reject zero or oversized lengths. Bound decoding by the logical length
+and require that many output bytes. Write each chunk to the unpublished
+stage before reading the next. A bad or incomplete chunk aborts the stage.
+The sender verifies the source and commits once per file or tree batch.
 
 #### Native tree transfer
 
@@ -1218,8 +1269,9 @@ four-byte big-endian encoded length followed by the block. If compression
 reduces its size, send a Zstandard frame. Otherwise send the original block.
 A length equal to the expected size means raw bytes. A smaller length means
 Zstandard. Reject zero, larger lengths and decoded sizes that do not match
-exactly. Limit decoding to the expected size. Other batches use the original
-file bytes with no length prefix, including single files over 8 MiB.
+exactly. Limit decoding to the expected size. Batches below 4 KiB use raw
+bytes without a length prefix. A file over 8 MiB follows the
+[large-file rules](#large-file-compression).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the

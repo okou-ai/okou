@@ -121,7 +121,8 @@ internal class StubDirectoryService(
     override suspend fun renameDevice(deviceId: String, displayName: String): String =
         renameHandler?.invoke(deviceId, displayName) ?: displayName
 
-    override suspend fun deleteDevice(deviceId: String) {
+    override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+        beforeWrite()
         deleteHandler?.invoke(deviceId)
     }
 

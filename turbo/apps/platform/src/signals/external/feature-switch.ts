@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-sw
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { clerk$ } from "../auth";
 import { apiClient$ } from "../api-client.ts";
+import { setWorkflowAsSkills } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { invalidateUserModels$ } from "./user-models.ts";
 
@@ -42,6 +43,9 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const workflowAsSkills$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkflowAsSkills];
+});
 export const terminalColorThemes$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.TerminalColorThemes];
 });
@@ -73,14 +77,8 @@ export const smoothMailDraftExpansion$ = computed((get) => {
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });
-export const keepPanelOnNavigation$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
-});
-export const workspaceSidebarEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceSidebar];
-});
-export const workspacePanelToggleEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelToggle];
+export const workspaceModeEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceMode];
 });
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
@@ -96,6 +94,9 @@ export const presentationColorThemes$ = computed((get) => {
 export const unifiedBuildHome$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });
+export const localCodingAgentsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
+});
 export const composerImageCategories$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
 });
@@ -106,6 +107,7 @@ export const loadFeatureSwitches$ = command(
     signal.throwIfAborted();
     if (pending === get(featureSwitches$)) {
       set(loadedFeatureSwitches$, switches);
+      setWorkflowAsSkills(switches[FeatureSwitchKey.WorkflowAsSkills]);
     }
   },
 );

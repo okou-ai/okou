@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.57.0](https://github.com/okou-ai/okou/compare/okou-node-v1.56.5...okou-node-v1.57.0) (2026-12-30)
+
+
+### Features
+
+* **okou-node:** recover and auto-update managed services on abnormal failures ([#61347](https://github.com/okou-ai/okou/issues/61347)) ([e2b4ecd](https://github.com/okou-ai/okou/commit/e2b4ecd94bc07f479f0fccb1bd74aaef5b96252d))
+
+
+### Performance Improvements
+
+* **okou-node:** batch macOS APFS sync in svc:fs tree transfers ([#61435](https://github.com/okou-ai/okou/issues/61435)) ([523633d](https://github.com/okou-ai/okou/commit/523633d52c4e2034c9c135e09f84f1d996924e6e))
+
+## [1.56.5](https://github.com/okou-ai/okou/compare/okou-node-v1.56.4...okou-node-v1.56.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
 ## [1.56.4](https://github.com/okou-ai/okou/compare/okou-node-v1.56.3...okou-node-v1.56.4) (2026-12-30)
 
 

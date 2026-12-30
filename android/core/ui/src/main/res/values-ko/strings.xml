@@ -159,4 +159,5 @@
     <string name="chat_manage">채팅 관리</string>
     <string name="chat_sync_failed">채팅을 업데이트할 수 없음</string>
     <string name="composer_first_send_rejected">메시지를 보내지 못했습니다. 초안이 유지됩니다.</string>
+    <string name="chat_search_skill_match">스킬</string>
 </resources>

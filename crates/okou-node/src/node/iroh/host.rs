@@ -26,6 +26,7 @@ pub(crate) struct IrohHost {
     identity: IrohIdentity,
     node: Arc<NodeContext>,
     server: IrohServerHandle,
+    loopback: Option<tokio_util::task::AbortOnDropHandle<()>>,
     shutdown: CancellationToken,
     config: IrohEndpointConfig,
     refresh_pending: bool,
@@ -57,12 +58,13 @@ impl IrohHost {
         node: Arc<NodeContext>,
         shutdown: CancellationToken,
     ) -> Result<Self, String> {
-        let host = Self::bind(IrohIdentity::ephemeral(), node, shutdown).await?;
-        super::loopback::start(
+        let mut host = Self::bind(IrohIdentity::ephemeral(), node, shutdown).await?;
+        host.loopback = super::loopback::start(
             host.node.clone(),
             host.identity.clone(),
             host.shutdown.clone(),
-        );
+        )
+        .await;
         Ok(host)
     }
 
@@ -92,6 +94,7 @@ impl IrohHost {
             identity,
             node,
             server,
+            loopback: None,
             shutdown,
             config,
             refresh_pending: false,
@@ -197,9 +200,13 @@ impl IrohHost {
     }
 
     pub(crate) async fn shutdown_and_wait(self) {
+        self.shutdown.cancel();
         self.node.shutdown();
         let tasks = &self.node.tunnel_tasks;
         self.server.retire(tasks);
+        if let Some(loopback) = self.loopback {
+            let _ = loopback.await;
+        }
         tasks.close();
         tasks.wait().await;
     }
@@ -208,6 +215,9 @@ impl IrohHost {
         self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;
+        if let Some(loopback) = self.loopback {
+            let _ = loopback.await;
+        }
         let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     }
 }

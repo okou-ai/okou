@@ -70,6 +70,28 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    fun failedWorkflowDeletionReportsTheErrorWhenRefreshRenamesTheWorkflow() {
+        openWorkflowDetail()
+        val fixture = app.fixture
+        val renamed = "Weekly payroll"
+        fixture.chats.interceptCommandPath("/api/workflows/$WORKFLOW_RELEASE", "DELETE") {
+            fixture.releaseTitle = renamed
+            errorResponse("CONFLICT", "Workflow changed", 409)
+        }
+        desc("Actions for Release checklist").performClick()
+        inMenu("Delete workflow").clickAndExpect { text("Delete").assertIsEnabled() }
+        text("Delete").performClick()
+
+        awaitAnyMatch(hasTestTag("workflow_detail_title") and hasText(renamed))
+        text("Delete").assertDoesNotExist()
+        val failure = str(WorkflowsR.string.workflow_change_failed)
+        awaitAnyMatch(hasText(failure) and !hasAnyAncestor(isDialog())).assertIsDisplayed()
+        desc("Actions for $renamed").performClick()
+        inMenu("Delete workflow").clickAndExpect { text("Delete").assertIsEnabled() }
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
     fun ownersCanReviewSharingAndCancelWorkflowDeletion() {
         openWorkflowDetail()
         desc("Actions for Release checklist").performClick()

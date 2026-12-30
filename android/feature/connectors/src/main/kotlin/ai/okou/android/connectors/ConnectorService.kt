@@ -1678,8 +1678,11 @@ class ConnectorService(
         }
     }
 
-    internal suspend fun deleteCustomConnector(id: String) {
-        transport.writeNoContent(service) { customConnectorDelete(it, id) }
+    internal suspend fun deleteCustomConnector(id: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(service) {
+            beforeWrite()
+            customConnectorDelete(it, id)
+        }
     }
 
     internal suspend fun pollDevice(

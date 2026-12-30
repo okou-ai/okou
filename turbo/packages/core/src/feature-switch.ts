@@ -15,11 +15,7 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import {
-  EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-  STAFF_ORG_ID_HASHES,
-  fnv1a,
-} from "./identity-hash";
+import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -54,12 +50,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Offer subscription and local computer setup on the developer onboarding link.",
     enabled: true,
   },
+  [FeatureSwitchKey.WorkflowAsSkills]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Show workflows as Skills in the app. Existing workflows and automations keep working.",
+    enabled: false,
+  },
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
     description:
       "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -76,26 +77,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.LocalCodingAgents]: {
     maintainer: "ethan@okou.ai",
     description: "Show Agent sessions above the home composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
-  [FeatureSwitchKey.KeepPanelOnNavigation]: {
-    maintainer: "ethan@okou.ai",
-    description: "Pin the right panel to keep it open across chats and pages.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WorkspaceSidebar]: {
+  [FeatureSwitchKey.WorkspaceMode]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Browse chats, connectors, devices and artifacts in a single desktop sidebar. Open details alongside your chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WorkspacePanelToggle]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show the right panel button and guide on Home, project and chat pages. Keep only Share in side chat headers.",
+      "Browse chats, connectors, devices and artifacts in one desktop sidebar. Toggle the right panel and pin it across chats and pages.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -182,8 +169,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Open chat images in a dialog or the sidebar and remember the last view.",
-    enabled: false,
-    enabledUserHashes: ["3723789b"],
+    enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -352,7 +338,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",
@@ -468,10 +454,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
-    enabledOrgIdHashes: [
-      ...STAFF_ORG_ID_HASHES,
-      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-    ],
   },
 };
 

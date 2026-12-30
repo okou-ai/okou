@@ -47,6 +47,51 @@ async fn payload_without_sender_confirmation_never_publishes() {
 }
 
 #[tokio::test]
+async fn large_file_commit_requires_an_exact_final_chunk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    let part = zstd::bulk::compress(&vec![0; CHUNK], 1).unwrap();
+    let short = zstd::bulk::compress(&[7; 4095], 1).unwrap();
+    let tail = zstd::bulk::compress(&[7; 4096], 1).unwrap();
+    for (length, bytes, valid) in [
+        (0, &[][..], false),
+        (4097, &[][..], false),
+        (4, &b"bad!"[..], false),
+        (short.len(), short.as_slice(), false),
+        (4096, &b"truncated"[..], false),
+        (tail.len(), tail.as_slice(), true),
+    ] {
+        fs::write(&path, b"old").unwrap();
+        let (mut peer, io) = duplex(4096);
+        for _ in 0..8 {
+            peer.write_u32(part.len() as u32).await.unwrap();
+            peer.write_all(&part).await.unwrap();
+        }
+        peer.write_u32(length as u32).await.unwrap();
+        peer.write_all(bytes).await.unwrap();
+        // A missing commit would reject even a correctly decoded tail.
+        frame::write_json(&mut peer, &COMMIT).await.unwrap();
+        peer.shutdown().await.unwrap();
+
+        let size = block::MAX_BYTES + 4096;
+        let result = receive(io, stage(&path).await, size, ATTRIBUTES).await;
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        if valid {
+            result.unwrap();
+            assert_eq!(reply, COMMITTED);
+            let data = fs::read(&path).unwrap();
+            assert_eq!(data.len() as u64, size);
+            assert_eq!(&data[block::MAX_BYTES as usize..], &[7; 4096]);
+        } else {
+            assert!(result.is_err());
+            assert!(reply.pointer("/failed/code").is_some());
+            assert_eq!(fs::read(&path).unwrap(), b"old");
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn cancelling_a_stalled_transfer_only_discards_its_own_stage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
@@ -284,8 +329,8 @@ async fn comparison_rejects_a_replaced_destination_before_replying() {
 async fn receiver_failure_unblocks_a_flow_controlled_sender() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");
-    fs::write(&path, b"contents").unwrap();
-    for consumed in [1, 8] {
+    for (size, consumed) in [(8, 1), (8, 8), (block::MAX_BYTES + 1, 5)] {
+        fs::File::create(&path).unwrap().set_len(size).unwrap();
         let source = LocalFile::open(&path).await.unwrap();
         let (mut peer, io) = duplex(1);
         let reject = async {

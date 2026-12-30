@@ -190,9 +190,8 @@ internal fun planComputersCatalog(
     sections: ComputersCatalogSections?,
     link: PhoneLink?,
     showConnect: Boolean,
-    hasStartupRecovery: Boolean,
 ): ComputersCatalogPlan {
-    val phoneEligible = link != null && showConnect && !hasStartupRecovery
+    val phoneEligible = link != null && showConnect
     val preparingPhone = phoneEligible && link == PhoneLink.Loading
     val showPhone = phoneEligible && link != PhoneLink.Loading
     val matchedPhone = link?.deviceIn(directory)
@@ -298,7 +297,6 @@ fun ComputersCatalogBody(
     onOpenChat: (String) -> Unit,
     onManageLimit: (() -> Boolean)?,
     modifier: Modifier = Modifier,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -314,8 +312,7 @@ fun ComputersCatalogBody(
         remember(directory.devices, directory.recentAccess, scope, query) {
             computersCatalogSections(directory, scope, query)
         }
-    val showCloudCard =
-        scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
+    val showCloudCard = scope == ComputersDirectoryScope.All && query.isEmpty()
     val input = LocalInputModeManager.current
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
@@ -327,7 +324,6 @@ fun ComputersCatalogBody(
             sections = sections,
             link = link,
             showConnect = showConnect,
-            hasStartupRecovery = startupRecovery != null,
         )
     val remoteSections = plan.remoteSections
     val connect: () -> Unit = { model?.openComputerSetup() }
@@ -347,7 +343,6 @@ fun ComputersCatalogBody(
     val showDirectorySkeleton =
         remoteSections == null &&
             (directory.directoryFailure == null || directory.directoryRefreshing) &&
-            startupRecovery == null &&
             key(scope, query) {
                 rememberContentPresentationSkeleton(
                     directory.directoryStartedAt,
@@ -424,7 +419,6 @@ fun ComputersCatalogBody(
             !showCloudCard &&
                 !plan.showPhone &&
                 !plan.preparingPhone &&
-                startupRecovery == null &&
                 remoteSections == null &&
                 directory.directoryFailure != null &&
                 !directory.directoryRefreshing
@@ -521,11 +515,6 @@ fun ComputersCatalogBody(
                         }
                     }
                     when {
-                        remoteSections == null && startupRecovery != null -> {
-                            item(key = "computers-recovery") {
-                                Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
-                            }
-                        }
                         remoteSections == null &&
                             directory.directoryFailure != null &&
                             !directory.directoryRefreshing -> {

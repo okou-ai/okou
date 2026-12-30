@@ -70,7 +70,6 @@
     "total": "Total tokens"
   },
   "appShell": {
-    "keepPanelOpen": "Keep panel open when switching chats or pages",
     "panelStart": {
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
@@ -80,6 +79,7 @@
       "sidebarTitle": "Open from the sidebar",
       "title": "Open in the right panel"
     },
+    "pinPanel": "Pin panel",
     "pwaNavigation": {
       "back": "Back",
       "backToChats": "Back to chats",
@@ -113,6 +113,7 @@
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
         "togglePanel": "Toggle right panel",
+        "togglePanelPin": "Pin / unpin panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },
@@ -162,7 +163,8 @@
         "organizationFallback": "Organization",
         "switch": "Switch workspace"
       }
-    }
+    },
+    "unpinPanel": "Unpin panel"
   },
   "artifacts": {
     "access": {
@@ -1475,6 +1477,7 @@
       },
       "lastRun": "Last run",
       "loadFailed": "Could not load automations",
+      "manualStart": "A manual run of this skill was requested.",
       "match": "Match",
       "matchSummary": {
         "allInboundMessages": "All inbound messages",
@@ -1508,6 +1511,7 @@
       "runsIn": "Runs in {{timezone}}",
       "save": "Save automation",
       "schedule": "Schedule",
+      "scheduledStart": "This skill started on schedule.",
       "starting": "Starting...",
       "status": "Status",
       "title": "Automations",
@@ -1808,8 +1812,11 @@
         "loading": "Loading workflows...",
         "manage": "Manage workflows",
         "newWorkflow": "New workflow",
+        "okouSkill": "Okou skill",
+        "personalSkill": "Personal skill",
         "showMore": "Show {{total}} more",
-        "title": "Workflows"
+        "title": "Workflows",
+        "workspaceSkill": "Workspace skill"
       }
     },
     "computerUse": {
@@ -2816,6 +2823,8 @@
       },
       "workflows": {
         "browse": "Browse workflows",
+        "inboxSkillPrompt": "Help me organize incoming Gmail by urgency and prepare reply drafts for messages that need a response. I will review and send the replies myself. Help me choose the inbox scope and sorting rules before turning it on.",
+        "invoicesSkillPrompt": "Help me file Gmail invoices in Google Drive when I apply an invoice label, with an optional Google Sheets log. Help me choose the label, destination folder, and file naming rules before turning it on.",
         "items": {
           "competitors": {
             "description": "Track pricing, product, and messaging changes with source links.",
@@ -6478,10 +6487,16 @@
       }
     },
     "paidTools": {
-      "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
-      "descriptionWithNativeFallback": "These tools use built-in credits automatically when needed. Turn one off to stop using Okou's tool; supported subscriptions may still use their own.",
+      "catalogError": "Some tools could not be loaded.",
+      "covers": "Covers {{platforms}}",
+      "description": "Okou picks these up when a task needs one. They use your credits.",
       "disabledForCreation": "{{tool}} is off for you",
-      "imageGenerationDescription": "Generate images with Okou credits. When off, supported subscriptions use their own image tool.",
+      "groups": {
+        "customers": "Customers and markets",
+        "everyday": "Everyday",
+        "growth": "Growth and competitors",
+        "more": "More tools"
+      },
       "imageModel": {
         "flux": "Product photos and detailed textures",
         "gptImage": "Complex layouts and detailed prompts",
@@ -6499,19 +6514,23 @@
       "loadError": "Your tool settings could not be loaded.",
       "loading": "Loading your tool settings…",
       "openSettings": "Open settings",
+      "retry": "Try again",
       "saveError": "Your change was not saved.",
       "saving": "Saving…",
       "title": "Built-in tools",
       "tools": {
         "image-generation": {
           "description": "Create images with built-in models.",
-          "name": "Image generation"
+          "name": "Image generation",
+          "offDescription": "Supported subscriptions still use their own image tool."
         },
         "web-search": {
           "description": "Find current information on the web.",
-          "name": "Web search"
+          "name": "Web search",
+          "offDescription": "Supported subscriptions still use their own web search."
         }
-      }
+      },
+      "viewUsage": "View usage"
     },
     "preferences": {
       "appearance": {
@@ -7107,6 +7126,240 @@
     "title": "Terminal",
     "unavailable": "Cannot open this terminal. Choose another or end an unused session."
   },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "Skills"
+        },
+        "rail": {
+          "workflows": "Skills"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "Reusable team skills & webhooks"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "Edit this automation."
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "Advanced skills"
+          },
+          "summary": "Reuse a task or automate it",
+          "triggers": {
+            "eventPrompt": "Help me set up {{task}} using {{source}}. Flow: {{event}} → {{action}} → {{result}}. Ask which source, filters and output destination to use. Prepare a draft skill and confirm the setup before enabling it."
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "Search actions and skills…"
+        },
+        "workflows": {
+          "loading": "Loading skills...",
+          "manage": "Manage skills",
+          "newWorkflow": "New skill",
+          "title": "Skills"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "Skill"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "Skill"
+        },
+        "removeWorkflow": "Remove skill template {{title}}"
+      },
+      "workflows": {
+        "named": "Skill {{title}}",
+        "open": "Open skill {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "Other members will lose access. Their skills may stop working."
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "Back to skills"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "Back to skills"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily web research pipeline"
+            }
+          }
+        }
+      },
+      "description": "Click any card to start a conversation. It could become an on-demand task, a skill that runs automatically, or a subagent."
+    },
+    "onboarding": {
+      "sourcesFirst": {
+        "skills": {
+          "importedCopy": "Imported as a private skill."
+        }
+      }
+    },
+    "settings": {
+      "export": {
+        "description": "Download your chats, memory, instructions, and accessible skill instructions in {{assistantName}}.",
+        "scope": {
+          "filesExcluded": "Artifact, attachment, and skill supporting files are not included.",
+          "workflowInstructions": "Instructions for skills you can access"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "Browse skills"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Run this skill when a Google Calendar event is cancelled.",
+          "addDescriptionCreated": "Run this skill when a new Google Calendar event is created.",
+          "addDescriptionUpdated": "Run this skill when a Google Calendar event is updated."
+        },
+        "chat": {
+          "addDescription": "Run this skill when a run in the watched chat thread finishes.",
+          "runFinishedDescription": "Run when a run in one of your chat threads finishes."
+        },
+        "common": {
+          "chooseAutomation": "Choose an automation to start this skill.",
+          "noAutomationsDescription": "Add an automation to run this skill on a schedule or when an event occurs."
+        },
+        "forms": {
+          "addDescription": "Run this skill when the selected Google Form receives a new response."
+        },
+        "github": {
+          "addWebhookDescription": "Run this skill when a matching GitHub webhook event arrives.",
+          "addWorkflowDescription": "Run this skill when a matching GitHub Actions workflow run completes."
+        },
+        "gmail": {
+          "addLabelDescription": "Run this skill when a named Gmail label is applied.",
+          "addMessageDescription": "Run this skill when a matching message arrives.",
+          "newMessageDescription": "Run this skill from matching email."
+        },
+        "meet": {
+          "addDescription": "Run this skill when Google Meet finishes generating a transcript for a meeting organized by the connected Google Meet account."
+        },
+        "notion": {
+          "childPageDialogDescription": "Run this skill when a direct child page is created under a Notion page.",
+          "contentUpdatedDialogDescription": "Run this skill when a Notion page content update settles.",
+          "databaseItemDialogDescription": "Run this skill when a page is added to a Notion database."
+        },
+        "schedule": {
+          "addIntervalDescription": "Choose how often this skill should run.",
+          "addOnceDescription": "Choose the date and time for this skill to run once.",
+          "addScheduleDescription": "Choose when this skill should run.",
+          "frequencyIntervalDescription": "Run this skill on a fixed interval.",
+          "frequencyOnceDescription": "Run this skill once at a date and time.",
+          "frequencyScheduleDescription": "Run this skill from a time rule."
+        },
+        "webhook": {
+          "addDescription": "Create a signed endpoint for this skill.",
+          "createDescription": "Run this skill from a signed POST.",
+          "upgrade": {
+            "benefitDescription": "Create signed endpoints that start skills from external systems.",
+            "benefitTitle": "Secure webhook automations"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "Delete skill",
+        "workflow": "Skill",
+        "workflows": "Skills"
+      },
+      "detail": {
+        "access": {
+          "help": "Choose who can use and edit this skill.",
+          "ownerHelp": "Only you can change access or delete this skill.",
+          "sharedHelp": "Only the owner can change access or delete this skill."
+        },
+        "delete": {
+          "dangerDescription": "Delete this skill and its automations. This action cannot be undone.",
+          "description": "This is a dangerous operation. Deleting this skill also deletes every automation bound to it, including automations other users created.",
+          "title": "Delete skill"
+        },
+        "files": {
+          "aria": "Skill files",
+          "fileContent": "Skill file content",
+          "instruction": "Skill instruction",
+          "instructionPlaceholder": "Write skill instructions...",
+          "uploadAria": "Upload skill files"
+        },
+        "metadata": {
+          "aria": "Skill metadata",
+          "nameHelp": "Shown in skill lists and when choosing a skill.",
+          "namePlaceholder": "Skill name",
+          "saved": "Skill saved",
+          "slugHelp": "Lowercase letters, numbers, and - only. Use {{command}} in chat to use this skill.",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "Skill not found.",
+        "sectionNavigation": "Skill details section",
+        "visibility": {
+          "confirmDescription": "This is a dangerous operation. While this skill is private, automations other members built on it stop running.",
+          "confirmTitle": "Make this skill private?"
+        }
+      },
+      "editor": {
+        "footer": "Edit the instructions for this skill.",
+        "placeholder": "Write instructions for this skill…"
+      },
+      "list": {
+        "directoryDescription": "A skill tells Okou how to do a task. Run it on demand or add an automation to decide when it runs.",
+        "empty": {
+          "all": "Describe a task in chat or ask Okou to save what worked as a skill."
+        },
+        "filter": "Filter skills",
+        "noResults": "No matching skills",
+        "noWorkflows": "No skills",
+        "search": "Search skills…",
+        "sort": {
+          "label": "Sort skills"
+        },
+        "title": "Skills"
+      },
+      "skillImport": {
+        "description": "Run this prompt where you keep your skills. Imported skills are private by default.",
+        "viewWorkflows": "View skills"
+      },
+      "workspace": {
+        "copyDescription": "Create your own private skill in this workspace. Only your automations are copied.",
+        "copyExists": "You already have a private skill with this name. Open it to keep working.",
+        "descriptionHelp": "Tell Okou when to use this skill."
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "When a pull request opens, run a skill to prepare a review checklist."
+      }
+    }
+  },
   "workflows": {
     "automations": {
       "calendar": {
@@ -7671,6 +7924,7 @@
       "ownerLoading": "Loading author…",
       "ownerUnavailable": "Author unavailable",
       "search": "Search workflows…",
+      "skillsIntroduction": "Workflows are now Skills. Your instructions and automations are unchanged. Run a skill anytime or add an automation to run it on a schedule or event.",
       "sort": {
         "alphabetical": "Alphabetical",
         "created": "Newest created",

@@ -9,11 +9,8 @@ import {
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
-import {
-  panelPinEnabled$,
-  panelPinned$,
-  togglePanelPin$,
-} from "../../signals/route.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { panelPinned$, togglePanelPin$ } from "../../signals/route.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
@@ -64,25 +61,43 @@ export function WorkspacePanelToggle({
 
 function WorkspacePanelPin() {
   const { t } = useTranslation();
-  const enabled = useGet(panelPinEnabled$);
+  const enabled = useGet(desktopWorkspaceMode$);
   const pinned = useGet(panelPinned$);
   const toggle = useSet(togglePanelPin$);
   if (!enabled) {
     return null;
   }
+  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin;
+  const label = t(($) => {
+    return $.appShell.pinPanel;
+  });
   return (
-    <PanelAction
-      aria-label={t(($) => {
-        return $.appShell.keepPanelOpen;
-      })}
-      aria-pressed={pinned}
-      className={CHAT_HEADER_OPEN_CLASS}
-      onClick={() => {
-        toggle();
-      }}
-    >
-      <Pin fill={pinned ? "currentColor" : "none"} />
-    </PanelAction>
+    <ShortcutTooltipGroup
+      items={[
+        {
+          shortcut: shortcut.binding,
+          tooltip: pinned
+            ? t(($) => {
+                return $.appShell.unpinPanel;
+              })
+            : label,
+          trigger: (
+            <PanelAction
+              showTooltip={false}
+              aria-label={label}
+              aria-pressed={pinned}
+              aria-keyshortcuts={shortcut.ariaKeyShortcuts}
+              className={CHAT_HEADER_OPEN_CLASS}
+              onClick={() => {
+                toggle();
+              }}
+            >
+              <Pin fill={pinned ? "currentColor" : "none"} />
+            </PanelAction>
+          ),
+        },
+      ]}
+    />
   );
 }
 

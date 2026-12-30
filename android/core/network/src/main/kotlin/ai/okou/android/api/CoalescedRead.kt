@@ -20,8 +20,9 @@ fun rerunWhileRetriesRemain(remainingRetries: Int): Boolean = remainingRetries >
  * cancels and restarts without a transient [onFinish] flicker, and [cancel] stops the active burst.
  *
  * Workspace-session failures and access denials clear any queued trailing rerun so authorization
- * loss stops cleanly. Other failures defer [onFailure] until the queued refresh settles. A caller
- * can use [rerunPendingOnFailure] to drop that refresh based on the remaining retry budget.
+ * loss stops cleanly. By default, a queued refresh can follow a success or an early failure, but
+ * the final failure settles the read. Override [rerunPendingOnFailure] only for distinct demand or
+ * a stricter failure policy.
  */
 class CoalescedRead<T : Any>(
     private val scope: CoroutineScope,
@@ -33,7 +34,8 @@ class CoalescedRead<T : Any>(
     private val onFinish: () -> Unit = {},
     private val onSessionFailure: (Exception) -> Unit = {},
     private val isAccessDenied: (Exception) -> Boolean = Throwable::isAccessDeniedFailure,
-    private val rerunPendingOnFailure: (remainingRetries: Int) -> Boolean = { true },
+    private val rerunPendingOnFailure: (remainingRetries: Int) -> Boolean =
+        ::rerunWhileRetriesRemain,
     private val retryDelay: (Exception, Int) -> Long? = { error, retries ->
         error.boundedApiRetryDelayMillis(retries)
     },

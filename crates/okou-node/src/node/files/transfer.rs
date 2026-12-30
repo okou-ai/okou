@@ -1,5 +1,6 @@
 //! Streaming transfers over an authenticated svc:fs upgrade.
 
+mod block;
 mod stream;
 pub mod tree;
 

@@ -11,6 +11,45 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.131.1](https://github.com/okou-ai/okou/compare/api-v3.131.0...api-v3.131.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **api:** keep converted drive uploads stable across approvals ([#61187](https://github.com/okou-ai/okou/issues/61187)) ([513d5b9](https://github.com/okou-ai/okou/commit/513d5b9cf6a9b4b154b1b7de0763f96e4e9c0cd7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1066.0
+    * @okouai/db bumped to 3.58.6
+    * @okouai/pi-agent-runtime bumped to 1.59.105
+
+## [3.131.0](https://github.com/okou-ai/okou/compare/api-v3.130.4...api-v3.131.0) (2026-12-30)
+
+
+### Features
+
+* render subscription sign-in with ghostty and release google ai ([#61400](https://github.com/okou-ai/okou/issues/61400)) ([17c4182](https://github.com/okou-ai/okou/commit/17c41824e801514dede69be069af40104d004720))
+
+
+### Bug Fixes
+
+* **core:** return chat forms to beta ([#61422](https://github.com/okou-ai/okou/issues/61422)) ([66c67b9](https://github.com/okou-ai/okou/commit/66c67b9d7a84563e183969086592bfabe327e3f1))
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.127.0
+    * @okouai/core bumped to 8.1065.0
+    * @okouai/db bumped to 3.58.5
+    * @okouai/pi-agent-runtime bumped to 1.59.104
+
 ## [3.130.4](https://github.com/okou-ai/okou/compare/api-v3.130.3...api-v3.130.4) (2026-12-30)
 
 

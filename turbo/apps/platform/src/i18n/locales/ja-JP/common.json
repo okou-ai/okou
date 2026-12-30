@@ -70,7 +70,6 @@
     "total": "合計トークン数"
   },
   "appShell": {
-    "keepPanelOpen": "チャットやページを切り替えてもパネルを開いたままにする",
     "panelStart": {
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
@@ -80,6 +79,7 @@
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
     },
+    "pinPanel": "パネルをピン留め",
     "pwaNavigation": {
       "back": "戻る",
       "backToChats": "チャット一覧に戻る",
@@ -113,6 +113,7 @@
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
         "togglePanel": "右パネルの表示切り替え",
+        "togglePanelPin": "パネルのピン留め／解除",
         "togglePin": "チャットをピン留め／解除する",
         "toggleSidebar": "サイドバーの切り替え"
       },
@@ -162,7 +163,8 @@
         "organizationFallback": "組織",
         "switch": "ワークスペースを切り替える"
       }
-    }
+    },
+    "unpinPanel": "パネルのピン留めを解除"
   },
   "artifacts": {
     "access": {
@@ -1471,6 +1473,7 @@
       },
       "lastRun": "最後の実行",
       "loadFailed": "オートメーションを読み込めませんでした",
+      "manualStart": "このスキルの手動実行がリクエストされました。",
       "match": "一致",
       "matchSummary": {
         "allInboundMessages": "すべての受信メッセージ",
@@ -1504,6 +1507,7 @@
       "runsIn": "{{timezone}} で実行",
       "save": "オートメーションの保存",
       "schedule": "スケジュール",
+      "scheduledStart": "このスキルはスケジュールどおりに開始されました。",
       "starting": "開始中...",
       "status": "ステータス",
       "title": "オートメーション",
@@ -1803,8 +1807,11 @@
         "loading": "ワークフローを読み込んでいます...",
         "manage": "ワークフローを管理",
         "newWorkflow": "新しいワークフロー",
+        "okouSkill": "Okou スキル",
+        "personalSkill": "個人スキル",
         "showMore": "さらに {{total}} 件を表示",
-        "title": "ワークフロー"
+        "title": "ワークフロー",
+        "workspaceSkill": "ワークスペースのスキル"
       }
     },
     "computerUse": {
@@ -2796,6 +2803,8 @@
       },
       "workflows": {
         "browse": "ワークフローを見る",
+        "inboxSkillPrompt": "Gmail の受信メールを緊急度順に整理し、返信が必要なメールには下書きを用意してください。内容の確認と送信は私が行います。有効にする前に、対象メールの範囲と振り分けルールを私に確認してください。",
+        "invoicesSkillPrompt": "Gmail でメールに請求書用のラベルを付けたら、請求書を Google Drive に保存してください。Google Sheets にも記録するかどうかを私に聞いてください。有効にする前に、使用するラベル、保存先フォルダ、ファイル名のルールを私に確認してください。",
         "items": {
           "competitors": {
             "description": "価格や機能、訴求内容の変化を出典リンク付きで確認できます。",
@@ -6449,10 +6458,16 @@
       }
     },
     "paidTools": {
-      "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
-      "descriptionWithNativeFallback": "これらのツールは必要に応じて組み込みクレジットを自動で使用します。オフにすると Okou のツールは使われませんが、対応するサブスクリプションでは独自のツールを使用できます。",
+      "catalogError": "一部のツールを読み込めませんでした。",
+      "covers": "対象：{{platforms}}",
+      "description": "Okou はタスクに必要なときにこれらのツールを自動で使い、クレジットを消費します。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
-      "imageGenerationDescription": "Okou クレジットで画像を生成します。オフにすると、対応するサブスクリプションでは独自の画像ツールを使用します。",
+      "groups": {
+        "customers": "顧客と市場",
+        "everyday": "日常",
+        "growth": "マーケティングと競合",
+        "more": "その他のツール"
+      },
       "imageModel": {
         "flux": "素材の質感を生かした商品写真や広告",
         "gptImage": "複雑な構図や細かなレイアウトの指定",
@@ -6470,19 +6485,23 @@
       "loadError": "ツールの設定を読み込めませんでした。",
       "loading": "ツールの設定を読み込み中…",
       "openSettings": "設定を開く",
+      "retry": "再試行",
       "saveError": "変更を保存できませんでした。",
       "saving": "保存中…",
       "title": "組み込みツール",
       "tools": {
         "image-generation": {
           "description": "組み込みモデルで画像を生成します。",
-          "name": "画像生成"
+          "name": "画像生成",
+          "offDescription": "対応するサブスクリプションでは、引き続き独自の画像ツールを使用します。"
         },
         "web-search": {
           "description": "ウェブで最新の情報を検索します。",
-          "name": "ウェブ検索"
+          "name": "ウェブ検索",
+          "offDescription": "対応するサブスクリプションでは、引き続き独自のウェブ検索を使用します。"
         }
-      }
+      },
+      "viewUsage": "使用量を見る"
     },
     "preferences": {
       "appearance": {
@@ -7077,6 +7096,240 @@
     "title": "ターミナル",
     "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。"
   },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "スキル"
+        },
+        "rail": {
+          "workflows": "スキル"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "チーム共有スキルと Webhook 起動"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "このオートメーションを編集します。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "高度なスキル"
+          },
+          "summary": "タスクを再利用または自動化",
+          "triggers": {
+            "eventPrompt": "{{source}} を使って「{{task}}」を設定してください。流れ：{{event}} → {{action}} → {{result}}。対象のソース、絞り込み条件、出力先を確認し、スキルの下書きを作成してください。設定を確認してから有効にしてください。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "操作やスキルを検索…"
+        },
+        "workflows": {
+          "loading": "スキルを読み込んでいます...",
+          "manage": "スキルを管理",
+          "newWorkflow": "新しいスキル",
+          "title": "スキル"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "スキル"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "スキル"
+        },
+        "removeWorkflow": "スキル テンプレート {{title}} を削除します"
+      },
+      "workflows": {
+        "named": "スキル {{title}}",
+        "open": "スキル {{title}} を開く"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "他のメンバーはアクセスできなくなり、スキルが停止する場合があります。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "スキルに戻る"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "スキルに戻る"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily ウェブリサーチパイプライン"
+            }
+          }
+        }
+      },
+      "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なスキル、またはサブエージェントになる可能性があります。"
+    },
+    "onboarding": {
+      "sourcesFirst": {
+        "skills": {
+          "importedCopy": "非公開のスキルとしてインポートしました。"
+        }
+      }
+    },
+    "settings": {
+      "export": {
+        "description": "{{assistantName}} のチャット、メモリー、指示、アクセス可能なスキルの指示をダウンロードします。",
+        "scope": {
+          "filesExcluded": "アーティファクト、添付ファイル、スキルの補助ファイルは含まれません。",
+          "workflowInstructions": "アクセス可能なスキルの指示"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "スキルを見る"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Google Calendar イベントがキャンセルされたときに、このスキルを実行します。",
+          "addDescriptionCreated": "新しい Google Calendar イベントが作成されたときに、このスキルを実行します。",
+          "addDescriptionUpdated": "Google Calendar イベントが更新されたときにこのスキルを実行します。"
+        },
+        "chat": {
+          "addDescription": "監視されているチャット スレッドの実行が終了したら、このスキルを実行します。",
+          "runFinishedDescription": "チャット スレッドの 1 つでの実行が終了したときに実行します。"
+        },
+        "common": {
+          "chooseAutomation": "このスキルを開始するにはオートメーションを選択してください。",
+          "noAutomationsDescription": "オートメーションを追加して、指定した日時やイベントの発生時にこのスキルを実行します。"
+        },
+        "forms": {
+          "addDescription": "選択した Google フォームに新しい回答が届いたときに、このスキルを実行します。"
+        },
+        "github": {
+          "addWebhookDescription": "一致する GitHub Webhook イベントが到着したときに、このスキルを実行します。",
+          "addWorkflowDescription": "一致する GitHub Actions ワークフローの実行が完了したら、このスキルを実行します。"
+        },
+        "gmail": {
+          "addLabelDescription": "名前付き Gmail ラベルが適用されるときに、このスキルを実行します。",
+          "addMessageDescription": "一致するメッセージが到着したら、このスキルを実行します。",
+          "newMessageDescription": "一致するメールからこのスキルを実行します。"
+        },
+        "meet": {
+          "addDescription": "Google Meet が、接続されている Google Meet アカウントによって開催された会議のトランスクリプトの生成を完了したときに、このスキルを実行します。"
+        },
+        "notion": {
+          "childPageDialogDescription": "直接の子ページが Notion ページの下に作成されるときに、このスキルを実行します。",
+          "contentUpdatedDialogDescription": "Notion ページ コンテンツの更新が完了したら、このスキルを実行します。",
+          "databaseItemDialogDescription": "ページが Notion データベースに追加されるときに、このスキルを実行します。"
+        },
+        "schedule": {
+          "addIntervalDescription": "このスキルを実行する頻度を選択します。",
+          "addOnceDescription": "このスキルを 1 回実行する日時を選択します。",
+          "addScheduleDescription": "このスキルをいつ実行するかを選択します。",
+          "frequencyIntervalDescription": "このスキルは一定の間隔で実行します。",
+          "frequencyOnceDescription": "このスキルは、指定した日時に 1 回実行します。",
+          "frequencyScheduleDescription": "このスキルを時間ルールから実行します。"
+        },
+        "webhook": {
+          "addDescription": "このスキルの署名付きエンドポイントを作成します。",
+          "createDescription": "このスキルは署名付き POST から実行します。",
+          "upgrade": {
+            "benefitDescription": "外部システムからスキルを開始する署名付きエンドポイントを作成します。",
+            "benefitTitle": "安全な受信スキルのオートメーション"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "スキルの削除",
+        "workflow": "スキル",
+        "workflows": "スキル"
+      },
+      "detail": {
+        "access": {
+          "help": "このスキルを使用・編集できるユーザーを選択します。",
+          "ownerHelp": "アクセス権の変更と削除ができるのは自分だけです。",
+          "sharedHelp": "アクセス権の変更と削除ができるのは所有者だけです。"
+        },
+        "delete": {
+          "dangerDescription": "このスキルとそのオートメーションを削除します。この操作は元に戻すことができません。",
+          "description": "これは危険な操作です。このスキルを削除すると、他のユーザーが作成したオートメーションを含む、スキルにバインドされているすべてのオートメーションも削除されます。",
+          "title": "スキルの削除"
+        },
+        "files": {
+          "aria": "スキルファイル",
+          "fileContent": "スキルファイルの内容",
+          "instruction": "スキルの指示",
+          "instructionPlaceholder": "スキルの指示を書きます...",
+          "uploadAria": "スキルファイルをアップロードする"
+        },
+        "metadata": {
+          "aria": "スキルメタデータ",
+          "nameHelp": "スキル リストおよびスキルの選択時に表示されます。",
+          "namePlaceholder": "スキル名",
+          "saved": "スキルが保存されました",
+          "slugHelp": "小文字、数字、および - のみ。このスキルを使用するには、チャットで {{command}} を使用します。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "スキルが見つかりません。",
+        "sectionNavigation": "スキル詳細セクション",
+        "visibility": {
+          "confirmDescription": "これは危険な操作です。このスキルは非公開ですが、その上に構築された他のメンバーのオートメーションは実行を停止します。",
+          "confirmTitle": "このスキルを非公開にしますか？"
+        }
+      },
+      "editor": {
+        "footer": "このスキルの指示を編集します。",
+        "placeholder": "このスキルの指示を入力…"
+      },
+      "list": {
+        "directoryDescription": "スキルは、タスクの進め方を Okou に伝えます。必要なときに実行することも、オートメーションで実行のタイミングを指定することもできます。",
+        "empty": {
+          "all": "チャットでタスクを説明するか、うまくいった手順をスキルとして保存するよう Okou に頼んでください。"
+        },
+        "filter": "スキルを絞り込む",
+        "noResults": "一致するスキルがありません",
+        "noWorkflows": "スキルなし",
+        "search": "スキルを検索…",
+        "sort": {
+          "label": "スキルの並べ替え"
+        },
+        "title": "スキル"
+      },
+      "skillImport": {
+        "description": "スキルを保存しているアプリでこのプロンプトを実行してください。インポートしたスキルは初期設定では非公開です。",
+        "viewWorkflows": "スキルを表示"
+      },
+      "workspace": {
+        "copyDescription": "このワークスペースに自分専用の非公開スキルを作成します。コピーされるのは自分のオートメーションのみです。",
+        "copyExists": "同じ名前の非公開スキルが既にあります。開いて作業を続けてください。",
+        "descriptionHelp": "このスキルを使うタイミングを Okou に伝えてください。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "プルリクエストが開かれたときに、レビュー用のチェックリストを作るスキルを実行できます。"
+      }
+    }
+  },
   "workflows": {
     "automations": {
       "calendar": {
@@ -7641,6 +7894,7 @@
       "ownerLoading": "作成者を読み込み中…",
       "ownerUnavailable": "作成者情報を取得できません",
       "search": "ワークフローを検索…",
+      "skillsIntroduction": "ワークフローは「スキル」に名称が変わりました。既存の内容や自動化はそのままです。スキルはいつでも実行でき、スケジュールやイベントに合わせて自動化できます。",
       "sort": {
         "alphabetical": "アルファベット順",
         "created": "作成日時が新しい順",
