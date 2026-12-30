@@ -2296,70 +2296,61 @@ interface NormalSendBootstrap {
   readonly context: AgentRunContextSignals;
   readonly existingThread: Promise<ExistingSendThreadRow | null> | undefined;
   readonly inputId: string;
-  readonly authorize: ReturnType<
-    (typeof prepareNormalSendAuthorization$)["write"]
-  >;
+  readonly authorize: ReturnType<typeof prepareNormalSendAuthorization>;
   readonly attachmentRecords?: IncomingAttachmentRecords;
   readonly attachments?: NormalSendAttachmentPreparation;
 }
 
-const prepareNormalSendAuthorization$ = command(
-  (
-    { get },
-    args: Pick<NormalSendArgs, "auth" | "body"> & {
-      readonly templates: readonly LiveGenerationTemplate[];
-      readonly context: AgentRunContextSignals;
-      readonly existingThread:
-        Promise<ExistingSendThreadRow | null> | undefined;
-      readonly chatRunSource: NormalSendChatRunSourceRead;
-      readonly attachmentRecords: IncomingAttachmentRecords | undefined;
-    },
-    signal: AbortSignal,
-  ) => {
-    return settleIncludingAbort(async () => {
-      const { chatRunSource, attachmentRecords } = args;
-      const existing = await args.existingThread;
-      signal.throwIfAborted();
-      if (args.body.threadId !== undefined && !existing) {
-        return notFound("Chat thread not found");
-      }
-      const resolvedSource = await chatRunSource;
-      signal.throwIfAborted();
-      if (existing?.isPlatformTaskThread) {
-        return forbidden(PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE);
-      }
-      if (!resolvedSource.ok) {
-        throw resolvedSource.error;
-      }
-      const source = resolvedSource.value;
-      if ("response" in source) {
-        return source.response;
-      }
-      const invalidTemplate = invalidGenerationTemplateSelection(
-        args.templates,
-      );
-      if (invalidTemplate) {
-        return invalidTemplate;
-      }
-      if (attachmentRecords?.voiceIds.length) {
-        const voiceError = await validateIncomingVoiceClips(
-          args.auth,
-          attachmentRecords,
-          signal,
-        );
-        signal.throwIfAborted();
-        if (voiceError) {
-          return voiceError;
-        }
-      }
-      return {
-        chatRunSource: source.source,
-        sourceNodeAccess: source.sourceNodeAccess,
-        sourceAutonomyBudget: source.sourceAutonomyBudget,
-      };
-    });
+function prepareNormalSendAuthorization(
+  args: Pick<NormalSendArgs, "auth" | "body"> & {
+    readonly templates: readonly LiveGenerationTemplate[];
+    readonly existingThread: Promise<ExistingSendThreadRow | null> | undefined;
+    readonly chatRunSource: NormalSendChatRunSourceRead;
+    readonly attachmentRecords: IncomingAttachmentRecords | undefined;
   },
-);
+  signal: AbortSignal,
+) {
+  return settleIncludingAbort(async () => {
+    const { chatRunSource, attachmentRecords } = args;
+    const existing = await args.existingThread;
+    signal.throwIfAborted();
+    if (args.body.threadId !== undefined && !existing) {
+      return notFound("Chat thread not found");
+    }
+    const resolvedSource = await chatRunSource;
+    signal.throwIfAborted();
+    if (existing?.isPlatformTaskThread) {
+      return forbidden(PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE);
+    }
+    if (!resolvedSource.ok) {
+      throw resolvedSource.error;
+    }
+    const source = resolvedSource.value;
+    if ("response" in source) {
+      return source.response;
+    }
+    const invalidTemplate = invalidGenerationTemplateSelection(args.templates);
+    if (invalidTemplate) {
+      return invalidTemplate;
+    }
+    if (attachmentRecords?.voiceIds.length) {
+      const voiceError = await validateIncomingVoiceClips(
+        args.auth,
+        attachmentRecords,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (voiceError) {
+        return voiceError;
+      }
+    }
+    return {
+      chatRunSource: source.source,
+      sourceNodeAccess: source.sourceNodeAccess,
+      sourceAutonomyBudget: source.sourceAutonomyBudget,
+    };
+  });
+}
 
 const startNormalSendAttachmentPreparation$ = command(
   (
@@ -2379,8 +2370,7 @@ const startNormalSendAttachmentPreparation$ = command(
       args.auth,
       signal,
     );
-    const authorize = set(
-      prepareNormalSendAuthorization$,
+    const authorize = prepareNormalSendAuthorization(
       { ...args, attachmentRecords },
       signal,
     );
