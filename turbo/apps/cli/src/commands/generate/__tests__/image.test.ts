@@ -1576,7 +1576,7 @@ describe("okou generate image command", () => {
     expect(helpOutput).toContain("--compression <0-100>");
     expect(helpOutput).toContain("Moderation strictness: auto or low");
     expect(helpOutput).toContain(
-      "Uses DashScope for Qwen Image 3.5 and fal.ai for the other models",
+      "Uses fal.ai for the current built-in image models",
     );
     expect(helpOutput).toContain("--seed");
     expect(helpOutput).toContain("--safety-tolerance");

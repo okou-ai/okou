@@ -6,7 +6,6 @@ import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
-import { advanceQwenImages$ } from "../services/qwen-image.service";
 import { getBuiltInGenerationJob$ } from "../services/built-in-generation.service";
 
 const builtInGenerationNotFound = notFound("Built-in generation not found");
@@ -34,24 +33,25 @@ const getBuiltInGenerationInner$ = command(
   },
 );
 
-// GET stays read-only. Only the authenticated owner can advance a pending
-// DashScope job. Webhook-driven generations have no matching poll job.
+// Kept as a read-only alias while installed CLI versions still call /reconcile
+// for explicit `--refresh` checks; remove once CLI no longer calls this route.
 const reconcileBuiltInGenerationInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const { orgId, userId } = get(organizationAuthContext$);
-    const { generationId } = get(reconcilePathParams$);
-    const owner = { orgId, userId, generationId };
-    let job = await set(getBuiltInGenerationJob$, owner, signal);
-    if (
-      job?.status === "running" &&
-      job.type === "image" &&
-      (await set(advanceQwenImages$, generationId, signal))
-    ) {
-      job = await set(getBuiltInGenerationJob$, owner, signal);
+    const auth = get(organizationAuthContext$);
+    const params = get(reconcilePathParams$);
+    const job = await set(
+      getBuiltInGenerationJob$,
+      {
+        generationId: params.generationId,
+        orgId: auth.orgId,
+        userId: auth.userId,
+      },
+      signal,
+    );
+    if (!job) {
+      return builtInGenerationNotFound;
     }
-    return job
-      ? { status: 200 as const, body: job }
-      : builtInGenerationNotFound;
+    return { status: 200 as const, body: job };
   },
 );
 

@@ -605,10 +605,7 @@ const postFalBuiltInGenerationWebhook$ = command(
       params.generationId,
       signal,
     );
-    if (
-      !job ||
-      readBuiltInGenerationRequestInternal(job.request).provider === "dashscope"
-    ) {
+    if (!job) {
       L.debug("Fal built-in generation webhook ignored inactive job", {
         generationId: params.generationId,
         visualKey: query.visualKey,

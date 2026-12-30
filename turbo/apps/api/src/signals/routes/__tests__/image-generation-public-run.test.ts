@@ -682,7 +682,7 @@ test(
 );
 
 test(
-  "a dispatched Qwen Run keeps its provider and price after the workspace switches to 3.5",
+  "a dispatched Qwen Run keeps its fal endpoint and price after the member switches to 3.5",
   { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const model = "alibaba/qwen-image-3/text-to-image";
@@ -693,10 +693,27 @@ test(
         qwenImage35: true,
       },
     );
-    mockEnv("DASHSCOPE_API_KEY", undefined);
-    const fromMember = await accept(image.submit({}, image.session()), [503]);
-    expect(fromMember.body.error.code).toBe("NOT_CONFIGURED");
+    const fromMember = await accept(image.submit({}, image.session()), [202]);
     const { body } = await accept(image.submit(), [202]);
+    expect(
+      image.requests.map(({ path }) => {
+        return path;
+      }),
+    ).toStrictEqual([
+      "/alibaba/qwen-image-3.5/text-to-image",
+      "/alibaba/qwen-image-3/text-to-image",
+    ]);
+    await image.settle(fromMember.body.generationId, successfulImage());
+    await expect(
+      readGeneration(image, fromMember.body.generationId, image.session()),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: {
+        model: "alibaba/qwen-image-3.5",
+        provider: "fal",
+        creditsCharged: 12,
+      },
+    });
     await image.settle(body.generationId, successfulImage());
     await expect(
       readGeneration(image, body.generationId),

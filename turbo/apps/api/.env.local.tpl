@@ -113,9 +113,6 @@ DEV_MODEL_OPENROUTER_KEY=op://Development/openrouter/Section_ak7dvythmldarvk4dod
 
 # Optional: fal media generation
 FAL_KEY=op://Development/fal/FAL_KEY
-# Qwen Image 3.5 uses an International workspace in Singapore.
-DASHSCOPE_API_KEY=
-DASHSCOPE_WORKSPACE_ID=
 
 
 # Optional: Airtable OAuth Connector

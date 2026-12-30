@@ -1,4 +1,3 @@
-import { advanceQwenImages$ } from "../services/qwen-image.service";
 import { processPendingCompletionPushes$ } from "../services/completion-push.service";
 import { processHostedDomainChecks$ } from "../services/hosted-domain-verification-jobs.service";
 import { recoverLinkApprovalWorkflows$ } from "../services/link-approval-workflow.service";
@@ -14,12 +13,7 @@ const process$ = cronBoundedRoute(
     const domainChecks = await set(processHostedDomainChecks$, workSignal);
     workSignal.throwIfAborted();
     const pushes = await set(processPendingCompletionPushes$, workSignal);
-    workSignal.throwIfAborted();
-    const images = await set(advanceQwenImages$, undefined, workSignal);
-    return {
-      processed: approvals + domainChecks + pushes + images,
-      cleaned: 0,
-    };
+    return { processed: approvals + domainChecks + pushes, cleaned: 0 };
   }),
 );
 

@@ -1,8 +1,9 @@
-import { settle } from "../utils";
+import { safeSync, settle } from "../utils";
 import { isStaticSvg } from "./static-svg";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
 import { Buffer } from "node:buffer";
+import { imageSize as readImageSize } from "image-size";
 
 import { command, computed, type Computed } from "ccstate";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
@@ -66,7 +67,7 @@ const FAL_QUALITY_SIZE_IMAGE_PRICING_CATEGORIES = [
   "output_image.high.standard",
   "output_image.high.large",
 ] as const;
-const PIXEL_TIER_IMAGE_PRICING_CATEGORIES = [
+const FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES = [
   "output_image.1k",
   "output_image.2k",
 ] as const;
@@ -85,7 +86,7 @@ const IMAGE_PRICING_CATEGORIES = [
   FAL_OUTPUT_IMAGE_CATEGORY,
   FAL_OUTPUT_MEGAPIXEL_CATEGORY,
   ...FAL_QUALITY_SIZE_IMAGE_PRICING_CATEGORIES,
-  ...PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
+  ...FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
   ...FLUX_2_PRO_PRICING_CATEGORIES,
   ...IDEOGRAM_4_PRICING_CATEGORIES,
   FAL_IMAGE_COST_CATEGORY,
@@ -311,10 +312,14 @@ const IMAGE_MODEL_CONFIGS = {
   },
   [QWEN_IMAGE_35]: {
     ...BASE_FAL_IMAGE_MODEL_CONFIG,
-    provider: "dashscope",
     alias: "qwen-image-3.5",
-    outputFormats: ["png"],
-    pricingCategories: ["input_image", ...PIXEL_TIER_IMAGE_PRICING_CATEGORIES],
+    endpointId: `${QWEN_IMAGE_35}/text-to-image`,
+    imageToImageEndpointId: `${QWEN_IMAGE_35}/edit`,
+    outputFormats: IMAGE_OUTPUT_FORMATS,
+    pricingCategories: [
+      "input_image",
+      ...FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
+    ],
     billingMode: "pixel_tier_image",
     supportsBackground: true,
     supportsTransparentBackground: true,
@@ -325,7 +330,7 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: QWEN_IMAGE_3,
     imageToImageEndpointId: "alibaba/qwen-image-3/edit",
     outputFormats: IMAGE_OUTPUT_FORMATS,
-    pricingCategories: PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
+    pricingCategories: FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
     billingMode: "pixel_tier_image",
   },
   [IDEOGRAM_4_MODEL]: {
@@ -382,7 +387,7 @@ type ImageSafetyTolerance = (typeof IMAGE_SAFETY_TOLERANCES)[number];
 type ImageInputFidelity = (typeof IMAGE_INPUT_FIDELITIES)[number];
 type ImagePricingCategory = (typeof IMAGE_PRICING_CATEGORIES)[number];
 type ImageModel = keyof typeof IMAGE_MODEL_CONFIGS;
-type ImageProvider = ImageModelConfig["provider"];
+type ImageProvider = "fal";
 type ImageModelConfig = (typeof IMAGE_MODEL_CONFIGS)[ImageModel];
 
 function isExecutableImageModel(model: string): model is ImageModel {
@@ -496,15 +501,15 @@ interface ImageBillingEntry {
   readonly quantity: number;
 }
 
-interface ProviderImageFile {
+interface FalImageFile {
   readonly url: string;
   readonly contentType: string | undefined;
   readonly width: number | undefined;
   readonly height: number | undefined;
 }
 
-interface ProviderImageResult {
-  readonly image: ProviderImageFile;
+interface FalImageResult {
+  readonly image: FalImageFile;
   readonly revisedPrompt: string | undefined;
   readonly seed: number | undefined;
 }
@@ -745,15 +750,17 @@ function readBoolean(
   return typeof value === "boolean" ? value : fallback;
 }
 
-function parsePrompt(body: Record<string, unknown>): string | ErrorResponse {
+function parsePrompt(
+  body: Record<string, unknown>,
+  model: ImageModel,
+): string | ErrorResponse {
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (prompt.length === 0) {
     return badRequest("prompt is required");
   }
-  if (prompt.length > IMAGE_IO_MAX_PROMPT_LENGTH) {
-    return badRequest(
-      `prompt exceeds ${IMAGE_IO_MAX_PROMPT_LENGTH} characters`,
-    );
+  const maxLength = model === QWEN_IMAGE_35 ? 5000 : IMAGE_IO_MAX_PROMPT_LENGTH;
+  if (prompt.length > maxLength) {
+    return badRequest(`prompt exceeds ${maxLength} characters`);
   }
 
   return prompt;
@@ -901,7 +908,7 @@ function parseImageSeed(
   }
 
   if (
-    modelConfig.provider === "dashscope" &&
+    modelConfig.alias === "qwen-image-3.5" &&
     seed !== undefined &&
     seed > 2_147_483_647
   ) {
@@ -1065,15 +1072,17 @@ function parseInputFidelity(
   if (!hasSourceImages) {
     return badRequest("inputFidelity requires imageUrl");
   }
+  if (modelConfig.alias !== "qwen-image-3.5") {
+    return badRequest(
+      `inputFidelity is not supported for ${modelConfig.alias}`,
+    );
+  }
   if (inputFidelity === "high" && background === "transparent") {
     return badRequest(
       "High input fidelity requires a non-transparent background",
     );
   }
-  if (modelConfig.provider === "dashscope") {
-    return inputFidelity;
-  }
-  return badRequest(`inputFidelity is not supported for ${modelConfig.alias}`);
+  return inputFidelity;
 }
 
 function parseImagePromptStrength(
@@ -1132,7 +1141,7 @@ export function parseImageOptions(
   }
   const modelConfig = IMAGE_MODEL_CONFIGS[model];
 
-  const prompt = parsePrompt(body);
+  const prompt = parsePrompt(body, model);
   if (typeof prompt === "object") {
     return prompt;
   }
@@ -1392,6 +1401,10 @@ function nearestFalAspectRatio(
 
 function falImageSize(options: ImageOptions) {
   if (options.size === "auto") {
+    if (options.model === QWEN_IMAGE_35) {
+      // fal defaults to square_hd for generation and automatic sizing for edits.
+      return options.sourceImageUrls.length > 0 ? undefined : null;
+    }
     if (
       options.sourceImageUrls.length > 0 &&
       (options.model === FLUX_2_PRO_MODEL || options.model === IDEOGRAM_4_MODEL)
@@ -1515,6 +1528,21 @@ function falResolutionInput(options: ImageOptions): Record<string, unknown> {
   }
 }
 
+function falBackgroundInput(
+  options: ImageOptions,
+  modelConfig: ImageModelConfig,
+) {
+  if (options.model === QWEN_IMAGE_35) {
+    return {
+      background: options.background === "transparent" ? "transparent" : "auto",
+      ...(options.inputFidelity === "high" ? { consistent_edit: true } : {}),
+    };
+  }
+  return modelConfig.supportsBackground
+    ? { background: options.background }
+    : {};
+}
+
 function falImageInput(
   options: ImageOptions,
   references: ImageProviderReferences,
@@ -1536,9 +1564,7 @@ function falImageInput(
       ? { limit_generations: true }
       : {}),
     ...falQualityInput(options, modelConfig),
-    ...(modelConfig.supportsBackground
-      ? { background: options.background }
-      : {}),
+    ...falBackgroundInput(options, modelConfig),
     ...(modelConfig.usesOpenAiByok
       ? { openai_api_key: env("OPENAI_API_KEY") }
       : {}),
@@ -1578,9 +1604,6 @@ function falResolutionTier(size: string): "1K" | "2K" {
 
 function falImageEndpointId(options: ImageOptions): string {
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
-  if (modelConfig.provider !== "fal") {
-    throw new Error("Expected a fal image model");
-  }
   if (modelConfig.alias === "flux-3.1-image" && options.quality === "low") {
     return options.sourceImageUrls.length > 0
       ? "blackforestlabs/flux-3.1/fast/edit-image"
@@ -1713,7 +1736,7 @@ export async function getFalImageBillableUnits(
   return billableUnits;
 }
 
-function parseFalImageFile(value: unknown): ProviderImageFile | null {
+function parseFalImageFile(value: unknown): FalImageFile | null {
   if (!isRecord(value) || typeof value.url !== "string") {
     return null;
   }
@@ -1734,7 +1757,7 @@ function readFalSeed(value: unknown): number | undefined {
 
 export function parseFalImageResult(
   value: unknown,
-): ProviderImageResult | ErrorResponse {
+): FalImageResult | ErrorResponse {
   if (!isRecord(value) || !Array.isArray(value.images)) {
     return badGateway("Model returned no image data", "NO_IMAGE_RETURNED");
   }
@@ -1756,8 +1779,11 @@ export function parseFalImageResult(
   };
 }
 
-type ImageDimensions = Pick<ProviderImageFile, "width" | "height">;
-type ImageBillingOptions = Pick<ImageOptions, "model" | "size" | "quality">;
+type ImageDimensions = Pick<FalImageFile, "width" | "height">;
+type ImageBillingOptions = Pick<
+  ImageOptions,
+  "model" | "size" | "quality" | "sourceImageUrls"
+>;
 
 function megapixelsForImage(
   image: ImageDimensions,
@@ -1784,10 +1810,8 @@ function providerMegapixelsForImage(
 }
 
 /**
- * fal returns Qwen Image 3 files without dimensions, so the tier falls back to
- * the requested size. An unparsed size means the request carried `auto` and
- * therefore sent a fal size preset; every preset fal accepts tops out at
- * 1024x1024, which stays under the tier split.
+ * When fal omits dimensions, explicit sizes and Qwen Image 3 presets have
+ * known tiers. Qwen Image 3.5 auto sizing is measured from the file first.
  */
 function pixelsForImage(
   image: ImageDimensions,
@@ -1800,7 +1824,7 @@ function pixelsForImage(
   return parsed ? parsed.width * parsed.height : FAL_SIZE_PRESET_MAX_PIXELS;
 }
 
-function pixelTierImageCategory(
+function falPixelTierImageCategory(
   image: ImageDimensions,
   options: ImageBillingOptions,
 ): ImagePricingCategory {
@@ -1821,7 +1845,7 @@ function flux2AdditionalProcessedMegapixels(falBillableUnits: number): number {
   return Math.max(0, Math.round((falBillableUnits - 1) * 2));
 }
 
-function imageBillingEntries(
+function falBillingEntries(
   image: ImageDimensions,
   options: ImageBillingOptions,
   falBillableUnits: number | undefined,
@@ -1867,7 +1891,16 @@ function imageBillingEntries(
     ];
   }
   if (modelConfig.billingMode === "pixel_tier_image") {
-    return [{ category: pixelTierImageCategory(image, options), quantity: 1 }];
+    const billing: ImageBillingEntry[] = [
+      { category: falPixelTierImageCategory(image, options), quantity: 1 },
+    ];
+    if (options.model === QWEN_IMAGE_35 && options.sourceImageUrls.length > 0) {
+      billing.push({
+        category: "input_image",
+        quantity: options.sourceImageUrls.length,
+      });
+    }
+    return billing;
   }
   if (modelConfig.billingMode === "megapixel") {
     return [
@@ -1940,6 +1973,7 @@ function estimatedImageOptions(
         ? spec.imageSize
         : size,
     quality: spec.imageQuality ?? quality,
+    sourceImageUrls: [],
   };
 }
 
@@ -1971,61 +2005,43 @@ export function estimateImageUnitCredits(
     }
     units = 1 + (megapixels - 1) / 2;
   }
-  const billing = imageBillingEntries(dimensions, options, units);
+  const billing = falBillingEntries(dimensions, options, units);
   if ("status" in billing) {
     throw new Error(billing.body.error.message);
   }
   return estimateImageCredits(model, billing, pricing);
 }
 
-export function downloadFalImage(
-  result: ProviderImageResult,
+function falImageDimensions(
+  image: ImageDimensions,
+  options: ImageOptions,
+  bytes: Uint8Array,
+): ImageDimensions | ErrorResponse {
+  if (
+    options.model !== QWEN_IMAGE_35 ||
+    options.size !== "auto" ||
+    (image.width && image.height)
+  ) {
+    return image;
+  }
+  // Both dimensions are optional in fal's webhook. An auto-sized edit can be 2K.
+  const measured = safeSync(() => {
+    return readImageSize(bytes);
+  });
+  if ("error" in measured || !measured.ok.width || !measured.ok.height) {
+    return badGateway("Fal returned no image dimensions", "NO_BILLING_UNITS");
+  }
+  return measured.ok;
+}
+
+export async function downloadFalImage(
+  result: FalImageResult,
   options: ImageOptions,
   falBillableUnits: number | undefined,
-  signal: AbortSignal,
-): Promise<ParsedImageGeneration | ErrorResponse> {
-  const billing = imageBillingEntries(result.image, options, falBillableUnits);
-  if ("status" in billing) {
-    return Promise.resolve(billing);
-  }
-  return downloadGeneratedImage(result, options, billing, signal);
-}
-
-export function downloadQwenImage(
-  image: {
-    readonly url: string;
-    readonly width: number;
-    readonly height: number;
-  },
-  options: ImageOptions,
-  inputCount: number,
-  signal: AbortSignal,
-) {
-  return downloadGeneratedImage(
-    {
-      image: { ...image, contentType: undefined },
-      revisedPrompt: undefined,
-      seed: undefined,
-    },
-    options,
-    [
-      { category: pixelTierImageCategory(image, options), quantity: 1 },
-      { category: "input_image", quantity: inputCount },
-    ],
-    signal,
-  );
-}
-
-async function downloadGeneratedImage(
-  result: ProviderImageResult,
-  options: ImageOptions,
-  billing: readonly ImageBillingEntry[],
-  signal: AbortSignal,
+  _signal: AbortSignal,
 ): Promise<ParsedImageGeneration | ErrorResponse> {
   const response = await fetchAcceptedImageResponse(result.image.url, {
     method: "GET",
-    signal,
-    ...(options.provider === "dashscope" ? { redirect: "manual" } : {}),
   });
   if (!response.ok) {
     return badGateway(
@@ -2051,15 +2067,23 @@ async function downloadGeneratedImage(
       "INVALID_IMAGE_FORMAT",
     );
   }
+  const dimensions = falImageDimensions(result.image, options, imageBytes);
+  if ("status" in dimensions) {
+    return dimensions;
+  }
+  const billing = falBillingEntries(dimensions, options, falBillableUnits);
+  if ("status" in billing) {
+    return billing;
+  }
   const imageSize =
-    result.image.width && result.image.height
-      ? `${result.image.width}x${result.image.height}`
+    dimensions.width && dimensions.height
+      ? `${dimensions.width}x${dimensions.height}`
       : options.size;
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
 
   return {
     model: options.model,
-    provider: options.provider,
+    provider: "fal",
     imageBytes,
     revisedPrompt: result.revisedPrompt,
     imageSize,

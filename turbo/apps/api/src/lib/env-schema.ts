@@ -42,10 +42,6 @@ function coreEnvSchema() {
     OFFICIAL_RUNNER_SECRET: string().length(64),
     OPENAI_API_KEY: string().min(1),
     FAL_WEBHOOK_BASE_URL: httpsOrigin.optional(),
-    DASHSCOPE_API_KEY: string().min(1).optional(),
-    DASHSCOPE_WORKSPACE_ID: string()
-      .regex(/^[a-z0-9-]{1,63}$/u)
-      .optional(),
     FAL_KEY: string().min(1).optional(),
     // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),

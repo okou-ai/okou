@@ -1,5 +1,5 @@
--- Singapore (International), 1 USD = 1,000 credits. Preserve existing fal tariffs.
--- https://www.alibabacloud.com/help/en/model-studio/qwen-image-3-5
+-- fal charges per input image and output resolution. 1 USD = 1,000 credits.
+-- https://fal.ai/models/alibaba/qwen-image-3.5/edit/api
 INSERT INTO usage_pricing (kind, provider, category, unit_price, unit_size)
 VALUES
   ('image', 'alibaba/qwen-image-3.5', 'input_image', 8, 1),

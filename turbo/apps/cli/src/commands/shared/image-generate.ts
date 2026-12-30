@@ -366,7 +366,7 @@ Output:
 Notes:
   - Authenticates via OKOU_TOKEN
   - Charges org credits after successful image generation
-  - Uses DashScope for Qwen Image 3.5 and fal.ai for the other models
+  - Uses fal.ai for the current built-in image models
   - The image model is not a command option. Built-in generation uses the
     image model selected in Settings › Built-in tools, or
     ${DEFAULT_IMAGE_MODEL_ALIAS} when none is selected. The result reports the
@@ -408,10 +408,10 @@ Options:
     and FLUX 3.1 Image do not support transparent backgrounds.
     GPT Image 2.6 Sunburst supports transparent backgrounds with png or webp.
     Nano Banana 3 transparent backgrounds require png output.
-  - Format: png, jpeg, or webp for GPT Image, Nano Banana 3, and qwen-image-3.
+  - Format: png, jpeg, or webp for GPT Image, Nano Banana 3, and both Qwen models.
     Seedream 5.5 and FLUX 3.1 Image accept png or jpeg. Recraft returns SVG.
-    Qwen Image 3.5 returns PNG, supports transparent backgrounds and accepts
-    --seed up to 2147483647.
+    Qwen Image 3.5 supports transparent PNG or WebP output and accepts
+    --seed up to 2147483647. Prompts can contain up to 5,000 characters.
   - fal controls: --seed and --safety-tolerance for supported fal models;
     --enhance-prompt for flux-pro-1.1. --compression and --moderation low are
     not supported on the fal-backed image path. Ideogram prompt expansion is
