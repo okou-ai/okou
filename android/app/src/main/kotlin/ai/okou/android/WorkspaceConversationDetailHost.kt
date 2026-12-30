@@ -9,7 +9,6 @@ import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.artifacts.visibleRelatedChatTitles
 import ai.okou.android.auth.LocalWorkspaceAccount
-import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -684,6 +683,7 @@ internal fun WorkspaceConversationSubpageHost(
                         chatReturn = chrome.chatDocumentReturn,
                         quoteHandler = quoteHandler,
                         forwardQuoteToDocumentOverlay = quoteHandler != null,
+                        onRetry = inputs.retryStartup.takeIf { state.cachedStartupFailed },
                     )
                 if (page.visit != null) {
                     ChatArtifactSequence(
@@ -987,8 +987,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 val forYou = models.forYou
                 val forYouState = inputs.forYouState
                 val composer = models.composer
-                val startupFailed =
-                    state.sessionStage == SessionStage.Unavailable && models.chats == null
                 if (forYou != null && forYouState != null) {
                     ForYouScreen(
                         forYou,
@@ -1007,7 +1005,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 ?.entry(ComposerTarget(suggestionId = cardId))
                                 ?.suggestionOption
                         },
-                        onRetry = inputs.retryStartup.takeIf { startupFailed },
+                        onRetry = inputs.retryStartup.takeIf { state.cachedStartupFailed },
                     ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
                         if (composer != null) {
                             WorkspaceForYouEditor(
@@ -1339,8 +1337,7 @@ private fun WorkspaceConversationTranscriptHost(
                     )
                 val threadState =
                     rememberWorkspaceConversationThreadState(inputs.listState, threadId)
-                val startupFailed =
-                    state.sessionStage == SessionStage.Unavailable && models.chats == null
+                val startupFailed = state.cachedStartupFailed
                 ConversationRoute(
                     history,
                     threadId,

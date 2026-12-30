@@ -275,6 +275,7 @@ internal fun WorkspaceHubDetailHost(
                             onSource = conversationActions::openArtifactSourceFromHub,
                             chatReturn = chrome.hubChatReturn,
                             quoteHandler = hubQuoteHandler,
+                            onRetry = inputs.retryStartup.takeIf { state.cachedStartupFailed },
                         ),
                     onBack = hubActions::closeArtifactDetail,
                 )

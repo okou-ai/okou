@@ -125,7 +125,7 @@ class CachedHubStartupApplication : FreshWorkspaceAccessApplication() {
     }
 }
 
-class CachedConversationStartupApplication : HeldConversationStartupApplication() {
+open class CachedConversationStartupApplication : HeldConversationStartupApplication() {
     override fun onCreate() {
         fun item(id: String, name: String, provider: ModelProvider) =
             ModelCatalogItem(id, name, provider, name)
@@ -150,12 +150,53 @@ class CachedConversationStartupApplication : HeldConversationStartupApplication(
         }
 }
 
+class CachedArtifactLinkStartupApplication : CachedConversationStartupApplication() {
+    override val cachedHistoryReply =
+        "**Native history** reply\n\n[Checklist](/artifacts/checklist1.md)"
+
+    private val artifactApi = lazy {
+        ChatListApiFixture().also { ArtifactApiFixture(it).install() }
+    }
+
+    fun closeArtifactFixture() {
+        if (artifactApi.isInitialized()) artifactApi.value.close()
+    }
+
+    override fun createWorkspaceSession(
+        identity: WorkspaceIdentity,
+        tokens: WorkspaceTokenProvider,
+    ): WorkspaceSession {
+        val base = super.createWorkspaceSession(identity, tokens)
+        val server = artifactApi.value.server
+        val artifactSession =
+            CanonicalWorkspaceSession(
+                identity.copy(apiOrigin = server.url("/").toString()),
+                tokens,
+                { this },
+                installedVersion.name,
+            )
+        return object : WorkspaceSession by base {
+            override val artifacts = artifactSession.artifacts
+
+            override fun close() {
+                try {
+                    base.close()
+                } finally {
+                    artifactSession.close()
+                }
+            }
+        }
+    }
+}
+
 internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     private var connectorFixture: ConnectorApiFixture? = null
 
-    override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> = listOf {
-        connectorFixture?.close()
-    }
+    override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> =
+        listOf(
+            { connectorFixture?.close() },
+            { (application as? CachedArtifactLinkStartupApplication)?.closeArtifactFixture() },
+        )
 
     @Test
     @Config(
@@ -502,6 +543,31 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         tag("chat_$CHAT_PERSONAL").performClick()
         waitExists(hasText("Native history reply", substring = true))
         text(str(ConversationR.string.conversation_load_failed)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = CachedArtifactLinkStartupApplication::class)
+    fun cachedConversationArtifactLinkUnderCachedStartupFailureRetriesStartup() {
+        awaitCachedRow()
+        val firstAuth = app.authorizationResponse
+        val retryAuth = CompletableDeferred<Unit>()
+        onIdle {
+            app.authorizationResponse = retryAuth
+            firstAuth.completeExceptionally(httpError(400, "BAD_REQUEST"))
+        }
+        await {
+            sessionState().stage == SessionStage.Unavailable &&
+                sessionState().opening is OpeningWorkspace.Cached
+        }
+        tag("chat_$CHAT_PERSONAL").performClick()
+        waitExists(hasText("Checklist", substring = true))
+        partialText("Checklist").performFirstLinkClick()
+        waitExists(hasText(str(UiR.string.okou_retry)))
+        val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
+        complete(auth = true, org = true, prefs = true, list = true)
+        retry.performClick()
+        await { sessionState().stage == SessionStage.Ready }
+        waitExists(hasText("Check the release notes", substring = true))
     }
 
     private fun awaitCachedRow() {

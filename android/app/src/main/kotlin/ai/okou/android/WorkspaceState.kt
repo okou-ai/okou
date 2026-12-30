@@ -409,6 +409,9 @@ internal class WorkspaceState(
     val workspaceReady: Boolean
         get() = sessionStage == SessionStage.Ready
 
+    val cachedStartupFailed: Boolean
+        get() = sessionStage == SessionStage.Unavailable && models.chats == null
+
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)
     var selection by
