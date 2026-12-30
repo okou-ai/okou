@@ -234,20 +234,15 @@ fun ConnectorDetails(
             activeCustomAuth?.reconciling == true ||
             activeCustomAuth?.authorizedConnectionId != null
     val canModify = actionsEnabled && state.canChangeAccounts
-    val customDefinition =
-        detail?.customDefinition
-            ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
+    val customDefinition = state.customDefinition
     val canEditCustom =
         customDefinition?.canEdit == true &&
             !customDefinition.integrationManaged &&
             !detailUnavailable
     val canManageCustom = customDefinition?.access?.owner == true && !detailUnavailable
     val showsMoreCustom = canEditCustom || canManageCustom
-    val deleteTarget = customDefinition?.takeIf { canManageCustom }
-    var confirmingDelete by
-        remember(deleteTarget?.id, deleteTarget?.displayName) {
-            mutableStateOf(false)
-        }
+    val deleteTarget = state.deleteTarget
+    var confirmingDelete by remember(deleteTarget) { mutableStateOf(false) }
     val showsProactiveReconnect =
         displayedAccount != null &&
             displayedAccount.status == ConnectorAccountStatus.Connected &&
@@ -1015,7 +1010,7 @@ fun ConnectorDetails(
             connectorName = deleteTarget.displayName,
             canDelete = actionsEnabled && state.canChangeDefinition,
             action = action?.takeIf { it.target.connectionId == null },
-            confirm = { model.deleteCustomConnector(deleteTarget.id, deleteTarget.displayName) },
+            confirm = { model.deleteCustomConnector(deleteTarget) },
             cancel = {
                 if (!busy) {
                     confirmingDelete = false

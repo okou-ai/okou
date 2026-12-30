@@ -45,7 +45,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             assertEquals(workflowId, id)
             service.catalogRead = { emptyList() }
         }
-        act { model.deleteWorkflow(workflowId, "Release review") }
+        act { model.deleteWorkflow(checkNotNull(ui.deleteTarget)) }
         assertEquals(workflowId, ui.deletedId)
         assertTrue(ui.catalog.orEmpty().isEmpty())
         assertNull(ui.detail)
@@ -65,19 +65,44 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val deleted = mutableListOf<String>()
         service.deleteFlow = { deleted += it }
         openWorkflow()
-        val confirm = { model.deleteWorkflow(workflowId, "Release review") }
+        val reviewed = checkNotNull(ui.deleteTarget)
+        assertEquals("Release review", reviewed.title)
 
         val renamed = service.summary.copy(name = "weekly-payroll", displayName = " ")
         service.catalogRead = { listOf(renamed) }
         service.detail = service.detail.copy(name = renamed.name, displayName = renamed.displayName)
         act { model.realtimeChanged(resync = true) }
         assertEquals(renamed.name, ui.detail?.name)
-        assertFalse(confirm())
+        assertFalse(model.deleteWorkflow(reviewed))
         assertFalse(ui.writing)
         assertTrue(deleted.isEmpty())
 
         service.catalogRead = { emptyList() }
-        assertTrue(model.deleteWorkflow(workflowId, renamed.name))
+        val fresh = checkNotNull(ui.deleteTarget)
+        assertEquals(renamed.name, fresh.title)
+        assertTrue(model.deleteWorkflow(fresh))
+        runCurrent()
+        assertEquals(listOf(workflowId), deleted)
+    }
+
+    @Test
+    fun returningToTheOriginalWorkflowTitleRequiresANewConfirmation() = workflowTest {
+        val deleted = mutableListOf<String>()
+        service.deleteFlow = { deleted += it }
+        openWorkflow()
+        val reviewed = checkNotNull(ui.deleteTarget)
+        fun refresh(title: String) {
+            service.catalogRead = { listOf(service.summary.copy(displayName = title)) }
+            service.detail = service.detail.copy(displayName = title)
+            act { model.realtimeChanged(resync = true) }
+            assertEquals(title, ui.detail?.displayName)
+        }
+        refresh("Weekly payroll")
+        refresh(reviewed.title)
+        assertFalse(model.deleteWorkflow(reviewed))
+        assertTrue(deleted.isEmpty())
+        service.catalogRead = { emptyList() }
+        assertTrue(model.deleteWorkflow(checkNotNull(ui.deleteTarget)))
         runCurrent()
         assertEquals(listOf(workflowId), deleted)
     }
@@ -87,7 +112,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val deleted = mutableListOf<String>()
         service.deleteFlow = { deleted += it }
         openWorkflow()
-        assertTrue(model.deleteWorkflow(workflowId, "Release review"))
+        assertTrue(model.deleteWorkflow(checkNotNull(ui.deleteTarget)))
         assertTrue(ui.writing)
         selectAndRun(null)
         assertTrue(deleted.isEmpty())
@@ -109,12 +134,12 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         service.access = { organizationEditorAccess(canManage = service.detail.canManage) }
         openWorkflow()
         assertTrue(checkNotNull(ui.detail).canManage)
-        val confirm = { model.deleteWorkflow(workflowId, "Release review") }
+        val reviewed = checkNotNull(ui.deleteTarget)
         service.detail = service.detail.copy(canManage = false)
         act { model.realtimeChanged(resync = true) }
         assertTrue(ui.contentEditable)
         assertFalse(checkNotNull(ui.detail).canManage)
-        assertFalse(confirm())
+        assertFalse(model.deleteWorkflow(reviewed))
         assertFalse(ui.writing)
     }
 
@@ -122,7 +147,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     fun rejectedDeletionKeepsTheWorkflowRulesAndCommandAvailable() = workflowTest {
         val rule = openRule()
         service.deleteFlow = { throw httpError(409) }
-        act { model.deleteWorkflow(workflowId, "Release review") }
+        act { model.deleteWorkflow(checkNotNull(ui.deleteTarget)) }
         assertNull(ui.deletedId)
         assertEquals(workflowId, ui.detail?.id)
         assertEquals(WorkflowWriteFailure.Conflict, ui.issue?.failure)

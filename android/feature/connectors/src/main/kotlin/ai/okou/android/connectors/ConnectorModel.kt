@@ -255,7 +255,7 @@ class ConnectorModel(
             },
             onFailure = { error, denied ->
                 val read = error.toConnectorRead<List<CustomConnectorDefinition>>(snapshotClock)
-                mutableState.update { state ->
+                updateDefinitions { state ->
                     state.copy(
                         customConnectors = read.retaining(state.customConnectors),
                         selectedPreview =
@@ -455,7 +455,7 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                val previous = mutableState.getAndUpdate { state ->
+                val previous = updateDefinitions { state ->
                     state.copy(
                         detail = read,
                         permissions = deniedPermissions ?: state.permissions,
@@ -477,7 +477,7 @@ class ConnectorModel(
                 val editor =
                     if (denied) reconcileCustomEditorAfterRead(target, null)
                     else mutableState.value.customEditor
-                mutableState.update { state ->
+                updateDefinitions { state ->
                     state.copy(
                         detail = read.retaining(state.detail),
                         selectedPreview = state.selectedPreview.takeUnless { denied },
@@ -682,7 +682,7 @@ class ConnectorModel(
                     val refreshBrowse = browseChanged && loadBrowse
                     val refreshCustom = customChanged && loadCustom
                     if (refreshBrowse || refreshCustom) {
-                        mutableState.update {
+                        updateDefinitions {
                             it.copy(
                                 browse = if (refreshBrowse) it.browse.forEntry() else it.browse,
                                 customConnectors =
@@ -702,7 +702,7 @@ class ConnectorModel(
         }
         this.open = open
         if (open) {
-            mutableState.update { state ->
+            updateDefinitions { state ->
                 val accounts = state.accounts.confirmed().retaining(state.cachedAccounts).forEntry()
                 state.copy(
                     browse = if (loadBrowse) state.browse.forEntry() else state.browse,
@@ -749,7 +749,7 @@ class ConnectorModel(
 
     fun enterDirectoryTab(scope: ConnectorDirectoryScope) {
         val wantsBrowse = scope == ConnectorDirectoryScope.All
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) }
             state.copy(
                 browse = if (wantsBrowse && loadBrowse) state.browse.forEntry() else state.browse,
@@ -870,7 +870,7 @@ class ConnectorModel(
         val cached = target?.let(recentServices::getFresh)
         val accounts = cached?.accounts?.forEntry()
         val detail = cached?.detail?.forEntry() ?: ConnectorRead()
-        mutableState.update {
+        updateDefinitions {
             it.copy(
                 target = target,
                 selectedPreview =
@@ -1164,13 +1164,10 @@ class ConnectorModel(
         }
     }
 
-    fun deleteCustomConnector(id: String, reviewedName: String): Boolean {
-        fun canDelete(): Boolean {
-            val definition = selectedCustomDefinition(id) ?: return false
-            return definition.access?.owner == true && definition.displayName == reviewedName
-        }
-        if (!canStartDefinitionAction() || !canDelete()) return false
-        val target = ConnectorTarget.Custom(id)
+    internal fun deleteCustomConnector(reviewed: CustomConnectorDeleteTarget): Boolean {
+        if (!canStartDefinitionAction() || mutableState.value.deleteTarget !== reviewed)
+            return false
+        val target = ConnectorTarget.Custom(reviewed.id)
         return authorization.changeDefinition(
             target = target,
             result = ConnectorResult.CustomDeleted,
@@ -1186,8 +1183,8 @@ class ConnectorModel(
             },
         ) {
             try {
-                service.deleteCustomConnector(id) {
-                    if (!canDelete())
+                service.deleteCustomConnector(reviewed.id) {
+                    if (mutableState.value.deleteTarget !== reviewed)
                         throw CancellationException("Connector changed before deletion")
                 }
             } catch (error: ApiFailure.Http) {
@@ -1527,7 +1524,7 @@ class ConnectorModel(
                 else -> reconcileCustomEditorAfterRead(editing, refresh[editing])
             }
         val created = refresh.created
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val detail = refresh.detail(state.target, state.detail)
             state.copy(
                 customConnectors = refresh.directory(),
@@ -1681,11 +1678,32 @@ class ConnectorModel(
 
     private fun selectedCustomDefinition(id: String): CustomConnectorDefinition? {
         val state = mutableState.value
-        val target = ConnectorTarget.Custom(id)
-        if (state.target != target || state.detail.failure == ConnectorReadFailure.Unavailable)
+        if (
+            state.target != ConnectorTarget.Custom(id) ||
+                state.detail.failure == ConnectorReadFailure.Unavailable
+        )
             return null
-        return state.detail.data?.customDefinition ?: state.userCustomByTarget?.get(target)
+        return state.customDefinition
     }
+
+    // Publish the selection and its delete target together. Collectors can skip intermediate
+    // values.
+    private fun updateDefinitions(change: (ConnectorUiState) -> ConnectorUiState) =
+        mutableState.getAndUpdate { previous ->
+            val next = change(previous)
+            val target =
+                next.customDefinition
+                    ?.takeIf {
+                        next.detail.failure != ConnectorReadFailure.Unavailable &&
+                            it.access?.owner == true
+                    }
+                    ?.let { definition ->
+                        previous.deleteTarget?.takeIf {
+                            it.id == definition.id && it.displayName == definition.displayName
+                        } ?: CustomConnectorDeleteTarget(definition.id, definition.displayName)
+                    }
+            if (target === previous.deleteTarget) next else next.copy(deleteTarget = target)
+        }
 
     private fun applyCustomAccessMode(
         target: ConnectorTarget.Custom,
@@ -1708,7 +1726,7 @@ class ConnectorModel(
         updateRecentService(target) { cached ->
             cached.copy(detail = cached.detail.copy(data = cached.detail.data?.withMode()))
         }
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val updatedCustom =
                 state.customConnectors.data?.map { definition ->
                     if (definition.target == target) definition.withMode() else definition
@@ -1779,7 +1797,7 @@ class ConnectorModel(
         memberPolicies.cancelService(target)
         memberPolicies.dismissPolicyFailures { it.target == target }
         recentServices.remove(target)
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val isSelected = state.target == target
             state.copy(
                 customConnectors =
@@ -2235,7 +2253,7 @@ class ConnectorModel(
         recentMatches.clear()
         recentServices.clear()
         if (evictPolicies) memberPolicies.clearAll(callerJob)
-        mutableState.update { state ->
+        updateDefinitions { state ->
             state.copy(
                 browse = ConnectorRead(),
                 connected = ConnectorRead(),

@@ -255,9 +255,7 @@ fun WorkflowDetailHost(
         // A refresh after a failed delete can retire the dialog that showed its error.
         val failedDelete =
             state.issue?.failedDeletion?.takeIf {
-                detail != null &&
-                    (!detail.canManage ||
-                        workflowDisplayTitle(detail.name, detail.displayName) != it.value)
+                detail != null && state.deleteTarget !== it.value
             }
         val errors =
             if (failedDelete == null || model == null) readErrors

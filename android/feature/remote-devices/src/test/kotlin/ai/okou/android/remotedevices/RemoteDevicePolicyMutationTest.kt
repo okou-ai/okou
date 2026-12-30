@@ -432,10 +432,10 @@ internal fun TestScope.renameAndRun(h: DirectoryFixture.Harness, deviceId: Strin
         h.model.renameDevice(deviceId, name, it)
     }
 
-internal fun TestScope.deleteAndRun(h: DirectoryFixture.Harness, reviewed: RemoteDeviceItem) =
-    mutationResult {
-        h.model.deleteDevice(reviewed.id, reviewed.displayName, it)
-    }
+internal fun TestScope.deleteAndRun(
+    h: DirectoryFixture.Harness,
+    reviewed: ComputerDeleteTarget = checkNotNull(h.ui.deleteTarget),
+) = mutationResult { h.model.deleteDevice(reviewed, it) }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private fun TestScope.saveSharingAndRun(

@@ -285,7 +285,8 @@ flush with prose; on iOS, `36pt` tall × `44pt` wide minimum target with `16pt`
     For workflows, custom connectors and computers, deletion applies only
     to the item and name shown in the dialog. If the item or displayed name
     changes or the user loses management rights, close the dialog and require
-    fresh confirmation. Keep it open for unrelated updates.
+    fresh confirmation even if the original name, selection or access
+    returns. Keep it open for unrelated updates.
   - **iOS:** Native anchored confirmation dialogs for destructive prompts;
     single-field renames/creations use native alerts (one field, Cancel,
     neutral-tinted preferred Save—ink in light, mid-gray in dark—disabled while

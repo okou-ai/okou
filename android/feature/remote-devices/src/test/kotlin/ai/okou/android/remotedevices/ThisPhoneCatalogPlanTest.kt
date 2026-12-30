@@ -113,7 +113,9 @@ internal class ThisPhoneCatalogPlanTest {
                 model.select(device.id)
             }
             var result: RemoteDeviceMutationResult? = null
-            runStep { model.deleteDevice(device.id, device.displayName) { result = it } }
+            runStep {
+                model.deleteDevice(checkNotNull(model.uiState.value.deleteTarget)) { result = it }
+            }
             assertEquals(listOf(device.id), service.deleteCalls)
             runStep { phone.start(null) }
             assertEquals(device.id, phone.link.value.linkedId)

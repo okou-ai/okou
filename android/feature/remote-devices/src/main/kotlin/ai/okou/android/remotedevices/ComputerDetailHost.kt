@@ -200,9 +200,9 @@ fun ComputerDetailHost(
         val dates = rememberLocalActivityDates()
 
         val editor = model?.editor?.takeIf { it.availableFor(device) }
-        val remoteName = device?.displayName.takeIf { phone == null }
+        val deleteTarget = displayedState.deleteTarget?.takeIf { it.deviceId == selectedId }
         var deleteDialogOpen by
-            remember(device?.id, phone?.link, remoteName) { mutableStateOf(false) }
+            remember(device?.id, phone?.link, deleteTarget) { mutableStateOf(false) }
         // A rename retires the confirmation, but an outstanding delete can still fail.
         var deleteError by
             remember(device?.id) {
@@ -244,7 +244,10 @@ fun ComputerDetailHost(
                 deviceActionsEnabled &&
                 (!device.software.supportsRemoteUpdate || !presenceChecking)
         val updateVisible = updateDialogOpen && showUpdateButton
-        val deleteVisible = deleteDialogOpen && device != null && device.canManage && canManagePhone
+        val deleteVisible =
+            deleteDialogOpen &&
+                if (phone == null) deleteTarget != null
+                else device?.canManage == true && canManagePhone
         val accessVisible = accessOpen && controlPolicy != null
         val usageVisible =
             usageOpen && device != null && displayedState.resourceHost(device) != null
@@ -680,10 +683,13 @@ fun ComputerDetailHost(
                                 ),
                             )
                         }
-                    } else if (deleteVisible) {
+                    } else if (deleteVisible && deleteTarget != null) {
                         OkouConfirmationDialog(
                             title =
-                                stringResource(R.string.computers_delete_title, device.displayName),
+                                stringResource(
+                                    R.string.computers_delete_title,
+                                    deleteTarget.displayName,
+                                ),
                             confirm = stringResource(UiR.string.okou_action_delete),
                             onDismiss = {
                                 if (!deletePending) {
@@ -693,7 +699,7 @@ fun ComputerDetailHost(
                             },
                             onConfirm = {
                                 deleteError = null
-                                model?.deleteDevice(device.id, device.displayName) { result ->
+                                model?.deleteDevice(deleteTarget) { result ->
                                     when (result) {
                                         RemoteDeviceMutationResult.Succeeded -> {
                                             deleteDialogOpen = false

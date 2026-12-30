@@ -134,7 +134,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             val (secondTrailingRead, replacementRead) = startInvalidatedRead(firstCall = 5)
 
             h.model.select(owned.id)
-            val deleteResult = deleteAndRun(h, owned)
+            val deleteResult = deleteAndRun(h)
             assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
             assertEquals(listOf(shared), h.ui.devices)
             assertNull(h.ui.directoryConfirmedAt)
@@ -187,7 +187,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         }
         bounceForeground(h)
         var deleteResult: RemoteDeviceMutationResult? = null
-        runStep { h.model.deleteDevice(device.id, device.displayName) { deleteResult = it } }
+        runStep { h.model.deleteDevice(checkNotNull(h.ui.deleteTarget)) { deleteResult = it } }
         assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
         assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
         assertNotNull(h.ui.directoryConfirmedAt)

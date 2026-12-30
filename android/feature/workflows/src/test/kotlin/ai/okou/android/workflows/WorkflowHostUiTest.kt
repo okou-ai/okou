@@ -372,15 +372,10 @@ class WorkflowHostUiTest {
 
     @Test
     fun workflowDeletionTracksTheVisibleTitleAcrossDetailUpdates() = withModel { model ->
-        var detail by mutableStateOf(testWorkflowDetail())
+        var state by mutableStateOf(WorkflowState().copy(detail = testWorkflowDetail()))
         compose.setContent {
             OkouTheme {
-                WorkflowOwnerActions(
-                    model,
-                    WorkflowState().copy(detail = detail),
-                    detail,
-                    enabled = true,
-                )
+                WorkflowOwnerActions(model, state, checkNotNull(state.detail), enabled = true)
             }
         }
         fun openDelete(title: String) {
@@ -389,14 +384,24 @@ class WorkflowHostUiTest {
             compose.onNodeWithText("Deleting “$title”", substring = true).assertExists()
         }
         openDelete("Release Check")
-        compose.runOnIdle { detail = detail.copy(name = "weekly-payroll") }
+        fun update(detail: WorkflowDetail) {
+            state = state.copy(detail = detail)
+        }
+        val renamed = testWorkflowDetail(name = "weekly-payroll")
+        compose.runOnIdle { update(renamed) }
         val delete = compose.onNodeWithText("Delete")
         delete.assertIsEnabled()
-        compose.runOnIdle { detail = detail.copy(displayName = " ") }
+        compose.runOnIdle { update(renamed.copy(displayName = " ")) }
         delete.assertDoesNotExist()
         openDelete("weekly-payroll")
-        compose.runOnIdle { detail = detail.copy(displayName = null, description = "Weekly") }
+        compose.runOnIdle { update(renamed.copy(displayName = null, description = "Weekly")) }
         delete.assertIsEnabled()
+        // Compose can receive both changes in a single frame.
+        compose.runOnIdle {
+            update(renamed)
+            update(renamed.copy(displayName = null, description = "Weekly"))
+        }
+        delete.assertDoesNotExist()
     }
 
     @Test
