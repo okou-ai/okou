@@ -82,18 +82,9 @@ function SidebarSwitches() {
       return $.artifacts.sidebar.singularTitle;
     }),
   };
-  // Three collapsed buttons and their gaps leave exactly the width of the
-  // selection, even while one label is closing and the next is opening.
   return (
     <nav
-      className={cn(
-        "relative isolate flex min-w-0 items-center gap-0.5 [--step:2.125rem] @max-[16.5rem]:[--step:1.75rem] [--icon-slot:calc(var(--step)-0.125rem)]",
-        "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:-z-10 before:w-[calc(100%-3*var(--step))] before:rounded-lg before:bg-state-selected",
-        "has-[button:nth-of-type(2)[aria-pressed=true]]:before:translate-x-(--step)",
-        "has-[button:nth-of-type(3)[aria-pressed=true]]:before:translate-x-[calc(2*var(--step))]",
-        "has-[button:nth-of-type(4)[aria-pressed=true]]:before:translate-x-[calc(3*var(--step))]",
-        "motion-safe:before:transition-[translate] motion-safe:before:duration-200 motion-safe:before:ease-[ease-out]",
-      )}
+      className="flex min-w-0 items-center gap-1 @max-[16.5rem]:gap-0.5"
       aria-label={t(($) => {
         return $.appShell.sidebar.ariaLabel;
       })}
@@ -109,10 +100,10 @@ function SidebarSwitches() {
             size="sm"
             iconSize="md"
             className={cn(
-              "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
-              "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
-              "aria-pressed:text-foreground hover:bg-transparent active:bg-transparent",
-              "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
+              "gap-1.5 px-1.5 transition-none @max-[16.5rem]:px-1 @max-[16.5rem]:text-[13px]",
+              selected
+                ? "min-w-0 bg-state-selected text-foreground hover:bg-state-selected"
+                : "shrink-0 hover:bg-transparent active:bg-transparent",
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
@@ -155,14 +146,7 @@ function SidebarSwitches() {
             }}
           >
             <Icon />
-            <span
-              className={cn(
-                "min-w-0 justify-self-stretch overflow-hidden pe-1.5 text-left mask-r-from-[calc(100%-0.375rem)]",
-                !selected && "invisible",
-              )}
-            >
-              {labels[key]}
-            </span>
+            {selected && <span className="truncate">{labels[key]}</span>}
           </Button>
         );
       })}
@@ -396,12 +380,7 @@ export function WorkspaceSidebar() {
       </div>
       <div className="@container flex shrink-0 items-center justify-between gap-1 px-2 py-2">
         <SidebarSwitches />
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
-            section === "chats" ? "w-16" : "w-8",
-          )}
-        >
+        <div className="flex shrink-0 items-center">
           {section === "chats" ? (
             <>
               <ProjectCreateButton />

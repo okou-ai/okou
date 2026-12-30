@@ -324,6 +324,8 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(chats, { key: "ArrowRight" });
   const devices = await button("Device");
   expect(devices).toHaveFocus();
+  expect(devices).toHaveTextContent("Device");
+  expect(chats).not.toHaveTextContent("Okou");
   await button("Build Mac");
   fireEvent.keyDown(devices, { key: "ArrowRight" });
   await expect(button("Connector")).resolves.toHaveFocus();
