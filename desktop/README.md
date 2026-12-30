@@ -65,9 +65,10 @@ trusted activation of the matching menu item. Only a trusted click can change
 the keep-awake preference. Chat receives display state over the private pipe.
 It never receives native session credentials.
 
-The helper uses an in-memory partition and redeems a single-use Clerk transfer
-over a private pipe. Never log the transfer URL. Command-R refreshes the Web
-app. A hidden, idle window can reload a new Web version after ten minutes.
+The helper keeps the Web app's per-user, per-workspace IndexedDB across launches.
+It clears only cookies before redeeming a single-use Clerk transfer over a
+private pipe. Never log the transfer URL. Command-R refreshes the Web app.
+A hidden, idle window can reload a new Web version after ten minutes.
 Each full page load has 60 seconds to verify the account and workspace.
 If a reload fails while chat is hidden, the window stays hidden. Open Okou
 again and choose **Try again** to start a fresh chat window. A failure while

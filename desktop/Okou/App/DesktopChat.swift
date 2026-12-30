@@ -5,7 +5,7 @@ import Foundation
 import OkouCore
 
 /// One private pipe per signed-in window. Closing the pipe retires the
-/// Chromium process and its nonpersistent session, including during startup.
+/// Chromium process, including during startup.
 @MainActor
 final class DesktopChat {
   private let previewCredential: String?

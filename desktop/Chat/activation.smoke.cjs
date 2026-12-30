@@ -5,33 +5,38 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
+const { mkdtempSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { app, BrowserWindow, Menu, session } = require("electron");
+const { app, BrowserWindow, Menu } = require("electron");
 const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle) {
-  await checkChat(bundle, "activation", 0, [
-    "reopened",
-    "native-menu",
-    "quit-okou",
-  ]);
-  await checkChat(bundle, "dock-quit", 0, ["quit-okou"]);
-  await checkChat(bundle, "host-stop", 0, []);
-  await checkChat(bundle, "auth", 0, ["auth-failed"]);
-  await checkChat(bundle, "renderer", 1, ["failed"]);
-  await checkChat(bundle, "load", 1, ["failed"]);
-  await checkChat(bundle, "reload", 1, [
-    "cancelled",
-    "resumed",
-    "open-thread",
-    "hidden",
-    "failed",
-  ]);
+  const profile = mkdtempSync(path.join(app.getPath("temp"), "okou-chat-"));
+  try {
+    const events = ["reopened", "native-menu", "quit-okou"];
+    await checkChat(bundle, profile, "activation", 0, events);
+    await checkChat(bundle, profile, "restart", 0, events);
+    await checkChat(bundle, profile, "dock-quit", 0, ["quit-okou"]);
+    await checkChat(bundle, profile, "host-stop", 0, []);
+    await checkChat(bundle, profile, "auth", 0, ["auth-failed"]);
+    await checkChat(bundle, profile, "renderer", 1, ["failed"]);
+    await checkChat(bundle, profile, "load", 1, ["failed"]);
+    await checkChat(bundle, profile, "reload", 1, [
+      "cancelled",
+      "resumed",
+      "open-thread",
+      "hidden",
+      "failed",
+    ]);
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
 }
 
-async function checkChat(bundle, scenario, exitCode, expected) {
-  const chat = spawn(process.execPath, [__filename, scenario, bundle], {
+async function checkChat(bundle, profile, scenario, exitCode, expected) {
+  const args = [__filename, profile, scenario, bundle];
+  const chat = spawn(process.execPath, args, {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const finished = once(chat, "close");
@@ -125,12 +130,15 @@ async function checkReload(win, setStatus) {
 function runChat(scenario) {
   let failLoad = false;
   let reloadStatus;
-  process.on("uncaughtException", (error) => {
+  const fail = (error) => {
     console.error(error);
     app.exit(1);
-  });
-  app.whenReady().then(() => {
-    session.fromPartition("okou-chat").protocol.handle("https", (request) => {
+  };
+  process.on("uncaughtException", fail);
+  process.on("unhandledRejection", fail);
+  app.setPath("appData", process.argv.at(-3));
+  app.once("web-contents-created", (_, contents) => {
+    contents.session.protocol.handle("https", (request) => {
       // Hold an image open so the host stops us after verification but
       // before loadURL settles. Cancellation must not report a failure.
       if (request.url === origin + "pending") return new Promise(() => {});
@@ -150,7 +158,7 @@ function runChat(scenario) {
     });
   });
   app.once("browser-window-focus", (_, win) => {
-    setImmediate(() => {
+    setImmediate(async () => {
       assert.ok(app.dock.isVisible());
       assert.ok(Menu.getApplicationMenu().getMenuItemById("settings").enabled);
       if (scenario === "dock-quit") {
@@ -165,7 +173,11 @@ function runChat(scenario) {
       }
       if (scenario === "renderer") {
         win.webContents.once("render-process-gone", (_, details) => {
-          console.error("Test renderer exited", details.reason, details.exitCode);
+          console.error(
+            "Test renderer exited",
+            details.reason,
+            details.exitCode,
+          );
         });
         win.webContents.forcefullyCrashRenderer();
         return;
@@ -176,13 +188,32 @@ function runChat(scenario) {
         return;
       }
       if (scenario === "reload") {
-        checkReload(win, (status) => {
+        return checkReload(win, (status) => {
           reloadStatus = status;
-        }).catch((error) => {
-          console.error(error);
-          app.exit(1);
         });
-        return;
+      }
+      const contents = win.webContents;
+      if (scenario === "activation") {
+        await contents.executeJavaScript(`
+          document.cookie = "session=old; Secure; Max-Age=3600";
+          localStorage.setItem("theme", "dark");
+          new Promise((resolve, reject) => {
+            const request = indexedDB.open("chat");
+            request.onsuccess = () => { request.result.close(); resolve(); };
+            request.onerror = () => reject(request.error);
+          });
+        `);
+        await contents.session.cookies.flushStore();
+        contents.session.flushStorageData();
+      } else if (scenario === "restart") {
+        const stored = await contents.executeJavaScript(`
+          indexedDB.databases().then(dbs => ({
+            chat: dbs.some(db => db.name === "chat"),
+            cookies: document.cookie,
+            theme: localStorage.getItem("theme")
+          }))
+        `);
+        assert.deepEqual(stored, { chat: true, cookies: "", theme: "dark" });
       }
       win.close();
       assert.equal(win.isVisible(), false);

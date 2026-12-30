@@ -27,7 +27,7 @@ app.enableSandbox();
 app.setPath("userData", path.join(app.getPath("appData"), "Okou Chat"));
 
 const preferences = {
-  partition: "okou-chat",
+  partition: "persist:okou-chat",
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
@@ -357,6 +357,8 @@ async function openChat(config, lines) {
   });
   const transfer = config.transfer;
   delete config.transfer;
+  // Another user's Clerk cookies can block the native sign-in transfer.
+  await contents.session.clearStorageData({ storages: ["cookies"] });
   try {
     await win.loadURL(transfer);
   } catch (error) {
