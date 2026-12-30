@@ -127,7 +127,6 @@ internal data class OkouAppConfig(
 internal data class OkouAppHost(
     val settingsContent: SettingsPageContent,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
-    val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
     val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
@@ -136,6 +135,7 @@ internal data class OkouAppHost(
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
+    val retryStartup: () -> Unit = {},
 )
 
 @Composable
@@ -146,12 +146,10 @@ internal fun OkouApp(
     dismissHostOverlays: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val startupPhase =
-        if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listState =
         models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
-                remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
+                remember { ChatListUiState(listPhase = ChatReadPhase.Loading) },
             )
     val threadsState =
         remember(listState) {
@@ -219,6 +217,7 @@ internal fun OkouApp(
             isWorkspaceAdmin = config.isWorkspaceAdmin,
             renderContext = renderContext,
             mermaidRenderer = mermaidRenderer,
+            retryStartup = host.retryStartup,
         )
     val state =
         rememberWorkspaceState(
@@ -356,14 +355,11 @@ private fun WorkspaceContentHost(
                     state = state,
                     frame = retainedFrame,
                     workspaceAvatar = host.workspaceAvatar,
-                    startupRecovery = host.startupRecovery,
                     fullCodeReader = fullCodeReader,
                 )
             }
-            is WorkspaceScreen.DirectConnector ->
-                WorkspaceDirectConnectorHost(page, state, host.startupRecovery)
-            is WorkspaceScreen.DirectWorkflow ->
-                WorkspaceDirectWorkflowHost(page.route, state, host.startupRecovery)
+            is WorkspaceScreen.DirectConnector -> WorkspaceDirectConnectorHost(page, state)
+            is WorkspaceScreen.DirectWorkflow -> WorkspaceDirectWorkflowHost(page.route, state)
             is WorkspaceScreen.Settings -> {
                 DisposableEffect(Unit) {
                     mountedSettingsScenes++

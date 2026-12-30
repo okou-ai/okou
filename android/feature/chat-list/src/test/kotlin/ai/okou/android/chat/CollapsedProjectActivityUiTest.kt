@@ -56,7 +56,6 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             chatActionsEnabled = true,
             cachedRowsOpen = false,
             startupPending = false,
-            startupRecovery = null,
             ground = { Color.White },
             forYou = null,
             feedback = {},

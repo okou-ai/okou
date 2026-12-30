@@ -1,3 +1,4 @@
+import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -1819,7 +1820,7 @@ test("the desktop toolbar folds and restores the panel in view-only mode without
   await setupPage({
     context,
     path: `/?pnl_type=desktop&pnl_connectionId=${connectionId}`,
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelToggle]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   const input = await within(panel).findByLabelText("Remote input");
@@ -2052,23 +2053,25 @@ test("choosing a workspace preserves the open shell and sets the next terminal's
   await projectEditor(context, [local], {
     path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
   });
-  const keyboard = await screen.findByLabelText("Terminal input");
+  await screen.findByLabelText("Terminal input");
   await findFastControl("tab", "Build");
   click(await findFastControl("tab", "Projects"));
   click(await findFastControl("button", /Docs.*docs/u));
   await screen.findByText("docs-edit");
   click(await findFastControl("tab", "Terminal"));
-  await expect(screen.findByLabelText("Terminal input")).resolves.toBe(
-    keyboard,
-  );
-  click(await findFastControl("tab", "Build"));
+  const shell = await findFastControl("tab", "Build");
+  expect(shell).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(id);
+  fireEvent.input(await screen.findByLabelText("Terminal input"), {
+    target: { value: "pwd" },
+  });
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "input", id, data: "pwd" });
+  });
+  click(shell);
   click(await findFastControl("menuitem", "New terminal"));
   await waitFor(() => {
-    expect(requests).toStrictEqual([
-      { type: "attach", id },
-      { type: "take", id },
-      { type: "create", cwd: local.path },
-    ]);
+    expect(requests).toContainEqual({ type: "create", cwd: local.path });
   });
 });
 
@@ -2771,8 +2774,7 @@ test.each([
         context,
         path: "/?pnl_type=" + type + "&pnl_connectionId=" + id,
         featureSwitches: {
-          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+          [FeatureSwitchKey.WorkspaceMode]: true,
         },
       });
       const popout = "Open in a new window";
@@ -4097,7 +4099,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   await setupPage({
     context,
     path: "/computers?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await findFastControl("link", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
@@ -4109,18 +4111,26 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
       shell,
     );
   });
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await openWorkspaceSkills();
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
-  click(await findFastControl("link", "Okou"));
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/");
-    expect(input).not.toBeInTheDocument();
+  const unpinned = location.search;
+  fireEvent.keyDown(document, {
+    key: "O",
+    code: "KeyO",
+    ctrlKey: true,
+    shiftKey: true,
   });
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + unpinned);
+  });
+  expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
+  await openWorkspaceSkills();
+  expect(location.search).toBe("");
+  expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {

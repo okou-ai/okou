@@ -899,13 +899,26 @@ test("the project menu lists only folders on this computer and discards the prev
   await screen.findByText("site-edit");
   click(await findFastControl("button", /README.md/u));
   await screen.findByText("Site changes");
-  click(await findFastControl("tab", "Projects · Website"));
+  const user = userEvent.setup();
+  const trigger = await findFastControl("tab", "Projects · Website");
+  trigger.focus();
+  await user.keyboard("{Enter}");
   const menu = await screen.findByRole("menu");
-  expect(within(menu).getByText(site.path)).toBeInTheDocument();
+  expect(
+    within(menu).getByText(site.path).closest('[role="menuitemradio"]'),
+  ).toHaveAttribute("aria-checked", "true");
   expect(within(menu).queryByText(other.name)).toBeNull();
   expect(within(menu).queryByText("No folder")).toBeNull();
-  click(await findFastControl("menuitem", /Docs/u, menu));
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+  await user.click(trigger);
+  await user.click(
+    within(await screen.findByRole("menu")).getByText(docs.path),
+  );
   await screen.findByText("docs-edit");
+  expect(screen.queryByRole("menu")).toBeNull();
   expect(location.search).toBe(projectPanel(docs.id));
   expect(screen.queryByText("Site changes")).toBeNull();
   expect(queryFastControl("radio", "Diff")).toBeNull();

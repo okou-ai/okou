@@ -651,16 +651,20 @@ impl StagedFile {
         ))
     }
 
+    fn probe_creation_mask(target_dir: &Arc<WriteDirectory>, requested: Mode) -> io::Result<Mode> {
+        // Let the kernel apply the receiving directory's defaults and umask
+        // to an empty sibling. The data stage stays private during transfer,
+        // and we never change the process-wide umask on a worker thread.
+        let (_probe, empty) = Self::create(target_dir.clone(), requested)?;
+        Ok(Mode::from_raw_mode(empty.metadata()?.mode() as _))
+    }
+
     fn apply_creation_mode(
         target_dir: &Arc<WriteDirectory>,
         file: &fs::File,
         requested: Mode,
     ) -> io::Result<()> {
-        // Let the kernel apply the receiving directory's defaults and umask
-        // to an empty sibling. The data stage stays private during transfer,
-        // and we never change the process-wide umask on a worker thread.
-        let (_probe, empty) = Self::create(target_dir.clone(), requested)?;
-        let allowed = Mode::from_raw_mode(empty.metadata()?.mode() as _);
+        let allowed = Self::probe_creation_mask(target_dir, requested)?;
         rustix::fs::fchmod(file, requested & allowed)?;
         Ok(())
     }
@@ -698,6 +702,43 @@ impl StagedFile {
         )?;
         self.published = true;
         Ok(version)
+    }
+
+    fn publish_tree(
+        mut self,
+        file: &fs::File,
+        target: &Path,
+        existing: Option<&local::FileVersion>,
+        attributes: FileAttributes,
+        creation_mask: Option<Mode>,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        file.set_modified(attributes.modified)?;
+        // On macOS, File::sync_all() calls F_FULLFSYNC (~3–4 ms/file). Tree waves
+        // flush each staged file to APFS with POSIX fsync before rename and issue
+        // one F_FULLFSYNC per destination volume before acknowledging the commit.
+        #[cfg(target_os = "macos")]
+        rustix::fs::fsync(file)?;
+        #[cfg(not(target_os = "macos"))]
+        file.sync_all()?;
+        check_active(cancelled)?;
+        check_parent(target, &self.directory.handle)?;
+        if existing.is_none() {
+            if let Some(allowed) = creation_mask {
+                rustix::fs::fchmod(file, attributes.mode & allowed)?;
+            } else {
+                Self::apply_creation_mode(&self.directory, file, attributes.mode)?;
+            }
+        }
+        local::publish_tree(
+            self.directory.handle.as_fd(),
+            Path::new(&self.name),
+            file,
+            target,
+            existing,
+        )?;
+        self.published = true;
+        Ok(())
     }
 
     fn publish_into(
@@ -899,13 +940,21 @@ impl Destination {
         self,
         data: &[u8],
         attrs: FileAttributes,
+        creation_mask: Option<Mode>,
         cancelled: &CancellationToken,
     ) -> Result<()> {
         check_active(cancelled)?;
-        let mode = self.mode();
+        let existing = self.existing.as_ref().map(local::FileVersion::from);
         let (stage, mut file) = StagedFile::create(self.directory, Mode::RUSR | Mode::WUSR)?;
         std::io::Write::write_all(&mut file, data)?;
-        stage.publish(&file, &self.path, mode, Some(attrs), cancelled)?;
+        stage.publish_tree(
+            &file,
+            &self.path,
+            existing.as_ref(),
+            attrs,
+            creation_mask,
+            cancelled,
+        )?;
         Ok(())
     }
 
@@ -935,10 +984,34 @@ fn start_writeback(file: &fs::File) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn probe_creation_mask(
+    directory: &Arc<WriteDirectory>,
+    requested: Mode,
+) -> Result<Mode> {
+    if requested.is_empty() {
+        return Ok(Mode::empty());
+    }
+    Ok(StagedFile::probe_creation_mask(directory, requested)?)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn sync_volumes(
+    directories: Vec<Arc<WriteDirectory>>,
+    cancelled: &CancellationToken,
+) -> Result<()> {
+    for dir in directories {
+        check_active(cancelled)?;
+        dir.handle.sync_all()?;
+    }
+    Ok(())
+}
+
 pub(super) type BufferedFile = (Destination, FileAttributes, Bytes);
 
 pub(super) fn publish_group(
     files: impl ExactSizeIterator<Item = BufferedFile>,
+    creation_mask: Option<Mode>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
@@ -955,7 +1028,7 @@ pub(super) fn publish_group(
             staged.push((file, dest, attrs, bytes));
             continue;
         }
-        dest.publish_named(&bytes, attrs, cancelled)?;
+        dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
     }
     #[cfg(target_os = "linux")]
     {
@@ -966,7 +1039,7 @@ pub(super) fn publish_group(
         }
         for (file, dest, attrs, bytes) in staged {
             if !dest.link_unnamed(file, cancelled)? {
-                dest.publish_named(&bytes, attrs, cancelled)?;
+                dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
             }
         }
     }
@@ -1499,5 +1572,132 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"previous");
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn publish_tree_rejects_stale_version_and_preserves_existing_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        fs::write(&path, b"first").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+        let initial = fs::symlink_metadata(&path).unwrap();
+        let wd = WriteDirectory::pin(&path).unwrap();
+        let cancelled = CancellationToken::new();
+        let attrs = FileAttributes {
+            modified: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+            mode: Mode::from_raw_mode(0o644),
+        };
+
+        // Matching version replaces content while preserving existing mode (0o750).
+        Destination {
+            path: path.clone(),
+            existing: Some(initial.clone()),
+            directory: wd.clone(),
+        }
+        .publish_named(b"second", attrs, None, &cancelled)
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        // Stale initial version fails closed without touching the current file or leaking a stage.
+        let attrs = FileAttributes {
+            modified: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_001),
+            mode: Mode::from_raw_mode(0o644),
+        };
+        let err = Destination {
+            path: path.clone(),
+            existing: Some(initial),
+            directory: wd,
+        }
+        .publish_named(b"stale", attrs, None, &cancelled)
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::PreconditionFailed(Conflict::VersionMismatch)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn creation_mask_matches_per_file_probe_across_mixed_modes() {
+        let dir = tempfile::tempdir().unwrap();
+        let per_file_dir = dir.path().join("per_file");
+        let masked_dir = dir.path().join("masked");
+        fs::create_dir(&per_file_dir).unwrap();
+        fs::create_dir(&masked_dir).unwrap();
+
+        let cases = [
+            ("regular", Mode::from_raw_mode(0o644)),
+            ("exec", Mode::from_raw_mode(0o755)),
+            ("readonly", Mode::from_raw_mode(0o444)),
+            ("none", Mode::empty()),
+        ];
+        let mut union = Mode::empty();
+        for (_, mode) in cases {
+            union |= mode;
+        }
+        let wd_per = WriteDirectory::pin(&per_file_dir.join("regular")).unwrap();
+        let wd_masked = WriteDirectory::pin(&masked_dir.join("regular")).unwrap();
+        let mask = StagedFile::probe_creation_mask(&wd_masked, union).unwrap();
+        let cancelled = CancellationToken::new();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+
+        for (name, mode) in cases {
+            let p1 = per_file_dir.join(name);
+            Destination {
+                path: p1.clone(),
+                existing: None,
+                directory: wd_per.clone(),
+            }
+            .publish_named(b"data", FileAttributes { modified, mode }, None, &cancelled)
+            .unwrap();
+
+            let p2 = masked_dir.join(name);
+            Destination {
+                path: p2.clone(),
+                existing: None,
+                directory: wd_masked.clone(),
+            }
+            .publish_named(
+                b"data",
+                FileAttributes { modified, mode },
+                Some(mask),
+                &cancelled,
+            )
+            .unwrap();
+
+            assert_eq!(
+                p1.metadata().unwrap().mode() & 0o777,
+                p2.metadata().unwrap().mode() & 0o777,
+                "effective mode mismatch for {name}"
+            );
+        }
+        assert_eq!(fs::read_dir(&per_file_dir).unwrap().count(), cases.len());
+        assert_eq!(fs::read_dir(&masked_dir).unwrap().count(), cases.len());
+        // Restore write permissions on 0o000/0o444 files so TempDir cleanup succeeds everywhere.
+        for (name, _) in cases {
+            let _ = fs::set_permissions(per_file_dir.join(name), fs::Permissions::from_mode(0o600));
+            let _ = fs::set_permissions(masked_dir.join(name), fs::Permissions::from_mode(0o600));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sync_volumes_flushes_pinned_directories_and_honors_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        let wd = WriteDirectory::pin(&path).unwrap();
+        let active = CancellationToken::new();
+        sync_volumes(vec![wd.clone()], &active).unwrap();
+
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            sync_volumes(vec![wd], &cancelled),
+            Err(Error::PermissionDenied)
+        ));
     }
 }

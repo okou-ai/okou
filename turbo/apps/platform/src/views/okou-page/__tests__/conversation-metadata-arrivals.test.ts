@@ -457,8 +457,7 @@ async function sideBySide(failPrimary = false) {
     cachedChatThreadEvents: { snapshot: null, events: [] },
     path: "/chats/" + left.id + "?pnl_type=chat&pnl_threadId=" + right.id,
     featureSwitches: {
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
     },
   });
   return {

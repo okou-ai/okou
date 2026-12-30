@@ -7,6 +7,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   TabsTrigger,
@@ -27,7 +30,6 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  Check,
   ChevronDown,
   Folder,
   FolderOpen,
@@ -591,7 +593,6 @@ function ProjectName({ project }: { readonly project: Project }) {
         <span
           className="truncate font-mono text-xs text-muted-foreground"
           dir="ltr"
-          title={project.path ?? undefined}
         >
           {project.path}
         </span>
@@ -614,19 +615,20 @@ export function ProjectTab({
   });
   const items = (
     <>
-      {projects.map((item) => {
-        return (
-          <DropdownMenuItem
-            key={item.id}
-            onClick={() => {
-              select(item.id);
-            }}
-          >
-            <ProjectName project={item} />
-            {project?.id === item.id && <Check />}
-          </DropdownMenuItem>
-        );
-      })}
+      <DropdownMenuRadioGroup
+        aria-label={label}
+        value={project?.id ?? null}
+        onValueChange={select}
+      >
+        {projects.map((item) => {
+          return (
+            <DropdownMenuRadioItem key={item.id} value={item.id} closeOnClick>
+              <ProjectName project={item} />
+              <DropdownMenuRadioItemIndicator />
+            </DropdownMenuRadioItem>
+          );
+        })}
+      </DropdownMenuRadioGroup>
       {project && (
         <>
           <DropdownMenuSeparator />
