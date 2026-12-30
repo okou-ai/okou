@@ -1989,6 +1989,58 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun hiddenInitialIndicatorWaitAndBackgroundWriteReadbackPreserveServerWait() = runTest {
+        val cache = InMemoryChatListCache()
+        cache.save(checkpointOf(page()), 1_234L)
+        val listGate = gate()
+        val statusStarts = mutableListOf<Long>()
+        val service =
+            Service().apply {
+                listRead = {
+                    listGate.await()
+                    EmptyChatEvents
+                }
+                statusRead = {
+                    statusStarts.add(currentTime)
+                    when (statusStarts.size) {
+                        1 -> throw httpError(429, retryAfter = 9)
+                        2 -> throw httpError(503)
+                        else -> EmptyIndicators
+                    }
+                }
+                muteWrite = { _, _, _ -> }
+            }
+        withCatchUpModel(service, cache = cache) { model ->
+            refreshAll(model)
+            assertEquals(listOf(0L), statusStarts)
+            advanceAndRun(200)
+            model.listVisibilityChanged(false)
+            assertEquals(Phase.Idle, model.state.indicatorsPhase)
+            assertNull(model.state.indicatorsSkeletonStartedAt)
+            advanceAndRun(300)
+            model.performRowAction(CHAT_PERSONAL, Action.Mute)
+            advanceAndRun(0)
+            assertEquals(listOf(0L, 500L), statusStarts)
+            assertEquals(Phase.Idle, model.state.indicatorsPhase)
+            advanceAndRun(500)
+            model.activityForegroundChanged(false)
+            advanceAndRun(1_000)
+            model.activityForegroundChanged(true)
+            advanceAndRun(1_000)
+            assertEquals(listOf(0L, 500L), statusStarts)
+            model.listVisibilityChanged(true)
+            assertEquals(Phase.Loading, model.state.indicatorsPhase)
+            assertNotNull(model.state.indicatorsSkeletonStartedAt)
+            advanceAndRun(5_999)
+            assertEquals(listOf(0L, 500L), statusStarts)
+            advanceAndRun(1)
+            assertEquals(listOf(0L, 500L, 9_000L), statusStarts)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
+            release(listGate)
+        }
+    }
+
+    @Test
     fun unmuteAcknowledgesReadBeforeItsWriteAndRetainsANewerUnreadIntent() {
         val oldStatus = deferred<Indicators>()
         val nextStatus = deferred<Indicators>()
