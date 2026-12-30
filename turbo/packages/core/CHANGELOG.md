@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1061.0](https://github.com/okou-ai/okou/compare/core-v8.1060.0...core-v8.1061.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add ten website templates with motion previews ([#61193](https://github.com/okou-ai/okou/issues/61193)) ([2c7252f](https://github.com/okou-ai/okou/commit/2c7252f8fa8cacb4a66c1900c1d679c78fe2c390))
+
 ## [8.1060.0](https://github.com/okou-ai/okou/compare/core-v8.1059.0...core-v8.1060.0) (2026-12-30)
 
 
