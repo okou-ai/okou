@@ -137,7 +137,6 @@ jobs:
       - name: Build unsigned website APK or Play bundle
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
-          ORG_GRADLE_PROJECT_okouProfileable: "true"
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           # Match the Android CI workflow's 4-worker Gradle heap; checkReleaseBuilds = false
@@ -153,7 +152,7 @@ jobs:
           if [[ "$PACKAGE_FORMAT" == apk ]]; then
             bash .github/scripts/artifacts/build-okou-android-apk.sh "$ANDROID_VERSION" "$RUNNER_TEMP/android-release"
           else
-            bash .github/scripts/artifacts/build-okou-android-aab.sh
+            bash .github/scripts/artifacts/build-okou-android-aab.sh -PokouProfileable=true
             mkdir -p "$RUNNER_TEMP/android-release"
             gzip -n -c android/app/build/outputs/mapping/play/mapping.txt \
               > "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz"
