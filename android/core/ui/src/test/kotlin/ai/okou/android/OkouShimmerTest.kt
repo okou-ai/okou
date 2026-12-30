@@ -17,6 +17,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.*
+import kotlin.time.TestTimeSource
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -29,6 +30,76 @@ import org.robolectric.annotation.*
 internal class OkouShimmerTest {
     private val motion = TestMotionDurationScale()
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
+    @Test
+    fun onlyReadsThatReachRevealJoinTheShimmerClock() = compose.withManualClock {
+        val time = TestTimeSource()
+        var reading by mutableStateOf(true)
+        var sibling by mutableStateOf(false)
+        val clock = compose.setAnimationContent {
+            Column {
+                if (reading) {
+                    val visible = rememberContentPresentationSkeleton(remember { time.markNow() })
+                    OkouSkeletonGroup(visible) { modifier ->
+                        Column(modifier.testTag("group")) {
+                            OkouSkeletonBlock(Modifier.size(32.dp))
+                            SettingsRowPlaceholder()
+                        }
+                    }
+                }
+                if (sibling) OkouSkeletonBlock(Modifier.size(32.dp))
+            }
+        }
+        compose.advanceAndSettle(ContentReadFeedbackDelayMillis / 2)
+        clock.assertSubscribers(0)
+        stepSnapshot { reading = false }
+        compose.advanceAndSettle(ContentReadFeedbackDelayMillis)
+        clock.assertSubscribers(0)
+
+        stepSnapshot {
+            sibling = true
+            reading = true
+        }
+        clock.assertSubscribers(1)
+        val group = compose.onNodeWithTag("group")
+        val reserved = group.getUnclippedBoundsInRoot()
+        compose.advanceAndSettle(ContentReadFeedbackDelayMillis + 48)
+        clock.assertSubscribers(4)
+        assertEquals(reserved, group.getUnclippedBoundsInRoot())
+        stepSnapshot { reading = false }
+        clock.assertSubscribers(1)
+        stepSnapshot { sibling = false }
+        clock.assertSubscribers(0)
+    }
+
+    @Test
+    fun revealedGroupStillHonorsLifecycleAndReducedMotion() {
+        var visible by mutableStateOf(false)
+        var maxState by mutableStateOf(Lifecycle.State.CREATED)
+        val clock = compose.setAnimationContent {
+            ScopedEntryLifecycleOwner(maxState) {
+                OkouSkeletonGroup(visible) { modifier ->
+                    OkouSkeletonBlock(modifier.size(32.dp))
+                }
+            }
+        }
+        compose.withManualClock {
+            stepSnapshot { visible = true }
+            clock.assertSubscribers(0)
+            stepSnapshot { maxState = Lifecycle.State.STARTED }
+            clock.assertSubscribers(1)
+            stepSnapshot { visible = false }
+            clock.assertSubscribers(0)
+            stepSnapshot { visible = true }
+            clock.assertSubscribers(1)
+            stepSnapshot { motion.state.floatValue = 0f }
+            clock.assertSubscribers(0)
+            stepSnapshot { motion.state.floatValue = 1f }
+            clock.assertSubscribers(1)
+            stepSnapshot { maxState = Lifecycle.State.CREATED }
+            clock.assertSubscribers(0)
+        }
+    }
 
     @Test
     fun reducedMotionStopsFrameLoopSettlesIdleAndRendersStaticBlocks() {
