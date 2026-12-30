@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import type { CustomConnectorHeaderInjection } from "@okouai/api-contracts/contracts/custom-connectors";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -15,6 +16,7 @@ import { createAuthDeviceApiActions } from "./helpers/api-bdd-auth-device";
 import {
   awsVerificationCode,
   createConnectorBddApi,
+  manualHttpCustomConnectorCreateBody,
   mockAwsExternalCodeProvider,
   mockCustomConnectorOAuth2Provider,
   mockOAuthProviderDns,
@@ -519,17 +521,17 @@ test("connector-account-proxy-011 checks the exact registered API and permission
   const owner = actor();
   const { id } = await connect(owner, "notion");
   await enable(owner);
-  const calls: string[] = [];
+  const calls: [string, string | null][] = [];
   server.use(
     http.get("https://api.notion.com/v1/blocks/:id", ({ request }) => {
       expect(request.headers.get("authorization")).toBe(
         "Bearer notion-access-token",
       );
-      calls.push(request.url);
+      calls.push([request.url, request.headers.get("Notion-Version")]);
       return HttpResponse.json({ id: "block" });
     }),
     http.get("https://files.notion.com/files/:id", ({ request }) => {
-      calls.push(request.url);
+      calls.push([request.url, request.headers.get("Notion-Version")]);
       return HttpResponse.json({ id: "file" });
     }),
   );
@@ -545,8 +547,8 @@ test("connector-account-proxy-011 checks the exact registered API and permission
   await accept(read("https://api.notion.com", "/v1/pages/1"), [403]);
   await accept(read("https://api.notion.com", "/files/1"), [403]);
   expect(calls).toStrictEqual([
-    "https://api.notion.com/v1/blocks/1",
-    "https://files.notion.com/files/1",
+    ["https://api.notion.com/v1/blocks/1", "2026-03-11"],
+    ["https://files.notion.com/files/1", null],
   ]);
 });
 
@@ -1015,4 +1017,74 @@ test("connector-account-proxy-021 preserves provider write statuses, empty bodie
     [404],
   );
   expect(missing.body).toStrictEqual({ message: "Not Found" });
+});
+
+async function connectVersionedApi(
+  base: string,
+  headerInjections: CustomConnectorHeaderInjection[],
+) {
+  const owner = actor();
+  mockOAuthProviderDns(context, [base]);
+  const custom = await connectors.createCustomConnector(owner, {
+    ...manualHttpCustomConnectorCreateBody({
+      slug: "_proxy-" + randomUUID(),
+      displayName: "Versioned API",
+      prefixTemplates: [base],
+    }),
+    headerInjections,
+  });
+  const { connectionId } = await connectors.setCustomConnectorValues(
+    owner,
+    custom.id,
+    [{ key: "secret", kind: "secret", value: "versioned-api-test-key" }],
+  );
+  await enable(owner);
+  return (method: "GET" | "DELETE", path: string) => {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId },
+      body: { customConnectorId: custom.id, method, path },
+    });
+  };
+}
+
+test("connector-account-proxy-022 sends the API version and the beta required by each Managed Agents operation", async () => {
+  const base = "https://api.anthropic.com";
+  const send = await connectVersionedApi(base, [
+    { name: "x-api-key", valueTemplate: "{{secrets.secret}}" },
+  ]);
+  const calls: [string, string | null, string | null][] = [];
+  server.use(
+    http.all(base + "/v1/*", ({ request }) => {
+      calls.push([
+        request.method,
+        request.headers.get("anthropic-version"),
+        request.headers.get("anthropic-beta"),
+      ]);
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  await accept(send("GET", "/v1/agents/agent_1"), [200]);
+  await accept(send("DELETE", "/v1/agents/agent_1"), [200]);
+  await accept(send("GET", "/v1/organizations/me"), [200]);
+  expect(calls).toStrictEqual([
+    ["GET", "2023-06-01", "managed-agents-2026-04-01"],
+    ["DELETE", "2023-06-01", "agent-api-2026-03-01"],
+    ["GET", "2023-06-01", null],
+  ]);
+});
+
+test("connector-account-proxy-023 keeps the version specified by a custom connector", async () => {
+  const base = "https://api.notion.com";
+  const send = await connectVersionedApi(base, [
+    { name: "Authorization", valueTemplate: "Bearer {{secrets.secret}}" },
+    { name: "notion-version", valueTemplate: "2022-06-28" },
+  ]);
+  server.use(
+    http.get(base + "/v1/users/me", ({ request }) => {
+      expect(request.headers.get("Notion-Version")).toBe("2022-06-28");
+      return HttpResponse.json({ object: "user" });
+    }),
+  );
+  await accept(send("GET", "/v1/users/me"), [200]);
 });

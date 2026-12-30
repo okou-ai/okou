@@ -7,10 +7,32 @@ import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fe
 
 type ResolvedAuth = ReturnType<typeof resolveTemplates>;
 
-function requestHeaders({ body, awsTarget }: ConnectorAccountProxyBody) {
+function requestHeaders(
+  { origin, pathname }: URL,
+  { method, body, awsTarget }: ConnectorAccountProxyBody,
+) {
   const headers = new Headers({ "User-Agent": "Okou" });
   if (body !== undefined) {
     headers.set("Content-Type", "application/json");
+  }
+  // These APIs require version headers even for reads. Registered header
+  // templates are applied last so an explicit version takes precedence.
+  if (origin === "https://api.notion.com" && pathname.startsWith("/v1/")) {
+    headers.set("Notion-Version", "2026-03-11");
+  }
+  if (origin === "https://api.anthropic.com" && pathname.startsWith("/v1/")) {
+    headers.set("anthropic-version", "2023-06-01");
+    if (
+      /^\/v1\/(?:agents|environments|sessions|vaults)(?:\/|$)/u.test(pathname)
+    ) {
+      // Deleting an agent uses a separate, mutually exclusive beta.
+      const deleteAgent =
+        method === "DELETE" && /^\/v1\/agents\/[^/]+\/?$/u.test(pathname);
+      headers.set(
+        "anthropic-beta",
+        deleteAgent ? "agent-api-2026-03-01" : "managed-agents-2026-04-01",
+      );
+    }
   }
   if (awsTarget) {
     headers.set("X-Amz-Target", awsTarget);
@@ -27,7 +49,7 @@ export function awsRequestContext(
 ): FirewallAwsDiagnosticContext {
   const { service } = new AwsV4Signer({
     url: url.href,
-    headers: requestHeaders(input),
+    headers: requestHeaders(url, input),
     accessKeyId: "",
     secretAccessKey: "",
   });
@@ -160,7 +182,7 @@ export async function prepareConnectorApiRequest(
   );
   const { method } = input;
   const body = JSON.stringify(input.body);
-  const outbound = requestHeaders(input);
+  const outbound = requestHeaders(url, input);
   const redact = [...credentials];
   for (const [name, value] of Object.entries(auth.headers)) {
     outbound.set(name, value);
