@@ -1297,10 +1297,11 @@ class ConnectorService(
         allowNativeApp: Boolean,
         proof: ConnectorOAuthProof,
     ): ConnectorAuthorization {
-        val requestGoogleNative = allowNativeApp && isGoogleNativeConnector(slug)
-        val requestStravaNative = allowNativeApp && isStravaNativeConnector(slug)
+        val requestNative = allowNativeApp && methodId == "oauth"
+        val requestStravaNative = requestNative && isStravaNativeConnector(slug)
+        val requestGoogleNative = requestNative && !requestStravaNative
         val nativeApp =
-            if (requestGoogleNative || requestStravaNative) {
+            if (requestNative) {
                 ConnectorOauthStartRequestNativeAppAuthorization.ANDROID
             } else {
                 null

@@ -411,10 +411,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     fun start(method: ConnectorAuthMethod, values: Map<String, String>) {
         val allowNativeApp =
             when {
-                builtinSlug == null -> false
-                isGoogleNativeConnector(builtinSlug) -> googleNativeAuthorizer.isAvailable(context)
+                builtinSlug == null ||
+                    method.grantKind != ConnectorAuthGrantKind.AuthCode ||
+                    method.id != "oauth" -> false
                 isStravaNativeConnector(builtinSlug) -> stravaNativeAuthorizer.isAvailable(context)
-                else -> false
+                else -> googleNativeAuthorizer.isAvailable(context)
             }
         model.startAuthorization(account?.id, method.id, values, allowNativeApp = allowNativeApp)
     }
