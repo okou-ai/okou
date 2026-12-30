@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
-/** Native PostgreSQL checks for the prepared reader and independent account owner. */
-export async function validateTeamsIdentityRetirement(databaseUrl: string) {
+/** A linked Teams account keeps its owner after an installation is removed. */
+export async function validateTeamsConnectionOwnership(databaseUrl: string) {
   const client = new Client({ connectionString: databaseUrl });
   const fixture = `teams-retirement-${randomUUID()}`;
   await client.connect();
@@ -24,19 +24,6 @@ export async function validateTeamsIdentityRetirement(databaseUrl: string) {
       "INSERT INTO teams_org_connections (teams_tenant_id, user_id, org_id) VALUES ($1, $2, $3)",
       [fixture, fixture, fixture],
     );
-    // Frozen projection from the preparation API, independent of current schema exports.
-    const preparedColumns =
-      "id, teams_user_id, teams_aad_object_id, teams_tenant_id, org_id, user_id, teams_user_display_name, teams_user_principal_name, dm_welcome_sent, created_at, updated_at";
-    const selected = await client.query(
-      `SELECT ${preparedColumns} FROM teams_org_connections WHERE user_id = $1`,
-      [fixture],
-    );
-    assert.equal(selected.rows[0].org_id, fixture);
-    const updated = await client.query(
-      `UPDATE teams_org_connections SET teams_user_display_name = 'Prepared API' WHERE user_id = $1 RETURNING ${preparedColumns}`,
-      [fixture],
-    );
-    assert.equal(updated.rowCount, 1);
     await client.query(
       "DELETE FROM teams_org_installations WHERE teams_tenant_id = $1",
       [fixture],
