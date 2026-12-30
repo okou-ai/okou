@@ -18,6 +18,7 @@ import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.UpdateSettings
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackRequest
 import ai.okou.android.WorkspaceMenu
@@ -56,6 +57,7 @@ import ai.okou.android.settings.WorkspaceSettingsContent
 import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.share.IncomingShare
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
@@ -98,6 +100,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -123,6 +126,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SessionRoot(
@@ -134,7 +138,7 @@ internal fun SessionRoot(
     createWorkspace: () -> Unit = {},
     refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
-    appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
+    appUpdates: UpdateSettings? = null,
     notifications: @Composable (() -> Unit)? = null,
     pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     updateAvailable: Boolean = false,
@@ -296,6 +300,11 @@ internal fun SessionRoot(
                                                 state,
                                                 overviewPosition,
                                             )
+                                        // A link failure should outlive its row while scrolling.
+                                        val scope = rememberCoroutineScope()
+                                        val linkFailure: (String) -> Unit = { message ->
+                                            scope.launch { snackbar.showFeedbackFailure(message) }
+                                        }
                                         WorkspaceSettingsContent(
                                             destination = destination,
                                             progress = progress,
@@ -334,7 +343,7 @@ internal fun SessionRoot(
                                                             refreshWorkspaceChooser,
                                                         ) {
                                                             creditRows()
-                                                            OpenOnWebRow(snackbar)
+                                                            OpenOnWebRow(linkFailure)
                                                         }
                                                     },
                                                     workspaceStatus =
@@ -344,12 +353,8 @@ internal fun SessionRoot(
                                                             )
                                                         else null,
                                                     notifications = notifications,
-                                                    appUpdates =
-                                                        if (appUpdates == null) null
-                                                        else {
-                                                            { appUpdates(snackbar) }
-                                                        },
-                                                    support = { SettingsSupportRows(snackbar) },
+                                                    appUpdates = appUpdates,
+                                                    support = { SettingsSupportRows(linkFailure) },
                                                     accountEmail =
                                                         LocalWorkspaceAccount.current?.email,
                                                     account = { rows ->

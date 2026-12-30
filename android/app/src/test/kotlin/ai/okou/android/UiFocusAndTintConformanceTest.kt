@@ -5,6 +5,7 @@ import ai.okou.android.designsystem.foundations.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -69,6 +70,29 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         row.assertIsNotFocused().performClick()
         text("Retry check").assertIsDisplayed()
         compose.runOnIdle { mode = InputMode.Keyboard }
+        compose.runOnIdle { open = false }
+        row.assertIsFocused()
+    }
+
+    @Test
+    fun updateRowRestoresKeyboardFocusAfterLeavingTheViewportDuringResize() {
+        var open by mutableStateOf(false)
+        var short by mutableStateOf(false)
+        compose.setOkouContent {
+            LazyColumn(Modifier.height(if (short) 120.dp else 600.dp)) {
+                items(4) { Spacer(Modifier.height(100.dp)) }
+                item { UpdateSettingsRow("1.0.0", null, false, open) { open = true } }
+            }
+        }
+        val row = text("App updates")
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        compose.runOnIdle {
+            assertTrue(open)
+            short = true
+        }
+        row.assertIsNotDisplayed()
+        compose.runOnIdle { short = false }
+        row.assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle { open = false }
         row.assertIsFocused()
     }

@@ -14,15 +14,11 @@ import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.readInstalledVersion
 import ai.okou.android.settings.WorkspaceCardIcon
-import ai.okou.android.showFeedbackFailure
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 private const val SupportEmail = "contact@okou.ai"
 private const val SecurityUrl = "https://www.okou.ai/en/security"
@@ -46,20 +42,19 @@ internal fun SettingsProfileCard(account: NativeAccount?) {
 
 /** iOS "Open Okou on web": the whole product in the browser, not a page inside the app. */
 @Composable
-internal fun OpenOnWebRow(snackbar: SnackbarHostState) {
+internal fun OpenOnWebRow(onFailure: (String) -> Unit) {
     SettingsRow(
         stringResource(R.string.settings_open_web),
         leading = { WorkspaceCardIcon(UiR.drawable.okou_ic_open_in_new) },
-        onClick = openInBrowser(BuildConfig.WEB_ORIGIN, snackbar),
+        onClick = openInBrowser(BuildConfig.WEB_ORIGIN, onFailure),
         showChevron = false,
     )
 }
 
 /** iOS "Support": how to reach Okou, its security page, and the version to quote. */
 @Composable
-internal fun SettingsSupportRows(snackbar: SnackbarHostState) {
+internal fun SettingsSupportRows(onFailure: (String) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val mailUnavailable = stringResource(UiR.string.mail_app_unavailable)
     val version = remember(context) { readInstalledVersion(context) }
     SettingsRow(
@@ -69,7 +64,7 @@ internal fun SettingsSupportRows(snackbar: SnackbarHostState) {
         valueMaxWidth = 192.dp,
         onClick = {
             if (!openMailLink(context, "mailto:$SupportEmail")) {
-                scope.launch { snackbar.showFeedbackFailure(mailUnavailable) }
+                onFailure(mailUnavailable)
             }
         },
         showChevron = false,
@@ -78,7 +73,7 @@ internal fun SettingsSupportRows(snackbar: SnackbarHostState) {
     SettingsRow(
         stringResource(R.string.settings_security_privacy),
         leading = { SettingsIcon(R.drawable.ic_verified_user) },
-        onClick = openInBrowser(SecurityUrl, snackbar),
+        onClick = openInBrowser(SecurityUrl, onFailure),
         trailingIcon = UiR.drawable.okou_ic_open_in_new,
     )
     SettingsDivider()
@@ -91,13 +86,12 @@ internal fun SettingsSupportRows(snackbar: SnackbarHostState) {
 }
 
 @Composable
-private fun openInBrowser(url: String, snackbar: SnackbarHostState): () -> Unit {
+private fun openInBrowser(url: String, onFailure: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
         if (!openWebLink(context, url)) {
-            scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
+            onFailure(browserUnavailable)
         }
     }
 }

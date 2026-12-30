@@ -1,12 +1,16 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.UpdateFeedback
+import ai.okou.android.UpdateSettings
+import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.state.SettingsDestination
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -36,6 +40,47 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
         reveal("Account and security").performClick()
         assertEquals(SettingsDestination.Account, opened)
         compose.runOnIdle { assertTrue("Sign out" in measured) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h480dp-mdpi")
+    fun downloadFinishesAfterScrollingAwayFromTheDeviceGroup() {
+        val snackbar = SnackbarHostState()
+        val downloading = mutableStateOf(true)
+        var installed = false
+        val updates =
+            UpdateSettings(
+                row = { UpdateSettingsRow("1.0", null, true, false) {} },
+                feedback = { host ->
+                    UpdateFeedback(
+                        host,
+                        detailsOpen = false,
+                        transferring = downloading.value,
+                        message = if (downloading.value) null else "Downloaded",
+                        label = "Install",
+                        ready = !downloading.value,
+                    ) {
+                        installed = true
+                    }
+                },
+            )
+        render(includeOptionalRows = true, updates = updates, snackbar = snackbar) {}
+        reveal("App updates")
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        text("Profile").assertIsDisplayed()
+        text("App updates").assertDoesNotExist()
+        compose.runOnIdle { downloading.value = false }
+        compose.runOnIdle {
+            val notice = checkNotNull(snackbar.currentSnackbarData)
+            assertEquals("Downloaded", notice.visuals.message)
+            assertEquals("Install", notice.visuals.actionLabel)
+            notice.performAction()
+        }
+        reveal("App updates")
+        compose.runOnIdle {
+            assertTrue(installed)
+            assertNull(snackbar.currentSnackbarData)
+        }
     }
 
     // Compare all group boundaries in one coordinate space.
@@ -130,6 +175,8 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
         includeOptionalRows: Boolean,
         fontScale: Float = 1f,
         onMeasured: (String) -> Unit = {},
+        updates: UpdateSettings = UpdateSettings(row = { Text("App updates") }, feedback = {}),
+        snackbar: SnackbarHostState = SnackbarHostState(),
         openPage: (SettingsDestination) -> Unit,
     ) {
         val switches =
@@ -162,10 +209,7 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                     if (includeOptionalRows) {
                         { Text("Notifications") }
                     } else null,
-                appUpdates =
-                    if (includeOptionalRows) {
-                        { Text("App updates") }
-                    } else null,
+                appUpdates = updates.takeIf { includeOptionalRows },
                 support = { Text("Contact", Modifier.onSizeChanged { onMeasured("Contact") }) },
                 accountEmail = "reader@example.com",
                 account = { rows ->
@@ -188,7 +232,7 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                         defaultModel = null,
                         preferences = null,
                         cachedPreferences = null,
-                        snackbar = remember { SnackbarHostState() },
+                        snackbar = snackbar,
                         onFeedbackInOverlay = {},
                         modelAccountsFocus = remember { FocusRequester() },
                         focusFor = { Modifier },

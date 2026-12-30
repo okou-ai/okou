@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.inTag
 import ai.okou.android.preferences.*
@@ -68,6 +69,17 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             compose.pressSystemBack()
         }
         row.assertIsFocused()
+    }
+
+    @Test
+    fun mailFailureStaysVisibleWhenContactSupportScrollsAway() {
+        openSettings()
+        withCheckedActivities(app) { compose.settingsRow("Contact support").performClick() }
+        val failure = awaitLabel(str(UiR.string.mail_app_unavailable)).assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        text("Credit balance").assertIsDisplayed()
+        text("Contact support").assertDoesNotExist()
+        failure.assertIsDisplayed()
     }
 
     @Test

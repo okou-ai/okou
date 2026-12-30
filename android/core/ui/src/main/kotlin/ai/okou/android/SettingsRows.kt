@@ -596,14 +596,7 @@ fun SettingsMenuTrigger(
                 }
             }
         }
-    // A resize can scroll the trigger offscreen while its sheet still owns the window.
-    if (showContent || restoreFocus) {
-        val container = LocalPinnableContainer.current
-        DisposableEffect(container) {
-            val pin = container?.pin()
-            onDispose { pin?.release() }
-        }
-    }
+    if (showContent || restoreFocus) PinSettingsRow()
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
     val canReturnFocus = !holdFocusReturn && LocalWindowInfo.current.isWindowFocused
@@ -650,6 +643,16 @@ fun SettingsMenuTrigger(
                 restoreFocus = true
             }
         }
+    }
+}
+
+// A resize can scroll the trigger offscreen while its sheet still owns the window.
+@Composable
+internal fun PinSettingsRow() {
+    val container = LocalPinnableContainer.current
+    DisposableEffect(container) {
+        val pin = container?.pin()
+        onDispose { pin?.release() }
     }
 }
 

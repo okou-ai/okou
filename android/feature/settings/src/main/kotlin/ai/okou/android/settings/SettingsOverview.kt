@@ -5,6 +5,7 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
+import ai.okou.android.UpdateSettings
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -36,7 +37,7 @@ class SettingsOverviewSlots(
     val workspace: @Composable (creditRows: @Composable () -> Unit) -> Unit,
     val workspaceStatus: String?,
     val notifications: (@Composable () -> Unit)?,
-    val appUpdates: (@Composable () -> Unit)?,
+    val appUpdates: UpdateSettings?,
     val support: @Composable () -> Unit,
     val accountEmail: String?,
     val account: @Composable (accountRows: @Composable () -> Unit) -> Unit,
@@ -120,6 +121,7 @@ internal fun SettingsOverview(
         )
     }
 
+    slots.appUpdates?.let { it.feedback(snackbar) }
     LazySettingsPage(
         state = slots.position,
         progress = progress,
@@ -206,7 +208,7 @@ internal fun SettingsOverview(
                             }
                         } else null
                     val deviceRows =
-                        listOfNotNull(slots.notifications, slots.appUpdates, developerOptions)
+                        listOfNotNull(slots.notifications, slots.appUpdates?.row, developerOptions)
                     OverviewGroup(UiR.string.on_this_device) {
                         deviceRows.forEachIndexed { index, row ->
                             if (index > 0) SettingsDivider()

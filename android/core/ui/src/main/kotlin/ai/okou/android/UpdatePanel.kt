@@ -90,6 +90,12 @@ fun updateDownloadLabel(percent: Int?): String =
     if (percent == null) stringResource(UiR.string.updates_preparing)
     else stringResource(UiR.string.updates_downloading, updatePercent(percent))
 
+/** The overview observes download results even when the device group is offscreen. */
+class UpdateSettings(
+    val row: @Composable () -> Unit,
+    val feedback: @Composable (SnackbarHostState) -> Unit,
+)
+
 @Composable
 fun UpdateSettingsRow(
     installedVersion: String,
@@ -103,6 +109,7 @@ fun UpdateSettingsRow(
     val inputMode = LocalInputModeManager.current
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
+    if (restoreFocus) PinSettingsRow()
     LaunchedWhenInteractive(detailsOpen, restoreFocus) {
         if (!detailsOpen && restoreFocus) {
             restoreFocus = false
