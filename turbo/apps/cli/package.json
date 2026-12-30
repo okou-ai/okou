@@ -1,6 +1,6 @@
 {
   "name": "@okouai/cli",
-  "version": "11.71.15",
+  "version": "11.72.0",
   "private": true,
   "description": "Okou command-line interface",
   "repository": {
