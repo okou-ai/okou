@@ -61,8 +61,13 @@ Use the actual packaged app for these cases:
 - Launch with a verified workspace and both permissions. Check that the Mac
   connects automatically and that General and the menu bar show its status.
   Interrupt the connection and verify that **Reconnect** is available only
-  while disconnected or in error. Check that cancelling the native workspace
-  picker keeps the current connection active.
+  while disconnected or in error. One click starts a connection attempt
+  without a prompt. Check that cancelling the native workspace picker keeps
+  the current connection active.
+- With tasks running in two Chrome profiles, rename a profile inline.
+  Cancel **Stop** and **Stop all** inside Settings and check that both
+  profiles keep running. Confirm **Stop** for one profile and check that
+  the other keeps running.
 - In Computers, open a remote desktop and choose Disconnect. Verify that the
   same computer's Dashboard appears immediately. Repeat in full screen and
   verify the window exits full screen. Interrupt the connection during a new

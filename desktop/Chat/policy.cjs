@@ -321,8 +321,8 @@ function connectorHandoff(shell) {
   };
 }
 
-// Keep confirmed requests separate from open(), which can only ask for
-// the legacy prompts. Never forward arbitrary renderer fields to Swift.
+// Only applySetting() verifies a matching trusted click for these actions.
+// Keep them off open() and never forward arbitrary renderer fields to Swift.
 function settingRequest(request) {
   if (!request || typeof request !== "object") return null;
   const { action, profileId, profileName } = request;
@@ -366,9 +366,6 @@ function computerRequest(action, connectionId, sessionId) {
       return null;
     return { action, connectionId, sessionId };
   }
-  if (action === "renameProfile" || action === "stopProfile") {
-    return validId(connectionId) ? { action, profileId: connectionId } : null;
-  }
   if (action === "desktop" || action === "terminal") {
     if (!validId(connectionId)) return null;
     return { action, connectionId };
@@ -381,7 +378,6 @@ function computerRequest(action, connectionId, sessionId) {
       "logs",
       "settings",
       "updates",
-      "online",
       "keepAwake",
       "allowSleep",
       "accessMenu",
@@ -390,9 +386,6 @@ function computerRequest(action, connectionId, sessionId) {
       "accessibilitySettings",
       "recordingSettings",
       "installChrome",
-      "stopAllProfiles",
-      "confirmWorkspace",
-      "confirmSignOut",
     ].includes(action)
   )
     return null;

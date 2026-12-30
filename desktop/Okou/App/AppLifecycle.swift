@@ -1022,50 +1022,18 @@ extension AppDelegate {
       })
   }
 
-  private func confirm(_ title: String, _ detail: String, _ action: String, input: NSTextField? = nil) -> Bool {
-    guard let owner = model.chatIdentity, !model.busy else { return false }
-    let alert = NSAlert()
-    alert.messageText = title
-    alert.informativeText = detail
-    alert.addButton(withTitle: action)
-    alert.addButton(withTitle: "Cancel")
-    if let input {
-      alert.accessoryView = input
-      alert.window.initialFirstResponder = input
-    }
-    NSApplication.shared.activate(ignoringOtherApps: true)
-    return alert.runModal() == .alertFirstButtonReturn && owner == model.chatIdentity && !model.busy
-  }
-
   private func manageProfiles(_ request: DesktopChatRequest) {
     guard model.chromeAvailable, model.runtime.status == "online", !model.busy else { return }
-    // Older chat pages request an AppKit prompt. The new actions come only
-    // from a trusted activation in the matching in-window control.
-    if request.action == .stopAllProfiles || request.action == .stopAllChrome {
+    if request.action == .stopAllChrome {
       let active = model.chromeProfiles.filter { $0.active > 0 }
-      guard active.count > 1,
-        request.action == .stopAllChrome
-          || confirm("Stop all Chrome tasks?", "This stops tasks in all active profiles.", "Stop all")
-      else { return }
+      guard active.count > 1 else { return }
       for profile in active { model.manageChrome(profile) }
       return
     }
     guard let profile = model.chromeProfiles.first(where: { $0.id == request.profileId }) else { return }
     if request.action == .saveChromeName, let name = request.profileName {
       model.manageChrome(profile, name: name)
-      return
-    }
-    if request.action == .renameProfile {
-      let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-      name.stringValue = profile.name
-      guard confirm("Rename Chrome profile", "Choose a name for this profile in Okou.", "Save", input: name)
-      else { return }
-      let value = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !value.isEmpty { model.manageChrome(profile, name: String(value.prefix(40))) }
-    } else if profile.active > 0,
-      request.action == .stopChromeProfile
-        || (request.action == .stopProfile && confirm("Stop Chrome tasks?", "Stop tasks in \(profile.name).", "Stop"))
-    {
+    } else if request.action == .stopChromeProfile, profile.active > 0 {
       model.manageChrome(profile)
     }
   }
@@ -1115,7 +1083,7 @@ extension AppDelegate {
       }
       NSApplication.shared.activate(ignoringOtherApps: true)
       chromeSetup?.present()
-    case .renameProfile, .stopProfile, .stopAllProfiles, .saveChromeName, .stopChromeProfile, .stopAllChrome:
+    case .saveChromeName, .stopChromeProfile, .stopAllChrome:
       manageProfiles(request)
     case .switchWorkspace:
       guard !model.busy, let owner = model.chatIdentity, let id = request.organizationId else { return }
@@ -1124,24 +1092,8 @@ extension AppDelegate {
     case .signOut:
       guard !model.busy else { return }
       model.signOut()
-    case .confirmWorkspace:
-      if confirm("Switch workspace?", "This disconnects this Mac from the current workspace.", "Continue") {
-        model.switchWorkspace()
-      }
-    case .confirmSignOut:
-      if confirm("Sign out of Okou?", "This disconnects this Mac and closes the chat window.", "Sign out") {
-        model.signOut()
-      }
     case .updates:
       if model.canCheckForUpdates { checkForUpdates() }
-    case .online:
-      guard model.canReconnect,
-        confirm(
-          String(localized: "Reconnect this Mac?"),
-          String(localized: "People with desktop access can view and control this Mac while it’s online."),
-          String(localized: "Reconnect"))
-      else { return }
-      model.reconnect()
     }
   }
 }

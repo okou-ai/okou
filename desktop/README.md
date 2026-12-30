@@ -58,12 +58,12 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Confirm reconnection and stopping Chrome tasks inside Settings.
+**Reconnect** starts a connection attempt immediately. Stopping tasks in one
+or all Chrome profiles requires confirmation inside Settings.
 Electron requires a trusted activation of the matching control and profile.
-Older chat clients still request a native prompt. Account actions require a
-trusted activation of the matching menu item. Only a trusted click can change
-the keep-awake preference. Chat receives display state over the private pipe.
-It never receives native session credentials.
+Account actions require a trusted activation of the matching menu item.
+Only a trusted click can change the keep-awake preference. Chat receives
+display state over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web

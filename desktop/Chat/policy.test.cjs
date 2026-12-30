@@ -330,12 +330,8 @@ test("computer requests accept panel names or a single typed viewer target", () 
     "logs",
     "settings",
     "updates",
-    "online",
     "accessMenu",
     "installChrome",
-    "stopAllProfiles",
-    "confirmSignOut",
-    "confirmWorkspace",
     "keepAwake",
     "allowSleep",
     "enableAccessibility",
@@ -349,6 +345,7 @@ test("computer requests accept panel names or a single typed viewer target", () 
   for (const action of [
     "show\nfailed",
     "signOut",
+    "switchWorkspace",
     "grant",
     "exec",
     {},
@@ -358,7 +355,7 @@ test("computer requests accept panel names or a single typed viewer target", () 
   }
 });
 
-test("only confirmed settings accept bounded names and explicit targets", () => {
+test("only the settings channel accepts Chrome edits, stops and reconnects", () => {
   const profileId = "95460738-d1e0-443c-935b-47bdeedb4926";
   const save = {
     action: "saveChromeName",
@@ -388,19 +385,9 @@ test("only confirmed settings accept bounded names and explicit targets", () => 
     assert.equal(computerRequest(action), null);
   }
   assert.equal(computerRequest(save.action, profileId, save.profileName), null);
+  assert.equal(computerRequest(save.action, profileId), null);
   assert.equal(computerRequest(stop.action, profileId), null);
   assert.equal(settingRequest({ action: "grant" }), null);
-});
-
-test("only Chrome profile prompts accept a single profile ID", () => {
-  const profileId = "95460738-d1e0-443c-935b-47bdeedb4926";
-  for (const action of ["renameProfile", "stopProfile"]) {
-    assert.deepEqual(computerRequest(action, profileId), { action, profileId });
-    for (const invalid of [undefined, [profileId], "Work", ""]) {
-      assert.equal(computerRequest(action, invalid), null);
-    }
-    assert.equal(computerRequest(action, profileId, "name"), null);
-  }
 });
 
 const { EventEmitter } = require("node:events");

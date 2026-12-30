@@ -21,6 +21,7 @@ import type {
   MacSettings,
 } from "../../../../../lib/desktop-chat.ts";
 import {
+  applyMacSetting$,
   reconnectingChrome$,
   mountChromeSettings$,
   showChromeGuide$,
@@ -35,13 +36,9 @@ import { detach, Reason } from "../../../../../signals/utils.ts";
 import { OkouLogomark } from "../../../../components/okou-logomark.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
-import {
-  canReconnectMac,
-  macStatusDot,
-  useMacStatus,
-} from "./this-mac-section.tsx";
+import { macStatusDot, useMacStatus } from "./this-mac-section.tsx";
 
-import { MacAccessMenu, MacConfirmButton } from "./mac-settings-actions.tsx";
+import { MacAccessMenu, StopChromeButton } from "./mac-settings-actions.tsx";
 import { ChromeName, ChromeGuide } from "./mac-chrome-settings.tsx";
 
 const group =
@@ -60,6 +57,7 @@ function useShowComputerUse() {
 function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
   const permissions = useShowComputerUse();
+  const apply = useSet(applyMacSetting$);
   if (!mac.permissionsReady) {
     return (
       <Button variant="neutral" size="sm" onClick={permissions}>
@@ -69,19 +67,26 @@ function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
       </Button>
     );
   }
-  if (!canReconnectMac(mac)) {
+  if (
+    !mac.supportsInWindowSettings ||
+    (mac.status !== "offline" && mac.status !== "error")
+  ) {
     return null;
   }
   return (
-    <MacConfirmButton
-      request={{ action: "goOnline" }}
-      label={t(($) => {
+    <Button
+      variant="neutral"
+      size="sm"
+      disabled={mac.busy}
+      data-mac-setting="goOnline"
+      onClick={() => {
+        apply({ action: "goOnline" });
+      }}
+    >
+      {t(($) => {
         return $.thisMac.reconnect;
       })}
-      description={t(($) => {
-        return $.thisMac.permissionNotice;
-      })}
-    />
+    </Button>
   );
 }
 
@@ -426,7 +431,7 @@ function ChromeProfileRow({
         />
         {status}
         {profile.active > 0 && (
-          <MacConfirmButton
+          <StopChromeButton
             request={{
               action: "stopChromeProfile",
               profileId: profile.profileId,
@@ -498,7 +503,7 @@ export function ChromeExtension() {
           </div>
           {active.length > 1 && (
             <div className="self-end">
-              <MacConfirmButton
+              <StopChromeButton
                 key={active
                   .map((p) => {
                     return p.profileId;

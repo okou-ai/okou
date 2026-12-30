@@ -210,6 +210,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
 
   func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"logs"}"#)?.action, .logs)
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
     let id = UUID().uuidString
     let session = UUID().uuidString
     let terminal = #"{"action":"terminal","connectionId":"\#(id)","sessionId":"\#(session)"}"#
@@ -227,7 +228,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
   }
 
-  func testConfirmedSettingsRequireTheRightProfileAndABoundedName() {
+  func testChatSettingsRequireTheRightProfileAndABoundedName() {
     let id = "95460738-d1e0-443c-935b-47bdeedb4926"
     let name = String(repeating: "🎾", count: 40)
     let save = #"{"action":"saveChromeName","profileId":"\#(id)","profileName":"\#(name)"}"#
@@ -241,25 +242,13 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopChromeProfile"}"#))
     let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
     XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: id, with: "Work")))
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "profileId", with: "connectionId")))
     for action in ["goOnline", "stopAllChrome", "revealChrome"] {
       XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
       XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))
     }
   }
-
-  func testChatSettingsMayRequestAPromptForOneChromeProfile() {
-    let id = "95460738-d1e0-443c-935b-47bdeedb4926"
-    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
-    for action in ["renameProfile", "stopProfile"] {
-      let request = #"{"action":"\#(action)","profileId":"\#(id)"}"#
-      XCTAssertEqual(DesktopChatRequest.parse(request)?.profileId, id)
-      XCTAssertNil(DesktopChatRequest.parse(request.replacingOccurrences(of: id, with: "Work")))
-      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#))
-      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#))
-    }
-    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopAllProfiles","profileId":"\#(id)"}"#))
-  }
-
 
   @MainActor
   func testDesktopFeaturesFollowLabChangesWithoutChangingHostAccess() async throws {

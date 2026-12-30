@@ -17,7 +17,6 @@ import { useTranslation } from "react-i18next";
 import type { MacSettings } from "../../../../../lib/desktop-chat.ts";
 import {
   applyMacSetting$,
-  manageChromeProfile$,
   thisMac$,
   cancelChromeName$,
   editChromeName$,
@@ -38,7 +37,6 @@ export function ChromeName({
   const edit = useSet(editChromeName$);
   const cancel = useSet(cancelChromeName$);
   const save = useSet(saveChromeName$);
-  const manage = useSet(manageChromeProfile$);
   const { profileId, name } = profile;
   const label = t(
     ($) => {
@@ -46,7 +44,7 @@ export function ChromeName({
     },
     { profile: name },
   );
-  if (draft?.profileId === profileId) {
+  if (mac?.supportsInWindowSettings && draft?.profileId === profileId) {
     return (
       <form
         className="flex flex-wrap items-center gap-2"
@@ -94,7 +92,7 @@ export function ChromeName({
           size="sm"
           data-mac-setting="saveChromeName"
           data-mac-profile={profileId}
-          disabled={mac?.busy || !draft.name.trim()}
+          disabled={mac.busy || !draft.name.trim()}
           onClick={() => {
             save(profileId);
           }}
@@ -111,20 +109,18 @@ export function ChromeName({
       <span className="truncate" title={name}>
         {name}
       </span>
-      <IconButton
-        className="size-7 shrink-0"
-        aria-label={label}
-        disabled={mac?.busy}
-        onClick={() => {
-          if (mac?.supportsInWindowSettings) {
+      {mac?.supportsInWindowSettings && (
+        <IconButton
+          className="size-7 shrink-0"
+          aria-label={label}
+          disabled={mac.busy}
+          onClick={() => {
             edit(profileId, name);
-          } else {
-            manage("renameProfile", profileId);
-          }
-        }}
-      >
-        <Pencil size={15} />
-      </IconButton>
+          }}
+        >
+          <Pencil size={15} />
+        </IconButton>
+      )}
     </div>
   );
 }

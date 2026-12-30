@@ -140,7 +140,13 @@ async function checkSettingActivation(wc) {
   const sent = [];
   const record = (_, request) => sent.push(request);
   electron.ipcMain.on("chat:setting", record);
-  const marker = once(electron.ipcMain, "chat:open");
+  const clickSetting = async () => {
+    const marker = once(electron.ipcMain, "chat:open");
+    const click = { x: 35, y: 20, button: "left", clickCount: 1 };
+    wc.sendInputEvent({ ...click, type: "mouseDown" });
+    wc.sendInputEvent({ ...click, type: "mouseUp" });
+    assert.equal((await marker)[1], "logs");
+  };
   await wc.executeJavaScript(`
     const save = document.body.appendChild(document.createElement("button"));
     save.style.cssText = "position:fixed;top:0;left:0;width:120px;height:48px";
@@ -157,13 +163,7 @@ async function checkSettingActivation(wc) {
     };
     save.click();
   `);
-  const click = { x: 35, y: 20, button: "left", clickCount: 1 };
-  wc.sendInputEvent({ ...click, type: "mouseDown" });
-  wc.sendInputEvent({ ...click, type: "mouseUp" });
-  const [, action] = await marker;
-  assert.equal(action, "logs");
-  await wc.executeJavaScript("save.remove()");
-  electron.ipcMain.removeListener("chat:setting", record);
+  await clickSetting();
   assert.deepEqual(sent, [
     {
       action: "saveChromeName",
@@ -171,6 +171,25 @@ async function checkSettingActivation(wc) {
       profileName: "Work",
     },
   ]);
+  sent.length = 0;
+  await wc.executeJavaScript(`
+    const reconnect = document.createElement("button");
+    reconnect.style.cssText = save.style.cssText;
+    reconnect.dataset.macSetting = "goOnline";
+    save.replaceWith(reconnect);
+    const attempts = [];
+    reconnect.onclick = (event) => {
+      attempts.push(computer.applySetting({action:"goOnline"}));
+      if(event.isTrusted) attempts.push(computer.applySetting({action:"goOnline"}));
+      if(event.isTrusted) computer.open("logs");
+    };
+    reconnect.click();
+  `);
+  await clickSetting();
+  const attempts = await wc.executeJavaScript("reconnect.remove(); attempts");
+  electron.ipcMain.removeListener("chat:setting", record);
+  assert.deepEqual(attempts, [false, true, false]);
+  assert.deepEqual(sent, [{ action: "goOnline" }]);
 }
 
 const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
