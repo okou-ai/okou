@@ -1423,16 +1423,28 @@ fun ConversationRoute(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        // The toolbar can wrap or disappear when usage arrives. Include the
-                        // adjacent row too, since its toolbar determines the gap above a message.
+                        val dayLabels =
+                            rememberConversationDayLabels(
+                                content,
+                                incomingTimeline,
+                                visibleTimeline,
+                                rememberLocalActivityDates(),
+                            )
                         val rowLayout by
                             remember(
                                 maxWidth,
                                 density,
                                 showReplyAvatars,
+                                dayLabels,
+                                markdownTimeFormat,
+                                baseTurnActionsFor,
                                 usageState,
                                 structuralTimeline,
                             ) {
+                                // Date dividers and actions can resize an unchanged row offscreen.
+                                // Keep only the identity of these inputs, not the whole transcript.
+                                val layoutKey = Any()
+                                // The adjacent toolbar also determines the gap above a message.
                                 val rows = structuralTimeline.take(MeasuredRecentRows + 1)
                                 derivedStateOf(structuralEqualityPolicy()) {
                                     val usage = rows.map { item ->
@@ -1440,7 +1452,7 @@ fun ConversationRoute(
                                             usageState?.value?.results?.get(it)
                                         }
                                     }
-                                    RecentRowLayout(maxWidth, density, showReplyAvatars, usage)
+                                    RecentRowLayout(layoutKey, usage)
                                 }
                             }
                         val emptyViewport =
@@ -1454,13 +1466,6 @@ fun ConversationRoute(
                             LocalMarkdownTableWidthCache provides tableWidthCache,
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
-                            val dayLabels =
-                                rememberConversationDayLabels(
-                                    content,
-                                    incomingTimeline,
-                                    visibleTimeline,
-                                    rememberLocalActivityDates(),
-                                )
                             val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
@@ -2257,9 +2262,7 @@ private fun LazyListState.keepMessageWhenStatusMoves(
 }
 
 private data class RecentRowLayout(
-    val width: Dp,
-    val density: Density,
-    val showReplyAvatars: Boolean,
+    val layoutKey: Any,
     val usage: List<RunUsageResult?>,
 )
 

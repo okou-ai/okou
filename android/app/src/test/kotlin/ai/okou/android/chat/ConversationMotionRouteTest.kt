@@ -6,16 +6,19 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.feature.conversation.R as ConversationR
+import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
+import java.util.TimeZone
 import java.util.concurrent.*
 import kotlinx.coroutines.*
 import org.junit.*
@@ -79,6 +82,49 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             awaitNode(matcher)
             assertEquals(oldPosition, anchor.bounds())
             advanceAndExpect(224) { assertEquals(oldPosition, anchor.bounds()) }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h480dp")
+    fun farJumpUsesTheNewDayDividerEvenWhenTheLastReplyWasOffscreen() {
+        val previousZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            // Only the last reply falls on the next calendar day in Los Angeles.
+            service.createdAt = { if (it == 18) "2020-02-02T18:00:00Z" else "2020-02-02T04:00:00Z" }
+            open(18)
+            tag("conversation_day").assertDoesNotExist()
+            scrollTo(10)
+            onIdle {
+                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+                compose.activity.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            }
+
+            fun jumpStart(): Float {
+                val axis =
+                    tag("conversation")
+                        .fetchSemanticsNode()
+                        .config[SemanticsProperties.VerticalScrollAxisRange]
+                val before = axis.value()
+                return compose.runWithManualClockResult {
+                    tag("conversation_jump").performClick()
+                    compose.mainClock.advanceTimeUntil(500) { axis.value() < before }
+                    axis.value()
+                }
+            }
+
+            val first = jumpStart()
+            assertTrue(first > 0f)
+            row(18).assertIsDisplayed()
+            tag("conversation_day").assertIsDisplayed()
+            // The second jump has already measured the divider. Both should start in the same
+            // place.
+            scrollTo(10)
+            assertEquals(jumpStart(), first, 0.01f)
+            row(18).assertIsDisplayed()
+        } finally {
+            TimeZone.setDefault(previousZone)
         }
     }
 
@@ -251,6 +297,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private class HistoryService : RunControlService {
         @Volatile var count = 0
         var promptSequence = 0
+        var createdAt: (Int) -> String = { CHAT_DATE }
 
         override suspend fun sendControl(request: SendRequest): AcceptedInput =
             error("No control write expected")
@@ -276,7 +323,15 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
                         else """{"content":"Reply number $seq"}"""
                     val run = HISTORY_RUN.takeIf { prompt || completed }
-                    testHistoryEvent(eventId(seq), seq.toLong(), threadId, type, payload, run)
+                    testHistoryEvent(
+                        eventId(seq),
+                        seq.toLong(),
+                        threadId,
+                        type,
+                        payload,
+                        run,
+                        createdAt = createdAt(seq),
+                    )
                 }
             val last = rows.lastOrNull()
             return HistoryPage(rows, last?.let { HistoryCursor(it.id, it.seqId) } ?: cursor, false)
