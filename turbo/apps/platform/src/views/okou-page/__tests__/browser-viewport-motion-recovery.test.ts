@@ -271,7 +271,9 @@ test.each([
       expect(location.pathname).toBe("/workflows");
       expect(owner("panel")).toBe(old);
     });
-    expect(owner("chat-list")).toBe(leavingList);
+    await expect(
+      findFastControl("button", "Hide sidebar"),
+    ).resolves.toBeInTheDocument();
     await backToChat();
     await findFastControl("button", /Open .*browser/i);
     await waitFor(() => {

@@ -4079,6 +4079,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   click(await findFastControl("button", label));
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
+  const unpinned = location.search;
   fireEvent.keyDown(document, {
     key: "O",
     code: "KeyO",
@@ -4086,9 +4087,12 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     shiftKey: true,
   });
   await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/");
-    expect(input).not.toBeInTheDocument();
+    expect(location.pathname + location.search).toBe("/" + unpinned);
   });
+  expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
+  await openWorkspaceSkills();
+  expect(location.search).toBe("");
+  expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {

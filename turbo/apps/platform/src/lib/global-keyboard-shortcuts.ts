@@ -1,5 +1,9 @@
 import { isStandalonePwa } from "./keyboard-dismiss-gesture.ts";
 
+function isInstalledApp() {
+  return window.okouDesktop !== undefined || isStandalonePwa();
+}
+
 export const GLOBAL_KEYBOARD_SHORTCUTS = {
   showShortcuts: {
     binding: "shift+/",
@@ -13,16 +17,23 @@ export const GLOBAL_KEYBOARD_SHORTCUTS = {
     binding: "mod+k",
     ariaKeyShortcuts: "Meta+K Control+K",
   },
-  newChat: {
-    binding: "mod+shift+o",
-    ariaKeyShortcuts: "Meta+Shift+O Control+Shift+O",
+  get newChat() {
+    return isInstalledApp()
+      ? { binding: "mod+n", ariaKeyShortcuts: "Meta+N Control+N" }
+      : {
+          binding: "mod+shift+o",
+          ariaKeyShortcuts: "Meta+Shift+O Control+Shift+O",
+        };
+  },
+  newProject: {
+    binding: "mod+shift+n",
+    ariaKeyShortcuts: "Meta+Shift+N Control+Shift+N",
+    isEnabled: isInstalledApp,
   },
   copyLink: {
     binding: "mod+l",
     ariaKeyShortcuts: "Meta+L Control+L",
-    isEnabled: () => {
-      return window.okouDesktop !== undefined || isStandalonePwa();
-    },
+    isEnabled: isInstalledApp,
   },
   toggleChatList: {
     binding: "mod+b",
