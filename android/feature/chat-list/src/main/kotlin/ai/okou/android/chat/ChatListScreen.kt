@@ -725,6 +725,7 @@ fun ChatListScreen(
         LazyColumn(
             Modifier.fillMaxSize()
                 .nestedScroll(swipeUserScroll)
+                .traceChatScroll(listState, ChatScrollSurface.ChatList)
                 .focusProperties {
                     canFocus = restoreFilterFocus || undoReturnFocus.pending != null || listFocused
                 }

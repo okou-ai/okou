@@ -1728,6 +1728,52 @@ keeps its version code. Use a newer commit on `main` for a subsequent upload.
 Manual APKs retain the website signing identity and use the same version rules
 as automatic releases.
 
+#### Trace chat scrolling
+
+On Android 12+ use a shell-profileable package to compare list movement with
+FrameTimeline. Open an already-read conversation with room to scroll. Start a
+short capture, perform one gesture, and keep the raw trace private.
+
+```sh
+trace="/data/misc/perfetto-traces/chat-$(date +%s).pftrace"
+adb shell perfetto --txt -c - -o "$trace" <<'EOF'
+buffers { size_kb: 32768 fill_policy: RING_BUFFER }
+duration_ms: 8000
+data_sources { config {
+  name: "linux.ftrace"
+  ftrace_config {
+    atrace_apps: "ai.okou.android"
+    atrace_categories: "input"
+    atrace_categories: "view"
+    atrace_categories: "gfx"
+  }
+} }
+data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+EOF
+adb pull "$trace"
+```
+
+In Perfetto inspect the app's `okou:transcript` or `okou:chatList` counters.
+Each sample starts with one of these events, followed by `index` and `offset`
+(first visible item and pixels into it). Compare the pair across row changes.
+
+- `inputY` and `sideEffectY` give consumed vertical pixels for direct input and
+  side effects such as fling steps. Values are rounded and include zero steps.
+- `velocityY` gives the velocity offered at pre-fling in px/s. Positive Y is
+  down the screen, toward older messages in the reversed transcript. Use the
+  input track for the last delivered touch. Pre-fling can occur later.
+
+Use vertical gestures away from embedded scrollers. Match position changes
+to `doFrame`, RenderThread buffer submissions and the same app layer's
+FrameTimeline display frames. Inspect dropped frames and intervals between
+presentations separately. A zero step can share a frame with a drag update.
+Other drawing can submit a buffer while the list stays still.
+
+Repeat with short rows and a long reply, finger and ADB swipes at similar
+release velocities, a slow drag and a chat-list fling. Compare the same build
+and refresh rate with app tracing off to check measurement overhead. Report
+counts and worst gaps separately for the handoff and later prefetch work.
+
 ### Reply ratings
 
 Android keeps only the current rating per reply in local DataStore, scoped to

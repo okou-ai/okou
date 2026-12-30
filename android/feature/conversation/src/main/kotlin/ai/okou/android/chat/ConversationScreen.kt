@@ -1443,6 +1443,7 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
+                                    .traceChatScroll(position, ChatScrollSurface.Transcript)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
                                     .focusable()
