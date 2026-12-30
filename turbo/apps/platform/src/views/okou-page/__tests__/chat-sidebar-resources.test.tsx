@@ -189,10 +189,33 @@ test("chat-resources-004 Desktop pointer presents the closed trigger label befor
 async function openDetailsAndGallery(title: string) {
   const panel = await openResources();
   click((await within(panel).findByText(title)).closest("button")!);
-  const back = await findFastControl("button", "Back to all artifacts");
-  click(back);
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  click(getButtonByName("Back to all artifacts", sidebar));
   return screen.findByTestId("thread-sidebar-artifacts");
 }
+
+test("Back returns to the gallery while the artifact details are still pending", async () => {
+  const release = context.mocks.deferred<void>();
+  await setupResources(context, {
+    mock() {
+      context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
+        await release.promise;
+        return respond(404, {
+          error: { code: "ARTIFACT_NOT_FOUND", message: "Artifact not found" },
+        });
+      });
+    },
+  });
+  click((await loadedReport()).closest("button")!);
+  const back = await findFastControl("button", "Back to all artifacts");
+  expect(getButtonByName("Share artifact")).toBeDisabled();
+  expect(getButtonByName("Open in a new window")).toBeDisabled();
+  click(back);
+  const gallery = await screen.findByTestId("thread-sidebar-artifacts");
+  release.resolve();
+  await expect(within(gallery).findByText("report.pdf")).resolves.toBeVisible();
+});
+
 test("chat-resources-realtime-005 A catalog publication adds the video to the already open gallery", async () => {
   const site = artifactSummary(
     crypto.randomUUID(),
@@ -392,7 +415,8 @@ test("Scrolling the artifacts panel after Back appends the next page and keeps e
     },
   });
   click(within(panel).getByText("report-1.pdf").closest("button")!);
-  click(await findFastControl("button", "Back to all artifacts"));
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  click(getButtonByName("Back to all artifacts", sidebar));
   const gallery = within(await screen.findByTestId("thread-sidebar-artifacts"));
   const first = await gallery.findByText("report-1.pdf");
   const scrollArea = '[data-slot="scroll-area-viewport"]';

@@ -280,8 +280,10 @@ test.each(["notification", "notification after reconnect"] as const)(
       context.mocks.ably.trigger(topic);
     });
     click(await findNamedLink("Updated launch plan"));
-    const sidebar = await screen.findByTestId("artifact-sidebar");
-    await within(sidebar).findByText(SECOND_PASSAGE);
+    await waitFor(() => {
+      const sidebar = screen.getByTestId("artifact-sidebar");
+      expect(within(sidebar).getByText(SECOND_PASSAGE)).toBeVisible();
+    });
     await selectPassage(SECOND_PASSAGE);
     click(await findButton("Copy"));
     await expect(screen.findByText("Copied")).resolves.toBeInTheDocument();
