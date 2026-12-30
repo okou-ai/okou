@@ -9,19 +9,14 @@ import {
 
 type Example = "computer" | "agents" | "files" | "apps";
 
-const CLIENT_TILE_CLASS = cn(
-  surfaceVariants({ radius: "compact" }),
-  "relative flex size-12 items-center justify-center rounded-2xl @sm:size-13",
+const NODE_CIRCLE_CLASS = cn(
+  surfaceVariants(),
+  "flex size-12 items-center justify-center rounded-full @sm:size-13",
 );
 
-const HUB_TILE_CLASS = cn(
+const APP_CIRCLE_CLASS = cn(
   surfaceVariants(),
-  "relative flex size-13 items-center justify-center rounded-full border-primary/25 @sm:size-14",
-);
-
-const APP_MEDALLION_CLASS = cn(
-  surfaceVariants(),
-  "flex items-center justify-center rounded-full",
+  "flex size-8 items-center justify-center rounded-full @sm:size-9",
 );
 
 function FlowCurve({
@@ -33,25 +28,25 @@ function FlowCurve({
 }) {
   const path =
     direction === "up"
-      ? "M 3 22 C 26 7, 54 7, 77 19"
-      : "M 3 17 C 26 29, 54 29, 77 14";
-  const startY = direction === "up" ? 22 : 17;
-  const endY = direction === "up" ? 19 : 14;
+      ? "M 3 21 C 24 8, 56 8, 77 18"
+      : "M 3 16 C 24 27, 56 27, 77 14";
+  const startY = direction === "up" ? 21 : 16;
+  const endY = direction === "up" ? 18 : 14;
   return (
     <svg
-      viewBox="0 0 80 36"
+      viewBox="0 0 80 34"
       fill="none"
       aria-hidden="true"
-      className="h-9 w-full overflow-visible"
+      className="h-8 w-full overflow-visible"
     >
       <defs>
         <linearGradient
           id={gradientId}
           gradientUnits="userSpaceOnUse"
           x1="3"
-          y1="18"
+          y1="17"
           x2="77"
-          y2="18"
+          y2="17"
         >
           <stop
             offset="0%"
@@ -107,40 +102,40 @@ function FlowCurve({
 function AppsFanCurves({ gradientId }: { readonly gradientId: string }) {
   return (
     <svg
-      viewBox="0 0 80 80"
+      viewBox="0 0 80 76"
       fill="none"
       aria-hidden="true"
-      className="h-20 w-full overflow-visible"
+      className="h-[76px] w-full overflow-visible"
     >
       <defs>
         <linearGradient
           id={gradientId}
           gradientUnits="userSpaceOnUse"
           x1="3"
-          y1="40"
+          y1="38"
           x2="78"
-          y2="40"
+          y2="38"
         >
           <stop offset="0%" stopColor="hsl(var(--primary-300))" />
           <stop offset="100%" stopColor="hsl(var(--gray-400))" />
         </linearGradient>
       </defs>
       <path
-        d="M 3 40 C 28 40, 44 17, 78 17"
+        d="M 3 38 C 28 38, 44 17, 78 17"
         stroke={`url(#${gradientId})`}
         strokeWidth="1.4"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />
       <path
-        d="M 3 40 C 24 40, 44 40, 66 40"
+        d="M 3 38 C 24 38, 44 38, 66 38"
         stroke={`url(#${gradientId})`}
         strokeWidth="1.4"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />
       <path
-        d="M 3 40 C 28 40, 44 63, 78 63"
+        d="M 3 38 C 28 38, 44 59, 78 59"
         stroke={`url(#${gradientId})`}
         strokeWidth="1.4"
         strokeLinecap="round"
@@ -148,15 +143,15 @@ function AppsFanCurves({ gradientId }: { readonly gradientId: string }) {
       />
       <circle
         cx="3"
-        cy="40"
+        cy="38"
         r="2.5"
         fill="hsl(var(--card))"
         stroke="hsl(var(--primary-300))"
         strokeWidth="1.4"
       />
       <circle cx="78" cy="17" r="2.2" fill="hsl(var(--gray-400))" />
-      <circle cx="66" cy="40" r="2.2" fill="hsl(var(--gray-400))" />
-      <circle cx="78" cy="63" r="2.2" fill="hsl(var(--gray-400))" />
+      <circle cx="66" cy="38" r="2.2" fill="hsl(var(--gray-400))" />
+      <circle cx="78" cy="59" r="2.2" fill="hsl(var(--gray-400))" />
     </svg>
   );
 }
@@ -164,10 +159,8 @@ function AppsFanCurves({ gradientId }: { readonly gradientId: string }) {
 function Destination({ example }: { readonly example: Example }) {
   if (example === "apps") {
     return (
-      <div className="relative h-20 w-16 @sm:w-[68px]">
-        <div
-          className={`${APP_MEDALLION_CLASS} absolute top-0 right-0 size-8 @sm:size-[34px]`}
-        >
+      <div className="relative h-[76px] w-[62px] @sm:w-[68px]">
+        <div className={`${APP_CIRCLE_CLASS} absolute top-0 right-0`}>
           <ConnectorIcon
             icon={connectorCatalogIcon("slack")}
             className="size-4 @sm:size-[18px]"
@@ -175,7 +168,7 @@ function Destination({ example }: { readonly example: Example }) {
           />
         </div>
         <div
-          className={`${APP_MEDALLION_CLASS} absolute top-1/2 left-0 z-10 size-9 -translate-y-1/2 @sm:size-10`}
+          className={`${APP_CIRCLE_CLASS} absolute top-1/2 left-0 z-10 -translate-y-1/2`}
         >
           <ConnectorIcon
             icon={connectorCatalogIcon("vercel")}
@@ -183,9 +176,7 @@ function Destination({ example }: { readonly example: Example }) {
             loading="eager"
           />
         </div>
-        <div
-          className={`${APP_MEDALLION_CLASS} absolute right-0 bottom-0 size-8 @sm:size-[34px]`}
-        >
+        <div className={`${APP_CIRCLE_CLASS} absolute right-0 bottom-0`}>
           <ConnectorIcon
             icon={connectorCatalogIcon("figma")}
             className="size-4 @sm:size-[18px]"
@@ -196,35 +187,14 @@ function Destination({ example }: { readonly example: Example }) {
     );
   }
 
+  const Icon = { computer: Monitor, agents: Bot, files: Folder }[example];
   return (
-    <div className={CLIENT_TILE_CLASS}>
-      {example === "computer" && (
-        <>
-          <Monitor
-            className="size-5 text-foreground @sm:size-6"
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-          <span className="absolute top-2 right-2 size-2 rounded-full bg-emerald-500 ring-2 ring-card" />
-        </>
-      )}
-      {example === "agents" && (
-        <>
-          <Bot
-            className="size-5 text-foreground @sm:size-6"
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-          <span className="absolute top-2 right-2 size-2 rounded-full bg-primary ring-2 ring-card" />
-        </>
-      )}
-      {example === "files" && (
-        <Folder
-          className="size-5 fill-primary/15 text-foreground @sm:size-6"
-          strokeWidth={1.6}
-          aria-hidden="true"
-        />
-      )}
+    <div className={NODE_CIRCLE_CLASS}>
+      <Icon
+        className="size-5 text-foreground @sm:size-6"
+        strokeWidth={1.6}
+        aria-hidden="true"
+      />
     </div>
   );
 }
@@ -245,12 +215,12 @@ export function McpIllustration({
   const rightGradientId = `mcp-flow-${example}-right`;
 
   return (
-    <figure className="grid w-full max-w-[24.5rem] min-w-0 grid-cols-[minmax(0,1fr)_minmax(2rem,0.75fr)_minmax(0,1fr)_minmax(2rem,0.75fr)_minmax(0,1fr)] gap-x-1 gap-y-2 @sm:grid-cols-[minmax(0,5.25rem)_1fr_minmax(0,5.25rem)_1fr_minmax(0,5.5rem)] @sm:gap-x-1.5">
+    <figure className="grid w-full max-w-[23rem] min-w-0 grid-cols-[minmax(0,1fr)_minmax(1.75rem,0.65fr)_minmax(0,1fr)_minmax(1.75rem,0.65fr)_minmax(0,1fr)] gap-x-1 gap-y-1.5 @sm:grid-cols-[minmax(0,5.25rem)_1fr_minmax(0,5.25rem)_1fr_minmax(0,5.5rem)] @sm:gap-x-1.5">
       <div
         aria-hidden="true"
-        className="col-span-full grid min-h-20 grid-cols-subgrid items-center justify-items-center"
+        className="col-span-full grid min-h-[76px] grid-cols-subgrid items-center justify-items-center"
       >
-        <div className={CLIENT_TILE_CLASS}>
+        <div className={NODE_CIRCLE_CLASS}>
           <div className="relative grid size-6 place-items-center @sm:size-7">
             <Terminal
               className="size-5 text-foreground @sm:size-6"
@@ -271,11 +241,8 @@ export function McpIllustration({
           </div>
         </div>
         <FlowCurve direction="up" gradientId={leftGradientId} />
-        <div className="relative">
-          <span className="pointer-events-none absolute -inset-2 rounded-full bg-primary/12 blur-md dark:bg-primary/18" />
-          <div className={HUB_TILE_CLASS}>
-            <OkouLogomark className="size-7 text-primary @sm:size-8" />
-          </div>
+        <div className={NODE_CIRCLE_CLASS}>
+          <OkouLogomark className="size-7 text-primary @sm:size-8" />
         </div>
         {example === "apps" ? (
           <AppsFanCurves gradientId={rightGradientId} />
@@ -284,7 +251,7 @@ export function McpIllustration({
         )}
         <Destination example={example} />
       </div>
-      <figcaption className="col-span-full grid grid-cols-subgrid items-start text-center text-xs leading-snug font-medium text-foreground wrap-anywhere @sm:text-[13px]">
+      <figcaption className="col-span-full grid grid-cols-subgrid items-start text-center text-sm leading-normal font-normal text-muted-foreground wrap-anywhere">
         <bdi className="line-clamp-2" title={client}>
           {client}
         </bdi>

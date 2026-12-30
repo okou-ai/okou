@@ -777,8 +777,6 @@
         "target": "Remote agent",
         "title": "Check on a remote agent"
       },
-      "approveApp": "You’ll approve Vercel separately.",
-      "approveComputer": "You’ll approve the connection on your Mac mini.",
       "apps": {
         "prompt": "Use Okou to connect Vercel and check whether my latest production deployment succeeded.",
         "tab": "6,000+ apps",

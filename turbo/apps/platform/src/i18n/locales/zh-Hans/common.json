@@ -777,8 +777,6 @@
         "target": "远程智能体",
         "title": "查看远程智能体的进度"
       },
-      "approveApp": "连接 Vercel 时需要单独授权。",
-      "approveComputer": "你还需要在 Mac mini 上确认连接。",
       "apps": {
         "prompt": "用 Okou 连接 Vercel，看看最近一次生产环境部署是否成功。",
         "tab": "6,000+ 应用",

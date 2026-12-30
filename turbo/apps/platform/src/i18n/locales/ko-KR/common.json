@@ -777,8 +777,6 @@
         "target": "원격 에이전트",
         "title": "원격 에이전트의 진행 상황 확인하기"
       },
-      "approveApp": "Vercel 연결은 별도로 승인해야 합니다.",
-      "approveComputer": "Mac mini에서도 연결을 승인해야 합니다.",
       "apps": {
         "prompt": "Okou로 Vercel에 연결해서 최근 프로덕션 배포가 성공했는지 확인해 줘.",
         "tab": "6,000+ 앱",
