@@ -17,11 +17,17 @@ export const SIDEBAR_SEARCH_CLASS =
 // Narrow desktop sidebars already expose creation in the header menu.
 export const SIDEBAR_ADD_CLASS = "max-md:size-11 md:@max-3xs:hidden";
 
+export const SIDEBAR_LINE_CLASS = "h-8 min-w-0 items-center";
+export const SIDEBAR_ROW_GAP_CLASS = "gap-1";
+export const SIDEBAR_MENU_REVEAL_CLASS =
+  "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100";
+
 // Projects have separate controls inside their fill. Navigation rows paint
 // the same surface on the link itself.
 export function sidebarRowClass(selected: boolean) {
   return cn(
-    "h-8 min-w-0 items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
+    SIDEBAR_LINE_CLASS,
+    "rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
     selected ? "bg-state-selected" : "hover:bg-state-hover",
   );
 }
