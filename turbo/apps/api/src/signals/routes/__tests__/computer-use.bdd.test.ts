@@ -193,9 +193,7 @@ describe("desktop computer-use runtime", () => {
       expect.objectContaining({ id: host.hostId, status: "offline" }),
     ]);
     expect(restarted.hostId).toBe(host.hostId);
-    expect(restarted.connectionGeneration).toBeGreaterThan(
-      host.connectionGeneration,
-    );
+    expect(restarted.endpointId).not.toBe(host.endpointId);
     expect(relisted.hosts).toStrictEqual([
       expect.objectContaining({
         id: host.hostId,

@@ -136,7 +136,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { host } = row;
   // Only a fresh enrollment has never started. Losing presence later must
   // not cause the agent to reinstall a service.
-  if (host.connectionGeneration === 0) {
+  if (!host.irohTransport) {
     return {
       status: 200 as const,
       body: {
@@ -414,8 +414,7 @@ const access$ = command(
     if (
       grant.status !== "allowed" ||
       (grant.hostKind === "android" && scope !== "svc:fs" && scope !== "tcp") ||
-      !grant.serviceSessions ||
-      !grant.irohTransport
+      !grant.serviceSessions
     ) {
       return { error: denied };
     }
@@ -474,7 +473,6 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
     challenge,
     exp: expiresAt,
     endpointId: transport.endpointId,
-    generation: version.generation,
     memberId: version.memberId,
     revision: version[service],
   });
@@ -487,7 +485,6 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 function sameGrant(actor: DialerPermit, version: NodeAccessVersion) {
   return (
-    version.generation === actor.generation &&
     version.memberId === actor.memberId &&
     version[actor.service] === actor.revision
   );

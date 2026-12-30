@@ -214,10 +214,7 @@ internal constructor(
         }
     }
 
-    fun activate(id: String, request: ConnectorConversationRequest) {
-        if (!book.cards.activate(id)) return
-        if (entries.value[id]?.phase != Phase.Applying) prepare(id, request)
-    }
+    fun activate(id: String, request: ConnectorConversationRequest) = book.activate(id, request)
 
     fun deactivate(id: String) = book.deactivate(id)
 
@@ -725,10 +722,7 @@ internal constructor(
     }
 
     private fun pruneInactive(id: String) {
-        val raw = entries.value[id] ?: return
-        if (book.isBusyOffscreen(id, raw) || raw.phase == Phase.Applying) return
-        val entry = book.put(id, raw)
-        val retain =
+        book.prune(id) { entry ->
             when {
                 entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
                 entry.phase in setOf(Phase.Applied, Phase.ApplyFailed, Phase.Unavailable) -> true
@@ -738,7 +732,7 @@ internal constructor(
                     entry.chosenDuration != null -> true
                 else -> entry.selectedDuration != null
             }
-        book.evict(id, retain)
+        }
     }
 
     private fun Entry.withActivePermissions(now: Instant): Entry {

@@ -2286,7 +2286,8 @@ jobs:
         run: |
           echo "Running production migrations on production"
           cd turbo
-          pnpm -F @okouai/db db:migrate
+          # Replay marked DDL separately once the outgoing API has drained.
+          pnpm -F @okouai/db db:migrate --before-api-promotion
         env:
           DATABASE_URL: ${{ steps.get-db-url.outputs.database-url }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}

@@ -126,11 +126,12 @@ suspend fun <E : Throwable> retryBoundedReadWithRemaining(
 /** Reads a value with the shared retry budget, including a successful nullable value. */
 suspend fun <T> readWithBoundedRetry(
     canRead: () -> Boolean,
+    awaitRetry: suspend (Long, ApiFailure) -> Unit = { wait, _ -> delay(wait) },
     read: suspend () -> T,
 ): T {
     var completed: Result<T>? = null
     val failure =
-        retryBoundedRead(canRead) {
+        retryBoundedReadWithRemaining(canRead, awaitRetry = awaitRetry) {
             try {
                 completed = Result.success(read())
                 null

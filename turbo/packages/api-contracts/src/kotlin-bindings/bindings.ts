@@ -1403,7 +1403,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "nodeHostRealtimeToken",
     domain: "remote-devices",
-    request: "NodeHostGenerationRequest",
+    request: "NodeHostEndpointRequest",
     response: "NodeHostRealtimeToken",
     route: deviceNodeContract.realtimeToken,
   },
@@ -1417,7 +1417,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "unregisterNodeHost",
     domain: "remote-devices",
-    request: "NodeHostGenerationRequest",
+    request: "NodeHostEndpointRequest",
     response: "NodeHostStopResponse",
     route: deviceNodeContract.unregister,
   },
@@ -3432,9 +3432,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "NodeHostRegistration",
     domain: "remote-devices",
     schema: deviceNodeContract.register.responses[200],
-    readSchema: deviceNodeContract.register.responses[200].partial({
-      connectionGeneration: true,
-    }),
     direction: "output",
   },
   {
@@ -3450,7 +3447,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "NodeHostGenerationRequest",
+    name: "NodeHostEndpointRequest",
     domain: "remote-devices",
     schema: deviceNodeContract.realtimeToken.body,
     direction: "input",
@@ -3471,9 +3468,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "NodeHostV3Access",
     domain: "remote-devices",
     schema: computerUseSessionHostsContract.v3Access.responses[200],
-    readSchema: computerUseSessionHostsContract.v3Access.responses[200].partial(
-      { generation: true },
-    ),
     direction: "output",
   },
   {

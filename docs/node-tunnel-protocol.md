@@ -81,26 +81,22 @@ registration response and subsequent `state`, `realtime-token` and
 `unregister` requests carry that UUID as `hostId`. The device ticket's
 `aud` and the device's `welcome.nodeId` carry the same UUID.
 
-A device opts into endpoint registration by sending
-`irohTransport.endpointRegistration: true` with its signed transport. The API
-echoes the verified `endpointId`. The host sends this ID with the same device
-credential or signed-in session on subsequent requests. A change of addresses
-can use `state`. A new endpoint must register again before joining presence.
-A late state update or unregister from the previous endpoint cannot change
-the new registration.
+The API verifies the signed transport and echoes its `endpointId`. The host
+sends this ID with its device credential or signed-in session on subsequent
+requests. A change of addresses can use `state`. A new endpoint must register
+again before joining presence. A late update or unregister from the previous
+endpoint cannot change the new registration. Native clients still send
+`irohTransport.endpointRegistration: true` on registration for the preceding
+API during deployment. The current API always requires an endpoint.
 
-Older clients and APIs omit the opt-in or its acknowledgment. Those hosts
-send `connectionGeneration` until they register again. An authenticated
-request must supply exactly one of these identifiers and match the mode
-chosen at registration. Thread endpoints require the Run assignment and
-endpoint proof described below. A device cannot use a Run credential, and
-a Run cannot use a device credential.
+Thread endpoints require the Run assignment and endpoint proof described
+below. A device cannot use a Run credential, and a Run cannot use a device
+credential.
 
 Registration returns a `v3Channel`. The host authenticates with the API to
 attach and publish presence. A standalone node uses
-`computer-use-node:<connectionId>:<endpointId>` (the numeric generation
-in the last segment for older registrations) and its connection ID as the
-Ably client ID. The server checks the owning account and organization
+`computer-use-node:<connectionId>:<endpointId>` and its connection ID as
+the Ably client ID. The server checks the owning account and organization
 before issuing credentials. For standalone nodes, both required identity fields
 in the v1 relay token contain `connection:<connectionId>`. Relay selection and
 scope checks still use the actual organization.
@@ -128,9 +124,10 @@ Loss of host authority or termination of the subscription ends all sessions
 for that registration.
 
 The API signs `access_version` into V3 host tickets before handing them to the
-caller. It includes the registration generation, Control and Network counters
-and, for a sharing recipient, an opaque member ID. The node compares the
-relevant counters on admission and throughout the session. A counter advances
+caller. The signed `eid` binds the ticket to one endpoint. The access version
+contains Control and Network counters and, for a sharing recipient, an
+opaque member ID. The node compares the relevant counters on admission and
+throughout the session. A counter advances
 in the same statement as the corresponding revocation, so a rapid regrant
 cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
@@ -145,9 +142,9 @@ Sandbox sessions cannot use interactive streams. The browser sends
 user's access and organization reverification policy and audits the result.
 The private, no-store response contains an `id` and a signed `ticket`.
 The ticket type is `okou-node-stream`. Its `jti` is the returned ID.
-The host verifies the signature, issuer, host, endpoint, subject, registration
-generation, sharing membership, session ID, operation and expiry. It consumes
-the ID once on that QUIC session. The 45-second window applies to opening
+The host verifies the signature, issuer, host, endpoint, subject, sharing
+membership, session ID, operation and expiry. It consumes the ID once on
+that QUIC session. The 45-second window applies to opening
 the stream. It does not limit an established session. A stream grant cannot
 open or renew a tunnel. A browser connection ticket alone cannot open a shell or screen.
 
@@ -447,7 +444,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `exp`            | Expiry in Unix seconds, at most 60 seconds for Sandbox tickets            |
 | `jti`            | Unique ticket ID                                                          |
 | `eid`            | Authenticated endpoint ID                                                 |
-| `access_version` | Registration generation and applicable access counters for a device       |
+| `access_version` | Control and Network counters and optional sharing member ID               |
 | `operations`     | Required operation allowlist for a device service                         |
 
 - For standalone devices, the access subject is `<connectionId>` for the
@@ -1317,9 +1314,10 @@ short-lived, single-use subprotocol ticket. Admissions expire after five
 minutes. During planned host renewal, the browser retains visible rows
 without allowing new attachments until it has a fresh permit. An actual
 disconnect removes the rows. A viewer follows the admitted computer IDs
-within its own organization and account. Host registration generations
-prevent an older process from displacing a newer one. A new registration
-can serve the existing viewer after a fresh authenticated subscription.
+within its own organization and account. When consuming a host ticket, the
+relay checks that its endpoint still owns the online registration. It rejects
+the ticket if the peer changed during that check. A new endpoint can serve the
+existing viewer after a fresh authenticated subscription.
 The relay has no history or offline delivery. It can observe device
 membership, presence, traffic sizes and timing.
 

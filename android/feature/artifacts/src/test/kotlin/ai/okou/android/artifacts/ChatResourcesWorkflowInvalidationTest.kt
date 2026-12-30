@@ -446,7 +446,18 @@ class ChatResourcesWorkflowInvalidationTest {
             assertNull(reopened.relatedChats.confirmed)
             assertEquals("file", reopened.page?.items?.single()?.id)
 
+            model.query(chatB, debounce = false)
+            model.observeCatalog(chatB).first { it.relatedChats.confirmed != null }
+            assertEquals(RelatedChatReadFailure.AccessLost, catalog.value.relatedChats.failure)
+
             api.onPath("$path/children") { createdChatResponse(TEST_CHAT_IN_PROJECT, "Fresh") }
+            model.query(chatA, debounce = false)
+            val partial = catalog.first { it.relatedChats.refreshFailure != null }
+            assertEquals(RelatedChatReadFailure.AccessLost, partial.relatedChats.failure)
+            assertNull(partial.relatedChats.confirmed)
+            runCurrent()
+            assertEquals(saved, cache.loadRelatedResources(TEST_CHAT_PERSONAL))
+
             api.onPath("$path/communications") { """{"items":[]}""".toJsonResponse() }
             model.pause()
             model.resume()

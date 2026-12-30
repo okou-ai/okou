@@ -210,7 +210,6 @@ public actor NodeProcessManager {
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
   public private(set) var isReady = false
-  private var v3Channel: String?
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   public private(set) var irohTransport: JSONValue?
   private var connectionId: String?
@@ -422,12 +421,12 @@ public actor NodeProcessManager {
     updateWaiter = nil
   }
 
-  /// Strips ephemeral proof signature fields (`proofTimestamp`, `endpointProof`) so
-  /// new signatures do not trigger spurious `/state` re-advertisements.
+  /// Fresh proofs and the registration-only opt-in do not change the advertised routes.
   public static func irohTransportStructuralDescriptor(_ value: JSONValue?) -> JSONValue? {
     guard case .object(var fields) = value else { return value }
     fields.removeValue(forKey: "proofTimestamp")
     fields.removeValue(forKey: "endpointProof")
+    fields.removeValue(forKey: "endpointRegistration")
     return .object(fields)
   }
 
@@ -480,7 +479,6 @@ public actor NodeProcessManager {
     irohTransport = nil
     irohRelays = []
     irohRelayToken = nil
-    v3Channel = nil
     v3Requests?.finish()
     v3Requests = nil
     connectionId = nil
@@ -551,13 +549,12 @@ public actor NodeProcessManager {
     startChromeIfNeeded()
   }
 
-  func startPresence(_ channel: String, endpointId: String?) -> AsyncStream<JSONValue> {
+  func startPresence(_ channel: String, endpointId: String) -> AsyncStream<JSONValue> {
     let stream = AsyncStream<JSONValue>.makeStream()
     v3Requests?.finish()
     v3Requests = stream.continuation
     // A replacement child must never inherit the previous endpoint's channel.
-    v3Channel = endpointId == nil ? channel : nil
-    if isReady, endpointId == nil || endpointId == irohTransport?["endpointId"].string {
+    if isReady, endpointId == irohTransport?["endpointId"].string {
       _ = send(.v3Presence(channel))
     }
     return stream.stream
@@ -646,7 +643,6 @@ public actor NodeProcessManager {
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     isReady = true
     startChromeIfNeeded()
-    if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     finishStarts(ready: true)
     notifyReadinessObserver()
   }

@@ -67,12 +67,12 @@ final class GeneratedBindingsTests: XCTestCase {
       ComputerUseHostRegistration.self,
       #"""
       {
-        "hostId":"00000000-0000-0000-0000-000000000001","connectionGeneration":3,
+        "hostId":"00000000-0000-0000-0000-000000000001","endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "v3Channel":"host-channel"
       }
       """#)
     XCTAssertEqual(registration.v3Channel, "host-channel")
-    XCTAssertEqual(registration.connectionGeneration, 3)
+    XCTAssertEqual(registration.endpointId, String(repeating: "a", count: 64))
   }
 
   func testStateAndUpgradeRequiredDecode() throws {

@@ -1,19 +1,23 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.isConnectorUnavailable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -78,7 +82,23 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         Retry,
     }
 
-    private data class Read(val previous: Phase, val purpose: ReadPurpose)
+    private class Read(val previous: Phase, var purpose: ReadPurpose) {
+        var retryVisible: MutableStateFlow<Boolean>? = null
+
+        val paused: Boolean
+            get() = retryVisible?.value == false
+
+        suspend fun awaitRetry(wait: Long) {
+            val visible = MutableStateFlow(true)
+            retryVisible = visible
+            try {
+                delay(wait)
+                visible.first { it }
+            } finally {
+                retryVisible = null
+            }
+        }
+    }
 
     private val reads = mutableMapOf<String, Read>()
     private val receiptJobs = mutableMapOf<String, Job>()
@@ -119,8 +139,11 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
 
     fun put(id: String, entry: E): E {
         val settled = reconcile(id, entry)
+        // A policy edit can observe a receipt before its collector runs.
+        val interrupted = settled.followup.isReceipt && discardRead(id)
         mutable.update { if (it[id] == settled) it else it + (id to settled) }
-        cards.markActive(id)
+        if (reads[id]?.paused != true) cards.markActive(id)
+        if (interrupted) onPrune(id)
         return settled
     }
 
@@ -149,14 +172,27 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         }
     }
 
-    suspend fun <T> readWithRetry(id: String, canRead: () -> Boolean, load: suspend () -> T): T =
-        readWithBoundedRetry(canRead) {
+    suspend fun <T> readWithRetry(id: String, canRead: () -> Boolean, load: suspend () -> T): T {
+        // Policy write rechecks and confirmations are independent of card visibility.
+        val read = reads[id]?.takeUnless { it.purpose == ReadPurpose.Confirm }
+        return readWithBoundedRetry(
+            canRead,
+            awaitRetry = { wait, _ ->
+                if (read == null) delay(wait) else read.awaitRetry(wait)
+            },
+        ) {
+            if (reads[id] != null && entries.value[id]?.let { publishRecorded(id, it) } == true) {
+                throw CancellationException("Follow-up receipt recorded")
+            }
             // This attempt covers changes received before dispatch, including during backoff.
             cards.clearPending(id)
             load()
         }
+    }
 
     suspend fun readFailure(id: String, entry: E, error: ApiFailure): E {
+        // A transient error escapes the bounded loop only after its last attempt.
+        if (error.isTransientApiFailure()) cards.clearPending(id)
         val denied = error.isConnectorUnavailable()
         val phase =
             if (denied || entry.isRestoringAccess(id)) Phase.Unavailable else Phase.ReadFailed
@@ -176,11 +212,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         purpose: ReadPurpose = ReadPurpose.Refresh,
         load: suspend (E, () -> Boolean) -> E,
     ) {
+        val read = Read(entry.phase, purpose)
         launchExclusive(
             id,
             entry.request,
             onStarted = {
-                reads[id] = Read(entry.phase, purpose)
+                reads[id] = read
                 put(id, withOutcome(entry, Phase.Reading, entry.followup))
             },
         ) {
@@ -193,6 +230,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                         }
                     ensureActive()
                 } while (cards.takePending(id))
+                // A follow-up send owns the job once the read has finished.
+                reads.remove(id)
                 // Only the latest access check can make a retained receipt visible again.
                 if (publishRecorded(id, loaded)) return@launchExclusive
                 val current = entries.value[id] ?: return@launchExclusive
@@ -201,7 +240,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 val checked = reconcile(id, loaded)
                 val prompt = checked.followupPrompt
                 if (
-                    purpose != ReadPurpose.Refresh &&
+                    read.purpose != ReadPurpose.Refresh &&
                         checked.phase == Phase.Applied &&
                         checked.followup.canSend &&
                         prompt != null
@@ -217,16 +256,37 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     return@launchExclusive
                 }
                 val failed = readFailure(id, current, error)
+                reads.remove(id)
                 if (!publishRecorded(id, failed)) put(id, failed)
                 report(error)
             }
         }
     }
 
+    fun activate(id: String, request: ConnectorConversationRequest) {
+        val entered = cards.activate(id)
+        val entry = entries.value[id]
+        val retry = reads[id]?.retryVisible
+        if (retry != null && entry?.request == request) {
+            if (!publishRecorded(id, entry)) retry.value = true
+        } else if (entered && entry?.phase != Phase.Applying) {
+            onPrepare(id, request)
+        }
+    }
+
     fun deactivate(id: String) {
         if (!cards.deactivate(id)) return
-        // A confirmed action belongs to the original chat even after its last view leaves.
-        if (!isConfirming(id)) cancelRead(id)
+        val read = reads[id]
+        val retry = read?.retryVisible
+        if (retry != null) {
+            val entry = entries.value[id]
+            if (entry != null && publishRecorded(id, entry)) return
+            // Returning to the card can refresh status but must not resend a failed follow-up.
+            read.purpose = ReadPurpose.Refresh
+            retry.value = false
+        } else if (!isConfirming(id)) {
+            cancelRead(id)
+        }
         onPrune(id)
     }
 
@@ -234,6 +294,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         if (entries.value[id]?.phase != Phase.Reading) return
         cards.cancel(id)
         finishRead(id)
+    }
+
+    private fun discardRead(id: String): Boolean {
+        if (reads.remove(id) == null) return false
+        cards.cancel(id)
+        return true
     }
 
     private fun finishRead(id: String) {
@@ -273,15 +339,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     val entry = entries.value[id] ?: return@collect
                     // A confirmed batch still has to finish applying the user's choices.
                     if (entry.phase == Phase.Applying || !entry.canShowReceipt(id)) return@collect
-                    if (entry.phase == Phase.Reading) {
-                        cancelRead(id)
-                        onPrune(id)
-                    } else {
-                        put(
-                            id,
-                            withOutcome(entry, Phase.Applied, entry.followup.reconcile(delivery)),
-                        )
-                    }
+                    put(id, withOutcome(entry, Phase.Applied, entry.followup.reconcile(delivery)))
                 }
             }
     }
@@ -342,16 +400,27 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
             work = work,
         )
 
-    fun isBusyOffscreen(id: String, entry: E): Boolean =
-        cards.isVisible(id) ||
-            cards.hasJob(id) ||
-            entry.phase == Phase.Reading ||
-            cards.hasPending(id) ||
-            entry.followup == FollowupState.Sending
-
-    fun evict(id: String, retain: Boolean) {
-        receiptJobs.remove(id)?.cancel()
-        val evicted = cards.keyToEvict(id, retain) ?: return
+    fun prune(id: String, retain: (E) -> Boolean) {
+        if (cards.isVisible(id)) return
+        val entry = entries.value[id] ?: return
+        val keep =
+            when {
+                // Retain the receipt subscription until the paused read settles or is evicted.
+                reads[id]?.paused == true -> true
+                cards.hasJob(id) ||
+                    cards.hasPending(id) ||
+                    entry.phase == Phase.Reading ||
+                    entry.phase == Phase.Applying ||
+                    entry.followup == FollowupState.Sending -> return
+                else -> {
+                    val settled = put(id, entry)
+                    receiptJobs.remove(id)?.cancel()
+                    retain(settled)
+                }
+            }
+        val evicted = cards.keyToEvict(id, keep) ?: return
+        discardRead(evicted)
+        receiptJobs.remove(evicted)?.cancel()
         receipts.remove(evicted)
         var removed: E? = null
         mutable.update { current ->

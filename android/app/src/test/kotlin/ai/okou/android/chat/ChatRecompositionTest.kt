@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
+import ai.okou.android.api.httpError
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.remotedevices.*
@@ -24,6 +25,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
@@ -151,6 +153,76 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 ownerJob.cancel()
             }
             shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun scrollingPastARetryingReplyFadesInTheNewTotalWithoutMovingActions() {
+        val runs = (1..8).map { "55555555-5555-4555-8555-${it.toString().padStart(12, '0')}" }
+        val events = buildList {
+            var seq = 1L
+            for ((index, run) in runs.withIndex()) {
+                add(promptEvent(seq++, run, "Prompt $index"))
+                add(replyEvent(seq++, run, "Reply $index"))
+                add(completedEvent(seq++, run))
+            }
+        }
+        val backingOff = CompletableDeferred<Unit>()
+        val requested = CompletableDeferred<Unit>()
+        val settle = CompletableDeferred<Unit>()
+        val service = ConversationRunUsageService { _, ids ->
+            if (runs.last() in ids) {
+                backingOff.complete(Unit)
+                throw httpError(503, retryAfter = 60)
+            }
+            if (runs.first() in ids) {
+                requested.complete(Unit)
+                settle.await()
+                mapOf(
+                    runs.first() to SettledRunUsage(CanonicalInteger1, 42L, CHAT_DATE, emptyList()),
+                )
+            } else emptyMap()
+        }
+
+        withStaticHistory(events, service) { model ->
+            compose.runOnUiThread { model.open(chat) }
+            compose.setOkouContent {
+                ConversationRoute(
+                    model = model,
+                    threadId = CHAT_PERSONAL,
+                    threadState = EmptyConversationThreadState,
+                    modifier = Modifier.size(width = 360.dp, height = 400.dp),
+                    onShareReply = { true },
+                )
+            }
+            waitIdle { backingOff.isCompleted }
+            // The reverse list ends with the oldest prompt and its reply.
+            tag("conversation").performScrollToIndex(runs.size * 2)
+            waitIdle { requested.isCompleted }
+            text("Reply 0").assertIsDisplayed()
+            desc("Credit usage").assertDoesNotExist()
+            fun siblings() =
+                compose
+                    .onAllNodes(
+                        hasContentDescription("Copy reply") or hasContentDescription("Share reply"),
+                    )
+                    .fetchSemanticsNodes()
+                    .map { it.boundsInRoot }
+
+            val pending = siblings()
+            assertTrue(pending.isNotEmpty())
+            compose.runWithManualClock {
+                compose.runOnUiThread { settle.complete(Unit) }
+                advanceAndSettle(OkouMotion.pressMillis / 2L)
+                val credits = desc("Credit usage")
+                val entering = credits.pixels().buffer
+                advanceAndSettle(OkouMotion.pressMillis.toLong())
+                credits.assertIsDisplayed().assertTextEquals("42")
+                assertFalse(entering.contentEquals(credits.pixels().buffer))
+                assertEquals(pending, siblings())
+            }
         }
     }
 

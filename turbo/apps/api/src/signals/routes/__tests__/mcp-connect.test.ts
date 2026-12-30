@@ -103,7 +103,7 @@ async function enrollNode() {
   const body = {
     installationId: randomUUID(),
     hostName: "Dev Box",
-    appVersion: "1.54.2",
+    appVersion: "1.56.0",
     osVersion: "Linux",
     supportedCapabilities: [
       NODE_TUNNEL_V3_CAPABILITY,
@@ -188,7 +188,16 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
   expect(verified.structuredContent).not.toHaveProperty("deviceId");
   expect(JSON.stringify(verified)).not.toContain(hostCredential);
   const headers = { authorization: `Bearer ${hostCredential}` };
-  const registered = await accept(nodes.register({ headers, body }), [200]);
+  const registered = await accept(
+    nodes.register({
+      headers,
+      body: {
+        ...body,
+        irohTransport: makeIrohTransport(body.installationId).transport,
+      },
+    }),
+    [200],
+  );
   serveAblyPresence(context, registered.body.v3Channel, connectionId);
   const online = await mcp.call(token, "remote_enroll", { connectionId });
   expect(online.structuredContent).toMatchObject({
@@ -213,7 +222,7 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
       headers,
       body: {
         hostId: connectionId,
-        connectionGeneration: registered.body.connectionGeneration,
+        endpointId: registered.body.endpointId,
       },
     }),
     [200],

@@ -394,8 +394,10 @@ class ConnectorPermissionBatchRetryTest {
             env.policy.activate(scopedId, threeGroupRequest)
         }
 
+        env.policy.deactivate(scopedId)
         env.api.setGrant("github", "repo:read", "deny")
         env.policy.onChatChanges(ChatChanges(connectorSlugs = setOf("github")))
+        env.policy.activate(scopedId, threeGroupRequest)
         runCurrent()
 
         advanceAndRun(4_999)

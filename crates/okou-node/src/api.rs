@@ -124,8 +124,7 @@ pub struct HostRuntimeBody {
     #[serde(rename = "hostId")]
     pub connection_id: String,
     pub installation_id: String,
-    #[serde(flatten)]
-    pub authority: HostAuthority,
+    pub endpoint_id: String,
     pub host_name: String,
     pub app_version: String,
     pub os_version: String,
@@ -149,34 +148,24 @@ pub struct HostRegisterResponse {
     pub v3_channel: String,
     #[serde(rename = "hostId")]
     pub connection_id: String,
-    pub endpoint_id: Option<String>,
-    pub connection_generation: Option<i64>,
+    pub endpoint_id: String,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
     #[serde(default)]
     pub iroh_relay_token: Option<String>,
 }
 
-// Drop ConnectionGeneration once no API from before endpoint registration can serve or roll back.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum HostAuthority {
-    EndpointId(String),
-    ConnectionGeneration(i64),
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct HostRequest<'a> {
     host_id: &'a str,
-    #[serde(flatten)]
-    authority: &'a HostAuthority,
+    endpoint_id: &'a str,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AccessRequest<'a> {
-    #[serde(flatten)]
-    authority: &'a HostAuthority,
+    endpoint_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     catalog: Option<bool>,
 }
@@ -483,12 +472,12 @@ impl ApiClient {
     pub(crate) async fn realtime_token(
         &self,
         connection_id: &str,
-        authority: &HostAuthority,
+        endpoint_id: &str,
     ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
         let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
         let body = HostRequest {
             host_id: connection_id,
-            authority,
+            endpoint_id,
         };
         let response = self
             .authed_post(&url, &body, Duration::from_secs(10))
@@ -503,7 +492,7 @@ impl ApiClient {
     pub(crate) async fn v3_access(
         &self,
         connection_id: &str,
-        authority: &HostAuthority,
+        endpoint_id: &str,
         catalog: bool,
     ) -> Result<serde_json::Value, ApiError> {
         let url = format!(
@@ -511,22 +500,18 @@ impl ApiClient {
             self.base_url
         );
         let body = AccessRequest {
-            authority,
+            endpoint_id,
             catalog: catalog.then_some(true),
         };
         self.authed_post_json(&url, &body, Duration::from_secs(10))
             .await
     }
 
-    pub async fn stop_host(
-        &self,
-        connection_id: &str,
-        authority: &HostAuthority,
-    ) -> Result<(), ApiError> {
+    pub async fn stop_host(&self, connection_id: &str, endpoint_id: &str) -> Result<(), ApiError> {
         let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
         let payload = HostRequest {
             host_id: connection_id,
-            authority,
+            endpoint_id,
         };
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
@@ -617,55 +602,46 @@ mod tests {
         let api = MockServer::start_async().await;
         let token = TokenManager::static_token("test".into()).unwrap();
         let client = ApiClient::with_token_manager(api.base_url(), Arc::new(token)).unwrap();
-        for (authority, body) in [
-            (
-                HostAuthority::EndpointId("a".repeat(64)),
-                json!({"endpointId": "a".repeat(64)}),
-            ),
-            (
-                HostAuthority::ConnectionGeneration(7),
-                json!({"connectionGeneration": 7}),
-            ),
-        ] {
-            let mut device = body.clone();
-            device["hostId"] = json!("host");
-            let mut catalog = body.clone();
-            catalog["catalog"] = json!(true);
-            for (request_catalog, expected) in [(false, body), (true, catalog)] {
-                let access = api
-                    .mock_async(|when, then| {
-                        when.method(POST)
-                            .path("/api/computer-use/hosts/host/v3-access")
-                            .json_body(expected);
-                        then.json_body(json!({"control":0,"network":0}));
-                    })
-                    .await;
-                client
-                    .v3_access("host", &authority, request_catalog)
-                    .await
-                    .unwrap();
-                access.assert_async().await;
-            }
-            let token = api
+        let endpoint_id = "a".repeat(64);
+        let body = json!({"endpointId": endpoint_id});
+        let mut device = body.clone();
+        device["hostId"] = json!("host");
+        let mut catalog = body.clone();
+        catalog["catalog"] = json!(true);
+        for (request_catalog, expected) in [(false, body), (true, catalog)] {
+            let access = api
                 .mock_async(|when, then| {
                     when.method(POST)
-                        .path("/api/node-tunnel/v3/realtime-token")
-                        .json_body(device.clone());
-                    then.status(403);
+                        .path("/api/computer-use/hosts/host/v3-access")
+                        .json_body(expected);
+                    then.json_body(json!({"control":0,"network":0}));
                 })
                 .await;
-            let unregister = api
-                .mock_async(|when, then| {
-                    when.method(POST)
-                        .path("/api/node-tunnel/v3/unregister")
-                        .json_body(device);
-                    then.json_body(json!({"ok":true}));
-                })
-                .await;
-            assert!(client.realtime_token("host", &authority).await.is_err());
-            client.stop_host("host", &authority).await.unwrap();
-            token.assert_async().await;
-            unregister.assert_async().await;
+            client
+                .v3_access("host", &endpoint_id, request_catalog)
+                .await
+                .unwrap();
+            access.assert_async().await;
         }
+        let token = api
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/api/node-tunnel/v3/realtime-token")
+                    .json_body(device.clone());
+                then.status(403);
+            })
+            .await;
+        let unregister = api
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/api/node-tunnel/v3/unregister")
+                    .json_body(device);
+                then.json_body(json!({"ok":true}));
+            })
+            .await;
+        assert!(client.realtime_token("host", &endpoint_id).await.is_err());
+        client.stop_host("host", &endpoint_id).await.unwrap();
+        token.assert_async().await;
+        unregister.assert_async().await;
     }
 }

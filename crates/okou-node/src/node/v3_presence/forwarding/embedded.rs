@@ -12,7 +12,7 @@ use tokio::net::{TcpListener, TcpStream};
 const WAIT: Duration = Duration::from_secs(5);
 
 fn version(control: u64) -> Value {
-    json!({"generation":1, "control":control, "network":0})
+    json!({ "control":control, "network":0})
 }
 
 struct Phone {
@@ -96,7 +96,7 @@ impl Phone {
 
     async fn connect(&mut self, ticket: &str, control: u64) -> Result<IrohSession, String> {
         let dial = IrohSession::connect(&self.dialer, self.addr.clone(), ticket, "cli");
-        let (result, ()) = tokio::join!(dial, respond_access(&mut self.host, control));
+        let (result, ()) = tokio::join!(dial, respond_access(&self.addr, &mut self.host, control));
         result
     }
 }
@@ -116,11 +116,13 @@ async fn event(host: &mut Host) -> HostEvent {
     .unwrap()
 }
 
-async fn respond_access(host: &mut Host, control: u64) {
+async fn respond_access(endpoint: &iroh::EndpointAddr, host: &mut Host, control: u64) {
     let HostEvent::Access(reply) = event(host).await else {
         panic!("expected access request")
     };
-    reply.send(version(control)).unwrap();
+    let mut snapshot = version(control);
+    snapshot["endpointId"] = json!(endpoint.id.to_string());
+    reply.send(snapshot).unwrap();
 }
 
 fn open(operation: &str, address: Option<String>) -> OpenPayload {
@@ -198,7 +200,7 @@ async fn renew_without_expansion_and_revoke_a_blocked_handler() {
     assert!(matches!(event(&mut phone.host).await, HostEvent::Offline));
     phone.events.send(Event::Connected).await.unwrap();
     assert!(matches!(event(&mut phone.host).await, HostEvent::Ready));
-    respond_access(&mut phone.host, 0).await;
+    respond_access(&phone.addr, &mut phone.host, 0).await;
     assert!(!file.released.is_cancelled());
     let exp = now_unix() + 600;
     assert_eq!(
@@ -239,7 +241,7 @@ async fn renew_without_expansion_and_revoke_a_blocked_handler() {
         }))
         .await
         .unwrap();
-    respond_access(&mut phone.host, 1).await;
+    respond_access(&phone.addr, &mut phone.host, 1).await;
     timeout(WAIT, file.released.cancelled()).await.unwrap();
     timeout(WAIT, session.connection().closed()).await.unwrap();
     let stale = phone.ticket(json!({}));
@@ -346,7 +348,7 @@ async fn empty_host_rejects_unversioned_shared_interactive_and_unhandled_access(
     assert!(web.is_err_and(|err| err.contains("unauthorized")));
     for fields in [
         json!({"access_version":null}),
-        json!({"access_version":{"generation":1,"control":0,"network":0,"memberId":"member"}}),
+        json!({"access_version":{"control":0,"network":0,"memberId":"member"}}),
         json!({"owner":true,"operations":["fs","terminal","desktop"]}),
     ] {
         let ticket = phone.ticket(fields);

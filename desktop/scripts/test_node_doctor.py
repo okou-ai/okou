@@ -44,7 +44,7 @@ class OfflineHostAPI(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps({
             "hostId": "761421e8-1741-43be-9581-e90f45709e0c",
-            "connectionGeneration": 1,
+            "endpointId": json.loads(body)["irohTransport"]["endpointId"],
             "v3Channel": "doctor-fixture",
         }).encode())
 

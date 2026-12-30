@@ -61,22 +61,9 @@ impl Service {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessVersion {
-    // Only legacy API tickets carry a generation after the endpoint cutover.
-    pub generation: Option<u64>,
     pub member_id: Option<String>,
     pub control: u64,
     pub network: u64,
-}
-
-impl AccessVersion {
-    // The signed eid already pins renewals and stream grants to the live link.
-    // While both tickets predate the cutover also enforce their legacy fence.
-    fn same_registration(&self, next: &Self) -> bool {
-        match (self.generation, next.generation) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -119,7 +106,7 @@ impl TicketClaims {
     pub(super) fn same_grant(&self, next: &Self) -> bool {
         match (&self.access_version, &next.access_version) {
             (Some(a), Some(b)) => {
-                a.same_registration(b)
+                self.endpoint_id == next.endpoint_id
                     && a.member_id == b.member_id
                     && (!self.uses_control_grant() || a.control == b.control)
                     && (!self.uses_network_grant() || a.network == b.network)
@@ -237,10 +224,10 @@ impl StreamGrant {
             } else {
                 Service::Control.operation(&self.operation) == Some(scope)
             })
-            && claims.access_version.as_ref().is_some_and(|current| {
-                current.same_registration(&self.access_version)
-                    && current.member_id == self.access_version.member_id
-            })
+            && claims
+                .access_version
+                .as_ref()
+                .is_some_and(|current| current.member_id == self.access_version.member_id)
     }
 }
 
