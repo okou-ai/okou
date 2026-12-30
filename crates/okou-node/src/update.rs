@@ -263,6 +263,7 @@ pub fn verify_signature(path: &Path, identifier: &str, name: &str) -> io::Result
     let status = std::process::Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict", &requirement])
         .arg(path)
+        .stdout(std::process::Stdio::null())
         .status()?;
     if !status.success() {
         return Err(io::Error::other(format!("Invalid {name} signature")));
@@ -283,6 +284,7 @@ async fn verify_staged_cli(path: &Path) -> io::Result<()> {
         tokio::process::Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict", &requirement])
             .arg(path)
+            .stdout(std::process::Stdio::null())
             .kill_on_drop(true)
             .status(),
     )
@@ -620,6 +622,7 @@ async fn activate(
 
 pub(crate) async fn supervise(
     exe: PathBuf,
+    home: PathBuf,
     config: PathBuf,
     requests: Arc<tokio::sync::Notify>,
 ) -> io::Result<()> {
@@ -634,7 +637,7 @@ pub(crate) async fn supervise(
         // During a rollback the previous service starts under the same
         // lifecycle lock. Avoid immediately retrying the failed release.
         if let Ok(_change) = lifecycle_lock(&config)
-            && let Some(state) = managed(&config, &service_file(&home_dir()?)?, &exe)?
+            && let Some(state) = managed_in(&home, &config, &service_file(&home)?, &exe)?
             && let Err(error) = crate::manager::schedule_update(&exe, state.generation)
         {
             tracing::warn!(%error, "Could not schedule service update");
@@ -654,6 +657,7 @@ mod tests {
         let manual = service_lock(&exe).unwrap().unwrap();
         let mut supervisor = Box::pin(supervise(
             exe.clone(),
+            dir.path().to_path_buf(),
             dir.path().join("config"),
             Arc::default(),
         ));
@@ -674,6 +678,7 @@ mod tests {
         let manual = service_lock(&exe).unwrap().unwrap();
         let mut supervisor = Box::pin(supervise(
             exe.clone(),
+            dir.path().to_path_buf(),
             dir.path().join("config"),
             Arc::default(),
         ));

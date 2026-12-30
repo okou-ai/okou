@@ -41,6 +41,7 @@ fn unpack_and_verify(temp: &Path) -> io::Result<PathBuf> {
         .args(["-x", "-k"])
         .arg(&archive)
         .arg(temp)
+        .stdout(std::process::Stdio::null())
         .status()?;
     if !unpack.success() || !verify_app(&staged)? {
         return Err(io::Error::other("Cannot verify packaged Okou Node.app"));

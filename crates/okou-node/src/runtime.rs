@@ -405,14 +405,11 @@ impl DeviceGrant {
 }
 
 fn wrap_token_authority_watch(
-    config: &mut ably_subscriber::SubscribeConfig,
+    mut config: ably_subscriber::SubscribeConfig,
     rejected: Arc<std::sync::atomic::AtomicU16>,
     cancel: CancellationToken,
-) {
-    let inner = std::mem::replace(
-        &mut config.get_token,
-        Box::new(|| Box::pin(async { Err("token callback moved".into()) })),
-    );
+) -> ably_subscriber::SubscribeConfig {
+    let inner = config.get_token;
     config.get_token = Box::new(move || {
         let fut = inner();
         let rejected = rejected.clone();
@@ -434,6 +431,7 @@ fn wrap_token_authority_watch(
             result
         })
     });
+    config
 }
 
 impl Device<'_> {
@@ -458,6 +456,7 @@ impl Device<'_> {
             if let Some(exe) = &self.service
                 && let Err(error) = crate::update::supervise(
                     exe.clone(),
+                    self.options.home_dir.clone(),
                     self.options.config_path.clone(),
                     update_requested.clone(),
                 )
@@ -725,11 +724,8 @@ impl Host for Device<'_> {
             let token_rejected = Arc::new(std::sync::atomic::AtomicU16::new(0));
             let mut config = grant.presence_config(api);
             if watch_token_authority {
-                wrap_token_authority_watch(
-                    &mut config,
-                    token_rejected.clone(),
-                    listen_stop.clone(),
-                );
+                config =
+                    wrap_token_authority_watch(config, token_rejected.clone(), listen_stop.clone());
             }
             let outcome = v3_presence::listen(
                 config,
@@ -1098,10 +1094,13 @@ mod tests {
                     then.status(status);
                 })
                 .await;
-            let mut config = grant.presence_config(api.clone());
             let rejected = Arc::new(std::sync::atomic::AtomicU16::new(0));
             let cancel = CancellationToken::new();
-            wrap_token_authority_watch(&mut config, rejected.clone(), cancel.clone());
+            let config = wrap_token_authority_watch(
+                grant.presence_config(api.clone()),
+                rejected.clone(),
+                cancel.clone(),
+            );
             assert!((config.get_token)().await.is_err());
             assert_eq!(cancel.is_cancelled(), should_cancel);
             assert_eq!(
