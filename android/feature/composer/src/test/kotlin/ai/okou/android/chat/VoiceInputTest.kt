@@ -61,10 +61,11 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         file: File,
         action: VoiceAction,
         end: VoiceEnd = VoiceEnd.Released,
+        audio: ByteArray = wave,
     ): VoiceResult {
         file.parentFile?.mkdirs()
-        file.writeBytes(wave)
-        return VoiceResult(file, wave.size.toLong(), action, end)
+        file.writeBytes(audio)
+        return VoiceResult(file, audio.size.toLong(), action, end)
     }
 
     protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) = runStep {
@@ -151,6 +152,42 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         assertTrue(model.attachments().isEmpty())
         assertTrue(service.requests.isEmpty())
     }
+
+    @Test
+    fun switchingToVoiceOnlyAfterTheFirstSegmentKeepsTheAudioAndStopsTranscription() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val model = openIdle(create, text = "Notes")
+            val editor = JournalEditor(TextFieldState("Notes"))
+            withMockApiTransport { server, transport ->
+                server.enqueueJson(
+                    """{"allowed":true,"count":0,"limit":null}""",
+                    """{"transcript":"Partial","language":"en"}""",
+                )
+                server.enqueue(httpStatusResponse(429))
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                    val audio = ShortArray(76 * VoiceSampleRate)
+                    val wav = encodeVoiceWav(audio, audio.size)
+                    val voice =
+                        voiceInput(
+                            model,
+                            editor = editor,
+                            speech = CanonicalVoiceService(ApiClient(transport), transfers),
+                            voiceOnly = { server.requestCount >= 2 },
+                            record = { _, file -> recorded(file, VoiceAction.Text, audio = wav) },
+                        )
+                    startVoice(voice)
+                    val clip = model.awaitUploaded().attachments(existing).single()
+                    assertArrayEquals(wav, model.attachmentFile(clip.key).readBytes())
+                    assertEquals("Notes", editor.text)
+                    assertFalse(voice.busy)
+                    assertEquals(0, voice.error)
+                    assertEquals(2, server.requestCount)
+                    server.requireRequest("GET", "/api/voice-io/quota")
+                    server.requireRequest("POST", "/api/voice-io/transcribe/segment")
+                }
+            }
+        }
 
     @Test
     fun timeoutStagesOneDraftAndTheNextRecordingUsesTheRemainingSpace() =

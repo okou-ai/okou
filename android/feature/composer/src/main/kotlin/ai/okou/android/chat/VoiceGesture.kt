@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -531,14 +532,18 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
 }
 
 @Composable
+internal fun voiceTimerStyle(large: Boolean = false): TextStyle {
+    val typography = MaterialTheme.typography
+    return (if (large) typography.headlineMedium else typography.bodyMedium).copy(
+        fontFeatureSettings = "tnum",
+    )
+}
+
+@Composable
 internal fun VoiceTimer(seconds: Int, limitSeconds: Int, large: Boolean = false) {
     val remaining = (limitSeconds - seconds).coerceAtLeast(0)
     val colors = okouBrandColorScheme()
-    val typography = MaterialTheme.typography
-    val style =
-        (if (large) typography.headlineMedium else typography.bodyMedium).copy(
-            fontFeatureSettings = "tnum",
-        )
+    val style = voiceTimerStyle(large)
     val elapsed = voiceClipTime(seconds)
     val left = stringResource(R.string.voice_time_left, voiceClipTime(remaining))
     val recorded = stringResource(R.string.voice_time_recorded, elapsed)

@@ -131,7 +131,9 @@ Show tabular elapsed time such as `1:08` beside the tap waveform and above
 the hold waveform. Switch to time left at one minute, including shorter
 budgets from the start, and use `Error` in the last ten seconds. Reserve
 space for both formats. Shorten the waveform first, then allow a two-line
-timer. Keep tap targets in place. Expose both times to screen readers and
+timer. If the time would split or the countdown would be cut off, put
+the timer above the controls for the whole recording. Keep tap targets
+in place. Expose both times to screen readers and
 announce countdown thresholds without speaking every tick.
 
 On timeout, confirm the saved chat draft in a status banner. Discard still

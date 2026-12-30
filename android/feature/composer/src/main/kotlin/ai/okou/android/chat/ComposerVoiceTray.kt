@@ -10,7 +10,10 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.composer.R
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,8 +26,10 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -32,7 +37,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 
 /** Everything the tray draws, so a catalog page can show it without a microphone. */
 sealed interface VoiceTray {
@@ -62,6 +70,49 @@ internal fun RecordingWaveform(waveform: VoiceWaveform, modifier: Modifier, live
     )
 }
 
+// Reserve the same layout for elapsed time and the final minute in every locale.
+@Composable
+private fun VoiceTray.Recording.needsTimerRow(width: Dp): Boolean {
+    val buttons = if (canSend && canTranscribe) 3 else 2
+    val room = width - (OkouControl.minimumTarget + OkouSpace.xs) * buttons
+    val maxWidth = with(LocalDensity.current) { room.roundToPx().coerceAtLeast(0) }
+    val style = voiceTimerStyle()
+    val clock = voiceClipTime(limitSeconds)
+    val countdown = stringResource(R.string.voice_time_left, "0:00")
+    val measurer = rememberTextMeasurer()
+    return remember(measurer, style, clock, countdown, maxWidth) {
+        val bounds = Constraints(maxWidth = maxWidth)
+        measurer.measure(clock, style, maxLines = 1, constraints = bounds).hasVisualOverflow ||
+            measurer.measure(countdown, style, maxLines = 2, constraints = bounds).hasVisualOverflow
+    }
+}
+
+@Composable
+private fun VoiceTrayLayout(
+    tray: VoiceTray,
+    modifier: Modifier,
+    controls: @Composable RowScope.(Boolean) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = OkouControl.minimumTarget)
+            .testTag("voice-input-tray"),
+    ) {
+        val above = tray is VoiceTray.Recording && tray.needsTimerRow(maxWidth)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (tray is VoiceTray.Recording && above) VoiceTimer(tray.seconds, tray.limitSeconds)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+            ) {
+                controls(above)
+            }
+        }
+    }
+}
+
 /**
  * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
  * where `+` was and the waveform fills the middle. If neither sending nor dictation is available,
@@ -78,14 +129,7 @@ fun ComposerVoiceTray(
     enabled: Boolean = true,
 ) {
     val okou = LocalOkouColors.current
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = OkouControl.minimumTarget)
-            .testTag("voice-input-tray"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
-    ) {
+    VoiceTrayLayout(tray, modifier) { timerAbove ->
         IconButton(
             onClick = onDiscard,
             // The recording is already on its way; there is nothing left to throw away.
@@ -104,7 +148,7 @@ fun ComposerVoiceTray(
         }
         if (tray is VoiceTray.Recording) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                VoiceTimer(tray.seconds, tray.limitSeconds)
+                if (!timerAbove) VoiceTimer(tray.seconds, tray.limitSeconds)
                 RecordingWaveform(
                     tray.waveform,
                     Modifier.weight(1f).height(OkouControl.waveformHeight),

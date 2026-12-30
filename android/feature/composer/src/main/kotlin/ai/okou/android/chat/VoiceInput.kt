@@ -133,8 +133,11 @@ internal class VoiceInput(
         get() = !voiceOnly()
 
     private val dictationOnly = target.suggestionId != null
-    private val voiceService =
-        (service as? CanonicalVoiceService)?.withReadGate(model::isVoiceAuthorized) ?: service
+    // Voice-only mode still permits audio uploads. Only dictation needs the live switch.
+    private val transcriptionService =
+        (service as? CanonicalVoiceService)?.withReadGate {
+            model.isVoiceAuthorized() && canTranscribe
+        } ?: service
     var capture by mutableStateOf<VoiceCapture?>(null)
         private set
 
@@ -216,8 +219,8 @@ internal class VoiceInput(
             var result: VoiceResult? = null
             try {
                 file = model.newVoiceFile()
-                if (!dictationOnly && voiceService is CanonicalVoiceService) {
-                    session.upload = VoiceOpusUpload(model.viewModelScope, voiceService::patchVoice)
+                if (!dictationOnly && service is CanonicalVoiceService) {
+                    session.upload = VoiceOpusUpload(model.viewModelScope, service::patchVoice)
                 }
                 result = captureAudio(session, file)
                 if (session.discarded || !model.isVoiceAuthorized()) return@launch
@@ -380,7 +383,7 @@ internal class VoiceInput(
             if (!canTranscribe) return
             val range = input.edit.selection
             val transcript =
-                voiceService.dictate(
+                transcriptionService.dictate(
                     recording?.file
                         ?: clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
                     clip?.reference?.id,

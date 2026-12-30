@@ -103,6 +103,24 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         return mic
     }
 
+    @Composable
+    private fun RecordingTray(seconds: Int, modifier: Modifier = Modifier) {
+        ComposerVoiceTray(
+            VoiceTray.Recording(
+                remember { VoiceWaveform() },
+                canSend = true,
+                live = false,
+                seconds = seconds,
+                limitSeconds = 130,
+            ),
+            onDiscard = {},
+            onSend = {},
+            onText = {},
+            onSaveDraft = {},
+            modifier = modifier,
+        )
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h568dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -118,21 +136,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
                 trailing = {},
                 bottomBarProgress = { 1f },
                 hidesContent = !open,
-                bottomBar = {
-                    ComposerVoiceTray(
-                        VoiceTray.Recording(
-                            remember { VoiceWaveform() },
-                            canSend = true,
-                            live = false,
-                            seconds = seconds,
-                            limitSeconds = 130,
-                        ),
-                        onDiscard = {},
-                        onSend = {},
-                        onText = {},
-                        onSaveDraft = {},
-                    )
-                },
+                bottomBar = { RecordingTray(seconds) },
             ) {
                 Spacer(Modifier.height(if (open) 80.dp else 48.dp).testTag("voice-editor"))
             }
@@ -158,6 +162,27 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         timer.assertContentDescriptionEquals("2:01 recorded, 0:09 left")
         onIdle { open = true }
         assertTrue(timer.bounds().top >= tag("voice-editor").bounds().bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "it-rIT-w320dp-h568dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongCountdownLabelGetsRoomAboveTheControlsBeforeTheCountdownStarts() {
+        var seconds by mutableIntStateOf(68)
+        compose.setOkouContent { RecordingTray(seconds, Modifier.width(236.dp)) }
+        val timer = tag("voice-timer")
+        val send = descRes(R.string.voice_send_recording)
+        val before = timer.assertIsDisplayed().bounds()
+        val target = send.assertIsDisplayed().bounds()
+        assertTrue(before.bottom <= target.top)
+        onIdle { seconds = 120 }
+        timer.assertContentDescriptionEquals("Registrati 2:00, Restano 0:10")
+        // Both frames use the same error color. The visible digits must change as well.
+        val ten = timer.captureToImage().asAndroidBitmap()
+        onIdle { seconds = 121 }
+        assertFalse(ten.sameAs(timer.captureToImage().asAndroidBitmap()))
+        assertEquals(before, timer.bounds())
+        assertEquals(target, send.bounds())
     }
 
     @Test

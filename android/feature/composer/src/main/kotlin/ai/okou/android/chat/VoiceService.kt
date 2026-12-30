@@ -9,6 +9,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.validateTransportUrl
 import java.io.File
 import java.io.RandomAccessFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -89,6 +90,10 @@ class CanonicalVoiceService(
         } else audio
     }
 
+    private fun ensureTranscriptionAllowed() {
+        if (!canRead()) throw CancellationException("Voice transcription no longer available")
+    }
+
     private suspend fun transcribe(
         audio: VoiceSegments,
         text: String,
@@ -102,7 +107,7 @@ class CanonicalVoiceService(
         val context = voiceEditorContext(text, start, end)
         val segments = mutableListOf<String>()
         for (index in 0 until audio.count) {
-            check(canRead())
+            ensureTranscriptionAllowed()
             if (audio.count > 1) onSegment(index + 1, audio.count)
             val previous = segments.joinToString(" ").takeLast(1000).trimStart(Char::isLowSurrogate)
             val options = buildJsonObject {
@@ -129,9 +134,11 @@ class CanonicalVoiceService(
         }
         if (segments.isEmpty()) return null
         val transcript = segments.joinToString(" ")
-        check(canRead())
         return try {
-            api.write { polishVoice(it, PolishVoiceRequest(segments)) }
+            api.write {
+                    ensureTranscriptionAllowed()
+                    polishVoice(it, PolishVoiceRequest(segments))
+                }
                 .text
                 .trim()
                 .ifEmpty { transcript }
