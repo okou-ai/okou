@@ -77,6 +77,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
+import { RefreshButton } from "../components/refresh-button.tsx";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
   runUsagePopoverOpenRunId$,
@@ -215,7 +216,7 @@ import type enUSCommon from "../../i18n/locales/en-US/common.json";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { MessageMediaPreview } from "./chat-body-cards.tsx";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
   ChatConversationLandingHighlight,
   ChatConversationLocator,
@@ -3015,8 +3016,28 @@ export function ChatThreadFeedbackSlot({
 
 function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
   const exists = useGet(thread.threadExists$);
+  const events = useLoadable(thread.initialEventsRequest$);
+  const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
+  const { t } = useTranslation();
   if (!exists) {
     return <ChatThreadNotFound />;
+  }
+  // A workspace switch cancels the old archive while the new draft is loading.
+  if (events.state === "hasError" && !isAbortError(events.error)) {
+    return (
+      <main
+        ref={contentReady}
+        role="alert"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+      >
+        <h1 className="text-lg font-semibold">
+          {t(($) => {
+            return $.global.errors.loadFailed;
+          })}
+        </h1>
+        <RefreshButton />
+      </main>
+    );
   }
 
   return <ChatThreadBody thread={thread} />;

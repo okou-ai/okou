@@ -3350,9 +3350,6 @@
       "unmuted": "Chat ya no silenciado"
     },
     "voice": {
-      "cleanupFailed": "Se añadió el texto, pero no se pudo eliminar la grabación guardada.",
-      "createRecordingFailed": "No se pudo crear el borrador de voz.",
-      "detectionFailed": "La detección de voz no está disponible. Tu grabación se conserva.",
       "discarding": "Eliminando borrador de voz...",
       "discardRecording": "Descartar grabación",
       "discardRecordingFailed": "No se pudo descartar el borrador de voz.",

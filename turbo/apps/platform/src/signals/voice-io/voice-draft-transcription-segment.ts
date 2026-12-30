@@ -1,10 +1,8 @@
 import { command } from "ccstate";
-import { i18n } from "../../i18n/index.ts";
 import {
   analyzeVoiceActivity,
   VOICE_ACTIVITY_POLICY_VERSION,
 } from "../../lib/voice-io/voice-activity.ts";
-import { settle } from "../utils.ts";
 import { voiceIoTranscribeContract } from "@okouai/api-contracts/client/voice-io-transcribe";
 import { VOICE_IO_TRANSCRIBE_MAX_PREVIOUS_CHARS } from "@okouai/api-contracts/validators/voice-io-transcribe";
 import type { VoiceIoTranscribeContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
@@ -114,21 +112,9 @@ async function transcribePreparedSegment(
     const newSamples = samples.subarray(
       Math.round(options.overlapDurationSeconds * VOICE_DRAFT_PCM_SAMPLE_RATE),
     );
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const detected = await settle(
-      analyzeVoiceActivity(newSamples, signal),
-      signal,
-    );
+    const detected = await analyzeVoiceActivity(newSamples, signal);
     signal.throwIfAborted();
-    if (!detected.ok) {
-      return {
-        kind: "unavailable",
-        message: i18n.t(($) => {
-          return $.chat.voice.detectionFailed;
-        }),
-      };
-    }
-    if (detected.value === "no_speech") {
+    if (detected === "no_speech") {
       return {
         kind: "transcribed",
         transcript: "",

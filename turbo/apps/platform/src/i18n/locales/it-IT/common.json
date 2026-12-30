@@ -3350,9 +3350,6 @@
       "unmuted": "Notifiche chat riattivate"
     },
     "voice": {
-      "cleanupFailed": "Il testo è stato aggiunto, ma non è stato possibile rimuovere la registrazione salvata.",
-      "createRecordingFailed": "Impossibile creare la bozza vocale.",
-      "detectionFailed": "Il rilevamento vocale non è disponibile. La registrazione viene conservata.",
       "discarding": "Rimozione della bozza vocale...",
       "discardRecording": "Elimina registrazione",
       "discardRecordingFailed": "Impossibile eliminare la bozza vocale.",

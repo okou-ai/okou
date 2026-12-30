@@ -3290,9 +3290,6 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
-      "createRecordingFailed": "Draf suara tidak dapat dibuat.",
-      "detectionFailed": "Deteksi ucapan tidak tersedia. Rekaman Anda tetap disimpan.",
       "discarding": "Menghapus draf suara...",
       "discardRecording": "Buang rekaman",
       "discardRecordingFailed": "Draf suara tidak dapat dibuang.",

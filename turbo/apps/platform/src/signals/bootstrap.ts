@@ -761,10 +761,6 @@ export const startup$ = computed((get) => {
   return get(initialLoad$);
 });
 
-export const retryStartup$ = command(() => {
-  location.reload();
-});
-
 const completeBootstrap$ = command(
   async (
     { set },

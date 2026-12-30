@@ -10,14 +10,12 @@ import {
   type BillingTier,
 } from "../okou-page/billing.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
-import { logger } from "../log.ts";
-import { bestEffort, onDomEventFn, settle } from "../utils.ts";
+import { bestEffort, onDomEventFn } from "../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { accept } from "../../lib/accept.ts";
 import { resolveAudioConfig } from "../../lib/voice-io/audio-config.ts";
 import { i18n } from "../../i18n/index.ts";
 
-const L = logger("VoiceIO:STT");
 const VOICE_LEVEL_SAMPLE_INTERVAL_MS = 100;
 
 const audioInputQuotaReload$ = state(0);
@@ -51,22 +49,14 @@ export const audioInputQuota$ = computed(
 // Helpers
 // ---------------------------------------------------------------------------
 
-function stopAllTracks(stream: MediaStream | null) {
-  if (stream) {
-    for (const track of stream.getTracks()) {
-      track.stop();
-    }
+function stopAllTracks(stream: MediaStream) {
+  for (const track of stream.getTracks()) {
+    track.stop();
   }
 }
 
 const VOICE_ACTIVITY_RMS_THRESHOLD = 0.025;
 const AUDIO_INPUT_QUOTA_TOAST_ID = "voice-input-quota-limit";
-
-function microphoneAccessDeniedMessage(): string {
-  return i18n.t(($) => {
-    return $.chat.voice.microphoneAccessDenied;
-  });
-}
 
 function audioInputQuotaLimitMessage(
   tier: BillingTier,
@@ -142,14 +132,9 @@ export async function startAudioActivityMonitor(
   stream: MediaStream,
   onLevelSample: (level: number) => void,
   signal: AbortSignal,
-): Promise<AudioActivityMonitor | null> {
-  const AudioContextConstructor = audioContextConstructor();
-  if (!AudioContextConstructor) {
-    return null;
-  }
-
+): Promise<AudioActivityMonitor> {
   signal.throwIfAborted();
-  const audioContext = new AudioContextConstructor();
+  const audioContext = new AudioContext();
   let monitor: AudioActivityMonitor | null = null;
   signal.addEventListener(
     "abort",
@@ -162,13 +147,6 @@ export async function startAudioActivityMonitor(
     }),
     { once: true },
   );
-  if (
-    typeof audioContext.createMediaStreamSource !== "function" ||
-    typeof audioContext.createAnalyser !== "function"
-  ) {
-    return null;
-  }
-
   await audioContext.resume();
   signal.throwIfAborted();
 
@@ -280,45 +258,24 @@ export const openAudioInputQuotaRecovery$ = command(
   },
 );
 
-interface WindowWithWebkitAudioContext extends Window {
-  readonly webkitAudioContext?: typeof AudioContext;
-}
-
-function audioContextConstructor(): typeof AudioContext | undefined {
-  if (typeof window === "undefined") {
-    return undefined;
-  }
-  return (
-    window.AudioContext ??
-    (window as WindowWithWebkitAudioContext).webkitAudioContext
-  );
-}
-
 export async function openMedia(signal: AbortSignal) {
   const audioConfig = await resolveAudioConfig();
   signal.throwIfAborted();
   // getUserMedia cannot be cancelled. Release a late stream before propagating
   // cancellation, and own every acquired track before recorder setup can fail.
-  // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-  const opened = await settle(
-    navigator.mediaDevices.getUserMedia({ audio: audioConfig.constraints }),
-  );
-  if (!opened.ok) {
-    signal.throwIfAborted();
-    L.error("Microphone access denied", opened.error);
-    toast.error(microphoneAccessDeniedMessage());
-    return;
-  }
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: audioConfig.constraints,
+  });
   if (signal.aborted) {
-    stopAllTracks(opened.value);
+    stopAllTracks(stream);
     signal.throwIfAborted();
   }
   signal.addEventListener(
     "abort",
     () => {
-      stopAllTracks(opened.value);
+      stopAllTracks(stream);
     },
     { once: true },
   );
-  return opened.value;
+  return stream;
 }

@@ -3,7 +3,7 @@ import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/cl
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
 import {
   createTestRuntime,
@@ -19,7 +19,6 @@ import {
 
 const context = testContext();
 const presenceEnter = 2;
-const attachTimeout = 90_007;
 const {
   attach,
   presence,
@@ -266,14 +265,16 @@ async function expireSessionDuringAttach() {
           ];
         }),
       );
-      expect(reports).toStrictEqual([]);
+      expect(reports).toMatchObject([
+        { type: "exception", error: { code: 90_007 } },
+      ]);
     },
   };
 }
 
 test("An authorized channel recovers after session expiry and a foreground attach timeout", async () => {
   const session = await expireSessionDuringAttach();
-  await session.expectRecovery(attachTimeout);
+  await session.expectRecovery();
 
   await session.renew("restored");
   expect(presence).toHaveBeenCalledTimes(1);
@@ -289,7 +290,7 @@ test("A denied foreground retry after session expiry waits for a new grant", asy
   expect(presence).not.toHaveBeenCalled();
 
   await session.renew("restored");
-  await session.expectRecovery(attachTimeout, denied.code);
+  await session.expectRecovery(denied.code);
   await waitFor(() => {
     expect(screen.queryByText("Live updates paused")).toBeNull();
   });
@@ -339,88 +340,97 @@ test("A foreground capability denial keeps its original error and fails the chan
   expect(presence).not.toHaveBeenCalled();
 });
 
-test.each(["startup", "delivery"])(
-  "Channels denied during %s resume queue updates and presence only with a new grant",
-  async (phase) => {
-    context.mocks.browser.visibilityState("visible");
-    const warnings = vi.spyOn(console, "warn");
-    let token = phase === "startup" ? "limited" : "initial";
-    context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
-      return respond(200, { token });
+test("Denied channels at startup pause live updates until the user refreshes", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
+    return respond(200, { token: "limited" });
+  });
+  await setupPage({ context, path: "/workflows" });
+  const paused = await screen.findByText("Live updates paused");
+  const notice = paused.closest<HTMLElement>('[role="alert"]')!;
+  expect(presence).not.toHaveBeenCalled();
+  click(within(notice).getByText("Refresh"));
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(reports).toHaveLength(1);
+});
+
+test("Channels denied during delivery resume queue updates and presence only with a new grant", async () => {
+  context.mocks.browser.visibilityState("visible");
+  const warnings = vi.spyOn(console, "warn");
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  let token = "initial";
+  context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
+    return respond(200, { token });
+  });
+  const queue = (active: number) => {
+    return queueResponse({
+      tier: "team",
+      limit: 7,
+      active,
+      available: 7 - active,
+      memberUsage: [],
     });
-    const queue = (active: number) => {
-      return queueResponse({
-        tier: "team",
-        limit: 7,
-        active,
-        available: 7 - active,
-        memberUsage: [],
-      });
-    };
-    const api = installQueuePageFixture(context, {
-      billing: billingStatus({ concurrencyLimit: 7 }),
-      queue: queue(6),
-      role: "member",
-    });
-    await setupPage({
-      context,
-      path: "/?pnl_type=queue",
-    });
-    await screen.findByText("6 of 7 in use");
-    const previousEntries = phase === "startup" ? 0 : 1;
-    await waitFor(() => {
-      expect(presence).toHaveBeenCalledTimes(previousEntries);
-    });
-    if (phase === "delivery") {
-      for (const channel of deniedChannels) {
-        server({ action: action.error, channel, error: denied });
-      }
-    }
-    const paused = await screen.findByText("Live updates paused");
-    const notice = paused.closest<HTMLElement>("[data-sonner-toast]")!;
-    expect(within(notice).getByText("Refresh")).toBeEnabled();
-    server({ action: action.auth });
-    await waitFor(() => {
-      expect(authorized).toHaveBeenCalledWith(token);
-    });
-    // An unaffected member channel still drives updates during the denial.
-    api.setQueueResponse(queue(5));
-    server({
-      action: action.message,
-      channel: "user-org:test-user-123:org_default:member",
-      messages: [{ name: "billing:changed", data: null }],
-    });
-    await screen.findByText("5 of 7 in use");
-    expect(attach).toHaveBeenCalledTimes(1);
-    api.setQueueResponse(queue(4));
-    token = "restored";
-    server({ action: action.auth });
-    await waitFor(() => {
-      expect(presence).toHaveBeenCalledTimes(previousEntries + 1);
-    });
+  };
+  const api = installQueuePageFixture(context, {
+    billing: billingStatus({ concurrencyLimit: 7 }),
+    queue: queue(6),
+    role: "member",
+  });
+  await setupPage({
+    context,
+    path: "/?pnl_type=queue",
+  });
+  await screen.findByText("6 of 7 in use");
+  await waitFor(() => {
+    expect(presence).toHaveBeenCalledTimes(1);
+  });
+  for (const channel of deniedChannels) {
+    server({ action: action.error, channel, error: denied });
+  }
+  const paused = await screen.findByText("Live updates paused");
+  const notice = paused.closest<HTMLElement>("[data-sonner-toast]")!;
+  expect(within(notice).getByText("Refresh")).toBeEnabled();
+  server({ action: action.auth });
+  await waitFor(() => {
+    expect(authorized).toHaveBeenCalledWith(token);
+  });
+  // An unaffected member channel still drives updates during the denial.
+  api.setQueueResponse(queue(5));
+  server({
+    action: action.message,
+    channel: "user-org:test-user-123:org_default:member",
+    messages: [{ name: "billing:changed", data: null }],
+  });
+  await screen.findByText("5 of 7 in use");
+  expect(attach).toHaveBeenCalledTimes(1);
+  api.setQueueResponse(queue(4));
+  token = "restored";
+  server({ action: action.auth });
+  await waitFor(() => {
+    expect(presence).toHaveBeenCalledTimes(2);
+  });
+  expect(
+    warnings.mock.calls.filter(([, message]) => {
+      return message === "realtime channel attach failed";
+    }),
+  ).toHaveLength(1);
+  for (const channel of deniedChannels) {
     expect(
-      warnings.mock.calls.filter(([, message]) => {
-        return message === "realtime channel attach failed";
+      channelAttach.mock.calls.filter(([name]) => {
+        return name === channel;
       }),
-    ).toHaveLength(1);
-    for (const channel of deniedChannels) {
-      expect(
-        channelAttach.mock.calls.filter(([name]) => {
-          return name === channel;
-        }),
-      ).toHaveLength(2);
-    }
-    expect(warnings).not.toHaveBeenCalledWith(
-      expect.any(String),
-      "chat database realtime subscriptions failed",
-      expect.anything(),
-    );
-    await screen.findByText("4 of 7 in use");
-    await waitFor(() => {
-      expect(screen.queryByText("Live updates paused")).toBeNull();
-    });
-  },
-);
+    ).toHaveLength(2);
+  }
+  expect(reports).toStrictEqual([]);
+  await screen.findByText("4 of 7 in use");
+  await waitFor(() => {
+    expect(screen.queryByText("Live updates paused")).toBeNull();
+  });
+});
 
 test("Switching workspaces closes the previous realtime connection during renewal", async () => {
   const renewing = context.mocks.deferred<AbortSignal>();
