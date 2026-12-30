@@ -267,6 +267,66 @@ class WorkspaceSearchProjectionTest {
         assertFalse(pending.waitingForResult("group:Connectors"))
     }
 
+    @Test
+    fun visibleSearchChatsRemovesDeletedAndMasksHiddenWhileKeepingCommittedOrder() {
+        val first = testConfirmedChat("chat-1", "Launch 1")
+        val second = testConfirmedChat("chat-2", "Launch 2")
+        val third = testConfirmedChat("chat-3", "Launch 3")
+        val alreadyHidden = testConfirmedChat("chat-hidden", "Launch hidden", hidden = true)
+        val added = testConfirmedChat("chat-4", "Launch 4")
+        val committed = listOf(first, second, third, alreadyHidden)
+
+        assertSame(committed, committed.visibleSearchChats(committed))
+        val arrivalsOnly =
+            listOf(
+                first,
+                second.copy(title = "Renamed 2"),
+                third,
+                alreadyHidden.copy(hidden = false),
+                added,
+            )
+        assertSame(committed, committed.visibleSearchChats(arrivalsOnly))
+
+        val liveAfterWithdrawal =
+            listOf(
+                second.copy(title = "Renamed 2"),
+                third.copy(hidden = true),
+                alreadyHidden.copy(hidden = false),
+                added,
+            )
+        val filtered = committed.visibleSearchChats(liveAfterWithdrawal)
+        assertEquals(
+            listOf(second, third.copy(hidden = true), alreadyHidden),
+            filtered,
+        )
+
+        val search = WorkspaceSearchProjection("launch", WorkspaceSearchType.All)
+        val matches = search.chats(filtered, emptyList(), "New chat")
+        assertEquals(listOf(second), matches.rows)
+        assertEquals(1, matches.total)
+
+        val hits =
+            listOf(
+                MessageHit(first.id, 1L, "Launch 1", listOf(0..5)),
+                MessageHit(second.id, 2L, "Launch 2", listOf(0..5)),
+                MessageHit(third.id, 3L, "Launch 3", listOf(0..5)),
+                MessageHit("unseen", 4L, "Launch unseen", listOf(0..5)),
+            )
+        val grouped = groupSearchMessages(filtered, hits)
+        assertEquals(listOf(second.id), grouped.rows.map { it.chat.id })
+        assertEquals(setOf(first.id, "unseen"), grouped.missingChatIds)
+        assertEquals(setOf(second.id, third.id), grouped.resolvedChatIds)
+        assertEquals(
+            setOf("unseen"),
+            grouped.withoutResolvedMissing(setOf(first.id, second.id, third.id)).missingChatIds,
+        )
+        assertEquals(emptyList<ConfirmedChat>(), committed.visibleSearchChats(emptyList()))
+        assertEquals(
+            emptyList<ConfirmedChat>(),
+            emptyList<ConfirmedChat>().visibleSearchChats(liveAfterWithdrawal),
+        )
+    }
+
     private fun List<SearchItem>.heading(type: WorkspaceSearchType) =
         filterIsInstance<SearchItem.Group>().single { it.type == type }
 }
