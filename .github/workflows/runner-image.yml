@@ -125,7 +125,6 @@ jobs:
         run: |
           set -euo pipefail
           CHANGES_JSON=$(./scripts/changed.sh "$BASE_REF")
-          web_changed=$(echo "$CHANGES_JSON" | jq -r '."web" // false')
           platform_changed=$(echo "$CHANGES_JSON" | jq -r '."@okouai/app" // false')
           api_changed=$(echo "$CHANGES_JSON" | jq -r '."api" // false')
           cli_changed=$(echo "$CHANGES_JSON" | jq -r '."@okouai/cli" // false')
@@ -145,7 +144,6 @@ jobs:
           fi
 
           EVENT_NAME="${{ github.event_name }}" \
-          WEB_CHANGED="$web_changed" \
           API_CHANGED="$api_changed" \
           CLI_CHANGED="$cli_changed" \
           CRATES_CHANGED="$crates_changed" \
