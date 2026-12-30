@@ -123,6 +123,7 @@ describe("/api/feature-switches", () => {
     );
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "composerWebsiteCategories",
       "markdownHtmlPreview",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);

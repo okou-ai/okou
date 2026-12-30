@@ -153,12 +153,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Open New Year templates from the Create card.",
     enabled: true,
   },
-  [FeatureSwitchKey.ComposerWebsiteCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",

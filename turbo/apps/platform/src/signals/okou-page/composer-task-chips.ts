@@ -18,9 +18,6 @@ import { customTemplateCatalog$ } from "./custom-template-library.ts";
 
 export type ComposerTask =
   ComposerCreateMode | "workflow" | "website" | "visualization";
-/** Presentation and Document build their own template rails. */
-export type ComposerTemplateTask = "image" | "website";
-
 /** General tasks do not resolve to a create mode. */
 function isComposerGeneralTask(
   task: ComposerTask | null,
