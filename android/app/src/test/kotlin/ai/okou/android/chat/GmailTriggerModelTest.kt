@@ -535,7 +535,7 @@ internal class GmailTriggerModelTest {
             runTest {
                 ConnectorApiFixture().use { fixture ->
                     withConnectorModelEnv(fixture.service) { env ->
-                        val model = model(transport) { env.overlay.authorizeGmail(it) }
+                        val model = model(transport, env::authorizeGmail)
                         server.enqueue(review(accounts = ""))
                         model.activate(card)
                         model.approve(card, model.awaitReview(), prompt)
