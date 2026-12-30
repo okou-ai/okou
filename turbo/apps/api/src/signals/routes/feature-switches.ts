@@ -117,6 +117,12 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    if (clientType === CLIENT_TYPE_APP) {
+      // Old Web -> new API: open tabs interpret a missing key as disabled.
+      // Remove in the Web compatibility cleanup for #60590 once the replacement
+      // is live and the enforced Web floor excludes all earlier readers.
+      enabled.push("composerWebsiteCategories");
+    }
     if (clientType !== CLIENT_TYPE_ANDROID && clientType !== CLIENT_TYPE_CLI) {
       // Surface: old app -> API. Pre-cleanup Web, iOS, and unidentified builds
       // treat a missing markdownHtmlPreview entry as disabled. Android follows

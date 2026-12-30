@@ -98,7 +98,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ComposerImageCategories, "released"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
     [FeatureSwitchKey.PresentationColorThemes, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],

@@ -38,6 +38,21 @@ image.addEventListener("contextmenu", async e=>{
 });
 </script>`;
 
+// Bound each wait independently. CI caps the whole fixture, including startup.
+const started = performance.now();
+let watchdog;
+function waitingFor(operation) {
+  clearTimeout(watchdog);
+  const since = performance.now();
+  watchdog = setTimeout(() => {
+    const now = performance.now();
+    console.error(
+      `Chat smoke timed out waiting for ${operation} (${Math.round(now - since)} ms waiting, ${Math.round(now - started)} ms total)`,
+    );
+    app.exit(1);
+  }, 20_000);
+}
+
 async function checkNavigation(win) {
   const wc = win.webContents;
   const opened = [];
@@ -56,6 +71,7 @@ async function checkNavigation(win) {
     origin + "/browsers/123",
     "https://example.org/page?q=1#section",
   ];
+  waitingFor("navigation link setup");
   await wc.executeJavaScript(`
     const panel = document.body.appendChild(document.createElement("section"));
     const draft = panel.appendChild(document.createElement("textarea"));
@@ -65,12 +81,14 @@ async function checkNavigation(win) {
     link.rel = "noopener noreferrer";
   `);
   for (const url of links) {
+    waitingFor(`navigation click on ${url}`);
     await wc.executeJavaScript(
       `link.href = ${JSON.stringify(url)}; link.click()`,
       true,
     );
   }
   const email = "mailto:join@example.org?subject=01234567&body=01234567";
+  waitingFor("navigation email link setup");
   await wc.executeJavaScript(`
     link.style.cssText = "position:fixed;top:0;left:0;width:200px;height:50px";
     link.innerHTML = '<span style="display:block;height:100%">Open email</span>';
@@ -83,6 +101,7 @@ async function checkNavigation(win) {
   // Both a reply and an Okou button can contain the same mailto URL.
   // Only a real click on the latter can reach the system.
   for (const marked of [false, true]) {
+    waitingFor(`navigation synthetic click (marked=${marked})`);
     await wc.executeJavaScript(
       `
       link.toggleAttribute("data-mac-app-link", ${marked});
@@ -94,11 +113,14 @@ async function checkNavigation(win) {
     const input = { x: 35, y: 20, button: "left", clickCount: 1 };
     wc.sendInputEvent({ ...input, type: "mouseDown" });
     wc.sendInputEvent({ ...input, type: "mouseUp" });
+    waitingFor(`navigation chat:open (marked=${marked})`);
     await clicked;
     assert.deepEqual(opened, marked ? [...links, email] : links);
   }
+  waitingFor("navigation link removal");
   await wc.executeJavaScript("link.remove()");
   assert.equal(wc.getURL(), origin + "/");
+  waitingFor("navigation draft check");
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
   console.log(
     "Web links and trusted app clicks preserved the original page and draft",
@@ -106,6 +128,7 @@ async function checkNavigation(win) {
 }
 
 async function checkWindowVisibility(wc) {
+  waitingFor("window visibility subscription");
   await wc.executeJavaScript(`
     const visibility = [];
     const shown = Promise.withResolvers();
@@ -118,7 +141,9 @@ async function checkWindowVisibility(wc) {
     true;
   `);
   wc.send("chat:visibility", true);
+  waitingFor("window visibility shown");
   await wc.executeJavaScript("shown.promise");
+  waitingFor("window visibility snapshot");
   assert.equal(
     await wc.executeJavaScript(`
       let snapshot;
@@ -128,7 +153,9 @@ async function checkWindowVisibility(wc) {
     true,
   );
   wc.send("chat:visibility", false);
+  waitingFor("window visibility hidden");
   await wc.executeJavaScript("hidden.promise");
+  waitingFor("window visibility unsubscribe");
   assert.deepEqual(await wc.executeJavaScript("stopWatching(); visibility"), [
     false,
     true,
@@ -140,13 +167,15 @@ async function checkSettingActivation(wc) {
   const sent = [];
   const record = (_, request) => sent.push(request);
   electron.ipcMain.on("chat:setting", record);
-  const clickSetting = async () => {
+  const clickSetting = async (action) => {
     const marker = once(electron.ipcMain, "chat:open");
     const click = { x: 35, y: 20, button: "left", clickCount: 1 };
     wc.sendInputEvent({ ...click, type: "mouseDown" });
     wc.sendInputEvent({ ...click, type: "mouseUp" });
+    waitingFor(`settings ${action} chat:open`);
     assert.equal((await marker)[1], "logs");
   };
+  waitingFor("settings rename button setup");
   await wc.executeJavaScript(`
     const save = document.body.appendChild(document.createElement("button"));
     save.style.cssText = "position:fixed;top:0;left:0;width:120px;height:48px";
@@ -163,7 +192,7 @@ async function checkSettingActivation(wc) {
     };
     save.click();
   `);
-  await clickSetting();
+  await clickSetting("rename");
   assert.deepEqual(sent, [
     {
       action: "saveChromeName",
@@ -172,6 +201,7 @@ async function checkSettingActivation(wc) {
     },
   ]);
   sent.length = 0;
+  waitingFor("settings reconnect button setup");
   await wc.executeJavaScript(`
     const reconnect = document.createElement("button");
     reconnect.style.cssText = save.style.cssText;
@@ -185,7 +215,8 @@ async function checkSettingActivation(wc) {
     };
     reconnect.click();
   `);
-  await clickSetting();
+  await clickSetting("reconnect");
+  waitingFor("settings reconnect results");
   const attempts = await wc.executeJavaScript("reconnect.remove(); attempts");
   electron.ipcMain.removeListener("chat:setting", record);
   assert.deepEqual(attempts, [false, true, false]);
@@ -204,6 +235,7 @@ async function checkApplicationMenu(win) {
     quit: () => assert.fail("Unexpected quit"),
   });
   const connected = once(electron.ipcMain, "chat:menu-state");
+  waitingFor("application menu subscription");
   await wc.executeJavaScript(`
     const menu = window.okouDesktop.applicationMenu;
     const actions = [];
@@ -212,9 +244,12 @@ async function checkApplicationMenu(win) {
       if (action === "toggleChatList") menu.setChatList("hidden");
     });
   `);
+  waitingFor("application menu initial chat:menu-state");
   await connected;
   const visible = once(electron.ipcMain, "chat:menu-state");
+  waitingFor("application menu setChatList");
   await wc.executeJavaScript('menu.setChatList("shown")');
+  waitingFor("application menu shown chat:menu-state");
   await visible;
   assert.equal(menuItem("toggleChatList").label, "Hide Chat List");
   assert.equal(menuItem("updates").enabled, false);
@@ -231,18 +266,24 @@ async function checkApplicationMenu(win) {
     assert.ok(menuItem(id).enabled, id);
     menuItem(id).click();
   }
+  waitingFor("application menu hidden chat:menu-state");
   await hidden;
+  waitingFor("application menu action results");
   assert.deepEqual(await wc.executeJavaScript("actions"), commands);
   assert.equal(menuItem("toggleChatList").label, "Show Chat List");
 
   const navigated = once(wc, "did-navigate-in-page");
+  waitingFor("application menu pushState");
   await wc.executeJavaScript(
     'history.pushState({}, "", "/chats/example?view=all#notes")',
   );
+  waitingFor("application menu did-navigate-in-page to chat");
   await navigated;
   const copy = menuItem("copyLink");
   assert.ok(!copy.accelerator);
+  waitingFor("application menu copy link");
   await copy.click();
+  waitingFor("application menu clipboard text");
   assert.equal(
     await clipboard.readText(),
     origin + "/chats/example?view=all#notes",
@@ -251,24 +292,29 @@ async function checkApplicationMenu(win) {
   assert.equal(close.label, "Return Home");
   const back = once(wc, "did-navigate-in-page");
   close.click();
+  waitingFor("application menu did-navigate-in-page to home");
   await back;
   assert.equal(wc.getURL(), origin + "/");
   assert.equal(close.label, "Close Window");
+  waitingFor("application menu draft check");
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
 
   const popup = new BrowserWindow({ show: false });
   const focused = once(popup, "focus");
   popup.show();
+  waitingFor("application menu popup focus");
   await focused;
   assert.equal(menuItem("newChat").enabled, false);
   assert.equal(copy.enabled, false);
   assert.equal(menuItem("refresh").enabled, false);
   const closed = once(popup, "closed");
   close.click();
+  waitingFor("application menu popup closed");
   await closed;
   if (!win.isFocused()) {
     const refocused = once(win, "focus");
     win.focus();
+    waitingFor("application menu chat window focus");
     await refocused;
   }
   assert.ok(menuItem("refresh").enabled);
@@ -290,6 +336,7 @@ async function checkSettings(wc) {
   electron.ipcMain.on("chat:open", record);
   item.click();
   item.click();
+  waitingFor("settings subscription");
   await wc.executeJavaScript(`
     const computer = window.okouDesktop.computer;
     const events = [];
@@ -303,18 +350,22 @@ async function checkSettings(wc) {
   `);
   wc.send("chat:computer", { name: "Mac" });
   wc.send("chat:thread", "cold");
+  waitingFor("settings cold snapshot");
   assert.deepEqual(await wc.executeJavaScript("snapshots.cold.promise"), [
     "Mac",
     "settings",
   ]);
   item.click();
   wc.send("chat:thread", "warm");
+  waitingFor("settings warm snapshot");
   assert.deepEqual(await wc.executeJavaScript("snapshots.warm.promise"), [
     "Mac",
     "settings",
     "settings",
   ]);
+  waitingFor("settings draft check");
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
+  waitingFor("settings click handler setup");
   await wc.executeJavaScript(`
     unsubscribe();
     computer.open("keepAwake");
@@ -329,6 +380,7 @@ async function checkSettings(wc) {
   wc.sendInputEvent({ ...click, type: "mouseUp" });
   // The final non-mutating request delimits the entire click, including
   // any extra preference changes accidentally sent by the renderer.
+  waitingFor("settings chat:open (logs)");
   await clicked.promise;
   electron.ipcMain.removeListener("chat:open", record);
   assert.deepEqual(actions, ["allowSleep", "logs"]);
@@ -344,6 +396,7 @@ async function checkAccountMenu(wc) {
     requests.push(accountRequest(action, "org_A", target));
   };
   electron.ipcMain.on("chat:account", record);
+  waitingFor("account menu setup");
   await wc.executeJavaScript(`
     const account = window.okouDesktop.manageAccount;
     account("signOut");
@@ -372,9 +425,11 @@ async function checkAccountMenu(wc) {
     const click = { x: 50, y: 20, button: "left", clickCount: 1 };
     wc.sendInputEvent({ ...click, type: "mouseDown" });
     wc.sendInputEvent({ ...click, type: "mouseUp" });
+    waitingFor(`account menu chat:open after click ${i + 1}`);
     assert.equal((await marker)[1], "logs");
   }
   electron.ipcMain.removeListener("chat:account", record);
+  waitingFor("account menu entry removal");
   await wc.executeJavaScript("entry.remove()");
   assert.deepEqual(requests, [
     {
@@ -392,6 +447,7 @@ async function checkAccountMenu(wc) {
 async function checkIdle(wc, id, expected) {
   const idle = once(electron.ipcMain, "chat:idle");
   wc.send("chat:check", id);
+  waitingFor(`idle refresh chat:idle ${id}`);
   const [, request, safe] = await idle;
   assert.equal(request, id);
   assert.equal(safe, expected);
@@ -400,6 +456,7 @@ async function checkIdle(wc, id, expected) {
 async function checkRefresh(wc) {
   const item = menuItem("refresh");
   assert.equal(item.accelerator, "Command+R");
+  waitingFor("idle refresh setup");
   await wc.executeJavaScript(`
     const guide = document.body.appendChild(document.createElement("div"));
     guide.setAttribute("role", "dialog");
@@ -408,19 +465,25 @@ async function checkRefresh(wc) {
     true;
   `);
   await checkIdle(wc, 1, false);
+  waitingFor("idle refresh clear draft");
   await wc.executeJavaScript('draft.value = ""');
   await checkIdle(wc, 2, true);
+  waitingFor("idle refresh show dialog");
   await wc.executeJavaScript("guide.hidden = false");
   await checkIdle(wc, 3, false);
+  waitingFor("idle refresh hide dialog");
   await wc.executeJavaScript("guide.hidden = true");
   await checkIdle(wc, 4, true);
+  waitingFor("idle refresh edit draft");
   await wc.executeJavaScript('draft.value = "unsent"');
   await checkIdle(wc, 5, false);
 
   const loaded = once(wc, "did-finish-load");
   item.click();
+  waitingFor("Command-R did-finish-load");
   await loaded;
   assert.equal(wc.getURL(), origin + "/");
+  waitingFor("Command-R navigation type");
   assert.equal(
     await wc.executeJavaScript(
       "performance.getEntriesByType('navigation')[0].type",
@@ -434,29 +497,43 @@ async function checkRefresh(wc) {
 
 async function checkVideoFullscreen(win) {
   const wc = win.webContents;
-  const entered = once(win, "enter-full-screen");
-  await wc.executeJavaScript(
+  async function transition(event, script, userGesture) {
+    const start = performance.now();
+    const report = (operation) => {
+      console.log(
+        `Chat video ${operation} after ${Math.round(performance.now() - start)} ms`,
+      );
+    };
+    const changed = once(win, event).then(() => report(event));
+    waitingFor(`video fullscreen renderer ${script}`);
+    await wc.executeJavaScript(script, userGesture);
+    report(script);
+    waitingFor(`video fullscreen window ${event}`);
+    await changed;
+  }
+  await transition(
+    "enter-full-screen",
     'document.querySelector("video").requestFullscreen()',
     true,
   );
-  await entered;
   assert.equal(menuItem("fullscreen").label, "Exit Full Screen");
   assert.equal(menuItem("minimize").enabled, false);
+  waitingFor("video fullscreen renderer fullscreenElement after entry");
   assert.equal(
     await wc.executeJavaScript("document.fullscreenElement?.tagName"),
     "VIDEO",
   );
-  const left = once(win, "leave-full-screen");
-  await wc.executeJavaScript("document.exitFullscreen()");
-  await left;
+  await transition("leave-full-screen", "document.exitFullscreen()", false);
   assert.equal(menuItem("fullscreen").label, "Enter Full Screen");
+  waitingFor("video fullscreen renderer fullscreenElement after exit");
   assert.equal(await wc.executeJavaScript("document.fullscreenElement"), null);
   console.log("Chat video entered and exited fullscreen");
 }
 
 async function run() {
+  waitingFor("Electron app readiness");
   await app.whenReady();
-  await checkActivation(bundle);
+  await checkActivation(bundle, waitingFor);
   const win = new BrowserWindow({
     width: 800,
     height: 600,
@@ -507,7 +584,10 @@ async function run() {
           }
           assert(native.items.some((item) => item.label === "Show in Finder"));
           native.once("menu-will-show", () => {
-            console.log("Native image menu opened with Finder after save");
+            console.log(
+              `Native image menu opened with Finder after save (${Math.round(performance.now() - started)} ms total)`,
+            );
+            waitingFor("native image menu dismissal");
             setImmediate(() => native.closePopup(win));
           });
           native.popup({
@@ -526,6 +606,7 @@ async function run() {
     ClipboardItem: electron.ClipboardItem,
     dialog: electron.dialog,
   });
+  waitingFor("chat fixture loadURL");
   await wc.loadURL(origin);
   win.focus();
   await checkWindowVisibility(wc);
@@ -536,6 +617,7 @@ async function run() {
   await checkRefresh(wc);
   await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);
+  waitingFor("image decode and paint");
   await js(
     "image.decode().then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))",
   );
@@ -550,9 +632,12 @@ async function run() {
     wc.sendInputEvent({ ...pos, type: "mouseDown" });
     wc.sendInputEvent({ ...pos, type: "mouseUp" });
   }
+  waitingFor("image synthetic contextmenu dispatch");
   await js('image.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}))');
+  const contextMenu = once(wc, "context-menu");
   click(650);
-  await once(wc, "context-menu");
+  waitingFor("image background context-menu");
+  await contextMenu;
   assert.equal(popupCount, 0);
   const output = path.join(
     mkdtempSync(path.join(app.getPath("temp"), "okou-test-")),
@@ -563,10 +648,12 @@ async function run() {
     item.setSavePath(output);
   });
   for (const zoom of [false, true]) {
-    if (zoom)
+    if (zoom) {
+      waitingFor("image zoom and pan paint");
       await js(
         'image.style.transform="translate(-40px,-35px) scale(2)"; new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',
       );
+    }
     const ctrl = zoom && process.platform === "darwin";
     console.log(
       ctrl
@@ -574,9 +661,12 @@ async function run() {
         : "Right-click on image",
     );
     choose = "Copy Image";
+    waitingFor("image copy result setup");
     await js("window.result=new Promise(r=>window.finish=r);true");
     click(110, ctrl);
+    waitingFor("image copy delivery to renderer");
     assert.equal(await js("window.result"), true);
+    waitingFor("image clipboard read");
     const [copied] = await clipboard.read();
     // AppKit publishes PNG and TIFF aliases for the same image. Reject any
     // additional representation, including HTML, text or a Chromium source URL.
@@ -588,6 +678,7 @@ async function run() {
       );
     }
     assert.deepEqual([...copied.types].sort(), expected.sort());
+    waitingFor("image clipboard PNG bytes");
     const bytes = await (await copied.getType("image/png")).arrayBuffer();
     const pasted = nativeImage.createFromBuffer(Buffer.from(bytes));
     assert.deepEqual(pasted.getSize(), original.getSize());
@@ -595,22 +686,19 @@ async function run() {
     choose = "Save Image As…";
     const download = once(wc.session, "will-download");
     click(110, ctrl);
+    waitingFor("image save will-download");
     const [, item] = await download;
+    waitingFor("image save download done");
     const [, state] = await once(item, "done");
     assert.equal(state, "completed");
     assert(readFileSync(output).equals(png));
     console.log("Clipboard pixels and saved bytes match the full original");
   }
   choose = undefined;
+  waitingFor("native image popup menu-will-show");
   click(110);
 }
 app.enableSandbox();
-setTimeout(() => {
-  console.error(
-    "Chat navigation, settings, refresh, fullscreen or context menu check timed out",
-  );
-  app.exit(1);
-}, 20000);
 run().catch((error) => {
   console.error(error);
   app.exit(1);

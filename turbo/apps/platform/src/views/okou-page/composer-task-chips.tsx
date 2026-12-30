@@ -22,7 +22,6 @@ import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/u
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerImagePreview } from "../../signals/okou-page/chat-composer.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import type { ComposerTemplateTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { TemplateImportCard } from "./chat-composer.tsx";
@@ -30,14 +29,13 @@ import { ComposerRail } from "./composer-rail.tsx";
 import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { DocumentTemplateCover } from "./document-template-cover.tsx";
 import {
-  composerTemplatePreviews,
+  illustrationPreviews,
   DOCUMENT_CARD_PREVIEW_SIZE,
   illustrationPreview,
   POSTER_CARD_PREVIEW_SIZE,
   TECHNICAL_CARD_PREVIEW_SIZE,
   type ComposerTemplatePreview,
   toDocumentGenerationTemplate,
-  type ComposerTemplatePreviewCategory,
 } from "./composer-template-catalog.ts";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
@@ -52,28 +50,11 @@ import {
  * The mixed shelf uses 4:5 tiles. Technical images keep their full 4:3
  * frame in both All and the dedicated category.
  */
-const TASK_TEMPLATE_SHELF = {
-  image: {
-    category: "illustration",
-    width: 118,
-    ratio: "aspect-[4/5]",
-    columns: 7,
-  },
-  website: {
-    category: "website",
-    width: 200,
-    ratio: "aspect-video",
-    columns: 4,
-  },
-} as const satisfies Record<
-  ComposerTemplateTask,
-  {
-    readonly category: ComposerTemplatePreviewCategory;
-    readonly width: number;
-    readonly ratio: string;
-    readonly columns: number;
-  }
->;
+const IMAGE_SHELF = {
+  width: 118,
+  ratio: "aspect-[4/5]",
+  columns: 7,
+} as const;
 
 function BrandGuideCaption({ title }: { readonly title: string }) {
   const separator = title.indexOf(" · ");
@@ -157,58 +138,32 @@ function ComposerTemplateCover({
   );
 }
 
-interface TemplateShelfProps {
-  readonly signals: ComposerSignals;
-}
-
-function ComposerImageShelf(props: TemplateShelfProps) {
-  const templates = useCustomTemplateRecommendations(
-    props.signals,
-    "illustration",
-  );
-  return (
-    <ComposerTemplateShelf {...props} task="image" templates={templates} />
-  );
-}
-
-function ComposerTemplateShelf({
+export function ComposerImageShelf({
   signals,
-  task,
-  templates = [],
-}: TemplateShelfProps & {
-  readonly templates?: readonly UserTemplateCatalogEntry[];
-  readonly task: ComposerTemplateTask;
+}: {
+  readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const { category } = TASK_TEMPLATE_SHELF[task];
-  const { catalog: builtinCatalog, isLoading: builtinLoading } =
-    useBuiltinTemplateCatalog();
-  const previews = composerTemplatePreviews(category, builtinCatalog);
-  // Named one key at a time: the extractor only keeps keys it can see.
-  const labels = {
-    image: t(($) => {
-      return $.chat.taskChips.shelf.image;
-    }),
-    website: t(($) => {
-      return $.chat.taskChips.shelf.website;
-    }),
-  };
-  const label = labels[task];
+  const templates = useCustomTemplateRecommendations(signals, "illustration");
+  const { catalog, isLoading } = useBuiltinTemplateCatalog();
+  const previews = illustrationPreviews(catalog);
+  const label = t(($) => {
+    return $.chat.taskChips.shelf.image;
+  });
   return (
     <div
       className={TEMPLATE_PAGE_FILL}
       role="group"
       aria-label={label}
-      aria-busy={builtinLoading || undefined}
+      aria-busy={isLoading || undefined}
     >
       <BuiltinTemplateError />
       <TemplateCategoryBody>
         <ComposerTemplateRail
           signals={signals}
-          task={task}
           templates={templates}
           previews={previews}
-          isLoading={builtinLoading}
+          isLoading={isLoading}
         />
       </TemplateCategoryBody>
     </div>
@@ -251,9 +206,8 @@ function customImagePreview(
   };
 }
 
-export function ComposerTemplateRail({
+function ComposerTemplateRail({
   signals,
-  task,
   category,
   templates,
   previews,
@@ -261,22 +215,17 @@ export function ComposerTemplateRail({
   searching = false,
 }: {
   readonly signals: ComposerSignals;
-  readonly task: ComposerTemplateTask;
   readonly category?: ImageCategory;
   readonly templates: readonly UserTemplateCatalogEntry[];
   readonly previews: readonly ComposerTemplatePreview[];
   readonly isLoading?: boolean;
   readonly searching?: boolean;
 }) {
-  const shelf =
-    category === "technical"
-      ? TECHNICAL_IMAGE_SHELF
-      : TASK_TEMPLATE_SHELF[task];
+  const shelf = category === "technical" ? TECHNICAL_IMAGE_SHELF : IMAGE_SHELF;
   const { width, columns } = shelf;
   const ratio = category === "poster" ? "aspect-[3/4]" : shelf.ratio;
   // Importing answers no search, so a search sets it aside.
-  const showImport =
-    task === "image" && (!category || category === "all") && !searching;
+  const showImport = (!category || category === "all") && !searching;
   const leadingCount =
     templates.length + previews.length + (showImport ? 1 : 0);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
@@ -285,7 +234,7 @@ export function ComposerTemplateRail({
   return (
     <ComposerRail
       page
-      rail={`templates:${task}`}
+      rail="templates:image"
       itemWidth={width}
       items={[
         ...(showImport
@@ -315,7 +264,6 @@ export function ComposerTemplateRail({
           );
         }),
         ...previews.map((preview) => {
-          const { websiteItem } = preview;
           return (
             <ComposerTemplateCover
               key={preview.slug}
@@ -324,22 +272,15 @@ export function ComposerTemplateRail({
               coverUrl={preview.coverUrl}
               ratio={ratio}
               onPreview={() => {
-                if (websiteItem) {
-                  previewRecommendation({
-                    type: "website",
-                    item: websiteItem,
-                  });
-                } else {
-                  previewRecommendation({
-                    type: "image",
-                    item: {
-                      url: preview.imageUrl,
-                      pages: preview.pages,
-                      template: preview.template,
-                      attachment: preview.attachment,
-                    },
-                  });
-                }
+                previewRecommendation({
+                  type: "image",
+                  item: {
+                    url: preview.imageUrl,
+                    pages: preview.pages,
+                    template: preview.template,
+                    attachment: preview.attachment,
+                  },
+                });
               }}
               onSelect={() => {
                 detach(insertTemplate(preview, viewSignal), Reason.DomCallback);
@@ -431,7 +372,7 @@ function useImageTemplatePanels(signals: ComposerSignals) {
     catalog?.posters.map((item) => {
       return illustrationPreview(item, POSTER_CARD_PREVIEW_SIZE);
     }) ?? [];
-  const illustrations = composerTemplatePreviews("illustration", catalog);
+  const illustrations = illustrationPreviews(catalog);
   const technical =
     catalog?.technicalImages.map((item) => {
       return illustrationPreview(item, TECHNICAL_CARD_PREVIEW_SIZE);
@@ -586,7 +527,6 @@ export function ComposerImageTemplateCategories({
                     <ComposerTemplateRail
                       key={shelf.category}
                       signals={signals}
-                      task="image"
                       searching={query !== ""}
                       {...shelf}
                     />
@@ -844,18 +784,4 @@ export function ComposerDocumentTemplateCategories({
       </TemplateCategoryFilter>
     </div>
   );
-}
-
-/** Plain template shelves for image and website when categories are off. */
-export function ComposerTaskTemplates({
-  signals,
-  selected,
-}: {
-  readonly signals: ComposerSignals;
-  readonly selected: ComposerTemplateTask;
-}) {
-  if (selected === "image") {
-    return <ComposerImageShelf signals={signals} />;
-  }
-  return <ComposerTemplateShelf signals={signals} task={selected} />;
 }

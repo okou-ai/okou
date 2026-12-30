@@ -23,17 +23,20 @@ it("reads diagnostics without native stream iteration and cancels on early exit"
   expect(body.locked).toBe(false);
 });
 
-it.each([false, true])(
-  "classifies a first read rejected by WASM with owner closed = %s",
-  async (closed) => {
+it.each([
+  { cause: "timeout", closed: false },
+  { cause: "timeout", closed: true },
+  { cause: "node_shutdown", closed: false },
+])(
+  "classifies a resource read rejected with $cause and owner closed = $closed",
+  async ({ cause, closed }) => {
     const owner = new AbortController();
-    const cause = "iroh-wasm stream read error: timeout";
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (closed) {
           owner.abort();
         }
-        controller.error(cause);
+        controller.error(`iroh-wasm stream read error: ${cause}`);
       },
     });
     const subscription = createNodeSubscription("svc:resources", owner.signal);
@@ -44,7 +47,7 @@ it.each([false, true])(
         service: "svc:resources",
         phase: "first_chunk",
         owner_closed: closed,
-        read_cause: "timeout",
+        read_cause: cause,
       },
     });
     expect(body.locked).toBe(false);

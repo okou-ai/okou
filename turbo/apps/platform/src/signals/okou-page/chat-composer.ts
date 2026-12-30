@@ -45,7 +45,7 @@ export interface ComposerHolidayWebsitePreview {
 
 export type ComposerWebsitePreview =
   | (BuiltinWebsiteTemplateItem & {
-      readonly examplePrompt?: string;
+      readonly examplePrompt: string;
     })
   | ComposerHolidayWebsitePreview;
 

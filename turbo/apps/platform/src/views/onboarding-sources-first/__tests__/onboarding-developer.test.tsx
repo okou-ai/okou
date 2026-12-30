@@ -15,7 +15,14 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
-import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  queryAction,
+} from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  desktop,
+  macComputer,
+} from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 import {
   serveClaudeLogin,
   serveCodexLogin,
@@ -357,6 +364,69 @@ function computers() {
     directoryDevice("Linux workstation", "standalone"),
   ];
 }
+
+async function reachMacSetup() {
+  newcomer();
+  await setupPage({ context, path });
+  click(await screen.findByText("Okou credits"));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  expect(
+    screen.queryByText(/Install Okou on your Mac/),
+  ).not.toBeInTheDocument();
+  expect(queryAction("link", "Download for macOS")).not.toBeInTheDocument();
+  expect(queryAction("button", "Copy command")).not.toBeInTheDocument();
+}
+
+test("Mac onboarding opens permissions on request and can finish without granting them", async () => {
+  const { open } = macComputer({
+    supportsInWindowSettings: true,
+    settings: {
+      keepAwake: false,
+      accessibility: false,
+      screenRecording: false,
+      accessUpdating: false,
+      profiles: [],
+    },
+  });
+  serveDevices();
+  await reachMacSetup();
+  expect(screen.getByText("Local Mac")).toBeInTheDocument();
+  expect(screen.getByText("Setup needed")).toBeInTheDocument();
+  click(await findAction("button", "Set up computer use"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText("macOS permissions");
+  click(await findAction("button", "Close", settings));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+  expect(open).not.toHaveBeenCalled();
+  const build = await screen.findByRole("region", { name: "Build" });
+  click(await findAction("button", "Set up computer use", build));
+  await screen.findByText("macOS permissions");
+});
+
+test("Mac onboarding shows the local computer even when another one is linked", async () => {
+  macComputer({ permissionsReady: true, status: "online" });
+  serveDevices(directoryDevice("Another Mac"));
+  await reachMacSetup();
+  expect(screen.getByText("Local Mac")).toBeInTheDocument();
+  expect(screen.getByText("Online")).toBeInTheDocument();
+  click(await findAction("button", "Computer use"));
+  await screen.findByRole("region", { name: "This Mac" });
+});
+
+test("Mac onboarding can continue before the first computer update", async () => {
+  desktop({
+    subscribe: () => {
+      return () => {};
+    },
+    open: () => {},
+  });
+  await reachMacSetup();
+  expect(screen.getByText("Connecting…")).toBeInTheDocument();
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+});
 
 async function finishWithComputer(computer: RemoteDeviceWireItem) {
   newcomer();

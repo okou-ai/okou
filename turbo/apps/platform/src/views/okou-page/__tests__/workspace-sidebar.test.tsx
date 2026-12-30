@@ -163,6 +163,32 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   await expect(findComposerEditor()).resolves.toBeInTheDocument();
 });
 
+test("The sidebar owns the directories while the pinned guide follows the current chat", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await openWorkspace("/");
+  click(await button("Toggle right panel"));
+  const guide = await screen.findByRole("complementary", {
+    name: "Open from the sidebar",
+  });
+  expect(guide).toHaveTextContent(
+    "Click a connector, device, or artifact to view it here.",
+  );
+  expect(guide).toHaveTextContent("For chats, hold ⌥ while you click.");
+  expect(queryFastControl("button", "All artifacts", guide)).toBeNull();
+  expect(queryFastControl("button", "Remote devices", guide)).toBeNull();
+  await button("Device");
+  await button("Artifact");
+
+  click(await button("Keep panel open when switching chats or pages"));
+  click(await findFastControl("link", "Launch checklist"));
+  await findFastControl("button", "Cloud browser", panel());
+  expect(panel()).not.toHaveTextContent("Open from the sidebar");
+  expect(queryFastControl("button", "Remote devices")).toBeNull();
+  click(await findFastControl("button", "Artifacts", panel()));
+  await screen.findByTestId("thread-sidebar-artifacts");
+  expect(query().get("pnl_threadId")).toBe(first.id);
+});
+
 test("Switching directories preserves the draft editor, project actions and pinned side chat without new history entries", async () => {
   await openWorkspace(
     threadPath +

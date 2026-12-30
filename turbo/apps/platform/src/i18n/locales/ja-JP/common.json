@@ -75,6 +75,9 @@
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
       "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
+      "sidebarDescription": "コネクター、デバイス、アーティファクトをクリックすると、ここに表示されます。",
+      "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
+      "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
     },
     "pwaNavigation": {

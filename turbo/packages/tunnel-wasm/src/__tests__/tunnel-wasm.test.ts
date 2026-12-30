@@ -281,12 +281,18 @@ describe("createIrohWasmDialer", () => {
   });
 
   it.each([
-    ["publication_withdrawn", "publication_withdrawn"],
-    ["stream_reset", "stream_reset"],
-    ["publication_withdrawn: private detail", "unknown"],
+    ["publication_withdrawn", "publication_withdrawn", "AbortError"],
+    ["node_shutdown", "node_shutdown", "AbortError"],
+    ["timeout", "timeout", "NodeSubscriptionError"],
+    ["stream_reset", "stream_reset", "NodeSubscriptionError"],
+    [
+      "publication_withdrawn: private detail",
+      "unknown",
+      "NodeSubscriptionError",
+    ],
   ])(
-    "reports a bounded cause when a live read fails with %s",
-    async (reason, expected) => {
+    "classifies a live diagnostics read rejected with %s",
+    async (reason, expected, name) => {
       const { signal } = new AbortController();
       let interrupt!: (cause: string) => void;
       const pending = new Promise<Uint8Array>((_, reject) => {
@@ -310,7 +316,7 @@ describe("createIrohWasmDialer", () => {
       });
       interrupt(`iroh-wasm stream read error: ${reason}`);
       await expect(chunks.next()).rejects.toMatchObject({
-        name: "NodeSubscriptionError",
+        name,
         diagnostics: {
           service: "svc:agent:context",
           phase: "streaming",

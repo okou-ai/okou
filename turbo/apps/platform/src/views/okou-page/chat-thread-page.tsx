@@ -225,6 +225,7 @@ import {
   featureSwitches$,
   workspacePanelToggleEnabled$,
 } from "../../signals/external/feature-switch.ts";
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
@@ -595,6 +596,7 @@ export function SettledChatThreadActions({
 
 function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
+  const unified = useGet(workspaceSidebar$);
   const shareOnly = useGet(workspacePanelToggleEnabled$) && side;
   const close = useSet(unloadRightThread$);
   const { t } = useTranslation();
@@ -639,7 +641,7 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
             <>
               <ChatResourcesButton thread={thread} />
               <ProjectGitAction thread={thread} />
-              <ChatComputersAction thread={thread} />
+              {!unified && <ChatComputersAction thread={thread} />}
               <DesktopChatThreadMoreMenu thread={thread} />
             </>
           )}

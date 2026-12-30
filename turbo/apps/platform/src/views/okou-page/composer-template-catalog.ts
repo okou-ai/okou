@@ -142,8 +142,6 @@ export function toDocumentGenerationTemplate(
   };
 }
 
-export type ComposerTemplatePreviewCategory = "illustration" | "website";
-
 export type ComposerTemplatePreview = {
   readonly pages?: readonly string[];
   readonly slug: string;
@@ -152,10 +150,8 @@ export type ComposerTemplatePreview = {
   readonly coverUrl: string;
   readonly template: GenerationTemplateRequest;
   readonly attachment: ComposerTemplateAttachment;
-} & (
-  | { readonly imageUrl: string; readonly websiteItem?: never }
-  | { readonly websiteItem: BuiltinWebsiteTemplateItem }
-);
+  readonly imageUrl: string;
+};
 
 export const IMAGE_CARD_PREVIEW_SIZE = {
   width: 600,
@@ -221,13 +217,8 @@ export function illustrationPreview(
   };
 }
 
-export function websitePreview(
-  item: BuiltinWebsiteTemplateItem,
-): ComposerTemplatePreview {
+export function websitePreview(item: BuiltinWebsiteTemplateItem) {
   return {
-    slug: item.slug,
-    title: item.title,
-    englishTitle: item.title,
     coverUrl: r2ImageTransformUrl(
       item.previewImageUrl,
       WEBSITE_CARD_PREVIEW_SIZE,
@@ -237,22 +228,18 @@ export function websitePreview(
       type: "website",
       title: item.title,
       category: "website",
-    },
-    websiteItem: item,
+    } satisfies ComposerTemplateAttachment,
   };
 }
 
-/** The complete recommendation shelf, in curated catalog order. */
-export function composerTemplatePreviews(
-  category: ComposerTemplatePreviewCategory,
+/** The complete illustration shelf, in curated catalog order. */
+export function illustrationPreviews(
   catalog: BuiltinTemplateCatalog | null,
 ): readonly ComposerTemplatePreview[] {
   if (catalog === null) {
     return [];
   }
-  return category === "illustration"
-    ? catalog.illustrations.map((item) => {
-        return illustrationPreview(item);
-      })
-    : catalog.websites.map(websitePreview);
+  return catalog.illustrations.map((item) => {
+    return illustrationPreview(item);
+  });
 }
