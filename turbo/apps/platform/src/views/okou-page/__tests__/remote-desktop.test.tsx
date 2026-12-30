@@ -36,7 +36,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { FitAddon } from "ghostty-web";
+import { FitAddon, type ITerminalOptions } from "ghostty-web";
 import {
   click,
   fill,
@@ -62,13 +62,20 @@ vi.mock("ghostty-web", () => {
       loadAddon() {}
       private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
-      constructor({
-        theme,
-      }: {
-        theme: { background: string; foreground: string };
-      }) {
-        this.canvas.style.backgroundColor = theme.background;
-        this.canvas.style.color = theme.foreground;
+      private url?: string;
+      constructor(options: ITerminalOptions) {
+        this.canvas.style.backgroundColor = options.theme?.background ?? "";
+        this.canvas.style.color = options.theme?.foreground ?? "";
+        this.canvas.addEventListener("click", (event) => {
+          if (
+            this.url &&
+            (options.linkActivation === "click" ||
+              event.metaKey ||
+              event.ctrlKey)
+          ) {
+            options.onLinkActivate?.(this.url, event);
+          }
+        });
       }
       open(element: HTMLElement) {
         this.keyboard.setAttribute("aria-label", "Terminal input");
@@ -82,8 +89,23 @@ vi.mock("ghostty-web", () => {
       focus() {
         this.keyboard.focus();
       }
-      write() {}
-      reset() {}
+      hasSelection() {
+        return false;
+      }
+      // Simulate a hit on the OSC 8 label supplied by the test peer.
+      write(data: Uint8Array) {
+        const [url, label] =
+          new TextDecoder().decode(data).split("\x1b]8;;")[1]?.split("\x07") ??
+          [];
+        if (url && label) {
+          this.canvas.textContent = label;
+          this.url = url;
+        }
+      }
+      reset() {
+        this.canvas.textContent = "";
+        this.url = undefined;
+      }
       resize() {}
       clear() {}
       dispose() {}
@@ -3613,6 +3635,62 @@ test.each([
       margin: "auto",
       flex: "none",
     });
+  },
+);
+
+test.each(["agent", "terminal"])(
+  "the %s panel offers the full destination behind a terminal link",
+  async (tab) => {
+    const connectionId = crypto.randomUUID();
+    const agent = tab === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const clipboard = context.mocks.browser.clipboardWriteText();
+    const opened = context.mocks.browser.open();
+    const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+    arrangeDesktop({
+      ids: [crypto.randomUUID()],
+      requests: [],
+      agent,
+      onStream: stream.resolve,
+    });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
+    });
+    await screen.findByLabelText("Terminal input");
+    const publish = await stream.promise;
+    const url =
+      "https://login.example.test/auth?redirect_uri=https%3A%2F%2Fexample.test&state=" +
+      "abc_".repeat(90);
+    await publish({
+      type: "output",
+      data: btoa(`\x1b]8;;${url}\x07Click here to authenticate\x1b]8;;\x07`),
+    });
+    const label = await screen.findByText("Click here to authenticate");
+    click(label);
+    const menu = await screen.findByRole("dialog", {
+      name: "login.example.test",
+    });
+    const link = await findFastControl("link", "login.example.test", menu);
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(opened.calls).toHaveLength(0);
+    click(await findFastControl("button", "Copy link", menu));
+    await waitFor(() => {
+      expect(clipboard.writes).toStrictEqual([url]);
+    });
+    fireEvent.keyDown(link, { key: "Escape" });
+    await waitFor(() => {
+      expect(menu).not.toBeInTheDocument();
+    });
+    fireEvent.click(label, { metaKey: true });
+    expect(opened.calls).toMatchObject([
+      { url, target: "_blank", features: "noopener,noreferrer" },
+    ]);
   },
 );
 

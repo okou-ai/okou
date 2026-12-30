@@ -1,0 +1,17 @@
+diff --git a/dist/ghostty-web.js b/dist/ghostty-web.js
+--- a/dist/ghostty-web.js
++++ b/dist/ghostty-web.js
+@@ -2958,13 +2958,6 @@
+         await i.exists() && (E = await i.arrayBuffer());
+       } catch (i) {
+         C.push(`Bun.file: ${g(i)}`);
+-      }
+-    if (!E)
+-      try {
+-        const D = await (await import("./__vite-browser-external-2447137e.js")).readFile(A);
+-        E = D.buffer.slice(D.byteOffset, D.byteOffset + D.byteLength);
+-      } catch (i) {
+-        C.push(`fs: ${g(i)}`);
+       }
+     if (!E) {
+       let i;
