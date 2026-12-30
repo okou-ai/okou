@@ -382,9 +382,8 @@ disabled previews and interrupted or rejected content keep their source.
   and both themes. Check links and selection beside punctuation.
 - Follow repeated footnotes and return with keyboard focus. Check Find and
   read-only Share.
-- On Android, toggle two sections independently and scroll away and back.
-  Copy a closed section and find a value in it. Check the next paragraph
-  stays visible during streaming and after the closing tag arrives.
+- On Android, check independent sections across scrolling, copying and
+  opening a Find result inside a collapsed section.
 - Check that wide tables keep words and images readable and copy cleanly.
 - Swipe a mixed gallery with tall pages, missing posters and restricted media.
   Check labels, focus and framing with reduced motion.

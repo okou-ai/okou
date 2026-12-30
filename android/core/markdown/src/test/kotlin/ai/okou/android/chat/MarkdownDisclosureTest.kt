@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import org.commonmark.node.Code
 import org.commonmark.node.HtmlBlock
+import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,13 +24,18 @@ class MarkdownDisclosureTest {
     }
 
     @Test
-    fun aCompactSectionKeepsInlineCodeAndDecodesTheLabel() {
-        val source = "<details><summary>A &amp; B</summary>`value`</details>\nNext"
+    fun aCompactSectionKeepsInlineCodeEmphasisAndFootnotes() {
+        val source =
+            "<details><summary>A &amp; B</summary>**校验值** `value`[^a]</details>\nNext\n" +
+                "<summary>Unpaired</summary>[^b]</details>\n\n[^a]: Notes\n[^b]: Other"
         val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
         assertEquals("A & B", summary.label.literal)
         assertFalse(summary.disclosure.initiallyOpen)
-        assertEquals("value", (summary.next.firstChild as Code).literal)
+        assertTrue(summary.next.firstChild is StrongEmphasis)
+        assertEquals("value", (summary.next.lastChild.previous as Code).literal)
+        assertTrue(summary.next.lastChild is MarkdownFootnoteReference)
         assertEquals("Next", (summary.next.next.firstChild as Text).literal)
+        assertEquals(listOf("a"), summary.parent.footnoteReferences().map { it.label }.toList())
     }
 
     @Test

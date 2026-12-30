@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
@@ -36,9 +37,11 @@ private val disclosureLine =
 
 // Remain literal HTML until both ends and a label have been found at document level.
 private class DisclosureLine(val opening: Boolean?, val label: Text?) : HtmlBlock() {
-    var compactBody: Paragraph? = null
     val isCloser
         get() = opening == null && label == null
+
+    val isBareOpener
+        get() = opening != null && label == null
 }
 
 // CommonMark's built-in HTML block would eat everything up to the next blank line.
@@ -69,12 +72,19 @@ internal object DisclosureBlockFactory : BlockParserFactory {
 
                     override fun parseInlines(inlineParser: InlineParser) {
                         val range = groups[4]?.range ?: return
+                        // An unmatched summary is literal HTML. Its text cannot introduce a note.
+                        if (node.parent !is Document || label?.literal.isNullOrBlank()) return
+                        if (
+                            opening == null &&
+                                (node.previous as? DisclosureLine)?.isBareOpener != true
+                        )
+                            return
                         val body = line.substring(start + range.first, start + range.last + 1)
-                        node.compactBody =
-                            Paragraph().apply {
-                                body.sourceSpan?.let(::addSourceSpan)
-                                inlineParser.parse(SourceLines.of(body), this)
-                            }
+                        // Keep the paragraph in the tree for CJK emphasis and footnote processing.
+                        val paragraph = Paragraph()
+                        node.appendChild(paragraph)
+                        body.sourceSpan?.let(paragraph::addSourceSpan)
+                        inlineParser.parse(SourceLines.of(body), paragraph)
                     }
                 },
             )
@@ -90,11 +100,11 @@ internal fun Node.resolveDisclosures() {
         val start = child
         child = start.next
         if (start !is DisclosureLine || start.opening == null) continue
-        val header = if (start.label != null) start else child as? DisclosureLine ?: continue
+        val header = if (start.isBareOpener) child as? DisclosureLine ?: continue else start
         val label = header.label?.takeIf { it.literal.isNotBlank() } ?: continue
         if (header !== start && header.opening != null) continue
 
-        val compact = header.compactBody
+        val compact = header.firstChild as? Paragraph
         var bodySize = 0
         if (compact == null) {
             // Only a standalone closer can end this section. Leave nested or duplicate
