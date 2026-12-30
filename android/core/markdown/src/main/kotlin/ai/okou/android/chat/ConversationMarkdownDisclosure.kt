@@ -39,9 +39,6 @@ private val disclosureLine =
 private class DisclosureLine(val opening: Boolean?, val label: Text?) : HtmlBlock() {
     val isCloser
         get() = opening == null && label == null
-
-    val isBareOpener
-        get() = opening != null && label == null
 }
 
 // CommonMark's built-in HTML block would eat everything up to the next blank line.
@@ -72,15 +69,9 @@ internal object DisclosureBlockFactory : BlockParserFactory {
 
                     override fun parseInlines(inlineParser: InlineParser) {
                         val range = groups[4]?.range ?: return
-                        // An unmatched summary is literal HTML. Its text cannot introduce a note.
-                        if (node.parent !is Document || label?.literal.isNullOrBlank()) return
-                        if (
-                            opening == null &&
-                                (node.previous as? DisclosureLine)?.isBareOpener != true
-                        )
-                            return
+                        if (node.parent !is Document) return
                         val body = line.substring(start + range.first, start + range.last + 1)
-                        // Keep the paragraph in the tree for CJK emphasis and footnote processing.
+                        // Keep the paragraph in the tree for CJK emphasis processing.
                         val paragraph = Paragraph()
                         node.appendChild(paragraph)
                         body.sourceSpan?.let(paragraph::addSourceSpan)
@@ -95,37 +86,47 @@ internal object DisclosureBlockFactory : BlockParserFactory {
 // Keep body blocks as siblings. Find, Copy and the code reader address the same blocks
 // whether or not the reader has expanded the summary.
 internal fun Node.resolveDisclosures() {
+    var depth = 0
+    var opener: DisclosureLine? = null
+    var header: DisclosureLine? = null
+    var bodySize = 0
     var child = firstChild
     while (child != null) {
-        val start = child
-        child = start.next
-        if (start !is DisclosureLine || start.opening == null) continue
-        val header = if (start.isBareOpener) child as? DisclosureLine ?: continue else start
-        val label = header.label?.takeIf { it.literal.isNotBlank() } ?: continue
-        if (header !== start && header.opening != null) continue
-
-        val compact = header.firstChild as? Paragraph
-        var bodySize = 0
-        if (compact == null) {
-            // Only a standalone closer can end this section. Leave nested or duplicate
-            // headers literal instead of collapsing unrelated blocks.
-            child = header.next
-            while (child != null && child !is DisclosureLine) {
-                bodySize++
-                child = child.next
-            }
-            val end = child ?: break
-            child = end.next
-            if (!end.isCloser) continue
-            end.unlink()
-        } else {
-            bodySize = 1
-            child = header.next
+        val line = child
+        child = line.next
+        if (line !is DisclosureLine) {
+            bodySize++
+            continue
         }
-        val summary = MarkdownSummary(label, MarkdownDisclosure(start.opening, bodySize))
+
+        // A nested opener invalidates the whole group until its outer closer.
+        if (line.opening != null) {
+            depth++
+            opener = if (depth == 1) line else null
+            header = null
+        }
+        if (line.label != null) {
+            if (header != null || (line !== opener && line.previous !== opener)) opener = null
+            header = line
+            bodySize = 0
+        }
+
+        // Literal examples must not contribute images or footnotes to the reply.
+        val compact = line.firstChild as? Paragraph
+        compact?.unlink()
+        if (!line.isCloser && compact == null) continue
+        if (depth == 0) continue
+        depth--
+        val start = opener ?: continue
+        val title = header ?: continue
+        val label = title.label?.takeIf { it.literal.isNotBlank() } ?: continue
+        val disclosure =
+            MarkdownDisclosure(checkNotNull(start.opening), if (compact == null) bodySize else 1)
+        val summary = MarkdownSummary(label, disclosure)
         start.insertBefore(summary)
         if (compact != null) summary.insertAfter(compact)
         start.unlink()
-        if (header !== start) header.unlink()
+        if (title !== start) title.unlink()
+        if (line !== title) line.unlink()
     }
 }

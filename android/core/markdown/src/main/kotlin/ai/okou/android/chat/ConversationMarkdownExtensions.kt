@@ -114,8 +114,10 @@ internal class CachedCjkMarkdownParsers(
         }
         if (mathTableEscapes) restoreMathTableSource(document, source)
         if (parseHtml) normalizeSafeInlineHtml(document)
-        if (parseNotes) document.resolveFootnotes()
+        // Count only rendered blocks, then number notes only in accepted Markdown.
+        val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
         if (parseDisclosures) document.resolveDisclosures()
+        if (definitions != null) document.resolveFootnotes(definitions)
         return document
     }
 }

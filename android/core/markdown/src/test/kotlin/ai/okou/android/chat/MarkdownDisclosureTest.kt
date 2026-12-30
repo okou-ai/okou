@@ -39,6 +39,24 @@ class MarkdownDisclosureTest {
     }
 
     @Test
+    fun nestedExamplesStayLiteralAndTheNextTopLevelSectionStillFolds() {
+        val source =
+            "<details>\n<summary>Outer</summary>\n" +
+                "<details><summary>One</summary>Example[^a]</details>\n" +
+                "<details>\n<summary>Two</summary>\nVisible\n</details>\n</details>\n" +
+                "<details open>\n<summary>Next</summary>\nActual[^b]\n\n" +
+                "[^b]: Real note\n\n</details>\nAfter\n\n[^a]: Example note"
+        val document = parseHistoryMarkdownDocument(source)
+        val summaries =
+            generateSequence(document.firstChild) { it.next }.filterIsInstance<MarkdownSummary>()
+        assertEquals(listOf("b"), document.footnoteReferences().map { it.label }.toList())
+        val summary = summaries.single()
+        assertEquals("Next", summary.label.literal)
+        assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), summary.disclosure)
+        assertEquals("After", (summary.next.next.firstChild as Text).literal)
+    }
+
+    @Test
     fun incompleteOrAmbiguousSectionsDoNotHideText() {
         val start = "<details>\n<summary>Check</summary>\n"
         for (source in

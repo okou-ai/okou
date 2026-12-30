@@ -190,7 +190,7 @@ private fun Node.detachDefinition() {
 }
 
 /** Use the same block tree for rendering, Copy, Find and source-based table/code lookup. */
-internal fun Node.resolveFootnotes() {
+internal fun Node.detachFootnoteDefinitions(): DefinitionMap<FootnoteDefinition> {
     val definitions = DefinitionMap(FootnoteDefinition::class.java)
     accept(
         object : AbstractVisitor() {
@@ -212,6 +212,10 @@ internal fun Node.resolveFootnotes() {
         },
     )
 
+    return definitions
+}
+
+internal fun Node.resolveFootnotes(definitions: DefinitionMap<FootnoteDefinition>) {
     val notes = MarkdownFootnoteList()
     val items = mutableMapOf<FootnoteDefinition, MarkdownFootnoteItem>()
     val references =
