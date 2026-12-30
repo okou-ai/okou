@@ -832,3 +832,30 @@ test("paid-tools-settings-029 the usage link leads from Tools to the credit usag
     "usage-records",
   );
 });
+test("paid-tools-settings-030 a switch keeps its unsaved position when the catalog fails during the save", async () => {
+  const catalog = context.mocks.deferred<void>();
+  const saving = context.mocks.deferred<void>();
+  context.mocks.http.post(/\/mcp$/u, async () => {
+    await catalog.promise;
+    return new HttpResponse(null, { status: 503 });
+  });
+  context.mocks.api(paidToolsContract.update, async ({ params, respond }) => {
+    await saving.promise;
+    return respond(200, { toolId: params.toolId, disabled: true });
+  });
+  const settings = within(await openTools());
+  const web = () => {
+    return settings.getByRole("switch", { name: "Web search" });
+  };
+  await settings.findByRole("switch", { name: "Web search" });
+  await waitFor(() => {
+    return expect(web()).toBeChecked();
+  });
+  click(web());
+  await settings.findByText("Saving…");
+  catalog.resolve();
+  await settings.findByText("Some tools could not be loaded.");
+  expect(web()).not.toBeChecked();
+  expect(web()).toHaveAttribute("aria-readonly", "true");
+  saving.resolve();
+});

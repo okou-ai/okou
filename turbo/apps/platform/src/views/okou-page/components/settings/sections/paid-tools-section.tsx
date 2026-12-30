@@ -464,7 +464,7 @@ function CatalogError() {
 function PaidTools({ settings }: { readonly settings: PaidToolsSettings }) {
   const { t } = useTranslation();
   const stored = useLastLoadable(settings.disabledTools$);
-  const families = useLoadable(settings.dataFamilies$);
+  const catalog = useLoadable(settings.dataFamilies$);
   if (stored.state === "hasError") {
     return (
       <LoadErrorRow
@@ -474,22 +474,19 @@ function PaidTools({ settings }: { readonly settings: PaidToolsSettings }) {
       />
     );
   }
-  if (stored.state === "loading") {
-    return <PaidToolsList settings={null} families={null} />;
-  }
-  if (families.state === "hasError") {
-    return (
-      <div className="flex flex-col gap-3">
-        <PaidToolsList settings={settings} families={[]} />
-        <CatalogError />
-      </div>
-    );
-  }
+  const loaded = stored.state === "hasData";
+  const failed = loaded && catalog.state === "hasError";
+  const families = loaded && catalog.state === "hasData" ? catalog.data : null;
+  // The list keeps its place in the tree when the catalog settles, so a save
+  // that started earlier keeps its row.
   return (
-    <PaidToolsList
-      settings={settings}
-      families={families.state === "hasData" ? families.data : null}
-    />
+    <div className="flex flex-col gap-3">
+      <PaidToolsList
+        settings={loaded ? settings : null}
+        families={failed ? [] : families}
+      />
+      {failed && <CatalogError />}
+    </div>
   );
 }
 
