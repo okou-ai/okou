@@ -75,7 +75,7 @@
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
       "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
-      "sidebarDescription": "コネクター、デバイス、アーティファクトをクリックすると、ここに表示されます。",
+      "sidebarDescription": "デバイスまたはアーティファクトをクリックすると、ここに表示されます。",
       "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
@@ -148,7 +148,6 @@
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
         "more": "{{name}} のその他のオプション",
-        "notConnected": "未接続",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
         "searchChats": "チャットを検索",

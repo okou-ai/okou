@@ -11,14 +11,12 @@ import {
   openCustomAccountManager$,
 } from "./settings/connector-account-dialogs.ts";
 import {
+  openCustomConnectorDeleteDialog$,
   openCustomConnectorEditDialog$,
   openCustomConnectorShare$,
 } from "./settings/custom-connectors.ts";
 import { setConnectorAccessManagement$ } from "./settings/connector-access-management.ts";
-import {
-  directorySearch$,
-  openDirectoryResource$,
-} from "./workspace-directory.ts";
+import { directorySearch$ } from "./workspace-directory.ts";
 
 // Discovery belongs to this dialog, independent of both the sidebar query
 // and any filters on a /connectors page behind it.
@@ -41,12 +39,17 @@ export const pickerCatalog$ = relatedConnectorCatalog(
   pickerCategory$,
 );
 
-export const resetConnectorPicker$ = command(({ get, set }) => {
-  set(search.cancel$);
-  set(keyword$, get(directorySearch$).trim());
-  set(category$, null);
-  set(limit$, 30);
-});
+export const changeConnectorPickerOpen$ = command(
+  ({ get, set }, open: boolean) => {
+    set(search.cancel$);
+    if (!open) {
+      return;
+    }
+    set(keyword$, get(directorySearch$).trim());
+    set(category$, null);
+    set(limit$, 30);
+  },
+);
 export const searchConnectorPicker$ = command(
   ({ set }, keyword: string, signal: AbortSignal) => {
     if (keyword.trim()) {
@@ -73,30 +76,16 @@ export const manageWorkspaceConnector$ = command(
     { set },
     connector: PlatformConnectorCatalogStatusItem,
     signal: AbortSignal,
-    preview = false,
   ) => {
-    if (preview) {
-      set(openDirectoryResource$, {
-        type: "connector",
-        connectorSlug: connector.slug,
-      });
-    } else {
-      set(setSidebarDrawerOpen$, false);
-    }
+    set(setSidebarDrawerOpen$, false);
     set(openBuiltinAccountManager$, connector, signal);
   },
 );
 
 export const manageWorkspacePermissions$ = command(
-  (
-    { set },
-    slug: PlatformConnectorCatalogStatusItem["slug"],
-    inPanel: boolean,
-  ) => {
-    if (!inPanel) {
-      set(openDirectoryResource$, { type: "connector", connectorSlug: slug });
-    }
-    set(setConnectorAccessManagement$, slug, true);
+  ({ set }, slug: PlatformConnectorCatalogStatusItem["slug"]) => {
+    set(setSidebarDrawerOpen$, false);
+    set(setConnectorAccessManagement$, slug);
   },
 );
 
@@ -104,7 +93,7 @@ export const manageWorkspaceCustomConnector$ = command(
   (
     { set },
     connector: CustomConnectorResponse,
-    action: "accounts" | "edit" | "share",
+    action: "accounts" | "edit" | "share" | "delete",
     signal: AbortSignal,
   ) => {
     set(setSidebarDrawerOpen$, false);
@@ -112,8 +101,10 @@ export const manageWorkspaceCustomConnector$ = command(
       set(openCustomAccountManager$, connector, signal);
     } else if (action === "edit") {
       set(openCustomConnectorEditDialog$, connector);
-    } else {
+    } else if (action === "share") {
       set(openCustomConnectorShare$, connector);
+    } else if (connector.access?.owner) {
+      set(openCustomConnectorDeleteDialog$, connector);
     }
   },
 );

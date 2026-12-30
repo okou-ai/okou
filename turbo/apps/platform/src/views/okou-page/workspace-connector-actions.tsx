@@ -8,11 +8,15 @@ import {
   DropdownMenuTrigger,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { Ellipsis } from "lucide-react";
+import { CircleAlert, Ellipsis } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { setSidebarDrawerOpen$ } from "../../signals/okou-page/nav.ts";
+import { builtinPollingOAuthDeviceAuthSlug$ } from "../../signals/okou-page/settings/connectors.ts";
+import { DirectoryRow } from "./workspace-directory-row.tsx";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
+import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
 import { directoryAccounts$ } from "../../signals/okou-page/workspace-directory.ts";
 import {
   manageWorkspaceConnector$,
@@ -25,7 +29,7 @@ import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.
 import { launchConnectorConnect } from "./components/settings/launch-connector-connect.ts";
 import { useCustomConnectorAccountConnect } from "./components/settings/custom-connectors-panel.tsx";
 
-export function AccountSummary({ target }: { readonly target: string }) {
+function AccountSummary({ target }: { readonly target: string }) {
   const { t } = useTranslation();
   const label = useConnectorAccountLabel();
   const accounts = useLastResolved(directoryAccounts$)?.get(target);
@@ -79,136 +83,181 @@ function ConnectorMenu({
   );
 }
 
-export function BuiltinMenu({
+export function BuiltinConnectorRow({
   connector,
-  inPanel = false,
 }: {
   readonly connector: PlatformConnectorCatalogStatusItem;
-  readonly inPanel?: boolean;
 }) {
   const { t } = useTranslation();
   const page = useGet(pageSignal$);
-  const drawer = useSet(setSidebarDrawerOpen$);
   const permissions = useSet(manageWorkspacePermissions$);
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting, reconnect } =
     useBuiltinConnectorConnectHandlers();
+  const polling = useGet(builtinPollingOAuthDeviceAuthSlug$);
+  const busy = connecting || polling === connector.slug;
   const account = connector.connection;
+  const needsReconnect =
+    account &&
+    (connector.scopeMismatch ||
+      connector.connectionStatus === "reconnect-required");
+  const manageAccounts = () => {
+    manage(connector, page);
+  };
   return (
-    <ConnectorMenu name={connector.label}>
-      {account &&
-        (connector.scopeMismatch ||
-          connector.connectionStatus === "reconnect-required") && (
-          <DropdownMenuItem
-            disabled={connecting}
-            onClick={() => {
-              drawer(false);
-              reconnect(connector, account);
-            }}
-          >
+    <DirectoryRow
+      title={connector.label}
+      icon={<ConnectorIcon icon={connector.icon} size={20} />}
+      disabled={busy}
+      onClick={() => {
+        if (needsReconnect) {
+          reconnect(connector, account);
+        } else {
+          manageAccounts();
+        }
+      }}
+      subtitle={
+        needsReconnect ? (
+          <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
+            <CircleAlert size={13} />
             {t(($) => {
               return $.connectors.actions.reconnect;
             })}
+          </span>
+        ) : (
+          <AccountSummary target={"builtin:" + connector.slug} />
+        )
+      }
+      actions={
+        <ConnectorMenu name={connector.label}>
+          {needsReconnect && (
+            <DropdownMenuItem onClick={manageAccounts}>
+              {t(($) => {
+                return $.connectors.accounts.manage;
+              })}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            disabled={busy}
+            onClick={() => {
+              launchConnectorConnect({
+                connector,
+                ...accountConnectHandlers(connector),
+              });
+            }}
+          >
+            {t(($) => {
+              return $.connectors.accounts.addAccount;
+            })}
           </DropdownMenuItem>
-        )}
-      <DropdownMenuItem
-        onClick={() => {
-          manage(connector, page);
-        }}
-      >
-        {t(($) => {
-          return $.connectors.accounts.manage;
-        })}
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        disabled={connecting}
-        onClick={() => {
-          drawer(false);
-          launchConnectorConnect({
-            connector,
-            ...accountConnectHandlers(connector),
-          });
-        }}
-      >
-        {t(($) => {
-          return $.connectors.accounts.addAccount;
-        })}
-      </DropdownMenuItem>
-      {connector.permissionSummary.hasPermissions && (
-        <DropdownMenuItem
-          onClick={() => {
-            permissions(connector.slug, inPanel);
-          }}
-        >
-          {t(($) => {
-            return $.connectorChatAccess.permissions;
-          })}
-        </DropdownMenuItem>
-      )}
-    </ConnectorMenu>
+          {connector.permissionSummary.hasPermissions && (
+            <DropdownMenuItem
+              onClick={() => {
+                permissions(connector.slug);
+              }}
+            >
+              {t(($) => {
+                return $.connectorChatAccess.permissions;
+              })}
+            </DropdownMenuItem>
+          )}
+        </ConnectorMenu>
+      }
+    />
   );
 }
 
-export function CustomMenu({
+export function CustomConnectorRow({
   connector,
   saved,
 }: {
   readonly connector: CustomConnectorResponse;
-  readonly saved: boolean;
+  readonly saved: boolean | undefined;
 }) {
   const { t } = useTranslation();
   const page = useGet(pageSignal$);
-  const drawer = useSet(setSidebarDrawerOpen$);
   const manage = useSet(manageWorkspaceCustomConnector$);
   const { launch, connecting } = useCustomConnectorAccountConnect();
+  const canEdit = canEditCustomConnector(connector);
+  const connect = () => {
+    launch(connector, { kind: "add" });
+  };
   return (
-    <ConnectorMenu name={connector.displayName}>
-      {saved && (
-        <DropdownMenuItem
-          onClick={() => {
-            manage(connector, "accounts", page);
-          }}
-        >
+    <DirectoryRow
+      title={connector.displayName}
+      icon={
+        <CustomConnectorIcon
+          id={connector.id}
+          iconDataUrl={connector.iconDataUrl}
+          displayName={connector.displayName}
+          size={20}
+        />
+      }
+      subtitle={
+        <>
           {t(($) => {
-            return $.connectors.accounts.manage;
-          })}
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuItem
-        disabled={connecting}
-        onClick={() => {
-          drawer(false);
-          launch(connector, { kind: "add" });
-        }}
-      >
-        {t(($) => {
-          return saved
-            ? $.connectors.accounts.addAccount
-            : $.connectors.actions.connect;
-        })}
-      </DropdownMenuItem>
-      {canEditCustomConnector(connector) && (
-        <DropdownMenuItem
-          onClick={() => {
-            manage(connector, "edit", page);
-          }}
-        >
-          {t(($) => {
-            return $.connectors.actions.edit;
-          })}
-        </DropdownMenuItem>
-      )}
-      {connector.access?.owner && (
-        <DropdownMenuItem
-          onClick={() => {
-            manage(connector, "share", page);
-          }}
-        >
-          {t(($) => {
-            return $.artifacts.actions.share;
-          })}
-        </DropdownMenuItem>
-      )}
-    </ConnectorMenu>
+            return connector.kind === "mcp"
+              ? $.connectors.custom.mcpType
+              : $.connectors.custom.create.httpType;
+          })}{" "}
+          · {customConnectorTarget(connector)}
+        </>
+      }
+      disabled={saved === undefined || connecting}
+      onClick={() => {
+        if (saved) {
+          manage(connector, "accounts", page);
+        } else {
+          connect();
+        }
+      }}
+      actions={
+        (saved || canEdit) && (
+          <ConnectorMenu name={connector.displayName}>
+            {saved && (
+              <DropdownMenuItem disabled={connecting} onClick={connect}>
+                {t(($) => {
+                  return $.connectors.accounts.addAccount;
+                })}
+              </DropdownMenuItem>
+            )}
+            {canEdit && (
+              <DropdownMenuItem
+                onClick={() => {
+                  manage(connector, "edit", page);
+                }}
+              >
+                {t(($) => {
+                  return $.connectors.actions.edit;
+                })}
+              </DropdownMenuItem>
+            )}
+            {connector.access?.owner && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => {
+                    manage(connector, "share", page);
+                  }}
+                >
+                  {t(($) => {
+                    return $.artifacts.actions.share;
+                  })}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onClick={() => {
+                    manage(connector, "delete", page);
+                  }}
+                >
+                  {t(($) => {
+                    return $.connectors.actions.delete;
+                  })}
+                </DropdownMenuItem>
+              </>
+            )}
+          </ConnectorMenu>
+        )
+      }
+    />
   );
 }

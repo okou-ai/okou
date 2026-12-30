@@ -3,15 +3,11 @@ import { uuid } from "zod";
 import { refreshWorkspaceLayout$ } from "../chat-page/workspace-layout.ts";
 import { favoritePreview$ } from "../artifacts-page/artifact-location.ts";
 import { createCatalogSelectionSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { connectorCatalogItemForSlug } from "../external/connectors.ts";
 import {
   panelSearchParams$,
   panelRouteParams$,
   replacePanelParams$,
 } from "../route.ts";
-import { panelConnectorSlug$ } from "./settings/connector-access-management.ts";
-
-export const panelConnector$ = connectorCatalogItemForSlug(panelConnectorSlug$);
 
 const sharedThreadSelection = createCatalogSelectionSignals(
   computed((get) => {

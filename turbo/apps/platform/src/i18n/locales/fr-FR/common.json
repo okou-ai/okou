@@ -76,7 +76,7 @@
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",
       "openChat": "Maintenez la touche {{modifier}} enfoncée et cliquez sur une discussion dans la barre latérale pour l’ouvrir ici.",
-      "sidebarDescription": "Cliquez sur un connecteur, un appareil ou un artéfact pour l’afficher ici.",
+      "sidebarDescription": "Cliquez sur un appareil ou un artéfact pour l’afficher ici.",
       "sidebarOpenChat": "Pour les discussions, maintenez {{modifier}} enfoncé pendant le clic.",
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
@@ -149,7 +149,6 @@
         "earlier": "Plus tôt",
         "hide": "Masquer la barre latérale",
         "more": "Plus d’options pour {{name}}",
-        "notConnected": "Non connecté",
         "open": "Afficher la barre latérale",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
         "searchChats": "Rechercher des discussions",

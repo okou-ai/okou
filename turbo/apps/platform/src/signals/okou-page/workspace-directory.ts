@@ -198,7 +198,7 @@ export const directoryAccounts$ = computed(async (get) => {
   );
 });
 
-const sidebarBuiltins$ = computed(async (get) => {
+export const sidebarBuiltins$ = computed(async (get) => {
   const catalog = await get(connectorCatalogStatusBySlug$);
   return [...catalog.values()];
 });
@@ -226,8 +226,6 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 type Resource =
-  | { type: "connector"; connectorSlug: string }
-  | { type: "connector"; customConnectorId: string }
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
   | {
@@ -251,15 +249,9 @@ export const openDirectoryResource$ = command(
   },
 );
 
-const previewCreatedConnector$ = command(
-  ({ set }, customConnectorId: string) => {
-    set(openDirectoryResource$, { type: "connector", customConnectorId });
-  },
-);
-
 export const createSidebarConnector$ = command(({ set }, name: string) => {
   set(setSidebarDrawerOpen$, false);
-  set(openCustomConnectorCreateDialog$, previewCreatedConnector$);
+  set(openCustomConnectorCreateDialog$, "workspace");
   if (name.trim()) {
     set(setCustomConnectorCreateField$, "displayName", name.trim());
   }
@@ -271,7 +263,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "connector" || type === "device" || type === "sharedThread"
-    ? type
-    : null;
+  return type === "device" || type === "sharedThread" ? type : null;
 });

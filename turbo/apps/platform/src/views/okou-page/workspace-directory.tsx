@@ -2,16 +2,15 @@ import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, ScrollArea, ScrollBar, Skeleton } from "@okouai/ui";
-import { CircleAlert, Laptop, Smartphone, ArrowUpCircle } from "lucide-react";
+import { Laptop, Smartphone, ArrowUpCircle } from "lucide-react";
 import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { computerReleases$ } from "../../signals/computer-updates.ts";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import {
-  AccountSummary,
-  BuiltinMenu,
-  CustomMenu,
+  BuiltinConnectorRow,
+  CustomConnectorRow,
 } from "./workspace-connector-actions.tsx";
-import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
+import { DirectoryRow } from "./workspace-directory-row.tsx";
 import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -47,8 +46,6 @@ import {
   artifactKindIcon,
   useArtifactKindLabel,
 } from "../artifacts-page/artifact-catalog-cover.tsx";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
-import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import {
   DeviceAccessSummary,
   DeviceOptions,
@@ -56,60 +53,6 @@ import {
   matchesRemoteDevice,
   useDeviceHost,
 } from "./remote-device-directory.tsx";
-
-function DirectoryRow({
-  icon,
-  title,
-  subtitle,
-  selected,
-  onClick,
-  actions,
-  artifact = false,
-}: {
-  readonly artifact?: boolean;
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly subtitle: ReactNode;
-  readonly selected: boolean;
-  readonly onClick: () => void;
-  readonly actions?: ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 shrink-0 items-center rounded-lg pr-1 hover:bg-state-hover focus-within:bg-state-hover",
-        artifact && "group/artifact",
-        selected && "bg-state-selected",
-      )}
-    >
-      <Button
-        type="button"
-        data-directory-item=""
-        variant="quiet"
-        aria-label={title}
-        aria-current={selected ? "true" : undefined}
-        className="h-auto min-w-0 flex-1 justify-start gap-2.5 rounded-lg px-2 py-2 text-left font-normal"
-        onClick={onClick}
-      >
-        <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-nested-fill text-muted-foreground">
-          {icon}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span
-            className="block truncate text-sm font-medium text-foreground"
-            title={title}
-          >
-            {title}
-          </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {subtitle}
-          </span>
-        </span>
-      </Button>
-      {actions}
-    </div>
-  );
-}
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
@@ -160,27 +103,11 @@ function GroupLabel({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function ReconnectLabel() {
-  const { t } = useTranslation();
-  return (
-    <span className="flex items-center gap-1 text-warning">
-      <CircleAlert size={13} />
-      {t(($) => {
-        return $.connectors.actions.reconnect;
-      })}
-    </span>
-  );
-}
-
 function ConnectorRows() {
   const { t } = useTranslation();
   const custom = useLoadable(sidebarCustomConnectors$);
   const catalog = useLoadable(sidebarConnectorList$);
   const accounts = useLoadable(connectedConnectorTargetKeys$);
-  const selection = useGet(panelSearchParams$);
-  const visible =
-    !useGet(panelCollapsed$) && selection.get("pnl_type") === "connector";
-  const open = useSet(openDirectoryResource$);
   const search = useGet(directorySearch$).trim().toLowerCase();
   const filter = useGet(directoryFilter$);
   if (
@@ -225,27 +152,7 @@ function ConnectorRows() {
         </GroupLabel>
       )}
       {saved.map((item) => {
-        return (
-          <DirectoryRow
-            key={item.slug}
-            title={item.label}
-            icon={<ConnectorIcon icon={item.icon} size={20} />}
-            subtitle={
-              filter === "attention" ? (
-                <ReconnectLabel />
-              ) : (
-                <AccountSummary target={"builtin:" + item.slug} />
-              )
-            }
-            actions={<BuiltinMenu connector={item} />}
-            selected={
-              visible && selection.get("pnl_connectorSlug") === item.slug
-            }
-            onClick={() => {
-              open({ type: "connector", connectorSlug: item.slug });
-            }}
-          />
-        );
+        return <BuiltinConnectorRow key={item.slug} connector={item} />;
       })}
       {personal.length > 0 && (
         <GroupLabel>
@@ -256,39 +163,11 @@ function ConnectorRows() {
         </GroupLabel>
       )}
       {personal.map((item) => {
-        const key = "custom:" + item.id;
-        const connected = !!targets?.has(key);
         return (
-          <DirectoryRow
-            key={key}
-            title={item.displayName}
-            icon={
-              <CustomConnectorIcon
-                id={item.id}
-                iconDataUrl={item.iconDataUrl}
-                displayName={item.displayName}
-                size={20}
-              />
-            }
-            subtitle={
-              <>
-                {t(($) => {
-                  return item.kind === "mcp"
-                    ? $.connectors.custom.mcpType
-                    : $.connectors.custom.create.httpType;
-                })}{" "}
-                · {customConnectorTarget(item)}
-              </>
-            }
-            actions={
-              targets && <CustomMenu connector={item} saved={connected} />
-            }
-            selected={
-              visible && selection.get("pnl_customConnectorId") === item.id
-            }
-            onClick={() => {
-              open({ type: "connector", customConnectorId: item.id });
-            }}
+          <CustomConnectorRow
+            key={item.id}
+            connector={item}
+            saved={targets?.has("custom:" + item.id)}
           />
         );
       })}

@@ -24,15 +24,12 @@ import {
   pickerCategory$,
   pickerKeyword$,
   pickerLimit$,
-  resetConnectorPicker$,
+  changeConnectorPickerOpen$,
   searchConnectorPicker$,
   selectPickerCategory$,
   showMorePickerResults$,
 } from "../../signals/okou-page/workspace-connector-picker.ts";
-import {
-  createSidebarConnector$,
-  openDirectoryResource$,
-} from "../../signals/okou-page/workspace-directory.ts";
+import { createSidebarConnector$ } from "../../signals/okou-page/workspace-directory.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { launchConnectorConnect } from "./components/settings/launch-connector-connect.ts";
@@ -53,7 +50,6 @@ function PickerResults() {
   const limit = useGet(pickerLimit$);
   const more = useSet(showMorePickerResults$);
   const page = useGet(pageSignal$);
-  const open = useSet(openDirectoryResource$);
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting } =
     useBuiltinConnectorConnectHandlers();
@@ -110,9 +106,8 @@ function PickerResults() {
                 )}
                 onClick={() => {
                   if (saved) {
-                    manage(connector, page, true);
+                    manage(connector, page);
                   } else {
-                    open({ type: "connector", connectorSlug: item.slug });
                     launchConnectorConnect({
                       connector,
                       ...accountConnectHandlers(connector),
@@ -233,15 +228,9 @@ export function WorkspaceConnectorPicker({
   readonly search?: boolean;
 }) {
   const { t } = useTranslation();
-  const reset = useSet(resetConnectorPicker$);
+  const changeOpen = useSet(changeConnectorPickerOpen$);
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (open) {
-          reset();
-        }
-      }}
-    >
+    <Dialog onOpenChange={changeOpen}>
       {search ? (
         <DialogTrigger
           render={

@@ -70,10 +70,7 @@ const currentPanel$ = computed((get) => {
   if (!isPanel(id)) {
     return null;
   }
-  if (
-    (id === "connector" || id === "device" || id === "sharedThread") &&
-    !get(workspaceSidebar$)
-  ) {
+  if ((id === "device" || id === "sharedThread") && !get(workspaceSidebar$)) {
     return null;
   }
   if (id === "start" && !get(panelStartOpen$)) {

@@ -75,7 +75,7 @@
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
       "openChat": "按住 {{modifier}} 点击左侧的聊天，即可在这里打开。",
-      "sidebarDescription": "点击连接器、设备或成果，就能在这里查看详情。",
+      "sidebarDescription": "点击侧栏中的设备或成果，即可在这里查看。",
       "sidebarOpenChat": "要打开聊天，按住 {{modifier}} 再点击。",
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
@@ -148,7 +148,6 @@
         "earlier": "更早",
         "hide": "收起侧边栏",
         "more": "{{name}} 的更多选项",
-        "notConnected": "未连接",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",
         "searchChats": "搜索聊天",

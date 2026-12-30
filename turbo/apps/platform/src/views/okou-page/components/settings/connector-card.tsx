@@ -37,7 +37,6 @@ export function connectorInventoryStatus(
 
 type AccountsConnectorCardProps = {
   readonly variant: "accounts";
-  readonly panel?: { readonly summary: ReactNode; readonly menu: ReactNode };
   readonly connector: PlatformConnectorCatalogStatusItem;
   readonly hasAccounts: boolean;
   readonly inventoryStatus: ConnectorInventoryStatus;
@@ -266,79 +265,8 @@ export function ConnectorMembershipText({
   );
 }
 
-function ConnectorPanelContent({
-  panel,
-  connector,
-  inventoryStatus,
-  hasAccounts,
-  busy,
-  actionLabel,
-  activate,
-  manageAccess,
-}: Pick<
-  AccountsConnectorCardProps,
-  "connector" | "inventoryStatus" | "hasAccounts" | "busy" | "manageAccess"
-> & {
-  readonly panel: NonNullable<AccountsConnectorCardProps["panel"]>;
-  readonly actionLabel: string;
-  readonly activate: () => void;
-}) {
-  const { t } = useTranslation();
-  const ready = inventoryStatus === "ready";
-  return (
-    <>
-      <div className="flex min-w-0 items-center gap-3">
-        <ConnectorIconTile icon={connector.icon} size="lg" />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-xl font-semibold">{connector.label}</h2>
-          {ready ? (
-            <span className="text-sm text-muted-foreground">
-              {hasAccounts
-                ? panel.summary
-                : t(($) => {
-                    return $.appShell.sidebar.workspace.notConnected;
-                  })}
-            </span>
-          ) : (
-            <ConnectorMembershipText
-              connected={false}
-              status={inventoryStatus}
-            />
-          )}
-        </div>
-        {ready && hasAccounts && panel.menu}
-      </div>
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        {connector.description}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {ready && (
-          <Button
-            variant="outline"
-            aria-label={actionLabel}
-            disabled={busy}
-            onClick={activate}
-          >
-            {busy && <Loader2 className="animate-spin" />}
-            {hasAccounts
-              ? t(($) => {
-                  return $.connectors.accounts.manage;
-                })
-              : t(($) => {
-                  return $.connectors.actions.connect;
-                })}
-          </Button>
-        )}
-        {manageAccess}
-      </div>
-      {connector.slug === "mercury" && <MercuryDisclosure />}
-    </>
-  );
-}
-
 function AccountsConnectorCard({
   connector,
-  panel,
   hasAccounts,
   inventoryStatus,
   busy,
@@ -372,20 +300,6 @@ function AccountsConnectorCard({
         },
         { connector: connector.label },
       );
-  if (panel) {
-    return (
-      <ConnectorPanelContent
-        panel={panel}
-        connector={connector}
-        inventoryStatus={inventoryStatus}
-        hasAccounts={hasAccounts}
-        busy={busy}
-        actionLabel={actionLabel}
-        activate={activate}
-        manageAccess={manageAccess}
-      />
-    );
-  }
   return (
     <ConnectorEntryCard
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
