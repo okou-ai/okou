@@ -31,7 +31,12 @@ import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  setupPage,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { permissionMetadataFixture } from "../../team-page/__tests__/team-page-test-helpers.ts";
 import { memberPolicies } from "../../team-page/__tests__/member-policy-fixture.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -2006,4 +2011,154 @@ test("Closing a device outside the filtered directory returns focus to search", 
     expect(screen.getByPlaceholderText("Search devices")).toHaveFocus();
   });
   await button("Spare Mac");
+});
+
+test("Pinning two artifacts keeps their own URLs, order and close actions", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const plans = artifact({
+    id: "a0000000-0000-4000-a000-000000000005",
+    title: "Plans.txt",
+  });
+  const release = artifact({ id: documentId, title: "Release.txt" });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [release, plans], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ respond, params }) => {
+    const second = params.artifactId === plans.id;
+    const item = second ? plans : release;
+    return respond(
+      200,
+      fileArtifactDetail(item, {
+        filename: item.title,
+        contentType: "text/plain",
+        fileId: second
+          ? "a0000000-0000-4000-a000-000000000013"
+          : "a0000000-0000-4000-a000-000000000012",
+        url: second
+          ? "https://files.example.test/plans.txt"
+          : "https://files.example.test/release.txt",
+      }),
+    );
+  });
+  context.mocks.http.get("https://files.example.test/plans.txt", () => {
+    return HttpResponse.text("Review the plan");
+  });
+  await setupPage(page);
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Pin panel"));
+  click(await button("Plans.txt"));
+  await within(panel()).findByText("Review the plan");
+  expect(query().get("pnl_artifactId")).toBe(plans.id);
+  expect(query().has("pnl_pinned")).toBeFalsy();
+  click(await button("Pin panel"));
+  const user = userEvent.setup();
+  const releaseTab = await findFastControl("tab", "Release.txt", panel());
+  (await findFastControl("tab", "Plans.txt", panel())).focus();
+  await user.keyboard("{ArrowLeft}{Enter}");
+  await within(panel()).findByText("Ship the build");
+  expect(releaseTab).toHaveFocus();
+  expect(query().getAll("pnl_artifactId")).toStrictEqual([documentId]);
+  expect(query().get("pnl_pinned")).toBe("1");
+  expect(within(panel()).queryByText("Review the plan")).toBeNull();
+  await findFastControl("tab", "Plans.txt", panel());
+  window.history.back();
+  await within(panel()).findByText("Review the plan");
+  expect(
+    queryAllByRoleFast("tab", panel()).map((tab) => {
+      return tab.textContent;
+    }),
+  ).toStrictEqual(["Release.txt", "Plans.txt"]);
+  click(await button("Close Release.txt"));
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  expect(query().get("pnl_artifactId")).toBe(plans.id);
+  expect(query().get("sb_type")).toBe("artifacts");
+});
+
+test("Folding saves an unpinned device, while opening over a preview discards it", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Toggle right panel"));
+  const tabs = await button("Panel tabs");
+  expect(tabs).toHaveTextContent("1");
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await findFastControl("tab", "Spare Mac", panel()));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  expect(query().has("pnl_collapsed")).toBeFalsy();
+  expect(query().has("pnl_pinned")).toBeFalsy();
+  expect(query().get("sb_type")).toBe("artifacts");
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Toggle right panel"));
+  click(await button("Panel tabs"));
+  const menu = await screen.findByRole("menu");
+  expect(queryAllByRoleFast("menuitem", menu)).toHaveLength(1);
+  click(await findFastControl("menuitem", "Release.txt", menu));
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+  expect(query().has("pnl_collapsed")).toBeFalsy();
+});
+
+test("Closing the current tab reveals its pinned neighbor without bringing the closed file back", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Pin panel"));
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Pin panel"));
+  click(await button("Close Release.txt"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  expect(query().get("pnl_pinned")).toBe("1");
+  expect(query().get("sb_type")).toBe("artifacts");
+  click(await button("Toggle right panel"));
+  click(await button("Panel tabs"));
+  const menu = await screen.findByRole("menu");
+  expect(
+    queryAllByRoleFast("menuitem", menu).map((tab) => {
+      return tab.textContent;
+    }),
+  ).toStrictEqual(["Spare Mac"]);
+});
+
+test("Starting a new chat keeps an in-flight sidebar page and its file results", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const started = context.mocks.deferred<void>();
+  const nextPage = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactCatalogContract.list,
+    async ({ query, respond }) => {
+      if (query.cursor === "second") {
+        started.resolve();
+        await nextPage.promise;
+        return respond(200, {
+          artifacts: [artifact({ id: share.id, title: "Timeline.txt" })],
+          nextCursor: null,
+        });
+      }
+      return respond(200, {
+        artifacts: [artifact({ id: documentId, title: "Release.txt" })],
+        nextCursor: "second",
+      });
+    },
+  );
+  await setupPage(page);
+  click(await button("Load more"));
+  await started.promise;
+  click(await findFastControl("link", /^New chat/));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  nextPage.resolve();
+  await expect(button("Timeline.txt")).resolves.toBeInTheDocument();
+  expect(query().get("sb_type")).toBe("artifacts");
+  await expect(button("Release.txt")).resolves.toBeInTheDocument();
 });

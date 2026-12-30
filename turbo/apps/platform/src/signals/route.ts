@@ -1,3 +1,5 @@
+import { createViewRouter } from "./view-router.ts";
+import { panelPath, isNodeTab } from "./panel-routes.ts";
 import {
   workflowAsSkills$,
   workspaceModeEnabled$,
@@ -26,7 +28,6 @@ import {
   detach,
   onDomEventFn,
   Reason,
-  resetSignal,
 } from "./utils.ts";
 import { logger } from "./log.ts";
 import { capturePageView, markBootstrapRouteSetup$ } from "../lib/posthog.ts";
@@ -220,6 +221,7 @@ export const panelHref$ = computed((get) => {
 function writeSearchParams(
   write: typeof pushState,
   target: "page" | "panel" | "sidebar",
+  closeCurrent = false,
 ) {
   return command(
     (
@@ -250,6 +252,13 @@ function writeSearchParams(
       if (isCurrentLocation(url) && historyState === get(historyState$)) {
         return;
       }
+      if (target === "panel" || (target === "page" && panelQuery(params))) {
+        set(
+          beforePanelChange$,
+          next,
+          closeCurrent || (target === "panel" && !params.has("pnl_type")),
+        );
+      }
       write(historyState, "", url);
       set(internalHistoryState$, historyState);
       set(publishInPlace$);
@@ -257,9 +266,12 @@ function writeSearchParams(
   );
 }
 
-export const replaceSidebarParams$ = writeSearchParams(replaceState, "sidebar");
+export const updateSidebarSearchParams$ = writeSearchParams(
+  replaceState,
+  "sidebar",
+);
 
-export const replaceSidebarSection$ = command(
+export const navigateSidebar$ = command(
   ({ get, set }, section: SidebarSection) => {
     if (!get(workspaceModeEnabled$) || get(sidebarSection$) === section) {
       return;
@@ -269,32 +281,20 @@ export const replaceSidebarSection$ = command(
     if (get(sidebarSearchParams$).get("sb_open") === "1") {
       next.set("sb_open", "1");
     }
-    set(replaceSidebarParams$, next);
+    set(updateSidebarSearchParams$, next);
   },
 );
 
 export const updateSearchParams$ = writeSearchParams(pushState, "page");
 export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
 const pushPanel$ = writeSearchParams(pushState, "panel");
+const closeTab$ = writeSearchParams(replaceState, "panel", true);
 const replacePanel$ = writeSearchParams(replaceState, "panel");
 
 function pinPanel(params: URLSearchParams) {
   const result = new URLSearchParams(params);
   result.set("pnl_pinned", "1");
   return result;
-}
-
-export type NodeTab =
-  "dashboard" | "terminal" | "desktop" | "agent" | "project";
-
-export function isNodeTab(value: unknown): value is NodeTab {
-  return (
-    value === "dashboard" ||
-    value === "terminal" ||
-    value === "desktop" ||
-    value === "agent" ||
-    value === "project"
-  );
 }
 
 function isDevicePanel(type: string | null) {
@@ -324,13 +324,22 @@ export const withDefaultPanelPin$ = computed((get) => {
   };
 });
 
-export const updatePanelParams$ = command(
-  ({ get, set }, params: URLSearchParams) => {
-    set(pushPanel$, get(withDefaultPanelPin$)(params));
+export const navigatePanel$ = command(
+  ({ get, set }, params: URLSearchParams, mode?: "restore" | "close") => {
+    if (mode === "close") {
+      set(closeTab$, params);
+      return;
+    }
+    set(
+      pushPanel$,
+      mode === "restore" ? params : get(withDefaultPanelPin$)(params),
+    );
   },
 );
 
-export const replacePanelParams$ = command(
+// A local selection (including the dashboard/terminal toggle) belongs to
+// this resource. Navigating to a different resource goes through navigatePanel$.
+export const updatePanelSearchParams$ = command(
   ({ get, set }, params: URLSearchParams) => {
     const current = get(panelRouteParams$);
     if (params.get("pnl_type") !== current.get("pnl_type")) {
@@ -382,6 +391,11 @@ export const replacePathSilently$ = command(
       },
       "in-place",
     );
+    set(
+      beforePanelChange$,
+      new URL(path, window.location.href).searchParams,
+      false,
+    );
     replaceState({}, "", path);
     set(internalHistoryState$, {});
     set(publishInPlace$);
@@ -394,6 +408,7 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
+  beforePanelChange$?: Command<void, [URLSearchParams, boolean]>;
   setupSidebar$?: Command<void, [AbortSignal]>;
   /** Visits, including same-page links and history, but not local edits. */
   onNavigate$?: Command<void, [AbortSignal]>;
@@ -424,9 +439,10 @@ function isInPlaceSearchChange(
   if (!changed.length) {
     // Re-visiting an identical URL explicitly still reloads the page.
     return Boolean(
-      route.syncPanel$ &&
-      (panelQuery(next) !== previousPanel ||
-        (previousSidebar !== null && sidebarQuery(next) !== previousSidebar)),
+      (route.syncPanel$ && panelQuery(next) !== previousPanel) ||
+      (route.setupSidebar$ &&
+        previousSidebar !== null &&
+        sidebarQuery(next) !== previousSidebar),
     );
   }
   return changed.every((key) => {
@@ -577,13 +593,24 @@ export function createRouter(
     return set(loadRoute$, rootSignal);
   });
 
-  const syncPanel$ = command(({ get, set }) => {
+  const syncWorkspace$ = command(({ get, set }) => {
     const route = get(currentRoute$);
-    if (!route?.syncPanel$ || !get(workspaceReady$)) {
+    if (!route || !get(workspaceReady$)) {
       return;
+    }
+    if (route.setupSidebar$ && get(workspaceModeEnabled$)) {
+      const sidebar = set(sidebarRouter.setup$, rootSignal);
+      if (sidebar.changed) {
+        set(route.setupSidebar$, sidebar.signal);
+      }
+    } else {
+      set(sidebarRouter.stop$);
     }
     if (route.recordLocation$) {
       set(route.recordLocation$);
+    }
+    if (!route.syncPanel$) {
+      return;
     }
     const key = JSON.stringify([
       get(authenticatedSessionKey$),
@@ -604,7 +631,7 @@ export function createRouter(
     },
   );
 
-  return { routes, reload$, syncPanel$, navigateDetached$ };
+  return { routes, reload$, syncWorkspace$, navigateDetached$ };
 }
 
 const publishWorkspaceLocation$ = command(
@@ -614,7 +641,7 @@ const publishWorkspaceLocation$ = command(
     if (!router) {
       return;
     }
-    set(router.syncPanel$);
+    set(router.syncWorkspace$);
     const onNavigate = get(currentRoute$)?.onNavigate$;
     if (visit && onNavigate && get(workspaceReady$)) {
       set(onNavigate, visit);
@@ -637,11 +664,11 @@ export const syncRoutePanel$ = command(({ get, set }) => {
     set(publishWorkspaceLocation$);
   }
 });
-const resetRouteSignal$ = resetSignal();
 
 const leaveWorkspace$ = command(({ get, set }) => {
   set(workspaceReady$, false);
   set(deliveredPanel$, null);
+  set(sidebarRouter.stop$);
   const stop = get(currentRoute$)?.stopPanel$;
   if (stop) {
     set(stop);
@@ -670,7 +697,7 @@ export const routeSessionChanged$ = command(
     ) {
       // Library requests and row actions must stop before the document
       // navigates away from the old member's workspace.
-      set(resetRouteSignal$);
+      set(pageRouter.stop$);
     }
   },
 );
@@ -678,13 +705,17 @@ export const routeSessionChanged$ = command(
 const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   set(workspaceReady$, false);
-  const routeSignal = set(resetRouteSignal$, signal);
+  const { signal: routeSignal } = set(pageRouter.setup$, signal, true);
 
   const currentRoute = get(currentRoute$);
   if (!currentRoute) {
     throw new Error("No route matches, pathname: " + get(pathname$));
   }
+  if (!currentRoute.setupSidebar$) {
+    set(sidebarRouter.stop$);
+  }
   if (!currentRoute.syncPanel$) {
+    set(panelRouter.stop$);
     set(deliveredPanel$, null);
   }
   set(markBootstrapRouteSetup$, currentRoute.path);
@@ -818,7 +849,23 @@ function recordRouteTransition(
   });
 }
 
+const beforePanelChange$ = command(
+  ({ get, set }, next: URLSearchParams, close: boolean) => {
+    const capture = get(currentRoute$)?.beforePanelChange$;
+    if (capture && get(workspaceReady$) && get(desktopWorkspaceMode$)) {
+      set(capture, next, close);
+    }
+  },
+);
+
 const moveRouteState$ = command(({ set }, move: RouteMove) => {
+  set(
+    beforePanelChange$,
+    move.kind === "pop"
+      ? new URLSearchParams(search())
+      : new URL(move.path, window.location.href).searchParams,
+    false,
+  );
   if (move.kind === "pop") {
     set(internalHistoryState$, move.historyState);
   } else {
@@ -1131,10 +1178,6 @@ export const setupAuthPageWrapper = (
     // Neither window waits for the other's data. In-place URL writes are
     // allowed to synchronize the panel only after this route passed its guards.
     set(workspaceReady$, true);
-    const setupSidebar = get(currentRoute$)?.setupSidebar$;
-    if (setupSidebar) {
-      set(setupSidebar, signal);
-    }
     await set(setup$, signal);
   });
 };
@@ -1151,3 +1194,40 @@ export const navigateFromLink$ = command(
     set(detachedNavigateTo$, pathname, options);
   },
 );
+
+// Region adapters share a single URL writer and popstate listener. Only a
+// full page visit (including a deliberate reload) forces a new page setup.
+export const pageRouter = createViewRouter({
+  type$: computed((get) => {
+    return get(currentRoute$)?.path;
+  }),
+  pathParams$,
+  searchParams$,
+  navigate$: navigateTo$,
+  update$: updateSearchParams$,
+});
+
+export const sidebarRouter = createViewRouter({
+  type$: sidebarSection$,
+  pathParams$: computed(() => {
+    return null;
+  }),
+  searchParams$: sidebarSearchParams$,
+  navigate$: navigateSidebar$,
+  update$: updateSidebarSearchParams$,
+});
+
+const panelPath$ = computed((get) => {
+  return panelPath(get(panelSearchParams$));
+});
+export const panelRouter = createViewRouter({
+  type$: computed((get) => {
+    return get(panelPath$)?.type;
+  }),
+  pathParams$: computed((get) => {
+    return get(panelPath$)?.pathParams;
+  }),
+  searchParams$: panelSearchParams$,
+  navigate$: navigatePanel$,
+  update$: updatePanelSearchParams$,
+});

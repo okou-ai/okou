@@ -1,7 +1,7 @@
+import type { NodeTab } from "../panel-routes.ts";
 import {
-  type NodeTab,
-  updatePanelParams$,
-  replacePanelParams$,
+  navigatePanel$,
+  updatePanelSearchParams$,
   panelRouteParams$,
   pathname$,
   panelQuery,
@@ -194,7 +194,7 @@ export const closeDeletedThreadArtifact$ = command(
 export const openThreadArtifacts$ = command(
   ({ set }, threadId: string | null) => {
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifacts",
         threadId: threadId || undefined,
@@ -207,32 +207,32 @@ export const expandWorkspacePanel$ = command(({ get, set }) => {
   set(prepareNarrowPanelScroll$);
   const params = new URLSearchParams(get(panelRouteParams$));
   params.delete("pnl_collapsed");
-  set(replacePanelParams$, params);
+  set(updatePanelSearchParams$, params);
 });
 
 export const openQueuePanel$ = command(({ set }) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "queue" }));
+  set(navigatePanel$, panelParams({ type: "queue" }));
 });
 
 export const openThreadComputers$ = command(
   ({ set }, threadId: string | null) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({ type: "computers", threadId: threadId ?? undefined }),
     );
   },
 );
 export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "automations", threadId }));
+  set(navigatePanel$, panelParams({ type: "automations", threadId }));
 });
 export const openThreadCatalogArtifact$ = command(
   ({ set }, threadId: string, artifactId: string) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifact",
         threadId,
@@ -258,7 +258,7 @@ export const navigateThreadMail$ = command(
       destination,
     );
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, params);
+    set(navigatePanel$, params);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
@@ -307,7 +307,7 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   if (signal.aborted) {
     return;
   }
-  set(updatePanelParams$, new URLSearchParams());
+  set(navigatePanel$, new URLSearchParams());
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
@@ -315,7 +315,7 @@ export const openThreadRemote$ = command(
   ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: target.type,
         connectionId: target.connectionId,
@@ -348,7 +348,7 @@ export const openProjectGit$ = command(({ get, set }, projectId: string) => {
 export const openThreadBrowserSession$ = command(
   ({ set }, threadId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, panelParams({ type: "browser", threadId }));
+    set(navigatePanel$, panelParams({ type: "browser", threadId }));
   },
 );
 
@@ -374,7 +374,7 @@ export const openArtifactSidebar$ = command(
     }
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams(
         ref.groupId
           ? {

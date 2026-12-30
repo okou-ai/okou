@@ -15,7 +15,7 @@ import {
   previewSidebarSubscriptionUsage$,
   openSidebarSubscriptionUsageDialog$,
 } from "../../signals/okou-page/sidebar-subscription-entry.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
 
@@ -29,7 +29,7 @@ export function SidebarSubscriptionUsage({
   const open = useGet(sidebarSubscriptionOpen$);
   const previewUsage = useSet(previewSidebarSubscriptionUsage$);
   const openUsageDialog = useSet(openSidebarSubscriptionUsageDialog$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (!usage || usage.rows.length === 0) {
     return onOpenSettings ? (
       <Button
@@ -49,7 +49,7 @@ export function SidebarSubscriptionUsage({
     ) : null;
   }
   const handleOpenUsage = () => {
-    detach(openUsageDialog(pageSignal), Reason.DomCallback);
+    detach(openUsageDialog(viewSignal), Reason.DomCallback);
   };
   const label = t(($) => {
     return $.settings.accountMenu.subscriptions.label;

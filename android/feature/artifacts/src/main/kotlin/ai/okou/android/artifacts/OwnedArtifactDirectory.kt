@@ -6,7 +6,9 @@ import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVaria
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** Only a complete checkpoint is published. The API coalesces repeated writes in each page. */
 internal fun ArtifactSyncPage.applyTo(
@@ -55,6 +57,7 @@ internal class ArtifactDirectorySource {
     }
 
     private val state = MutableStateFlow<State>(State.Remote)
+    val available = state.map { it is State.Ready }.distinctUntilChanged()
     val current
         get() = (state.value as? State.Ready)?.directory
 

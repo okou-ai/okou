@@ -70,6 +70,10 @@ class ArtifactDirectoryReadTest {
             )
             assertEquals(0, api.server.requestCount)
             service.installDirectory(null)
+            // A pending startup draft must never switch to the authenticated network lookup.
+            assertTrue(
+                service.mentionCandidates("photo", localOnly = true) { emptyMap() }.isEmpty(),
+            )
             assertTrue(service.page(ArtifactQuery(), null).items.isEmpty())
             assertEquals(
                 "/api/artifacts/catalog",

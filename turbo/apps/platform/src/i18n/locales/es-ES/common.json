@@ -80,6 +80,7 @@
       "sidebarTitle": "Abrir desde la barra lateral",
       "title": "Abrir en el panel derecho"
     },
+    "panelTabs": "Pestañas del panel",
     "pinPanel": "Fijar panel",
     "pwaNavigation": {
       "back": "Volver",

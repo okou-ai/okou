@@ -67,7 +67,7 @@ class ChatComposerModel(
     history: ComposerHistory? = null,
     sendActions: ComposerSendActions? = null,
     onMessageAccepted: () -> Unit = {},
-    val mentionSource: ComposerMentions? = null,
+    mentionSource: ComposerMentions? = null,
     val workflowCatalog: ComposerWorkflowCatalog? = null,
     onWorkflowsAccepted: (Set<String>) -> Unit = {},
     val workspaceFiles: ComposerWorkspaceFiles? = null,
@@ -75,6 +75,18 @@ class ChatComposerModel(
     skillInvalidations: Flow<ChatChanges> = emptyFlow(),
     foreground: StateFlow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
+    var mentionSource by mutableStateOf(mentionSource)
+        private set
+
+    fun bindCachedMentions(available: Flow<Boolean>, source: ComposerMentions) {
+        check(!connection.hasRemoteService)
+        viewModelScope.launch {
+            available.collect { ready ->
+                mentionSource = source.takeIf { ready && it.authorized() }
+            }
+        }
+    }
+
     val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
 

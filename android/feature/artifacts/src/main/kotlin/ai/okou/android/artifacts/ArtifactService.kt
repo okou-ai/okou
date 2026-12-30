@@ -365,13 +365,16 @@ class ArtifactService(
 
     suspend fun mentionCandidates(
         keyword: String,
+        localOnly: Boolean = false,
         visibleThreads: () -> Map<String, String?>,
     ): List<ArtifactMentionItem> {
-        directorySource.read()?.let { directory ->
+        val directory = if (localOnly) directorySource.current else directorySource.read()
+        if (directory != null) {
             return withContext(Dispatchers.Default) {
                 directory.mentions(keyword, visibleThreads())
             }
         }
+        if (localOnly) return emptyList()
         val result = transport.read(service) { searchArtifactMentions(it, queryKeyword = keyword) }
         return result.artifacts.map {
             ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title)
@@ -379,6 +382,8 @@ class ArtifactService(
     }
 
     private val directorySource = ArtifactDirectorySource()
+
+    val directoryAvailable = directorySource.available
 
     fun prepareDirectory() = directorySource.prepare()
 

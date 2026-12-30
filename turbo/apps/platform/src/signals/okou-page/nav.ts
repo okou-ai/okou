@@ -6,7 +6,7 @@ import {
   panelRouteParams$,
   pathParams$,
   sidebarSearchParams$,
-  replaceSidebarParams$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
@@ -80,7 +80,7 @@ export const setSidebarDrawerOpen$ = command(({ get, set }, open: boolean) => {
   } else {
     params.delete("sb_open");
   }
-  set(replaceSidebarParams$, params);
+  set(updateSidebarSearchParams$, params);
 });
 
 // Keyboard and desktop menu actions follow the button CSS exposes.

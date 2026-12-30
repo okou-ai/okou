@@ -33,7 +33,7 @@ import {
   showMorePickerResults$,
 } from "../../signals/okou-page/workspace-connector-picker.ts";
 import { createSidebarConnector$ } from "../../signals/okou-page/workspace-directory.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { launchConnectorConnect } from "./components/settings/launch-connector-connect.ts";
 import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
@@ -53,7 +53,7 @@ function PickerResults() {
   const category = useGet(pickerCategory$);
   const limit = useGet(pickerLimit$);
   const more = useSet(showMorePickerResults$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting } =
     useBuiltinConnectorConnectHandlers();
@@ -163,7 +163,7 @@ function PickerBody() {
   const search = useSet(searchConnectorPicker$);
   const select = useSet(selectPickerCategory$);
   const create = useSet(createSidebarConnector$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const { categories, categoryCounts, active } = useDirectoryCategories(
     useLastLoadable(pickerCatalog$),
     category,

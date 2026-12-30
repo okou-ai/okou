@@ -1,3 +1,4 @@
+import { beforePanelChange$ } from "./chat-page/panel-tabs.ts";
 import { setupActionPage$ } from "./chat-page/action-page.ts";
 import { nodePanel } from "./remote-node.ts";
 import { setupDesktopComputer$ } from "./desktop-computer.ts";
@@ -207,6 +208,7 @@ function setupAuthSidebarPageWrapper(
 }
 
 const workspacePanelRoute = {
+  beforePanelChange$,
   setupSidebar$: setupWorkspaceSidebar$,
   syncPanel$,
   stopPanel$,

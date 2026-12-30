@@ -444,6 +444,7 @@ internal fun composerMentions(
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
     chromeProfiles: ComposerChromeProfiles? = null,
+    localOnly: Boolean = false,
 ): ComposerMentions =
     ComposerMentions(
         directory = chats.composerMentionDirectory(),
@@ -460,7 +461,7 @@ internal fun composerMentions(
             artifacts?.let { service ->
                 { keyword ->
                     service
-                        .mentionCandidates(keyword) {
+                        .mentionCandidates(keyword, localOnly) {
                             chats.value.confirmedThreads
                                 .asSequence()
                                 .filter { it.hidden != true }

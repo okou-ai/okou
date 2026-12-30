@@ -88,7 +88,7 @@ import {
 } from "@okouai/ui/components/ui/dialog";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { forkChatThread$ } from "../../signals/chat-page/chat-thread-fork.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -197,7 +197,7 @@ function ChatThreadReadMenuItem({
   const unread = useLastResolved(signals.unread$);
   const markUnread = useSet(signals.markUnread$);
   const markRead = useSet(markChatThreadRead$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // A muted chat never shows as unread, so the action would change nothing.
   if (muted) {
     return null;
@@ -208,7 +208,7 @@ function ChatThreadReadMenuItem({
       <DropdownMenuItem
         onClick={() => {
           detach(
-            markRead({ threadId: signals.threadId }, pageSignal),
+            markRead({ threadId: signals.threadId }, viewSignal),
             Reason.DomCallback,
           );
         }}
@@ -224,7 +224,7 @@ function ChatThreadReadMenuItem({
   return (
     <DropdownMenuItem
       onClick={() => {
-        detach(markUnread(pageSignal), Reason.DomCallback);
+        detach(markUnread(viewSignal), Reason.DomCallback);
       }}
     >
       <MessageSquareDot size={16} />
@@ -319,7 +319,7 @@ function ChatThreadPinMenuItems({
   const { t } = useTranslation();
   const isPinned = useGet(signals.pinned$);
   const togglePinned = useSet(signals.togglePinned$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const label = isPinned
     ? t(($) => {
         return $.chat.sidebar.unpin;
@@ -333,7 +333,7 @@ function ChatThreadPinMenuItems({
         aria-label={label}
         aria-keyshortcuts={shortcuts.toggleChatPin.ariaKeyShortcuts}
         onClick={() => {
-          detach(togglePinned(pageSignal), Reason.DomCallback);
+          detach(togglePinned(viewSignal), Reason.DomCallback);
         }}
       >
         {isPinned ? <PinOff size={16} /> : <Pin size={16} />}
@@ -353,7 +353,7 @@ function ChatThreadRenameMenuItem({
   const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const openRename = useSet(signals.openRename$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const label = t(($) => {
     return $.chat.actions.rename;
   });
@@ -363,7 +363,7 @@ function ChatThreadRenameMenuItem({
       aria-label={label}
       aria-keyshortcuts={shortcuts.rename.ariaKeyShortcuts}
       onClick={() => {
-        detach(openRename(pageSignal), Reason.DomCallback);
+        detach(openRename(viewSignal), Reason.DomCallback);
       }}
     >
       <Pencil size={16} />
@@ -492,7 +492,7 @@ function ChatThreadMenuItems({
   const requestDelete = useSet(signals.requestDelete$);
   const move = useSet(openProjectMembership$);
   const fork = useSet(forkChatThread$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
 
   return (
@@ -507,7 +507,7 @@ function ChatThreadMenuItems({
       <DropdownMenuItem
         onClick={() => {
           detach(
-            fork(signals.threadId, pageSignal, rootSignal),
+            fork(signals.threadId, viewSignal, rootSignal),
             Reason.DomCallback,
           );
         }}
@@ -969,14 +969,14 @@ function ChatThreadRenameDialogBody() {
   const closeRenameChatThreadDialog = useSet(closeRenameChatThreadDialog$);
   const setRenameDialogInput = useSet(setRenameDialogInput$);
   const submitRename = useSet(submitThreadRename$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function closeRenameDialog() {
     closeRenameChatThreadDialog();
   }
 
   function handleRename() {
-    detach(submitRename(pageSignal), Reason.DomCallback);
+    detach(submitRename(viewSignal), Reason.DomCallback);
   }
 
   return (
@@ -1097,10 +1097,10 @@ function DeleteChatThreadDialog() {
 function DeleteChatThreadDialogBody() {
   const setPendingDeleteThreadId = useSet(setPendingDeleteThreadId$);
   const confirmDeleteChatThread = useSet(confirmPendingDeleteChatThread$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function confirmDelete() {
-    detach(confirmDeleteChatThread(pageSignal), Reason.DomCallback);
+    detach(confirmDeleteChatThread(viewSignal), Reason.DomCallback);
   }
 
   function cancelDelete() {
@@ -1126,10 +1126,10 @@ export function ChatThreadDialogs() {
 
 function useSelectChatThreadFilter() {
   const selectFilter = useSet(selectChatThreadFilter$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (filter: ChatThreadFilter) => {
-    detach(selectFilter(filter, pageSignal), Reason.DomCallback);
+    detach(selectFilter(filter, viewSignal), Reason.DomCallback);
   };
 }
 
@@ -1291,10 +1291,10 @@ function useMarkAllReadMenuAction() {
   const [markReadLoadable, markWorkspaceThreadsRead] = useLoadableSet(
     markWorkspaceThreadsRead$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function onSelect() {
-    detach(markWorkspaceThreadsRead(pageSignal), Reason.DomCallback);
+    detach(markWorkspaceThreadsRead(viewSignal), Reason.DomCallback);
   }
 
   return {

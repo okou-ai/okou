@@ -13,7 +13,6 @@ import {
   workspaceModeEnabled$,
 } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
-import { activeRoute$ } from "../active-route.ts";
 import {
   createArtifactDirectory,
   catalogCategories,
@@ -34,8 +33,8 @@ import {
   panelSearchParams$,
   sidebarSection$,
   sidebarSearchParams$,
-  replaceSidebarParams$,
-  updatePanelParams$,
+  updateSidebarSearchParams$,
+  navigatePanel$,
 } from "../route.ts";
 import { onDomEventFn, onRef } from "../utils.ts";
 import {
@@ -169,7 +168,7 @@ export const setDirectoryOption$ = command(
     } else {
       params.set(key, value);
     }
-    set(replaceSidebarParams$, params);
+    set(updateSidebarSearchParams$, params);
   },
 );
 
@@ -227,7 +226,7 @@ export const searchDirectory$ = command(
         set(artifactSearch.cancel$);
       }
     }
-    set(replaceSidebarParams$, params);
+    set(updateSidebarSearchParams$, params);
   },
 );
 
@@ -245,8 +244,8 @@ export const revealHomeDirectory$ = command(
   },
 );
 
-// The workspace keeps both directories fresh even while the other one is
-// visible. Full directory pages already own their corresponding subscription.
+// The sidebar outlives page visits. Keep both catalogs current even while
+// a different directory is selected.
 export const setupWorkspaceSidebar$ = command(
   ({ get, set }, signal: AbortSignal) => {
     if (!get(workspaceModeEnabled$)) {
@@ -262,21 +261,16 @@ export const setupWorkspaceSidebar$ = command(
       }),
       { signal },
     );
-    const route = get(activeRoute$);
-    if (route !== "connectors") {
-      set(subscribeBuiltinConnectorChanges$, signal);
-    }
-    if (route !== "artifacts") {
-      set(
-        setAblyInvalidationLoop$,
-        {
-          scope: "member",
-          topic: artifactChangedTopic,
-          invalidations: [reloadCatalog$],
-        },
-        signal,
-      );
-    }
+    set(subscribeBuiltinConnectorChanges$, signal);
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        invalidations: [reloadCatalog$],
+      },
+      signal,
+    );
   },
 );
 
@@ -343,7 +337,7 @@ export const openDirectoryResource$ = command(
       return;
     }
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, panelParams(resource));
+    set(navigatePanel$, panelParams(resource));
   },
 );
 

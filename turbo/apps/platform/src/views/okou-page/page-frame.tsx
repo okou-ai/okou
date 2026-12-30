@@ -1,3 +1,4 @@
+import { PanelTabs } from "./panel-tabs.tsx";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -364,6 +365,7 @@ function SplitPane({
   const collapsed = useGet(panelCollapsed$);
   const visible = panel.open && !collapsed;
   const open = visible && !panel.overlay;
+  const showTabs = unified && open;
   const panes = paneClasses(open, unified, titlebar);
   const { animateEntry = true, fullscreen } = panel;
   const width = useGet(workspacePanelWidth$);
@@ -396,6 +398,7 @@ function SplitPane({
         <div
           data-testid="chat-thread-sidebar-pane"
           data-sidebar-layout-owner="panel"
+          tabIndex={showTabs ? -1 : undefined}
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
           className={cn(
             // Stretch every panel across the slot, even when its contents are short.
@@ -412,6 +415,7 @@ function SplitPane({
           {session && !panel.overlay && (
             <ViewLifetime value={session.signal}>
               {open && <span ref={ready} hidden />}
+              {showTabs && <PanelTabs />}
               {panel.content}
             </ViewLifetime>
           )}
