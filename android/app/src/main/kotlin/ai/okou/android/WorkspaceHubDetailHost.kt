@@ -283,19 +283,18 @@ internal fun WorkspaceHubDetailHost(
             val retainedOpeningMode = retainLivePageContent(interactive, frame.openingHubMode)
             val artifacts = models.artifacts.takeUnless { startupFailed }
             val artifactContent: @Composable () -> Unit = {
-                val hubQuoteHandler =
-                    artifacts?.let { artifactsModel ->
-                        rememberHubArtifactQuoteHandler(
-                            composer = models.composer,
-                            composerInput = inputs.composerInput,
-                            threadsState = inputs.threadsState,
-                            parseArtifact = artifactsModel::parseArtifact,
-                            onQuoteAccepted = { request ->
-                                state.platform.cancelNotificationRouting()
-                                conversationActions.openArtifactSourceFromHub(request)
-                            },
-                        )
-                    }
+                val hubQuoteHandler = artifacts?.let { artifactsModel ->
+                    rememberHubArtifactQuoteHandler(
+                        composer = models.composer,
+                        composerInput = inputs.composerInput,
+                        threadsState = inputs.threadsState,
+                        parseArtifact = artifactsModel::parseArtifact,
+                        onQuoteAccepted = { request ->
+                            state.platform.cancelNotificationRouting()
+                            conversationActions.openArtifactSourceFromHub(request)
+                        },
+                    )
+                }
                 ArtifactDetailPane(
                     model = artifacts,
                     page = previewVisit.page,
