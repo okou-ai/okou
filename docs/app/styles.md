@@ -994,8 +994,10 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   dialog trigger and the directory input. A focus ring must leave the text in place.
 - Align the collapse control and first switch on the icon column where the
   window controls allow. Keep the last action against the right inset.
-  The active button owns its label and fill. Keep its 32px icon slot and
-  10px trailing padding even when the label needs an ellipsis.
+  Slide one shared highlight as the labels expand and collapse. Keep its
+  edges aligned with the selected button at rest and respect reduced motion.
+  Keep the selected button's 32px icon slot and 10px trailing padding even
+  when the label needs an ellipsis.
   Use the quiet button's hover and press states for the other switches.
 - On desktop, use the toolbar **content** width. Below `@2xs` compact only
   inactive slots after the first switch. Below `@3xs` keep the filter visible
