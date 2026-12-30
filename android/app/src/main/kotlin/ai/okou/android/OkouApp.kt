@@ -298,8 +298,14 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    // The first queued reply can appear before the new chat has a confirmed thread ID.
-    host.conversationDebugVisibility(session.targets.modelVisible)
+    // Search and deep links can show workflow labels before the first chat is opened.
+    // Keep the shared switch read alive when a directory covers the conversation.
+    val workflowLabelsVisible =
+        state.hub.searchActive ||
+            state.hub.showingDirectWorkflow ||
+            state.showingDirectConnector ||
+            state.resourcesId != null
+    host.conversationDebugVisibility(session.targets.modelVisible || workflowLabelsVisible)
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(
