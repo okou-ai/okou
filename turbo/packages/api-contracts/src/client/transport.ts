@@ -148,9 +148,8 @@ export async function trpcRestFetchApi(
 }
 
 function responseStatusIsKnown(route: ClientRoute, status: number): boolean {
-  return "statuses" in route
-    ? Object.hasOwn(route.statuses, status)
-    : Object.hasOwn(route.responses, status);
+  const statuses = "statuses" in route ? route.statuses : route.responses;
+  return Object.hasOwn(statuses, status) || Object.hasOwn(statuses, "default");
 }
 
 function createClientMethod<R extends ClientRoute>(

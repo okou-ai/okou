@@ -243,7 +243,9 @@ test("connector-account-proxy-003 rejects mismatched identity, workspace, connec
       accounts.proxy({ params, headers: bdd.authenticate(other), body: pulls }),
       [404],
     );
-    expect(otherAccount.body.error.message).toBe("Connector account not found");
+    expect(otherAccount.body).toMatchObject({
+      error: { message: "Connector account not found" },
+    });
   }
   await accept(
     accounts.proxy({ params, headers: bdd.authenticate(owner), body: write }),
@@ -357,12 +359,14 @@ test("connector-account-proxy-006 falls back to the GitHub catalog permission wh
       );
     }),
   );
-  const response = await raw("/api/connector-accounts/" + id + "/proxy", {
-    method: "POST",
-    headers: { ...bdd.authenticate(owner), "content-type": "application/json" },
-    body: JSON.stringify(pulls),
-  });
-  expect(response.status).toBe(429);
+  const response = await accept(
+    accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: pulls,
+    }),
+    [429],
+  );
   expect(response.body).toStrictEqual({ message: "Rate limited" });
   expect(response.headers.get("retry-after")).toBe("12");
   expect(response.headers.get("cache-control")).toBe("no-store");
@@ -395,12 +399,10 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
         : HttpResponse.error();
     }),
   );
-  const redirect = await raw("/api/connector-accounts/" + id + "/proxy", {
-    method: "POST",
-    headers: { ...headers, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  expect(redirect.status).toBe(307);
+  const redirect = await accept(
+    accounts.proxy({ params: { connectionId: id }, headers, body }),
+    [307],
+  );
   expect(redirect.headers.has("location")).toBeFalsy();
   expect(redirect.headers.get("content-type")).toBe("application/octet-stream");
   expect(redirect.headers.get("x-content-type-options")).toBe("nosniff");
@@ -408,7 +410,9 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
     accounts.proxy({ params: { connectionId: id }, headers, body }),
     [502],
   );
-  expect(failed.body.error.message).toBe("Connector API request failed");
+  expect(failed.body).toMatchObject({
+    error: { message: "Connector API request failed" },
+  });
   expect(attempts).toBe(2);
 });
 
@@ -966,3 +970,49 @@ test.each([searchBase, searchBase + "/"])(
     ]);
   },
 );
+
+test("connector-account-proxy-021 preserves provider write statuses, empty bodies and errors through the contract client", async () => {
+  const owner = actor();
+  const { id } = await connect(owner, "github");
+  await enable(owner);
+  const headers = bdd.authenticate(owner);
+  const params = { connectionId: id };
+  const path = "/repos/owner/repo/labels";
+  const url = "https://api.github.com" + path;
+  server.use(
+    http.post(url, () => {
+      return HttpResponse.json({ id: 7 }, { status: 201 });
+    }),
+    http.delete(url + "/bug", () => {
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(url + "/bug", () => {
+      return HttpResponse.json({ message: "Not Found" }, { status: 404 });
+    }),
+  );
+  const created = await accept(
+    accounts.proxy({
+      headers,
+      params,
+      body: {
+        connectorSlug: "github",
+        method: "POST",
+        path,
+        body: { name: "bug" },
+      },
+    }),
+    [201],
+  );
+  expect(created.body).toStrictEqual({ id: 7 });
+  const label = { connectorSlug: "github", path: path + "/bug" };
+  const deleted = await accept(
+    accounts.proxy({ headers, params, body: { ...label, method: "DELETE" } }),
+    [204],
+  );
+  expect(deleted.body).toBeUndefined();
+  const missing = await accept(
+    accounts.proxy({ headers, params, body: { ...label, method: "GET" } }),
+    [404],
+  );
+  expect(missing.body).toStrictEqual({ message: "Not Found" });
+});

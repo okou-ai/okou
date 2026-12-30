@@ -54,7 +54,9 @@ export interface ResponseWithBody<TBody = unknown> {
 export type ResponseSchema<TBody = unknown> =
   ContractSchema<TBody> | ResponseWithBody<TBody>;
 
-export type ResponseMap = Record<number, ResponseSchema>;
+export type ResponseMap = Record<number, ResponseSchema> & {
+  readonly default?: ResponseSchema;
+};
 
 export interface AppRouteSpec {
   readonly method: HttpMethod;
@@ -118,9 +120,12 @@ type ResponseStatus<TKey> = TKey extends number
     : never;
 
 type ResponseUnion<TResponses extends ResponseMap> = {
-  readonly [Status in keyof TResponses]: Status extends number | `${number}`
+  readonly [Status in keyof TResponses]: Status extends
+    number | `${number}` | "default"
     ? {
-        readonly status: ResponseStatus<Status>;
+        readonly status: Status extends "default"
+          ? number
+          : ResponseStatus<Status>;
         readonly body: ResponseBody<TResponses[Status]>;
       }
     : never;
@@ -309,7 +314,8 @@ export function validateResponse<
   TResponse extends ResponseForValidation,
 >(args: { readonly appRoute: R; readonly response: TResponse }): TResponse {
   const response = args.response;
-  const schema = args.appRoute.responses[response.status];
+  const { responses } = args.appRoute;
+  const schema = responses[response.status] ?? responses.default;
   if (!schema) {
     return args.response;
   }

@@ -16,7 +16,7 @@ interface ClientRouteBase {
 
 export type ClientRoute = ClientRouteBase &
   (
-    | { readonly statuses: Readonly<Record<number, true>> }
+    | { readonly statuses: Readonly<Record<number, true> & { default?: true }> }
     | { readonly responses: AppRoute["responses"] }
   );
 
@@ -25,7 +25,9 @@ export type ClientRouter = Record<string, ClientRoute>;
 type StatusOf<TRoute extends AppRoute> = NonNullable<
   TRoute["__types"]
 >["response"] extends { readonly status: infer Status extends number }
-  ? Status
+  ? number extends Status
+    ? keyof TRoute["responses"]
+    : Status
   : never;
 
 export type ClientDescriptor<TContract extends AppRouter> = {

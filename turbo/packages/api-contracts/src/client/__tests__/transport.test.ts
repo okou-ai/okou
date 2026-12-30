@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { number, object, string } from "zod";
 import {
   initClient as initContractClient,
@@ -6,6 +6,7 @@ import {
   validateResponse,
 } from "../../contracts/trpc-contract";
 import { initClient, trpcRestFetchApi } from "../transport";
+import { connectorAccountsContract } from "../connector-accounts";
 import type { ApiFetcherArgs, ClientDescriptor } from "../types";
 
 const c = initContract();
@@ -190,6 +191,46 @@ const validationDescriptor: ClientDescriptor<typeof validationContract> = {
 };
 
 describe("response validation compatibility", () => {
+  it("preserves provider errors through the generated proxy descriptor in strict mode", async () => {
+    const upstream = {
+      ...result,
+      status: 502,
+      body: { message: "Bad Gateway" },
+    };
+    const client = initClient(connectorAccountsContract, {
+      baseUrl: "https://api.example.test/",
+      throwOnUnknownStatus: true,
+      api: async () => {
+        return upstream;
+      },
+    });
+    const response = await client.proxy({
+      params: { connectionId: "00000000-0000-4000-8000-000000276861" },
+      headers: {},
+      body: { connectorSlug: "github", method: "GET", path: "/user" },
+    });
+    expectTypeOf(response.status).toEqualTypeOf<number>();
+    expectTypeOf(response.body).toBeUnknown();
+    expect(response).toStrictEqual(upstream);
+  });
+
+  it("uses the default schema only for statuses without a specific response", () => {
+    const routes = c.router({
+      get: {
+        method: "GET",
+        path: "/result",
+        responses: { 200: number(), default: string().transform(Number) },
+      },
+    });
+    const appRoute = routes.get;
+    expect(
+      validateResponse({ appRoute, response: { status: 200, body: 7 } }).body,
+    ).toBe(7);
+    expect(
+      validateResponse({ appRoute, response: { status: 201, body: "8" } }).body,
+    ).toBe(8);
+  });
+
   it("requires a validation callback when descriptor validation is requested", () => {
     expect(() => {
       return initClient(validationDescriptor, {

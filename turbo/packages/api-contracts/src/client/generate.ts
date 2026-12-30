@@ -174,11 +174,6 @@ function renderNamedImport(
 function renderRoutes(contract: AppRouter): string[] {
   const lines: string[] = [];
   for (const [name, route] of Object.entries(contract)) {
-    const statuses = Object.keys(route.responses)
-      .map(Number)
-      .sort((left, right) => {
-        return left - right;
-      });
     lines.push(
       `  ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: {`,
       `    method: ${JSON.stringify(route.method)},`,
@@ -188,8 +183,9 @@ function renderRoutes(contract: AppRouter): string[] {
       lines.push(`    contentType: ${JSON.stringify(route.contentType)},`);
     }
     lines.push("    statuses: {");
-    for (const status of statuses) {
-      lines.push(`      ${String(status)}: true,`);
+    // Integer keys are enumerated in ascending order, before the optional default.
+    for (const status of Object.keys(route.responses)) {
+      lines.push(`      ${status}: true,`);
     }
     lines.push("    },", "  },");
   }

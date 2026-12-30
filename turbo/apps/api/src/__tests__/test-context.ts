@@ -63,13 +63,19 @@ function formatBody(body: unknown): string {
   return JSON.stringify(body) ?? String(body);
 }
 
+// A provider response has a numeric status instead of a closed union.
+type AcceptedResponse<
+  T extends { status: number },
+  S extends number,
+> = number extends T["status"] ? T & { status: S } : Extract<T, { status: S }>;
+
 export async function accept<
   TResponse extends { status: number; body: unknown },
   TStatus extends TResponse["status"] & number,
 >(
   promise: Promise<TResponse>,
   statuses: readonly TStatus[],
-): Promise<Extract<TResponse, { status: TStatus }>> {
+): Promise<AcceptedResponse<TResponse, TStatus>> {
   const result = await promise;
   if (!(statuses as readonly number[]).includes(result.status)) {
     expect(
@@ -80,7 +86,7 @@ export async function accept<
     ).toContain(result.status as TStatus);
   }
 
-  return result as Extract<TResponse, { status: TStatus }>;
+  return result as AcceptedResponse<TResponse, TStatus>;
 }
 
 export function testContext(): TestContext {

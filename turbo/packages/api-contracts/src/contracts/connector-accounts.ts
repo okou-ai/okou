@@ -260,16 +260,9 @@ export const connectorAccountsContract = c.router({
     headers: authHeadersSchema,
     pathParams: connectorAccountPathParamsSchema,
     body: connectorAccountProxyBodySchema,
-    // Local errors use the API schema. Upstream responses pass through with
-    // their own status and body, including errors from the provider.
-    responses: {
-      200: c.type<unknown>(),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      502: apiErrorSchema,
-    },
+    // A provider can return any status, including the same status as a
+    // local error with an entirely different body.
+    responses: { default: c.type<unknown>() },
     summary:
       "Call the selected account's provider API with current connector permissions",
   },
