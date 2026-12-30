@@ -37,6 +37,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  ShortcutTooltipGroup,
   TooltipHint,
   cn,
 } from "@okouai/ui";
@@ -531,11 +532,12 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
   const { t } = useTranslation();
 
   const open = useSet(openProjectEditor$);
-
+  const { newProject } = GLOBAL_KEYBOARD_SHORTCUTS;
+  const enabled = newProject.isEnabled();
   const label = t(($) => {
     return $.projects.create;
   });
-  return (
+  const trigger = (
     <Button
       type="button"
       variant="quiet"
@@ -547,7 +549,8 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
       )}
       data-project-create=""
       aria-label={label}
-      showTooltip
+      aria-keyshortcuts={enabled ? newProject.ariaKeyShortcuts : undefined}
+      showTooltip={!enabled}
       tooltipSide="bottom"
       onClick={() => {
         return open();
@@ -555,5 +558,10 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
     >
       <FolderPlus />
     </Button>
+  );
+  return enabled ? (
+    <ShortcutTooltipGroup items={[{ shortcut: newProject.binding, trigger }]} />
+  ) : (
+    trigger
   );
 }

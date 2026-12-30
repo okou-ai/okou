@@ -239,13 +239,23 @@ async function checkApplicationMenu(win) {
   await wc.executeJavaScript(`
     const menu = window.okouDesktop.applicationMenu;
     const actions = [];
-    const stopMenu = menu.subscribe(action => {
+    const onCommand = action => {
       actions.push(action);
       if (action === "toggleChatList") menu.setChatList("hidden");
-    });
+    };
+    void menu.subscribe(onCommand);
   `);
   waitingFor("application menu initial chat:menu-state");
   await connected;
+  assert.equal(menuItem("newChat").enabled, true);
+  assert.equal(menuItem("newProject").enabled, false);
+  const capable = once(electron.ipcMain, "chat:menu-state");
+  waitingFor("application menu project subscription");
+  await wc.executeJavaScript(
+    "void menu.subscribe(onCommand, {newProject:true});",
+  );
+  waitingFor("application menu project chat:menu-state");
+  await capable;
   const visible = once(electron.ipcMain, "chat:menu-state");
   waitingFor("application menu setChatList");
   await wc.executeJavaScript('menu.setChatList("shown")');
@@ -257,8 +267,11 @@ async function checkApplicationMenu(win) {
   assert.equal(menuItem("updates").enabled, true);
   const hidden = once(electron.ipcMain, "chat:menu-state");
   assert.ok(!menuItem("searchWorkspace").accelerator);
+  assert.equal(menuItem("newChat").accelerator, "Command+N");
+  assert.equal(menuItem("newProject").accelerator, "Shift+Command+N");
   const commands = [
     "newChat",
+    "newProject",
     "searchWorkspace",
     "showShortcuts",
     "toggleChatList",
@@ -306,6 +319,7 @@ async function checkApplicationMenu(win) {
   waitingFor("application menu popup focus");
   await focused;
   assert.equal(menuItem("newChat").enabled, false);
+  assert.equal(menuItem("newProject").enabled, false);
   assert.equal(copy.enabled, false);
   assert.equal(menuItem("refresh").enabled, false);
   const closed = once(popup, "closed");

@@ -65,8 +65,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.LocalCodingAgents]: {
     maintainer: "ethan@okou.ai",
     description: "Show Agent sessions above the home composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",

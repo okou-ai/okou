@@ -33,7 +33,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { mockNow, now } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { initSentry, setupSentryLogger } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
@@ -560,9 +560,11 @@ function mockLiveDiagnostics(
     send: (frame: LiveRunDiagnostics) => void,
     disconnect: () => void,
   ) => void,
+  relayWakeRequested?: boolean,
 ) {
   return mockTunnelNode(context, {
     nodeId: RUN_THREAD_ID,
+    relayWakeRequested,
     threadRun:
       typeof run === "string"
         ? () => {
@@ -661,27 +663,38 @@ function speedSample(value: number) {
 }
 
 const dialTimeoutError = "iroh-wasm QUIC connect failed: timed out";
-const timeoutReport = {
-  message: "QUIC connection timed out while opening live Run diagnostics",
-  context: {
-    level: "error",
-    tags: {
-      "tunnel.phase": "quic_connect",
-      "tunnel.service": "svc:agent:context",
+const timeoutMessage =
+  "QUIC connection timed out while opening live Run diagnostics";
+
+function timeoutReport(tunnel: Record<string, unknown>) {
+  return {
+    message: timeoutMessage,
+    context: {
+      level: "error",
+      tags: {
+        "tunnel.phase": "quic_connect",
+        "tunnel.service": "svc:agent:context",
+      },
+      contexts: { tunnel },
     },
-  },
-} as const;
+  };
+}
+
 const dialFailures = [
   {
     reason: "timeout",
     error: dialTimeoutError,
-    expectedReports: [timeoutReport],
+    expectedReports: (tunnel: Record<string, unknown>) => {
+      return [timeoutReport(tunnel)];
+    },
   },
   {
     reason: "peer refusal",
     error:
       "iroh-wasm QUIC connect failed: aborted by peer: the server refused to accept a new connection",
-    expectedReports: [],
+    expectedReports: () => {
+      return [];
+    },
   },
 ] as const;
 
@@ -692,7 +705,7 @@ function captureDiagnosticsReports() {
   const errors = vi.spyOn(console, "error");
   const original = errors.getMockImplementation();
   errors.mockImplementation((...args) => {
-    if (!args.includes(timeoutReport.message)) {
+    if (!args.includes(timeoutMessage)) {
       original?.(...args);
     }
   });
@@ -703,14 +716,20 @@ test.each(dialFailures)(
   "a statistics dial $reason stops loading until the user opens a fresh subscription",
   async ({ error, expectedReports }) => {
     const reports = captureDiagnosticsReports();
+    mockMonotonicNow(100, context.signal);
     const run = crypto.randomUUID();
     const events = [input(run, 1, "Read logs"), output(run, 2, "Reading logs")];
     const network = context.mocks.browser.networkState(true);
     let tickets = 0;
-    const node = mockLiveDiagnostics(() => {
-      tickets++;
-      return run;
-    }, speedSample(35));
+    const node = mockLiveDiagnostics(
+      () => {
+        tickets++;
+        return run;
+      },
+      speedSample(35),
+      undefined,
+      false,
+    );
     const dial = node.stallNextDial();
     await show(events, [run]);
     const pane = transcript(await screen.findByText("Reading logs"));
@@ -720,6 +739,7 @@ test.each(dialFailures)(
     await dial.started;
     expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
 
+    mockMonotonicNow(30_100, context.signal);
     dial.reject(error);
     await panel.findByText("Live statistics are unavailable.");
     expect(panel.queryByRole("status", { name: "Loading" })).toBeNull();
@@ -739,7 +759,14 @@ test.each(dialFailures)(
     await user.click(await findEnabledButton("Thinking...", pane));
     await within(await screen.findByRole("dialog")).findByText("35.0 t/s");
     expect(tickets).toBe(2);
-    expect(reports).toMatchObject(expectedReports);
+    expect(reports).toMatchObject(
+      expectedReports({
+        run_id: run,
+        dial_ms: 30_000,
+        relay_candidate_count: 1,
+        relay_wake_requested: false,
+      }),
+    );
   },
 );
 
@@ -781,9 +808,14 @@ test.each(dialFailures)(
     const network = context.mocks.browser.networkState(true);
     const run = crypto.randomUUID();
     const connected = context.mocks.deferred<() => void>();
-    const node = mockLiveDiagnostics(run, speedSample(18), (_send, close) => {
-      connected.resolve(close);
-    });
+    const node = mockLiveDiagnostics(
+      run,
+      speedSample(18),
+      (_send, close) => {
+        connected.resolve(close);
+      },
+      true,
+    );
     await show(
       [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
       [run],
@@ -807,7 +839,9 @@ test.each(dialFailures)(
     dial.reject(error);
     await panel.findByText("Live statistics are unavailable.");
     expect(panel.getByText("18.0 t/s")).toBeInTheDocument();
-    expect(reports).toMatchObject(expectedReports);
+    expect(reports).toMatchObject(
+      expectedReports({ run_id: run, relay_wake_requested: true }),
+    );
   },
 );
 
@@ -1342,7 +1376,7 @@ test("a timeout while reconnecting replaces the pause notice in live statistics"
   expect(panel.queryByText("Live updates paused")).toBeNull();
   expect(reports).toMatchObject([
     { type: "exception", error: { name: "NodeSubscriptionError" } },
-    timeoutReport,
+    timeoutReport({ relay_wake_requested: null }),
   ]);
 });
 

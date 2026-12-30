@@ -168,6 +168,54 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   ).resolves.toBeInTheDocument();
 });
 
+test("New chat keeps the unpinned panel and the current sidebar in the link and on click", async () => {
+  const query = "?sb_type=chats&pnl_type=connector&pnl_connectorSlug=github";
+  await openWorkspace(threadPath + query + "&view=all#notes");
+  await within(panel()).findByRole("heading", { name: "GitHub" });
+  const link = await findFastControl("link", /^New chat/);
+  expect(link).toHaveAttribute("href", "/" + query);
+  click(link);
+  await waitFor(() => {
+    expect(location.pathname + location.search + location.hash).toBe(
+      "/" + query,
+    );
+  });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+  expect(
+    within(panel()).getByRole("heading", { name: "GitHub" }),
+  ).toBeInTheDocument();
+});
+
+test("Command-Shift-O from Skills starts a fresh chat with the current directory and panel", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await openWorkspace(
+    threadPath + "?settings=preference&sb_type=devices&sb_search=Spare",
+  );
+  const settings = await screen.findByRole("dialog");
+  click(await findFastControl("link", "Skills", settings));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/workflows");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  const directoryAndPanel = location.search;
+  fireEvent.keyDown(document, {
+    key: "O",
+    code: "KeyO",
+    metaKey: true,
+    shiftKey: true,
+  });
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + directoryAndPanel);
+  });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Search devices")).toHaveValue("Spare");
+  expect(
+    within(panel()).getByRole("heading", { name: "Spare Mac" }),
+  ).toBeInTheDocument();
+});
+
 test("The sidebar owns the directories while the pinned guide follows the current chat", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   await openWorkspace("/");

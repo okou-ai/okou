@@ -97,6 +97,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     [FeatureSwitchKey.GeminiAntigravity, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

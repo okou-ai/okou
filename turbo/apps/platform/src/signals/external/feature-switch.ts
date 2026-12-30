@@ -84,6 +84,9 @@ export const artifactOpenInGoogleDrive$ = computed((get) => {
 export const unifiedBuildHome$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });
+export const localCodingAgentsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
+});
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const pending = get(featureSwitches$);

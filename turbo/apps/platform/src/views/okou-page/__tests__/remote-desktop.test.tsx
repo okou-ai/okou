@@ -2533,11 +2533,7 @@ test("Devices manages pairing and a single computer never gets a separate home s
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   arrangeDesktop({ ids: [], requests: [], agent: true });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-  });
+  await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
   peer.offline();
   click(await findFastControl("button", "Agent sessions · Build Mac"));
@@ -2587,11 +2583,7 @@ test("home merges computers, updates status and opens only the selected Agent in
   context.mocks.browser.visibilityState("visible");
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [], requests, agent: true });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-  });
+  await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
   await desk.pair("Desk");
   await relay.home();

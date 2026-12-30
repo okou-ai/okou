@@ -1619,6 +1619,15 @@ relay credential changes. Registration requires an unbound Run. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
+On a state update the sandbox can include `irohTransport.relayStatus`.
+Its `connectedIndex` is the zero-based position of a connected home in
+that request's `relayUrls`, or null if none of the advertised relays was
+connected at sampling time. An omitted status means unknown. The API adds
+`run_id` and `relay_state` to the existing `request_lifecycle` record and
+resolves `relay_region` from its authorized directory. It never
+stores this observation or uses it for routing. A connection can become
+ready after the snapshot without another address update.
+
 Registration returns the node and Run IDs, verification keys, subject, relay
 credentials and `v3Channel`. Send the registered `endpointId` to
 `POST /api/node-tunnel/v3/realtime-token` for Ably presence and subscription
@@ -1633,6 +1642,14 @@ seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.
 The receiver verifies those claims on admission and renewal. Built-in
 Context and custom agent sessions stay bound to their individual publishers.
+
+When both address lists are empty, the API publishes a relay wake and
+records `relay_wake_published` with the Run ID. A browser grant can include
+`target.relayWakeRequested` to identify that decision for this dial.
+Publication alone cannot confirm delivery. On a QUIC timeout, the browser
+reports the Run ID, elapsed dial time, relay candidate count and wake
+decision (unknown if omitted). The sandbox's home region does not identify
+the path taken by the browser.
 
 The Guest's existing child owns one in-memory key and the device host's relay
 and address watchers. It never starts a device loopback adapter. Only
