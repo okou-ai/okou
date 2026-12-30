@@ -111,7 +111,8 @@ function SidebarSwitches() {
             className={cn(
               "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
               "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
-              "aria-pressed:text-foreground hover:bg-transparent active:bg-transparent",
+              selected &&
+                "text-foreground hover:bg-transparent active:bg-transparent",
               "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
             )}
             aria-pressed={selected}
