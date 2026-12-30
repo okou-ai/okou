@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use serde_json::Value;
@@ -9,51 +9,66 @@ use uuid::Uuid;
 use super::{Result, scan, skip, text};
 
 pub(super) fn select(path: &Path, out: &mut File, limit: u64) -> Result<()> {
-    // Only a boundary in the last 'limit' bytes could fit. Start one byte
-    // earlier so a boundary exactly at the limit is included.
+    // Start one byte early to include a retained record exactly at the limit.
     let mut reader = BufReader::new(File::open(path)?);
     let before = reader.get_ref().metadata()?.len() - limit - 1;
     reader.seek(SeekFrom::Start(before))?;
     let base = before + reader.skip_until(b'\n')? as u64;
     let mut latest = Err(skip("no_compact_boundary"));
-    scan(&mut reader, |offset, _, record| {
+    scan(&mut reader, |offset, line, record| {
         if record.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
-            latest = Generation::start(base + offset, record);
-        } else if let Ok(generation) = &mut latest
-            && let Err(error) = generation.append(record)
-        {
-            latest = Err(error);
+            latest = Boundary::parse(base + offset, line.len() as u64, record);
         }
         Ok(())
     })?;
-    let generation = latest?;
-    if generation.needs_summary || generation.tools.values().any(|completed| !completed) {
-        return Err(skip("incomplete_generation"));
-    }
-    reader.seek(SeekFrom::Start(generation.offset))?;
+    let boundary = latest?;
+    let mut history = History::default();
+    let start = if let Some((_, preserved)) = &boundary.preserved {
+        // Resolve only the latest cut. Re-scanning the bounded window avoids
+        // indexing every message or retaining its contents in memory.
+        reader.seek(SeekFrom::Start(base))?;
+        let prefix = reader.by_ref().take(boundary.offset - base);
+        base + preserved.validate(prefix, &mut history)?
+    } else {
+        boundary.offset
+    };
+    reader.seek(SeekFrom::Start(boundary.end))?;
+    history.validate_suffix(&mut reader, &boundary)?;
+    reader.seek(SeekFrom::Start(start))?;
     io::copy(&mut reader, out)?;
     Ok(())
 }
 
-struct Generation {
+struct Boundary {
     offset: u64,
-    needs_summary: bool,
-    seen: HashSet<Uuid>,
-    tools: HashMap<String, bool>,
+    end: u64,
+    id: Uuid,
+    preserved: Option<(Uuid, Preserved)>,
+}
+
+enum Preserved {
+    Messages(HashMap<Uuid, usize>),
+    Segment { head: Uuid, tail: Uuid },
 }
 
 fn uuid(record: &Value, key: &str) -> Result<Uuid> {
-    Uuid::parse_str(text(record, key)?).map_err(|_| skip("invalid_uuid"))
+    parse_uuid(text(record, key)?)
 }
 
-impl Generation {
-    fn start(offset: u64, record: &Value) -> Result<Self> {
+fn parse_uuid(value: &str) -> Result<Uuid> {
+    let id = Uuid::parse_str(value).map_err(|_| skip("invalid_uuid"))?;
+    // Claude looks up the literal UUID string when relinking messages.
+    if id.hyphenated().encode_lower(&mut Uuid::encode_buffer()) != value {
+        return Err(skip("invalid_uuid"));
+    }
+    Ok(id)
+}
+
+impl Boundary {
+    fn parse(offset: u64, len: u64, record: &Value) -> Result<Self> {
         if text(record, "type")? != "system"
             || record.get("parentUuid") != Some(&Value::Null)
             || record.get("isSidechain") != Some(&Value::Bool(false))
-            || record
-                .pointer("/compactMetadata/preservedSegment")
-                .is_some_and(|v| !v.is_null())
         {
             return Err(skip("unsupported_boundary"));
         }
@@ -61,37 +76,185 @@ impl Generation {
         text(record, "sessionId")?;
         text(record, "version")?;
         uuid(record, "logicalParentUuid")?;
+        let preserved = if let Some(list) = record
+            .pointer("/compactMetadata/preservedMessages")
+            .filter(|v| !v.is_null())
+        {
+            let ids = list
+                .get("uuids")
+                .and_then(Value::as_array)
+                .filter(|ids| !ids.is_empty())
+                .ok_or_else(|| skip("invalid_preserved_messages"))?;
+            let mut order = HashMap::new();
+            for (index, raw) in ids.iter().enumerate() {
+                let id = parse_uuid(raw.as_str().ok_or_else(|| skip("invalid_uuid"))?)?;
+                if order.insert(id, index).is_some() {
+                    return Err(skip("invalid_preserved_messages"));
+                }
+            }
+            Some((uuid(list, "anchorUuid")?, Preserved::Messages(order)))
+        } else if let Some(segment) = record
+            .pointer("/compactMetadata/preservedSegment")
+            .filter(|v| !v.is_null())
+        {
+            Some((
+                uuid(segment, "anchorUuid")?,
+                Preserved::Segment {
+                    head: uuid(segment, "headUuid")?,
+                    tail: uuid(segment, "tailUuid")?,
+                },
+            ))
+        } else {
+            None
+        };
         Ok(Self {
             offset,
-            needs_summary: true,
-            seen: HashSet::from([uuid(record, "uuid")?]),
-            tools: HashMap::new(),
+            end: offset + len,
+            id: uuid(record, "uuid")?,
+            preserved,
         })
     }
+}
 
-    fn append(&mut self, record: &Value) -> Result<()> {
-        let kind = text(record, "type")?;
-        if self.needs_summary {
-            if kind != "user" || record.get("isCompactSummary") != Some(&Value::Bool(true)) {
-                return Err(skip("missing_summary"));
+impl Preserved {
+    fn validate(&self, prefix: impl BufRead, history: &mut History) -> Result<u64> {
+        let mut start = None;
+        let mut previous = None;
+        let mut matched = 0;
+        scan(prefix, |offset, _, record| {
+            if record.get("uuid").is_none() {
+                return Ok(());
             }
-            text(record, "sessionId")?;
-            text(
-                record
-                    .get("message")
-                    .ok_or_else(|| skip("missing_summary"))?,
-                "content",
-            )?;
-            self.needs_summary = false;
-        }
-        if (matches!(kind, "assistant" | "user" | "attachment" | "system")
-            || record.get("uuid").is_some()
-            || record.get("parentUuid").is_some())
-            && (!self.seen.contains(&uuid(record, "parentUuid")?)
-                || !self.seen.insert(uuid(record, "uuid")?))
-        {
+            // Unrelated history before the cut need not use today's UUID format.
+            let id = match uuid(record, "uuid") {
+                Err(_) if start.is_none() => return Ok(()),
+                result => result?,
+            };
+            // Claude relinks each listed UUID in list order, independent of file
+            // order. For a legacy segment only the head gets a new parent.
+            let position = match self {
+                Self::Messages(order) => order.get(&id).copied(),
+                Self::Segment { head, tail } => match previous {
+                    None => (id == *head).then_some(0),
+                    Some(parent) if parent == *tail => None,
+                    Some(parent) if uuid(record, "parentUuid")? == parent => Some(matched),
+                    Some(_) => return Err(skip("broken_ancestry")),
+                },
+            };
+            if position.is_some() {
+                start.get_or_insert(offset);
+            }
+            if start.is_some()
+                && (!history.before_summary.insert(id)
+                    || record.get("subtype").and_then(Value::as_str) == Some("compact_boundary"))
+            {
+                return Err(skip("invalid_preserved_messages"));
+            }
+            let Some(position) = position else {
+                return Ok(());
+            };
+            let kind = text(record, "type")?;
+            if !is_message(kind) || record.get("isSidechain") == Some(&Value::Bool(true)) {
+                return Err(skip("invalid_preserved_messages"));
+            }
+            previous = Some(id);
+            matched += 1;
+            history.check_message(record, kind, position)
+        })?;
+        let complete = match self {
+            Self::Messages(ids) => matched == ids.len(),
+            Self::Segment { tail, .. } => previous == Some(*tail),
+        };
+        start
+            .filter(|_| complete)
+            .ok_or_else(|| skip("incomplete_preserved_messages"))
+    }
+}
+
+fn is_message(kind: &str) -> bool {
+    matches!(kind, "assistant" | "user" | "attachment" | "system")
+}
+
+#[derive(Default)]
+struct History {
+    before_summary: HashSet<Uuid>,
+    tools: HashMap<String, ToolPair>,
+}
+
+#[derive(Default)]
+struct ToolPair {
+    call: Option<usize>,
+    result: Option<usize>,
+}
+
+impl ToolPair {
+    fn complete(&self) -> bool {
+        matches!((self.call, self.result), (Some(call), Some(result)) if call < result)
+    }
+}
+
+impl History {
+    fn validate_suffix(&mut self, input: impl BufRead, boundary: &Boundary) -> Result<()> {
+        if !self.before_summary.insert(boundary.id) {
             return Err(skip("broken_ancestry"));
         }
+        // Attachments can form a chain from the boundary to the summary.
+        // Later messages must descend from the summary, never bypass it.
+        let mut previous = boundary.id;
+        let mut descendants = HashSet::new();
+        scan(input, |_, _, record| {
+            let kind = text(record, "type")?;
+            if !is_message(kind)
+                && record.get("uuid").is_none()
+                && record.get("parentUuid").is_none()
+            {
+                return Ok(());
+            }
+            let parent = uuid(record, "parentUuid")?;
+            let id = uuid(record, "uuid")?;
+            if self.before_summary.contains(&id) {
+                return Err(skip("broken_ancestry"));
+            }
+            if descendants.is_empty() {
+                if parent != previous || record.get("isSidechain") == Some(&Value::Bool(true)) {
+                    return Err(skip("broken_ancestry"));
+                }
+                if kind == "attachment" {
+                    self.before_summary.insert(id);
+                    previous = id;
+                    return Ok(());
+                }
+                if kind != "user" || record.get("isCompactSummary") != Some(&Value::Bool(true)) {
+                    return Err(skip("missing_summary"));
+                }
+                text(record, "sessionId")?;
+                text(
+                    record
+                        .get("message")
+                        .ok_or_else(|| skip("missing_summary"))?,
+                    "content",
+                )?;
+                if let Some((anchor, _)) = &boundary.preserved
+                    && *anchor != boundary.id
+                    && *anchor != id
+                {
+                    return Err(skip("invalid_preserved_anchor"));
+                }
+            } else if !descendants.contains(&parent) {
+                return Err(skip("broken_ancestry"));
+            }
+            if !descendants.insert(id) {
+                return Err(skip("broken_ancestry"));
+            }
+            self.check_message(record, kind, self.before_summary.len() + descendants.len())
+        })?;
+        if descendants.is_empty() || !self.tools.values().all(ToolPair::complete) {
+            return Err(skip("incomplete_generation"));
+        }
+        Ok(())
+    }
+
+    fn check_message(&mut self, record: &Value, kind: &str, position: usize) -> Result<()> {
         if !matches!(kind, "assistant" | "user") {
             return Ok(());
         }
@@ -104,26 +267,20 @@ impl Generation {
             _ => return Err(skip("invalid_message")),
         };
         for block in blocks {
-            match text(block, "type")? {
+            let slot = match text(block, "type")? {
                 "tool_use" if kind == "assistant" => {
-                    if self
-                        .tools
-                        .insert(text(block, "id")?.to_owned(), false)
-                        .is_some()
-                    {
-                        return Err(skip("duplicate_tool_use"));
-                    }
+                    let id = text(block, "id")?;
+                    &mut self.tools.entry(id.to_owned()).or_default().call
                 }
                 "tool_result" if kind == "user" => {
-                    let completed = self
-                        .tools
-                        .get_mut(text(block, "tool_use_id")?)
-                        .filter(|done| !**done)
-                        .ok_or_else(|| skip("unpaired_tool_result"))?;
-                    *completed = true;
+                    let id = text(block, "tool_use_id")?;
+                    &mut self.tools.entry(id.to_owned()).or_default().result
                 }
                 "tool_use" | "tool_result" => return Err(skip("invalid_tool_role")),
-                _ => {}
+                _ => continue,
+            };
+            if slot.replace(position).is_some() {
+                return Err(skip("duplicate_tool_block"));
             }
         }
         Ok(())

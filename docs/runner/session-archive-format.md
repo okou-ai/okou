@@ -92,8 +92,13 @@ The exporter keeps the canonical filename, native encoding, identity and mtime.
 It repeats `SessionSource::copy_to` on the result and checks the limit before
 emitting archive bytes.
 
-- Claude Code retains the latest compact boundary, linked summary and subsequent
-  history with resolvable UUID parents and complete tool pairs.
+- Claude Code retains the latest compact boundary, the linked attachments and
+  summary, and subsequent history. When the boundary references earlier
+  messages, the cut starts at the first required record and keeps all bytes
+  through EOF. Claude relinks the ordered `preservedMessages.uuids` at the
+  summary or boundary. Without that list, a `preservedSegment` must have an
+  intact parent chain from head to tail. Missing references, broken ancestry,
+  incomplete tool pairs or a span outside the byte limit prevent export.
 - Codex retains the canonical header, the entire turn containing the latest
   native replacement history and all subsequent records. Native zstd rollouts
   are decoded and re-encoded as streams.

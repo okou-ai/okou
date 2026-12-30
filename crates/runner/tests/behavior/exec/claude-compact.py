@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -10,14 +11,20 @@ from pathlib import Path
 session_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 boundary_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 summary_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+old_id = "11111111-1111-4111-8111-111111111111"
+reply_id = "22222222-2222-4222-8222-222222222222"
+prompt_id = "33333333-3333-4333-8333-333333333333"
+date_id = "44444444-4444-4444-8444-444444444444"
 requests = []
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("content-length", "0"))
-        self.rfile.read(length)
-        requests.append(self.path)
+        payload = self.rfile.read(length)
+        if self.path.split("?")[0] == "/v1/messages":
+            messages = json.loads(payload)["messages"]
+            requests.append(re.findall(r"PROBE_[A-Z]+", json.dumps(messages)))
         body = json.dumps(
             {
                 "type": "error",
@@ -94,79 +101,111 @@ with tempfile.TemporaryDirectory(prefix="claude-compact-smoke-") as root:
             ["/usr/local/bin/claude", "--version"],
             text=True,
         ).split()[0]
+        common = {
+            "isSidechain": False,
+            "userType": "external",
+            "cwd": "/home/user/workspace",
+            "sessionId": session_id,
+            "version": version,
+            "gitBranch": "",
+        }
         records = [
             {
+                "type": "user",
+                "uuid": old_id,
                 "parentUuid": None,
-                "isSidechain": False,
-                "userType": "external",
-                "cwd": "/home/user/workspace",
-                "sessionId": session_id,
-                "version": version,
-                "gitBranch": "",
+                "message": {"role": "user", "content": "PROBE_OLD"},
+            },
+            {
+                "type": "assistant",
+                "uuid": reply_id,
+                "parentUuid": old_id,
+                "message": {
+                    "id": "msg_synthetic",
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "PROBE_REPLY"}],
+                },
+            },
+            {
+                "type": "user",
+                "uuid": prompt_id,
+                "parentUuid": reply_id,
+                "message": {"role": "user", "content": "PROBE_PROMPT"},
+            },
+            {
                 "type": "system",
                 "subtype": "compact_boundary",
                 "content": "Conversation compacted",
                 "isMeta": False,
                 "uuid": boundary_id,
-                "timestamp": "2026-01-01T00:00:00.000Z",
-                "logicalParentUuid": (
-                    "11111111-1111-4111-8111-111111111111"
-                ),
-                "compactMetadata": {"trigger": "auto", "preTokens": 100},
+                "parentUuid": None,
+                "logicalParentUuid": prompt_id,
+                "compactMetadata": {
+                    "trigger": "auto",
+                    "preTokens": 100,
+                    "preservedMessages": {
+                        "anchorUuid": summary_id,
+                        "uuids": [reply_id, prompt_id],
+                    },
+                    "preservedSegment": {
+                        "anchorUuid": summary_id,
+                        "headUuid": reply_id,
+                        "tailUuid": prompt_id,
+                    },
+                },
             },
             {
+                "type": "attachment",
+                "uuid": date_id,
                 "parentUuid": boundary_id,
-                "isSidechain": False,
-                "userType": "external",
-                "cwd": "/home/user/workspace",
-                "sessionId": session_id,
-                "version": version,
-                "gitBranch": "",
+                "attachment": {"type": "date", "date": "2026-01-01"},
+            },
+            {
                 "type": "user",
-                "message": {
-                    "role": "user",
-                    "content": "Synthetic compacted conversation summary.",
-                },
-                "isMeta": False,
                 "uuid": summary_id,
-                "timestamp": "2026-01-01T00:00:00.001Z",
+                "parentUuid": date_id,
+                "message": {"role": "user", "content": "PROBE_SUMMARY"},
                 "isCompactSummary": True,
             },
         ]
-        history_file.write_text(
-            "".join(
-                json.dumps(record, separators=(",", ":")) + "\n"
-                for record in records
-            )
-        )
-
-        requests.clear()
-        resumed = run_claude(
-            "--resume",
-            session_id,
-            "--print",
-            "append compatibility turn",
-        )
-        output = resumed.stdout + resumed.stderr
-        assert "No conversation found with session ID" not in output, output
-        assert any(
-            path.startswith("/v1/messages") for path in requests
-        ), f"Claude did not reach messages endpoint:\n{output}"
-
-        retained = [
-            json.loads(line)
-            for line in history_file.read_text().splitlines()
+        lines = [
+            json.dumps(
+                {**common, "timestamp": f"2026-01-01T00:00:00.00{i}Z", **record},
+                separators=(",", ":"),
+            ) + "\n"
+            for i, record in enumerate(records)
         ]
-        appended = retained[2:]
-        assert appended, "Claude did not append to the compact generation"
-        assert any(
-            record.get("sessionId") == session_id
-            for record in appended
-        ), "Claude appended no record for the resumed session"
-        assert all(
-            record.get("sessionId", session_id) == session_id
-            for record in retained
-        ), "Claude changed the session ID while appending"
+
+        # Claude can resume and append even if the preserved turn is missing.
+        # Compare the original with the exported suffix, including a file
+        # whose write order differs from the logical order in the UUID list.
+        for history, resume in (
+            (lines, ["--resume", session_id]),
+            (lines[1:], ["--continue"]),
+            ([lines[2], lines[1], *lines[3:]], ["--continue"]),
+        ):
+            history_file.write_text("".join(history))
+            requests.clear()
+            resumed = run_claude(*resume, "--print", "PROBE_NEXT")
+            output = resumed.stdout + resumed.stderr
+            assert "No conversation found with session ID" not in output, output
+            assert [
+                "PROBE_SUMMARY", "PROBE_REPLY", "PROBE_PROMPT", "PROBE_NEXT"
+            ] in requests, f"Unexpected resumed context: {requests}"
+
+            retained = [
+                json.loads(line)
+                for line in history_file.read_text().splitlines()
+            ]
+            appended = retained[len(history) :]
+            assert any(
+                record.get("sessionId") == session_id
+                for record in appended
+            ), "Claude appended no record for the resumed session"
+            assert all(
+                record.get("sessionId", session_id) == session_id
+                for record in retained
+            ), "Claude changed the session ID while appending"
 
         try:
             server.socket.shutdown(socket.SHUT_RDWR)

@@ -129,6 +129,136 @@ fn claude_rejects_broken_latest_summary_ancestry_and_tool_pairs() {
     skipped(&session, &bytes, bytes.len() - 1);
 }
 
+const REPLY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PROMPT: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const CONTEXT: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const DATE: &str = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
+fn claude_preserved() -> Vec<Value> {
+    let mut generation = claude_generation();
+    let boundary = &mut generation[0];
+    boundary["logicalParentUuid"] = json!(PROMPT);
+    boundary["compactMetadata"] = json!({
+        "preservedMessages":{"anchorUuid":CODEX_ZST_ID,"uuids":[REPLY,PROMPT],"allUuids":[REPLY,PROMPT]},
+        "preservedSegment":{"anchorUuid":CODEX_ZST_ID,"headUuid":REPLY,"tailUuid":PROMPT}
+    });
+    generation[1]["parentUuid"] = json!(DATE);
+    let mut records = vec![
+        json!({"type":"assistant","uuid":REPLY,"parentUuid":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "message":{"role":"assistant","content":"Previous answer"}}),
+        json!({"type":"last-prompt","sessionId":CLAUDE_ID}),
+        json!({"type":"user","uuid":PROMPT,"parentUuid":REPLY,
+            "message":{"role":"user","content":"Triggering prompt"}}),
+        generation.remove(0),
+        json!({"type":"attachment","uuid":CONTEXT,"parentUuid":CODEX_PLAIN_ID,
+            "attachment":{"type":"session_context"}}),
+        json!({"type":"attachment","uuid":DATE,"parentUuid":CONTEXT,
+            "attachment":{"type":"date"}}),
+    ];
+    records.extend(generation);
+    records
+}
+
+#[test]
+fn claude_keeps_preserved_records_and_intervening_metadata_at_the_byte_limit() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    for field in [None, Some("preservedSegment"), Some("preservedMessages")] {
+        let mut records = claude_preserved();
+        if let Some(key) = field {
+            records[3]["compactMetadata"][key] = Value::Null;
+        }
+        let expected = jsonl(&records);
+        let bytes = [jsonl(&claude_generation()), expected.clone()].concat();
+        assert_eq!(pack(&session, &bytes, expected.len()).unwrap(), expected);
+        skipped(&session, &bytes, expected.len() - 1);
+    }
+}
+
+#[test]
+fn claude_uses_the_ordered_list_even_when_old_parent_links_are_detached() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let mut records = claude_preserved();
+    records[2]["parentUuid"] = Value::Null;
+    records[3]["compactMetadata"]["preservedMessages"]["anchorUuid"] = json!(CODEX_PLAIN_ID);
+    let expected = jsonl(&records);
+    let old = jsonl(&[json!({"type":"progress","uuid":"unrelated"})]);
+    let bytes = [jsonl(&claude_generation()), old.clone(), expected.clone()].concat();
+    assert_eq!(
+        pack(&session, &bytes, expected.len() + old.len()).unwrap(),
+        expected
+    );
+
+    records[3]["compactMetadata"]["preservedMessages"] = Value::Null;
+    let bytes = jsonl(&records);
+    let input = [jsonl(&claude_generation()), bytes.clone()].concat();
+    skipped(&session, &input, bytes.len());
+}
+
+#[test]
+fn claude_checks_preserved_tools_in_resume_order_and_cuts_at_the_earliest_record() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let mut records = claude_preserved();
+    records[0]["message"]["content"] = json!([{"type":"tool_use","id":"prior"}]);
+    records[2]["message"]["content"] = json!([{"type":"tool_result","tool_use_id":"prior"}]);
+    records.swap(0, 2);
+    let expected = jsonl(&records);
+    let input = [jsonl(&claude_generation()), expected.clone()].concat();
+    assert_eq!(pack(&session, &input, expected.len()).unwrap(), expected);
+
+    records[3]["compactMetadata"]["preservedMessages"]["uuids"] = json!([PROMPT, REPLY]);
+    let invalid = jsonl(&records);
+    let input = [jsonl(&claude_generation()), invalid.clone()].concat();
+    skipped(&session, &input, invalid.len());
+}
+
+#[test]
+fn claude_refuses_incomplete_preserved_context_even_with_an_earlier_valid_cut() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let missing = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    for (line, field, value) in [
+        (
+            3,
+            "/compactMetadata/preservedMessages/uuids",
+            json!([REPLY, missing, PROMPT]),
+        ),
+        (
+            3,
+            "/compactMetadata/preservedMessages/uuids",
+            json!([REPLY, REPLY]),
+        ),
+        (3, "/compactMetadata/preservedMessages/uuids", json!([])),
+        (3, "/compactMetadata/preservedMessages", json!(false)),
+        (2, "/type", json!("last-prompt")),
+        (
+            3,
+            "/compactMetadata/preservedMessages/anchorUuid",
+            json!(CONTEXT),
+        ),
+        (
+            0,
+            "/message/content",
+            json!([{"type":"tool_use","id":"orphan"}]),
+        ),
+        (
+            2,
+            "/message/content",
+            json!([{"type":"tool_result","tool_use_id":"orphan"}]),
+        ),
+        (4, "/parentUuid", json!(REPLY)),
+        (5, "/parentUuid", json!(missing)),
+        (6, "/isCompactSummary", json!(false)),
+        (7, "/parentUuid", json!(DATE)),
+        (7, "/uuid", json!(PROMPT)),
+    ] {
+        let mut records = claude_preserved();
+        *records[line].pointer_mut(field).unwrap() = value;
+        let mut bytes = jsonl(&[json!({"type":"file-history-snapshot"})]);
+        bytes.extend(jsonl(&claude_generation()));
+        bytes.extend(jsonl(&records));
+        skipped(&session, &bytes, bytes.len() - 1);
+    }
+}
+
 fn codex_rollout() -> Vec<Value> {
     let old: String = (0..3000).map(|n| format!("{n:04}")).collect();
     let mut records = vec![
