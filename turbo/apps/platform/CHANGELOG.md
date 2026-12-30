@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1393.0](https://github.com/okou-ai/okou/compare/app-v0.1392.0...app-v0.1393.0) (2026-12-30)
+
+
+### Features
+
+* **app:** pin the right panel across chats and pages ([#61257](https://github.com/okou-ai/okou/issues/61257)) ([6f2f393](https://github.com/okou-ai/okou/commit/6f2f393ca3a5b3c8d3236c9d2a660beae381f91e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1062.0
+    * @okouai/ui bumped to 1.38.35
+
 ## [0.1392.0](https://github.com/okou-ai/okou/compare/app-v0.1391.3...app-v0.1392.0) (2026-12-30)
 
 

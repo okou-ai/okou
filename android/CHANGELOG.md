@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.229.4](https://github.com/okou-ai/okou/compare/android-v0.229.3...android-v0.229.4) (2026-12-30)
+
+
+### Refactoring
+
+* **android:** move browser and reset link parsing into their features ([#61159](https://github.com/okou-ai/okou/issues/61159)) ([06e222b](https://github.com/okou-ai/okou/commit/06e222bf4f0075f647563fb956a0dc105c077da0))
+
 ## [0.229.3](https://github.com/okou-ai/okou/compare/android-v0.229.2...android-v0.229.3) (2026-12-30)
 
 
