@@ -10,7 +10,6 @@ import { projectChatRuns } from "@okouai/api-contracts/contracts/chat-run-state"
 import {
   lastAssistantCancelledFromGroups,
   modelSelectionForChatRun,
-  type ChatRunModelSelection,
 } from "./chat-event-state.ts";
 
 /**
@@ -60,7 +59,7 @@ export function createChatEventProjectionSignals(
     );
   });
   const hasEvents$ = computed((get) => {
-    return Promise.resolve(get(semanticGroups$).allGroups.length > 0);
+    return get(semanticGroups$).allGroups.length > 0;
   });
   const queuedEvents$ = computed((get) => {
     // Only unclaimed automations are queued, in one trailing user group.
@@ -86,23 +85,19 @@ export function createChatEventProjectionSignals(
   const activeRunId$ = computed((get): string | null => {
     return get(liveRunIds$).at(-1) ?? null;
   });
-  const runningModelSelection$ = computed(
-    (get): Promise<ChatRunModelSelection | null> => {
-      return Promise.resolve(
-        modelSelectionForChatRun(
-          get(chatEvents$),
-          get(activeRunId$),
-          get(runs$).revokedEventIds,
-        ),
-      );
-    },
-  );
-  const sending$ = computed((get): Promise<boolean> => {
+  const runningModelSelection$ = computed((get) => {
+    return modelSelectionForChatRun(
+      get(chatEvents$),
+      get(activeRunId$),
+      get(runs$).revokedEventIds,
+    );
+  });
+  const sending$ = computed((get) => {
     const running = get(runs$).state === "running";
     const lastAssistantCancelled = lastAssistantCancelledFromGroups(
       get(semanticGroups$),
     );
-    return Promise.resolve(running && !lastAssistantCancelled);
+    return running && !lastAssistantCancelled;
   });
 
   return {
