@@ -137,6 +137,7 @@ jobs:
       - name: Build unsigned website APK or Play bundle
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
+          ORG_GRADLE_PROJECT_okouProfileable: "true"
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           # Match the Android CI workflow's 4-worker Gradle heap; checkReleaseBuilds = false
@@ -226,6 +227,7 @@ jobs:
             printf -- "- Commit: \`%s\`\n" "$GITHUB_SHA"
             printf -- "- Version: \`%s\` (\`versionCode\` \`%s\`)\n" "$ANDROID_VERSION" "$VERSION_CODE"
             printf -- "- Signed %s SHA-256: \`%s\`\n" "${PACKAGE_FORMAT^^}" "$sha256"
+            printf -- "- Shell profiling enabled for simpleperf on Android 10+\n"
             printf -- "- Sentry: enabled (\`SENTRY_DSN_ANDROID\` configured; R8 mapping uploaded by ProGuard UUID)\n"
             printf -- "- Signed %s: [Download \`%s\`](%s) (retained 1 day)\n" "${PACKAGE_FORMAT^^}" "$package" "$PACKAGE_ARTIFACT_URL"
             printf -- "- R8 mapping: [Download \`okou-android-%s-mapping.txt.gz\`](%s) (retained 1 day)\n" "$ANDROID_VERSION" "$MAPPING_ARTIFACT_URL"

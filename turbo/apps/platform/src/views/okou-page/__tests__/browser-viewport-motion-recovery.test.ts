@@ -248,12 +248,7 @@ test.each([
     );
     click(open);
     const input = await waitFor(readyBrowserInput);
-    click(
-      await findFastControl(
-        "button",
-        "Keep panel open when switching chats or pages",
-      ),
-    );
+    click(await findFastControl("button", "Pin panel"));
     await selectLast();
     await admission(2, "Page 12");
     click(await findFastControl("button", "Hide sidebar"));
@@ -319,12 +314,7 @@ test.each(["panel", "chat-list"] as const)(
     });
     click(chat.open);
     const originalInput = await waitFor(readyBrowserInput);
-    click(
-      await findFastControl(
-        "button",
-        "Keep panel open when switching chats or pages",
-      ),
-    );
+    click(await findFastControl("button", "Pin panel"));
     await selectLast();
     await admission(2, "Page 12");
 
@@ -395,12 +385,7 @@ test("Native tab activation and a provider active-target report have different s
   });
   click(open);
   await waitFor(readyBrowserInput);
-  click(
-    await findFastControl(
-      "button",
-      "Keep panel open when switching chats or pages",
-    ),
-  );
+  click(await findFastControl("button", "Pin panel"));
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
   await openWorkspaceChannels();

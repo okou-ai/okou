@@ -21,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { SearchField } from "../okou-page/search-field.tsx";
 
 import { i18n } from "../../i18n/index.ts";
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { brandName$ } from "../../signals/branding.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -587,6 +588,22 @@ function WorkflowEmptyAction({
   );
 }
 
+function DirectoryDescription({
+  introduceSkills,
+}: {
+  readonly introduceSkills: boolean;
+}) {
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
+  return asSkills && introduceSkills
+    ? t(($) => {
+        return $.workflows.list.skillsIntroduction;
+      })
+    : t(($) => {
+        return $.workflows.list.directoryDescription;
+      });
+}
+
 function WorkflowList() {
   const { t } = useTranslation();
   const filter = useGet(workflowFilter$);
@@ -690,8 +707,11 @@ export function WorkflowSidebar() {
   );
 }
 
-export function WorkflowDirectoryPage() {
-  const { t } = useTranslation();
+export function WorkflowDirectoryPage({
+  introduceSkills,
+}: {
+  readonly introduceSkills: boolean;
+}) {
   const brandName = useGet(brandName$);
   const labels = useDirectoryLabels();
   const sortMode = useGet(workflowSortMode$);
@@ -714,9 +734,7 @@ export function WorkflowDirectoryPage() {
                   {labels.heading}
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  {t(($) => {
-                    return $.workflows.list.directoryDescription;
-                  })}
+                  <DirectoryDescription introduceSkills={introduceSkills} />
                 </p>
               </div>
               {/* h-9 actions sit 4px above the 28px title line so both share a

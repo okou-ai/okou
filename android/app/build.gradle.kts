@@ -163,6 +163,7 @@ android {
             ndk { abiFilters += allAbis }
         }
         release {
+            isProfileable = providers.gradleProperty("okouProfileable").orNull == "true"
             optimization { enable = true }
             ndk { abiFilters += releaseAbis }
         }

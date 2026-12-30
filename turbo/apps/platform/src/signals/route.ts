@@ -276,7 +276,7 @@ export const withDefaultPanelPin$ = computed((get) => {
     const type = params.get("pnl_type");
     return enabled &&
       (type === "chat" ||
-        type === "local" ||
+        type === "project" ||
         type === "terminal" ||
         type === "desktop" ||
         type === "agent")

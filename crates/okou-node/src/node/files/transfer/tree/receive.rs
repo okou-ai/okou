@@ -1,6 +1,6 @@
 use super::{
     Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats, TransferError,
-    check_location, check_name, data_batches, files, frame, more_frames, native, stream,
+    block, check_location, check_name, data_batches, files, frame, more_frames, native, stream,
 };
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
@@ -1281,8 +1281,8 @@ impl Prepared {
         ctx: &ReceiveContext<'_>,
         stats: &mut Stats,
         stack_dirs: &[Arc<DeferredDir>],
-        mut scratch: BlockScratch,
-    ) -> Result<BlockScratch, TransferError> {
+        decoder: &mut block::Decoder,
+    ) -> Result<(), TransferError> {
         let caches = ctx.caches;
         let directory_limit = ctx.directory_limit;
         let open_dirs = ctx.open_dirs;
@@ -1328,7 +1328,7 @@ impl Prepared {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
             let fits_single = match batch.first() {
-                Some(file) if count == 1 && !super::packed(size) => {
+                Some(file) if count == 1 && !block::packed(size) => {
                     let unopened = match &file.parent {
                         FileParent::RootParent(_) => 0,
                         FileParent::Dir(parent) => parent.unopened_chain(&HashSet::new()).len(),
@@ -1338,7 +1338,7 @@ impl Prepared {
                 _ => false,
             };
             let pending =
-                if count == 1 && !super::packed(size) && (fits_single || size > super::MAX_BYTES) {
+                if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES) {
                     let file = batch
                         .into_iter()
                         .next()
@@ -1387,8 +1387,7 @@ impl Prepared {
                         }
                     };
                     let mut stage = dest.stage(None).await?;
-                    stream::read_data(io, &mut stage, file.size).await?;
-                    stats.payload_bytes += size;
+                    stats.payload_bytes += stream::read_data(io, &mut stage, file.size).await?;
                     Pending::Single(
                         Box::new(stage),
                         file.attrs,
@@ -1398,12 +1397,7 @@ impl Prepared {
                 } else {
                     let (mut data, encoded_len) = match prefetched.take() {
                         Some(block) => block,
-                        None => {
-                            let (data, encoded_len, returned) =
-                                read_block(io, size as usize, scratch).await?;
-                            scratch = returned;
-                            (data, encoded_len)
-                        }
+                        None => decoder.read(io, size as usize).await?,
                     };
                     stats.payload_bytes += encoded_len;
                     let files = batch
@@ -1455,91 +1449,27 @@ impl Prepared {
                 let (mut reader, mut writer) = tokio::io::split(&mut *io);
                 // Receiving a block never authorizes its publication. Finish
                 // and acknowledge this commit even if reading ahead fails.
-                let ((), (returned, received)) = tokio::try_join!(
+                let ((), received) = tokio::try_join!(
                     async {
                         commit.publish(caches, stats).await?;
                         frame::write_json(&mut writer, &stream::COMMITTED).await?;
                         Ok::<_, TransferError>(())
                     },
                     async {
-                        Ok::<_, TransferError>(if super::packed(next_size) {
-                            match read_block(&mut reader, next_size as usize, scratch).await {
-                                Ok((data, encoded_len, returned)) => {
-                                    (returned, Some(Ok((data, encoded_len))))
-                                }
-                                Err(err) => (BlockScratch::new(), Some(Err(err))),
-                            }
+                        Ok::<_, TransferError>(if block::packed(next_size) {
+                            Some(decoder.read(&mut reader, next_size as usize).await)
                         } else {
-                            (scratch, None)
+                            None
                         })
                     }
                 )?;
-                scratch = returned;
                 prefetched = received.transpose()?;
             } else {
                 commit.publish(caches, stats).await?;
             }
         }
-        Ok(scratch)
+        Ok(())
     }
-}
-
-struct BlockScratch {
-    wire: Vec<u8>,
-    decompressor: Option<zstd::bulk::Decompressor<'static>>,
-}
-
-impl BlockScratch {
-    fn new() -> Self {
-        Self {
-            wire: Vec::new(),
-            decompressor: None,
-        }
-    }
-}
-
-async fn read_block(
-    io: &mut (impl AsyncRead + Unpin),
-    expected: usize,
-    mut scratch: BlockScratch,
-) -> Result<(Bytes, u64, BlockScratch), TransferError> {
-    let size = if super::packed(expected as u64) {
-        io.read_u32().await? as usize
-    } else {
-        expected
-    };
-    if (size == 0 && expected != 0) || size > expected {
-        return Err(Error::BadRequest("Invalid tree block size").into());
-    }
-    if size == expected {
-        let mut wire = vec![0; size];
-        io.read_exact(&mut wire).await?;
-        return Ok((wire.into(), size as u64, scratch));
-    }
-    super::ensure_scratch_len(&mut scratch.wire, size);
-    let Some(buf) = scratch.wire.get_mut(..size) else {
-        return Err(io::Error::other("Wire transfer block buffer unavailable").into());
-    };
-    io.read_exact(buf).await?;
-    let (bytes, scratch) = tokio::task::spawn_blocking(move || {
-        let decompressor = match &mut scratch.decompressor {
-            Some(decompressor) => decompressor,
-            None => scratch
-                .decompressor
-                .insert(zstd::bulk::Decompressor::new()?),
-        };
-        let Some(wire) = scratch.wire.get(..size) else {
-            return Err(io::Error::other("Wire transfer block buffer unavailable"));
-        };
-        let bytes = decompressor.decompress(wire, expected)?;
-        Ok::<_, io::Error>((bytes, scratch))
-    })
-    .await
-    .map_err(io::Error::other)??;
-    if bytes.len() != expected {
-        return Err(Error::BadRequest("Incorrect tree block length").into());
-    }
-    Ok((bytes.into(), size as u64, scratch))
 }
 
 enum Pending {
@@ -1627,30 +1557,81 @@ impl Pending {
                 wave
             };
 
+            struct PreparedWave {
+                files: Vec<native::BufferedFile>,
+                completed_parents: Vec<Arc<DeferredDir>>,
+                creation_mask: Option<Mode>,
+                #[cfg(target_os = "macos")]
+                sync_dirs: Vec<Arc<WriteDirectory>>,
+            }
+
             let open = open_dirs.clone();
-            let (files, completed_parents): (Vec<native::BufferedFile>, Vec<Arc<DeferredDir>>) =
-                native::run_change(move |cancelled| {
-                    let mut prepared = Vec::with_capacity(wave.len());
-                    let mut parents = Vec::new();
-                    for (file, bytes) in wave {
-                        let directory = match file.parent {
-                            FileParent::RootParent(directory) => directory,
-                            FileParent::Dir(parent) => {
-                                let directory = parent.materialize(cancelled, &open)?;
-                                parents.push(parent);
-                                directory
+            let PreparedWave {
+                files,
+                completed_parents,
+                creation_mask,
+                #[cfg(target_os = "macos")]
+                sync_dirs,
+            } = native::run_change(move |cancelled| {
+                let mut files = Vec::with_capacity(wave.len());
+                let mut completed_parents = Vec::new();
+                #[cfg(target_os = "macos")]
+                let mut new_mode_union = Mode::empty();
+                #[cfg(target_os = "macos")]
+                let mut probe_dir: Option<Arc<WriteDirectory>> = None;
+                #[cfg(target_os = "macos")]
+                let mut seen_dirs = HashSet::new();
+                #[cfg(target_os = "macos")]
+                let mut seen_devs = HashSet::new();
+                #[cfg(target_os = "macos")]
+                let mut sync_dirs = Vec::new();
+                for (file, bytes) in wave {
+                    let directory = match file.parent {
+                        FileParent::RootParent(directory) => directory,
+                        FileParent::Dir(parent) => {
+                            let directory = parent.materialize(cancelled, &open)?;
+                            completed_parents.push(parent);
+                            directory
+                        }
+                    };
+                    #[cfg(target_os = "macos")]
+                    {
+                        if file.existing.is_none() {
+                            new_mode_union |= file.attrs.mode;
+                            if probe_dir.is_none() {
+                                probe_dir = Some(directory.clone());
                             }
-                        };
-                        let dest = Destination {
-                            path: file.path,
-                            existing: file.existing,
-                            directory,
-                        };
-                        prepared.push((dest, file.attrs, bytes));
+                        }
+                        if seen_dirs.insert(Arc::as_ptr(&directory)) {
+                            let dev = directory.handle.metadata()?.dev();
+                            if seen_devs.insert(dev) {
+                                sync_dirs.push(directory.clone());
+                            }
+                        }
                     }
-                    Ok((prepared, parents))
+                    let dest = Destination {
+                        path: file.path,
+                        existing: file.existing,
+                        directory,
+                    };
+                    files.push((dest, file.attrs, bytes));
+                }
+                #[cfg(target_os = "macos")]
+                let creation_mask = match probe_dir {
+                    Some(dir) => Some(native::probe_creation_mask(&dir, new_mode_union)?),
+                    None => None,
+                };
+                #[cfg(not(target_os = "macos"))]
+                let creation_mask = None;
+                Ok(PreparedWave {
+                    files,
+                    completed_parents,
+                    creation_mask,
+                    #[cfg(target_os = "macos")]
+                    sync_dirs,
                 })
-                .await?;
+            })
+            .await?;
 
             // Group new Linux files for writeback. Charge the whole group against
             // the open-file budget, even while some of its syncs are still pending.
@@ -1680,7 +1661,9 @@ impl Pending {
                             let count = group_size.min(queue.len());
                             group.extend(queue.drain(..count));
                         }
-                        if let Err(error) = native::publish_group(group.drain(..), cancelled) {
+                        if let Err(error) =
+                            native::publish_group(group.drain(..), creation_mask, cancelled)
+                        {
                             queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
                             return Err(error);
                         }
@@ -1691,6 +1674,14 @@ impl Pending {
                 .await
                 .into_iter()
                 .collect::<files::Result<()>>()?;
+
+            // Flush each destination APFS/macOS volume once per wave before releasing
+            // pinned directory handles or acknowledging the commit.
+            #[cfg(target_os = "macos")]
+            if !sync_dirs.is_empty() {
+                native::run_change(move |cancelled| native::sync_volumes(sync_dirs, cancelled))
+                    .await?;
+            }
 
             if !completed_parents.is_empty() {
                 let open = open_dirs.clone();
@@ -1803,7 +1794,7 @@ async fn receive(
         open_dirs: &open_dirs,
     };
     let mut stats = Stats::default();
-    let mut scratch = BlockScratch::new();
+    let mut decoder = block::Decoder::default();
     loop {
         let mut total = 0;
         let mut prepared = Prepared {
@@ -1840,8 +1831,8 @@ async fn receive(
         stats.manifest_windows += 1;
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
-        scratch = prepared
-            .transfer(io, &ctx, &mut stats, &stack_dirs, scratch)
+        prepared
+            .transfer(io, &ctx, &mut stats, &stack_dirs, &mut decoder)
             .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;

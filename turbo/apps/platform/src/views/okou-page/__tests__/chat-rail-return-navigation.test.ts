@@ -73,9 +73,10 @@ function mockLaunchProject(folder?: { connectionId: string; path: string }) {
   });
 }
 
+const connectionId = "11111111-1111-4111-8111-111111111111";
 function mockLocalProject() {
   mockLaunchProject({
-    connectionId: "11111111-1111-4111-8111-111111111111",
+    connectionId,
     path: "/work/launch",
   });
 }
@@ -136,7 +137,7 @@ function menuChoice(label: string) {
   });
 }
 
-const pinLabel = "Keep panel open when switching chats or pages";
+const pinLabel = "Pin panel";
 
 function panelKey() {
   return { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
@@ -318,6 +319,61 @@ test("The right panel button follows the visible header and shares the shortcut'
   expect(guide).not.toBeInTheDocument();
 });
 
+test("The pin shortcut keeps the panel across chats and shares its state with the button", async () => {
+  await openChatWorkspace([release, incident], "/chats/" + release.id, true);
+  const user = userEvent.setup();
+  const shortcut = "{Control>}{Alt>}s{/Alt}{/Control}";
+  click(await findFastControl("button", "Toggle right panel"));
+  const pin = await findFastControl("button", pinLabel);
+  expect(pin).toHaveAttribute("aria-keyshortcuts", "Meta+Alt+S Control+Alt+S");
+  const editor = await findComposerEditor();
+  editor.focus();
+  await user.keyboard(
+    "{Control>}{Alt>}{AltGraph>}s{/AltGraph}{/Alt}{/Control}",
+  );
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  await user.hover(pin);
+  await screen.findByRole("tooltip", { name: "Pin panel Ctrl+Alt+S" });
+  await user.keyboard(shortcut);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  await screen.findByRole("tooltip", { name: "Unpin panel Ctrl+Alt+S" });
+  click(await findFastControl("link", "Incident notes"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + incident.id);
+  });
+  const retained = await findFastControl("button", pinLabel);
+  expect(retained).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard(shortcut);
+  expect(retained).toHaveAttribute("aria-pressed", "false");
+  click(await findFastControl("link", "Release plan"));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/chats/" + release.id);
+  });
+});
+
+test("Command-Option-S only pins an expanded panel and respects the shortcuts dialog", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await openChatWorkspace([release], "/", true);
+  const shortcut = { key: "ß", code: "KeyS", metaKey: true, altKey: true };
+  expect(fireEvent.keyDown(document, shortcut)).toBeTruthy();
+  click(await findFastControl("button", "Toggle right panel"));
+  const pin = await findFastControl("button", pinLabel);
+  fireEvent.keyDown(document, { ...shortcut, isComposing: true });
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  fireEvent.keyDown(document, shortcut);
+  fireEvent.keyDown(document, { ...shortcut, repeat: true });
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  click(await findFastControl("button", "Toggle right panel"));
+  expect(fireEvent.keyDown(document, shortcut)).toBeTruthy();
+  click(await findFastControl("button", "Toggle right panel"));
+  fireEvent.keyDown(document.body, { key: "?", code: "Slash", shiftKey: true });
+  const help = await screen.findByRole("dialog", {
+    name: "Keyboard Shortcuts",
+  });
+  expect(within(help).getByText("Pin / unpin panel")).toBeInTheDocument();
+  expect(fireEvent.keyDown(help, shortcut)).toBeTruthy();
+});
+
 test("The home guide can be folded and restored while browsing devices in the sidebar", async () => {
   await openChatWorkspace([release], "/", true);
   const toggle = "Toggle right panel";
@@ -371,6 +427,8 @@ test("Turning off the panel beta keeps a bookmarked preview but removes the beta
     queryFastControl("button", "Back to all artifacts", preview),
   ).toBeNull();
   expect(queryFastControl("button", "Toggle right panel")).toBeNull();
+  await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
+  expect(location.pathname + location.search).toBe(path);
   click(await findFastControl("button", "Close artifact", preview));
   await waitFor(() => {
     expect(location.search).toBe("");
@@ -472,9 +530,9 @@ test.each([
       hasThread,
     );
     click(git);
-    await within(panel).findByRole("heading", { name: "Launch" });
+    await findFastControl("tab", "Projects · Launch", panel);
     expect(location.pathname + location.search).toBe(
-      path + "?pnl_type=local&pnl_projectId=" + projectId + "&pnl_pinned=1",
+      `${path}?pnl_type=project&pnl_connectionId=${connectionId}&pnl_projectId=${projectId}&pnl_pinned=1`,
     );
   },
 );

@@ -82,7 +82,7 @@ remain available.
 | State | Android | iOS |
 | --- | --- | --- |
 | No membership | `No workspace access yet` with primary `Create workspace` when allowed and `Check workspaces` | `You need a workspace invitation to continue.` and `Refresh workspaces` |
-| Unable to read memberships | `Couldn’t load your session or workspace` after three recoverable failures or immediately on a terminal one. While retrying add `Trying again automatically. Check your connection.` | Inline load error with retry above `Sign out` |
+| Unable to read memberships | `Couldn’t load your session or workspace` after three recoverable failures or immediately on a terminal one, with primary `Try again` above `Sign out`. While retrying add `Trying again automatically. Check your connection.` | Inline load error with retry above `Sign out` |
 
 On Android, `Workspace access lost` offers `Check access` and `Sign in again`.
 After access loss, a failed creation or a manual check, let the user decide

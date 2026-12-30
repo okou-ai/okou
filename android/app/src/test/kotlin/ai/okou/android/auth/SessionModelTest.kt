@@ -353,16 +353,19 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
             val signedIn = auth.state.value
             auth.refreshAction = { throw httpError(503) }
+            step { model.foregroundChanged(true) }
             step { auth.state.value = signedIn.copy(failed = true) }
             step { auth.state.value = signedIn }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
-            model.foregroundChanged(false)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+            step { model.foregroundChanged(false) }
             step { model.foregroundChanged(true) }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
 
             auth.refreshAction = {}
             backend.recoverAuthorization()
-            model.foregroundChanged(false)
+            step { model.foregroundChanged(false) }
             step { model.foregroundChanged(true) }
             val ready = model.readyWorkspace()
             val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
@@ -538,7 +541,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     @Test
     fun workspaceDenialEvictsOnlyThatWorkspaceAndUnauthenticatedEvictsTheWholeSignIn() {
         for (failure in
-            listOf(httpError(401), httpError(403), httpError(404), ApiFailure.Unauthenticated())) {
+            listOf(
+                httpError(401),
+                httpError(403),
+                httpError(404),
+                httpError(403, "FORBIDDEN"),
+                httpError(404, "NOT_FOUND"),
+                ApiFailure.Unauthenticated(),
+            )) {
             val auth = TestAuthentication()
             var deny = false
             check(
@@ -561,7 +571,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
                 deny = true
                 step { auth.state.value = original.copy(membershipAccess = emptyList()) }
-                val temporary = failure is ApiFailure.Http && failure.status == 401
+                val temporary = failure is ApiFailure.Http && failure.code == null
                 assertEquals(
                     if (temporary) SessionStage.Unavailable else SessionStage.AccessRemoved,
                     model.uiState.value.stage,
@@ -892,7 +902,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth().apply { refreshAction = { verification.await() } }) { model, resources ->
             runCurrent()
             val lease = checkNotNull(model.workspaceCache)
-            step { verification.completeExceptionally(httpError(403)) }
+            step { verification.completeExceptionally(httpError(403, "FORBIDDEN")) }
             val _ = model.assertRetired(Stage.AccessRemoved)
             assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
@@ -1095,7 +1105,7 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         auth.available = auth.available.filter { it.id == "org-b" }
         val taps = NotificationTapInbox().apply { submit(notificationTap()) }
         auth.refreshAction = { session ->
-            if (session.workspaceId == "org-b") throw httpError(403)
+            if (session.workspaceId == "org-b") throw httpError(403, "FORBIDDEN")
         }
         check(auth, notificationTaps = taps) { model, resources ->
             runCurrent()
@@ -1365,7 +1375,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
             configure = { resource ->
                 resource.verifyOrganization = {
                     organization.await()
-                    throw httpError(403)
+                    throw httpError(403, "FORBIDDEN")
                 }
             },
         ) { model, _ ->
@@ -1425,7 +1435,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 if (resource.identity.workspaceId == "org-a") {
                     resource.verifyOrganization = {
                         withContext(NonCancellable) { organization.await() }
-                        throw httpError(403)
+                        throw httpError(403, "FORBIDDEN")
                     }
                 }
             },

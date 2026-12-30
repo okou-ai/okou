@@ -30,4 +30,5 @@
         <item quantity="many">%d coincidencias</item>
         <item quantity="other">%d coincidencias</item>
     </plurals>
+    <string name="chat_search_skills">Skills</string>
 </resources>

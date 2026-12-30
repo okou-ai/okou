@@ -133,4 +133,15 @@
     <string name="workflow_subject_required">제목에 포함될 텍스트를 입력하세요.</string>
     <string name="workflow_calendar_id_required">캘린더 ID를 입력하세요.</string>
     <string name="workspace_workflows">워크플로</string>
+    <string name="skill_catalog_refresh_failed">스킬 목록을 새로 고치지 못했습니다. 불러온 스킬을 표시합니다.</string>
+    <string name="skill_empty">아직 스킬이 없습니다</string>
+    <string name="skill_empty_scope">이 범위에 스킬이 없습니다</string>
+    <string name="skill_instructions_heading">스킬 지침</string>
+    <string name="skill_no_matches">일치하는 스킬이 없습니다</string>
+    <string name="skill_scope_filter">스킬 범위로 필터링</string>
+    <string name="skill_select">스킬을 선택하면 세부정보를 볼 수 있습니다</string>
+    <string name="skill_shadowed">비공개 스킬이 이 명령어를 사용합니다.</string>
+    <string name="skill_unavailable">스킬을 사용할 수 없습니다</string>
+    <string name="skill_write_conflict">저장하는 동안 이 스킬이 변경되었습니다. 수정 내용은 유지됩니다.</string>
+    <string name="workspace_skills">스킬</string>
 </resources>

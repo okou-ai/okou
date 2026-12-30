@@ -147,6 +147,7 @@ internal data class WorkspaceInputs(
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
+    val retryStartup: () -> Unit = {},
 )
 
 @Stable
@@ -407,6 +408,9 @@ internal class WorkspaceState(
     var sessionStage by mutableStateOf(SessionStage.LoadingWorkspace)
     val workspaceReady: Boolean
         get() = sessionStage == SessionStage.Ready
+
+    val cachedStartupFailed: Boolean
+        get() = sessionStage == SessionStage.Unavailable && models.chats == null
 
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)
@@ -825,7 +829,13 @@ internal fun rememberWorkspaceState(
             missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
-            workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
+            workflowCreationPrompt =
+                stringResource(
+                    workflowLabel(
+                        R.string.workflow_creation_prompt,
+                        R.string.skill_creation_prompt,
+                    ),
+                ),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
         )
 

@@ -315,9 +315,10 @@ class ForYouModel(
     private fun canReadDeck(): Boolean = foreground && visible && authorized()
 
     private suspend fun readDeck() {
-        // Cached inboxes can open this screen before the verified composer is available.
-        val responses = responsesReady.await()
+        val responses: ForYouResponses
         try {
+            // Cached inboxes can open this screen before the verified composer is available.
+            responses = responsesReady.await()
             val page =
                 readRefresh(
                     canRead = ::canReadDeck,

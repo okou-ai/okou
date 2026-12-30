@@ -2,8 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
-import ai.okou.android.connectors.DirectConnectorDetailScreen
-import androidx.compose.material3.Text
+import ai.okou.android.connectors.*
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
@@ -19,32 +19,47 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
-    private fun assertLoadingThenRecovery(loading: SemanticsNodeInteraction, fail: () -> Unit) {
-        loading.assertDoesNotExist()
-        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { loading.assertIsDisplayed() }
-        compose.runOnIdle(fail)
-        assertDisplayedWithout(text("Workspace recovery"), loading)
-    }
-
     @Test
     fun restoredConnectorDetailShowsBackAndLoadingBeforeWorkspaceAccess() {
-        var failed by mutableStateOf(false)
         var closed = false
         compose.setOkouContent {
             DirectConnectorDetailScreen(
                 model = null,
                 slug = "github",
                 actionsEnabled = false,
-                startupRecovery = if (failed) ({ Text("Workspace recovery") }) else null,
                 close = { closed = true },
             )
         }
 
         val back = desc("Back")
         back.assertDisplayedAndEnabled()
-        assertLoadingThenRecovery(desc("Loading connectors…")) { failed = true }
+        val loading = desc("Loading connectors…")
+        loading.assertDoesNotExist()
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { loading.assertIsDisplayed() }
         back.performClick()
         compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
+    fun failedStartupConnectorDetailShowsReadErrorInsteadOfSkeleton() {
+        compose.setOkouContent {
+            DirectConnectorDetailScreen(
+                model = null,
+                slug = "github",
+                actionsEnabled = false,
+                state =
+                    ConnectorUiState(
+                        target = ConnectorTarget.Builtin("github"),
+                        detail = ConnectorRead(failure = ConnectorReadFailure.Sustained),
+                    ),
+                close = {},
+            )
+        }
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) {
+            text(compose.activity.getString(ConnectorsR.string.connector_load_failed_title))
+                .assertIsDisplayed()
+        }
+        desc("Loading connectors…").assertDoesNotExist()
     }
 
     @Test

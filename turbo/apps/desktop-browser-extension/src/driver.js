@@ -132,6 +132,25 @@ function field({
 
 function hitTest(x, y) {
   const hit = this.ownerDocument.elementFromPoint(x, y);
+  // Styled radios can draw the circle behind a transparent native input.
+  // Recheck the hit and the associated label after any pending blur.
+  if (Number(getComputedStyle(this).opacity) === 0) {
+    const labeledRadio =
+      hit === this &&
+      this.matches("input[type=radio]") &&
+      Array.from(this.labels).some((label) => {
+        const { width, height } = label.getBoundingClientRect();
+        return (
+          width > 0 &&
+          height > 0 &&
+          label.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        );
+      });
+    if (!labeledRadio) return { reason: "not actionable" };
+  }
   const blocked =
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =

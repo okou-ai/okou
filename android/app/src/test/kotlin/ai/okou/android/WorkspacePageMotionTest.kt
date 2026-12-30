@@ -38,7 +38,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.setOkouContent {
             TestChatListScreen(
                 state = uiState.value,
-                startupRecovery = { SideEffect { headerCompositions++ } },
+                barLeading = { SideEffect { headerCompositions++ } },
             )
         }
         val rowTagA = "chat_$TITLE_CHAT_A"
