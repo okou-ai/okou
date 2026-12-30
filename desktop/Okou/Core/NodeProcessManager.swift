@@ -421,12 +421,12 @@ public actor NodeProcessManager {
     updateWaiter = nil
   }
 
-  /// Strips ephemeral proof signature fields (`proofTimestamp`, `endpointProof`) so
-  /// new signatures do not trigger spurious `/state` re-advertisements.
+  /// Fresh proofs and the registration-only opt-in do not change the advertised routes.
   public static func irohTransportStructuralDescriptor(_ value: JSONValue?) -> JSONValue? {
     guard case .object(var fields) = value else { return value }
     fields.removeValue(forKey: "proofTimestamp")
     fields.removeValue(forKey: "endpointProof")
+    fields.removeValue(forKey: "endpointRegistration")
     return .object(fields)
   }
 

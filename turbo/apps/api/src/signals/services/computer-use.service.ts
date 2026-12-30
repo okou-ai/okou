@@ -209,7 +209,12 @@ function verifyHostIrohTransport(
     installationId,
     Math.floor(now.getTime() / 1000),
   );
-  return verified ? { ok: true, value: verified } : { ok: false };
+  if (!verified) {
+    return { ok: false };
+  }
+  // Until the outgoing API drains, it uses this marker to reject a stale
+  // numeric unregister on a reused host row. Only write it after verification.
+  return { ok: true, value: { ...verified, endpointRegistration: true } };
 }
 
 function normalizeHostPermissions(
