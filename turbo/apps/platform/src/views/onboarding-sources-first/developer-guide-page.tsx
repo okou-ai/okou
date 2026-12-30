@@ -97,7 +97,7 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
       >
         {(["codex", "claude", "cursor"] as const).map((key) => {
           return (
-            <TabsTrigger key={key} value={key} className="grow">
+            <TabsTrigger key={key} value={key} className="h-auto min-h-8 grow">
               {t(($) => {
                 return $.onboarding.developer.clients[key];
               })}
