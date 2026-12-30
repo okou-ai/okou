@@ -283,6 +283,12 @@ function wrapBiStream(
 
   const readable = new ReadableStream<Uint8Array>({
     async pull(controller) {
+      // A failed write can reset the receive half between fragments of OPEN.
+      // Reading the removed half would turn the failure into a clean EOF.
+      if (resetCause !== undefined) {
+        controller.error(resetCause);
+        return;
+      }
       try {
         const chunk = await bi.readChunk(DEFAULT_READ_CHUNK_BYTES);
         if (chunk === undefined) {

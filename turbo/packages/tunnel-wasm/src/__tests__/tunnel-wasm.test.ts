@@ -346,41 +346,57 @@ describe("createIrohWasmDialer", () => {
     expect(control.resetCodes).toEqual([0]);
   });
 
-  it("keeps a failed resource GET when its reset interrupts the OPEN reply", async () => {
-    const control = makeMockBiStream([
-      welcome("desktop"),
-      new Promise<Uint8Array>(() => {}),
-    ]);
-    const conn = connection(control.stream);
-    const session = await connectBrowser(conn);
-    if (typeof session === "string") throw new Error(session);
-    let cancelRead!: (reason: string) => void;
-    const reply = new Promise<Uint8Array>((_, reject) => {
-      cancelRead = reject;
-    });
-    const request = makeMockBiStream([reply]);
-    conn.openBiStream = async () => {
-      return {
-        ...request.stream,
-        writeBytes(chunk) {
-          if (!request.written.length) return request.stream.writeBytes(chunk);
-          return Promise.reject("iroh-wasm stream write error: stream_stopped");
-        },
-        reset(code) {
-          cancelRead("iroh-wasm stream read error: local_reset");
-          return request.stream.reset(code);
-        },
+  it.each(["pending", "partial", "refused"])(
+    "reports a resource GET failure with a %s OPEN reply",
+    async (state) => {
+      const control = makeMockBiStream([
+        welcome("desktop"),
+        new Promise<Uint8Array>(() => {}),
+      ]);
+      const conn = connection(control.stream);
+      const session = await connectBrowser(conn);
+      if (typeof session === "string") throw new Error(session);
+      let receive!: (bytes: Uint8Array) => void;
+      let cancelRead!: (reason: string) => void;
+      const reply = new Promise<Uint8Array>((resolve, reject) => {
+        receive = resolve;
+        cancelRead = reject;
+      });
+      const request = makeMockBiStream([reply]);
+      conn.openBiStream = async () => {
+        return {
+          ...request.stream,
+          writeBytes(chunk) {
+            if (!request.written.length)
+              return request.stream.writeBytes(chunk);
+            if (state === "partial") {
+              receive(frameJson({ type: "opened" }).subarray(0, 4));
+            } else if (state === "refused") {
+              receive(frameJson({ type: "error", code: "policy_denied" }));
+            }
+            return Promise.reject(
+              "iroh-wasm stream write error: stream_stopped",
+            );
+          },
+          reset(code) {
+            cancelRead("iroh-wasm stream read error: local_reset");
+            return request.stream.reset(code);
+          },
+        };
       };
-    };
-    await expect(
-      openResourceStream(session, new AbortController().signal),
-    ).rejects.toMatchObject({
-      name: "NodeSubscriptionError",
-      diagnostics: { phase: "opening", opening_cause: "stream_stopped" },
-    });
-    expect(request.resetCodes).toEqual([0]);
-    session.close();
-  });
+      const result = openResourceStream(session, new AbortController().signal);
+      if (state === "refused") {
+        await expect(result).rejects.toMatchObject({ code: "policy_denied" });
+      } else {
+        await expect(result).rejects.toMatchObject({
+          name: "NodeSubscriptionError",
+          diagnostics: { phase: "opening", opening_cause: "stream_stopped" },
+        });
+      }
+      expect(request.resetCodes).toEqual([0]);
+      session.close();
+    },
+  );
 
   it("releases a failed OPEN write without waiting for connection close", async () => {
     const { signal } = new AbortController();
