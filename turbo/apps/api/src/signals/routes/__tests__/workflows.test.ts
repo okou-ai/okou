@@ -1,5 +1,3 @@
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -9,6 +7,7 @@ import {
   workflowAutomationsContract,
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { readContentBundle } from "@okouai/core/content-bundle";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -30,6 +29,7 @@ import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
