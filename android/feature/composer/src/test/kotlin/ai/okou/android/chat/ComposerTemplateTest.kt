@@ -37,6 +37,68 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun resumeKeepsEachSourceOnItsOwnRetryScheduleUntilDismissed() = runTest {
+        val builtinTimes = mutableListOf<Long>()
+        val workspaceTimes = mutableListOf<Long>()
+        val imageTimes = mutableListOf<Long>()
+        fun limited(times: MutableList<Long>): Nothing {
+            times += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        val catalog =
+            ComposerTemplateCatalog(
+                ComposerTemplateService({ limited(builtinTimes) }, { limited(workspaceTimes) }),
+                this,
+                { true },
+                { throw it },
+                { limited(imageTimes) },
+            )
+        catalog.show()
+        advanceTimeBy(1_000)
+        catalog.close(keepScheduledRetry = true)
+        advanceTimeBy(1_000)
+        settleAfter { catalog.show() }
+        for (times in listOf(builtinTimes, workspaceTimes, imageTimes)) {
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        }
+        assertEquals(2, catalog.state.failureCount)
+        assertTrue(catalog.state.complete)
+
+        runStep { catalog.show() }
+        catalog.close(keepScheduledRetry = true)
+        catalog.close()
+        advanceTimeBy(1_000)
+        runStep { catalog.show() }
+        assertEquals(19_000L, workspaceTimes.last())
+        catalog.close()
+    }
+
+    @Test
+    fun resyncDuringTheLastWorkspaceAttemptSettlesWithUsableBuiltins() = runTest {
+        val last = CompletableDeferred<Unit>()
+        val times = mutableListOf<Long>()
+        val service =
+            ComposerTemplateService({ builtins }) {
+                times += currentTime
+                if (times.size == 3) last.await()
+                if (times.size <= 3) throw httpError(429, retryAfter = 9)
+                custom
+            }
+        val catalog = ComposerTemplateCatalog(service, this, { true }, { throw it }, { false })
+        settleAfter { catalog.show() }
+        catalog.refreshWorkspace()
+        runStep { last.complete(Unit) }
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertTrue(catalog.state.workspace.failed)
+        assertTrue(catalog.state.complete)
+        assertTrue(catalog.available(catalog.state.builtins.items.first()))
+
+        runStep { catalog.refreshWorkspace() }
+        assertTrue(catalog.available(catalog.state.workspace.items.single()))
+        catalog.close()
+    }
+
+    @Test
     fun pendingImageCategoriesOnlyDelayRestrictedChoicesAndFinalResults() = runTest {
         val poster = builtins.choices().single { it.title == "Poster" }
         for (enabled in listOf(true, false, null)) {

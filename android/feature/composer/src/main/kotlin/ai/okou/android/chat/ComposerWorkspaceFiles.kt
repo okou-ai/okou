@@ -72,8 +72,7 @@ internal fun workspaceMentions(
     query: String?,
 ): WorkspaceMentions {
     val source = editor.model.workspaceFiles ?: return WorkspaceMentions()
-    if (projectId == null || !isStrictUuid(projectId) || !rememberDestinationResumed())
-        return WorkspaceMentions()
+    if (projectId == null || !isStrictUuid(projectId)) return WorkspaceMentions()
 
     // A cached inline snapshot can predate support for the Project's connection and root.
     // Resolve once for this token, independently of subsequent keystrokes.
@@ -83,6 +82,7 @@ internal fun workspaceMentions(
                 source.resolveFolder(projectId)
             }
         }
+    if (!rememberDestinationResumed()) return WorkspaceMentions()
     val currentVisit = visit.value ?: return pendingSearch
     if (currentVisit.result.isFailure)
         return WorkspaceMentions(status = R.string.composer_paths_unavailable)
