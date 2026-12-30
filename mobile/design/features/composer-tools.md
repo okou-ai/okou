@@ -194,9 +194,9 @@ workflows when Project access or skills are unavailable.
   optional `Workflow · ` prefix and `bodySmall` description. Show skill `/name`
   above `Personal skill` or `Workspace skill`. Match descriptions after names.
   Keep hints and description in one ellipsized secondary line outside the draft.
-  On iOS and on Android with `workflowAsSkills` enabled, label workspace skills
-  `Project skill`. With the switch enabled, distinguish saved Okou commands in
-  the same list as `Okou skill`.
+  On iOS, label skills from the connected folder `Project skill`. When the
+  menu is titled `Skills`, both platforms use `Project skill` for those files
+  and `Okou skill` for saved Okou commands in the same list.
 
 ## At-sign mention suggestions
 
@@ -254,9 +254,9 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 - Compare the speed after changing effort and after switching models. Check
   dismissal and failed saves against the saved settings.
 - Compare a workflow and two same-name skills. Verify keyboard choice after
-  the list changes and in a short window. With `workflowAsSkills` enabled,
-  confirm that choosing `Project skill` keeps the folder reference and choosing
-  `Okou skill` inserts the plain slash command.
+  the list changes and in a short window. In the `Skills` menu, confirm that
+  choosing `Project skill` keeps the folder reference and choosing `Okou skill`
+  inserts the plain slash command.
 - Compare a linked Android phone with an unlinked device. Check offline
   computers, revoked access and repeated profile names. Delete one reference
   and verify neighboring text and bindings.
