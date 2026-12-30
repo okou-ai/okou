@@ -116,7 +116,8 @@ class OptionsActionModelTest {
         repeat(2) { retry ->
             scope.advanceTimeBy(3_000)
             assertEquals(retry + 1, continuation.observations.size)
-            assertEquals(OptionsReadStatus.Loading, card().readStatus)
+            // Collecting observe().first() here lets the retry due at this instant run.
+            assertEquals(OptionsReadStatus.Loading, model.currentCard(request).readStatus)
             runCurrent()
         }
         assertEquals(3, continuation.observations.size)
