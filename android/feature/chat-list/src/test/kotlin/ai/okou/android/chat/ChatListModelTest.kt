@@ -1949,6 +1949,46 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
         }
 
     @Test
+    fun hiddenInitialIndicatorWaitResetsStateAndBackoffOnExit() = runTest {
+        val cache = InMemoryChatListCache()
+        cache.save(checkpointOf(page()), 1_234L)
+        val listGate = gate()
+        val statusStarts = mutableListOf<Long>()
+        val service =
+            Service().apply {
+                listRead = {
+                    listGate.await()
+                    EmptyChatEvents
+                }
+                statusRead = {
+                    statusStarts.add(currentTime)
+                    if (statusStarts.size <= 5) throw httpError(503)
+                    EmptyIndicators
+                }
+                muteWrite = { _, _, _ -> }
+            }
+        withCatchUpModel(service, cache = cache) { model ->
+            refreshAll(model)
+            advanceAndRun(7_000)
+            assertEquals(listOf(0L, 3_000L, 6_000L), statusStarts)
+            model.performRowAction(CHAT_PERSONAL, Action.Mute)
+            advanceAndRun(0)
+            assertEquals(listOf(0L, 3_000L, 6_000L, 7_000L), statusStarts)
+            advanceAndRun(1_000)
+            model.listVisibilityChanged(false)
+            advanceAndRun(12_000)
+            assertEquals(listOf(0L, 3_000L, 6_000L, 7_000L), statusStarts)
+            assertEquals(Phase.Idle, model.state.indicatorsPhase)
+            assertNull(model.state.indicatorsSkeletonStartedAt)
+            model.listVisibilityChanged(true)
+            advanceAndRun(3_000)
+            assertEquals(listOf(0L, 3_000L, 6_000L, 7_000L, 20_000L, 23_000L), statusStarts)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
+            release(listGate)
+        }
+    }
+
+    @Test
     fun unmuteAcknowledgesReadBeforeItsWriteAndRetainsANewerUnreadIntent() {
         val oldStatus = deferred<Indicators>()
         val nextStatus = deferred<Indicators>()

@@ -1364,8 +1364,7 @@ class ChatListModel(
                         listRetryProgressVisible = false,
                         indicatorsPhase =
                             if (indicatorRefresh == null) state.indicatorsPhase
-                            else if (state.indicators != null) ChatReadPhase.Ready
-                            else ChatReadPhase.Idle,
+                            else settledIndicatorsPhase(state),
                         indicatorsSkeletonStartedAt =
                             state.indicatorsSkeletonStartedAt.takeIf { indicatorRefresh == null },
                     )
@@ -1753,6 +1752,9 @@ class ChatListModel(
 
     private fun settledListPhase(state: ChatListUiState) =
         if (state.source == ChatListSource.Network) ChatReadPhase.Ready else ChatReadPhase.Idle
+
+    private fun settledIndicatorsPhase(state: ChatListUiState) =
+        if (state.indicators != null) ChatReadPhase.Ready else ChatReadPhase.Idle
 
     private fun resetListReadFailures(keepServerDelay: Boolean = false) {
         listRetry?.cancel()
@@ -2168,6 +2170,15 @@ class ChatListModel(
                 throw superseded
             } catch (cancelled: CancellationException) {
                 writeReads.forEach { it.done.cancel(cancelled) }
+                if (!afterWrite && !needsListRead && current() && retryScope === listReadScope) {
+                    resetIndicatorReadFailures(keepServerDelay = true)
+                    val state = mutable.value
+                    mutable.value =
+                        state.copy(
+                            indicatorsPhase = settledIndicatorsPhase(state),
+                            indicatorsSkeletonStartedAt = null,
+                        )
+                }
                 throw cancelled
             } catch (error: Exception) {
                 val retryDelay = dependencyRetryDelayMillis(error, indicatorRetryIndex)
