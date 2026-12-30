@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.artifacts.visibleRelatedChatTitles
 import ai.okou.android.auth.LocalWorkspaceAccount
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -1004,6 +1005,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 ?.entry(ComposerTarget(suggestionId = cardId))
                                 ?.suggestionOption
                         },
+                        startupFailed =
+                            state.sessionStage == SessionStage.Unavailable && models.chats == null,
+                        retryStartup = inputs.retryStartup,
                     ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
                         if (composer != null) {
                             WorkspaceForYouEditor(

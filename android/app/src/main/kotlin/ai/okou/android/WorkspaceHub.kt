@@ -152,16 +152,21 @@ internal fun WorkspaceHubPane(
     onOpenCloudActiveChat: (ConfirmedChat) -> Unit = onOpenChat,
     onManageCloudLimit: (() -> Boolean)? = null,
 ) {
-    val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val keyword = searchState.keyword
     val searchingAll = searchState.type == WorkspaceSearchType.All && keyword.isNotEmpty()
     val toolStartupFailed = startupFailed && chats == null
-    val workflowState = workflows?.state?.collectAsStateWithLifecycle()?.value
+    val activeWorkflows = workflows.takeUnless { toolStartupFailed }
+    val activeConnectors = connectors.takeUnless { toolStartupFailed }
+    val activeComputers = computers.takeUnless { toolStartupFailed }
+    val activeArtifacts = artifacts.takeUnless { toolStartupFailed }
+    val activeSearch = workspaceSearch.takeUnless { toolStartupFailed }
+    val remote = activeSearch?.results?.collectAsStateWithLifecycle()?.value
+    val workflowState = activeWorkflows?.state?.collectAsStateWithLifecycle()?.value
     val connectorState =
-        connectors?.uiState?.collectAsStateWithLifecycle()?.value
+        activeConnectors?.uiState?.collectAsStateWithLifecycle()?.value
             ?: remember(toolStartupFailed) { startupConnectorCatalogState(toolStartupFailed) }
     val computersState =
-        computers?.uiState?.collectAsStateWithLifecycle()?.value
+        activeComputers?.uiState?.collectAsStateWithLifecycle()?.value
             ?: remember(toolStartupFailed) {
                 if (toolStartupFailed) {
                     RemoteDeviceDirectoryUiState(
@@ -353,10 +358,12 @@ internal fun WorkspaceHubPane(
         includeToolbar = false,
         artifactsTab = { clearQuery, fallbackFocus ->
             val artifactState =
-                if (artifacts != null) {
-                    remember(artifacts, artifactQuery) { artifacts.observeCatalog(artifactQuery) }
-                        .collectAsStateWithLifecycle()
-                        .value
+                if (activeArtifacts != null) {
+                    val catalog =
+                        remember(activeArtifacts, artifactQuery) {
+                            activeArtifacts.observeCatalog(artifactQuery)
+                        }
+                    catalog.collectAsStateWithLifecycle().value
                 } else {
                     remember(toolStartupFailed) {
                         if (toolStartupFailed) {
@@ -371,7 +378,7 @@ internal fun WorkspaceHubPane(
                     artifactRefreshAnnouncements,
                 )
             ArtifactCatalogBody(
-                model = artifacts,
+                model = activeArtifacts,
                 state = artifactState,
                 refreshSnackbar = refreshSnackbar,
                 query = artifactQuery,
@@ -391,7 +398,7 @@ internal fun WorkspaceHubPane(
             val draftFocusAction =
                 workflowRoute.takeIf { it.mode == WorkflowsMode.Directory }?.draftReturn
             WorkflowCatalogBody(
-                model = workflows,
+                model = activeWorkflows,
                 state = resolvedWorkflowState,
                 scope = workflowRoute.scope,
                 selectedId = workflowSelectedId.takeIf { wide },
@@ -400,8 +407,8 @@ internal fun WorkspaceHubPane(
                 position = workflowPosition,
                 announced = workflowDirectoryAnnouncements,
                 canNavigate = canNavigate,
-                canCreate = workspaceReady && workflows != null,
-                waitingForWorkspace = workflows == null && !toolStartupFailed,
+                canCreate = workspaceReady && activeWorkflows != null,
+                waitingForWorkspace = activeWorkflows == null && !toolStartupFailed,
                 keepCreateFocus =
                     !workflowEditing &&
                         !workflowWriting &&
@@ -416,7 +423,7 @@ internal fun WorkspaceHubPane(
                 onClearQuery = clearQuery,
                 onSelect = onSelectWorkflowItem,
                 rowStillPresent = { id ->
-                    workflows?.state?.value?.catalog?.any {
+                    activeWorkflows?.state?.value?.catalog?.any {
                         it.id == id && it.matches(workflowRoute.scope, searchState.keyword)
                     } != false
                 },
@@ -440,7 +447,7 @@ internal fun WorkspaceHubPane(
                 fallbackFocus = fallbackFocus,
                 filterFocus = connectorFilterFocus,
                 rowStillPresent = { target ->
-                    val latest = connectors?.uiState?.value
+                    val latest = activeConnectors?.uiState?.value
                     latest == null ||
                         latest
                             .connectorCatalog(
@@ -451,14 +458,14 @@ internal fun WorkspaceHubPane(
                             .sections
                             ?.containsTarget(target) == true
                 },
-                waitingForWorkspace = connectors == null && !toolStartupFailed,
+                waitingForWorkspace = activeConnectors == null && !toolStartupFailed,
                 onClearQuery = clearQuery,
                 setScope = onSelectConnectorScope,
                 setCategory = onSelectConnectorCategory,
                 open = onSelectConnectorItem,
                 canCreateCustom =
                     workspaceReady &&
-                        connectors != null &&
+                        activeConnectors != null &&
                         !hubWriting &&
                         connectorState.canChangeDefinition &&
                         connectorState.customEditor?.session?.isCreate != true,
@@ -494,7 +501,7 @@ internal fun WorkspaceHubPane(
                 }
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
-                model = computers,
+                model = activeComputers,
                 state = computersState,
                 scope = computersScope,
                 query = searchState.keyword,
@@ -510,7 +517,7 @@ internal fun WorkspaceHubPane(
                 fallbackFocus = fallbackFocus,
                 filterFocus = computersFilterFocus,
                 rowStillPresent = { id ->
-                    val latest = computers?.uiState?.value
+                    val latest = activeComputers?.uiState?.value
                     latest == null ||
                         computersCatalogSections(
                                 state = latest,

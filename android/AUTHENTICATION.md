@@ -36,7 +36,8 @@ those native steps:
 The platform launch window briefly covers SDK initialization. The first native
 frame shows the shared brand if restoration is still pending. Initialization
 and pre-workspace unavailability errors expose a localized retry (`Try again`,
-advancing active foreground backoff waits during initial workspace discovery). An authenticated user without an active workspace
+advancing active foreground backoff waits during initial workspace discovery).
+An authenticated user without an active workspace
 reads memberships, pending Clerk organization invitations, and organization-creation
 eligibility. When pending invitations exist, the native entry screen presents them
 for single-tap acceptance alongside any existing workspaces and workspace creation
@@ -179,10 +180,11 @@ visible when available, or the existing workspace shell loading state when
 uncached) and retry in the foreground across Clerk refresh, memberships,
 organization verification, and metadata reads. Explicit denial (a structured
 Clerk `401`/`403` error envelope or a confirmed Okou API `403`/`404` error
-envelope) or a changed scope retires the workspace presentation; bare proxy/WAF
-`401`/`403` responses and captive-portal/decode Clerk failures are classified as
-retryable network failures rather than access loss. When local evidence is
-incomplete, startup still checks Clerk before displaying workspace content.
+envelope) or a changed scope retires the workspace presentation; bare Clerk
+proxy/WAF `401`/`403` responses and captive-portal/decode failures are
+classified as retryable network failures, and bare Okou API `403`/`404`
+responses without an error code do not retire the workspace. When local evidence
+is incomplete, startup still checks Clerk before displaying workspace content.
 
 A 409 or incomplete timezone, locale or member memory invokes the existing
 idempotent preferences initialization endpoint. Complete preferences enable the

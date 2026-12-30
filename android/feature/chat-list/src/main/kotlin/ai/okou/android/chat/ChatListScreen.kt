@@ -273,6 +273,7 @@ fun ChatListScreen(
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
     ground: () -> Color,
+    startupFailed: Boolean = false,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -578,10 +579,10 @@ fun ChatListScreen(
         state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
     val firstLoadFailed =
         when {
-            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed
+            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed || startupFailed
             state.hasUsableList -> false
-            missingUnread -> state.indicatorsNonRetryableFailure
-            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
+            missingUnread -> state.indicatorsNonRetryableFailure || startupFailed
+            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry || startupFailed
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
     val skeletonVisible =

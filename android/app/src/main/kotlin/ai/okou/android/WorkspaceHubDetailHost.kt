@@ -34,15 +34,16 @@ internal fun WorkspaceDirectConnectorHost(
 ) {
     val models = state.models
     val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
+    val connectors = models.connectors.takeUnless { startupFailed }
     val target = ConnectorTarget.Builtin(page.slug)
     DirectConnectorDetailScreen(
-        model = models.connectors,
+        model = connectors,
         slug = page.slug,
         actionsEnabled = state.workspaceReady,
         ownsVisibility = false,
         handleSystemBack = false,
         state =
-            models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
+            connectors?.uiState?.collectAsStateWithLifecycle()?.value
                 ?: remember(startupFailed, target) {
                     startupConnectorDetailState(startupFailed, target)
                 },
@@ -60,7 +61,9 @@ internal fun WorkspaceDirectWorkflowHost(route: WorkflowsRoute, state: Workspace
     val models = inputs.models
     val chrome = state.chrome
     val actions = state.actions
-    val input = models.workflows?.state?.collectAsStateWithLifecycle()?.value
+    val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
+    val workflows = models.workflows.takeUnless { startupFailed }
+    val input = workflows?.state?.collectAsStateWithLifecycle()?.value
     val linkedWorkflowId = route.id.takeIf { route.triggerSource != null }
     if (linkedWorkflowId != null) {
         val workflowState = input ?: WorkflowState()
@@ -83,14 +86,13 @@ internal fun WorkspaceDirectWorkflowHost(route: WorkflowsRoute, state: Workspace
             }
         }
     }
-    val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
     val resolvedWorkflowState =
         input ?: remember(startupFailed) { startupWorkflowDetailState(startupFailed) }
     val id = checkNotNull(route.id)
     chrome.workflowPageState.Content("workflow:$id", retain = { actions.retainWorkflowPage(id) }) {
         Box(Modifier.fillMaxSize()) {
             WorkflowDetailHost(
-                model = models.workflows,
+                model = workflows,
                 state = resolvedWorkflowState,
                 initialRuleId =
                     route.sourceReturnRow?.substringAfter("automation:", "")?.ifEmpty { null },
@@ -157,11 +159,12 @@ internal fun WorkspaceHubDetailHost(
                     ?: WorkflowsRoute(scope = directory.workflowRoute.scope)
             val route = retainLivePageContent(interactive, selectedRoute)
             val workflowId = route.id
+            val workflows = models.workflows.takeUnless { startupFailed }
             val workflowContent: @Composable () -> Unit = {
                 WorkflowDetailHost(
-                    model = models.workflows,
+                    model = workflows,
                     state =
-                        models.workflows?.state?.collectAsStateWithLifecycle()?.value
+                        workflows?.state?.collectAsStateWithLifecycle()?.value
                             ?: remember(startupFailed) {
                                 startupWorkflowDetailState(startupFailed)
                             },
@@ -221,10 +224,11 @@ internal fun WorkspaceHubDetailHost(
         HubDetailKind.Connector -> {
             // Retain selected connector target across the phone Pop exit.
             val selectedConnector = retainLivePageContent(interactive, frame.selectedConnector)
+            val connectors = models.connectors.takeUnless { startupFailed }
             ConnectorDetailHost(
-                model = models.connectors,
+                model = connectors,
                 state =
-                    models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
+                    connectors?.uiState?.collectAsStateWithLifecycle()?.value
                         ?: remember(startupFailed, selectedConnector) {
                             startupConnectorDetailState(startupFailed, selectedConnector)
                         },
@@ -247,10 +251,11 @@ internal fun WorkspaceHubDetailHost(
             // Retain selected computer id across the phone Pop exit.
             val selectedComputerId =
                 retainLivePageContent(interactive, directory.selectedComputerId)
+            val computers = models.computers.takeUnless { startupFailed }
             ComputerDetailHost(
-                model = models.computers,
+                model = computers,
                 state =
-                    models.computers?.uiState?.collectAsStateWithLifecycle()?.value
+                    computers?.uiState?.collectAsStateWithLifecycle()?.value
                         ?: remember(startupFailed) {
                             if (startupFailed) {
                                 RemoteDeviceDirectoryUiState(
@@ -276,9 +281,10 @@ internal fun WorkspaceHubDetailHost(
             val retainedFromAllSearch =
                 retainLivePageContent(interactive, frame.detailArtifactFromAllSearch)
             val retainedOpeningMode = retainLivePageContent(interactive, frame.openingHubMode)
+            val artifacts = models.artifacts.takeUnless { startupFailed }
             val artifactContent: @Composable () -> Unit = {
                 val hubQuoteHandler =
-                    models.artifacts?.let { artifactsModel ->
+                    artifacts?.let { artifactsModel ->
                         rememberHubArtifactQuoteHandler(
                             composer = models.composer,
                             composerInput = inputs.composerInput,
@@ -291,7 +297,7 @@ internal fun WorkspaceHubDetailHost(
                         )
                     }
                 ArtifactDetailPane(
-                    model = models.artifacts,
+                    model = artifacts,
                     page = previewVisit.page,
                     selectedId = retainedArtifactId,
                     fromAllSearch = retainedFromAllSearch,
@@ -306,7 +312,7 @@ internal fun WorkspaceHubDetailHost(
                             quoteHandler = hubQuoteHandler,
                         ),
                     onBack = hubActions::closeArtifactDetail,
-                    startupFailed = startupFailed && models.artifacts == null,
+                    startupFailed = startupFailed,
                 )
             }
             if (retainedArtifactId != null) {

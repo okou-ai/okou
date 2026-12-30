@@ -262,6 +262,8 @@ fun ForYouScreen(
     isCurrentDestination: () -> Boolean,
     hasDirectionInput: (String) -> Boolean,
     attemptedOption: (String) -> String?,
+    startupFailed: Boolean = false,
+    retryStartup: () -> Unit = {},
     directionEditor:
         @Composable
         (
@@ -293,7 +295,8 @@ fun ForYouScreen(
     LaunchedEffect(card?.id, sourceIds, resumed) {
         if (resumed) sourceIds.forEach(model::checkSource)
     }
-    val completed = state.cards?.isEmpty() == true && !state.readFailed
+    val readFailed = state.readFailed || (startupFailed && state.cards == null)
+    val completed = state.cards?.isEmpty() == true && !readFailed
     LaunchedEffect(model, completed, resumed) {
         if (completed && resumed) model.loadReflection()
     }
@@ -380,12 +383,14 @@ fun ForYouScreen(
                     }
                     ForYouPages(
                         state,
+                        readFailed,
                         reduced,
                         wide,
                         room,
                         inset,
                         maxHeight,
-                        retry = model::load,
+                        retry =
+                            if (startupFailed && state.cards == null) retryStartup else model::load,
                     ) { front, selected ->
                         val cardId = front.card.id
                         pages.cardPositions.Content(cardId) {
@@ -435,7 +440,7 @@ fun ForYouScreen(
                         val foot =
                             when {
                                 card is ForYouCard.Suggestion -> ForYouFoot.Dock
-                                card != null || (state.cards == null && !state.readFailed) ->
+                                card != null || (state.cards == null && !readFailed) ->
                                     ForYouFoot.Space
                                 else -> ForYouFoot.None
                             }
@@ -556,6 +561,7 @@ private fun ForYouHaptics(state: ForYouState) {
 @Composable
 private fun ForYouPages(
     state: ForYouState,
+    readFailed: Boolean,
     reduced: Boolean,
     wide: Boolean,
     room: ForYouRoom,
@@ -568,7 +574,7 @@ private fun ForYouPages(
     val page =
         when {
             current != null -> ForYouPage.Front(current, state.isEnableConfirmed(current))
-            state.readFailed -> ForYouPage.Failed
+            readFailed -> ForYouPage.Failed
             state.cards != null -> ForYouPage.Empty
             else -> ForYouPage.Loading
         }
