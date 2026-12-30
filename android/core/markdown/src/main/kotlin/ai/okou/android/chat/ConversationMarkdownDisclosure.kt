@@ -53,10 +53,10 @@ internal object DisclosureBlockFactory : BlockParserFactory {
         val opening = groups[1]?.let { groups[2] != null }
         val label =
             groups[3]?.let {
-                Text(Entities.unescape(it.value.trim())).apply {
-                    line.sourceSpan
-                        ?.subSpan(start + it.range.first, start + it.range.last + 1)
-                        ?.let(::addSourceSpan)
+                val raw = it.value.trim()
+                val offset = start + it.range.first + it.value.indexOf(raw)
+                Text(Entities.unescape(raw)).apply {
+                    line.sourceSpan?.subSpan(offset, offset + raw.length)?.let(::addSourceSpan)
                 }
             }
         val node = DisclosureLine(opening, label).also { it.literal = literal }

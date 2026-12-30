@@ -72,6 +72,21 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     }
 
     @Test
+    fun returningToARepeatedFootnoteOpensOnlyTheSectionWithThatReference() {
+        val source =
+            "<details><summary>First</summary>One[^a]</details>\n" +
+                "<details>\n<summary>Second</summary>\n\n> Also[^a]\n\n</details>\n\n[^a]: Detail"
+        renderMarkdown(source, "reply", links = recordingLinks())
+        assertMissing("One[1]", "Also[1]")
+        text("Back to reference 2").performClick()
+        assertDisplayedWithout("Also[1]", "One[1]")
+        text("Second").performClick()
+        assertMissing("Also[1]")
+        text("Back to reference 1").performClick()
+        assertDisplayedWithout("One[1]", "Also[1]")
+    }
+
+    @Test
     fun copyingAndFindingAClosedSectionIncludeItsBodyWithoutTheTags() {
         val visible =
             listOf(

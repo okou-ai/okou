@@ -5,6 +5,13 @@ import org.junit.Test
 
 class WorkspaceSearchExcerptTest {
     @Test
+    fun summaryHighlightsFollowTrimmedAndDecodedText() {
+        val source = "<details>\r\n<summary>  🧾 &amp; 校验  </summary>\r\nBody\r\n</details>"
+        assertExcerpt(source, "校验", "🧾 & 校验", 5)
+        assertExcerpt("<details><summary>&copy 2026</summary>Body</details>", "2026", "© 2026", 2)
+    }
+
+    @Test
     fun nestedListItemAndTableCellUseTheirVisibleText() {
         val list = "1. Confirm release timing\n   - Check **approval** today\n   - Send the brief"
         val table = "| Phase | Owner |\n| --- | --- |\n| Rollout | Ask `approval` owner |"

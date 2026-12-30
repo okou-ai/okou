@@ -355,6 +355,39 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
+    fun findOpensAFoldedBodyAndFoldingItAgainReleasesItsMeasuredHeight() {
+        val source =
+            "<details><summary>Verify</summary>\n\nTarget\n\n${mixedReply(6)}\n\n</details>\nAfter"
+        val entry = ConversationMessage(testReply(source))
+        val position = LazyListState()
+        val target = ConversationFindTarget(entry.key, "1")
+        var highlight by mutableStateOf<ConversationFindHighlight?>(null)
+        compose.setOkouContent { Timeline(entry, position, highlight) }
+        val summary = text("Verify")
+        val after = text("After")
+        val before = after.assertIsDisplayed().getUnclippedBoundsInRoot()
+        summary.assertIsDisplayed()
+        text("End of reply").assertDoesNotExist()
+        onIdle {
+            highlight =
+                ConversationFindHighlight(
+                    target,
+                    { hit ->
+                        val top = (position.layoutInfo.viewportSize.height - hit.size.height) / 2f
+                        position.scrollBy(top - hit.positionInRoot().y)
+                        target.finishPositioning()
+                    },
+                )
+        }
+        waitIdle { target.positioned }
+        text("Target").assertIsDisplayed()
+        after.assertDoesNotExist()
+        summary.performClick()
+        text("Target").assertDoesNotExist()
+        assertEquals(before, after.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun findRevealsADistantBlockAndReleasesTheTailAfterPositioning() {
         val entry = ConversationMessage(testReply(mixedReply(6)))
         val position = LazyListState()

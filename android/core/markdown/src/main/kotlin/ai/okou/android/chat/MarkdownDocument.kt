@@ -467,6 +467,14 @@ private fun MarkdownBlock.indexedContents(
             } else emptySequence()
     }
 
+internal fun MarkdownBlock.hasFootnoteReference(target: String): Boolean =
+    indexedContents("").any { (_, content) ->
+        val text = content.text
+        text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).any {
+            it.item == target
+        }
+    }
+
 /** Checks the actions that survived Markdown parsing, including those in lists and quotes. */
 fun List<MarkdownBlock>.hasAction(predicate: (MarkdownInsert.Action) -> Boolean): Boolean =
     any { block ->

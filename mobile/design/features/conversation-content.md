@@ -173,8 +173,8 @@ ambiguous sections readable and code examples literal.
 [Copy reply](conversation.md#reply-actions) and
 [Find messages](conversation.md#find-messages) include the summary and full
 body without the wrapper tags. Selecting text covers visible content only.
-Opening a search result inside a body reveals that section. A match in
-the summary alone leaves the section as it was.
+Opening a search result or returning to a footnote reference inside a body
+reveals that section. A match in the summary alone leaves the section as it was.
 
 ### Inline HTML, colors and math
 

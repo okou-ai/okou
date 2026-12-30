@@ -391,7 +391,11 @@ private fun MarkdownBlockColumn(
             key(focusPrefix, "$path$index") {
                 rememberSavedBoolean(disclosure.initiallyOpen)
             }
-        if (highlights.revealBlock in body) {
+        val returnTo = LocalMarkdownFootnotes.current?.returnTo
+        if (
+            highlights.revealBlock in body ||
+                (returnTo != null && body.any { blocks[it].hasFootnoteReference(returnTo) })
+        ) {
             LaunchedEffect(expanded) { expanded.value = true }
         }
         if (!expanded.value) collapsed += body
