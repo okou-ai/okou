@@ -100,7 +100,7 @@ impl TokenManager {
         })
     }
 
-    pub fn service_token(credential: String, config: PathBuf) -> Self {
+    pub fn saved_service_token(credential: String, config: PathBuf) -> Self {
         Self {
             credential,
             service_config: Some(config),
@@ -112,7 +112,7 @@ impl TokenManager {
     pub(crate) fn check_enrollment(&self) -> Result<(), ApiError> {
         if let Some(path) = &self.service_config
             && !NodeConfig::load_or_default(path)
-                .is_ok_and(|cfg| cfg.resolved_credential().as_ref() == Some(&self.credential))
+                .is_ok_and(|cfg| cfg.saved_credential() == Some(self.credential.as_str()))
         {
             return Err(ApiError::ServiceEnrollmentUnavailable);
         }
@@ -465,7 +465,13 @@ impl ApiClient {
     ) -> Result<(StatusCode, bytes::Bytes), ApiError> {
         let resp = self.authed_post(url, body, timeout).await?;
         let status = resp.status();
-        let bytes = resp.bytes().await?;
+        // A truncated error body must not erase an authority rejection or a
+        // mandatory upgrade. Successful responses still require a complete body.
+        let bytes = if status.is_success() {
+            resp.bytes().await?
+        } else {
+            resp.bytes().await.unwrap_or_default()
+        };
         Ok((status, bytes))
     }
 
@@ -475,7 +481,8 @@ impl ApiClient {
         body: &B,
         timeout: Duration,
     ) -> Result<T, ApiError> {
-        decode_json_response(self.authed_post(url, body, timeout).await?).await
+        let (status, bytes) = self.authed_post_bytes(url, body, timeout).await?;
+        decode_json(status, &bytes)
     }
 
     pub async fn register_host(
@@ -578,10 +585,17 @@ async fn decode_json_response<T: for<'de> Deserialize<'de>>(
 ) -> Result<T, ApiError> {
     let status = resp.status();
     let bytes = resp.bytes().await?;
+    decode_json(status, &bytes)
+}
+
+fn decode_json<T: for<'de> Deserialize<'de>>(
+    status: StatusCode,
+    bytes: &[u8],
+) -> Result<T, ApiError> {
     if status.is_success() {
-        serde_json::from_slice(&bytes).map_err(|err| ApiError::Decode(err.to_string()))
+        serde_json::from_slice(bytes).map_err(|err| ApiError::Decode(err.to_string()))
     } else {
-        Err(classify_error(status, &bytes))
+        Err(classify_error(status, bytes))
     }
 }
 
@@ -624,7 +638,48 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
 mod tests {
     use super::*;
     use httpmock::prelude::*;
+    use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn interrupted_host_responses_preserve_recovery_status_but_never_succeed() {
+        let truncated = |status: &str| {
+            RawHttpAction::Respond(
+                format!("HTTP/1.1 {status}\r\nContent-Length: 80\r\nConnection: close\r\n\r\n{{")
+                    .into_bytes(),
+            )
+        };
+        let server = RawHttpTestServer::spawn(vec![
+            truncated("401 Unauthorized"),
+            truncated("403 Forbidden"),
+            truncated("409 Conflict"),
+            truncated("426 Upgrade Required"),
+            RawHttpAction::Respond(json_response(
+                "426 Upgrade Required",
+                r#"{"minimumSupportedVersion":"9.0.0"}"#,
+            )),
+            truncated("200 OK"),
+        ])
+        .await;
+        let token = TokenManager::static_token("test".into()).unwrap();
+        let client = ApiClient::with_token_manager(server.url(), Arc::new(token)).unwrap();
+        let access = || client.v3_access("host", "endpoint", false);
+        assert!(matches!(access().await, Err(ApiError::Unauthorized)));
+        assert!(matches!(access().await, Err(ApiError::Forbidden)));
+        assert!(matches!(
+            access().await,
+            Err(ApiError::Http { status: 409, .. })
+        ));
+        for expected in ["latest", "9.0.0"] {
+            assert!(matches!(
+                access().await,
+                Err(ApiError::UpgradeRequired { minimum_supported_version })
+                    if minimum_supported_version == expected
+            ));
+        }
+        assert!(matches!(access().await, Err(ApiError::Transport(_))));
+        server.assert_finished().await;
+    }
 
     #[tokio::test]
     async fn host_requests_use_only_the_authority_issued_at_registration() {

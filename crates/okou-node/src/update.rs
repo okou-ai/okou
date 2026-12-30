@@ -893,7 +893,7 @@ mod tests {
         }
         .save(&config)
         .unwrap();
-        let tokens = TokenManager::service_token("cred".into(), config.clone());
+        let tokens = TokenManager::saved_service_token("cred".into(), config.clone());
         ManagedFixture {
             home: temp,
             config,

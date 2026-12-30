@@ -621,8 +621,8 @@ async fn start_node(
             )
         );
     }
-    let token_manager = Arc::new(if service {
-        TokenManager::service_token(credential, path.clone())
+    let token_manager = Arc::new(if service && NodeConfig::credential_override().is_none() {
+        TokenManager::saved_service_token(credential, path.clone())
     } else {
         TokenManager::static_token(credential).map_err(|err| err.to_string())?
     });
@@ -719,12 +719,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
             return Err("Custom config path: use `okou-node run` or `install --no-start` and configure the service environment.".into());
         }
         let config = NodeConfig::load_or_default(&path).map_err(|e| e.to_string())?;
-        let credential = config
-            .host_credential
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(sign_in_first)?;
+        let credential = config.saved_credential().ok_or_else(sign_in_first)?;
         let identity = Identity::new(
             &config.api_url,
             &config.installation_id,

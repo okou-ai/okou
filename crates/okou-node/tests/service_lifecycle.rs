@@ -166,6 +166,25 @@ fn run_service_until_called(
 
 #[cfg(target_os = "linux")]
 #[test]
+fn service_uses_the_explicit_token_even_with_a_different_saved_credential() {
+    let home = tempfile::tempdir().unwrap();
+    enrolled(home.path());
+    let api = httpmock::MockServer::start();
+    let register = api.mock(|when, then| {
+        when.path("/api/node-tunnel/v3/register")
+            .header("authorization", "Bearer override");
+        then.status(401);
+    });
+    let mut cmd = cli(home.path());
+    cmd.env("OKOU_NODE_TOKEN", "override")
+        .args(["run", "--service", "--api-url", &api.base_url()]);
+    let output = run_service_until_called(&mut cmd, || register.calls(), 1);
+    assert!(output.status.success(), "{output:?}");
+    register.assert_calls(1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn upgrade_keeps_the_runtime_path_while_the_previous_updater_waits_for_reconnect() {
     let home = tempfile::tempdir().unwrap();
     let path = enrolled(home.path());

@@ -846,7 +846,7 @@ mod tests {
         }
         .save(&config_path)
         .unwrap();
-        let token_manager = Arc::new(TokenManager::service_token(
+        let token_manager = Arc::new(TokenManager::saved_service_token(
             "device-token".into(),
             config_path.clone(),
         ));
