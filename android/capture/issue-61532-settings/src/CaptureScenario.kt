@@ -57,6 +57,56 @@ class CaptureScenario {
             settle()
             ScreenCapture.takeScreenshot("list.png")
 
+            // Android tracing writes directly into managed test storage for this emulator only.
+            val (output, input) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+            val control = android.os.ParcelFileDescriptor.AutoCloseOutputStream(input)
+            val traceCopy =
+                kotlin.concurrent.thread(name = "SettingsCapture") {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { data ->
+                        androidx.test.services.storage
+                            .TestStorage()
+                            .openOutputFile("settings.perfetto-trace")
+                            .use { data.copyTo(it) }
+                    }
+                }
+            onCleanup {
+                control.close()
+                traceCopy.join(12000)
+            }
+            val script =
+                """
+                perfetto --txt -c - -o - <<'EOF' &
+                buffers { size_kb: 49152 fill_policy: RING_BUFFER }
+                duration_ms: 120000
+                data_sources {
+                    config {
+                        name: "linux.ftrace"
+                        ftrace_config {
+                            atrace_categories: "gfx"
+                            atrace_categories: "view"
+                            atrace_categories: "input"
+                            atrace_apps: "${app.packageName}"
+                        }
+                    }
+                }
+                data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+                data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+                EOF
+                tracer=$!
+                trap 'kill -INT "${'$'}tracer"; wait "${'$'}tracer"' EXIT
+                """
+                    .trimIndent() + "\n"
+            control.write(script.toByteArray())
+            control.flush()
+            val running =
+                object : Condition<UiDevice, Boolean> {
+                    override fun apply(device: UiDevice): Boolean = android.os.Trace.isEnabled()
+                }
+            check(device.wait(running, 10000) == true) { "Perfetto did not enable app tracing" }
+            fun marker(label: String) {
+                android.os.Trace.beginSection("SettingsPerf/$label")
+                android.os.Trace.endSection()
+            }
             val records = ConcurrentLinkedQueue<String>()
             val thread = HandlerThread("FrameMetrics").apply { start() }
             onCleanup { thread.quitSafely() }
@@ -67,9 +117,12 @@ class CaptureScenario {
                 )
             }
             var sample = "idle"
+            var ready = false
             var anchor: SemanticsNode? = null
             fun mark(name: String) = instrumentation.runOnMainSync {
                 sample = name
+                marker("start/$sample")
+                ready = false
                 anchor = null
                 records.add("start ${System.nanoTime()} $sample")
             }
@@ -97,7 +150,24 @@ class CaptureScenario {
                         if (anchor == null)
                             anchor = findAnchor(root.semanticsOwner.unmergedRootSemanticsNode)
                         anchor?.let {
-                            records.add("draw ${System.nanoTime()} $sample ${it.positionInRoot.x}")
+                            val x = it.positionInRoot.x
+                            if (!ready) {
+                                val parents = generateSequence(it) { node -> node.parent }.toList()
+                                if (
+                                    parents.none { node ->
+                                        SemanticsProperties.HideFromAccessibility in node.config
+                                    } &&
+                                        parents.any { node ->
+                                            SemanticsActions.OnClick in node.config &&
+                                                SemanticsProperties.Disabled !in node.config
+                                        }
+                                ) {
+                                    marker("ready/$sample")
+                                    ready = true
+                                }
+                            }
+                            marker("x/$sample/$x")
+                            records.add("draw ${System.nanoTime()} $sample $x")
                         }
                     }
                     true
@@ -106,13 +176,17 @@ class CaptureScenario {
                     object : Window.Callback by original {
                         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                             if (event.actionMasked == MotionEvent.ACTION_UP)
-                                records.add("up ${System.nanoTime()} $sample")
+                                records.add("up ${System.nanoTime()} $sample").also {
+                                    marker("up/$sample")
+                                }
                             return original.dispatchTouchEvent(event)
                         }
 
                         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                             if (event.action == KeyEvent.ACTION_UP)
-                                records.add("up ${System.nanoTime()} $sample")
+                                records.add("up ${System.nanoTime()} $sample").also {
+                                    marker("up/$sample")
+                                }
                             return original.dispatchKeyEvent(event)
                         }
                     }
@@ -133,11 +207,11 @@ class CaptureScenario {
                     mark(if (i % 2 == 0) "backToolbar$i" else "backSystem$i")
                     leave(i % 2 == 0)
                 }
-                mark("video")
-                ScreenCapture.recordVideo("settings.mp4") { open() }
+                mark("open5")
+                open()
                 ScreenCapture.takeScreenshot("overview.png")
                 mark("scroll")
-                nav.await(rows).scroll(Direction.DOWN, 0.52f)
+                nav.await(rows).scroll(Direction.DOWN, 0.58f, 900)
                 val preference = nav.reveal(rows, appearance, requireFullAction = true)
                 mark("tap")
                 preference.click()
@@ -148,11 +222,20 @@ class CaptureScenario {
                 )
                 settle()
                 mark("done")
+                control.close()
+                traceCopy.join(12000)
+                check(!traceCopy.isAlive)
                 ScreenCapture.takeScreenshot("preferences.png")
                 device.pressBackKey()
                 settle()
                 nav.await(back)
-                leave(false)
+                ScreenCapture.recordVideo("settings.mp4") {
+                    leave(false)
+                    nav.await(entry).click()
+                    nav.await(appearance)
+                    settle()
+                    nav.await(back)
+                }
             } finally {
                 records.forEach { Log.i("OkouSettingsPerf", it) }
             }
