@@ -22,7 +22,7 @@ import {
   type DisplayMenu,
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
-import { workspaceSidebar$ } from "./okou-page/workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
 import { ROUTES } from "./route-paths.ts";
 import {
   detachedNavigateTo$,
@@ -43,7 +43,7 @@ export const closeRemotePanel$ = command(({ get, set }) => {
   params.delete("terminal");
   params.delete("localAgent");
   params.delete("session");
-  if (get(workspaceSidebar$)) {
+  if (get(workspaceModeEnabled$)) {
     set(detachedNavigateTo$, ROUTES.computers, { searchParams: params });
   } else {
     set(updateSearchParams$, params);

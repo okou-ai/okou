@@ -1,3 +1,4 @@
+import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
 import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
@@ -14,7 +15,6 @@ import {
   needsOrgSelection$,
   resolveAppAuthUrl,
 } from "./auth.ts";
-import { keepPanelOnNavigation$ } from "./external/feature-switch.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
 import { setPageSignal$ } from "./page-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
@@ -35,7 +35,7 @@ import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
 import {
   sectionParams,
   sidebarSection,
-  workspaceSidebar$,
+  desktopWorkspaceMode$,
   type SidebarSection,
 } from "./okou-page/workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./okou-page/pwa-navigation.ts";
@@ -96,13 +96,10 @@ export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
 });
 
-export const panelPinEnabled$ = computed((get) => {
-  return get(keepPanelOnNavigation$) && !get(mobileChatViewport$);
-});
-
 export const panelPinned$ = computed((get) => {
   return (
-    get(panelPinEnabled$) && get(panelRouteParams$).get("pnl_pinned") === "1"
+    get(desktopWorkspaceMode$) &&
+    get(panelRouteParams$).get("pnl_pinned") === "1"
   );
 });
 
@@ -138,7 +135,7 @@ function sidebarQuery(params: URLSearchParams) {
 }
 
 const sidebarQuery$ = computed((get) => {
-  return get(workspaceSidebar$) ? sidebarQuery(get(locationParams$)) : "";
+  return get(workspaceModeEnabled$) ? sidebarQuery(get(locationParams$)) : "";
 });
 export const sidebarSearchParams$ = computed((get) => {
   return new URLSearchParams(get(sidebarQuery$));
@@ -156,7 +153,10 @@ function pageParams(params: URLSearchParams, sidebar: boolean) {
 }
 
 const pageQuery$ = computed((get) => {
-  return pageParams(get(locationParams$), get(workspaceSidebar$)).toString();
+  return pageParams(
+    get(locationParams$),
+    get(workspaceModeEnabled$),
+  ).toString();
 });
 export const searchParams$ = computed((get) => {
   return new URLSearchParams(get(pageQuery$));
@@ -212,12 +212,12 @@ function writeSearchParams(
       historyState: unknown = get(historyState$),
       fragment: string = get(hash$),
     ) => {
-      if (target === "sidebar" && !get(workspaceSidebar$)) {
+      if (target === "sidebar" && !get(workspaceModeEnabled$)) {
         return;
       }
       const next = mergeSearchParams(
         target === "page"
-          ? pageParams(params, get(workspaceSidebar$))
+          ? pageParams(params, get(workspaceModeEnabled$))
           : get(searchParams$),
         target === "panel" || (target === "page" && panelQuery(params))
           ? params
@@ -245,7 +245,7 @@ export const replaceSidebarParams$ = writeSearchParams(replaceState, "sidebar");
 
 export const replaceSidebarSection$ = command(
   ({ get, set }, section: SidebarSection) => {
-    if (!get(workspaceSidebar$) || get(sidebarSection$) === section) {
+    if (!get(workspaceModeEnabled$) || get(sidebarSection$) === section) {
       return;
     }
     // A search or filter belongs only to the directory that supplied it.
@@ -271,7 +271,7 @@ function pinPanel(params: URLSearchParams) {
 // Apply defaults only when opening new content. A copied URL, history entry
 // or in-panel edit must respect an explicit unpin (the flag is absent).
 export const withDefaultPanelPin$ = computed((get) => {
-  const enabled = get(panelPinEnabled$);
+  const enabled = get(desktopWorkspaceMode$);
   return (params: URLSearchParams) => {
     const type = params.get("pnl_type");
     return enabled &&
@@ -407,7 +407,7 @@ const staysOnPage$ = command(
         get(panelQuery$),
         params,
         route,
-        get(workspaceSidebar$) ? get(sidebarQuery$) : null,
+        get(workspaceModeEnabled$) ? get(sidebarQuery$) : null,
       )
     );
   },
@@ -480,7 +480,7 @@ export const routeHref$ = computed((get) => {
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(panelPinned$);
-  const unified = get(workspaceSidebar$);
+  const unified = get(workspaceModeEnabled$);
   const sidebar = new URLSearchParams(get(sidebarSearchParams$));
   // Opening a destination dismisses the temporary sheet.
   sidebar.delete("sb_open");
@@ -678,7 +678,7 @@ const normalizeLocation$ = command(({ get, set }) => {
 
   // Resolve bookmarks and history entries before selecting page and panel
   // owners. A directory link must never boot the retired page first.
-  if (get(workspaceSidebar$)) {
+  if (get(workspaceModeEnabled$)) {
     const directory = legacyDirectoryParams(
       get(pathname$),
       get(locationParams$),

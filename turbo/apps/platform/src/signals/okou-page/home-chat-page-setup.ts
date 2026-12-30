@@ -1,4 +1,4 @@
-import { workspaceSidebar$ } from "./workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { setupAgentCatalog$ } from "../agent-catalog.ts";
 import { takeForkLanding$ } from "../chat-page/chat-thread-fork.ts";
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
@@ -86,7 +86,7 @@ export const setupHomeChatPage$ = command(
       set(targetDraft.setInput$, prompt);
       set(get(workspaceChatComposerSignals$).editor.focus$);
     }
-    const unified = get(workspaceSidebar$);
+    const unified = get(workspaceModeEnabled$);
     // Directory switches are in-place edits. Keep a prepared composer on
     // its own URL even after consuming its prompt or developer guide.
     if (prompt || (developer && unified)) {

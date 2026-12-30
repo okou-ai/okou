@@ -1,7 +1,7 @@
 import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { mobileChatViewport$ } from "./pwa-navigation.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { activeRoute$ } from "../active-route.ts";
 import {
@@ -37,7 +37,7 @@ import {
   openCustomConnectorCreateDialog$,
 } from "./settings/custom-connectors.ts";
 import {
-  workspaceSidebar$,
+  desktopWorkspaceMode$,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
@@ -166,7 +166,7 @@ export const revealHomeDirectory$ = command(
   ({ get, set }, signal: AbortSignal) => {
     if (
       get(sidebarSection$) !== "chats" &&
-      !get(mobileChatViewport$) &&
+      get(desktopWorkspaceMode$) &&
       !get(panelSearchParams$).size
     ) {
       set(showChatSidebar$, signal);
@@ -178,7 +178,7 @@ export const revealHomeDirectory$ = command(
 // visible. Full directory pages already own their corresponding subscription.
 export const setupWorkspaceSidebar$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    if (!get(workspaceSidebar$)) {
+    if (!get(workspaceModeEnabled$)) {
       return;
     }
     // Dismiss the modal and release focus if its trigger is no longer available.
@@ -249,7 +249,7 @@ type Resource =
 
 export const openDirectoryResource$ = command(
   ({ get, set }, resource: Resource) => {
-    if (!get(workspaceSidebar$)) {
+    if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
@@ -274,7 +274,7 @@ export const createSidebarConnector$ = command(({ set }) => {
 });
 
 export const directoryPanel$ = computed((get) => {
-  if (!get(workspaceSidebar$)) {
+  if (!get(workspaceModeEnabled$)) {
     return null;
   }
   const params = get(panelSearchParams$);

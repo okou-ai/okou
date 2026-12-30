@@ -45,7 +45,7 @@ import {
 import { isOrgAdmin$ } from "../../../signals/org.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
-import { ImageModelLogo } from "./image-model-logo.tsx";
+import { hasImageModelLogo, ImageModelLogo } from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
@@ -339,6 +339,7 @@ function ImageModelDrawer({
 }
 
 interface ImageModelPickerProps {
+  /** Without it the picker sits in a settings row, led by the vendor's mark. */
   readonly composer?: {
     readonly layout: ComposerOptionLayout;
     readonly off: boolean;
@@ -460,6 +461,20 @@ function ImageModelOffSelectItem({
   );
 }
 
+const IMAGE_MODEL_TRIGGER_CLASS = {
+  inline: "h-8 w-auto max-w-40 gap-1.5 px-2 text-xs text-muted-foreground",
+  popover: "h-auto min-h-11 gap-3 px-2 text-muted-foreground",
+  drawer: undefined,
+  settings:
+    "h-8 w-auto max-w-full gap-2 px-2 text-[13px] data-popup-open:bg-state-hover",
+} satisfies Record<ComposerOptionLayout | "settings", string | undefined>;
+
+/** A saved model can come from a vendor the picker has no mark for. */
+function CurrentImageModelLogo({ model }: { readonly model: ImageModel }) {
+  const { vendor } = IMAGE_MODEL_CONFIGS[model];
+  return hasImageModelLogo(vendor) ? <ImageModelLogo vendor={vendor} /> : null;
+}
+
 function ImageModelSelect({
   composer,
   label,
@@ -489,6 +504,7 @@ function ImageModelSelect({
   ) => void;
 }) {
   const layout = composer?.layout;
+  const placement = layout ?? "settings";
   const inPopover = layout === "popover";
   const valueLabel = composer?.off
     ? offCopy.label
@@ -506,19 +522,12 @@ function ImageModelSelect({
     >
       <SelectTrigger
         aria-label={label}
-        compactIcon={layout === "inline"}
-        variant={composer ? "default" : "neutral"}
+        compactIcon={layout !== "popover"}
         aria-description={composer ? (valueLabel ?? undefined) : undefined}
-        className={
-          composer
-            ? cn(
-                "min-w-0 border-transparent bg-transparent text-muted-foreground hover:bg-state-hover",
-                layout === "inline"
-                  ? "h-8 w-auto max-w-40 gap-1.5 px-2 text-xs"
-                  : "h-auto min-h-11 gap-3 px-2",
-              )
-            : undefined
-        }
+        className={cn(
+          "min-w-0 border-transparent bg-transparent hover:bg-state-hover",
+          IMAGE_MODEL_TRIGGER_CLASS[placement],
+        )}
       >
         {inPopover && (
           <>
@@ -526,6 +535,7 @@ function ImageModelSelect({
             <span className="shrink-0 text-foreground">{label}</span>
           </>
         )}
+        {!composer && current && <CurrentImageModelLogo model={current} />}
         <SelectValue className={inPopover ? "text-right" : undefined}>
           {valueLabel}
         </SelectValue>
@@ -540,7 +550,7 @@ function ImageModelSelect({
               "max-h-[min(28rem,var(--available-height))] sm:min-w-[max(22rem,var(--anchor-width))]",
           )}
           side={composer ? "top" : "bottom"}
-          align={composer ? "start" : "center"}
+          align="start"
         >
           {options.map((option) => {
             return (

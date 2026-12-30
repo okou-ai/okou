@@ -1,4 +1,4 @@
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
@@ -634,7 +634,7 @@ export function SidebarChats() {
 
 export function SidebarReveal() {
   const { t } = useTranslation();
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const hidden = useGet(showChatListToggle$);
   const split = useGet(sidebarWithPanel$);
   if (!unified || (!hidden && !split)) {
@@ -668,7 +668,7 @@ export function SidebarReveal() {
 
 /** The nav rail and the dialogs it opens; the chat list lives in the sheet. */
 export function Sidebar() {
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   return (
     <>
       {!unified && <LabeledNavRail />}

@@ -140,9 +140,7 @@ function workspacePage(path: string, enabled = true) {
     ...pageOptions,
     path,
     featureSwitches: {
-      [FeatureSwitchKey.WorkspaceSidebar]: enabled,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspaceMode]: enabled,
     },
   };
 }
@@ -662,7 +660,7 @@ test("A connected service manages permissions in the panel and cancelling return
   await setupPage({
     context,
     path: "/?sb_type=connectors",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceSidebar]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await button("Gmail"));
   click(await findFastControl("button", "Permissions", panel()));

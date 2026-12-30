@@ -1,4 +1,4 @@
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
 import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
 import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
@@ -382,7 +382,7 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
   return (
     <PageLayout
       sidebar={
@@ -670,7 +670,7 @@ function PageLayout({
   const activeRoute = useGet(activeRoute$);
 
   const agentChatPage = activeRoute === "home";
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
 
   const workspaceHeader = (
     <>
@@ -719,7 +719,7 @@ function PageLayout({
 function AppLayoutInner({ children }: { children: ReactNode }) {
   const titlebar = useGet(macWorkspaceTitlebar$);
   const paletteColorTheme = useGet(paletteColorTheme$);
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
   const route = useGet(activeRoute$);
   const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);

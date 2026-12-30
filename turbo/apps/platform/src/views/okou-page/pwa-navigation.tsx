@@ -14,9 +14,9 @@ import { sidebarSection$, sidebarSearchParams$ } from "../../signals/route.ts";
 import {
   sectionParams,
   sidebarSections,
-  workspaceSidebar$,
   type SidebarSection,
 } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { homeDirectory$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { isChatRoute } from "../../signals/okou-page/nav.ts";
@@ -38,7 +38,7 @@ function PwaBackLink({
   readonly pathname: Parameters<typeof Link>[0]["pathname"];
   readonly label: string;
 }) {
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
   const sidebar = useGet(sidebarSearchParams$);
   const section = useGet(sidebarSection$);
   const workflows =
@@ -192,7 +192,7 @@ const tabs = {
 } as const;
 
 export function PwaBottomNavigation() {
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
   const current = useActiveTab();
   const labels = usePwaLabels();
   const keys = unified

@@ -1,6 +1,10 @@
-import { workspaceSidebarEnabled$ } from "../external/feature-switch.ts";
+import { computed } from "ccstate";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
+import { mobileChatViewport$ } from "./pwa-navigation.ts";
 
-export const workspaceSidebar$ = workspaceSidebarEnabled$;
+export const desktopWorkspaceMode$ = computed((get) => {
+  return get(workspaceModeEnabled$) && !get(mobileChatViewport$);
+});
 
 // The primary switches and the bottom tabs share their order. Workflows is
 // reached through Settings or Me, outside the four keyboard shortcuts.

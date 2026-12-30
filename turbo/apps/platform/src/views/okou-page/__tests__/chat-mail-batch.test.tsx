@@ -190,7 +190,7 @@ test("Folding a batch preserves the expanded draft and the reviewer's selection"
     ...fixture,
     featureSwitches: {
       ...fixture.featureSwitches,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
     },
   });
   await readyChat();

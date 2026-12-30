@@ -1,4 +1,4 @@
-import { workspaceSidebar$ } from "../okou-page/workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import {
   panelCollapsed$,
@@ -72,7 +72,7 @@ const currentPanel$ = computed((get) => {
   }
   if (
     (id === "connector" || id === "device" || id === "sharedThread") &&
-    !get(workspaceSidebar$)
+    !get(workspaceModeEnabled$)
   ) {
     return null;
   }

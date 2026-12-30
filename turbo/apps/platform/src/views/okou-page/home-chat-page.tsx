@@ -3,7 +3,10 @@ import { useGet, useSet, useLastResolved } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { user$ } from "../../signals/auth.ts";
-import { chatReplyLayout$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatReplyLayout$,
+  workspaceModeEnabled$,
+} from "../../signals/external/feature-switch.ts";
 import {
   userModelIconType,
   userModels$,
@@ -17,7 +20,6 @@ import {
   finishChatGreetingEntrance$,
 } from "../../signals/okou-page/chat-page.ts";
 import { workspaceChatComposerSignals$ } from "../../signals/okou-page/workspace-composer-signals.ts";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pwaChatListVisible$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
@@ -393,7 +395,7 @@ export function WorkspaceComposerPage() {
 
 export function HomeChatPage({ project = false }: { project?: boolean }) {
   const showChatList = useGet(pwaChatListVisible$);
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
   if (showChatList && !project) {
     return unified ? null : <PwaChatListPage />;
   }

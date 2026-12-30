@@ -3,7 +3,7 @@ import {
   connectorSlugSchema,
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { workspaceSidebar$ } from "../workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../../external/feature-switch.ts";
 import {
   panelRouteParams$,
   replacePanelParams$,
@@ -18,7 +18,7 @@ const PARAM = "connectorPermissions";
 export const panelConnectorSlug$ = computed((get) => {
   const panel = get(panelRouteParams$);
   if (
-    !get(workspaceSidebar$) ||
+    !get(workspaceModeEnabled$) ||
     panel.get("pnl_type") !== "connector" ||
     panel.has("pnl_customConnectorId")
   ) {

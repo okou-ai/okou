@@ -1,3 +1,4 @@
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -93,8 +94,7 @@ function railLink(label: string): HTMLElement {
 async function openChatWorkspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
-  keepPanel = false,
-  panelToggle = true,
+  workspaceMode = false,
 ) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
@@ -109,8 +109,7 @@ async function openChatWorkspace(
     ...pageOptions,
     path,
     featureSwitches: {
-      [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
-      [FeatureSwitchKey.WorkspacePanelToggle]: panelToggle,
+      [FeatureSwitchKey.WorkspaceMode]: workspaceMode,
     },
   });
   await waitFor(() => {
@@ -141,6 +140,18 @@ const pinLabel = "Keep panel open when switching chats or pages";
 
 function panelKey() {
   return { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+}
+
+async function startNewChat(path: string) {
+  fireEvent.keyDown(document, {
+    key: "O",
+    code: "KeyO",
+    shiftKey: true,
+    ctrlKey: true,
+  });
+  await waitFor(() => {
+    expect(location.pathname + location.search + location.hash).toBe(path);
+  });
 }
 
 function newChatKey() {
@@ -227,12 +238,13 @@ test("Cmd+Shift+B keeps the same side chat and history entry while folding and u
   expect(window.history).toHaveLength(entries);
 });
 
-test("A side chat offers only sharing and the panel toggle while the main chat keeps its tools", async () => {
+test("A side chat offers only sharing, pinning and the panel toggle while the main chat keeps its tools", async () => {
   mockLocalProject();
   const path = "/chats/" + release.id + sideChatQuery;
   await openChatWorkspace(
     [release, { ...incident, projectId, muted: true }],
     path,
+    true,
   );
   const pane = await screen.findByTestId("chat-thread-sidebar-pane");
   const share = await findFastControl("button", "Share messages", pane);
@@ -242,7 +254,7 @@ test("A side chat offers only sharing and the panel toggle while the main chat k
     queryAllByRoleFast("button", sideHeader).map((button) => {
       return button.getAttribute("aria-label");
     }),
-  ).toStrictEqual(["Share messages", "Toggle right panel"]);
+  ).toStrictEqual(["Share messages", pinLabel, "Toggle right panel"]);
   const more = await findFastControl("button", "More actions");
   expect(pane).not.toContainElement(more);
   click(share);
@@ -266,7 +278,7 @@ test("A side chat offers only sharing and the panel toggle while the main chat k
 
 test("The right panel button follows the visible header and shares the shortcut's selection", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  await openChatWorkspace([release, incident], "/chats/" + release.id);
+  await openChatWorkspace([release, incident], "/chats/" + release.id, true);
   const user = userEvent.setup();
   const name = "Toggle right panel";
   const show = await findFastControl("button", name);
@@ -301,32 +313,29 @@ test("The right panel button follows the visible header and shares the shortcut'
     altKey: true,
   });
   await waitFor(() => {
-    expect(location.search).toBe(sideChatQuery);
+    expect(location.search).toBe(pinnedChatQuery);
   });
   expect(guide).not.toBeInTheDocument();
 });
 
-test("The home header opens the device directory without a chat and restores it after folding", async () => {
-  await openChatWorkspace([release], "/");
+test("The home guide can be folded and restored while browsing devices in the sidebar", async () => {
+  await openChatWorkspace([release], "/", true);
   const toggle = "Toggle right panel";
   click(await findFastControl("button", toggle));
-  const panel = screen.getByTestId("chat-thread-sidebar-pane");
-  const devices = await findFastControl("button", "Remote devices", panel);
-  expect(queryFastControl("button", "Cloud browser", panel)).toBeNull();
-  expect(queryFastControl("button", "Git changes", panel)).toBeNull();
-  click(devices);
-  const heading = await within(panel).findByRole("heading", {
-    name: "Remote devices",
+  const guide = await screen.findByRole("heading", {
+    name: "Open from the sidebar",
   });
-  expect(location.search).toBe("?pnl_type=computers");
-  click(await findFastControl("button", toggle, panel));
+  click(await findFastControl("button", "Device"));
+  const search = await screen.findByPlaceholderText("Search devices");
+  click(await findFastControl("button", toggle));
   await waitFor(() => {
-    expect(heading).not.toBeVisible();
+    expect(guide).not.toBeVisible();
   });
   fireEvent.keyDown(document, panelKey());
   await waitFor(() => {
-    expect(heading).toBeVisible();
+    expect(guide).toBeVisible();
   });
+  expect(search).toBeInTheDocument();
   expect(location.pathname).toBe("/");
 });
 
@@ -355,7 +364,7 @@ test("Turning off the panel beta keeps a bookmarked preview but removes the beta
     "/?pnl_type=artifact&pnl_artifactId=" +
     report.id +
     "&pnl_artifactSource=panel";
-  await openChatWorkspace([release], path, false, false);
+  await openChatWorkspace([release], path);
   const preview = await screen.findByTestId("artifact-sidebar");
   expect(preview).toHaveTextContent(report.title);
   expect(
@@ -368,43 +377,58 @@ test("Turning off the panel beta keeps a bookmarked preview but removes the beta
   });
 });
 
-test("Returning home restores the guide after reloading Workflows with a retained panel", async () => {
+test("A Skills bookmark keeps the pinned guide and directory when starting a new chat", async () => {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
   await setupPage({
     context,
     path: "/workflows?pnl_type=start&pnl_pinned=1",
-    featureSwitches: {
-      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
-    },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  await screen.findByRole("heading", { name: "Workflows" });
-  click(railLink("Okou"));
+  await screen.findByRole("heading", { name: "Skills" });
   const guide = await screen.findByRole("complementary", {
-    name: "Open in the right panel",
+    name: "Open from the sidebar",
   });
-  await findFastControl("button", "All artifacts", guide);
-  expect(location.pathname + location.search).toBe(
-    "/?pnl_type=start&pnl_pinned=1",
+  expect(guide).toBeInTheDocument();
+  await startNewChat("/?sb_type=workflows&pnl_type=start&pnl_pinned=1");
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+  await expect(findFastControl("button", pinLabel)).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
 });
 
-test("A retained guide leaves the shortcut alone on Workflows", async () => {
+test("Returning home restores the guide after reloading Channels with a retained panel", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage({
+    context,
+    path: "/works?pnl_type=start&pnl_pinned=1",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  await screen.findByRole("heading", { name: "Other channels" });
+  await startNewChat("/?pnl_type=start&pnl_pinned=1");
+  await expect(
+    screen.findByRole("complementary", { name: "Open from the sidebar" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("A retained guide leaves the shortcut alone on Channels", async () => {
   await openChatWorkspace([release], "/", true);
   click(await findFastControl("button", "Toggle right panel"));
-  await screen.findByRole("heading", { name: "Open in the right panel" });
+  await screen.findByRole("heading", { name: "Open from the sidebar" });
   click(await findFastControl("button", pinLabel));
-  await goToWorkflows();
+  await openWorkspaceChannels("Chat list user");
   const user = userEvent.setup();
   await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
   expect(location.search).toBe("?pnl_type=start&pnl_pinned=1");
-  click(railLink("Okou"));
-  await screen.findByRole("heading", { name: "Open in the right panel" });
+  await startNewChat("/?pnl_type=start&pnl_pinned=1");
+  await screen.findByRole("heading", { name: "Open from the sidebar" });
 });
 
-test("A guide carried home from a chat opens all artifacts without the previous thread filter", async () => {
+test("A guide carried home from a chat opens artifacts from the sidebar without the previous thread filter", async () => {
   const report = mockReportPreview();
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     return respond(200, {
@@ -417,42 +441,40 @@ test("A guide carried home from a chat opens all artifacts without the previous 
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
   await findFastControl("button", "Cloud browser", panel);
   click(await findFastControl("button", pinLabel, panel));
-  click(railLink("Okou"));
-  const all = await findFastControl("button", "All artifacts", panel);
+  await startNewChat("/?pnl_type=start&pnl_pinned=1");
+  await within(panel).findByRole("heading", { name: "Open from the sidebar" });
   expect(queryFastControl("button", "Cloud browser", panel)).toBeNull();
-  click(all);
-  const gallery = await screen.findByTestId("thread-sidebar-artifacts");
-  const entry = await within(gallery).findByText(report.title);
-  expect(location.pathname + location.search).toBe("/?pnl_type=artifacts");
-  click(entry);
+  click(await findFastControl("button", "Artifact"));
+  click(await findFastControl("button", report.title));
   const preview = await screen.findByTestId("artifact-sidebar");
   expect(preview).toHaveTextContent(report.title);
-  click(await findFastControl("button", "Back to all artifacts", preview));
-  await within(
-    await screen.findByTestId("thread-sidebar-artifacts"),
-  ).findByText(report.title);
-  expect(location.pathname + location.search).toBe("/?pnl_type=artifacts");
+  expect(new URLSearchParams(location.search).has("pnl_threadId")).toBeFalsy();
+  window.history.back();
+  await within(panel).findByRole("heading", { name: "Open from the sidebar" });
+  await findFastControl("button", report.title);
 });
 
 test.each([
-  ["/projects/" + projectId, "All artifacts", false],
-  ["/chats/" + incident.id, "Artifacts", true],
+  ["/projects/" + projectId, false],
+  ["/chats/" + incident.id, true],
 ] as const)(
   "The guide opens Git changes for the local project at %s",
-  async (path, artifactsLabel, hasBrowser) => {
+  async (path, hasThread) => {
     mockLocalProject();
-    await openChatWorkspace([release, { ...incident, projectId }], path);
+    await openChatWorkspace([release, { ...incident, projectId }], path, true);
     fireEvent.keyDown(document, panelKey());
     const panel = screen.getByTestId("chat-thread-sidebar-pane");
     const git = await findFastControl("button", "Git changes", panel);
-    await findFastControl("button", artifactsLabel, panel);
+    expect(queryFastControl("button", "Artifacts", panel) !== null).toBe(
+      hasThread,
+    );
     expect(queryFastControl("button", "Cloud browser", panel) !== null).toBe(
-      hasBrowser,
+      hasThread,
     );
     click(git);
     await within(panel).findByRole("heading", { name: "Launch" });
     expect(location.pathname + location.search).toBe(
-      path + "?pnl_type=local&pnl_projectId=" + projectId,
+      path + "?pnl_type=local&pnl_projectId=" + projectId + "&pnl_pinned=1",
     );
   },
 );
@@ -466,7 +488,9 @@ test.each(["/", "/projects/" + projectId])(
     await fill(draft, "Keep this unsent draft");
     click(await findFastControl("button", "Toggle right panel"));
     const panel = screen.getByTestId("chat-thread-sidebar-pane");
-    await findFastControl("button", "All artifacts", panel);
+    await within(panel).findByRole("heading", {
+      name: "Open from the sidebar",
+    });
     expect(queryFastControl("button", "Git changes", panel)).toBeNull();
     expect(queryFastControl("button", "Cloud browser", panel)).toBeNull();
     fireEvent.click(await findFastControl("link", "Incident notes"), {
@@ -491,7 +515,7 @@ test.each(["/", "/projects/" + projectId])(
   "With the switch off the shortcut leaves the composer alone on %s",
   async (path) => {
     mockLaunchProject();
-    await openChatWorkspace([release], path, false, false);
+    await openChatWorkspace([release], path);
     expect(queryFastControl("button", "Toggle right panel")).toBeNull();
     fireEvent.keyDown(document, panelKey());
     expect(location.search).toBe("");
@@ -502,11 +526,10 @@ test("A folded device list can be reopened from its own chat action", async () =
   await openChatWorkspace([release], "/chats/" + release.id);
   const devices = await findFastControl("button", "Remote devices");
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
-  click(await findFastControl("button", "Toggle right panel"));
-  click(await findFastControl("button", "Remote devices", panel));
-  const fold = await findFastControl("button", "Toggle right panel", panel);
+  click(devices);
+  await within(panel).findByRole("heading", { name: "Remote devices" });
   expect(devices).toHaveAttribute("aria-pressed", "true");
-  click(fold);
+  fireEvent.keyDown(document, panelKey());
   await waitFor(() => {
     expect(devices).toHaveAttribute("aria-pressed", "false");
   });
@@ -581,12 +604,7 @@ test("Without the toggle Ctrl+Shift+B opens artifacts and a side chat replaces t
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [], nextCursor: null });
   });
-  await openChatWorkspace(
-    [release, incident],
-    "/chats/" + release.id,
-    false,
-    false,
-  );
+  await openChatWorkspace([release, incident], "/chats/" + release.id);
   fireEvent.keyDown(document, panelKey());
   const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
   expect(location.search).toBe(
@@ -611,32 +629,32 @@ test("Without the toggle Ctrl+Shift+B opens artifacts and a side chat replaces t
 });
 
 test.each([
-  { result: "closes the side chat by default", keepPanel: false },
-  { result: "keeps the side chat when the beta is enabled", keepPanel: true },
-])("switching the main chat $result", async ({ keepPanel }) => {
+  { result: "closes the side chat by default", workspaceMode: false },
+  {
+    result: "keeps the side chat when the beta is enabled",
+    workspaceMode: true,
+  },
+])("switching the main chat $result", async ({ workspaceMode }) => {
   const next = chatListThread(34, "Planning");
   const query = pinnedChatQuery;
   await openChatWorkspace(
     [release, incident, next],
     "/chats/" + release.id + query,
-    keepPanel,
+    workspaceMode,
   );
-  const side = await screen.findByText("Incident notes", {
-    selector: '[data-testid="chat-thread-header-title"]',
-  });
+  const title = { selector: '[data-testid="chat-thread-header-title"]' };
+  await screen.findByText("Incident notes", title);
   const link = await findFastControl("link", "Planning");
-  const target = "/chats/" + next.id + (keepPanel ? query : "");
+  const target = "/chats/" + next.id + (workspaceMode ? query : "");
   expect(link).toHaveAttribute("href", target);
   click(link);
   await screen.findByText("Planning", {
     selector: '[data-testid="chat-thread-header-title"]',
   });
   expect(location.pathname + location.search).toBe(target);
-  expect(
-    screen.queryByText("Incident notes", {
-      selector: '[data-testid="chat-thread-header-title"]',
-    }),
-  ).toBe(keepPanel ? side : null);
+  expect(screen.queryAllByText("Incident notes", title)).toHaveLength(
+    workspaceMode ? 1 : 0,
+  );
 });
 
 test("opening an artifact replaces a pinned side chat and switching chats clears the preview", async () => {
@@ -755,7 +773,7 @@ test("leaving chat and returning from Workflows clears the panel by default", as
 });
 
 test.each([true, false])(
-  "the rail remembers a side chat toggled in place from open=%s",
+  "Returning from Channels remembers a side chat toggled in place from open=%s",
   async (open) => {
     const path = "/chats/" + release.id;
     const split = path + pinnedChatQuery;
@@ -771,27 +789,29 @@ test.each([true, false])(
       expect(location.pathname + location.search).toBe(expected);
     });
     expect(primary).toBeInTheDocument();
-    await goToWorkflows();
-    expect(railLink("Okou")).toHaveAttribute("href", expected);
+    await openWorkspaceChannels("Chat list user");
+    click(await findFastControl("link", "Release plan"));
+    await waitFor(() => {
+      expect(location.pathname + location.search).toBe(expected);
+    });
   },
 );
 
-test("unpinning outside chat also clears the pin on the return link", async () => {
+test("Unpinning in Channels also clears the pin when returning to chat", async () => {
   const path = "/chats/" + release.id;
   await openChatWorkspace([release, incident], path + pinnedChatQuery, true);
-  await goToWorkflows();
+  await openWorkspaceChannels("Chat list user");
   const pin = await findFastControl("button", pinLabel);
   expect(pin).toHaveAttribute("aria-pressed", "true");
   click(pin);
-  expect(railLink("Okou")).toHaveAttribute("href", path);
-  click(railLink("Okou"));
+  click(await findFastControl("link", "Release plan"));
   await screen.findByText("Release plan", {
     selector: '[data-testid="chat-thread-header-title"]',
   });
   expect(location.pathname + location.search).toBe(path);
 });
 
-test("the Okou rail keeps the side chat on the last thread and at home with the beta enabled", async () => {
+test("Workspace navigation keeps the pinned side chat on the last thread and at home", async () => {
   const expectedReturn = `/chats/${release.id}${pinnedChatQuery}`;
   const home = `/${pinnedChatQuery}`;
   await openChatWorkspace(
@@ -800,37 +820,24 @@ test("the Okou rail keeps the side chat on the last thread and at home with the 
     true,
   );
 
-  const okouInChat = railLink("Okou");
-  expect(okouInChat).toHaveAttribute("aria-current", "page");
-  expect(okouInChat).toHaveAttribute("href", home);
-
-  await goToWorkflows();
-
-  const okouInWorkflows = railLink("Okou");
-  expect(okouInWorkflows).not.toHaveAttribute("aria-current");
-  expect(okouInWorkflows).toHaveAttribute("href", expectedReturn);
-
-  click(okouInWorkflows);
-  await waitFor(() => {
-    expect(
-      window.location.pathname + window.location.search + window.location.hash,
-    ).toBe(expectedReturn);
-  });
-  expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
-  expect(railLink("Okou")).toHaveAttribute("href", home);
-
-  click(railLink("Okou"));
-  await waitFor(() => {
-    expect(window.location.pathname + window.location.search).toBe(home);
-  });
-
-  await goToWorkflows();
-  expect(railLink("Okou")).toHaveAttribute("href", home);
-
-  click(railLink("Okou"));
-  await waitFor(() => {
-    expect(window.location.pathname + window.location.search).toBe(home);
-  });
+  await openWorkspaceChannels("Chat list user");
+  click(await findFastControl("link", "Release plan"));
+  await expect(
+    screen.findByText("Release plan", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname + location.search + location.hash).toBe(
+    expectedReturn,
+  );
+  await startNewChat(home);
+  await openWorkspaceChannels("Chat list user");
+  await startNewChat(home);
+  await expect(
+    screen.findByText("Incident notes", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("Cmd+Shift+O closes the side chat when going home by default", async () => {
@@ -848,7 +855,7 @@ test("Cmd+Shift+O closes the side chat when going home by default", async () => 
   });
 });
 
-test("Cmd+Shift+O keeps the side chat from Workflows through the inbox with the beta enabled", async () => {
+test("Cmd+Shift+O from Channels starts a new chat without losing the side chat or the list filter", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const splitChat = `/chats/${release.id}${pinnedChatQuery}`;
   await openChatWorkspace([release, incident, archived], splitChat, true);
@@ -858,56 +865,34 @@ test("Cmd+Shift+O keeps the side chat from Workflows through the inbox with the 
     expect(sidebarThreadTitles()).toContain("Archived context");
   });
 
-  await goToWorkflows();
+  await openWorkspaceChannels("Chat list user");
   const shortcut = newChatKey();
-  fireEvent.keyDown(document, shortcut);
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe(splitChat);
-    expect(sidebarThreadTitles()).toContain("Archived context");
-  });
-
   fireEvent.keyDown(document, { ...shortcut, repeat: true });
-  expect(location.pathname + location.search).toBe(splitChat);
+  expect(location.pathname).toBe("/works");
   fireEvent.keyDown(document, shortcut);
   await waitFor(() => {
     expect(location.pathname + location.search).toBe(`/${pinnedChatQuery}`);
-    expect(sidebarThreadTitles()).toStrictEqual([
-      "Release plan",
-      "Incident notes",
-    ]);
+    expect(sidebarThreadTitles()).toContain("Archived context");
     expect(
       screen.getByText("Incident notes", {
         selector: '[data-testid="chat-thread-header-title"]',
       }),
-    ).toBeVisible();
+    ).toBeInTheDocument();
   });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
 });
 
-test("Okou rail returns to the last visited project page from a non-chat tab", async () => {
+test("Starting a new chat from Channels keeps the project queue pinned", async () => {
   const projectPath = `/projects/${projectId}`;
-  const preview = projectPath + "?pnl_type=queue&pnl_pinned=1";
+  const queue = "?pnl_type=queue&pnl_pinned=1";
   mockLaunchProject();
-  await openChatWorkspace([release], preview, true);
-  expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
-  expect(railLink("Okou")).toHaveAttribute(
-    "href",
-    "/?pnl_type=queue&pnl_pinned=1",
+  await openChatWorkspace([release], projectPath + queue, true);
+  await openWorkspaceChannels("Chat list user");
+  await startNewChat("/" + queue);
+  await expect(findFastControl("button", pinLabel)).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
-
-  await goToWorkflows();
-  expect(railLink("Okou")).toHaveAttribute("href", preview);
-
-  click(railLink("Okou"));
-  await waitFor(() => {
-    expect(window.location.pathname + window.location.search).toBe(preview);
-  });
-
-  click(railLink("Okou"));
-  await waitFor(() => {
-    expect(window.location.pathname + window.location.search).toBe(
-      "/?pnl_type=queue&pnl_pinned=1",
-    );
-  });
 });
 
 test("Returning to a chat page from a non-chat tab preserves the chat list filter until clicking Okou inside chat", async () => {
