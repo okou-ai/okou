@@ -9,8 +9,8 @@ use runner_executor::executor::{RunnerPreSpawnPhase, RunnerPreSpawnTiming};
 use runner_host::paths::short_digest;
 use runner_lifecycle::home_image_cache::{HomeImageCache, snapshot::HomeCacheStateSnapshot};
 use runner_lifecycle::idle_pool::{
-    DestroyOutcome, IdlePoolSnapshot, IdleSandboxKind, IdleUnparkResult, RestoreReservedIdleResult,
-    ReusableIdleSandbox,
+    DestroyOutcome, ExactIdleReservationMiss, ExactIdleTake, IdlePoolSnapshot, IdleSandboxKind,
+    IdleUnparkResult, RestoreReservedIdleResult, ReusableIdleSandbox,
 };
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
@@ -25,8 +25,8 @@ use crate::activation::{remove_failed_activation_status, retain_uncertain_activa
 use crate::blank_pool::{BlankPoolDiagnostics, reserve_blank_with_diagnostics};
 use crate::idle_lifecycle::{
     IdleDestroyTracker, ReservedIdleActivation, SharedIdlePool,
-    add_preparing_run_with_idle_status_snapshot, rollback_reserved_idle_for_spawn,
-    spawn_idle_destroy_job,
+    abandon_source_mismatch_home_promotion, add_preparing_run_with_idle_status_snapshot,
+    detach_source_mismatch_destroy, rollback_reserved_idle_for_spawn, spawn_idle_destroy_job,
 };
 use crate::orphan_reap::OrphanedActiveRuns;
 /// Concrete owner resources projected by Runner without importing its `SpawnContext`.
@@ -53,6 +53,7 @@ impl ActivationResources<'_> {
 }
 
 pub struct ReuseActivationRequest<'a> {
+    pub required_source_run_id: Option<RunId>,
     pub profile_name: &'a str,
     pub rootfs_hash: &'a str,
     pub device_rate_limits: &'a Option<DeviceRateLimits>,
@@ -78,8 +79,9 @@ pub struct ReuseFromPoolReady {
 
 pub struct ReservedActivationRequest<'a> {
     pub run_id: RunId,
-    /// Observed producer home selected for this blank carrier.
-    pub required_home_source_run_id: Option<RunId>,
+    /// Expected predecessor producer when known; constrains both blank-to-exact
+    /// upgrades and reserved exact VM activation.
+    pub required_source_run_id: Option<RunId>,
     pub rootfs_hash: &'a str,
     pub profile_name: &'a str,
     pub device_rate_limits: &'a Option<DeviceRateLimits>,
@@ -153,7 +155,7 @@ pub async fn activate_reserved_idle(
     let (reservation, idle_snapshot) = reservation.into_parts();
     let ReservedActivationRequest {
         run_id,
-        required_home_source_run_id,
+        required_source_run_id,
         rootfs_hash,
         profile_name,
         device_rate_limits,
@@ -162,12 +164,12 @@ pub async fn activate_reserved_idle(
     } = request;
     let started_at = Instant::now();
     let requested_reuse_key = context.reuse_key();
-    // Ordinary reuse preserves exact-over-blank priority. A blank carrying an
-    // observed source home must not be replaced by a different VM's retained state.
-    let (reservation, idle_snapshot) = match (
+    // Preserve exact-over-blank priority without ever swapping in a VM from a
+    // different producer when the expected predecessor is known.
+    let (reservation, idle_snapshot, stale_promotion) = match (
         reservation.kind(),
         requested_reuse_key,
-        required_home_source_run_id,
+        required_source_run_id,
     ) {
         (IdleSandboxKind::Blank, Some(reuse_key), None) => {
             let mut pool = ctx.idle_pool.lock().await;
@@ -185,14 +187,68 @@ pub async fn activate_reserved_idle(
                         "reserved_blank_exact_priority_restore_rejected",
                     );
                 }
-                (exact, snapshot)
+                (exact, snapshot, None)
             } else {
                 drop(pool);
-                (reservation, idle_snapshot)
+                (reservation, idle_snapshot, None)
             }
         }
-        (IdleSandboxKind::Exact | IdleSandboxKind::Blank, _, _) => (reservation, idle_snapshot),
+        (IdleSandboxKind::Blank, Some(reuse_key), Some(expected)) => {
+            let mut pool = ctx.idle_pool.lock().await;
+            match pool.reserve_reusable_source(
+                reuse_key,
+                profile_name,
+                device_rate_limits,
+                expected,
+            ) {
+                Ok(exact) => {
+                    let restore_result = pool.restore_reserved(reservation);
+                    let snapshot = pool.status_snapshot();
+                    drop(pool);
+                    if let RestoreReservedIdleResult::Replaced(destroy_job)
+                    | RestoreReservedIdleResult::Rejected(destroy_job) = restore_result
+                    {
+                        spawn_idle_destroy_job(
+                            ctx.idle_destroy_tracker,
+                            *destroy_job,
+                            "reserved_blank_exact_priority_restore_rejected",
+                        );
+                    }
+                    (exact, snapshot, None)
+                }
+                Err(ExactIdleReservationMiss::SourceMismatch) => {
+                    if let Some(stale) = pool.take_source_mismatched_exact(
+                        reuse_key,
+                        profile_name,
+                        device_rate_limits,
+                        expected,
+                    ) {
+                        let (promotion, job) = detach_source_mismatch_destroy(stale);
+                        spawn_idle_destroy_job(
+                            ctx.idle_destroy_tracker,
+                            job,
+                            "reserved_blank_source_mismatch",
+                        );
+                        ctx.reuse_state_notify.notify_one();
+                        let snapshot = pool.status_snapshot();
+                        drop(pool);
+                        (reservation, snapshot, promotion)
+                    } else {
+                        drop(pool);
+                        (reservation, idle_snapshot, None)
+                    }
+                }
+                Err(_) => {
+                    drop(pool);
+                    (reservation, idle_snapshot, None)
+                }
+            }
+        }
+        (IdleSandboxKind::Exact | IdleSandboxKind::Blank, _, _) => {
+            (reservation, idle_snapshot, None)
+        }
     };
+    abandon_source_mismatch_home_promotion(stale_promotion, ctx.reuse_state_notify).await;
     let reservation_kind = reservation.kind();
     let reserved_reuse_key = reservation.reuse_key().map(str::to_owned);
     let miss_result = if requested_reuse_key.is_some() {
@@ -254,6 +310,29 @@ pub async fn activate_reserved_idle(
             reservation.into_destroy_job(),
             miss_result,
             "reserved_reuse_session_mismatch",
+            ctx,
+        )
+        .await
+        .into();
+    }
+
+    if reservation_kind == IdleSandboxKind::Exact
+        && required_source_run_id
+            .is_some_and(|expected| reservation.source_run_id() != Some(expected))
+    {
+        let reuse_key_fingerprint = reserved_reuse_key
+            .as_deref()
+            .map(diagnostic_reuse_key_fingerprint);
+        warn!(
+            run_id = %run_id,
+            reuse_key_fingerprint,
+            reuse_key_kind = reserved_reuse_key.as_deref().map(reuse_key_kind),
+            "job predecessor does not match reserved idle sandbox source, destroying before fresh fallback"
+        );
+        return cleanup_reserved_for_fresh_fallback(
+            reservation.into_destroy_job_for_source_mismatch(),
+            miss_result,
+            "reserved_reuse_source_mismatch",
             ctx,
         )
         .await
@@ -429,6 +508,7 @@ pub async fn try_reuse_from_pool(
     cancellation: &RunCancellationHandle,
 ) -> Result<ReuseFromPoolReady, ReuseFromPoolFailure> {
     let ReuseActivationRequest {
+        required_source_run_id,
         profile_name,
         rootfs_hash,
         device_rate_limits,
@@ -446,12 +526,24 @@ pub async fn try_reuse_from_pool(
     let started_at = Instant::now();
     // Take the entry under the pool lock, then drop the lock before any awaits
     // so unpark does not block other take/park operations.
-    let exact = {
+    let (exact, stale_snapshot, stale_promotion) = {
         let mut pool = ctx.idle_pool.lock().await;
-        reuse_key
-            .and_then(|reuse_key| pool.take_reserved(reuse_key))
-            .map(|entry| (entry, pool.status_snapshot()))
+        match reuse_key
+            .map(|reuse_key| pool.take_reserved_for_source(reuse_key, required_source_run_id))
+        {
+            Some(ExactIdleTake::Matched(entry)) => {
+                (Some((*entry, pool.status_snapshot())), None, None)
+            }
+            Some(ExactIdleTake::SourceMismatch(stale)) => {
+                let (promotion, job) = detach_source_mismatch_destroy(*stale);
+                spawn_idle_destroy_job(ctx.idle_destroy_tracker, job, "reuse_source_mismatch");
+                ctx.reuse_state_notify.notify_one();
+                (None, Some(pool.status_snapshot()), promotion)
+            }
+            Some(ExactIdleTake::Absent) | None => (None, None, None),
+        }
     };
+    abandon_source_mismatch_home_promotion(stale_promotion, ctx.reuse_state_notify).await;
     pre_spawn_timing.record_phase_elapsed(RunnerPreSpawnPhase::IdleReuseLookup, started_at);
     let started_at = Instant::now();
     let home_cache_possible = exact.is_none()
@@ -461,34 +553,57 @@ pub async fn try_reuse_from_pool(
                     .has_compatible_home_hint(key, profile_name)
             }));
     pre_spawn_timing.record_phase_elapsed(RunnerPreSpawnPhase::HomeCacheStateLookup, started_at);
-    let (taken, blank_pool_selection) = match exact {
-        Some(exact) => (Some(exact), None),
+    let (taken, blank_pool_selection, late_stale_snapshot, late_stale_promotion) = match exact {
+        Some(exact) => (Some(exact), None, None, None),
         None => {
             let mut pool = ctx.idle_pool.lock().await;
-            let exact = reuse_key
-                .and_then(|reuse_key| pool.take_reserved(reuse_key))
-                .map(|entry| (entry, pool.status_snapshot()));
-            if exact.is_some() {
-                (exact, None)
-            } else {
-                let (entry, selection) = reserve_blank_with_diagnostics(
-                    &mut pool,
-                    profile_name,
-                    device_rate_limits,
-                    Some(ctx.blank_pool_diagnostics),
-                    ctx.budget,
-                );
-                (
-                    entry.map(|entry| (entry, pool.status_snapshot())),
-                    Some(selection),
-                )
+            match reuse_key
+                .map(|reuse_key| pool.take_reserved_for_source(reuse_key, required_source_run_id))
+            {
+                Some(ExactIdleTake::Matched(entry)) => {
+                    (Some((*entry, pool.status_snapshot())), None, None, None)
+                }
+                Some(ExactIdleTake::SourceMismatch(stale)) => {
+                    let (promotion, job) = detach_source_mismatch_destroy(*stale);
+                    spawn_idle_destroy_job(ctx.idle_destroy_tracker, job, "reuse_source_mismatch");
+                    ctx.reuse_state_notify.notify_one();
+                    let (entry, selection) = reserve_blank_with_diagnostics(
+                        &mut pool,
+                        profile_name,
+                        device_rate_limits,
+                        Some(ctx.blank_pool_diagnostics),
+                        ctx.budget,
+                    );
+                    let snapshot = pool.status_snapshot();
+                    match entry {
+                        Some(entry) => (Some((entry, snapshot)), Some(selection), None, promotion),
+                        None => (None, Some(selection), Some(snapshot), promotion),
+                    }
+                }
+                Some(ExactIdleTake::Absent) | None => {
+                    let (entry, selection) = reserve_blank_with_diagnostics(
+                        &mut pool,
+                        profile_name,
+                        device_rate_limits,
+                        Some(ctx.blank_pool_diagnostics),
+                        ctx.budget,
+                    );
+                    (
+                        entry.map(|entry| (entry, pool.status_snapshot())),
+                        Some(selection),
+                        None,
+                        None,
+                    )
+                }
             }
         }
     };
+    abandon_source_mismatch_home_promotion(late_stale_promotion, ctx.reuse_state_notify).await;
+    let stale_snapshot = late_stale_snapshot.or(stale_snapshot);
     if let Some(selection) = blank_pool_selection {
         pre_spawn_timing.record_blank_pool_selection(selection);
     }
-    let took_idle_session = taken.is_some();
+    let took_idle_session = taken.is_some() || stale_snapshot.is_some();
     let needs_reuse_state_refresh = took_idle_session || home_cache_possible;
     match taken {
         Some((entry, snapshot))
@@ -741,7 +856,7 @@ pub async fn try_reuse_from_pool(
                 reuse_entry: None,
                 active_lease: job_lease,
                 reuse_result: miss_result,
-                idle_snapshot: None,
+                idle_snapshot: stale_snapshot,
                 needs_reuse_state_refresh,
                 transfer_guard: None,
             })

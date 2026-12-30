@@ -32,12 +32,14 @@ use crate::blank_pool::{BlankPoolDiagnostics, reserve_blank_with_diagnostics};
 use runner_executor::executor::BlankPoolSelection;
 use runner_host::idle_prune_control::{PruneIdleReport, PruneIdleResponse};
 use runner_host::paths::short_digest;
+use runner_lifecycle::home_image_cache::HomeImagePromotionContext;
+use runner_lifecycle::home_promotion::abandon_unpublished_home_promotion;
 use runner_lifecycle::host_memory_operations::{HostMemoryOperations, MemoryOperationError};
 use runner_lifecycle::idle_pool::{
     DestroyOutcome, ExactIdleReservationMiss, IdleDestroyJob, IdleDestroyPayload,
-    IdleDestroyResult, IdlePool, IdlePoolRetirement, IdlePoolSnapshot, IdleRetirementCandidate,
-    IdleRetirementEnvelope, ReservedIdleSandbox, RestoreReservedIdleResult,
-    RetainedActivationCleanup, RetainedIdleDestroyResult,
+    IdleDestroyResult, IdleEntry, IdlePool, IdlePoolRetirement, IdlePoolSnapshot,
+    IdleRetirementCandidate, IdleRetirementEnvelope, IdleSandboxKind, ReservedIdleSandbox,
+    RestoreReservedIdleResult, RetainedActivationCleanup, RetainedIdleDestroyResult,
 };
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::{StatusResult, StatusTracker};
@@ -377,6 +379,7 @@ pub struct RetiringIdleEntry {
 pub struct IdlePressureRequest<'a> {
     pub run_id: RunId,
     pub reuse_key: Option<&'a str>,
+    pub required_source_run_id: Option<RunId>,
     pub profile_name: &'a str,
     pub device_rate_limits: &'a Option<DeviceRateLimits>,
     pub allow_compatible_blank: bool,
@@ -553,11 +556,33 @@ pub async fn select_idle_entries_for_pressure(
     mut retiring_leases: Vec<BudgetLease>,
     request: IdlePressureRequest<'_>,
 ) -> IdlePressureOutcome {
-    let (selection, blank_pool_selection, snapshot) = {
+    let (selection, blank_pool_selection, snapshot, stale_promotion) = {
         let mut pool = idle_pool.lock().await;
+        let stale_exact = request
+            .required_source_run_id
+            .zip(request.reuse_key)
+            .and_then(|(expected, reuse_key)| {
+                pool.take_source_mismatched_exact(
+                    reuse_key,
+                    request.profile_name,
+                    request.device_rate_limits,
+                    expected,
+                )
+            });
+        let (stale_promotion, stale_job) = match stale_exact {
+            Some(entry) => {
+                let (promotion, job) = detach_source_mismatch_destroy(entry);
+                (promotion, Some(job))
+            }
+            None => (None, None),
+        };
         let (reservation, blank_pool_selection) =
             reserve_pressure_reuse(&mut pool, budget, &request);
         if let Some(reservation) = reservation {
+            if let Some(job) = stale_job {
+                spawn_idle_destroy_job(tracker, job, request.context);
+                tracker.notify_reuse_state();
+            }
             drop(retiring_leases);
             let snapshot = pool.status_snapshot();
             (
@@ -567,15 +592,42 @@ pub async fn select_idle_entries_for_pressure(
                 }),
                 blank_pool_selection,
                 None,
+                stale_promotion,
             )
         } else {
-            let mut mutated = false;
+            let mut mutated = stale_job.is_some();
             let mut fresh_lease = try_substitute_retiring_leases(
                 budget,
                 &mut retiring_leases,
                 request.vcpu,
                 request.memory_mb,
             );
+            if let Some(job) = stale_job {
+                if fresh_lease.is_some() {
+                    spawn_idle_destroy_job(tracker, job, request.context);
+                    tracker.notify_reuse_state();
+                } else {
+                    let retiring = retire_idle_destroy_job(tracker, job, request.context);
+                    info!(
+                        run_id = %request.run_id,
+                        context = request.context,
+                        idle_kind = ?IdleSandboxKind::Exact,
+                        reuse_key_fingerprint = retiring.reuse_key().map(short_digest),
+                        reuse_key_kind = retiring.reuse_key().map(reuse_key_kind),
+                        profile = %retiring.profile_name(),
+                        vcpu = retiring.budget_vcpu(),
+                        memory_mb = retiring.budget_memory_mb(),
+                        "evicting source-mismatched idle sandbox for execution capacity pressure"
+                    );
+                    retiring_leases.push(retiring.into_budget_lease());
+                    fresh_lease = try_substitute_retiring_leases(
+                        budget,
+                        &mut retiring_leases,
+                        request.vcpu,
+                        request.memory_mb,
+                    );
+                }
+            }
             if fresh_lease.is_none() {
                 for identity in pool.oldest_first_pressure_keys() {
                     let idle_kind = identity.kind();
@@ -612,9 +664,10 @@ pub async fn select_idle_entries_for_pressure(
                 None => IdlePressureSelection::Exhausted(retiring_leases),
             };
             let snapshot = mutated.then(|| pool.status_snapshot());
-            (selection, blank_pool_selection, snapshot)
+            (selection, blank_pool_selection, snapshot, stale_promotion)
         }
     };
+    abandon_source_mismatch_home_promotion(stale_promotion, &tracker.reuse_state_notify).await;
     IdlePressureOutcome {
         selection,
         blank_pool_selection,
@@ -631,6 +684,7 @@ fn reserve_pressure_reuse(
         request.reuse_key,
         request.profile_name,
         request.device_rate_limits,
+        request.required_source_run_id,
     ) {
         return (Some(reservation), None);
     }
@@ -721,6 +775,25 @@ pub async fn add_preparing_run_with_idle_status_snapshot(
         );
     }
     Ok(())
+}
+
+/// Extract a stale entry's unpublished Home promotion so its entry lock can be
+/// released before successor Home checkout, leaving only VM teardown for the
+/// background destroy job.
+pub(crate) fn detach_source_mismatch_destroy(
+    mut entry: IdleEntry,
+) -> (Option<HomeImagePromotionContext>, IdleDestroyJob) {
+    let promotion = entry.take_home_promotion();
+    (promotion, entry.into_destroy_job_for_source_mismatch())
+}
+
+pub(crate) async fn abandon_source_mismatch_home_promotion(
+    promotion: Option<HomeImagePromotionContext>,
+    reuse_state_notify: &Notify,
+) {
+    if abandon_unpublished_home_promotion(promotion, "source_mismatch").await {
+        reuse_state_notify.notify_one();
+    }
 }
 
 pub fn spawn_idle_destroy_job(

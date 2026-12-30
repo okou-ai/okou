@@ -125,6 +125,13 @@ pub enum ExactIdleReservationMiss {
     SourceMismatch,
 }
 
+/// Outcome of taking an exact parked entry while enforcing an optional producer match.
+pub enum ExactIdleTake {
+    Matched(Box<ReservedIdleSandbox>),
+    SourceMismatch(Box<IdleEntry>),
+    Absent,
+}
+
 /// Result of one blank reservation attempt while the pool lock is held.
 ///
 /// Keeping inventory absence separate from shape incompatibility lets callers
@@ -222,6 +229,42 @@ impl IdlePool {
         self.take(reuse_key).map(ReservedIdleSandbox::parked)
     }
 
+    /// Take an exact entry, separating entries produced by a different Run when
+    /// `required_source_run_id` is known so callers never resume stale state.
+    pub fn take_reserved_for_source(
+        &mut self,
+        reuse_key: &str,
+        required_source_run_id: Option<RunId>,
+    ) -> ExactIdleTake {
+        let Some(entry) = self.take(reuse_key) else {
+            return ExactIdleTake::Absent;
+        };
+        if required_source_run_id
+            .is_some_and(|expected| entry.metadata.source_run_id != Some(expected))
+        {
+            return ExactIdleTake::SourceMismatch(Box::new(entry));
+        }
+        ExactIdleTake::Matched(Box::new(ReservedIdleSandbox::parked(entry)))
+    }
+
+    /// Remove an otherwise compatible exact entry whose producer differs from
+    /// `expected_source`, allowing callers to retire it and release its Home lock.
+    pub fn take_source_mismatched_exact(
+        &mut self,
+        reuse_key: &str,
+        profile_name: &str,
+        device_rate_limits: &Option<DeviceRateLimits>,
+        expected_source: RunId,
+    ) -> Option<IdleEntry> {
+        let entry = self
+            .compatible_exact_entry(reuse_key, profile_name, device_rate_limits)
+            .ok()?;
+        if entry.metadata.source_run_id == Some(expected_source) {
+            return None;
+        }
+        self.take(reuse_key)
+    }
+
     pub fn has_reusable(
         &self,
         reuse_key: &str,
@@ -285,10 +328,15 @@ impl IdlePool {
         reuse_key: Option<&str>,
         profile_name: &str,
         device_rate_limits: &Option<DeviceRateLimits>,
+        required_source_run_id: Option<RunId>,
     ) -> Option<ReservedIdleSandbox> {
-        reuse_key.and_then(|reuse_key| {
-            self.reserve_reusable(reuse_key, profile_name, device_rate_limits)
-        })
+        let reuse_key = reuse_key?;
+        match required_source_run_id {
+            Some(source_run_id) => self
+                .reserve_reusable_source(reuse_key, profile_name, device_rate_limits, source_run_id)
+                .ok(),
+            None => self.reserve_reusable(reuse_key, profile_name, device_rate_limits),
+        }
     }
 
     /// Order all current entries for pressure eviction without mutating them.

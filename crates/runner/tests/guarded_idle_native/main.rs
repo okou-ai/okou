@@ -1452,6 +1452,7 @@ async fn exercise_retirement(
                         selection: IdlePressureRequest {
                             run_id: RunId::new_v4(),
                             reuse_key: None,
+                            required_source_run_id: None,
                             profile_name: fixture::PROFILE,
                             device_rate_limits: &None,
                             allow_compatible_blank: false,

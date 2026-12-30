@@ -179,12 +179,6 @@ export const runnerPreferenceSchema = union([
     ]),
   }).strict(),
   object({
-    kind: literal("preference"),
-    runnerIdentity: runnerProcessIdentitySchema,
-    tier: zEnum(["reusableSandbox", "homeCache"]),
-    expiresAt: iso.datetime({ offset: true }),
-  }).strict(),
-  object({
     kind: literal("noPreference"),
     reason: zEnum(["noReuseKey", "expired", "noViableHolder", "lookupError"]),
   }).strict(),

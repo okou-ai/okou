@@ -25,9 +25,10 @@ use tracing::info;
 
 use crate::idle_lifecycle::{
     IdleDestroyTracker, IdlePressureOutcome, IdlePressureRequest, IdlePressureSelection,
-    ReservedIdleActivation, SharedIdlePool, reserve_exact_idle_for_spawn,
-    reserve_source_idle_for_spawn, rollback_reserved_idle_for_spawn,
-    select_idle_entries_for_pressure, set_idle_status_snapshot,
+    ReservedIdleActivation, SharedIdlePool, abandon_source_mismatch_home_promotion,
+    detach_source_mismatch_destroy, reserve_exact_idle_for_spawn, reserve_source_idle_for_spawn,
+    rollback_reserved_idle_for_spawn, select_idle_entries_for_pressure, set_idle_status_snapshot,
+    spawn_idle_destroy_job,
 };
 use runner_executor::executor::{
     BlankPoolSelection, ExecutionFailure, FinalizingExactIdleLookup, FinalizingHandoffOutcome,
@@ -111,7 +112,7 @@ pub struct FinalizingSelectionRequest<'a> {
 pub enum FinalizingResource {
     Handoff(Box<FinalizingHandoffCandidate>),
     Exact(ReservedIdleActivation),
-    Reusable(ReservedIdleActivation),
+    Blank(ReservedIdleActivation),
     Fresh(BudgetLease),
 }
 
@@ -141,8 +142,9 @@ impl FinalizingWaitOutcome {
 }
 
 enum FallbackIdleLookup {
-    Hit(ReservedIdleActivation),
-    Miss(Option<ExactIdleReservationMiss>),
+    Exact(ReservedIdleActivation),
+    Blank(ReservedIdleActivation, ExactIdleReservationMiss),
+    Miss(ExactIdleReservationMiss),
 }
 
 struct FinalizingWait<'a> {
@@ -544,12 +546,13 @@ async fn receive_finalizing_handoff(
 
 /// Acquire capacity after the predecessor can no longer provide an exact direct handoff.
 ///
-/// Each loop first reserves a matching idle entry, then tries retained retiring leases and
-/// rechecks exact, generic, or blank reuse before accepting fresh budget capacity. Idle entries selected
-/// for pressure are either returned as reuse reservations or converted into retiring leases;
-/// they are never counted twice. When neither source can make progress, the loop waits for cancellation, budget
-/// availability, or an idle-pool change and retries. A cancellation or other failure returns
-/// without a resource so the outer execution path can complete the job and release retained leases.
+/// Each loop first reserves the predecessor's matching idle entry, then tries retained retiring
+/// leases and rechecks exact or blank reuse before accepting fresh budget capacity. Idle entries
+/// selected for pressure are either returned as reuse reservations or converted into retiring
+/// leases; they are never counted twice. When neither source can make progress, the loop waits
+/// for cancellation, budget availability, or an idle-pool change and retries. A cancellation or
+/// other failure returns without a resource so the outer execution path can complete the job and
+/// release retained leases.
 async fn acquire_fallback_resource(
     request: FinalizingFallback<'_>,
     pre_spawn_timing: &mut RunnerPreSpawnTiming,
@@ -583,6 +586,7 @@ async fn acquire_fallback_resource(
             return Ok(fallback_idle_resource(
                 reservation,
                 source_run_id,
+                None,
                 pre_spawn_timing,
             ));
         }
@@ -598,10 +602,9 @@ async fn acquire_fallback_resource(
             IdlePressureRequest {
                 run_id,
                 reuse_key: Some(reuse_key),
+                required_source_run_id: Some(source_run_id),
                 profile_name,
                 device_rate_limits,
-                // Exact and generic publication share the reuse-key slot. A
-                // generic predecessor must be reserved before pressure eviction.
                 allow_compatible_blank: true,
                 blank_pool_diagnostics: None,
                 vcpu,
@@ -622,6 +625,7 @@ async fn acquire_fallback_resource(
                 return Ok(fallback_idle_resource(
                     reservation,
                     source_run_id,
+                    None,
                     pre_spawn_timing,
                 ));
             }
@@ -657,19 +661,27 @@ async fn acquire_fallback_resource(
     )
     .await?
     {
-        FallbackIdleLookup::Hit(reservation) => {
+        FallbackIdleLookup::Exact(reservation) => {
             drop(lease);
             Ok(fallback_idle_resource(
                 reservation,
                 source_run_id,
+                None,
+                pre_spawn_timing,
+            ))
+        }
+        FallbackIdleLookup::Blank(reservation, miss) => {
+            drop(lease);
+            Ok(fallback_idle_resource(
+                reservation,
+                source_run_id,
+                Some(miss),
                 pre_spawn_timing,
             ))
         }
         FallbackIdleLookup::Miss(miss) => {
-            if let Some(miss) = miss {
-                pre_spawn_timing
-                    .record_finalizing_exact_idle_lookup(FinalizingExactIdleLookup::Miss(miss));
-            }
+            pre_spawn_timing
+                .record_finalizing_exact_idle_lookup(FinalizingExactIdleLookup::Miss(miss));
             Ok(FinalizingResource::Fresh(lease))
         }
     }
@@ -678,19 +690,20 @@ async fn acquire_fallback_resource(
 fn fallback_idle_resource(
     reservation: ReservedIdleActivation,
     source_run_id: RunId,
+    exact_miss: Option<ExactIdleReservationMiss>,
     pre_spawn_timing: &mut RunnerPreSpawnTiming,
 ) -> FinalizingResource {
     if reservation.kind() == IdleSandboxKind::Blank {
         pre_spawn_timing.record_blank_pool_selection(BlankPoolSelection::Hit);
+        if let Some(miss) = exact_miss {
+            pre_spawn_timing
+                .record_finalizing_exact_idle_lookup(FinalizingExactIdleLookup::Miss(miss));
+        }
+        return FinalizingResource::Blank(reservation);
     }
-    if reservation.source_run_id() == Some(source_run_id) {
-        pre_spawn_timing.record_finalizing_exact_idle_lookup(FinalizingExactIdleLookup::Hit);
-        return FinalizingResource::Exact(reservation);
-    }
-    pre_spawn_timing.record_finalizing_exact_idle_lookup(FinalizingExactIdleLookup::Miss(
-        ExactIdleReservationMiss::SourceMismatch,
-    ));
-    FinalizingResource::Reusable(reservation)
+    debug_assert_eq!(reservation.source_run_id(), Some(source_run_id));
+    pre_spawn_timing.record_finalizing_exact_idle_lookup(FinalizingExactIdleLookup::Hit);
+    FinalizingResource::Exact(reservation)
 }
 
 async fn reserve_fallback_idle(
@@ -701,34 +714,78 @@ async fn reserve_fallback_idle(
     source_run_id: RunId,
     ctx: FinalizingSelectionResources<'_>,
 ) -> Result<FallbackIdleLookup, Box<ExecutionFailure>> {
-    let miss = match reserve_exact_idle_for_spawn(
-        ctx.idle_pool,
-        reuse_key,
-        profile_name,
-        device_rate_limits,
-        source_run_id,
-    )
-    .await
-    {
-        Ok(reservation) => {
-            return accept_fallback_idle(cancellation, reservation, ctx)
-                .await
-                .map(FallbackIdleLookup::Hit);
-        }
-        Err(miss) => Some(miss),
-    };
-    let reservation = {
+    let (lookup, stale_snapshot, stale_promotion) = {
         let mut pool = ctx.idle_pool.lock().await;
-        pool.reserve_reusable(reuse_key, profile_name, device_rate_limits)
-            .or_else(|| pool.reserve_blank(profile_name, device_rate_limits).ok())
-            .map(|reservation| ReservedIdleActivation::new(reservation, pool.status_snapshot()))
+        match pool.reserve_reusable_source(
+            reuse_key,
+            profile_name,
+            device_rate_limits,
+            source_run_id,
+        ) {
+            Ok(reservation) => (
+                FallbackIdleLookup::Exact(ReservedIdleActivation::new(
+                    reservation,
+                    pool.status_snapshot(),
+                )),
+                None,
+                None,
+            ),
+            Err(miss) => {
+                let (stale_promotion, stale_mutated) = if miss
+                    == ExactIdleReservationMiss::SourceMismatch
+                    && let Some(stale) = pool.take_source_mismatched_exact(
+                        reuse_key,
+                        profile_name,
+                        device_rate_limits,
+                        source_run_id,
+                    ) {
+                    let (promotion, job) = detach_source_mismatch_destroy(stale);
+                    spawn_idle_destroy_job(
+                        ctx.idle_destroy_tracker,
+                        job,
+                        "finalizing_fallback_source_mismatch",
+                    );
+                    ctx.reuse_state_notify.notify_one();
+                    (promotion, true)
+                } else {
+                    (None, false)
+                };
+                if let Ok(blank) = pool.reserve_blank(profile_name, device_rate_limits) {
+                    (
+                        FallbackIdleLookup::Blank(
+                            ReservedIdleActivation::new(blank, pool.status_snapshot()),
+                            miss,
+                        ),
+                        None,
+                        stale_promotion,
+                    )
+                } else {
+                    (
+                        FallbackIdleLookup::Miss(miss),
+                        stale_mutated.then(|| pool.status_snapshot()),
+                        stale_promotion,
+                    )
+                }
+            }
+        }
     };
-    let Some(reservation) = reservation else {
-        return Ok(FallbackIdleLookup::Miss(miss));
-    };
-    accept_fallback_idle(cancellation, reservation, ctx)
-        .await
-        .map(FallbackIdleLookup::Hit)
+    if let Some(snapshot) = stale_snapshot {
+        set_idle_status_snapshot(ctx.status, snapshot).await;
+    }
+    abandon_source_mismatch_home_promotion(stale_promotion, ctx.reuse_state_notify).await;
+    match lookup {
+        FallbackIdleLookup::Exact(reservation) => {
+            accept_fallback_idle(cancellation, reservation, ctx)
+                .await
+                .map(FallbackIdleLookup::Exact)
+        }
+        FallbackIdleLookup::Blank(reservation, miss) => {
+            accept_fallback_idle(cancellation, reservation, ctx)
+                .await
+                .map(|reservation| FallbackIdleLookup::Blank(reservation, miss))
+        }
+        FallbackIdleLookup::Miss(miss) => Ok(FallbackIdleLookup::Miss(miss)),
+    }
 }
 
 async fn accept_fallback_idle(

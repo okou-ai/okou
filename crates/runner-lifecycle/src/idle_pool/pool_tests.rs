@@ -643,13 +643,76 @@ fn pressure_selection_reserves_exact_match_before_oldest_eviction() {
     );
 
     let selection =
-        pool.reserve_reusable_for_pressure(Some("session-matching"), "vm0/default", &None);
+        pool.reserve_reusable_for_pressure(Some("session-matching"), "vm0/default", &None, None);
 
     let reservation = selection.expect("matching entry must be reserved before pressure eviction");
     assert_eq!(pool.held_reuse_keys(), vec!["session-unrelated"]);
     assert!(matches!(
         pool.restore_reserved(reservation),
         RestoreReservedIdleResult::Restored
+    ));
+}
+
+#[test]
+fn pressure_and_source_take_enforce_required_source_run_id() {
+    let mut pool = IdlePool::new(pool_config(0));
+    let source_a = RunId::new_v4();
+    let source_b = RunId::new_v4();
+    let candidate = ParkedIdleCandidateBuilder::new("thread:source", make_budget_lease(2, 2048))
+        .with_source_run_id(source_a)
+        .build();
+    let sandbox_id = candidate.sandbox_id();
+    assert!(matches!(pool.park(candidate), ParkResult::Parked));
+
+    assert!(
+        pool.reserve_reusable_for_pressure(
+            Some("thread:source"),
+            "vm0/default",
+            &None,
+            Some(source_b)
+        )
+        .is_none()
+    );
+    assert!(
+        pool.take_source_mismatched_exact("thread:source", "vm0/default", &None, source_a)
+            .is_none()
+    );
+    let reserved = pool
+        .reserve_reusable_for_pressure(Some("thread:source"), "vm0/default", &None, Some(source_a))
+        .expect("matching source should reserve");
+    assert_eq!(reserved.sandbox_id(), sandbox_id);
+    assert!(matches!(
+        pool.restore_reserved(reserved),
+        RestoreReservedIdleResult::Restored
+    ));
+
+    let mismatched = pool
+        .take_source_mismatched_exact("thread:source", "vm0/default", &None, source_b)
+        .expect("different source should be extracted for retirement");
+    assert_eq!(mismatched.metadata.sandbox_id, sandbox_id);
+    assert!(pool.is_empty());
+
+    let candidate = ParkedIdleCandidateBuilder::new("thread:take", make_budget_lease(2, 2048))
+        .with_source_run_id(source_a)
+        .build();
+    assert!(matches!(pool.park(candidate), ParkResult::Parked));
+    assert!(matches!(
+        pool.take_reserved_for_source("thread:take", Some(source_b)),
+        ExactIdleTake::SourceMismatch(_)
+    ));
+    assert!(pool.is_empty());
+    assert!(matches!(
+        pool.take_reserved_for_source("thread:take", Some(source_b)),
+        ExactIdleTake::Absent
+    ));
+
+    let candidate = ParkedIdleCandidateBuilder::new("thread:take", make_budget_lease(2, 2048))
+        .with_source_run_id(source_a)
+        .build();
+    assert!(matches!(pool.park(candidate), ParkResult::Parked));
+    assert!(matches!(
+        pool.take_reserved_for_source("thread:take", Some(source_a)),
+        ExactIdleTake::Matched(_)
     ));
 }
 

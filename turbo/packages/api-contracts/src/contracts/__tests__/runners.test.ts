@@ -942,18 +942,13 @@ describe("runner reuse preference contract", () => {
       expiresAt: "2026-08-03T00:00:01.000Z",
     };
 
-    for (const tier of [
-      "exactSandbox",
-      "finalizingPredecessor",
-      "reusableSandbox",
-      "homeCache",
-    ] as const) {
+    const predecessorRunId = "11111111-1111-4111-8111-111111111111";
+
+    for (const tier of ["exactSandbox", "finalizingPredecessor"] as const) {
       const preference = {
         ...runnerPreference,
         tier,
-        ...(tier === "exactSandbox" || tier === "finalizingPredecessor"
-          ? { predecessorRunId: "11111111-1111-4111-8111-111111111111" }
-          : {}),
+        predecessorRunId,
       };
       expect(runnerPreferenceSchema.parse(preference)).toStrictEqual(
         preference,
@@ -962,14 +957,16 @@ describe("runner reuse preference contract", () => {
     expect(
       runnerPreferenceSchema.safeParse({
         ...runnerPreference,
-        tier: "reusableSandbox",
+        tier: "exactSandbox",
+        predecessorRunId,
         reason: "noReuseKey",
       }).success,
     ).toBe(false);
     expect(
       runnerPreferenceSchema.safeParse({
         ...runnerPreference,
-        tier: "reusableSandbox",
+        tier: "exactSandbox",
+        predecessorRunId,
         expiresAt: undefined,
       }).success,
     ).toBe(false);
@@ -980,13 +977,15 @@ describe("runner reuse preference contract", () => {
           ...runnerPreference.runnerIdentity,
           runnerId: "not-a-uuid",
         },
-        tier: "reusableSandbox",
+        tier: "exactSandbox",
+        predecessorRunId,
       }).success,
     ).toBe(false);
     expect(
       runnerPreferenceSchema.safeParse({
         ...runnerPreference,
-        tier: "reusableSandbox",
+        tier: "exactSandbox",
+        predecessorRunId,
         expiresAt: "not-a-date",
       }).success,
     ).toBe(false);
@@ -1007,7 +1006,7 @@ describe("runner reuse preference contract", () => {
       runnerPreferenceSchema.safeParse({
         kind: "noPreference",
         reason: "noReuseKey",
-        tier: "homeCache",
+        tier: "exactSandbox",
       }).success,
     ).toBe(false);
   });
