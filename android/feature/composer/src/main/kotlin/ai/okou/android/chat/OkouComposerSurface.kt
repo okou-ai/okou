@@ -279,7 +279,7 @@ internal fun OkouComposerSurfaceLayout(
     openBottom: Dp = OkouComposerSurfaceDefaults.OpenBottom,
     compactContentHeight: Dp = 0.dp,
     openContentHeight: Dp = 0.dp,
-    draftLineHeight: Dp? = null,
+    draftLineHeight: () -> Dp? = { null },
     contentInset: Dp = OkouComposerSurfaceDefaults.openTextInset,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
@@ -433,11 +433,14 @@ internal fun OkouComposerSurfaceLayout(
             val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
             val shown = 1f - covered
             val toolbarY = height - inset - trailing.height
+            // BasicTextField can draw an edit before the host recomposes. Use the live draft
+            // for both the hint and the editor viewport on that first frame.
+            val textLine = draftLineHeight()
             val draftLine =
                 if (open && fraction < 1f && bar == null && transitionHeight == null)
-                    draftLineHeight?.roundToPx()
+                    textLine?.roundToPx()
                 else null
-            val line = compactHint?.height ?: draftLine
+            val line = draftLine ?: compactHint?.height
             val y =
                 if (line == null) contentY else lerp((compactHeight - line) / 2, hintTop, fraction)
             fun revealAfter(bottom: Int): Float {
@@ -446,7 +449,7 @@ internal fun OkouComposerSurfaceLayout(
                 return ((toolbarY + toolbarInset - y - bottom).toFloat() / room).coerceIn(0f, 1f)
             }
             val modelAlpha = line?.let { revealAfter(it) } ?: fraction
-            if (compactHint != null && openHint != null) {
+            if (textLine == null && compactHint != null && openHint != null) {
                 val target = OkouControl.minimumTarget.roundToPx()
                 // The bottom of the button target is empty. Only its visible line needs clearance.
                 val lines = openHint.height - (target - compactHint.height).coerceAtLeast(0)

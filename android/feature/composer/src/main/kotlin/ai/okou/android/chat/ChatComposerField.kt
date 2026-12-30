@@ -368,7 +368,7 @@ private class ComposerCardControls(
     val onChatOptionsDismissed: () -> Unit,
     val openOptions: (ComposerOptionsPage) -> Unit,
     val onRestoreEditorAfterOptions: () -> Unit,
-    val hasText: Boolean,
+    val hasText: () -> Boolean,
     val draftEmpty: Boolean,
     val placeholder: String,
     val suggestion: ComposerFollowup?,
@@ -1025,7 +1025,7 @@ fun ChatComposerField(
                 }
                 inputBeforeOptions = null
             },
-            hasText = hasText,
+            hasText = { hasText },
             draftEmpty = draftEmpty,
             placeholder = placeholder,
             editorDescription = editorDescription,
@@ -1597,13 +1597,13 @@ private fun ComposerInputCard(
                 openBottom = bottom - metrics.textPadding,
                 compactContentHeight = metrics.compactTextHeight,
                 openContentHeight = metrics.openTextHeight,
-                draftLineHeight = metrics.lineHeight.takeIf { controls.hasText },
+                draftLineHeight = { if (controls.hasText()) metrics.lineHeight else null },
                 leading = leadingActions,
                 trailing = trailingActions,
                 trailingOpen = modelButton.takeUnless { modelInCapsule },
                 bottomBar = trayBar,
                 bottomBarProgress = metrics.trayProgress,
-                hidesContent = !metrics.surfaceOpen || !controls.hasText,
+                hidesContent = !metrics.surfaceOpen || !controls.hasText(),
                 followup =
                     followup?.let { suggestion ->
                         { expanded ->

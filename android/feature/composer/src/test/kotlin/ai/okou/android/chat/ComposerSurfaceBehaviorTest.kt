@@ -9,7 +9,11 @@ import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -201,6 +205,33 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                     .assertDoesNotExist()
             }
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theFirstEditHidesBothHintLayoutsBeforeTheHostRemovesThem() {
+        val draft = TextFieldState()
+        compose.setOkouContent {
+            // Keep both suggestions mounted across the edit, as they are between an input
+            // event and the next composition of the surrounding card.
+            OkouComposerSurfaceLayout(
+                expansion = { 0.75f },
+                open = true,
+                draftLineHeight = { if (draft.text.isEmpty()) null else 24.dp },
+                leading = {},
+                trailing = { Spacer(Modifier.size(48.dp)) },
+                followup = { expanded -> Text(if (expanded) "Expanded" else "Compact") },
+            ) {
+                BasicTextField(state = draft)
+            }
+        }
+        text("Compact").assertIsDisplayed()
+        text("Expanded").assertIsDisplayed()
+        val field = node(hasSetTextAction())
+        field.performTextInput("7")
+        field.assertIsFocused().assertTextEquals("7")
+        text("Compact").assertIsNotDisplayed()
+        text("Expanded").assertIsNotDisplayed()
     }
 
     @Test
