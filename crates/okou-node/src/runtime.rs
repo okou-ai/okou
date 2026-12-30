@@ -485,7 +485,7 @@ impl Device<'_> {
                             let _ = request.reply.send(response);
                         }
                         Err(err) => {
-                            if let Some(failure) = classify_access_error(&err) {
+                            if let Some(failure) = Failure::from_access(err) {
                                 self.node.revoke_all();
                                 return Err(failure);
                             }
@@ -545,7 +545,7 @@ impl Host for Device<'_> {
             .api
             .register_host(&body)
             .await
-            .map_err(classify_host_error)?;
+            .map_err(Failure::from_host)?;
         let connection_id = registration.connection_id;
         if registration.endpoint_id != transport.endpoint_id {
             return Err(Failure::other(
@@ -592,7 +592,7 @@ impl Host for Device<'_> {
             .api
             .publish_state(&body)
             .await
-            .map_err(classify_host_error)?;
+            .map_err(Failure::from_host)?;
         Ok(Relays {
             urls: response.iroh_relays,
             token: response.iroh_relay_token,
@@ -663,18 +663,7 @@ impl Host for Device<'_> {
             .stop_host(&grant.connection_id, &grant.endpoint_id)
             .await
         {
-            // Preserve a required upgrade and the first access-conflict retry.
-            // Only an otherwise ordinary failure needs reclassification.
-            let withdrawal = classify_host_error(err);
-            if self.recovery.is_some()
-                && let Some(previous) = failure
-                && previous.kind == FailureKind::Other
-                && withdrawal.kind == FailureKind::AuthorityRejected
-            {
-                *previous = withdrawal;
-            } else {
-                tracing::warn!(error = %withdrawal.message, "Failed to report host stop");
-            }
+            recovery::record_withdrawal_error(failure.filter(|_| self.recovery.is_some()), err);
         }
     }
 }
@@ -748,37 +737,6 @@ pub fn supported_capabilities() -> Vec<String> {
         "node.service.v1".to_string(),
         "node.team.v1".to_string(),
     ]
-}
-
-fn classify_host_error(err: ApiError) -> Failure {
-    let message = err.to_string();
-    match err {
-        ApiError::UpgradeRequired {
-            minimum_supported_version,
-        } => Failure::upgrade_required(minimum_supported_version, message),
-        ApiError::Unauthorized
-        | ApiError::ServiceEnrollmentUnavailable
-        | ApiError::ConnectionInvalid
-        | ApiError::Http { status: 409, .. } => Failure::authority_rejected(message),
-        _ => Failure::other(message),
-    }
-}
-
-fn classify_access_error(err: &ApiError) -> Option<Failure> {
-    let message = err.to_string();
-    match err {
-        ApiError::UpgradeRequired {
-            minimum_supported_version,
-        } => Some(Failure::upgrade_required(
-            minimum_supported_version.clone(),
-            message,
-        )),
-        ApiError::ConnectionInvalid | ApiError::Http { status: 409, .. } => {
-            Some(Failure::access_conflict(message))
-        }
-        ApiError::Unauthorized | ApiError::Forbidden => Some(Failure::authority_rejected(message)),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -1303,8 +1261,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v3_access_classifies_409_426_401_and_403_and_revokes_sessions() {
+    async fn v3_access_revokes_sessions_and_respects_withdrawal_rejections() {
         let server = MockServer::start_async().await;
+        let withdrawal = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/unregister");
+                then.status(401);
+            })
+            .await;
         let cases = [
             (
                 409u16,
@@ -1344,7 +1308,7 @@ mod tests {
                 endpoint_id: "a".repeat(64),
                 channel: "ch".into(),
             };
-            let err = tokio::time::timeout(
+            let mut err = tokio::time::timeout(
                 Duration::from_secs(3),
                 device.presence_with(
                     &grant,
@@ -1363,6 +1327,20 @@ mod tests {
             assert!(session.is_cancelled());
             mock.assert_calls_async(1).await;
             mock.delete_async().await;
+
+            if status == 409 {
+                device.unregister(Some(&grant), Some(&mut err)).await;
+                withdrawal.assert_calls_async(1).await;
+                let now = tokio::time::Instant::now();
+                let decision = RecoveryState::new(now).on_failure(now, err.kind);
+                assert!(
+                    (recovery::MIN_AUTH_BACKOFF..=recovery::MAX_AUTH_BACKOFF)
+                        .contains(&decision.delay),
+                    "unexpected retry delay {:?}",
+                    decision.delay
+                );
+                assert_eq!(decision.update_check, None);
+            }
         }
     }
 

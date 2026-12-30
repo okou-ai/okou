@@ -125,7 +125,9 @@ listener termination, `realtime-token` HTTP 401/409 rejections, and a
 five-minute continuous offline watchdog end the attempt cleanly without waiting
 on local detached terminals. Normal retries use memory-held jittered
 exponential backoff (5 seconds up to 5 minutes). A `v3-access` HTTP 409 gets
-one immediate registration retry so outdated hosts surface HTTP 426; explicit
+one immediate registration retry so outdated hosts can discover HTTP 426.
+A 409 from `unregister` for the same endpoint preserves that retry. A 401
+from `unregister` cancels it, but preserves any explicit upgrade requirement.
 HTTP 401 and repeated or other HTTP 409 rejections back off for 15–30 minutes.
 Both retry backoff and the unhealthy timer reset only after 60 seconds of
 continuous online attachment. Managed `--service` installations check the

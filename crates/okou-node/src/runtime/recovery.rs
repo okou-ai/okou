@@ -3,6 +3,7 @@ use std::time::Duration;
 use semver::Version;
 use tokio::time::Instant;
 
+use crate::api::ApiError;
 use crate::update::RecoveryUpdate;
 
 pub(super) const FIRST_BACKOFF: Duration = Duration::from_secs(5);
@@ -30,6 +31,31 @@ pub(super) struct Failure {
 }
 
 impl Failure {
+    pub(super) fn from_host(err: ApiError) -> Self {
+        let message = err.to_string();
+        match err {
+            ApiError::UpgradeRequired {
+                minimum_supported_version,
+            } => Self::upgrade_required(minimum_supported_version, message),
+            ApiError::Unauthorized
+            | ApiError::ServiceEnrollmentUnavailable
+            | ApiError::ConnectionInvalid
+            | ApiError::Http { status: 409, .. } => Self::authority_rejected(message),
+            _ => Self::other(message),
+        }
+    }
+
+    pub(super) fn from_access(err: ApiError) -> Option<Self> {
+        match err {
+            ApiError::ConnectionInvalid | ApiError::Http { status: 409, .. } => {
+                Some(Self::access_conflict(err.to_string()))
+            }
+            ApiError::Forbidden => Some(Self::authority_rejected(err.to_string())),
+            ApiError::Unauthorized | ApiError::UpgradeRequired { .. } => Some(Self::from_host(err)),
+            _ => None,
+        }
+    }
+
     pub(super) fn upgrade_required(minimum: String, message: impl Into<String>) -> Self {
         Self {
             kind: FailureKind::UpgradeRequired(minimum),
@@ -56,6 +82,23 @@ impl Failure {
             kind: FailureKind::Other,
             message: message.into(),
         }
+    }
+}
+
+pub(super) fn record_withdrawal_error(failure: Option<&mut Failure>, err: ApiError) {
+    let unauthorized = matches!(err, ApiError::Unauthorized);
+    let withdrawal = Failure::from_host(err);
+    let replace = failure.filter(|previous| match previous.kind {
+        FailureKind::Other => withdrawal.kind == FailureKind::AuthorityRejected,
+        // A second 409 can refer to the same stale endpoint. Only a 401
+        // rules out re-registering to discover a required upgrade.
+        FailureKind::AccessConflict => unauthorized,
+        FailureKind::UpgradeRequired(_) | FailureKind::AuthorityRejected => false,
+    });
+    if let Some(previous) = replace {
+        *previous = withdrawal;
+    } else {
+        tracing::warn!(error = %withdrawal.message, "Failed to report host stop");
     }
 }
 
@@ -248,7 +291,9 @@ mod tests {
         let mut state = RecoveryState::new(start);
         state.mark_stable();
 
-        let first = state.on_failure(start, FailureKind::AccessConflict);
+        let mut conflict = Failure::from_access(ApiError::ConnectionInvalid).unwrap();
+        record_withdrawal_error(Some(&mut conflict), ApiError::ConnectionInvalid);
+        let first = state.on_failure(start, conflict.kind);
         assert_eq!(first.delay, Duration::ZERO);
         assert_eq!(first.update_check, None);
 
@@ -270,6 +315,20 @@ mod tests {
         let second = state.on_failure(start + Duration::from_secs(2), FailureKind::AccessConflict);
         assert!(second.delay >= MIN_AUTH_BACKOFF && second.delay <= MAX_AUTH_BACKOFF);
         assert_eq!(second.update_check, None);
+    }
+
+    #[test]
+    fn withdrawal_401_preserves_a_required_upgrade() {
+        let mut failure = Failure::from_host(ApiError::UpgradeRequired {
+            minimum_supported_version: "2.5.0".into(),
+        });
+        record_withdrawal_error(Some(&mut failure), ApiError::Unauthorized);
+        let now = Instant::now();
+        let decision = RecoveryState::new(now).on_failure(now, failure.kind);
+        assert_eq!(
+            decision.update_check.unwrap().minimum.as_deref(),
+            Some("2.5.0")
+        );
     }
 
     #[tokio::test(start_paused = true)]
