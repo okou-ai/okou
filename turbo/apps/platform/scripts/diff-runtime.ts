@@ -19,7 +19,7 @@ export function diffRuntimePlugin(): Plugin {
         const result = await build({
           stdin: {
             contents:
-              'export { DEFAULT_THEMES, FileDiff, parsePatchFiles, preloadHighlighter } from "@pierre/diffs";',
+              'export { DEFAULT_THEMES, FileDiff, parsePatchFiles, preloadHighlighter, registerCustomCSSVariableTheme } from "@pierre/diffs";',
             resolveDir: import.meta.dirname,
           },
           bundle: true,

@@ -28,18 +28,23 @@ const panelTheme = "okou-terminal";
 function createDiffLoader() {
   let registered = false;
   return async (panel: boolean) => {
-    const runtime = await import("@pierre/diffs");
+    const {
+      DEFAULT_THEMES,
+      FileDiff,
+      preloadHighlighter,
+      registerCustomCSSVariableTheme,
+    } = await import("@pierre/diffs");
     // Every project preview inherits the current palette from its host.
     if (panel && !registered) {
-      runtime.registerCustomCSSVariableTheme(panelTheme, {});
+      registerCustomCSSVariableTheme(panelTheme, {});
       registered = true;
     }
-    await runtime.preloadHighlighter({
-      themes: panel ? [panelTheme] : Object.values(runtime.DEFAULT_THEMES),
+    await preloadHighlighter({
+      themes: panel ? [panelTheme] : Object.values(DEFAULT_THEMES),
       langs: [],
       preferredHighlighter: "highlights",
     });
-    return runtime.FileDiff;
+    return FileDiff;
   };
 }
 const loadDiffRenderer = createDiffLoader();
