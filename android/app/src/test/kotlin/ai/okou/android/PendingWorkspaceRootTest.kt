@@ -86,7 +86,28 @@ class CachedHubStartupApplication : FreshWorkspaceAccessApplication() {
 
                 override suspend fun enableAutomation(id: String) = Unit
             }
+        val gatedConversation =
+            object : RunControlService by base.conversation {
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    tokens.token()
+                    return base.conversation.threadDetail(threadId)
+                }
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot {
+                    tokens.token()
+                    return base.conversation.historySnapshot(threadId)
+                }
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    tokens.token()
+                    return base.conversation.historyRows(threadId, cursor)
+                }
+            }
         return object : WorkspaceSession by base {
+            override val conversation = gatedConversation
             override val forYou = feed
             override val workflowService = workflows
             override val connectors = connectors
@@ -448,7 +469,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     }
 
     @Test
-    @Config(application = HeldConversationStartupApplication::class)
+    @Config(application = CachedHubStartupApplication::class)
     fun uncachedConversationUnderCachedStartupFailureShowsLoadErrorAndRetryRecovers() {
         awaitCachedRow()
         val firstAuth = app.authorizationResponse
