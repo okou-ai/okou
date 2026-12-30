@@ -11,6 +11,7 @@ final class DesktopController: NSObject {
   private let requestQuit: @MainActor @Sendable () -> Void
   private var chatOwner: DesktopSessionIdentity?
   private var switchingChatWorkspace = false
+  private var openWhenReady = false
   private var chromeSetup: ChromeSetupPanel?
   private let chatViewer = ChatViewerWindow()
   private var statusItem: NSStatusItem?
@@ -41,13 +42,11 @@ final class DesktopController: NSObject {
   }
 
   func start() throws {
-    // Show the running instance in the Dock even after a background update.
-    NSApplication.shared.setActivationPolicy(.regular)
     // Older releases leave this one-shot flag when replacing the app in the background.
     let backgroundUpdateVersion = UserDefaults.standard.string(
       forKey: Self.backgroundUpdateVersionKey)
     UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
-    if backgroundUpdateVersion != model.version { showWindow() }
+    openWhenReady = backgroundUpdateVersion != model.version
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let url = Bundle.main.url(forResource: "trayTemplate", withExtension: "png"),
       let image = NSImage(contentsOf: url)
@@ -77,6 +76,9 @@ final class DesktopController: NSObject {
       self?.updates.checkRequiredUpdate()
     }
     model.checkForUpdates = { [weak self] in self?.checkForUpdates() }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(nativeWindowFocused), name: NSWindow.didBecomeKeyNotification,
+      object: nil)
     scheduleMenus()
     model.start()
     NSWorkspace.shared.notificationCenter.addObserver(
@@ -86,7 +88,6 @@ final class DesktopController: NSObject {
 
   func activate() {
     guard !terminating else { return }
-    model.chat.nativeDidActivate()
     Task {
       await model.refreshPermissions()
       await model.checkCompatibility()
@@ -112,9 +113,19 @@ final class DesktopController: NSObject {
     }
   }
 
+  func receiveChat(_ value: String) {
+    if !terminating { model.chat.receive(value) }
+  }
+
+  @objc private func nativeWindowFocused(_ notification: Notification) {
+    guard !terminating, notification.object is DesktopWindow else { return }
+    if NSApp.mainMenu !== mainMenu { NSApp.mainMenu = mainMenu }
+  }
+
   func shutdown(completion: @escaping @MainActor () -> Void) {
     guard !terminating else { return }
     terminating = true
+    NotificationCenter.default.removeObserver(self)
     NSWorkspace.shared.notificationCenter.removeObserver(
       self, name: NSWorkspace.didWakeNotification, object: nil)
     updates.stop()
@@ -234,7 +245,7 @@ final class DesktopController: NSObject {
     installedStatusMenu = state
     statusItem.menu = makeStatusMenu(state)
   }
-  // Menu bar and legacy chat clients use AppKit. Chat never sends a grant over the pipe.
+  // Menu bar and legacy chat clients use AppKit. Web content cannot grant computer access.
   private func accessMenu(_ options: [ServiceAccessOption], open: Bool, enabled: Bool) -> NSMenu {
     let choices = NSMenu()
     choices.autoenablesItems = false
@@ -291,7 +302,7 @@ final class DesktopController: NSObject {
     if settingsItem.isEnabled != settingsEnabled { settingsItem.isEnabled = settingsEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
     // Permission changes only need to update the existing menu items.
-    if NSApplication.shared.mainMenu !== main {
+    if !model.chat.ready && NSApplication.shared.mainMenu !== main {
       NSApplication.shared.mainMenu = main
     }
   }
@@ -391,19 +402,15 @@ extension DesktopController {
       model.chat.stop()
       model.setWindowMode(.status)
       model.chatPane = .opening
-      if !switchingChatWorkspace {
-        if owner != nil {
-          if window.isVisible { showWindow() }
-        } else if wasChat {
-          window.show()
-        }
-      }
+      if wasChat || window.isVisible { openWhenReady = true }
     }
     // A switch briefly has no verified owner. Only present the final destination.
-    if switchingChatWorkspace, !model.busy {
+    if switchingChatWorkspace {
+      guard !model.busy else { return }
       switchingChatWorkspace = false
-      showWindow()
+      openWhenReady = true
     }
+    if openWhenReady { showWindow() }
     guard owner != nil else { return }
     if !model.computersAvailable { chatViewer.reset() }
     if let chromeSetup {
@@ -423,13 +430,20 @@ extension DesktopController {
 
   private func openChatWindow(settings: Bool) {
     guard !terminating else { return }
+    // Respect background starts. On explicit opens wait for a verified destination.
+    openWhenReady = model.destination == .connecting && model.connectionNotice == nil
+      && !model.compatibility.required
+    guard !openWhenReady else { return }
     guard let owner = model.chatIdentity else {
       window.show()
       return
     }
     if model.chatPane == .failure { model.chatPane = .opening }
+    if window.isVisible, model.windowMode == .status, model.chatPane == .opening {
+      window.hide()
+    }
     model.openChat(
-      settings: settings, onQuit: requestQuit,
+      settings: settings,
       onRequest: { [weak self] request in
         guard let self, !terminating, model.chatIdentity == owner else { return }
         present(request)
@@ -437,7 +451,6 @@ extension DesktopController {
       onOpened: { [weak self] in
         guard let self, model.chatIdentity == owner else { return }
         model.chat.update(model.chatComputer)
-        if model.windowMode == .status && model.chatPane == .opening { window.hide() }
       },
       onFailure: { [weak self] in
         guard let self, !terminating, model.chatIdentity == owner else { return }

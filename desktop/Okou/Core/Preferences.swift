@@ -1,5 +1,11 @@
 import Foundation
 
+private extension DesktopSessionIdentity {
+  var chatScope: JSONValue? {
+    organizationId.map { .strings([userId, sessionId, $0]) }
+  }
+}
+
 public final class Preferences {
   public let url: URL
   private var values: [String: JSONValue]
@@ -33,6 +39,16 @@ public final class Preferences {
     guard status == "online", !bool("connectionGuideShown") else { return false }
     try set("connectionGuideShown", .bool(true))
     return true
+  }
+
+  // This selects the initial URL. The loaded page must still verify its user and workspace.
+  public func canResumeChat(for owner: DesktopSessionIdentity) -> Bool {
+    guard let scope = owner.chatScope else { return false }
+    return values["chatSession"] == scope
+  }
+
+  public func setChatSession(_ owner: DesktopSessionIdentity?) throws {
+    try set("chatSession", owner?.chatScope ?? .null)
   }
 
   public func bool(_ key: String) -> Bool { values[key]?.bool == true }
