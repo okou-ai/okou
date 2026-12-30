@@ -138,8 +138,7 @@ private data class SettingsSheetPage<P : Any>(
     val scrollHeader: Boolean,
     val viewport: IntSize,
 ) {
-    val pageId: Pair<Any, Int>
-        get() = key to depth
+    val pageId = key to depth
 }
 
 private fun settingsSheetShouldAnimate(
