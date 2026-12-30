@@ -94,9 +94,11 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables artifact three-point timing for everyone and honors overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
+  it.each([
+    [FeatureSwitchKey.GeminiAntigravity, "released"],
+    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
       {},
       { orgId: "external-org" },

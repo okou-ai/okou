@@ -638,7 +638,7 @@ test("personal-providers-tab-010 switching ChatGPT accounts preserves both balan
   expect(screen.getByText("Credits", { exact: true })).toBeVisible();
   expect(screen.getByText("0", { exact: true })).toBeVisible();
 });
-test("personal-providers-tab-011 an external workspace member can connect either empty personal group", async () => {
+test("personal-providers-tab-011 an external workspace member can connect each empty personal group", async () => {
   const org = { id: "org_guest", name: "Partner team" };
   context.mocks.data.org({ ...org, role: "member" });
   await setupPage({
@@ -649,7 +649,7 @@ test("personal-providers-tab-011 an external workspace member can connect either
       organization: { activeOrg: org, memberships: [{ id: org.id }] },
     },
   });
-  for (const name of ["Claude", "ChatGPT (Codex)"]) {
+  for (const name of ["Claude", "ChatGPT (Codex)", "Google AI"]) {
     const section = await providerGroup(name);
     await section.findByText("No accounts connected.");
     expect(section.button("Connect account")).toBeEnabled();
@@ -663,6 +663,7 @@ test("personal-providers-tab-012 Claude add mode is personal and cancellation re
   click(area.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Claude" });
   await within(dialog).findByRole("textbox");
+  expect(within(dialog).getByText("claude auth login")).toBeInTheDocument();
   expect(request()).toMatchObject({ scope: "personal", mode: "add" });
   expect(
     within(dialog).getByText(

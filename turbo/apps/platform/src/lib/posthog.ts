@@ -413,7 +413,7 @@ export function captureSubscriptionLinkingEvent(
   name: "entry_clicked" | "provider_selected",
   source:
     "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page",
-  provider?: "codex-oauth-token" | "claude-code-oauth-token",
+  provider?: "codex-oauth-token" | "claude-code-oauth-token" | "antigravity",
 ): void {
   runPostHog(() => {
     posthog.capture(`SubscriptionLinking: ${name}`, {
