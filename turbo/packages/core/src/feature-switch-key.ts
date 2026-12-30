@@ -7,6 +7,7 @@ export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
   UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
+  TerminalColorThemes = "terminalColorThemes",
   LocalCodingAgents = "localCodingAgents",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
   WorkspaceSidebar = "workspaceSidebar",

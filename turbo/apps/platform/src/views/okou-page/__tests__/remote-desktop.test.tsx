@@ -64,9 +64,21 @@ vi.mock("ghostty-web", () => {
       private readonly keyboard = document.createElement("textarea");
       private url?: string;
       cols = 0;
+      readonly options: ITerminalOptions;
       constructor(options: ITerminalOptions) {
-        this.canvas.style.backgroundColor = options.theme?.background ?? "";
-        this.canvas.style.color = options.theme?.foreground ?? "";
+        const canvas = this.canvas;
+        let theme = options.theme;
+        this.options = {
+          get theme() {
+            return theme;
+          },
+          set theme(value) {
+            theme = value;
+            canvas.style.backgroundColor = value?.background ?? "";
+            canvas.style.color = value?.foreground ?? "";
+          },
+        };
+        this.options.theme = options.theme;
         this.canvas.addEventListener("click", (event) => {
           if (
             this.url &&
@@ -3611,14 +3623,38 @@ test("the fullscreen computer panel clears the Mac window controls until restore
 });
 
 test.each([
-  ["agent", "light", "#fdf6e3", "#657b83"],
-  ["terminal", "light", "#fdf6e3", "#657b83"],
-  ["agent", "dark", "#002b36", "#839496"],
-  ["terminal", "dark", "#002b36", "#839496"],
+  [
+    "agent",
+    "light",
+    "deep-lagoon",
+    true,
+    { backgroundColor: "#f4fbf9", color: "#183b37" },
+  ],
+  [
+    "terminal",
+    "dark",
+    "cotton-sky",
+    true,
+    { backgroundColor: "#252331", color: "#e1dcf3" },
+  ],
+  [
+    "agent",
+    "dark",
+    "deep-lagoon",
+    false,
+    { backgroundColor: "#002b36", color: "#839496" },
+  ],
+  [
+    "terminal",
+    "light",
+    "cotton-sky",
+    false,
+    { backgroundColor: "#fdf6e3", color: "#657b83" },
+  ],
 ] as const)(
-  "the %s panel centers the unscaled Solarized %s canvas on matching margins",
-  async (tab, theme, backgroundColor, color) => {
-    context.mocks.data.userPreferences({ theme });
+  "the %s panel centers the unscaled %s %s canvas on matching margins (workspace colors: %s)",
+  async (tab, theme, colorTheme, enabled, { backgroundColor, color }) => {
+    context.mocks.data.userPreferences({ theme, colorTheme });
     const connectionId = crypto.randomUUID();
     const agent = tab === "agent";
     mockDevice(connectionId, false, agent);
@@ -3628,7 +3664,10 @@ test.each([
     await setupPage({
       context,
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
+      featureSwitches: {
+        [FeatureSwitchKey.LocalCodingAgents]: false,
+        [FeatureSwitchKey.TerminalColorThemes]: enabled,
+      },
     });
     const keyboard = await screen.findByLabelText("Terminal input");
     const surface = keyboard.parentElement!;
@@ -3646,6 +3685,59 @@ test.each([
       margin: "auto",
       flex: "none",
     });
+  },
+);
+
+test.each(["terminal", "agent"])(
+  "the open %s keeps its output through palette and system appearance changes",
+  async (tab) => {
+    const media = context.mocks.browser.matchMedia(false);
+    context.mocks.data.userPreferences({
+      theme: "system",
+      colorTheme: "default",
+    });
+    const connectionId = crypto.randomUUID();
+    const agent = tab === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+    arrangeDesktop({
+      ids: [crypto.randomUUID()],
+      requests: [],
+      agent,
+      onStream: stream.resolve,
+    });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}&settings=preference`,
+      featureSwitches: {
+        [FeatureSwitchKey.LocalCodingAgents]: false,
+        [FeatureSwitchKey.TerminalColorThemes]: true,
+      },
+    });
+    const keyboard = await screen.findByLabelText("Terminal input");
+    const publish = await stream.promise;
+    await publish({ type: "output", data: btoa("working tree clean") });
+    const canvas = await screen.findByText("working tree clean");
+    expect(canvas).toHaveStyle({ backgroundColor: "#fcfaf7" });
+    click(await findFastControl("button", "Golden hour"));
+    await waitFor(() => {
+      expect(canvas).toHaveStyle({
+        backgroundColor: "#fbf1d7",
+        color: "#3c3836",
+      });
+    });
+    media.setMatches((query) => {
+      return query === "(prefers-color-scheme: dark)";
+    });
+    expect(canvas).toHaveStyle({
+      backgroundColor: "#292521",
+      color: "#ebdbb2",
+    });
+    expect(keyboard.parentElement).toHaveStyle({ backgroundColor: "#292521" });
+    expect(screen.getByText("working tree clean")).toBe(canvas);
+    expect(screen.getByLabelText("Terminal input")).toBe(keyboard);
   },
 );
 

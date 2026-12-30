@@ -6,6 +6,9 @@ import { command, computed, state, type Command } from "ccstate";
 import { animationFrame } from "signal-timers";
 import type { ITheme } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
+import { terminalColorThemes$ } from "./external/feature-switch.ts";
+import { terminalThemes } from "./terminal-themes.ts";
+import { colorTheme$, theme$ } from "./theme.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import {
   remoteDeviceDirectory$,
@@ -40,6 +43,7 @@ interface TerminalLink {
 }
 
 interface TerminalSurface {
+  readTheme: () => Required<ITheme>;
   element: HTMLDivElement;
   showLink: (link: TerminalLink | null) => void;
 }
@@ -65,6 +69,16 @@ function createTerminalLinks() {
       set(link$, null);
     }),
   };
+}
+
+function createTerminalElement(host: HTMLDivElement | null) {
+  const element = document.createElement("div");
+  // FitAddon subtracts padding before fitting whole rows. Keep a gap even
+  // when the grid would otherwise fill the height exactly.
+  element.className =
+    "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
+  host?.append(element);
+  return element;
 }
 
 export function createTerminalStream(
@@ -104,13 +118,8 @@ export function createTerminalStream(
     async ({ get, set }, connectionId: string, parent: AbortSignal) => {
       parent.throwIfAborted();
       const signal = set(reset$, parent);
-      const element = document.createElement("div");
-      // FitAddon subtracts padding before fitting whole rows. Keep a gap even
-      // when the grid would otherwise fill the height exactly.
-      element.className =
-        "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
+      const element = createTerminalElement(get(host$));
       set(surface$, element);
-      get(host$)?.append(element);
       set(resetView$, "connecting");
       signal.addEventListener(
         "abort",
@@ -161,6 +170,9 @@ export function createTerminalStream(
         owner.addEventListener("abort", close, { once: true });
         const surface: TerminalSurface = {
           element,
+          readTheme() {
+            return get(terminalTheme$);
+          },
           showLink(link) {
             set(setLink$, link);
           },
@@ -312,6 +324,14 @@ const solarizedDark = {
   selectionBackground: "#073642",
 } satisfies ITheme;
 
+const terminalTheme$ = computed((get) => {
+  const mode = get(theme$);
+  if (!get(terminalColorThemes$)) {
+    return mode === "dark" ? solarizedDark : solarizedLight;
+  }
+  return terminalThemes[get(colorTheme$)][mode];
+});
+
 // A reattached vt100 screen can retain the printed rows but lose the OSC 8
 // destination. Only offer a link for the user's own full-width selection.
 function selectedTerminalUrl(text: string, cols: number) {
@@ -340,7 +360,7 @@ function mountScreen(
     FitAddon,
     ghostty,
   }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
-  { element, showLink }: TerminalSurface,
+  { element, showLink, readTheme }: TerminalSurface,
   send: (request: TerminalInput) => void,
   {
     controlledId,
@@ -351,12 +371,7 @@ function mountScreen(
   },
   signal: AbortSignal,
 ) {
-  // Ghostty resolves cell colors when it opens. Keep the canvas and its
-  // whole-cell fitting margins on the same palette for the screen lifetime.
-  const theme =
-    document.documentElement.dataset.theme === "dark"
-      ? solarizedDark
-      : solarizedLight;
+  const theme = readTheme();
   element.style.backgroundColor = theme.background;
   const term = new Terminal({
     ghostty,
@@ -390,6 +405,19 @@ function mountScreen(
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  // Repaint the live buffer and the whole-cell fitting margins together.
+  // A hidden panel can keep its screen while its host is detached.
+  window.addEventListener(
+    "okou-theme-change",
+    () => {
+      const next = readTheme();
+      if (term.options.theme !== next) {
+        term.options.theme = next;
+        element.style.backgroundColor = next.background;
+      }
+    },
+    { signal },
+  );
   element.addEventListener(
     "click",
     (event) => {
