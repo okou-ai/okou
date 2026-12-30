@@ -410,20 +410,23 @@ fun WorkspaceToolFilterButton(
     }
 }
 
-// The surface already bounds both dimensions. Let the window wrap it throughout the animation
-// instead of measuring against the full display and updating the window size after layout.
-private val WorkspaceMenuOpenProperties =
-    PopupProperties(focusable = true, usePlatformDefaultWidth = true)
+private class WorkspaceMenuProperties(wrapContent: Boolean) {
+    val active = PopupProperties(focusable = true, usePlatformDefaultWidth = wrapContent)
+    val exiting =
+        PopupProperties(
+            flags =
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = wrapContent,
+        )
+}
 
-private val WorkspaceMenuExitingProperties =
-    PopupProperties(
-        flags =
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-        dismissOnBackPress = false,
-        dismissOnClickOutside = false,
-        usePlatformDefaultWidth = true,
-    )
+// A menu that scrolls to its selection needs a stable viewport before requesting focus.
+// Other menus can wrap the bounded surface and skip the fixed-size window update after layout.
+private val SelectedMenuProperties = WorkspaceMenuProperties(wrapContent = false)
+private val ActionMenuProperties = WorkspaceMenuProperties(wrapContent = true)
 
 private data class WorkspaceMenuSnapshot(
     val items: List<WorkspaceMenuItem>,
@@ -504,11 +507,13 @@ fun WorkspaceMenu(
                 )
             }
         }
+    val properties =
+        if (rendered.showSelectedOnOpen) SelectedMenuProperties else ActionMenuProperties
     DropdownMenuPopup(
         expanded = open,
         onDismissRequest = { if (latestOpen.value) close() },
         popupPositionProvider = position,
-        properties = if (open) WorkspaceMenuOpenProperties else WorkspaceMenuExitingProperties,
+        properties = if (open) properties.active else properties.exiting,
     ) {
         DisposableEffect(Unit) {
             onDispose {
