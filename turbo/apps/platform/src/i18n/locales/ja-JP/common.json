@@ -2048,7 +2048,6 @@
       "authorize": "接続して監視",
       "create": "この受信トレイを監視",
       "created": "受信トレイの監視を設定しました",
-      "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
       "inbox": "受信トレイ",
       "inboxAddress": "この受信トレイのアドレス",
       "runOnMatch": "メールが条件に一致したら「{{workflow}}」を実行",

@@ -2048,7 +2048,6 @@
       "authorize": "连接并监控",
       "create": "监控此收件箱",
       "created": "已设置收件箱监控",
-      "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
       "inbox": "收件箱",
       "inboxAddress": "此收件箱地址",
       "runOnMatch": "邮件匹配时运行「{{workflow}}」",

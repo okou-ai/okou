@@ -4,6 +4,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -50,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
@@ -734,34 +734,36 @@ private enum class BalanceCardKind {
 private fun BalanceCardSkeleton(visible: Boolean, kind: BalanceCardKind) {
     val type = MaterialTheme.typography
     val member = kind == BalanceCardKind.Member
-    Box(Modifier.alpha(if (visible) 1f else 0f)) {
-        SettingsGroup {
-            BalanceCardContent {
-                if (member) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OkouSkeletonBlock(
-                            Modifier.size(OkouAvatarSize.account),
-                            cornerRadius = OkouAvatarSize.account / 2,
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.two)) {
-                            OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.width(112.dp))
-                            OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.width(164.dp))
+    OkouSkeletonGroup(visible) { modifier ->
+        Box(modifier) {
+            SettingsGroup {
+                BalanceCardContent {
+                    if (member) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OkouSkeletonBlock(
+                                Modifier.size(OkouAvatarSize.account),
+                                cornerRadius = OkouAvatarSize.account / 2,
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.two)) {
+                                OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.width(112.dp))
+                                OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.width(164.dp))
+                            }
                         }
                     }
-                }
-                OkouSkeletonLine(type.headlineSmall.lineHeight, Modifier.width(128.dp))
-                OkouSkeletonBlock(Modifier.fillMaxWidth().height(OkouSpace.sm))
-                if (member) {
-                    OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.fillMaxWidth(.75f))
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.ten)) {
-                        repeat(2) {
-                            CreditBreakdownRowPlaceholder(
-                                showDescription = kind == BalanceCardKind.Workspace,
-                            )
+                    OkouSkeletonLine(type.headlineSmall.lineHeight, Modifier.width(128.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth().height(OkouSpace.sm))
+                    if (member) {
+                        OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.fillMaxWidth(.75f))
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.ten)) {
+                            repeat(2) {
+                                CreditBreakdownRowPlaceholder(
+                                    showDescription = kind == BalanceCardKind.Workspace,
+                                )
+                            }
                         }
                     }
                 }

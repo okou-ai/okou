@@ -2064,7 +2064,6 @@
       "authorize": "Conectar y supervisar",
       "create": "Supervisar esta bandeja",
       "created": "Supervisión configurada",
-      "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
       "inbox": "Bandeja de entrada",
       "inboxAddress": "la dirección de esta bandeja",
       "runOnMatch": "Ejecutar «{{workflow}}» si el correo coincide",

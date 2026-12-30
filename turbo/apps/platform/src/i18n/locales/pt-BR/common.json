@@ -2064,7 +2064,6 @@
       "authorize": "Conectar e monitorar",
       "create": "Monitorar esta caixa",
       "created": "Monitoramento configurado",
-      "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
       "inbox": "Caixa de entrada",
       "inboxAddress": "o endereço desta caixa",
       "runOnMatch": "Executar “{{workflow}}” para e-mails correspondentes",

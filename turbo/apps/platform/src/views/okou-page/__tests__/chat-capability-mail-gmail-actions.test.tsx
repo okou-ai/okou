@@ -87,7 +87,7 @@ function arrangeTrigger(
     mailbox: mailbox ?? undefined,
     created: false,
   };
-  const open = async (enabled = true) => {
+  const open = async (enabled = true, asSkills = false) => {
     const path = mockReview(
       context,
       enabled ? { actionType: "gmail.trigger", arguments: args } : null,
@@ -98,7 +98,10 @@ function arrangeTrigger(
       context,
       path,
       host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+      featureSwitches: {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
+        [FeatureSwitchKey.WorkflowAsSkills]: asSkills,
+      },
     });
   };
   return { open, card, triggerId, sourceEventId, addReceipt };
@@ -253,6 +256,7 @@ test.each([inbox, "other@example.com"])(
 test.each(["add", "cancel", "wrong"] as const)(
   "Gmail trigger approval only resumes after creating the reviewed trigger (%s)",
   async (scenario) => {
+    const asSkills = scenario === "add";
     const { open, card, triggerId, sourceEventId } = arrangeTrigger();
     const sourceId = crypto.randomUUID();
     const connectionId = crypto.randomUUID();
@@ -317,7 +321,7 @@ test.each(["add", "cancel", "wrong"] as const)(
       callbacks.push(body);
       return respond(201, { threadId: RUN_THREAD_ID });
     });
-    await open();
+    await open(true, asSkills);
     const approve = await findButton("Connect and watch");
     await screen.findByText(inbox);
     await screen.findByText(/Subject contains.*Invoice/iu);

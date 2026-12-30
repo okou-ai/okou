@@ -2048,7 +2048,6 @@
       "authorize": "연결 및 모니터링",
       "create": "이 받은편지함 모니터링",
       "created": "받은편지함 모니터링 설정 완료",
-      "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
       "inbox": "받은편지함",
       "inboxAddress": "이 받은편지함 주소",
       "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",

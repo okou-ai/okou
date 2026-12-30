@@ -2048,7 +2048,6 @@
       "authorize": "Hubungkan dan pantau",
       "create": "Pantau kotak masuk ini",
       "created": "Pemantauan disiapkan",
-      "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
       "inbox": "Kotak masuk",
       "inboxAddress": "alamat kotak masuk ini",
       "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",

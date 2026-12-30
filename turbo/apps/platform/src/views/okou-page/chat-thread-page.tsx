@@ -6614,11 +6614,13 @@ function UserMessageTextActions({
 // Only translate them on the automation card. Never rewrite chat text or briefs.
 function automationDisplayText(t: TFunction<"common">, text: string | null) {
   switch (text) {
+    case "The scheduled run started.":
     case "This workflow started on schedule.": {
       return t(($) => {
         return $.chat.automations.scheduledStart;
       });
     }
+    case "A manual run was requested.":
     case "A manual run of this workflow was requested.": {
       return t(($) => {
         return $.chat.automations.manualStart;

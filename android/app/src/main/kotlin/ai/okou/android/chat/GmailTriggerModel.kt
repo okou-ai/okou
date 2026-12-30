@@ -256,7 +256,12 @@ internal class GmailTriggerModel(
         val followup =
             try {
                 continuation
-                    .sendDocument(card.threadId, card.id, prompt, card.followupDocument(prompt))
+                    .sendDocument(
+                        card.threadId,
+                        card.id,
+                        prompt,
+                        card.followupDocument(prompt, switches.value["workflowAsSkills"] == true),
+                    )
                     .toFollowupState()
             } catch (error: ApiFailure) {
                 ensureCurrent(card)
@@ -273,7 +278,7 @@ internal class GmailTriggerModel(
     }
 }
 
-private fun GmailTriggerRequest.followupDocument(prompt: String) =
+private fun GmailTriggerRequest.followupDocument(prompt: String, asSkills: Boolean) =
     SendRequestVariant1UserMessage(
         CanonicalInteger1,
         listOf(
@@ -284,7 +289,7 @@ private fun GmailTriggerRequest.followupDocument(prompt: String) =
             SendRequestVariant1UserMessagePartsItemVariant7(
                 SendRequestVariant1UserMessagePartsItemVariant7Type.ADDITIONAL_INFO,
                 "Gmail trigger $id was created for assistant message $eventId. " +
-                    "Verify with okou workflow automation show $id. Do not create another trigger.",
+                    "Verify with okou ${if (asSkills) "skill" else "workflow"} automation show $id. Do not create another trigger.",
             ),
         ),
     )

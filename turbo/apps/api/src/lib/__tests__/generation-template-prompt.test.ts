@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 
 import { buildGenerationTemplatePrompt } from "../generation-template-prompt";
 
-test("built-in skill templates keep the command, identity and confirmation step", () => {
+test("built-in skill templates teach the new command and keep identity and confirmation", () => {
   for (const template of WORKFLOW_TEMPLATE_ITEMS) {
     const result = buildGenerationTemplatePrompt(
       { type: "workflow", selection: { workflowTemplateId: template.id } },
@@ -15,7 +15,18 @@ test("built-in skill templates keep the command, identity and confirmation step"
     expect(result.prompt).toContain(
       `built-in skill template: ${template.title} (${template.id})`,
     );
-    expect(result.prompt).toContain("Run okou workflow guide");
+    expect(result.prompt).toContain("Run okou skill guide");
+    const previous = buildGenerationTemplatePrompt(
+      { type: "workflow", selection: { workflowTemplateId: template.id } },
+      { workflowAsSkills: false },
+    );
+    if (previous.status !== "resolved") {
+      throw new Error(previous.message);
+    }
+    expect(previous.prompt).toContain("Run okou workflow guide");
+    if (previous.prompt.includes("workflow or trigger command")) {
+      expect(result.prompt).toContain("skill or automation command");
+    }
     expect(result.prompt).toContain("Do not execute an existing skill.");
     expect(result.prompt).toContain(
       "Keep the draft without an automation until the user confirms",

@@ -2050,7 +2050,6 @@
       "authorize": "Connect and watch",
       "create": "Watch this inbox",
       "created": "Inbox watch set up",
-      "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
       "inbox": "Inbox",
       "inboxAddress": "this inbox address",
       "runOnMatch": "Run “{{workflow}}” for matching mail",

@@ -2050,7 +2050,6 @@
       "authorize": "Verbinden und überwachen",
       "create": "Posteingang überwachen",
       "created": "Überwachung eingerichtet",
-      "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
       "inbox": "Posteingang",
       "inboxAddress": "diese Postfachadresse",
       "runOnMatch": "Bei passenden E-Mails „{{workflow}}“ ausführen",

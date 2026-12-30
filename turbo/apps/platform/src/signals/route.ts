@@ -1,4 +1,7 @@
-import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
+import {
+  workflowAsSkills$,
+  workspaceModeEnabled$,
+} from "./external/feature-switch.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
 import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
@@ -52,6 +55,19 @@ const internalHistoryState$ = state<unknown>(window.history.state);
 export const pathname$ = computed((get) => {
   get(reloadPathname$);
   return pathname();
+});
+
+// One route table owns both spellings, including the onboarding guard,
+// active tab and path parameters. Only the browser-facing path changes.
+function directoryPath(path: string, asSkills: boolean) {
+  return path.replace(
+    /^\/(?:skills|workflows)(?=\/|$)/iu,
+    asSkills ? "/skills" : ROUTES.workflows,
+  );
+}
+
+export const routeMatchPathname$ = computed((get) => {
+  return directoryPath(get(pathname$), false);
 });
 
 const locationParams$ = computed((get) => {
@@ -454,7 +470,7 @@ const currentRoute$ = computed((get) => {
     return null;
   }
 
-  const currentPath = get(pathname$);
+  const currentPath = get(routeMatchPathname$);
 
   for (const route of config) {
     const matcher = match(route.path, { decode: decodeURIComponent });
@@ -473,7 +489,7 @@ export const pathParams$ = computed((get) => {
     return undefined;
   }
   const matcher = match(currentRoute.path, { decode: decodeURIComponent });
-  const currentPath = get(pathname$);
+  const currentPath = get(routeMatchPathname$);
   const result = matcher(currentPath);
   return result ? result.params : undefined;
 });
@@ -504,6 +520,7 @@ export const routeHref$ = computed((get) => {
   const href = get(panelHref$);
   const keepPanel = get(panelPinned$);
   const unified = get(workspaceModeEnabled$);
+  const asSkills = get(workflowAsSkills$);
   const sidebar = new URLSearchParams(get(sidebarSearchParams$));
   // Opening a destination dismisses the temporary sheet.
   sidebar.delete("sb_open");
@@ -512,7 +529,10 @@ export const routeHref$ = computed((get) => {
     options: NavigateToOptions = {},
     mode: "navigate" | "in-place" = "navigate",
   ) => {
-    const path = generateRouterPath(template, options.pathParams);
+    const path = directoryPath(
+      generateRouterPath(template, options.pathParams),
+      asSkills,
+    );
     const params = options.searchParams ?? new URLSearchParams();
     if (path === current && options.panel && onlyPanel(options)) {
       return href(options.panel);
@@ -533,7 +553,9 @@ export const routeHref$ = computed((get) => {
       target,
       options.sidebar ?? (workspace ? sidebar : null),
     );
-    const directory = unified && legacyDirectoryParams(path, merged);
+    const directory =
+      unified &&
+      legacyDirectoryParams(directoryPath(path, false), merged, asSkills);
     return directory
       ? routePath(ROUTES.home, directory, options.hash)
       : routePath(path, merged, options.hash);
@@ -701,21 +723,35 @@ const normalizeLocation$ = command(({ get, set }) => {
 
   // Resolve bookmarks and history entries before selecting page and panel
   // owners. A directory link must never boot the retired page first.
-  if (get(workspaceModeEnabled$)) {
-    const directory = legacyDirectoryParams(
-      get(pathname$),
-      get(locationParams$),
-    );
-    if (directory) {
-      replaceState(
-        get(historyState$),
-        "",
-        routePath(ROUTES.home, directory, get(hash$)),
-      );
-      set(reloadPathname$, (x) => {
-        return x + 1;
-      });
-    }
+  const asSkills = get(workflowAsSkills$);
+  const path = get(pathname$);
+  const canonical = directoryPath(path, asSkills);
+  const params = get(locationParams$);
+  const unified = get(workspaceModeEnabled$);
+  const directory =
+    unified &&
+    legacyDirectoryParams(get(routeMatchPathname$), params, asSkills);
+  const section = params.get("sb_type");
+  const selected = asSkills ? "skills" : "workflows";
+  let next: string | undefined;
+  if (directory) {
+    next = routePath(ROUTES.home, directory, get(hash$));
+  } else if (
+    unified &&
+    (section === "skills" || section === "workflows") &&
+    section !== selected
+  ) {
+    const updated = new URLSearchParams(params);
+    updated.set("sb_type", selected);
+    next = routePath(canonical, updated, get(hash$));
+  } else if (canonical !== path) {
+    next = canonical + search() + get(hash$);
+  }
+  if (next) {
+    replaceState(get(historyState$), "", next);
+    set(reloadPathname$, (x) => {
+      return x + 1;
+    });
   }
   if (!get(currentRoute$)) {
     set(reloadPathname$, (x) => {

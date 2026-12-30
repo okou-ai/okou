@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   feedContract,
   type AutomationDisabledEvent,
@@ -140,6 +141,25 @@ function workflow(
   });
   return automation;
 }
+
+test("a saved notification keeps the workspace and automation when opening Skills", async () => {
+  const item = pausedEvent();
+  context.mocks.api(workflowAutomationsContract.get, ({ respond }) => {
+    return respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
+  });
+  await setupPage({
+    context,
+    path: pathTo(item),
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
+  });
+  await screen.findByText("Automation not found or you do not have access");
+  expect(location.pathname + location.search).toBe(
+    pathTo(item).replace("/workflows/", "/skills/"),
+  );
+  await expect(
+    findFastControl("link", "Back to skills"),
+  ).resolves.toHaveAttribute("href", "/skills");
+});
 
 test("platform-feed-events-008 an inaccessible automation offers the workflows return link", async () => {
   const item = pausedEvent();

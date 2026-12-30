@@ -3,7 +3,7 @@ import type { ChatAction } from "@okouai/api-contracts/validators/chat-actions";
 import { setupConnectorAuthorizationPage$ } from "../connectors-page/connector-authorization-page-setup.ts";
 import { createThreadConnectorSignals } from "./thread-connector-signals.ts";
 import { createGmailAttachmentRegistry } from "./gmail-attachment.ts";
-import { createGmailTriggerRegistry } from "./gmail-trigger.ts";
+import { createGmailTriggerSignals } from "./gmail-trigger.ts";
 import { createElicitationActionSignals } from "./elicitation-action-block.ts";
 import { ElicitationActionCard } from "../../views/okou-page/elicitation-action-card.tsx";
 import { GmailAttachmentCard } from "../../views/okou-page/gmail-attachment-card.tsx";
@@ -144,10 +144,7 @@ const gmailReview$ = command(
       sourceEventId: id,
     };
     if (request.actionType === "gmail.trigger") {
-      const trigger = set(createGmailTriggerRegistry(receipts$).register$, {
-        ...source,
-        actionId: id,
-      });
+      const trigger = createGmailTriggerSignals(source);
       return createElement(GmailTriggerCard, { signals: trigger });
     }
     const shared = createThreadConnectorSignals();

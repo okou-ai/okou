@@ -2064,7 +2064,6 @@
       "authorize": "Connecter et surveiller",
       "create": "Surveiller cette boîte",
       "created": "Surveillance configurée",
-      "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
       "inbox": "Boîte de réception",
       "inboxAddress": "l’adresse de cette boîte",
       "runOnMatch": "Exécuter « {{workflow}} » pour les e-mails correspondants",

@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import android.content.Intent
 import android.net.Uri
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
@@ -15,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
@@ -62,6 +64,83 @@ internal class PhoneFolderConcurrencyTest : PhoneFileFixture() {
         ) {
             this
         }
+
+    @Test
+    @Config(shadows = [CountingDocumentResolver::class])
+    fun refreshReadsGrantsOnceAndInspectsOnlyReadableRootsInThisWorkspace() = runTest {
+        installProvider()
+        installProvider(localRoot = context.cacheDir)
+        val store = store()
+        store.owner("other").addReadOnly(tree)
+        val phone = store.owner("one")
+        val resolver = Shadow.extract<CountingDocumentResolver>(phone.resolver)
+        resolver.queries = 0
+        phone.refresh()
+        assertEquals(0, resolver.queries)
+        assertTrue(checkNotNull(phone.state.value.entries).isEmpty())
+
+        phone.add(phone.inspectSelection(root, flags, null), false)
+        phone.add(phone.inspectSelection(second, flags, null), false)
+        val reopened = store.owner("one")
+        suspend fun refresh(roots: Int, vararg modes: FolderMode): List<FolderEntry> {
+            resolver.queries = 0
+            documentQueries = 0
+            reopened.refresh()
+            assertEquals(1, resolver.queries)
+            assertEquals(roots, documentQueries)
+            val entries = checkNotNull(reopened.state.value.entries)
+            assertEquals(modes.toList(), entries.map { it.mode })
+            return entries
+        }
+
+        refresh(2, FolderMode.Writable, FolderMode.Writable)
+        secondName = "Receipts"
+        phone.resolver.releasePersistableUriPermission(
+            second,
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+        val renamed = refresh(2, FolderMode.Writable, FolderMode.ReadOnly)
+        assertEquals("Receipts", renamed.last().folder.name)
+
+        phone.resolver.releasePersistableUriPermission(second, flags)
+        onRootQuery = { error("Storage offline") }
+        val unavailable = refresh(1, FolderMode.Unavailable, FolderMode.Lost)
+        assertEquals("Receipts", unavailable.last().folder.name)
+        onRootQuery = null
+        refresh(1, FolderMode.Writable, FolderMode.Lost)
+    }
+
+    @Test
+    fun aBlockedRefreshCannotRestoreRevokedAccessOrUndoANewerEdit() = runTest {
+        installProvider(localRoot = context.cacheDir)
+        val phone = store().owner("one")
+        val first = phone.addReadOnly(root)
+        val last = phone.addReadOnly(second)
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val session = checkNotNull(phone.session)
+            var revoked = false
+            val search = session.newTransfer(Long.MAX_VALUE) { revoked = true }
+            assertEquals(200, search.open("search", "/$last").status)
+            val gate = ProviderGate()
+            onRootQuery = gate::blockOnce
+            val older = launch { phone.refresh() }
+            gate.whileBlocked {
+                phone.resolver.releasePersistableUriPermission(second, flags)
+                assertEquals(403, session.transfer().open("stat", "/$last").status)
+                phone.refresh()
+                assertTrue(revoked)
+                phone.remove(first)
+            }
+            older.join()
+            val remaining = checkNotNull(phone.state.value.entries).single()
+            assertEquals(last, remaining.folder.mount)
+            assertEquals(FolderMode.Lost, remaining.mode)
+            assertEquals(403, session.transfer().open("stat", "/$last").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
 
     @Test
     fun blockedAddCannotDelayRevocationOrRegrantAccessAfterUnlink() =

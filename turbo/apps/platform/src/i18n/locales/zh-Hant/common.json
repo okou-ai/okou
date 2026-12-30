@@ -2048,7 +2048,6 @@
       "authorize": "連接並監控",
       "create": "監控此收件匣",
       "created": "已設定收件匣監控",
-      "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
       "inbox": "收件匣",
       "inboxAddress": "此收件匣地址",
       "runOnMatch": "郵件符合條件時執行「{{workflow}}」",
