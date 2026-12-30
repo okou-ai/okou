@@ -55,6 +55,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -148,13 +149,21 @@ private fun settingsSheetShouldAnimate(
     from.depth != to.depth && !from.scrollHeader && !to.scrollHeader && from.viewport == to.viewport
 
 private class SettingsSheetPages<P : Any>(
-    val current: SettingsSheetPage<P>,
+    page: State<SettingsSheetPage<P>>,
     val transition: Transition<SettingsSheetPage<P>>,
-    val distancePx: Int,
+    distancePx: Int,
 ) {
+    val current by page
     val animating: Boolean
         get() =
             transition.currentState.pageId != transition.targetState.pageId || transition.isRunning
+
+    // AnimatedContent asks for the transform separately for each entry and its container.
+    private val push = settingsSheetCompactTransform(distancePx)
+    private val pop = settingsSheetCompactTransform(-distancePx)
+
+    fun transform(segment: Transition.Segment<SettingsSheetPage<P>>): ContentTransform =
+        if (segment.targetState.depth >= segment.initialState.depth) push else pop
 }
 
 @Composable
@@ -164,9 +173,9 @@ private fun <P : Any> rememberSettingsSheetPages(
     val animate = LocalDestinationInteractive.current && !rememberReducedMotion()
     val state = remember { SeekableTransitionState(page) }
     val transition = rememberTransition(state, label = "Settings sheet page")
-    val latestPage by rememberUpdatedState(page)
+    val latestPage = rememberUpdatedState(page)
     LaunchedEffect(page.pageId, page.hasBack, page.scrollHeader, page.viewport, animate) {
-        val target = latestPage
+        val target = latestPage.value
         val current = state.targetState
         if (current.pageId == target.pageId) {
             if (
@@ -189,8 +198,8 @@ private fun <P : Any> rememberSettingsSheetPages(
         }
     }
     val distance = with(LocalDensity.current) { SettingsSheetCompactDistanceDp.dp.roundToPx() }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return SettingsSheetPages(page, transition, if (rtl) -distance else distance)
+    val offset = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -distance else distance
+    return remember(transition, offset) { SettingsSheetPages(latestPage, transition, offset) }
 }
 
 @Composable
@@ -198,27 +207,22 @@ private fun <P : Any> SettingsSheetPages<P>.AnimatedPage(
     modifier: Modifier,
     content: @Composable (SettingsSheetPage<P>, Boolean) -> Unit,
 ) {
-    val latestPage by rememberUpdatedState(current)
+    val latestPages by rememberUpdatedState(this)
     val latestContent by rememberUpdatedState(content)
-    val distance by rememberUpdatedState(distancePx)
     transition.AnimatedContent(
         modifier = modifier,
-        transitionSpec = { settingsSheetCompactTransform(initialState, targetState, distance) },
+        transitionSpec = { latestPages.transform(this) },
         contentKey = { it.pageId },
     ) { entry ->
-        val active = entry.pageId == latestPage.pageId
-        val displayed = retainLivePageContent(active, if (active) latestPage else entry)
+        val page = latestPages.current
+        val active = entry.pageId == page.pageId
+        val displayed = retainLivePageContent(active, if (active) page else entry)
         latestContent(displayed, active)
     }
 }
 
-private fun settingsSheetCompactTransform(
-    from: SettingsSheetPage<*>,
-    to: SettingsSheetPage<*>,
-    distancePx: Int,
-): ContentTransform {
+private fun settingsSheetCompactTransform(offset: Int): ContentTransform {
     val sizeTransform = SizeTransform(clip = false) { _, _ -> snap() }
-    val offset = if (to.depth >= from.depth) distancePx else -distancePx
     val enterDuration = OkouMotion.chromeMillis - SettingsSheetCompactExitMillis
     return ContentTransform(
         targetContentEnter =
@@ -743,15 +747,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
     titleMaxLines: Int,
 ) {
     val transition = pages.transition
-    val segment = transition.segment
-    val motion =
-        remember(segment, pages.distancePx) {
-            settingsSheetCompactTransform(
-                segment.initialState,
-                segment.targetState,
-                pages.distancePx,
-            )
-        }
+    val motion = pages.transform(transition.segment)
     // Back moves with the title at the root boundary and stays mounted between child pages.
     val fixedBack = transition.currentState.hasBack && transition.targetState.hasBack
     val backWidth = SettingsSheetBackInset + OkouControl.minimumTarget

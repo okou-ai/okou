@@ -149,7 +149,14 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             back.performClick()
             awaitPage(0)
             back.assertDoesNotExist()
+            compose.advanceAndSettle(64)
+            val title = compose.onNodeWithText("Level 0")
+            val movingTitle = title.bounds().left
+            val movingBody = body(0).bounds().left
             compose.advanceAndSettle(240)
+            val offset = movingBody - body(0).bounds().left
+            assertTrue(offset > 0.dp)
+            assertEquals(offset.value, (movingTitle - title.bounds().left).value, 0.5f)
         }
         compose.onNodeWithText("Level 0").assertIsDisplayed()
         assertEquals(2, backs)
