@@ -92,6 +92,44 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h320dp")
+    fun filterReopenedDuringExitShowsTheNewSelectionAndTakesBack() {
+        val state = mutableStateOf(ChatListUiState())
+        setScaledContent {
+            WorkspaceToolbarActions(
+                showFilter = true,
+                listState = state,
+                selectFilter = { state.value = state.value.withUpdates(filter = it) },
+                markAllRead = null,
+                filterFocus = remember { FocusRequester() },
+                openProjectCreation = null,
+            )
+        }
+        val trigger = tag("chat_list_filter")
+        val menu = tag("workspace_popup")
+        val unread = node(hasText("Unread") and inTag("workspace_popup"))
+        trigger.performClick()
+        menu.assertIsDisplayed().assertWidthIsEqualTo(244.dp)
+        compose.runWithManualClock {
+            unread.assertIsNotSelected().performClick()
+            drawPopupFrame()
+            menu.assertDoesNotExist()
+            val exiting = testPopupWindows().single()
+            trigger.assert(stateDesc("Unread")).performClick()
+            drawPopupFrame()
+            unread.assertIsSelected().assertIsEnabled()
+            onIdle {
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    assertTrue(exiting.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
+                }
+            }
+            drawPopupFrame()
+            menu.assertDoesNotExist()
+        }
+        trigger.assertIsDisplayed().assert(stateDesc("Unread"))
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h820dp")
     fun switchingBetweenWorkflowAndMentionUpdatesInPlaceWithoutOverlappingPopups() {
         var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/release"))
