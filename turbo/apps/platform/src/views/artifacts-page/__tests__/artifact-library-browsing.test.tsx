@@ -1138,3 +1138,42 @@ test("An enabled library uses no catalog requests on cold start, search, filteri
   expect(getCatalogMain()).not.toHaveTextContent(photo.title);
   expect(requests).toHaveLength(0);
 });
+
+test("Try again recovers a failed first personal sync without a reconnect", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.ArtifactLocalSync] });
+  });
+  const legacyRequests: unknown[] = [];
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    legacyRequests.push(query);
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  let unavailable = true;
+  const recovered = artifact({ id: FIRST_ID, title: "Recovered notes.txt" });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    if (unavailable) {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Directory unavailable" },
+      });
+    }
+    return respond(200, {
+      userId: "test-user-123",
+      orgId: "org_default",
+      throughSeq: 1,
+      reset: true,
+      more: false,
+      upserts: [{ artifact: recovered, threadId: null }],
+      deletes: [],
+    });
+  });
+  await setupLibraryPage();
+  const alert = await screen.findByRole("alert");
+  expect(
+    within(alert).getByText("Couldn't load artifacts."),
+  ).toBeInTheDocument();
+  unavailable = false;
+  click(getButtonByName("Try again", alert));
+  await findArtifactAction(recovered.title);
+  expect(legacyRequests).toHaveLength(0);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
