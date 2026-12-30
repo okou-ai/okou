@@ -14,7 +14,7 @@ use std::{
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::header::{HeaderMap, HeaderName, HeaderValue};
+use hyper::header::{HeaderName, HeaderValue};
 use hyper::{Method, StatusCode, Version};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
@@ -35,31 +35,6 @@ const PROTOCOL: &str = "okou-transfer/1";
 const ROUTE: &str = "/v1/fs/transfer";
 const COMPARE: HeaderName = HeaderName::from_static("okou-compare");
 const SHA256: HeaderValue = HeaderValue::from_static("sha256");
-const CHUNKS: HeaderName = HeaderName::from_static("okou-file-chunks");
-const ZSTD: HeaderValue = HeaderValue::from_static("zstd");
-
-// Independently shipped helpers and nodes can still speak base v1. Only
-// require chunks once both peer floors and rollback builds support them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Compression {
-    Raw,
-    Zstd,
-}
-
-impl Compression {
-    fn chunked(self, size: u64) -> bool {
-        self == Self::Zstd && size > block::MAX_BYTES
-    }
-
-    fn negotiate(headers: &HeaderMap) -> super::Result<Self> {
-        let mut values = headers.get_all(CHUNKS).iter();
-        match (values.next(), values.next()) {
-            (None, _) => Ok(Self::Raw),
-            (Some(value), None) if value == ZSTD => Ok(Self::Zstd),
-            _ => Err(Error::BadRequest("Invalid file chunk encoding")),
-        }
-    }
-}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "direction", rename_all = "lowercase", deny_unknown_fields)]
@@ -246,28 +221,22 @@ pub(in crate::node) async fn handle(
         return Error::BadRequest("Expected a transfer upgrade without query or conditions")
             .response();
     }
-    let compression = match Compression::negotiate(req.headers()) {
-        Ok(compression) => compression,
-        Err(error) => return error.response(),
-    };
     let on_upgrade = hyper::upgrade::on(&mut req);
     let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
         Ok(bytes) => bytes,
         Err(error) => return http::body_error_response(error),
     };
-    let result = if tree {
-        tree::accept(host, &bytes, upgrade, on_upgrade, compression).await
-    } else {
-        let Ok(open) = serde_json::from_slice(&bytes) else {
-            return Error::BadRequest("Invalid transfer request").response();
-        };
-        accept(host, open, upgrade, on_upgrade, compression).await
-    };
-    let mut response = result.unwrap_or_else(Error::response);
-    if compression == Compression::Zstd && response.status() == StatusCode::SWITCHING_PROTOCOLS {
-        response.headers_mut().insert(CHUNKS, ZSTD);
+    if tree {
+        return tree::accept(host, &bytes, upgrade, on_upgrade)
+            .await
+            .unwrap_or_else(Error::response);
     }
-    response
+    let Ok(open) = serde_json::from_slice(&bytes) else {
+        return Error::BadRequest("Invalid transfer request").response();
+    };
+    accept(host, open, upgrade, on_upgrade)
+        .await
+        .unwrap_or_else(Error::response)
 }
 
 async fn accept(
@@ -275,7 +244,6 @@ async fn accept(
     open: Open,
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
-    compression: Compression,
 ) -> super::Result<Response> {
     let resolve = |path| native::resolve(&host.ctx.directories, &super::target_address(path)?);
     match open {
@@ -288,7 +256,7 @@ async fn accept(
                 Plan::Copy => {
                     let stage = dest.stage(Some(host.into())).await?;
                     upgrade.arm(on_upgrade, move |io| async move {
-                        stream::receive(io, stage, file.stamp.size, attributes, compression)
+                        stream::receive(io, stage, file.stamp.size, attributes)
                             .await
                             .map_err(io::Error::other)
                     });
@@ -296,17 +264,10 @@ async fn accept(
                 Plan::Compare => {
                     let host = host.into();
                     upgrade.arm(on_upgrade, move |io| async move {
-                        stream::receive_checked(
-                            io,
-                            dest,
-                            Some(host),
-                            file.stamp.size,
-                            attributes,
-                            compression,
-                        )
-                        .await
-                        .map(|_| ())
-                        .map_err(io::Error::other)
+                        stream::receive_checked(io, dest, Some(host), file.stamp.size, attributes)
+                            .await
+                            .map(|_| ())
+                            .map_err(io::Error::other)
                     });
                 }
             }
@@ -323,7 +284,7 @@ async fn accept(
             if plan != Plan::Skip {
                 upgrade.arm(on_upgrade, move |mut io| async move {
                     frame::write_json(&mut io, &file).await?;
-                    stream::send(io, source, &path, plan == Plan::Compare, compression)
+                    stream::send(io, source, &path, plan == Plan::Compare)
                         .await
                         .map(|_| ())
                         .map_err(io::Error::other)
@@ -338,7 +299,7 @@ impl IrohSession {
     async fn open_transfer(
         &self,
         open: Open,
-    ) -> Result<Option<(http::UpgradedIo, bool, Compression)>, TransferError> {
+    ) -> Result<Option<(http::UpgradedIo, bool)>, TransferError> {
         let body = serde_json::to_vec(&open).map_err(io::Error::other)?;
         let request = hyper::Request::builder()
             .method(Method::POST)
@@ -346,7 +307,6 @@ impl IrohSession {
             .header("Host", "node")
             .header("Connection", "Upgrade")
             .header("Upgrade", PROTOCOL)
-            .header(CHUNKS, ZSTD)
             .header("Content-Type", "application/json")
             .body(Full::new(Bytes::from(body)))
             .map_err(io::Error::other)?;
@@ -371,11 +331,10 @@ impl IrohSession {
                         ));
                     }
                 };
-                let compression = Compression::negotiate(response.headers())?;
                 let io = hyper::upgrade::on(response)
                     .await
                     .map_err(io::Error::other)?;
-                Ok(Some((TokioIo::new(io), compare, compression)))
+                Ok(Some((TokioIo::new(io), compare)))
             }
             status => {
                 let body = Limited::new(response.into_body(), MAX_HEADER_BYTES)
@@ -398,11 +357,11 @@ impl IrohSession {
             path: remote.to_owned(),
             file: Offer::from(&source.meta),
         };
-        let Some((io, compare, compression)) = self.open_transfer(open).await? else {
+        let Some((io, compare)) = self.open_transfer(open).await? else {
             verify(local, &source.meta).await?;
             return Ok(Outcome::Skipped);
         };
-        stream::send(io, source, local, compare, compression).await
+        stream::send(io, source, local, compare).await
     }
 
     /// Download to a local file using the same publication rules as the host.
@@ -423,7 +382,7 @@ impl IrohSession {
             path: remote.to_owned(),
             existing,
         };
-        let Some((mut io, compare, compression)) = self.open_transfer(open).await? else {
+        let Some((mut io, compare)) = self.open_transfer(open).await? else {
             let old = dest
                 .existing
                 .ok_or(Error::BadRequest("Cannot skip a missing destination"))?;
@@ -436,18 +395,10 @@ impl IrohSession {
             if file.stamp.plan(existing) != Plan::Compare {
                 return Err(Error::BadRequest("Mismatched comparison metadata").into());
             }
-            return stream::receive_checked(
-                io,
-                dest,
-                None,
-                file.stamp.size,
-                attributes,
-                compression,
-            )
-            .await;
+            return stream::receive_checked(io, dest, None, file.stamp.size, attributes).await;
         }
         let stage = dest.stage(None).await?;
-        stream::receive(io, stage, file.stamp.size, attributes, compression).await?;
+        stream::receive(io, stage, file.stamp.size, attributes).await?;
         Ok(Outcome::Transferred(file.stamp.size))
     }
 }

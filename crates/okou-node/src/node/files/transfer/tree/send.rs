@@ -1,7 +1,6 @@
 use super::{
-    Compression, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests,
-    ResponseFrame, Stats, TransferError, block, check_name, data_batches, files, frame,
-    more_frames, native, stream,
+    Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests, ResponseFrame, Stats,
+    TransferError, block, check_name, data_batches, files, frame, more_frames, native, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, verify_version};
 use bytes::{Buf, Bytes};
@@ -271,7 +270,7 @@ impl Block {
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let size: u64 = batch.iter().map(|item| item.meta.len()).sum();
-        if !super::packed(size) {
+        if !block::packed(size) {
             return Ok((
                 Self {
                     items: batch,
@@ -335,7 +334,6 @@ impl Block {
         self,
         writer: &mut (impl AsyncWrite + Unpin),
         stats: &mut Stats,
-        compression: Compression,
     ) -> Result<Vec<Item>, TransferError> {
         stats.bytes += self.size;
         if let Some(mut data) = self.packed {
@@ -344,8 +342,7 @@ impl Block {
         } else {
             for item in &self.items {
                 let source = item.source().await?;
-                stats.payload_bytes +=
-                    stream::copy(source.file, source.meta.len(), writer, compression).await?;
+                stats.payload_bytes += stream::copy(source.file, source.meta.len(), writer).await?;
             }
         }
         Ok(self.items)
@@ -400,7 +397,6 @@ async fn send_window(
     requests: Requests,
     stats: &mut Stats,
     scratch: BlockScratch,
-    compression: Compression,
 ) -> Result<(Option<(Window, Requests)>, BlockScratch), TransferError> {
     stats.manifest_windows += 1;
     let decisions = compare(io, &manifest.items, requests, stats).await?;
@@ -490,7 +486,7 @@ async fn send_window(
             verified_meta.append(&mut tail_meta);
         }
         let payload = async {
-            let mut batch = block.send(&mut writer, stats, compression).await?;
+            let mut batch = block.send(&mut writer, stats).await?;
             writer.flush().await?;
             // Skips are checked before the first publication. Each directory
             // and its deferred links/subtrees are verified right before the
@@ -554,7 +550,6 @@ async fn send_window(
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
-    compression: Compression,
 ) -> Result<Stats, TransferError> {
     let walk = Walk {
         root: Some(path),
@@ -570,15 +565,7 @@ pub(super) async fn tree(
     )?);
     while let Some((manifest, requests)) = exchange {
         stats.manifest_frames += manifest.frames;
-        (exchange, scratch) = send_window(
-            &mut io,
-            manifest,
-            requests,
-            &mut stats,
-            scratch,
-            compression,
-        )
-        .await?;
+        (exchange, scratch) = send_window(&mut io, manifest, requests, &mut stats, scratch).await?;
     }
     Ok(stats)
 }

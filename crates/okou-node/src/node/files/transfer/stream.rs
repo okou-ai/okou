@@ -8,8 +8,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 use super::{
-    Compression, Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, block,
-    frame, verify, verify_version,
+    Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, block, frame, verify,
+    verify_version,
 };
 use crate::node::files::{Error, native::HostUpload};
 
@@ -85,7 +85,6 @@ pub(super) async fn receive_checked(
     host: Option<HostUpload>,
     size: u64,
     attributes: FileAttributes,
-    compression: Compression,
 ) -> Result<Outcome, TransferError> {
     let old = dest
         .existing
@@ -140,7 +139,7 @@ pub(super) async fn receive_checked(
             return Err(err.into());
         }
     };
-    receive(io, stage, size, attributes, compression).await?;
+    receive(io, stage, size, attributes).await?;
     Ok(Outcome::Transferred(size))
 }
 
@@ -161,7 +160,6 @@ pub(super) async fn send(
     mut source: LocalFile,
     path: &Path,
     compare: bool,
-    compression: Compression,
 ) -> Result<Outcome, TransferError> {
     let size = source.meta.len();
     if compare {
@@ -178,7 +176,7 @@ pub(super) async fn send(
     }
     let (reader, mut writer) = tokio::io::split(io);
     commit(reader, async {
-        copy(source.file, size, &mut writer, compression).await?;
+        copy(source.file, size, &mut writer).await?;
         confirm_source(&mut writer, path, &source.meta).await?;
         Ok(writer)
     })
@@ -190,9 +188,8 @@ pub(super) async fn copy(
     file: tokio::fs::File,
     size: u64,
     writer: &mut (impl AsyncWrite + Unpin),
-    compression: Compression,
 ) -> Result<u64, TransferError> {
-    if compression.chunked(size) {
+    if size > block::MAX_BYTES {
         return send_chunks(file.into_std().await, size, writer).await;
     }
     if size != 0 {
@@ -342,11 +339,10 @@ fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> TransferError {
 pub(super) async fn read_data(
     io: &mut (impl AsyncRead + Unpin),
     stage: &mut Upload,
-    mut left: u64,
-    compression: Compression,
+    size: u64,
 ) -> crate::node::files::Result<u64> {
-    let size = left;
-    if compression.chunked(size) {
+    let mut left = size;
+    if size > block::MAX_BYTES {
         let mut decoder = block::Decoder::default();
         let mut payload = 0;
         while left > 0 {
@@ -380,10 +376,9 @@ pub(super) async fn receive(
     mut stage: Upload,
     size: u64,
     attributes: FileAttributes,
-    compression: Compression,
 ) -> Result<(), TransferError> {
     let result = async {
-        read_data(&mut io, &mut stage, size, compression).await?;
+        read_data(&mut io, &mut stage, size).await?;
         match frame::read_json::<String>(&mut io).await?.as_str() {
             COMMIT => stage.finish(Some(attributes)).await.map(|_| ()),
             SOURCE_CHANGED => Err(Error::BadRequest("Source changed during transfer")),

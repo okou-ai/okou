@@ -357,37 +357,6 @@ async fn directory_addresses_cannot_become_file_destinations() -> TestResult {
     .await
 }
 
-#[tokio::test]
-async fn an_old_client_receives_unframed_large_files() -> TestResult {
-    use okou_node::node::frame::{read_json, write_json};
-
-    with_file_grant(Vec::new(), async |session, home| {
-        let data = vec![17; 8 * 1024 * 1024 + 1];
-        fs::write(home.join("source"), &data)?;
-        let body = json!({"direction":"download","path":"~/source","existing":null});
-        let request = hyper::Request::post("/v1/fs/transfer")
-            .header("Host", "node")
-            .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-transfer/1")
-            .body(http_body_util::Full::new(bytes::Bytes::from(
-                body.to_string(),
-            )))?;
-        let response = session.request(SCOPE_FS, request).await?;
-        assert_eq!(response.status(), 101);
-        assert!(!response.headers().contains_key("okou-file-chunks"));
-        let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(response).await?);
-        let offer: Value = read_json(&mut io).await?;
-        assert_eq!(offer["stamp"]["size"], data.len());
-        let mut received = vec![0; data.len()];
-        io.read_exact(&mut received).await?;
-        assert_eq!(received, data);
-        assert_eq!(read_json::<String>(&mut io).await?, "commit");
-        write_json(&mut io, &"committed").await?;
-        Ok(())
-    })
-    .await
-}
-
 #[cfg(feature = "dev-relay")]
 #[tokio::test]
 async fn relayed_single_files() -> TestResult {

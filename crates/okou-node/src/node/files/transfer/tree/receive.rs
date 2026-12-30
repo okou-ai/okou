@@ -1,7 +1,6 @@
 use super::{
-    Compression, Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats,
-    TransferError, block, check_location, check_name, data_batches, files, frame, more_frames,
-    native, stream,
+    Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats, TransferError,
+    block, check_location, check_name, data_batches, files, frame, more_frames, native, stream,
 };
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
@@ -1096,7 +1095,6 @@ struct WindowPlan {
 }
 
 struct ReceiveContext<'a> {
-    compression: Compression,
     caches: Option<&'a super::Caches>,
     directory_limit: usize,
     open_dirs: &'a Arc<AtomicUsize>,
@@ -1330,7 +1328,7 @@ impl Prepared {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
             let fits_single = match batch.first() {
-                Some(file) if count == 1 && !super::packed(size) => {
+                Some(file) if count == 1 && !block::packed(size) => {
                     let unopened = match &file.parent {
                         FileParent::RootParent(_) => 0,
                         FileParent::Dir(parent) => parent.unopened_chain(&HashSet::new()).len(),
@@ -1340,7 +1338,7 @@ impl Prepared {
                 _ => false,
             };
             let pending =
-                if count == 1 && !super::packed(size) && (fits_single || size > super::MAX_BYTES) {
+                if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES) {
                     let file = batch
                         .into_iter()
                         .next()
@@ -1389,8 +1387,7 @@ impl Prepared {
                         }
                     };
                     let mut stage = dest.stage(None).await?;
-                    stats.payload_bytes +=
-                        stream::read_data(io, &mut stage, file.size, ctx.compression).await?;
+                    stats.payload_bytes += stream::read_data(io, &mut stage, file.size).await?;
                     Pending::Single(
                         Box::new(stage),
                         file.attrs,
@@ -1459,7 +1456,7 @@ impl Prepared {
                         Ok::<_, TransferError>(())
                     },
                     async {
-                        Ok::<_, TransferError>(if super::packed(next_size) {
+                        Ok::<_, TransferError>(if block::packed(next_size) {
                             Some(decoder.read(&mut reader, next_size as usize).await)
                         } else {
                             None
@@ -1718,7 +1715,6 @@ async fn receive(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
-    compression: Compression,
 ) -> Result<Stats, TransferError> {
     let _shared = if directory_limit == super::MIN_DIRECTORIES {
         Some(SECOND_RECEIVER.read().await)
@@ -1732,7 +1728,6 @@ async fn receive(
     };
     let open_dirs = Arc::new(AtomicUsize::new(0));
     let ctx = ReceiveContext {
-        compression,
         caches,
         directory_limit,
         open_dirs: &open_dirs,
@@ -1791,9 +1786,8 @@ pub(super) async fn tree(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
-    compression: Compression,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches, directory_limit, compression).await;
+    let result = receive(&mut io, root, caches, directory_limit).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())

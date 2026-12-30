@@ -2019,16 +2019,6 @@ async fn fs_transfer_rejects_invalid_opens_before_staging() {
     missing["file"] = json!({"stamp": upload["file"]["stamp"]});
     for (protocol, query, body) in [
         ("okou-transfer/2", "", upload.clone()),
-        (
-            "okou-transfer/1\r\nOkou-File-Chunks: gzip",
-            "",
-            upload.clone(),
-        ),
-        (
-            "okou-transfer/1\r\nOkou-File-Chunks: zstd\r\nOkou-File-Chunks: zstd",
-            "",
-            upload.clone(),
-        ),
         ("okou-transfer/1", "?overwrite=true", upload),
         ("okou-transfer/1", "", mixed),
         ("okou-transfer/1", "", invalid),
