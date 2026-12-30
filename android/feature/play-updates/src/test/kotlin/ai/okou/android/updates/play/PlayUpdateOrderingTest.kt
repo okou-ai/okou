@@ -526,6 +526,23 @@ internal class PlayUpdateSharedFlowTest : PlayUpdateOrderingFixture() {
         assertEquals(PlayCheck.Available, flow.status.step)
         assertTrue(flow.status.accepts(PlayRequest.Download))
     }
+
+    @Test
+    fun singleWindowRecreationDuringConsentPreservesConsentResult() = runTest {
+        flow.stopObserving(secondWindow)
+        play.userCancelsDownload()
+        deliver()
+        flow.refresh(false, PlayTestLauncher, PlayRequest.Download, firstWindow)
+        assertEquals(PlayDelivery.Confirming, flow.status.step)
+
+        flow.stopObserving(firstWindow)
+        val recreatedWindow = Any()
+        flow.observe(recreatedWindow)
+        flow.confirmationResult(failedIntentSender(), recreatedWindow)
+        assertEquals(PlayDelivery.StoreRequired, flow.status.step)
+        assertTrue(flow.status.deliveryFailed)
+        flow.stopObserving(recreatedWindow)
+    }
 }
 
 internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {

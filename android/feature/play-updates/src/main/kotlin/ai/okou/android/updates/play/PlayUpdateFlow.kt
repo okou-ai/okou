@@ -338,7 +338,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val removed = observers.remove(window)
         if (confirmingWindow === window) {
             confirmingWindow = null
-            if (status.delivery == PlayDelivery.Confirming) {
+            if (observers.isNotEmpty() && status.delivery == PlayDelivery.Confirming) {
                 status = PlayUpdateStatus(PlayCheck.Available, status.versionCode)
             }
         }
