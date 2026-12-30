@@ -13,6 +13,7 @@
     <string name="composer_slash_workflow">Workflow</string>
     <string name="composer_personal_skill">Compétence personnelle</string>
     <string name="composer_workspace_skill">Compétence de l’espace de travail</string>
+    <string name="composer_project_skill">Compétence du projet</string>
     <string name="composer_skills_loading">Chargement des compétences</string>
     <string name="composer_skills_failed">Impossible de charger les compétences</string>
     <string name="composer_slash_no_match">Aucun workflow ni compétence ne correspond</string>

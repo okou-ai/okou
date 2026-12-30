@@ -13,6 +13,7 @@
     <string name="composer_slash_workflow">Flusso di lavoro</string>
     <string name="composer_personal_skill">Competenza personale</string>
     <string name="composer_workspace_skill">Competenza dell’area di lavoro</string>
+    <string name="composer_project_skill">Abilità del progetto</string>
     <string name="composer_skills_loading">Caricamento delle competenze</string>
     <string name="composer_skills_failed">Impossibile caricare le competenze</string>
     <string name="composer_slash_no_match">Nessun flusso di lavoro o competenza corrispondente</string>

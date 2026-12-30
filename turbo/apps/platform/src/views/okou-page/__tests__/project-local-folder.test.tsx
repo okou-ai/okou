@@ -274,7 +274,7 @@ test("Skills distinguishes same-name Okou and folder commands in the slash menu"
   await userEvent.click(editor);
   await userEvent.keyboard("/folder");
   const menu = await screen.findByTestId("slash-workflow-menu");
-  await findFastControl("button", /folder-recap.*Workspace skill/, menu);
+  await findFastControl("button", /folder-recap.*Project skill/, menu);
   click(await findFastControl("button", /folder-recap.*Okou skill/, menu));
   expect(editor).toHaveTextContent("/folder-recap");
 });
