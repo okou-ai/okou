@@ -3689,7 +3689,7 @@ test.each([
 );
 
 test.each(["terminal", "agent"])(
-  "the open %s keeps its output through palette and system appearance changes",
+  "the open %s keeps its output and accepts input after palette and system appearance changes",
   async (tab) => {
     const media = context.mocks.browser.matchMedia(false);
     context.mocks.data.userPreferences({
@@ -3702,9 +3702,10 @@ test.each(["terminal", "agent"])(
     context.mocks.browser.secureContext();
     context.mocks.browser.visibilityState("visible");
     const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+    const requests: unknown[] = [];
     arrangeDesktop({
       ids: [crypto.randomUUID()],
-      requests: [],
+      requests,
       agent,
       onStream: stream.resolve,
     });
@@ -3716,28 +3717,39 @@ test.each(["terminal", "agent"])(
         [FeatureSwitchKey.TerminalColorThemes]: true,
       },
     });
-    const keyboard = await screen.findByLabelText("Terminal input");
+    await screen.findByLabelText("Terminal input");
     const publish = await stream.promise;
     await publish({ type: "output", data: btoa("working tree clean") });
-    const canvas = await screen.findByText("working tree clean");
-    expect(canvas).toHaveStyle({ backgroundColor: "#fcfaf7" });
-    click(await findFastControl("button", "Golden hour"));
+    await expect(screen.findByText("working tree clean")).resolves.toHaveStyle({
+      backgroundColor: "#fcfaf7",
+    });
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    click(await findFastControl("button", "Golden hour", settings));
     await waitFor(() => {
-      expect(canvas).toHaveStyle({
+      expect(screen.getByText("working tree clean")).toHaveStyle({
         backgroundColor: "#fbf1d7",
         color: "#3c3836",
       });
     });
+    click(await findFastControl("button", "Close", settings));
+    await waitFor(() => {
+      expect(settings).not.toBeInTheDocument();
+    });
     media.setMatches((query) => {
       return query === "(prefers-color-scheme: dark)";
     });
-    expect(canvas).toHaveStyle({
+    expect(screen.getByText("working tree clean")).toHaveStyle({
       backgroundColor: "#292521",
       color: "#ebdbb2",
     });
+    const keyboard = screen.getByLabelText("Terminal input");
     expect(keyboard.parentElement).toHaveStyle({ backgroundColor: "#292521" });
-    expect(screen.getByText("working tree clean")).toBe(canvas);
-    expect(screen.getByLabelText("Terminal input")).toBe(keyboard);
+    fireEvent.input(keyboard, { target: { value: "pwd" } });
+    await waitFor(() => {
+      expect(requests).toContainEqual(
+        expect.objectContaining({ type: "input", data: "pwd" }),
+      );
+    });
   },
 );
 
