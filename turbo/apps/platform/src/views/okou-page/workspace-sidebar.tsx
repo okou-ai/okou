@@ -172,10 +172,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
       return $.artifacts.library.search;
     }),
   };
-  const shortcut =
-    section === "chats"
-      ? GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace
-      : { binding: "mod+k", ariaKeyShortcuts: "Control+k Meta+k" };
+  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar;
   const keys = (
     <span className="pointer-events-none flex shrink-0 gap-0.5" aria-hidden>
       {getShortcutParts(shortcut.binding).map((part) => {
