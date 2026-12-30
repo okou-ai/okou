@@ -169,9 +169,6 @@ struct ChatDetailView: View {
     .onChange(of: gmailAttachmentReviews) { _, enabled in
       if !enabled { conversation.approvals.interruptGmailAttachments() }
     }
-    .onChange(of: transcript.chatFormsEnabled, initial: true) { _, _ in
-      conversation.reconcileQuestionLayout()
-    }
     .onChange(of: window.items) { _, _ in scrolling.messagesChanged() }
     .onChange(of: navigation.readingMessageID) { previousID, id in
       scrolling.readingPositionChanged(previousID: previousID, currentID: id)
@@ -300,8 +297,7 @@ extension ChatDetailView {
         && message.text.contains("#gmail-attachment?")
         && (history.persistedEventIDs.contains(message.id)
           || history.messages.contains { $0.id == message.id })
-        ? message.id : nil,
-      separatesQuestions: transcript.chatFormsEnabled && message.text.contains("/elicitation/"))
+        ? message.id : nil)
   }
 
   private func renderContext(_ message: ChatMessage) -> MessageRenderPlan.Context {

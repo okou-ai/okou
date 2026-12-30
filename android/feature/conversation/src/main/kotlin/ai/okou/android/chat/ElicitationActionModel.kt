@@ -100,13 +100,9 @@ data class ElicitationEditor(
                 .mapValues { TextFieldState() }
         else emptyMap(),
 ) {
-    fun withSwitches(switches: FeatureSwitchSnapshot): ElicitationEditor =
-        if (writeIns.isEmpty() || switches["chatForms"] == true) this
-        else copy(writeIns = emptyMap())
-
     fun withValue(name: String, value: JsonElement?): ElicitationEditor {
         val next = if (value == null) draft - name else draft + (name to value)
-        // A preset also replaces text that was hidden by a live switch change.
+        // Selecting a preset clears any typed write-in answer.
         return if (
             value != null &&
                 name in writeIns &&
@@ -330,7 +326,7 @@ class ElicitationActionModel(
             !entry.isReceipt &&
                 (readStatus == ElicitationReadStatus.Loading ||
                     readStatus == ElicitationReadStatus.Unavailable)
-        val inline = state.inlineEditor(request)?.withSwitches(switches)
+        val inline = state.inlineEditor(request)
         val inlineDraft =
             if (key.grant != null && !entry.isReceipt) {
                 inline?.draft ?: emptyMap()
@@ -348,10 +344,7 @@ class ElicitationActionModel(
             entry = entry,
             editor =
                 if (entry.isReceipt || readBlocked) null
-                else
-                    state.editor
-                        ?.takeIf { it.request.resourceKey == request.resourceKey }
-                        ?.withSwitches(switches),
+                else state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
             inlineDraft = inlineDraft,
             inlineWriteIn =
                 if (entry.isReceipt || readBlocked) null
@@ -718,7 +711,7 @@ class ElicitationActionModel(
             val selected =
                 if (currentValues.isNotEmpty()) currentValues
                 else inline?.draft ?: initialElicitationDraft(schema)
-            val writeIn = inline?.withSwitches(featureSwitches.value)?.writeIns.orEmpty()
+            val writeIn = inline?.writeIns.orEmpty()
             submitDraft(request, schema, selected, labels, writeIn)
             return
         }
@@ -739,7 +732,7 @@ class ElicitationActionModel(
                 val editorSchema = editor.payload.schema
                 val draft =
                     editor.currentDraft() + currentValues.filterKeys { it in editorSchema.fields }
-                val valid = editor.withSwitches(featureSwitches.value).validate(draft)
+                val valid = editor.validate(draft)
                 validSubmission = valid.takeIf { it.issues.isEmpty() }
                 current.copy(
                     editor =

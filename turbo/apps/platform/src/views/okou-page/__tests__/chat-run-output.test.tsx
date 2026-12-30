@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
@@ -28,7 +27,7 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
-async function conversation(chatForms = false) {
+async function conversation() {
   const user = { id: "harbor-reader", fullName: "Harbor Reader" };
   const org = { id: "org_harbor", name: "Harbor" };
   const run = crypto.randomUUID(),
@@ -51,7 +50,6 @@ async function conversation(chatForms = false) {
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: chatForms },
     auth: {
       user,
       organization: { activeOrg: org, memberships: [{ id: org.id }] },
@@ -717,7 +715,7 @@ test("chat-runless-delivery-003 only the earlier completed response offers its w
 });
 
 test("An options fence hides incomplete JSON and becomes a card before the reply is persisted", async () => {
-  const api = await conversation(true);
+  const api = await conversation();
   const source = [
     "Pick a direction.",
     "",

@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.politeLiveRegion
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
@@ -126,13 +125,11 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
 }
 
 internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
-    private val chatForms = FeatureSwitchSnapshot(full = setOf("chatForms"))
     private val singleWriteIn =
         hasSetTextAction() and hasContentDescription("Or type your own answer")
 
     @Test
     fun clearingAWriteInBeforeTheNextFrameCannotSubmitThePreviousChoice() {
-        switches.value = chatForms
         renderQuestion(regionForm(default = "Europe"))
         await("Europe")
         val input = node(singleWriteIn)
@@ -154,7 +151,6 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
 
     @Test
     fun inlineWriteInReturnsEmptyWhenResyncRestoresAccessWithoutRemounting() {
-        switches.value = chatForms
         val cards = renderQuestion(regionForm())
         await("Europe")
         node(singleWriteIn).performTextInput("Japan")
@@ -175,7 +171,6 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
 
     @Test
     fun optionalWriteInUsesTheLabelValueAndAnEmptyAnswerCanBeSkipped() {
-        switches.value = chatForms
         renderQuestion(regionForm("""["eu","us"]""", """["Europe","USA"]""", required = false))
         openSheet()
         text("Europe").performClick()
@@ -192,8 +187,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    fun workspaceDecisionSheetRejectsAnUnlistedValueEvenWithChatForms() {
-        switches.value = chatForms
+    fun workspaceDecisionSheetRejectsAnUnlistedValue() {
         val jsonText = """"decision":{"type":"string","title":"Access","enum":["Allow","Deny"]}"""
         val question = elicitationFixtureRequest(jsonText)
         val approval = question.copy(payload = question.payload.copy(source = "google-drive"))

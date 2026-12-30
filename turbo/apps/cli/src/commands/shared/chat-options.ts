@@ -13,7 +13,7 @@ import {
   formatLinkInstruction,
   printLinkInstruction,
 } from "./action-link-instruction";
-import { requireChatForms } from "./chat-form";
+import { requireWebChat } from "./chat-form";
 
 const MAX_SPEC_FILE_BYTES = 64 * 1024;
 
@@ -88,7 +88,7 @@ using --spec or --spec-file receive an actionUrl to return on its own line.`,
             "An options card requires an active Okou chat thread (OKOU_CHAT_THREAD_ID).",
           );
         }
-        await requireChatForms("okou chat options");
+        requireWebChat("okou chat options");
         if (options.spec === undefined && options.specFile === undefined) {
           const nextStep =
             "Reply with a top-level okou-options fenced JSON block and end the turn.";

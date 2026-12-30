@@ -27,14 +27,14 @@ class WorkspaceFeatureSwitchesUnitTest {
             val first = async { switches.read() }
             val second = async { switches.read() }
             expectCurrent { assertEquals(1, reads.get()) }
-            switches.applyEffective(mapOf("chatForms" to true))
+            switches.applyEffective(mapOf("desktopWebChat" to true))
             gate.complete(Unit)
 
-            val merged = setOf("_debug", "chatForms")
+            val merged = setOf("_debug", "desktopWebChat")
             assertEquals(merged, first.await())
             assertEquals(merged, second.await())
             assertEquals(merged, switches.snapshot.value.full)
-            assertEquals(true, switches.snapshot.value["chatForms"])
+            assertEquals(true, switches.snapshot.value["desktopWebChat"])
             switches.markDisabled("_debug")
             assertEquals(false, switches.snapshot.value["_debug"])
 
@@ -91,35 +91,35 @@ class WorkspaceFeatureSwitchesUnitTest {
             when (calls.incrementAndGet()) {
                 1 -> {
                     requestGate.hold()
-                    setOf("chatForms", "usageSubscriptionTokens", "futureFeature")
+                    setOf("desktopWebChat", "usageSubscriptionTokens", "futureFeature")
                 }
-                2 -> setOf("chatForms")
+                2 -> setOf("desktopWebChat")
                 else -> {
                     thirdGate.hold()
-                    setOf("chatForms")
+                    setOf("desktopWebChat")
                 }
             }
         }) { switches ->
             switches.applyEffective(mapOf("_debug" to true))
             assertEquals(true, switches.snapshot.value["_debug"])
-            assertNull(switches.snapshot.value["chatForms"])
+            assertNull(switches.snapshot.value["desktopWebChat"])
 
             val stale = async { switches.read() }
             requestGate.started.await()
-            switches.applyEffective(mapOf("chatForms" to false))
+            switches.applyEffective(mapOf("desktopWebChat" to false))
             switches.markDisabled("usageSubscriptionTokens")
             requestGate.release.complete(Unit)
 
             val resolved = stale.await()
-            assertFalse("chatForms" in resolved)
+            assertFalse("desktopWebChat" in resolved)
             assertFalse("usageSubscriptionTokens" in resolved)
             assertTrue("futureFeature" in resolved)
-            assertEquals(false, switches.snapshot.value["chatForms"])
+            assertEquals(false, switches.snapshot.value["desktopWebChat"])
             assertEquals(false, switches.snapshot.value["usageSubscriptionTokens"])
             assertEquals(true, switches.snapshot.value["futureFeature"])
 
-            assertEquals(setOf("chatForms"), switches.read())
-            assertEquals(true, switches.snapshot.value["chatForms"])
+            assertEquals(setOf("desktopWebChat"), switches.read())
+            assertEquals(true, switches.snapshot.value["desktopWebChat"])
             assertEquals(false, switches.snapshot.value["futureFeature"])
             assertEquals(false, switches.snapshot.value["_debug"])
 
@@ -129,10 +129,10 @@ class WorkspaceFeatureSwitchesUnitTest {
             assertEquals(true, switches.snapshot.value["_debug"])
             val later = async { switches.read() }
             thirdGate.started.await()
-            switches.markDisabled("chatForms")
+            switches.markDisabled("desktopWebChat")
             thirdGate.release.signalAndAwait { assertEquals(emptySet<String>(), later.await()) }
             assertEquals(false, switches.snapshot.value["_debug"])
-            assertEquals(false, switches.snapshot.value["chatForms"])
+            assertEquals(false, switches.snapshot.value["desktopWebChat"])
         }
     }
 
@@ -146,11 +146,11 @@ class WorkspaceFeatureSwitchesUnitTest {
                 1 ->
                     withContext(NonCancellable) {
                         firstGate.hold()
-                        setOf("_debug", "chatForms")
+                        setOf("_debug", "desktopWebChat")
                     }
                 else -> {
                     secondGate.hold()
-                    setOf("chatForms", "futureFeature")
+                    setOf("desktopWebChat", "futureFeature")
                 }
             }
         }) { switches ->
@@ -161,11 +161,11 @@ class WorkspaceFeatureSwitchesUnitTest {
 
                 val replacement = async { switches.read() }
                 secondGate.started.await()
-                switches.markDisabled("chatForms")
+                switches.markDisabled("desktopWebChat")
                 runStep { firstGate.release.complete(Unit) }
 
                 assertNull(switches.snapshot.value.full)
-                assertEquals(false, switches.snapshot.value["chatForms"])
+                assertEquals(false, switches.snapshot.value["desktopWebChat"])
 
                 secondGate.release.complete(Unit)
                 assertEquals(setOf("futureFeature"), replacement.await())

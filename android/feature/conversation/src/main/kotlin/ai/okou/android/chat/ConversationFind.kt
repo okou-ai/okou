@@ -780,7 +780,6 @@ private fun HistoryMessage.excerpt(
 fun ConversationFind(
     visit: ConversationFindVisit,
     history: ConversationUiState? = null,
-    chatFormsEnabled: Boolean = false,
     artifactParser: ConversationArtifactParser? = null,
     externalActions: ConversationExternalActions? = null,
     onClose: () -> Unit,
@@ -795,7 +794,6 @@ fun ConversationFind(
     LaunchedWhileInteractive(
         visit,
         cacheDirectory,
-        chatFormsEnabled,
         options,
         artifactParser,
         externalActions,
@@ -803,7 +801,7 @@ fun ConversationFind(
         visit.search(
             cacheDirectory,
             timeFormats = snapshotFlow { timeFormat },
-            readOptions = { options.textFor(visit.threadId, chatFormsEnabled) },
+            readOptions = { options.textFor(visit.threadId) },
             artifactParser = artifactParser,
             externalActions = externalActions,
         )

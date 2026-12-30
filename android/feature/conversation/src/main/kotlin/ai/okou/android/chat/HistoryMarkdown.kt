@@ -89,7 +89,7 @@ private fun conversationParseHooks(
 ): MarkdownParseHooks {
     val base = baseParseHooks(artifactParser)
     if (actionContext == null && optionsText == null && !inlineMediaLinks) return base
-    val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
+    val threadId = optionsText?.threadId ?: actionContext?.threadId
     val optionsFence: ((String, Int) -> MarkdownContent?)? =
         if (threadId != null && messageKey != null) {
             { json, index ->

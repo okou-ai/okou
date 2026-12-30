@@ -124,24 +124,30 @@ describe("/api/feature-switches", () => {
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
       "markdownHtmlPreview",
+      "chatForms",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);
-    const registeredOnlyClients: readonly Record<string, string>[] = [
-      {
-        [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
-        [CLIENT_VERSION_HEADER]:
-          androidClientCompatibility.minimumSupportedVersion,
-      },
-      { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
-    ];
-    for (const extraHeaders of registeredOnlyClients) {
-      const enabled = await accept(
-        api().enabled({ headers, extraHeaders }),
-        [200],
-      );
-      expect(enabled.body.enabled).toStrictEqual(enabledKeys);
-      await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
-    }
+    const android = {
+      [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
+      [CLIENT_VERSION_HEADER]:
+        androidClientCompatibility.minimumSupportedVersion,
+    };
+    const androidEnabled = await accept(
+      api().enabled({ headers, extraHeaders: android }),
+      [200],
+    );
+    expect(androidEnabled.body.enabled).toStrictEqual(enabledKeys);
+    await expect(read(android)).resolves.toStrictEqual(initial);
+    const cli = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI };
+    const cliEnabled = await accept(
+      api().enabled({ headers, extraHeaders: cli }),
+      [200],
+    );
+    expect(cliEnabled.body.enabled).toStrictEqual([
+      ...enabledKeys,
+      "chatForms",
+    ]);
+    await expect(read(cli)).resolves.toStrictEqual(initial);
     const ios = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS };
     const iosEnabled = await accept(
       api().enabled({ headers, extraHeaders: ios }),
@@ -150,6 +156,7 @@ describe("/api/feature-switches", () => {
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
       "markdownHtmlPreview",
+      "chatForms",
       "mailBatchSend",
       "mailBounceStatus",
       "computers",
@@ -163,6 +170,7 @@ describe("/api/feature-switches", () => {
       mailBatchSend: true,
       mailBounceStatus: true,
       markdownHtmlPreview: true,
+      chatForms: true,
       computers: true,
       remoteBatchApproval: true,
     });
@@ -273,6 +281,7 @@ describe("/api/feature-switches", () => {
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(initial.body.enabled).toContain("markdownHtmlPreview");
+    expect(initial.body.enabled).toContain("chatForms");
     expect(initial.body.enabled).toContain("mailBatchSend");
     expect(initial.body.enabled).toContain("mailBounceStatus");
     expect(initial.body.enabled).toContain("remoteBatchApproval");

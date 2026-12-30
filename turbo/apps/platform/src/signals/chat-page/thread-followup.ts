@@ -1,12 +1,10 @@
 import { computed, type Computed } from "ccstate";
 import { CHAT_OPTIONS_PATH_PREFIX } from "@okouai/api-contracts/validators/chat-options";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/client/chat-thread-followup";
 import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadFollowupResponseSchema } from "@okouai/api-contracts/validators/chat-thread-followup";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { chatEventTreePlan } from "./chat-event-body-blocks.ts";
 import type { ChatEventProjectionSignals } from "./chat-event-projection-signals.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
@@ -87,19 +85,15 @@ export function createThreadFollowupSignals(
         return null;
       }
       const messages = get(optionsMessages$);
-      if (messages) {
-        const features = await get(featureSwitches$);
-        const enabled = features[FeatureSwitchKey.ChatForms];
-        if (
-          messages.some(({ event }) => {
-            const plan = chatEventTreePlan(event, { threadId }, enabled);
-            return plan?.descriptors.some((block) => {
-              return block.type === "options-action";
-            });
-          })
-        ) {
-          return null;
-        }
+      if (
+        messages?.some(({ event }) => {
+          const plan = chatEventTreePlan(event, { threadId });
+          return plan?.descriptors.some((block) => {
+            return block.type === "options-action";
+          });
+        })
+      ) {
+        return null;
       }
       const response = await accept(
         get(apiClient$)(chatThreadFollowupContract).suggest({

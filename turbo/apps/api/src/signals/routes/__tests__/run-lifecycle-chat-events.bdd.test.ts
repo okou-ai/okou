@@ -4,7 +4,6 @@ import {
   chatEventsContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import type {
@@ -18,7 +17,6 @@ import {
   webhookCompleteContract,
   webhookEventsContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { v5 as uuidv5 } from "uuid";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -36,7 +34,6 @@ import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersStartupRoutes } from "../runners-startup";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -54,7 +51,6 @@ import {
   userMessages,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -738,21 +734,11 @@ describe("run-lifecycle-chat-events.bdd", () => {
       },
     );
 
-    it.each([false, true])(
-      "shows single and grouped Codex questions as chat text with chat forms enabled=%s",
+    it(
+      "shows single and grouped Codex questions as chat text",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async (enabled) => {
+      async () => {
         const actor = await prepareNativeCodexActor();
-        if (!actor.orgId) {
-          throw new Error("Expected an organization member");
-        }
-        if (!enabled) {
-          await updateFeatureSwitchesForUser(
-            context,
-            { ...actor, orgId: actor.orgId },
-            { [FeatureSwitchKey.ChatForms]: false },
-          );
-        }
         const owner = publicRunOwner(context, actor);
         await owner.run(async () => {
           const { runId, threadId } = await sendChatRun(actor, {
@@ -761,14 +747,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           });
           const execution = await owner.executionInput(runId);
           const headers = { authorization: `Bearer ${execution.sandboxToken}` };
-          const features = setupAppWithRoutes({
-            context,
-            routes: featureSwitchesRoutes,
-          })(featureSwitchesContract);
-          const switches = await accept(features.enabled({ headers }), [200]);
-          expect(
-            switches.body.enabled.includes(FeatureSwitchKey.ChatForms),
-          ).toBe(enabled);
 
           const single = "Apply this change?\n- Apply\n- Investigate only";
           const grouped = "Audience?\n- Design\n- Engineering\n\nDeadline?";

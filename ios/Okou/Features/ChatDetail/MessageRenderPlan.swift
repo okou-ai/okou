@@ -136,8 +136,7 @@ struct MessageRenderPlan: Sendable {
         case .browserSession(let action): return .browserSession(action)
         case .browserUserAction(let action): return .browserUserAction(action)
         case .elicitation(let form):
-          return action.separatesQuestions && form?.isChatQuestion == true
-            ? nil : .elicitation(form)
+          return form?.isChatQuestion == true ? nil : .elicitation(form)
         case .bankingAction(let action): return .bankingAction(action)
         case .walletAction(let action): return .walletAction(action)
         case .subscriptionReset(let action): return .subscriptionReset(action)

@@ -434,7 +434,6 @@ test.each([
       memberConfirmationUrl(requestId, RUN_THREAD_ID),
       undefined,
       true,
-      true,
     );
     const card = await screen.findByTestId("elicitation-action-card");
     const details = await within(card).findByLabelText(
@@ -500,7 +499,6 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   await openChatWithAssistantText(
     memberConfirmationUrl(requestId, RUN_THREAD_ID),
     undefined,
-    true,
     true,
   );
   const card = await screen.findByTestId("elicitation-action-card");
@@ -869,7 +867,6 @@ test("allowing one Gmail request once leaves the other request unanswered", asyn
     ].join("\n\n"),
     undefined,
     true,
-    true,
   );
   const cards = await screen.findAllByTestId("elicitation-action-card");
   expect(cards).toHaveLength(2);
@@ -952,7 +949,6 @@ test("a Gmail confirmation retries a failed read and submits a broader permissio
     (body) => {
       sent.resolve(body);
     },
-    true,
     true,
   );
   const card = await screen.findByTestId("elicitation-action-card");
@@ -1383,7 +1379,6 @@ async function openGmailApproval(
   await openChatWithAssistantText(
     memberConfirmationUrl(requestId, RUN_THREAD_ID),
     undefined,
-    true,
     remediation,
   );
   const card = await screen.findByTestId("elicitation-action-card");

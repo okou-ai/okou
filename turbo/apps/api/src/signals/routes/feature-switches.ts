@@ -72,6 +72,10 @@ function featureSwitchResponseBody(params: {
       // markdownHtmlPreview from effectiveSwitches. Remove after replacement
       // builds are live and enforced client floors exclude older readers (#60592).
       markdownHtmlPreview: true,
+      // Surface: old app -> API. Pre-cleanup iOS and unidentified builds read
+      // chatForms from effectiveSwitches. Remove after replacement builds are
+      // live and enforced client floors exclude older readers.
+      chatForms: true,
       // Installed iOS apps also refresh their effective settings from this response.
       // Remove once supported builds show batch approvals and Computers directly.
       ...(clientType === CLIENT_TYPE_IOS
@@ -123,6 +127,14 @@ const enabledFeatureSwitchesResponse$ = command(
       // its pre-launch floor policy without a shim. Remove after replacement
       // Web and iOS builds are live and enforced floors exclude older readers (#60592).
       enabled.push("markdownHtmlPreview");
+    }
+    if (clientType !== CLIENT_TYPE_ANDROID) {
+      // Surface: old app/CLI/Runner -> API. Pre-cleanup Web, iOS, CLI/Runner,
+      // and unidentified builds treat a missing chatForms entry as disabled.
+      // Android follows its pre-launch floor policy without a shim. Remove
+      // after replacement Web, iOS, and Runner/CLI builds are live and enforced
+      // client floors and Runner drain exclude older readers.
+      enabled.push("chatForms");
     }
     if (!usesRegisteredSwitchesOnly(clientType)) {
       enabled.push("mailBatchSend", "mailBounceStatus");

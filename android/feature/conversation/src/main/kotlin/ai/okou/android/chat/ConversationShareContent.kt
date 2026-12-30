@@ -351,7 +351,6 @@ fun ConversationShareMessage(
 fun ConversationShareActions(
     visit: ConversationShareVisit,
     workspaceName: String?,
-    chatFormsEnabled: Boolean = false,
     artifactParser: ConversationArtifactParser? = null,
     onDone: () -> Unit,
 ) {
@@ -407,7 +406,7 @@ fun ConversationShareActions(
             )
         }
     }
-    ConversationShareSheet(visit, workspaceName, chatFormsEnabled, artifactParser, onDone)
+    ConversationShareSheet(visit, workspaceName, artifactParser, onDone)
 }
 
 private val shareAudiences =
@@ -514,17 +513,13 @@ fun ConversationShareChrome(
 fun ConversationShareSheet(
     visit: ConversationShareVisit,
     workspaceName: String?,
-    chatFormsEnabled: Boolean = false,
     artifactParser: ConversationArtifactParser? = null,
     onDone: () -> Unit,
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
     val options = LocalConversationBuiltInCards.current?.optionsActions
-    val optionsText =
-        remember(visit, options, chatFormsEnabled) {
-            options.textFor(visit.threadId, chatFormsEnabled)
-        }
+    val optionsText = remember(visit, options) { options.textFor(visit.threadId) }
     val selected =
         remember(state.rows, state.selected) {
             state.rows.filter { it.message.id in state.selected }

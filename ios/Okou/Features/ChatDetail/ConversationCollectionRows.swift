@@ -12,7 +12,6 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   var animatesAvatar = false
   var isStreaming = false
   var mediaGalleryEnabled = false
-  var separatesQuestions = false
   /// The first message owns the visible row. Reading positions can still target any member.
   var imageContinuations: [ChatMessage] = []
   /// A share group keeps one selection target even when its user messages span midnight.
@@ -24,7 +23,6 @@ struct ConversationCollectionRow: Equatable, Identifiable {
       && showsAvatar == other.showsAvatar
       && isStreaming == other.isStreaming
       && mediaGalleryEnabled == other.mediaGalleryEnabled
-      && separatesQuestions == other.separatesQuestions
       && imageContinuations == other.imageContinuations
   }
 

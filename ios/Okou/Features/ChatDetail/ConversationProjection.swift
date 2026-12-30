@@ -45,7 +45,6 @@ final class ConversationProjection {
     let canRetryStop: Bool
     let pending: [ConversationStore.PendingMessage]
     let items: [ConversationItem]
-    let chatFormsEnabled: Bool
     let pendingQuestion: ChatElicitation?
     let streamed: [ConversationStore.StreamedOutput]
 
@@ -71,7 +70,7 @@ final class ConversationProjection {
   let inputReceipts: Computed<[String: ChatInputReceipt]>
   private let write: Command<Void, (inout Input) -> Void>
 
-  init(store: CCState.Store, featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil) {
+  init(store: CCState.Store) {
     self.store = store
     let input = input
     pendingMessages = Computed { get in try get(input).pending }
@@ -85,15 +84,11 @@ final class ConversationProjection {
         + value.pending.filter { !persisted.contains($0.id) }.map(\.message)
     }
     messagesValue = messages
-    let chatFormsEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("chatForms") == true
-    }
     let items = Computed<[ConversationItem]> { get in
       let value = try get(input)
       return Self.items(
         messages: try get(messages), history: value.presentedHistory, expanded: value.expanded,
-        standalone: try get(chatFormsEnabled) ? value.questions.standalone : [])
+        standalone: value.questions.standalone)
     }
     itemsValue = items
     // Only a live run needs the fallback IDs. Keep stream changes out of this dependency.
@@ -114,15 +109,13 @@ final class ConversationProjection {
     streamedValue = streamed
     value = Computed { get in
       let current = try get(input)
-      let enabled = try get(chatFormsEnabled)
       return Value(
         history: current.presentedHistory,
         stopIssue: current.stops.values.contains { $0.status != .pending }
           ? String(localized: "Stopping has not been confirmed.") : nil,
         canRetryStop: current.stops.values.contains { $0.status == .rejected },
         pending: current.pending, items: try get(items),
-        chatFormsEnabled: enabled,
-        pendingQuestion: enabled && current.pending.isEmpty
+        pendingQuestion: current.pending.isEmpty
           ? current.questions.pending(in: current.history) : nil,
         streamed: try get(streamed))
     }

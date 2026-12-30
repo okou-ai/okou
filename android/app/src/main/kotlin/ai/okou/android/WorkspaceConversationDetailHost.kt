@@ -825,7 +825,6 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
                 ConversationFind(
                     visit,
-                    chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     externalActions = WorkspaceExternalActions(),
                     history =
@@ -1099,7 +1098,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 ConversationShareSheet(
                     pageReplyShare,
                     inputs.workspaceName,
-                    chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     onDone = { state.actions.finishShare(pageReplyShare) },
                 )
@@ -1423,7 +1421,6 @@ private fun WorkspaceConversationTranscriptHost(
                         } else null,
                     remoteAccessVerified = frame.workspaceReady,
                     debugRunLinksEnabled = inputs.debugRunLinksEnabled,
-                    chatFormsEnabled = inputs.chatFormsEnabled,
                     showReplyAvatars = inputs.showReplyAvatars,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     onPickAttachment = onPickAttachment,
@@ -1607,7 +1604,6 @@ private fun WorkspaceConversationBottomBar(
                 ConversationShareActions(
                     visit,
                     inputs.workspaceName,
-                    chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     onDone = { actions.finishShare(visit) },
                 )

@@ -14,12 +14,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
-fun OptionsActionModel?.textFor(threadId: String, enabled: Boolean): OptionsText? =
-    when {
-        !enabled -> null
-        this == null -> OptionsText(threadId, hasModel = false)
-        else -> textSnapshot(threadId)
-    }
+fun OptionsActionModel?.textFor(threadId: String): OptionsText =
+    this?.textSnapshot(threadId) ?: OptionsText(threadId, hasModel = false)
 
 internal data class OptionsReceiptKey(val threadId: String, val requestId: String)
 

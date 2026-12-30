@@ -159,11 +159,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
     enabled: true,
   },
-  [FeatureSwitchKey.ChatForms]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Let agents create inline forms and option cards in chat.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatMediaQuote]: {
     maintainer: "bingjie@okou.ai",
     description: "Quote images and website cards in chat replies.",

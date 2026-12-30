@@ -100,7 +100,6 @@ export function createElicitationActionCardHelpers(context: TestContext) {
   async function openChatWithAssistantText(
     text: string,
     onSendRequest?: (body: CallbackReceipt) => void,
-    chatForms = true,
     remediation = false,
   ) {
     const runId = crypto.randomUUID();
@@ -118,7 +117,6 @@ export function createElicitationActionCardHelpers(context: TestContext) {
       path: RUN_PATH,
       host: "app.okou.ai",
       featureSwitches: {
-        [FeatureSwitchKey.ChatForms]: chatForms,
         [FeatureSwitchKey.GoogleOAuthRemediation]: remediation,
       },
     });

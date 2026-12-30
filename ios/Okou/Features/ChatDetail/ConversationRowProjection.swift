@@ -32,8 +32,6 @@ struct ConversationRowProjection {
       if let message = row.message, message.role == .assistant {
         row.isStreaming = transcript.streamed.contains { $0.eventID == message.id }
         row.mediaGalleryEnabled = galleries
-        row.separatesQuestions =
-          transcript.chatFormsEnabled && message.text.contains("/elicitation/")
       }
       let image = Self.imageOnlyMessage(in: row)
       if let image, let previousImage,

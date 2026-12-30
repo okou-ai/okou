@@ -94,7 +94,7 @@ settled.
   status` on uncertain or failed reads. Show formatted date (`YYYY-MM-DD`),
   date-time (`YYYY-MM-DDTHH:MM:SSZ`), email and URL inputs.
 
-When interactive chat forms are enabled, offer a labeled single-line write-in
+Offer a labeled single-line write-in
 below radio, dropdown or checkbox choices on ordinary questions only. For single
 choice, typing a nonblank answer clears the preset and vice versa. For multiple
 choice append one distinct trimmed answer, recognizing exact option labels and
@@ -108,10 +108,10 @@ answers. Show `Skipped` on unanswered items.
 
 ## Options preview and confirmation
 
-Show a trusted current-chat request or, with interactive forms enabled, a
+Show a trusted current-chat request or a
 complete top-level `okou-options` block in an assistant reply as an inline card.
 Hide unfinished blocks during streaming, including from Copy and Find. Keep
-disabled, malformed or nested examples as code. Treat oversized or invalid
+malformed or nested examples as code. Treat oversized or invalid
 request links as [unavailable actions](conversation-cards.md#unavailable-actions).
 
 - For multiple choices place the active label in an outlined field below the

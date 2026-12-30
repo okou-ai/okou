@@ -225,7 +225,6 @@ fun ConversationRoute(
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
-    chatFormsEnabled: Boolean = false,
     showReplyAvatars: Boolean = true,
     overlayDismissEpoch: Int = 0,
     /** The height of the title in the floating bar over the transcript, and a composer below it. */
@@ -304,10 +303,8 @@ fun ConversationRoute(
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val shareOptionsText =
-                remember(shareVisit, builtInCards, chatFormsEnabled) {
-                    shareVisit?.let {
-                        builtInCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
-                    }
+                remember(shareVisit, builtInCards) {
+                    shareVisit?.let { builtInCards?.optionsActions.textFor(it.threadId) }
                 }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
             val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
@@ -374,14 +371,12 @@ fun ConversationRoute(
                     threadId,
                     actionOrgId,
                     actionUserId,
-                    chatFormsEnabled,
                     confirmedThread,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
                         orgId = actionOrgId,
                         userId = actionUserId,
-                        chatFormsEnabled = chatFormsEnabled,
                         confirmedThread = confirmedThread,
                     )
                 }
@@ -1273,7 +1268,6 @@ fun ConversationRoute(
                 val replyActionBar =
                     remember(
                         threadId,
-                        chatFormsEnabled,
                         visibleArtifacts,
                         copyActions,
                         shareReplyId,
@@ -1283,12 +1277,7 @@ fun ConversationRoute(
                     ) {
                         ReplyActionBarHost(
                             optionsText = {
-                                currentBuiltInCards
-                                    ?.optionsActions
-                                    .textFor(
-                                        threadId,
-                                        chatFormsEnabled,
-                                    )
+                                currentBuiltInCards?.optionsActions.textFor(threadId)
                             },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,

@@ -88,11 +88,6 @@ final class ConversationStore {
     reconcileRecommendedFollowup()
   }
 
-  func reconcileQuestionLayout() {
-    guard !closed else { return }
-    reading.reconcileWindow()
-  }
-
   var streamedOutputs: [StreamedOutput] { projection.streamed }
   /// Subscribes to a run's live output; set by the workspace, which owns the realtime client.
   var runOutput: ConversationLiveOutput.Subscribe?
@@ -227,8 +222,7 @@ final class ConversationStore {
   ) {
     let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     self.lifecycleTasks = lifecycleTasks
-    projection = ConversationProjection(
-      store: graph, featureSwitches: modelSelection?.models.featureSwitches)
+    projection = ConversationProjection(store: graph)
     let deliveryState = deliveryState
     delivery = Computed { get in try get(deliveryState) }
     self.modelSelection = modelSelection

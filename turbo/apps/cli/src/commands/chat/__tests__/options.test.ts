@@ -2,11 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseChatOptionsActionUrlParts } from "@okouai/api-contracts/validators/chat-options";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { server } from "../../../mocks/server";
 import { chatCommand } from "../index";
 
 const threadId = "550e8400-e29b-41d4-a716-446655440001";
@@ -39,20 +36,6 @@ const spec = {
 
 let tempDir: string | undefined;
 
-function mockForms(enabled: boolean) {
-  server.use(
-    http.get(
-      "http://localhost:3000/api/feature-switches/enabled",
-      ({ request }) => {
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        return HttpResponse.json({
-          enabled: enabled ? [FeatureSwitchKey.ChatForms] : [],
-        });
-      },
-    ),
-  );
-}
-
 function runOptions(args: string[]) {
   return chatCommand.parseAsync(["options", ...args], { from: "user" });
 }
@@ -80,7 +63,6 @@ afterEach(() => {
 });
 
 it("checks direct options support without generating a link or request ID", async () => {
-  mockForms(true);
   await runOptions(["--json"]);
   expect(console.log).toHaveBeenCalledOnce();
   expect(
@@ -92,14 +74,7 @@ it("checks direct options support without generating a link or request ID", asyn
   });
 });
 
-it("rejects a direct options check when chat forms are disabled", async () => {
-  mockForms(false);
-  await expect(runOptions([])).rejects.toThrow("command exited");
-  expect(console.log).not.toHaveBeenCalled();
-});
-
 it("prints a validated options card link bound to the current chat with --spec --json", async () => {
-  mockForms(true);
   await runOptions(["--spec", JSON.stringify(spec), "--json"]);
 
   expect(console.log).toHaveBeenCalledOnce();
@@ -115,7 +90,6 @@ it("prints a validated options card link bound to the current chat with --spec -
 });
 
 it("reads the options spec from --spec-file and outputs actionUrl on its own line", async () => {
-  mockForms(true);
   tempDir = mkdtempSync(join(tmpdir(), "okou-chat-options-"));
   const filePath = join(tempDir, "spec.json");
   writeFileSync(filePath, JSON.stringify(spec), "utf8");
@@ -130,17 +104,6 @@ it("reads the options spec from --spec-file and outputs actionUrl on its own lin
   });
 });
 
-it("keeps options card generation disabled until chatForms is enabled", async () => {
-  mockForms(false);
-  await expect(
-    runOptions(["--spec", JSON.stringify(spec), "--json"]),
-  ).rejects.toThrow("command exited");
-  expect(console.log).not.toHaveBeenCalled();
-  expect(console.error).toHaveBeenCalledWith(
-    expect.stringContaining("not enabled"),
-  );
-});
-
 it("keeps the options command out of external channels", async () => {
   vi.stubEnv("OKOU_CURRENT_INTEGRATION", "slack");
   await expect(
@@ -153,7 +116,6 @@ it("keeps the options command out of external channels", async () => {
 });
 
 it("rejects specs missing a confirm action, blank prefill text, or extra fields", async () => {
-  mockForms(true);
   await expect(
     runOptions([
       "--spec",

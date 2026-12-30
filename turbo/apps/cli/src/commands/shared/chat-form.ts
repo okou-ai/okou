@@ -1,17 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   buildElicitationActionUrl,
   mcpElicitationPayloadSchema,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { Command, Option } from "commander";
 import { uuid } from "zod";
-import {
-  getClientConfig,
-  handleError,
-} from "../../lib/api/core/client-factory";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
   getOkouChatThreadId,
@@ -53,21 +46,9 @@ async function readRawSchemaOption(options: FormOptions): Promise<unknown> {
   );
 }
 
-export async function requireChatForms(
-  commandName = "okou chat form",
-): Promise<void> {
+export function requireWebChat(commandName = "okou chat form"): void {
   if (getOkouCurrentIntegration() !== "web") {
     throw new Error(`Run ${commandName} inside a Web chat.`);
-  }
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const features = await client.enabled({});
-  if (features.status !== 200) {
-    handleError(features, "Unable to check chat form availability.");
-  }
-  if (!features.body.enabled.includes(FeatureSwitchKey.ChatForms)) {
-    throw new Error(
-      "Chat forms are not enabled. Ask the question in plain text.",
-    );
   }
 }
 
@@ -125,7 +106,7 @@ elicitationId, action (accept, decline or cancel) and accepted content.`,
           );
         }
         if (name === "form") {
-          await requireChatForms();
+          requireWebChat();
         }
         const parsed = mcpElicitationPayloadSchema.safeParse({
           v: 1,

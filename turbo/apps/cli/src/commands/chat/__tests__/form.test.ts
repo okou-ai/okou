@@ -1,9 +1,6 @@
 import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { server } from "../../../mocks/server";
 import { chatCommand } from "../index";
 
 const threadId = "550e8400-e29b-41d4-a716-446655440001";
@@ -15,20 +12,6 @@ const schema = {
   },
   required: ["audience"],
 };
-
-function mockForms(enabled: boolean) {
-  server.use(
-    http.get(
-      "http://localhost:3000/api/feature-switches/enabled",
-      ({ request }) => {
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        return HttpResponse.json({
-          enabled: enabled ? [FeatureSwitchKey.ChatForms] : [],
-        });
-      },
-    ),
-  );
-}
 
 function form(input = JSON.stringify(schema)) {
   return chatCommand.parseAsync(
@@ -56,7 +39,6 @@ afterEach(() => {
 });
 
 it("prints a validated form link bound to the current chat", async () => {
-  mockForms(true);
   await form();
   expect(console.log).toHaveBeenCalledOnce();
   const result = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0]));
@@ -69,15 +51,6 @@ it("prints a validated form link bound to the current chat", async () => {
   });
 });
 
-it("keeps form generation disabled until the member opts in", async () => {
-  mockForms(false);
-  await expect(form()).rejects.toThrow("command exited");
-  expect(console.log).not.toHaveBeenCalled();
-  expect(console.error).toHaveBeenCalledWith(
-    expect.stringContaining("not enabled"),
-  );
-});
-
 it("keeps the form command out of external channels", async () => {
   vi.stubEnv("OKOU_CURRENT_INTEGRATION", "slack");
   await expect(form()).rejects.toThrow("command exited");
@@ -88,7 +61,6 @@ it("keeps the form command out of external channels", async () => {
 });
 
 it("rejects a schema with an undefined required field", async () => {
-  mockForms(true);
   await expect(
     form(JSON.stringify({ ...schema, required: ["unknown"] })),
   ).rejects.toThrow("command exited");

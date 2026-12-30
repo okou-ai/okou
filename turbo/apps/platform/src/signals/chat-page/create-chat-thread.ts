@@ -1056,7 +1056,7 @@ interface EventBodyIdentity {
   readonly workflowRecap?: "chat";
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
-  readonly chatFormsEnabled: boolean;
+  readonly optionsFences: boolean;
   readonly mediaGalleryEnabled: boolean;
   readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
@@ -1080,7 +1080,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry?.content === body.content &&
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
-    entry.chatFormsEnabled === body.chatFormsEnabled &&
+    entry.optionsFences === body.optionsFences &&
     entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
     entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
@@ -1116,7 +1116,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
-      if (plan.body.chatFormsEnabled) {
+      if (plan.body.optionsFences) {
         // Split trusted slots once, before folded history can carry them forward.
         tree.children = tree.children.filter((node) => {
           const card = node.type === "element" ? node.data?.card : undefined;
@@ -1184,7 +1184,6 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
-      hasChatFormContent(event, content) ||
       mayContainMedia(event, content) ||
       content.includes("#gmail-trigger?") ||
       content.includes("#gmail-attachment")
@@ -1210,13 +1209,6 @@ function pendingEventTree(
     };
   }
   return { ...body, tree: plainTree ?? undefined };
-}
-
-function hasChatFormContent(event: ChatEvent, content: string) {
-  return (
-    event.eventType === "output.message" &&
-    (content.includes("/elicitation/") || content.includes("okou-options"))
-  );
 }
 
 function allowsGmailAction(
@@ -1251,9 +1243,7 @@ function eventBodyIdentity(
         ? "chat"
         : undefined,
     streaming,
-    chatFormsEnabled:
-      features?.[FeatureSwitchKey.ChatForms] === true &&
-      hasChatFormContent(event, content),
+    optionsFences: event.eventType === "output.message",
     mediaGalleryEnabled:
       features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
       mayContainMedia(event, content),

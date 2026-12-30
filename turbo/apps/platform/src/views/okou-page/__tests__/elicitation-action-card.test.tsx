@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -253,53 +252,6 @@ test("inline elicitation card submits decline intent without requiring form inpu
   await expectSubmitted(view);
 });
 
-test("existing inline forms stay on one page when chat forms are disabled", async () => {
-  const requestId = crypto.randomUUID();
-  const url = buildElicitationActionUrl({
-    origin: ORIGIN,
-    requestId,
-    threadId: RUN_THREAD_ID,
-    payload: {
-      v: 1,
-      message: "Choose a layout and explain why.",
-      requestedSchema: {
-        type: "object",
-        properties: {
-          q1: { type: "string", title: "Layout", enum: ["Compact", "Full"] },
-          q2: { type: "string", title: "Notes" },
-        },
-        required: ["q1", "q2"],
-      },
-    },
-  });
-  mockElicitationReceipt(requestId);
-  const sent = context.mocks.deferred<CallbackReceipt>();
-  await openChatWithAssistantText(
-    url,
-    (body) => {
-      sent.resolve(body);
-    },
-    false,
-  );
-  const card = await screen.findByTestId("elicitation-action-card");
-  const view = within(card);
-  await findEnabledButton("Submit", card);
-  expect(queryButton("Next", card)).toBeNull();
-  click(view.getByText("Compact"));
-  await fill(view.getByLabelText("Notes"), "Fits on mobile");
-  click(await findEnabledButton("Submit", card));
-  expect((await sent.promise).prompt).toContain(
-    '"content":{"q1":"Compact","q2":"Fits on mobile"}',
-  );
-  await expectSubmitted(view);
-  await screen.findByText("Layout", { selector: '[data-role="user"] dt' });
-  expect(screen.getByText("Compact", { selector: "dd" })).toBeInTheDocument();
-  expect(
-    screen.getByText("Fits on mobile", { selector: "dd" }),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/elicitationId/u)).toBeNull();
-});
-
 function questionUrl(title: string, requestId = crypto.randomUUID()) {
   return buildElicitationActionUrl({
     origin: ORIGIN,
@@ -373,7 +325,6 @@ test("only the last question survives folding, until the next visible input", as
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
   const card = await screen.findByTestId("elicitation-action-card");
   expect(card.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
@@ -425,7 +376,6 @@ test("a previous text receipt renders the question and selected answer in the us
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
   await screen.findByText("Whose setting applies?", {
     selector: '[data-role="user"] dt',
@@ -469,7 +419,6 @@ test("a failed run shows recovery in place of the pending question", async () =>
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
   await screen.findByText("Time limit reached");
   expect(screen.getByText("Two devices are available.")).toBeInTheDocument();
@@ -1380,7 +1329,6 @@ test("standalone multi-question forms keep all fields visible together", async (
     context,
     host: "app.okou.ai",
     path: url.pathname + url.search,
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
   const card = await screen.findByTestId("elicitation-action-card");
   await findEnabledButton("Submit", card);
@@ -1878,7 +1826,6 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
 
   const cards = await screen.findAllByTestId("elicitation-action-card");

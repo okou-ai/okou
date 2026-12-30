@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   buildChatOptionsActionUrl,
   type ChatOptionsSpec,
@@ -255,7 +254,6 @@ test.each(["fence", "link"])(
       context,
       host: "app.okou.ai",
       path: "/chats/" + ATTACHMENT_THREAD_ID,
-      featureSwitches: { [FeatureSwitchKey.ChatForms]: format === "fence" },
     });
     const card = await screen.findByTestId("options-action-card");
     const confirm = await findEnabledButton("Use report", card);
@@ -295,7 +293,6 @@ test("An earlier options card and a quoted example leave the next reply's sugges
   await setupPage({
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
   await screen.findByTestId("options-action-card");
   await expect(screen.findByText(HANDOFF_PROMPT)).resolves.toBeVisible();

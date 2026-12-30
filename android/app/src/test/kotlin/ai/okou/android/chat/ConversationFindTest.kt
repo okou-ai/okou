@@ -164,7 +164,7 @@ class ConversationFindTest {
         val row = testHistoryEvent(seq = 1)
         val messages = listOf(textMessage(row, "Choose\n\n$PlanOptionsFence\n\nAfter"))
         val model: OptionsActionModel? = null
-        val pending = model.textFor(row.threadId, enabled = true)
+        val pending = model.textFor(row.threadId)
         val search = ConversationFindRows(messages, listOf(row))
         suspend fun find(keyword: String) =
             search.results(false, emptyMap(), keyword, optionsText = pending)

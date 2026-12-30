@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import {
@@ -105,7 +104,6 @@ function mockOptionsReceipt(requestId: string, answered = false) {
 async function openChatWithAssistantText(
   text: string,
   options?: {
-    readonly chatForms?: boolean;
     readonly extraEvents?: ReturnType<typeof promptEvent>[];
     readonly onSendRequest?: (body: CallbackReceipt) => void;
   },
@@ -125,9 +123,6 @@ async function openChatWithAssistantText(
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.ChatForms]: options?.chatForms ?? false,
-    },
   });
 }
 
@@ -418,7 +413,6 @@ test("A stored choice locks only its own options fence and another can still be 
   await openChatWithAssistantText(
     [planFence, "Choose again", planFence].join("\n\n"),
     {
-      chatForms: true,
       extraEvents: [
         promptEvent({
           id: first,
@@ -460,16 +454,9 @@ test("Ordinary code, nested examples and malformed or unfinished options stay li
       "```okou-options\n{bad json}\n```",
       "```okou-options\n" + planJson,
     ].join("\n\n"),
-    { chatForms: true },
   );
   await screen.findByText(/bad json/u);
   expect(document.body).toHaveTextContent("First preview");
   expect(document.body).toHaveTextContent("untrusted");
-  expect(screen.queryByTestId("options-action-card")).toBeNull();
-});
-
-test("The chat forms switch gates options fences", async () => {
-  await openChatWithAssistantText(planFence);
-  await screen.findByText(/First preview/u);
   expect(screen.queryByTestId("options-action-card")).toBeNull();
 });
