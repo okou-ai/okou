@@ -8,6 +8,7 @@ import {
   activateBuildAction$,
 } from "../../signals/onboarding/onboarding-computer.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { MacSetupButton } from "./mac-setup-button.tsx";
 
 // Stretch the primary button over the card so the install dialog has one
 // native trigger for both pointer and keyboard users.
@@ -52,6 +53,13 @@ export function BuildActions({
             })}
           </Button>
         </>
+      ) : window.okouDesktop ? (
+        <MacSetupButton
+          className={BUILD_ACTION}
+          onOpen={() => {
+            activate(signals, "connect_device");
+          }}
+        />
       ) : (
         <AddNodeDialog
           trigger={
