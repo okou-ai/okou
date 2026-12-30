@@ -1880,6 +1880,7 @@ class SessionModel(
         if (state.signingOut || state.checkingWorkspace) return
         val snapshot = checkNotNull(observed)
         if (state.stage == SessionStage.Unavailable && state.entryReadFailed && state.retrying) {
+            if (state.entryFailure != null) setUiState(state.copy(entryFailure = null))
             (workspaceEntry as? InitialWorkspaceEntry)?.retryWait?.advance()
             return
         }

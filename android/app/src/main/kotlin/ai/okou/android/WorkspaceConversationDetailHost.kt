@@ -984,54 +984,51 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 val isCurrentDestination = {
                     resumed && currentMain && !queue.open && state.isInputVisible(page.target)
                 }
-                val forYou = models.forYou
-                val forYouState = inputs.forYouState
+                val startupFailed =
+                    state.sessionStage == SessionStage.Unavailable && models.chats == null
+                val forYou = models.forYou.takeUnless { startupFailed }
+                val forYouState = inputs.forYouState.takeIf { forYou != null }
                 val composer = models.composer
-                if (forYou != null && forYouState != null) {
-                    ForYouScreen(
-                        forYou,
-                        forYouState,
-                        chrome.forYouPages,
-                        wide = listWidth != null,
-                        compactEditor = detailBarMetrics.compactForYouEditor,
-                        scene = forYouScene,
-                        hasDirectionInput = { cardId ->
-                            composer?.hasDirectionInput(cardId) == true
-                        },
-                        isCurrentDestination = isCurrentDestination,
-                        attemptedOption = { cardId ->
-                            inputs.composerInput
-                                ?.value
-                                ?.entry(ComposerTarget(suggestionId = cardId))
-                                ?.suggestionOption
-                        },
-                        startupFailed =
-                            state.sessionStage == SessionStage.Unavailable && models.chats == null,
-                        retryStartup = inputs.retryStartup,
-                    ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
-                        if (composer != null) {
-                            WorkspaceForYouEditor(
-                                model = forYou,
-                                busy = forYouState.value.busy,
-                                isCurrentDestination = isCurrentDestination,
-                                composer = composer,
-                                attachmentPicker = frame.attachmentPicker,
-                                direction = direction,
-                                open = open,
-                                inset = inset,
-                                onVoiceBusy = onVoiceBusy,
-                                modifier = modifier,
-                                snackbar = snackbar,
-                                onOptionsFeedbackInOverlay = feedback,
-                                compact = detailBarMetrics.compactForYouEditor,
-                                workflowOverlay = chrome.workflowOverlay,
-                                appBarHeight =
-                                    if (detailBarMetrics.compactForYouEditor) 0.dp
-                                    else detailBarMetrics.appBarHeight,
-                                openUploadedAttachment = frame.openComposerAttachment,
-                                attachmentImages = models.chatArtifacts?.inlineImages,
-                            )
-                        }
+                ForYouScreen(
+                    forYou,
+                    forYouState,
+                    chrome.forYouPages,
+                    wide = listWidth != null,
+                    compactEditor = detailBarMetrics.compactForYouEditor,
+                    scene = forYouScene,
+                    hasDirectionInput = { cardId -> composer?.hasDirectionInput(cardId) == true },
+                    isCurrentDestination = isCurrentDestination,
+                    attemptedOption = { cardId ->
+                        inputs.composerInput
+                            ?.value
+                            ?.entry(ComposerTarget(suggestionId = cardId))
+                            ?.suggestionOption
+                    },
+                    startupFailed = startupFailed,
+                    retryStartup = inputs.retryStartup,
+                ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                    if (forYou != null && forYouState != null && composer != null) {
+                        WorkspaceForYouEditor(
+                            model = forYou,
+                            busy = forYouState.value.busy,
+                            isCurrentDestination = isCurrentDestination,
+                            composer = composer,
+                            attachmentPicker = frame.attachmentPicker,
+                            direction = direction,
+                            open = open,
+                            inset = inset,
+                            onVoiceBusy = onVoiceBusy,
+                            modifier = modifier,
+                            snackbar = snackbar,
+                            onOptionsFeedbackInOverlay = feedback,
+                            compact = detailBarMetrics.compactForYouEditor,
+                            workflowOverlay = chrome.workflowOverlay,
+                            appBarHeight =
+                                if (detailBarMetrics.compactForYouEditor) 0.dp
+                                else detailBarMetrics.appBarHeight,
+                            openUploadedAttachment = frame.openComposerAttachment,
+                            attachmentImages = models.chatArtifacts?.inlineImages,
+                        )
                     }
                 }
             }

@@ -372,6 +372,9 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 sessionState().opening is OpeningWorkspace.CheckingAccess
         }
         text(str(ChatListR.string.chat_first_load_failed)).assertIsDisplayed()
+        tag("chat_list").performScrollToKey(ForYouRowKey)
+        tag("for_you_entry").performClick()
+        text(str(ForYouR.string.for_you_read_failed)).assertIsDisplayed()
         val retry = text(str(UiR.string.recovery_retry)).assertIsDisplayed()
         complete(auth = true, org = true, prefs = true, list = true)
         retry.performClick()

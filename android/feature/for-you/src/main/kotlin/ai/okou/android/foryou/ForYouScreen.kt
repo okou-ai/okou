@@ -27,7 +27,7 @@ import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.foryou.R
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -253,8 +253,8 @@ private const val PanelBias = 0.4f
 
 @Composable
 fun ForYouScreen(
-    model: ForYouModel,
-    stateInput: State<ForYouState>,
+    model: ForYouModel?,
+    stateInput: State<ForYouState>?,
     pages: ForYouPageState,
     wide: Boolean,
     compactEditor: Boolean,
@@ -277,7 +277,7 @@ fun ForYouScreen(
         ) -> Unit,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
-    val state = stateInput.value
+    val state = stateInput?.value ?: remember { ForYouState() }
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
     var feedbackInOptions by remember(model) { mutableStateOf(false) }
@@ -292,13 +292,15 @@ fun ForYouScreen(
                     .distinct()
             else emptyList()
         }
-    LaunchedEffect(card?.id, sourceIds, resumed) {
-        if (resumed) sourceIds.forEach(model::checkSource)
+    LaunchedEffect(model, card?.id, sourceIds, resumed) {
+        if (resumed && model != null) sourceIds.forEach(model::checkSource)
     }
     val readFailed = state.readFailed || (startupFailed && state.cards == null)
+    val retryLoad =
+        if (model == null || (startupFailed && state.cards == null)) retryStartup else model::load
     val completed = state.cards?.isEmpty() == true && !readFailed
     LaunchedEffect(model, completed, resumed) {
-        if (completed && resumed) model.loadReflection()
+        if (completed && resumed) model?.loadReflection()
     }
     ForYouShown(model, card?.id, resumed)
     key(model) { ForYouHaptics(state) }
@@ -307,13 +309,13 @@ fun ForYouScreen(
     val inlineConfirmation = cardNotice?.takeIf {
         !it.value.isFailure && it.value.cardId == card?.id && state.isEnableConfirmed(card)
     }
-    if (inlineConfirmation != null) SideEffect { model.dismissNotice(inlineConfirmation) }
+    if (inlineConfirmation != null) SideEffect { model?.dismissNotice(inlineConfirmation) }
     val readError =
         state.refreshFailure?.let { failure ->
             val message = stringResource(failure.value)
             PaneFeedbackError(failure.order) {
                 PaneFeedbackFailure(snackbar, failure, message) {
-                    model.dismissRefreshFailure(failure)
+                    model?.dismissRefreshFailure(failure)
                 }
             }
         }
@@ -327,7 +329,7 @@ fun ForYouScreen(
         if (inlineConfirmation == null) ForYouFeedbackMessage(model, snackbar, cardNotice)
     }
     fun act(id: String, action: ForYouAction) {
-        if (isCurrentDestination()) model.act(id, action)
+        if (isCurrentDestination()) model?.act(id, action)
     }
     val dockFocus = remember { ForYouDockFocus() }
     val direction = state.direction?.takeIf { card != null && it.cardId == card.id }
@@ -349,7 +351,7 @@ fun ForYouScreen(
     val collapse = {
         if (direction != null) {
             if (!voiceBusy && !hasDirectionInput(direction.cardId))
-                model.closeDirection(direction.cardId)
+                model?.closeDirection(direction.cardId)
             else {
                 focus.clearFocus()
                 keyboard?.hide()
@@ -357,7 +359,7 @@ fun ForYouScreen(
         }
     }
     LiveDestinationBackHandler(enabled = direction != null && !state.busy) {
-        direction?.let { model.closeDirection(it.cardId) }
+        direction?.let { model?.closeDirection(it.cardId) }
     }
     Box(Modifier.fillMaxSize().guardAcknowledgementTap(state)) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -384,13 +386,13 @@ fun ForYouScreen(
                     ForYouPages(
                         state,
                         readFailed,
+                        preparing = model == null,
                         reduced,
                         wide,
                         room,
                         inset,
                         maxHeight,
-                        retry =
-                            if (startupFailed && state.cards == null) retryStartup else model::load,
+                        retry = retryLoad,
                     ) { front, selected ->
                         val cardId = front.card.id
                         pages.cardPositions.Content(cardId) {
@@ -467,7 +469,7 @@ fun ForYouScreen(
                                                     if (show)
                                                         dockFocus.focusReturn?.value =
                                                             ForYouFocusReturn.Feedback
-                                                    model.showFeedback(id, show)
+                                                    model?.showFeedback(id, show)
                                                 }
                                             },
                                             respond = { kind ->
@@ -529,10 +531,10 @@ private class ForYouDockFocus {
 
 /** A card is read once it stands in front of a resumed page. */
 @Composable
-private fun ForYouShown(model: ForYouModel, cardId: String?, resumed: Boolean) {
+private fun ForYouShown(model: ForYouModel?, cardId: String?, resumed: Boolean) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(cardId, resumed) {
-        if (cardId == null || !resumed) return@LaunchedEffect
+    LaunchedEffect(model, cardId, resumed) {
+        if (model == null || cardId == null || !resumed) return@LaunchedEffect
         withFrameNanos {}
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.shown(cardId)
     }
@@ -562,6 +564,7 @@ private fun ForYouHaptics(state: ForYouState) {
 private fun ForYouPages(
     state: ForYouState,
     readFailed: Boolean,
+    preparing: Boolean,
     reduced: Boolean,
     wide: Boolean,
     room: ForYouRoom,
@@ -616,7 +619,7 @@ private fun ForYouPages(
                     content(live ?: shown, selected)
                 }
             }
-            ForYouPage.Loading -> ForYouLoadingPage(state, room, inset)
+            ForYouPage.Loading -> ForYouLoadingPage(state, preparing, room, inset)
             ForYouPage.Failed ->
                 ForYouPanel(room, inset, roomHeight) {
                     OkouLoadErrorRow(
@@ -808,8 +811,13 @@ private fun ForYouDockArea(
 
 /** The first load draws a card's outline in skeleton grey, exactly where the card will stand. */
 @Composable
-private fun ForYouLoadingPage(state: ForYouState, room: ForYouRoom, inset: Dp) {
-    if (!rememberContentReadSkeleton(state.initialReadStartedAt)) return
+private fun ForYouLoadingPage(
+    state: ForYouState,
+    preparing: Boolean,
+    room: ForYouRoom,
+    inset: Dp,
+) {
+    if (!rememberContentPresentationSkeleton(state.initialReadStartedAt, preparing)) return
     val label = stringResource(R.string.for_you_loading)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = room.top),
@@ -1346,12 +1354,12 @@ private fun ForYouFileNote(name: String) {
 
 @Composable
 private fun ForYouFeedbackMessage(
-    model: ForYouModel,
+    model: ForYouModel?,
     host: SnackbarHostState,
     receipt: FeedbackReceipt<ForYouNotice>?,
 ) {
     val active = LocalDestinationInteractive.current && rememberDestinationActivated()
-    if (receipt == null || !active) return
+    if (model == null || receipt == null || !active) return
     val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
         try {

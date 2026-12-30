@@ -295,6 +295,35 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun manualRetryAfterFailedSignOutClearsSignOutFailureAndAllowsAutoEntry() {
+        val single = WorkspaceMembership("org-only", "Only Workspace", "org:member")
+        val auth = noWorkspaceAuth().apply { available = listOf(single) }
+        val reads = EntryReads(auth)
+        reads.memberships.onRetry = { listOf(single) }
+        reads.invitations.onRetry = { attempt ->
+            if (attempt <= 3) throw httpError(503)
+            emptyList()
+        }
+        auth.signOutAction = { throw httpError(503) }
+        check(auth) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            runStep { reads.invitations.fail(httpError(503)) }
+            expectAfter(6_000L) { assertEquals(3, reads.invitations.attempts) }
+            val unavailable = model.uiState.value
+            assertEquals(SessionStage.Unavailable, unavailable.stage)
+
+            runStep { model.signOut(unavailable.generation) }
+            assertEquals(SessionEntryFailure.SignOut, model.uiState.value.entryFailure)
+
+            runStep { model.retry(model.uiState.value.generation) }
+            assertNull(model.uiState.value.entryFailure)
+            reads.assertAttempts(4)
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals(single.id, model.uiState.value.ready?.identity?.workspaceId)
+        }
+    }
+
+    @Test
     fun initialEntryNonRetryableInvitationFailureCancelsMembershipsWithoutEmptyFallback() {
         val auth = noWorkspaceAuth()
         val reads = EntryReads(auth)
