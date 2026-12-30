@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeSource
@@ -246,6 +247,7 @@ class CreditBalanceSettings(
                 workspaceDismissed.promoteOnStart()
                 // A retry can consume a resync while the directory is still busy.
                 if (workspaceAccessRevision != billingRevision) {
+                    workspaceAccessRevision = null
                     val dismissedAtStart = workspaceDismissed.active
                     if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@CoalescedRead null
                     workspaceAccessRevision = billingRevision
@@ -271,7 +273,7 @@ class CreditBalanceSettings(
                 }
                 saveWorkspaceCredits(ConfirmedSetting(summary, readAt))
             },
-            onFailure = { _, denied ->
+            onFailure = { error, denied ->
                 if (denied) saveWorkspaceCredits(null)
                 val dismissedAtStart = workspaceDismissed.active
                 val current = mutable.value
@@ -280,6 +282,15 @@ class CreditBalanceSettings(
                         current.balanceNotice(dismissedAtStart)
                     }
                 mutable.update { it.copy(workspaceCredits = failed) }
+                // Billing exhausted after the role check. A newer directory request still needs
+                // its own access check, without restarting billing.
+                if (
+                    workspaceMembersRequested &&
+                        workspaceAccessRevision != null &&
+                        !error.isAuthorizationLostFailure()
+                ) {
+                    refreshOrgMembers(current.dismissedOrder, skipAdminCheck = false)
+                }
             },
             onFinish = {
                 workspaceMembersRequested = false

@@ -8,7 +8,6 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.trimJsWhitespace
@@ -238,7 +237,6 @@ class RemoteDeviceDirectoryModel(
                 invalidationVersionAtReadStart = directoryInvalidationVersion
                 service.listDevices()
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
@@ -258,7 +256,6 @@ class RemoteDeviceDirectoryModel(
             canRead = { canLoad() && catalogOpen },
             onStart = ::markCloudRefreshStarted,
             read = { service.cloudComputersUsage() },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onCloudUsageLoaded,
             onFailure = { _, denied -> onCloudUsageFailed(denied) },
             onFinish = {

@@ -372,7 +372,6 @@ class WorkflowModel(
         CoalescedRead(
             scope = viewModelScope,
             canRead = ::canReadChat,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 chat.value =
                     chat.value.copy(

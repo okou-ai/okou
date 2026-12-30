@@ -207,6 +207,66 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
     }
 
     @Test
+    fun finalBillingFailureStillChecksAccessForTheQueuedDirectory() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var admin = true
+        val model = creditModel(api, service) { admin }
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.CreditBalance)
+        assertEquals(member, balance.value.orgMembers.value?.first())
+
+        for (keepAccess in listOf(true, false)) {
+            val last = SuspendGate()
+            val before = service.billingReads
+            service.awaitBilling = {
+                if (service.billingReads == before + 3) last.hold()
+                throw httpError(503)
+            }
+            completeOnExit(last.release) {
+                invalidate(usage)
+                last.started.await()
+                service.profile = member.copy(firstName = "Alexandra")
+                admin = keepAccess
+                invalidate(resync)
+                runStep { last.release.complete(Unit) }
+            }
+            assertEquals(before + 3, service.billingReads)
+            assertEquals(2, service.directoryReads)
+            assertEquals(keepAccess, balance.value.showWorkspaceCredits)
+            if (keepAccess) {
+                assertTrue(balance.value.workspaceCredits.unavailable)
+                assertEquals(service.profile, balance.value.orgMembers.value?.first())
+            } else {
+                assertAllNull(balance.value.workspaceCredits.value, balance.value.orgMembers.value)
+            }
+        }
+    }
+
+    @Test
+    fun directoryDoesNotRestartAnExhaustedRoleCheck() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var roleChecks = 0
+        var roleUnavailable = false
+        val model =
+            creditModel(api, service) {
+                roleChecks++
+                if (roleUnavailable) throw httpError(503)
+                true
+            }
+        showAndRun(model, Dest.CreditBalance)
+        service.awaitBilling = { throw httpError(503) }
+        invalidate(usage)
+        roleUnavailable = true
+        invalidate(resync)
+        advanceAndRun(6_000L)
+
+        // Entry and usage each checked the role. Only the two remaining retries recheck it.
+        assertEquals(4, roleChecks)
+        assertEquals(1, service.directoryReads)
+        assertTrue(model.creditBalance.state.value.workspaceCredits.unavailable)
+    }
+
+    @Test
     fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsApi { api, _ ->
         val service = CreditService(api.service)
         var admin = true
