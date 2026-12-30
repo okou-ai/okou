@@ -1323,7 +1323,7 @@ test("a streaming diagnostics timeout pauses live data and resumes on demand wit
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
 
-  node.failReads("iroh-wasm stream read error: timeout");
+  node.timeOutReads();
   await panel.findByText("Live updates paused");
   await rail.findByText("Live updates paused");
   expect(panel.queryByText("10.0 t/s")).toBeNull();

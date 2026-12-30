@@ -390,6 +390,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     activeConnections() {
       return active.size;
     },
+    timeOutReads() {
+      for (const node of active) {
+        node.failReads("iroh-wasm stream read error: timeout");
+      }
+    },
     // Reset just the stream. The client closes the session during cleanup.
     resetSubscription(onClose: () => void) {
       if (!resetSubscription) {
@@ -410,11 +415,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     crash() {
       for (const node of active) {
         node.close("Node offline");
-      }
-    },
-    failReads(reason: string) {
-      for (const node of active) {
-        node.failReads(reason);
       }
     },
     /** Session tickets that authorized the file streams, in order. */
