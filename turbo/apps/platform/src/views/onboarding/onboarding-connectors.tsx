@@ -64,6 +64,7 @@ type SourcesConnectorSetupProps = ConnectorSetupBaseProps & {
  */
 type ListConnectorSetupProps = ConnectorSetupBaseProps & {
   readonly variant: "sheet";
+  readonly catalog$?: typeof onboardingMakeConnectorItems$;
 };
 
 type ConnectorSetupProps = SourcesConnectorSetupProps | ListConnectorSetupProps;
@@ -494,12 +495,13 @@ function useListConnectHandlers(
   };
 }
 
-function ListConnectorSetup({ connectorSlugs }: ListConnectorSetupProps) {
+function ListConnectorSetup({
+  connectorSlugs,
+  catalog$ = onboardingMakeConnectorItems$,
+}: ListConnectorSetupProps) {
   const { t } = useTranslation();
   const validConnectorSlugs = parseConnectorSlugs(connectorSlugs);
-  const connectorCatalogItemsLoadable = useLastLoadable(
-    onboardingMakeConnectorItems$,
-  );
+  const connectorCatalogItemsLoadable = useLastLoadable(catalog$);
   const { selectedConnector, setSelectedConnectorSlug } =
     useSelectedConnector();
   const { connectHandlersFor, busy } = useListConnectHandlers(
@@ -535,7 +537,14 @@ function ListConnectorSetup({ connectorSlugs }: ListConnectorSetupProps) {
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-3",
+          (catalog$ === onboardingMakeConnectorItems$ ||
+            validConnectorSlugs.length > 1) &&
+            "sm:grid-cols-2",
+        )}
+      >
         {validConnectorSlugs.map((connectorSlug) => {
           const item = connectorCatalogItems.find((candidate) => {
             return candidate.slug === connectorSlug;

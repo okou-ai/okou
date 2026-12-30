@@ -5039,6 +5039,68 @@
       "skip": "スキップ",
       "stepProgress": "ステップ {{current}}/{{total}}"
     },
+    "developer": {
+      "access": "パソコンを連携しただけでは操作は許可されません。「リモートデバイス」でアクセス権を確認できます。",
+      "agentHint": "エージェントを使うパソコンに Okou MCP を追加してください。設定済みの場合は次に進みます。",
+      "agentTitle": "コーディングエージェントを接続",
+      "appAccess": "エージェントで使うアプリを 1 つ選んでください。他のアプリは後で接続できます。",
+      "apps": "コーディングエージェントでアプリを使う",
+      "appsHint": "パソコンを接続せずに GitHub、Slack、Vercel を確認します。",
+      "back": "{{client}} に戻る",
+      "chooseApp": "どのアプリを使いますか？",
+      "clients": {
+        "claude": "Claude Code",
+        "codex": "Codex",
+        "cursor": "Cursor"
+      },
+      "copyPrompt": "プロンプトをコピー",
+      "cursorLabel": "設定をコピー",
+      "developer": "開発",
+      "developerHint": "コーディングエージェントから他のパソコンやアプリを使います。",
+      "fees": "無料で始められます。モデルや外部アプリの利用には料金が発生する場合があります。",
+      "finish": "完了",
+      "finishPhone": "設定を完了して QR コードを表示",
+      "instructions": {
+        "claude": "ターミナルで実行し、Claude Code で /mcp を開いて Okou にログインします。",
+        "codex": "ターミナルで実行します。ログイン画面が開かない場合は codex mcp login okou を実行してください。",
+        "cursor": "mcp.json に Okou の設定を追加し、Cursor で有効にしてログインします。"
+      },
+      "intro": "今の AI プランを使って、試したいタスクを選んでください。",
+      "later": "後で設定",
+      "offline": "オフラインです。スリープを解除し、Okou を再度開いてください。",
+      "oneComputer": "パソコンが 1 台だけならスマホでエージェントを確認",
+      "otherComputer": "別のパソコンを接続",
+      "otherSetup": "接続先の Mac または Linux パソコンに Okou をインストールし、同じワークスペースにログインして起動したままにします。",
+      "ownSetup": "この Mac または Linux パソコンで Okou にログインし、同じワークスペースを選んでスリープを解除しておきます。",
+      "permission": "アクセスを許可する前にリクエストを確認してください。",
+      "phone": "スマホでエージェントを確認する",
+      "phoneAccess": "セッションを開く前にアクセス権を確認してください。ターミナルで返信できます。",
+      "phoneHint": "外出先でもセッションの状況を確認できます。パソコンは 1 台で十分です。",
+      "phoneSteps": "ここで設定を完了し、コードを読み取って同じワークスペースにログインします。「{{name}}」を選択して Agent を開いてください。",
+      "prompts": {
+        "github": "Okou MCP で私のレビューを待っている GitHub のプルリクエストをリンク付きで一覧にしてください。変更はしないでください。",
+        "slack": "Okou MCP で Slack の最近の自分宛てのメンションを要約してください。メッセージは送信しないでください。",
+        "vercel": "Okou MCP で Vercel の最新の本番デプロイを確認してください。変更はしないでください。"
+      },
+      "refresh": "更新",
+      "remote": "別のパソコンを操作する",
+      "remoteHint": "Codex、Claude Code、Cursor でリモートのビルドやエージェントを確認します。",
+      "remotePrompt": "Okou MCP で「{{name}}」がオンラインか確認してください。オンラインなら、私の入力を待っているコーディングエージェントを表示してください。変更はしないでください。",
+      "roleHint": "まずは 1 つ選んでください。後からどちらも試せます。",
+      "roleTitle": "Okou をどう使いますか？",
+      "send": "このプロンプトをコピーして {{client}} の新しいチャットに送信してください。",
+      "switchPhone": "スマホに切り替える",
+      "tasks": {
+        "github": "レビュー待ちのプルリクエストを探します。",
+        "slack": "チームの最近の議論を確認します。",
+        "vercel": "最新のデプロイを確認します。"
+      },
+      "title": "まず何をしたいですか？",
+      "unknown": "状態が不明です。更新して確認してください。",
+      "update": "エージェントを表示するには、このパソコンの Okou を更新してください。",
+      "work": "仕事",
+      "workHint": "アプリと連携して調べ物や文章作成、情報整理を行います。"
+    },
     "documentTitles": {
       "make": "{{brandName}} へようこそ"
     },

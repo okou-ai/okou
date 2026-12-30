@@ -44,6 +44,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.DeveloperTaskOnboarding]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Let new web users choose a developer task and set up computers, phone access or apps.",
+    enabled: false,
+  },
   [FeatureSwitchKey.DeveloperOnboarding]: {
     maintainer: "ming@okou.ai",
     description:

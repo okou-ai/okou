@@ -6,6 +6,15 @@ import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
 import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
 import { OnboardingSlackPage } from "../../views/onboarding-sources-first/onboarding-chat-channels-page.tsx";
+import {
+  DeveloperGuidePage,
+  OnboardingRolePage,
+} from "../../views/onboarding-sources-first/developer-guide-page.tsx";
+import {
+  developerGuide$,
+  developerTasksEnabled$,
+  enterDeveloperGuide$,
+} from "./developer-guide.ts";
 import { OnboardingComputerPage } from "../../views/onboarding-sources-first/onboarding-computer-page.tsx";
 import { OnboardingReadyPage } from "../../views/onboarding-sources-first/onboarding-ready-page.tsx";
 import {
@@ -16,6 +25,7 @@ import { OnboardingSourcesPage } from "../../views/onboarding-sources-first/onbo
 import { i18n } from "../../i18n/index.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
+import { captureOnboardingEvent } from "../../lib/posthog.ts";
 import { captureSourceOnboardingStepViewed$ } from "../bootstrap/source-onboarding-telemetry.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
@@ -152,6 +162,7 @@ function createSourcesFirstPageSetup(
       );
       signal.throwIfAborted();
     }
+    const draft = get(sourcesFirstDraft$);
     const savedDeveloper = get(sourcesFirstFlow$).developer;
     const developer = await get(developerOnboarding$);
     signal.throwIfAborted();
@@ -190,11 +201,16 @@ function createSourcesFirstPageSetup(
     if (config.step === "slack") {
       set(startPasskeyCheck$, signal);
     }
-    // The two plans share the final route, but only the standard plan
-    // recommends a task and subscribes to its generation job.
-    const page =
-      developer && config.step === "ready" ? developerReadyPage() : config;
-    set(saveSourcesFirstStep$, config.step);
+    const page = await set(
+      resolveOnboardingPage$,
+      config,
+      !resumeStep && !draft.flow,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (page.Page !== OnboardingRolePage) {
+      set(saveSourcesFirstStep$, config.step);
+    }
     set(updatePage$, createElement(page.Page), "none");
     set(updateDocumentTitle$, page.title());
     // One integration's status decides what a step offers, never whether the
@@ -204,7 +220,22 @@ function createSourcesFirstPageSetup(
       detach(set(watch$, signal), Reason.Daemon, "onboarding step status");
     }
     await set(hideAppSkeleton$, signal);
-    set(captureSourceOnboardingStepViewed$, config.step);
+    if (page.Page === OnboardingRolePage) {
+      captureOnboardingEvent("StepViewed", {
+        step_key: "role",
+        route_path: window.location.pathname,
+      });
+    } else if (page.Page === DeveloperGuidePage) {
+      const { step, goal } = get(developerGuide$);
+      captureOnboardingEvent("StepViewed", {
+        flow: "developer",
+        step_key: step,
+        goal: goal ?? "none",
+        route_path: window.location.pathname,
+      });
+    } else {
+      set(captureSourceOnboardingStepViewed$, config.step);
+    }
     // The step is on screen first, so its own work is something the person
     // watches happen rather than something they wait through.
     if (page.enter) {
@@ -326,6 +357,48 @@ export const setupOnboardingSlackPage$ = createSourcesFirstPageSetup({
   ],
   enter: enterOnboardingPhoneCode$,
 });
+
+const resolveOnboardingPage$ = command(
+  async (
+    { get, set },
+    config: SourcesFirstPageConfig,
+    fresh: boolean,
+    signal: AbortSignal,
+  ): Promise<SourcesFirstPageConfig> => {
+    const { developer } = get(sourcesFirstFlow$);
+    if (developer && config.step === "ready") {
+      return developerReadyPage();
+    }
+    const params = get(searchParams$);
+    const role =
+      config.step === "industry" &&
+      !params.has("prompt") &&
+      ((fresh && !params.has("flow")) || params.get("flow") === "choose");
+    // Keep existing plan choices and the native Mac setup intact.
+    const guide =
+      developer &&
+      config.step === "experience" &&
+      get(sourcesFirstDraft$).experienced === null;
+    if (!(role || guide) || !(await get(developerTasksEnabled$))) {
+      return config;
+    }
+    signal.throwIfAborted();
+    if (guide) {
+      set(enterDeveloperGuide$, signal);
+    }
+    return {
+      step: config.step,
+      title: () => {
+        return i18n.t(($) => {
+          return role
+            ? $.onboarding.developer.roleTitle
+            : $.onboarding.developer.title;
+        });
+      },
+      Page: role ? OnboardingRolePage : DeveloperGuidePage,
+    };
+  },
+);
 
 function developerReadyPage(): SourcesFirstPageConfig {
   return {

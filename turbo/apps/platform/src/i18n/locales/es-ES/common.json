@@ -5112,6 +5112,68 @@
       "skip": "Omitir",
       "stepProgress": "Paso {{current}} de {{total}}"
     },
+    "developer": {
+      "access": "Vincular un equipo no concede control. Revisa el acceso en Dispositivos remotos.",
+      "agentHint": "Añade Okou MCP en el equipo en el que usas el agente. Si ya lo has hecho, continúa.",
+      "agentTitle": "Conecta tu agente de programación",
+      "appAccess": "Elige una app para tu agente de programación. Puedes conectar más después.",
+      "apps": "Usar mis apps con un agente de programación",
+      "appsHint": "Consulta GitHub, Slack o Vercel sin conectar un equipo.",
+      "back": "Volver a {{client}}",
+      "chooseApp": "¿Qué app necesitas?",
+      "clients": {
+        "claude": "Claude Code",
+        "codex": "Codex",
+        "cursor": "Cursor"
+      },
+      "copyPrompt": "Copiar mensaje",
+      "cursorLabel": "Copiar configuración",
+      "developer": "Desarrollo",
+      "developerHint": "Usa tu agente de programación con otros equipos y apps.",
+      "fees": "Empieza gratis. Los modelos y las apps de terceros pueden tener costes.",
+      "finish": "Finalizar",
+      "finishPhone": "Finalizar y mostrar el código QR",
+      "instructions": {
+        "claude": "Ejecuta esto en el terminal, abre /mcp en Claude Code e inicia sesión en Okou.",
+        "codex": "Ejecuta esto en el terminal. Si no se abre la página de inicio de sesión, ejecuta codex mcp login okou.",
+        "cursor": "Añade la entrada de Okou a mcp.json, actívala en Cursor e inicia sesión."
+      },
+      "intro": "Conserva tu suscripción de IA y elige una tarea para empezar.",
+      "later": "Configurar más tarde",
+      "offline": "Sin conexión. Activa el equipo y vuelve a abrir Okou.",
+      "oneComputer": "¿Solo tienes un equipo? Consulta los agentes desde el móvil",
+      "otherComputer": "Conecta el otro equipo",
+      "otherSetup": "Instala Okou en el Mac o equipo Linux al que quieres acceder. Inicia sesión en el mismo espacio de trabajo y deja Okou abierto.",
+      "ownSetup": "Inicia sesión en Okou en este Mac o equipo Linux. Elige el mismo espacio de trabajo y evita que el equipo entre en reposo.",
+      "permission": "Revisa cada solicitud de acceso antes de aceptarla.",
+      "phone": "Ver mis agentes desde el móvil",
+      "phoneAccess": "Revisa los permisos antes de abrir una sesión. Puedes responder en el terminal.",
+      "phoneHint": "Sigue tus sesiones estés donde estés. Basta con un equipo.",
+      "phoneSteps": "Termina aquí la configuración, escanea el código e inicia sesión en el mismo espacio de trabajo. Selecciona «{{name}}» y abre Agent.",
+      "prompts": {
+        "github": "Usa Okou MCP para listar las solicitudes de extracción de GitHub que esperan mi revisión. Incluye enlaces. No hagas cambios.",
+        "slack": "Usa Okou MCP para resumir mis menciones recientes en Slack. No envíes mensajes.",
+        "vercel": "Usa Okou MCP para consultar mi último despliegue de producción en Vercel. No hagas cambios."
+      },
+      "refresh": "Actualizar",
+      "remote": "Controlar otro equipo",
+      "remoteHint": "Usa Codex, Claude Code o Cursor para consultar una compilación o un agente remoto.",
+      "remotePrompt": "Usa Okou MCP para comprobar si «{{name}}» está en línea. Si lo está, muestra qué agentes de programación esperan mi respuesta. No hagas cambios.",
+      "roleHint": "Elige por dónde empezar. Luego puedes probar ambas opciones.",
+      "roleTitle": "¿Cómo usarás Okou?",
+      "send": "Copia este mensaje y envíalo en un nuevo chat de {{client}}.",
+      "switchPhone": "Pasa al móvil",
+      "tasks": {
+        "github": "Busca las solicitudes de extracción pendientes de revisión.",
+        "slack": "Ponte al día con las conversaciones del equipo.",
+        "vercel": "Consulta el último despliegue."
+      },
+      "title": "¿Qué quieres hacer primero?",
+      "unknown": "Estado desconocido. Actualiza para comprobarlo.",
+      "update": "Actualiza Okou en este equipo para ver los agentes.",
+      "work": "Trabajo",
+      "workHint": "Investiga, escribe y organiza tu trabajo con tus apps."
+    },
     "documentTitles": {
       "make": "Te damos la bienvenida a {{brandName}}"
     },

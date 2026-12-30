@@ -5039,6 +5039,68 @@
       "skip": "跳过",
       "stepProgress": "第 {{current}} 步，共 {{total}} 步"
     },
+    "developer": {
+      "access": "关联电脑后，仍需单独授权才能控制。你可以在「远程设备」里查看权限。",
+      "agentHint": "在使用编程助手的电脑上添加 Okou MCP。已添加并登录的话，直接继续。",
+      "agentTitle": "连接编程助手",
+      "appAccess": "先选一个在编程助手中使用的应用，其他应用可以稍后连接。",
+      "apps": "用编程助手查询应用",
+      "appsHint": "查 GitHub、Slack 或 Vercel，无需连接电脑。",
+      "back": "回到 {{client}}",
+      "chooseApp": "你想使用哪个应用？",
+      "clients": {
+        "claude": "Claude Code",
+        "codex": "Codex",
+        "cursor": "Cursor"
+      },
+      "copyPrompt": "复制提示词",
+      "cursorLabel": "复制配置",
+      "developer": "开发者",
+      "developerHint": "用编程助手访问其他电脑和常用应用。",
+      "fees": "可以免费开始。模型和第三方应用可能另行收费。",
+      "finish": "完成",
+      "finishPhone": "完成设置并显示二维码",
+      "instructions": {
+        "claude": "在终端运行这条命令，然后在 Claude Code 中打开 /mcp，登录 Okou。",
+        "codex": "在终端运行这条命令。如果没有打开登录页，再运行 codex mcp login okou。",
+        "cursor": "将 Okou 配置合并到 mcp.json，在 Cursor 中启用并登录。"
+      },
+      "intro": "继续用现有的 AI 订阅，选一件事开始。",
+      "later": "稍后设置",
+      "offline": "电脑已离线，请唤醒电脑并重新打开 Okou。",
+      "oneComputer": "只有一台电脑？用手机查看 Agent",
+      "otherComputer": "连接另一台电脑",
+      "otherSetup": "在你要访问的 Mac 或 Linux 电脑上安装 Okou，登录同一工作区并保持运行。",
+      "ownSetup": "在这台 Mac 或 Linux 电脑上登录 Okou，选择同一工作区，保持电脑唤醒。",
+      "permission": "如需授权，请先核对请求内容。",
+      "phone": "在手机上查看 Agent",
+      "phoneAccess": "打开会话前请确认访问权限。你可以在终端里回复。",
+      "phoneHint": "离开工位也能查看会话进展，一台电脑就够了。",
+      "phoneSteps": "先在这里完成设置，再用手机扫码，登录同一工作区。选择「{{name}}」，打开 Agent。",
+      "prompts": {
+        "github": "用 Okou MCP 列出 GitHub 上等我审核的 PR，附上链接。不要做任何更改。",
+        "slack": "用 Okou MCP 总结最近在 Slack 上提到我的消息。不要发送消息。",
+        "vercel": "用 Okou MCP 查看 Vercel 最近一次生产部署的状态。不要做任何更改。"
+      },
+      "refresh": "刷新",
+      "remote": "控制另一台电脑",
+      "remoteHint": "用 Codex、Claude Code 或 Cursor 查看远程构建或 Agent 状态。",
+      "remotePrompt": "用 Okou MCP 检查「{{name}}」是否在线。如果在线，列出正在等我确认的编程助手。不要做任何更改。",
+      "roleHint": "先选一种，之后随时可以体验另一种。",
+      "roleTitle": "你想怎么用 Okou？",
+      "send": "复制这条提示词，在 {{client}} 中新建对话并发送。",
+      "switchPhone": "拿起手机",
+      "tasks": {
+        "github": "查找等你审核的 PR。",
+        "slack": "了解团队最近的讨论。",
+        "vercel": "查看最近一次部署。"
+      },
+      "title": "你想先做什么？",
+      "unknown": "暂时无法确认状态，请刷新重试。",
+      "update": "请更新这台电脑上的 Okou 以查看 Agent。",
+      "work": "日常工作",
+      "workHint": "连接常用应用，查资料、写文档、整理工作信息。"
+    },
     "documentTitles": {
       "make": "欢迎使用 {{brandName}}"
     },

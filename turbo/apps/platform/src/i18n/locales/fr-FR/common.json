@@ -5112,6 +5112,68 @@
       "skip": "Passer",
       "stepProgress": "Étape {{current}} sur {{total}}"
     },
+    "developer": {
+      "access": "Associer un ordinateur n’en autorise pas le contrôle. Vérifiez les accès dans Appareils distants.",
+      "agentHint": "Ajoutez Okou MCP sur l’ordinateur où vous utilisez votre agent. Si c’est déjà fait, passez à la suite.",
+      "agentTitle": "Connectez votre agent de code",
+      "appAccess": "Choisissez une application à utiliser avec votre agent. Vous pourrez en connecter d’autres plus tard.",
+      "apps": "Utiliser mes applications avec un agent de code",
+      "appsHint": "Consultez GitHub, Slack ou Vercel sans connecter d’ordinateur.",
+      "back": "Retour à {{client}}",
+      "chooseApp": "De quelle application avez-vous besoin ?",
+      "clients": {
+        "claude": "Claude Code",
+        "codex": "Codex",
+        "cursor": "Cursor"
+      },
+      "copyPrompt": "Copier le message",
+      "cursorLabel": "Copier la configuration",
+      "developer": "Développement",
+      "developerHint": "Utilisez votre agent de code avec d’autres ordinateurs et applications.",
+      "fees": "Commencez gratuitement. Les modèles et applications tierces peuvent être payants.",
+      "finish": "Terminer",
+      "finishPhone": "Terminer et afficher le code QR",
+      "instructions": {
+        "claude": "Exécutez cette commande dans le terminal, puis ouvrez /mcp dans Claude Code et connectez-vous à Okou.",
+        "codex": "Exécutez cette commande dans le terminal. Si la page de connexion ne s’ouvre pas, lancez codex mcp login okou.",
+        "cursor": "Ajoutez l’entrée Okou à mcp.json, activez-la dans Cursor et connectez-vous."
+      },
+      "intro": "Gardez votre abonnement IA actuel et choisissez une tâche.",
+      "later": "Configurer plus tard",
+      "offline": "Hors ligne. Sortez l’ordinateur de veille et rouvrez Okou.",
+      "oneComputer": "Un seul ordinateur ? Suivez vos agents sur votre téléphone",
+      "otherComputer": "Connectez l’autre ordinateur",
+      "otherSetup": "Installez Okou sur le Mac ou l’ordinateur Linux auquel vous voulez accéder. Connectez-vous au même espace de travail et laissez Okou ouvert.",
+      "ownSetup": "Connectez-vous à Okou sur ce Mac ou ordinateur Linux. Choisissez le même espace de travail et évitez la mise en veille.",
+      "permission": "Vérifiez chaque demande d’accès avant de l’accepter.",
+      "phone": "Suivre mes agents sur mon téléphone",
+      "phoneAccess": "Vérifiez les droits d’accès avant d’ouvrir une session. Vous pouvez répondre dans le terminal.",
+      "phoneHint": "Gardez un œil sur vos sessions en déplacement. Un ordinateur suffit.",
+      "phoneSteps": "Terminez la configuration ici, puis scannez le code et connectez-vous au même espace de travail. Sélectionnez « {{name}} » et ouvrez Agent.",
+      "prompts": {
+        "github": "Avec Okou MCP, liste les pull requests GitHub qui attendent ma validation. Ajoute les liens. Ne modifie rien.",
+        "slack": "Résume mes dernières mentions Slack avec Okou MCP. N’envoie aucun message.",
+        "vercel": "Vérifie mon dernier déploiement en production sur Vercel avec Okou MCP. Ne modifie rien."
+      },
+      "refresh": "Actualiser",
+      "remote": "Contrôler un autre ordinateur",
+      "remoteHint": "Vérifiez une compilation ou un agent à distance avec Codex, Claude Code ou Cursor.",
+      "remotePrompt": "Avec Okou MCP, vérifie si « {{name}} » est en ligne. Si oui, indique quels agents de code attendent ma réponse. Ne modifie rien.",
+      "roleHint": "Choisissez un point de départ. Vous pourrez ensuite essayer les deux.",
+      "roleTitle": "Comment utiliserez-vous Okou ?",
+      "send": "Copiez ce message et envoyez-le dans une nouvelle conversation dans {{client}}.",
+      "switchPhone": "Passez sur votre téléphone",
+      "tasks": {
+        "github": "Trouvez les pull requests à examiner.",
+        "slack": "Retrouvez les dernières discussions de l’équipe.",
+        "vercel": "Vérifiez le dernier déploiement."
+      },
+      "title": "Par quoi voulez-vous commencer ?",
+      "unknown": "État inconnu. Actualisez pour vérifier.",
+      "update": "Mettez Okou à jour sur cet ordinateur pour voir les agents.",
+      "work": "Travail",
+      "workHint": "Recherchez, rédigez et organisez votre travail avec vos applications."
+    },
     "documentTitles": {
       "make": "Bienvenue chez {{brandName}}"
     },

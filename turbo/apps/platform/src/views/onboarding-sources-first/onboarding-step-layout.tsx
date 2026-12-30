@@ -229,6 +229,14 @@ function OnboardingStepActions({
 }) {
   const { t } = useTranslation();
 
+  if (
+    primaryAction === false &&
+    !onBack &&
+    !secondaryAction &&
+    !secondaryLabel
+  ) {
+    return null;
+  }
   return (
     <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8">
       {onBack ? (

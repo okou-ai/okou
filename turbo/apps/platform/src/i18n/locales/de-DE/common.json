@@ -5063,6 +5063,68 @@
       "skip": "Überspringen",
       "stepProgress": "Schritt {{current}} von {{total}}"
     },
+    "developer": {
+      "access": "Die Verknüpfung allein erlaubt keine Steuerung. Prüfe den Zugriff unter „Remote-Geräte“.",
+      "agentHint": "Füge Okou MCP auf dem Computer hinzu, auf dem du deinen Agenten nutzt. Schon erledigt? Weiter zum nächsten Schritt.",
+      "agentTitle": "Coding-Agenten verbinden",
+      "appAccess": "Wähle eine App für deinen Coding-Agenten. Weitere kannst du später verbinden.",
+      "apps": "Apps im Coding-Agenten nutzen",
+      "appsHint": "GitHub, Slack oder Vercel abfragen, ohne einen Computer zu verbinden.",
+      "back": "Zurück zu {{client}}",
+      "chooseApp": "Welche App brauchst du?",
+      "clients": {
+        "claude": "Claude Code",
+        "codex": "Codex",
+        "cursor": "Cursor"
+      },
+      "copyPrompt": "Prompt kopieren",
+      "cursorLabel": "Konfiguration kopieren",
+      "developer": "Entwicklung",
+      "developerHint": "Mit deinem Coding-Agenten andere Computer und Apps nutzen.",
+      "fees": "Kostenlos starten. Für Modelle und externe Apps können Gebühren anfallen.",
+      "finish": "Fertig",
+      "finishPhone": "Abschließen und QR-Code zeigen",
+      "instructions": {
+        "claude": "Im Terminal ausführen, dann in Claude Code /mcp öffnen und bei Okou anmelden.",
+        "codex": "Im Terminal ausführen. Falls sich die Anmeldung nicht öffnet, führe codex mcp login okou aus.",
+        "cursor": "Den Okou-Eintrag zu mcp.json hinzufügen, in Cursor aktivieren und anmelden."
+      },
+      "intro": "Behalte dein KI-Abo und wähle eine Aufgabe für den Einstieg.",
+      "later": "Später einrichten",
+      "offline": "Offline. Wecke den Computer auf und öffne Okou erneut.",
+      "oneComputer": "Nur ein Computer? Agenten auf dem Handy prüfen",
+      "otherComputer": "Den anderen Computer verbinden",
+      "otherSetup": "Installiere Okou auf dem gewünschten Mac oder Linux-Computer. Melde dich im selben Arbeitsbereich an und lass Okou laufen.",
+      "ownSetup": "Melde dich auf diesem Mac oder Linux-Computer bei Okou im selben Arbeitsbereich an und lass ihn eingeschaltet und wach.",
+      "permission": "Prüfe jede Zugriffsanfrage vor der Freigabe.",
+      "phone": "Agenten auf dem Handy prüfen",
+      "phoneAccess": "Prüfe den Zugriff vor dem Öffnen einer Sitzung. Du kannst im Terminal antworten.",
+      "phoneHint": "Unterwegs Sitzungen im Blick behalten. Ein Computer reicht.",
+      "phoneSteps": "Schließe die Einrichtung ab, scanne den Code und melde dich im selben Arbeitsbereich an. Wähle „{{name}}“ und öffne Agent.",
+      "prompts": {
+        "github": "Liste mit Okou MCP die GitHub-Pull-Requests mit Links auf, die auf meine Prüfung warten. Ändere nichts.",
+        "slack": "Fasse meine letzten Slack-Erwähnungen mit Okou MCP zusammen. Sende keine Nachrichten.",
+        "vercel": "Prüfe mit Okou MCP mein letztes Produktions-Deployment auf Vercel. Ändere nichts."
+      },
+      "refresh": "Aktualisieren",
+      "remote": "Einen anderen Computer steuern",
+      "remoteHint": "Mit Codex, Claude Code oder Cursor einen Build oder Agenten aus der Ferne prüfen.",
+      "remotePrompt": "Prüfe mit Okou MCP, ob „{{name}}“ online ist. Falls ja, zeige, welche Coding-Agenten auf meine Eingabe warten. Ändere nichts.",
+      "roleHint": "Wähle einen Einstieg. Du kannst später beides ausprobieren.",
+      "roleTitle": "Wie möchtest du Okou nutzen?",
+      "send": "Kopiere diesen Prompt und sende ihn in einem neuen Chat in {{client}}.",
+      "switchPhone": "Zum Handy wechseln",
+      "tasks": {
+        "github": "Offene Pull Requests zur Prüfung finden.",
+        "slack": "Teamdiskussionen nachlesen.",
+        "vercel": "Das letzte Deployment prüfen."
+      },
+      "title": "Was möchtest du zuerst tun?",
+      "unknown": "Status unbekannt. Aktualisiere die Liste.",
+      "update": "Aktualisiere Okou auf diesem Computer, um Agenten zu sehen.",
+      "work": "Arbeit",
+      "workHint": "Mit deinen Apps recherchieren, schreiben und die Arbeit organisieren."
+    },
     "documentTitles": {
       "make": "Willkommen bei {{brandName}}"
     },

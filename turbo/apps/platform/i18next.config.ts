@@ -89,6 +89,11 @@ export default defineConfig({
       // The connect pages select their provider at runtime.
       "connectors.providerConnect.feishu.*",
       "connectors.providerConnect.lark.*",
+      // Developer setup selects instructions by MCP client and examples by app.
+      "onboarding.developer.clients.*",
+      "onboarding.developer.instructions.*",
+      "onboarding.developer.tasks.*",
+      "onboarding.developer.prompts.*",
       // Source-first onboarding indexes these by industry, source family, or
       // connector slug at runtime.
       "onboarding.sourcesFirst.capabilities.items.*",

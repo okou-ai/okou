@@ -5039,6 +5039,68 @@
       "skip": "Lewati",
       "stepProgress": "Langkah {{current}} dari {{total}}"
     },
+    "developer": {
+      "access": "Menautkan komputer tidak memberikan izin kontrol. Tinjau akses di Perangkat jarak jauh.",
+      "agentHint": "Tambahkan Okou MCP di komputer tempat Anda memakai agen. Jika sudah, lanjutkan ke langkah berikutnya.",
+      "agentTitle": "Hubungkan agen pemrograman",
+      "appAccess": "Pilih satu aplikasi untuk digunakan dengan agen Anda. Aplikasi lain dapat dihubungkan nanti.",
+      "apps": "Menggunakan aplikasi di agen pemrograman",
+      "appsHint": "Periksa GitHub, Slack, atau Vercel tanpa menghubungkan komputer.",
+      "back": "Kembali ke {{client}}",
+      "chooseApp": "Aplikasi apa yang Anda perlukan?",
+      "clients": {
+        "claude": "Claude Code",
+        "codex": "Codex",
+        "cursor": "Cursor"
+      },
+      "copyPrompt": "Salin perintah",
+      "cursorLabel": "Salin konfigurasi",
+      "developer": "Pengembangan",
+      "developerHint": "Gunakan agen pemrograman dengan komputer dan aplikasi lain.",
+      "fees": "Mulai gratis. Model dan aplikasi pihak ketiga mungkin dikenai biaya.",
+      "finish": "Selesai",
+      "finishPhone": "Selesai dan tampilkan kode QR",
+      "instructions": {
+        "claude": "Jalankan di terminal, lalu buka /mcp di Claude Code dan masuk ke Okou.",
+        "codex": "Jalankan di terminal. Jika halaman masuk tidak terbuka, jalankan codex mcp login okou.",
+        "cursor": "Tambahkan entri Okou ke mcp.json, aktifkan di Cursor, lalu masuk."
+      },
+      "intro": "Tetap gunakan langganan AI Anda dan pilih tugas pertama.",
+      "later": "Atur nanti",
+      "offline": "Offline. Aktifkan komputer dan buka kembali Okou.",
+      "oneComputer": "Hanya punya satu komputer? Periksa agen dari ponsel",
+      "otherComputer": "Hubungkan komputer lain",
+      "otherSetup": "Instal Okou di Mac atau komputer Linux yang ingin diakses. Masuk ke ruang kerja yang sama dan biarkan Okou berjalan.",
+      "ownSetup": "Masuk ke Okou di Mac atau komputer Linux ini. Pilih ruang kerja yang sama dan pastikan komputer tetap aktif.",
+      "permission": "Tinjau setiap permintaan akses sebelum menyetujuinya.",
+      "phone": "Memeriksa agen dari ponsel",
+      "phoneAccess": "Periksa izin akses sebelum membuka sesi. Anda dapat merespons di terminal.",
+      "phoneHint": "Pantau sesi saat Anda bepergian. Cukup satu komputer.",
+      "phoneSteps": "Selesaikan pengaturan di sini, pindai kode, lalu masuk ke ruang kerja yang sama. Pilih “{{name}}” dan buka Agent.",
+      "prompts": {
+        "github": "Gunakan Okou MCP untuk menampilkan pull request GitHub yang menunggu tinjauan saya beserta tautannya. Jangan buat perubahan.",
+        "slack": "Gunakan Okou MCP untuk merangkum pesan Slack terbaru yang menyebut saya. Jangan kirim pesan.",
+        "vercel": "Gunakan Okou MCP untuk memeriksa deployment produksi terbaru saya di Vercel. Jangan buat perubahan."
+      },
+      "refresh": "Muat ulang",
+      "remote": "Mengontrol komputer lain",
+      "remoteHint": "Gunakan Codex, Claude Code, atau Cursor untuk memeriksa build atau agen dari jarak jauh.",
+      "remotePrompt": "Gunakan Okou MCP untuk memeriksa apakah “{{name}}” sedang online. Jika ya, tampilkan agen pemrograman yang menunggu masukan saya. Jangan buat perubahan.",
+      "roleHint": "Pilih langkah awal. Nanti Anda bisa mencoba keduanya.",
+      "roleTitle": "Bagaimana Anda akan memakai Okou?",
+      "send": "Salin perintah ini dan kirim di obrolan baru di {{client}}.",
+      "switchPhone": "Beralih ke ponsel",
+      "tasks": {
+        "github": "Temukan pull request yang menunggu tinjauan.",
+        "slack": "Ikuti diskusi terbaru tim.",
+        "vercel": "Periksa deployment terbaru."
+      },
+      "title": "Apa yang ingin Anda lakukan lebih dulu?",
+      "unknown": "Status tidak diketahui. Muat ulang untuk memeriksa.",
+      "update": "Perbarui Okou di komputer ini untuk melihat agen.",
+      "work": "Pekerjaan",
+      "workHint": "Lakukan riset, tulis dokumen, dan kelola pekerjaan dengan aplikasi Anda."
+    },
     "documentTitles": {
       "make": "Selamat datang di {{brandName}}"
     },
