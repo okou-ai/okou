@@ -410,23 +410,20 @@ fun WorkspaceToolFilterButton(
     }
 }
 
-private class WorkspaceMenuProperties(wrapContent: Boolean) {
-    val active = PopupProperties(focusable = true, usePlatformDefaultWidth = wrapContent)
-    val exiting =
-        PopupProperties(
-            flags =
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = wrapContent,
-        )
-}
+// The surface already bounds both dimensions. Let the window wrap it throughout the animation
+// instead of measuring against the full display and updating the window size after layout.
+private val WorkspaceMenuOpenProperties =
+    PopupProperties(focusable = true, usePlatformDefaultWidth = true)
 
-// A menu that scrolls to its selection needs a stable viewport before requesting focus.
-// Other menus can wrap the bounded surface and skip the fixed-size window update after layout.
-private val SelectedMenuProperties = WorkspaceMenuProperties(wrapContent = false)
-private val ActionMenuProperties = WorkspaceMenuProperties(wrapContent = true)
+private val WorkspaceMenuExitingProperties =
+    PopupProperties(
+        flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+        usePlatformDefaultWidth = true,
+    )
 
 private data class WorkspaceMenuSnapshot(
     val items: List<WorkspaceMenuItem>,
@@ -507,13 +504,11 @@ fun WorkspaceMenu(
                 )
             }
         }
-    val properties =
-        if (rendered.showSelectedOnOpen) SelectedMenuProperties else ActionMenuProperties
     DropdownMenuPopup(
         expanded = open,
         onDismissRequest = { if (latestOpen.value) close() },
         popupPositionProvider = position,
-        properties = if (open) properties.active else properties.exiting,
+        properties = if (open) WorkspaceMenuOpenProperties else WorkspaceMenuExitingProperties,
     ) {
         DisposableEffect(Unit) {
             onDispose {
@@ -601,9 +596,11 @@ private fun WorkspaceMenuItems(
     val containerFocusable =
         interactive &&
             (inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement)
-    if (interactive && selectedTop >= 0) {
+    if (interactive && openingKey != null) {
         LaunchedEffect(selectedTop) {
-            // Position a long menu before asking its selected item to take keyboard focus.
+            // The first layout can place the row before this opening effect runs. Read its
+            // position here so scrolling can start before focus moves into the menu.
+            if (selectedTop < 0) return@LaunchedEffect
             scroll.scrollTo(selectedTop)
             selectionPositioned = true
         }
