@@ -75,7 +75,6 @@ class HistoryWarmingTest : AppFilesFixture() {
 
     private fun withModel(
         prepare: (ChatApi) -> Unit = {},
-        expectFailure: Boolean = false,
         warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
         historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
         block: suspend ReadyChatListModel.() -> Unit,
@@ -85,7 +84,6 @@ class HistoryWarmingTest : AppFilesFixture() {
             prepare = prepare,
             warmingService = warmingService,
             historyService = historyService,
-            expectFailure = expectFailure,
             block = block,
         )
 
@@ -361,22 +359,22 @@ class HistoryWarmingTest : AppFilesFixture() {
     }
 
     @Test
-    fun malformedBatchPartitionFailsWithoutPublishingRowsAndCanRecoverOnLaterDemand() =
-        withModel(expectFailure = true) {
-            api.historyCatchUp = {
-                """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}"""
-                    .toJsonResponse()
-            }
-            warm(phase = ChatReadPhase.Failed)
-            assertTrue(errors.single() is ApiFailure.IncompatibleResponse)
-            assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
-            api.historyCatchUp = { request ->
-                assertEquals(mapOf(CHAT_IN_PROJECT to 37L), cursors(request))
-                batch(43)
-            }
-            warm()
-            assertNull(warming.state.value.failure)
+    fun malformedBatchPartitionFailsWithoutPublishingRowsAndCanRecoverOnLaterDemand() = withModel {
+        api.historyCatchUp = {
+            """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}"""
+                .toJsonResponse()
         }
+        warm(phase = ChatReadPhase.Failed)
+        assertTrue(warming.state.value.failure is ApiFailure.IncompatibleResponse)
+        assertTrue(errors.isEmpty())
+        assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
+        api.historyCatchUp = { request ->
+            assertEquals(mapOf(CHAT_IN_PROJECT to 37L), cursors(request))
+            batch(43)
+        }
+        warm()
+        assertNull(warming.state.value.failure)
+    }
 
     @Test
     fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = withModel {

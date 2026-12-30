@@ -781,6 +781,25 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             assertTrue(model.state.pendingRowActions.isEmpty())
         }
     }
+
+    @Test
+    fun resourceLevel403And404OnReadMutationsDoNotEscalateToSessionFailure() {
+        for (failure in listOf(httpError(403, "FORBIDDEN"), httpError(404, "NOT_FOUND"))) {
+            val failures = mutableListOf<Exception>()
+            refreshedModelTest(
+                onFailure = failures::add,
+                setup = {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> throw failure }
+                    markAllReadWrite = { throw failure }
+                },
+            ) { _, model ->
+                runRowAction(model, Action.MarkRead)
+                runStep { model.markAllRead() }
+                assertTrue(failures.isEmpty())
+            }
+        }
+    }
 }
 
 internal class ChatListRowActionsModelTest : ChatListTestFixture() {

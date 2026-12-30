@@ -5,6 +5,7 @@ import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
 import ai.okou.android.api.generated.SettledRunUsage
+import ai.okou.android.api.isWorkspaceSessionFailure
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -217,7 +218,7 @@ class ConversationRunUsageStore(
                 if (failed.isEmpty()) return
                 // A refresh queued during the last attempt cannot restart its retry budget.
                 val failureRevision = threadRevisions.getValue(thread)
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
                 if (current(job) && threadRevisions[thread] == failureRevision) {
                     for (run in failed) {
                         if (terminatedRuns?.contains(run) == true) failures[run] = failureRevision

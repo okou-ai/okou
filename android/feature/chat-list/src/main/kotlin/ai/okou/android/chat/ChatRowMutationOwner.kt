@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.writeDidNotExecute
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -126,8 +127,8 @@ internal class ChatRowMutationOwner(
             requireCurrent()
             targetMissing = error is ApiFailure.Http && error.status == 404
             connectionFailed = error is ApiFailure.Network && error.connectionFailed
-            // The target may have disappeared while the workspace is still authorized.
-            if (!targetMissing) onFailure(error)
+            // Resource-level denials and missing targets do not retire the workspace session.
+            if (error.isWorkspaceSessionFailure()) onFailure(error)
             requireCurrent()
             // Rename keeps the confirmed title and ends even when delivery was ambiguous.
             if (

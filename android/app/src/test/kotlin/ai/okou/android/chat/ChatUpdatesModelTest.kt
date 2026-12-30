@@ -39,6 +39,30 @@ class ChatUpdatesModelTest {
     }
 
     @Test
+    fun resourceLevel403And404DoNotEscalateToSessionFailure() = runTest {
+        for (failure in listOf(httpError(403, "FORBIDDEN"), httpError(404, "NOT_FOUND"))) {
+            val errors = mutableListOf<Exception>()
+            val owner =
+                ChatUpdatesModel(
+                    object : RealtimeService {
+                        override suspend fun observeRealtime(
+                            target: StateFlow<RunOutputTarget?>,
+                            output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
+                            observe: suspend (RealtimeSnapshot) -> Unit,
+                        ): Nothing = throw failure
+                    },
+                    backgroundScope,
+                    { true },
+                    errors::add,
+                ) {}
+            runStep { owner.foreground(true) }
+            assertEquals(Phase.Unavailable, owner.phase.value)
+            assertTrue(errors.isEmpty())
+            owner.close()
+        }
+    }
+
+    @Test
     fun onlyTheCurrentForegroundObservationCanPublishCatchUp() = runTest {
         val observers = mutableListOf<suspend (RealtimeSnapshot) -> Unit>()
         val service =
