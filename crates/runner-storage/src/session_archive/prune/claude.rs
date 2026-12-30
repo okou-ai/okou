@@ -6,42 +6,30 @@ use std::path::Path;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Result, scan, skip, text};
+use super::{Result, scan, scan_until, skip, text};
 
 pub(super) fn select(path: &Path, out: &mut File, limit: u64) -> Result<()> {
-    // Start one byte early to include a retained record exactly at the limit.
     let mut reader = BufReader::new(File::open(path)?);
+    let (base, boundary) = latest_boundary(&mut reader, limit)?;
+    let start = boundary.validated_start(&mut reader, base)?;
+    reader.seek(SeekFrom::Start(start))?;
+    io::copy(&mut reader, out)?;
+    Ok(())
+}
+
+fn latest_boundary(reader: &mut BufReader<File>, limit: u64) -> Result<(u64, Boundary)> {
+    // Start one byte early to include a retained record exactly at the limit.
     let before = reader.get_ref().metadata()?.len() - limit - 1;
     reader.seek(SeekFrom::Start(before))?;
     let base = before + reader.skip_until(b'\n')? as u64;
     let mut latest = Err(skip("no_compact_boundary"));
-    scan(&mut reader, |offset, line, record| {
+    scan(reader, |offset, line, record| {
         if record.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
             latest = Boundary::parse(base + offset, line.len() as u64, record);
         }
         Ok(())
     })?;
-    let boundary = latest?;
-    let mut history = History::default();
-    let start = if let Some(preserved) = &boundary.preserved {
-        let len = boundary.offset - base;
-        let order = match &preserved.records {
-            PreservedRecords::Messages(order) => order,
-            PreservedRecords::Segment { head } => {
-                reader.seek(SeekFrom::Start(base))?;
-                &segment_order(reader.by_ref().take(len), *head, preserved.tail)?
-            }
-        };
-        reader.seek(SeekFrom::Start(base))?;
-        base + history.validate_prefix(reader.by_ref().take(len), order)?
-    } else {
-        boundary.offset
-    };
-    reader.seek(SeekFrom::Start(boundary.end))?;
-    history.validate_suffix(&mut reader, &boundary)?;
-    reader.seek(SeekFrom::Start(start))?;
-    io::copy(&mut reader, out)?;
-    Ok(())
+    Ok((base, latest?))
 }
 
 struct Boundary {
@@ -76,6 +64,41 @@ fn parse_uuid(value: &str) -> Result<Uuid> {
 }
 
 impl Boundary {
+    fn validated_start(self, reader: &mut BufReader<File>, base: u64) -> Result<u64> {
+        let mut history = History::default();
+        let start = if let Some(preserved) = &self.preserved {
+            let len = self.offset - base;
+            let order = match &preserved.records {
+                PreservedRecords::Messages(order) => order,
+                PreservedRecords::Segment { head } => {
+                    reader.seek(SeekFrom::Start(base))?;
+                    &segment_order(reader.by_ref().take(len), *head, preserved.tail)?
+                }
+            };
+            reader.seek(SeekFrom::Start(base))?;
+            base + history.validate_prefix(reader.by_ref().take(len), order)?
+        } else {
+            self.offset
+        };
+
+        reader.seek(SeekFrom::Start(self.end))?;
+        let summary = history.read_summary(reader, self.id)?;
+        // The text summary adds no tool blocks. Only a summary anchor lets
+        // Claude resume directly from the preserved tail, with the same ancestry.
+        let tail = history.parents.len();
+        let mut roots = HashMap::from([(summary, tail)]);
+        if let Some(preserved) = self.preserved {
+            if preserved.anchor == summary {
+                roots.insert(preserved.tail, tail);
+            } else if preserved.anchor != self.id {
+                return Err(skip("invalid_preserved_anchor"));
+            }
+        }
+        history.validate_turns(reader, roots)?;
+        history.validate_tools()?;
+        Ok(start)
+    }
+
     fn parse(offset: u64, len: u64, record: &Value) -> Result<Self> {
         if text(record, "type")? != "system"
             || record.get("parentUuid") != Some(&Value::Null)
@@ -165,9 +188,22 @@ fn is_message(kind: &str) -> bool {
     matches!(kind, "assistant" | "user" | "attachment" | "system")
 }
 
+// Session metadata without a UUID or parent does not participate in the chain.
+fn link(record: &Value) -> Result<Option<(&str, Uuid, Uuid)>> {
+    let kind = text(record, "type")?;
+    if !is_message(kind) && record.get("uuid").is_none() && record.get("parentUuid").is_none() {
+        return Ok(None);
+    }
+    Ok(Some((
+        kind,
+        uuid(record, "uuid")?,
+        uuid(record, "parentUuid")?,
+    )))
+}
+
 #[derive(Default)]
 struct History {
-    before_summary: HashSet<Uuid>,
+    prefix_ids: HashSet<Uuid>,
     // Node zero is the root. Each entry is the parent of node index + 1.
     parents: Vec<usize>,
     tools: HashMap<String, ToolPair>,
@@ -201,7 +237,7 @@ impl History {
                 start.get_or_insert(offset);
             }
             if start.is_some()
-                && (!self.before_summary.insert(id)
+                && (!self.prefix_ids.insert(id)
                     || record.get("subtype").and_then(Value::as_str) == Some("compact_boundary"))
             {
                 return Err(skip("invalid_preserved_messages"));
@@ -224,75 +260,59 @@ impl History {
         Ok(start)
     }
 
-    fn validate_suffix(&mut self, input: impl BufRead, boundary: &Boundary) -> Result<()> {
-        if !self.before_summary.insert(boundary.id) {
+    // Follow attachments from the boundary up to and including the summary.
+    fn read_summary(&mut self, input: &mut impl BufRead, boundary: Uuid) -> Result<Uuid> {
+        let mut previous = boundary;
+        if !self.prefix_ids.insert(previous) {
             return Err(skip("broken_ancestry"));
         }
-        // Attachments can form a chain from the boundary to the summary.
-        // Later messages must descend from the summary, never bypass it.
-        let mut previous = boundary.id;
-        let mut descendants = HashMap::new();
-        scan(input, |_, _, record| {
-            let kind = text(record, "type")?;
-            if !is_message(kind)
-                && record.get("uuid").is_none()
-                && record.get("parentUuid").is_none()
-            {
-                return Ok(());
-            }
-            let parent = uuid(record, "parentUuid")?;
-            let id = uuid(record, "uuid")?;
-            if self.before_summary.contains(&id) {
-                return Err(skip("broken_ancestry"));
-            }
-            let parent_position = if descendants.is_empty() {
-                if parent != previous || record.get("isSidechain") == Some(&Value::Bool(true)) {
-                    return Err(skip("broken_ancestry"));
-                }
-                if kind == "attachment" {
-                    self.before_summary.insert(id);
-                    previous = id;
-                    return Ok(());
-                }
-                if kind != "user" || record.get("isCompactSummary") != Some(&Value::Bool(true)) {
-                    return Err(skip("missing_summary"));
-                }
-                text(record, "sessionId")?;
-                text(
-                    record
-                        .get("message")
-                        .ok_or_else(|| skip("missing_summary"))?,
-                    "content",
-                )?;
-                if let Some(preserved) = &boundary.preserved {
-                    if preserved.anchor == id {
-                        // After resume Claude can append directly to the relinked
-                        // tail. At a boundary anchor that would bypass the summary.
-                        descendants.insert(preserved.tail, self.parents.len());
-                    } else if preserved.anchor != boundary.id {
-                        return Err(skip("invalid_preserved_anchor"));
-                    }
-                }
-                // The summary has no tool blocks. Both supported anchors put
-                // all preserved messages before its subsequent conversation.
-                self.parents.len()
-            } else {
-                *descendants
-                    .get(&parent)
-                    .ok_or_else(|| skip("broken_ancestry"))?
+        scan_until(input, |_, _, record| {
+            let Some((kind, id, parent)) = link(record)? else {
+                return Ok(None);
             };
-            self.parents.push(parent_position);
-            let position = self.parents.len();
-            if descendants.insert(id, position).is_some() {
+            if parent != previous
+                || record.get("isSidechain") == Some(&Value::Bool(true))
+                || !self.prefix_ids.insert(id)
+            {
                 return Err(skip("broken_ancestry"));
             }
+            if kind == "attachment" {
+                previous = id;
+                return Ok(None);
+            }
+            if kind != "user" || record.get("isCompactSummary") != Some(&Value::Bool(true)) {
+                return Err(skip("missing_summary"));
+            }
+            text(record, "sessionId")?;
+            let message = record
+                .get("message")
+                .ok_or_else(|| skip("missing_summary"))?;
+            text(message, "content")?;
+            if message.get("role").and_then(Value::as_str) != Some("user") {
+                return Err(skip("invalid_message"));
+            }
+            Ok(Some(id))
+        })?
+        .ok_or_else(|| skip("incomplete_generation"))
+    }
+
+    fn validate_turns(
+        &mut self,
+        input: impl BufRead,
+        mut nodes: HashMap<Uuid, usize>,
+    ) -> Result<()> {
+        scan(input, |_, _, record| {
+            let Some((kind, id, parent)) = link(record)? else {
+                return Ok(());
+            };
+            let parent = *nodes.get(&parent).ok_or_else(|| skip("broken_ancestry"))?;
+            let position = self.parents.len() + 1;
+            if self.prefix_ids.contains(&id) || nodes.insert(id, position).is_some() {
+                return Err(skip("broken_ancestry"));
+            }
+            self.parents.push(parent);
             self.check_message(record, kind, position)
-        })?;
-        if descendants.is_empty() {
-            return Err(skip("incomplete_generation"));
-        }
-        drop(descendants);
-        self.validate_tools()
+        })
     }
 
     fn validate_tools(&self) -> Result<()> {

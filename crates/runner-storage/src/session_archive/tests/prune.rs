@@ -249,6 +249,98 @@ fn claude_keeps_continuations_of_the_preserved_tail_only_after_the_summary() {
 }
 
 #[test]
+fn claude_matches_a_preserved_call_to_a_result_after_the_summary() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let mut records = claude_preserved();
+    // Move the call to the end of the preserved chain, leaving its result
+    // among the new turns. The summary itself contributes no tool blocks.
+    let mut call = records.remove(7);
+    call["uuid"] = json!(PROMPT);
+    call["parentUuid"] = json!(REPLY);
+    records[2] = call;
+    for (anchor, parent) in [
+        (CODEX_ZST_ID, PROMPT),
+        (CODEX_ZST_ID, CODEX_ZST_ID),
+        (CODEX_PLAIN_ID, CODEX_ZST_ID),
+    ] {
+        records[3]["compactMetadata"]["preservedMessages"]["anchorUuid"] = json!(anchor);
+        records[7]["parentUuid"] = json!(parent);
+        let expected = jsonl(&records);
+        let input = [jsonl(&claude_generation()), expected.clone()].concat();
+        assert_eq!(pack(&session, &input, expected.len()).unwrap(), expected);
+    }
+    records[7]["parentUuid"] = json!(PROMPT);
+    let bytes = jsonl(&records);
+    let input = [jsonl(&claude_generation()), bytes.clone()].concat();
+    skipped(&session, &input, bytes.len());
+}
+
+#[test]
+#[ignore = "requires the pinned Claude Code binary and Python 3"]
+fn claude_continues_after_two_archive_restores() {
+    for fixture in ["original", "reordered", "legacy"] {
+        claude_archive_round_trip(fixture);
+    }
+}
+
+fn claude_archive_round_trip(fixture: &str) {
+    let session = SessionSource::ClaudeCode("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into());
+    let relative = canonical_session_relative_path(&session).unwrap().unwrap();
+    let probe = |stage: &str, path: &Path| {
+        let status = Command::new("python3")
+            .args([
+                "-I",
+                "../runner/tests/behavior/exec/claude-compact.py",
+                stage,
+            ])
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "Claude failed for {fixture} at {stage}");
+    };
+    let source = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let file = source.path().join(&relative);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    probe(fixture, &file);
+    let original = fs::read(&file).unwrap();
+    let (old, kept) = original.split_at(original.iter().position(|&b| b == b'\n').unwrap() + 1);
+    let padding = jsonl(&[json!({"type":"file-history-snapshot"})]);
+    let mut expected = kept.to_vec();
+    for prompt in ["PROBE_NEXT", "PROBE_FINAL"] {
+        // Force both rounds over the test limit, keeping the old turn inside
+        // the search window. Only the boundary can tell us where to cut.
+        fs::write(&file, [padding.as_slice(), old, &expected].concat()).unwrap();
+        let mut archive = Vec::new();
+        let export = pack_extracted_session_archive_with_limits(
+            source.path(),
+            &session,
+            scratch.path(),
+            &mut archive,
+            (old.len() + expected.len()) as u64,
+            u64::MAX,
+        )
+        .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let report = restore_session_archive(
+            archive.as_slice(),
+            export.compressed_bytes,
+            session.framework_name(),
+            home.path(),
+        )
+        .unwrap();
+        assert!(report.restored);
+        let restored = home.path().join(&relative);
+        assert!(
+            fs::read(&restored).unwrap() == expected,
+            "wrong bytes for {fixture} at {prompt}"
+        );
+        probe(prompt, &restored);
+        expected = fs::read(restored).unwrap();
+    }
+}
+
+#[test]
 fn claude_uses_the_ordered_list_even_when_old_parent_links_are_detached() {
     let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
     let mut records = claude_preserved();
@@ -347,6 +439,8 @@ fn claude_refuses_incomplete_preserved_context_even_with_an_earlier_valid_cut() 
         (4, "/parentUuid", json!(REPLY)),
         (5, "/parentUuid", json!(missing)),
         (6, "/isCompactSummary", json!(false)),
+        (6, "/message/role", json!("assistant")),
+        (6, "/uuid", json!(REPLY)),
         (7, "/parentUuid", json!(DATE)),
         (7, "/uuid", json!(PROMPT)),
         // The result has the right tool ID but branches off before the call.
