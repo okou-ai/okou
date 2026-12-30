@@ -180,7 +180,22 @@ enum Command {
     Logout,
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn configure_allocator() {
+    // Keep glibc from dynamically inflating M_MMAP_THRESHOLD up to 32 MiB after
+    // transient multi-megabyte transfer buffers, which otherwise strands freed
+    // blocks inside per-thread arenas across Tokio workers.
+    const MMAP_THRESHOLD: libc::c_int = 128 * 1024;
+    // SAFETY: mallopt is valid at process startup before spawning threads, and
+    // setting M_MMAP_THRESHOLD disables glibc's dynamic threshold adjustment.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD);
+    }
+}
+
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    configure_allocator();
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(target_os = "macos")]
     if let Some(origin) = std::env::args()

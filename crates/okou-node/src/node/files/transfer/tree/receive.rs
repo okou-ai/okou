@@ -89,6 +89,78 @@ fn open_existing_child(
     Ok(wd)
 }
 
+// Owned, parent-less subtree attached to a parent's deferred_children once the
+// child leaves the traversal stack without copied files. Removing the upward
+// parent reference makes Arc cycles impossible when a transfer cancels or fails.
+struct DeferredSubtree {
+    path: PathBuf,
+    modified: std::time::SystemTime,
+    kind: DirKind,
+    mutated: bool,
+    deferred_links: Vec<DeferredLink>,
+    deferred_children: Vec<DeferredSubtree>,
+    state: DirState,
+}
+
+impl DeferredSubtree {
+    fn needs_finish(&self) -> bool {
+        match &self.kind {
+            DirKind::New { .. } => true,
+            DirKind::Existing { mtime_matches, .. } => !*mtime_matches || self.mutated,
+        }
+    }
+
+    fn finish(
+        self,
+        parent_path: &Path,
+        parent_wd: &WriteDirectory,
+        cancelled: &CancellationToken,
+        open_dirs: &AtomicUsize,
+    ) -> files::Result<()> {
+        native::check_active(cancelled)?;
+        let needs_finish = self.needs_finish();
+        let wd = match self.state {
+            DirState::Finished => return Ok(()),
+            DirState::Open(wd) => wd,
+            DirState::Unopened => {
+                check_location(parent_path, &parent_wd.handle)?;
+                let opened = match &self.kind {
+                    DirKind::New { mode } => {
+                        let leaf = self.path.file_name().ok_or(Error::PermissionDenied)?;
+                        let created = Arc::new(parent_wd.create_child(leaf, *mode)?);
+                        check_location(&self.path, &created.handle)?;
+                        created
+                    }
+                    DirKind::Existing { initial, .. } => {
+                        open_existing_child(parent_wd, &self.path, initial)?
+                    }
+                };
+                open_dirs.fetch_add(1, Ordering::Relaxed);
+                opened
+            }
+        };
+        for link in self.deferred_links {
+            native::check_active(cancelled)?;
+            check_location(&self.path, &wd.handle)?;
+            let name = link.path.file_name().ok_or(Error::PermissionDenied)?;
+            symlinkat(link.target.as_str(), &wd.handle, name)?;
+        }
+        for child in self.deferred_children {
+            native::check_active(cancelled)?;
+            child.finish(&self.path, &wd, cancelled, open_dirs)?;
+        }
+        native::check_active(cancelled)?;
+        open_dirs.fetch_sub(1, Ordering::Relaxed);
+        check_location(&self.path, &wd.handle)?;
+        if needs_finish {
+            wd.finish(self.modified)?;
+        } else if let DirKind::Existing { initial, .. } = &self.kind {
+            verify_existing_dir(initial, &wd.handle.metadata()?)?;
+        }
+        Ok(())
+    }
+}
+
 // New directories stay uncreated and existing mutated directories stay unopened
 // until a publication wave writes inside them or commit finishes empty/link-only
 // subtrees. Each directory stays pinned through all mutations and closes as soon
@@ -103,7 +175,7 @@ struct DeferredDir {
     pending_files: AtomicUsize,
     empty_depth: AtomicUsize,
     deferred_links: Mutex<Vec<DeferredLink>>,
-    deferred_children: Mutex<Vec<Arc<DeferredDir>>>,
+    deferred_children: Mutex<Vec<DeferredSubtree>>,
     state: Mutex<DirState>,
 }
 
@@ -216,11 +288,32 @@ impl DeferredDir {
             .push(DeferredLink { path, target });
     }
 
-    fn push_child(&self, child: Arc<Self>) {
+    fn push_child(&self, child: DeferredSubtree) {
         self.deferred_children
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(child);
+    }
+
+    fn into_subtree(self: Arc<Self>) -> files::Result<DeferredSubtree> {
+        let dir = Arc::into_inner(self).ok_or_else(|| {
+            Error::Internal("Deferred directory still has active references".into())
+        })?;
+        Ok(DeferredSubtree {
+            path: dir.path,
+            modified: dir.modified,
+            kind: dir.kind,
+            mutated: dir.mutated.into_inner(),
+            deferred_links: dir
+                .deferred_links
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner()),
+            deferred_children: dir
+                .deferred_children
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner()),
+            state: dir.state.into_inner().unwrap_or_else(|e| e.into_inner()),
+        })
     }
 
     fn unopened_chain(self: &Arc<Self>, seen: &HashSet<*const Self>) -> Vec<*const Self> {
@@ -385,7 +478,13 @@ impl DeferredDir {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()),
         );
-        if !links.is_empty() {
+        let children = std::mem::take(
+            &mut *self
+                .deferred_children
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        if !links.is_empty() || !children.is_empty() {
             let wd = self.materialize(cancelled, open_dirs)?;
             for link in links {
                 native::check_active(cancelled)?;
@@ -393,16 +492,10 @@ impl DeferredDir {
                 let name = link.path.file_name().ok_or(Error::PermissionDenied)?;
                 symlinkat(link.target.as_str(), &wd.handle, name)?;
             }
-        }
-        let children = std::mem::take(
-            &mut *self
-                .deferred_children
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        );
-        for child in children {
-            native::check_active(cancelled)?;
-            child.finish_self(cancelled, open_dirs)?;
+            for child in children {
+                native::check_active(cancelled)?;
+                child.finish(&self.path, &wd, cancelled, open_dirs)?;
+            }
         }
         native::check_active(cancelled)?;
         if self.needs_finish() {
@@ -974,6 +1067,12 @@ struct WindowPlan {
     unchanged_dirs: Vec<(PathBuf, fs::Metadata)>,
 }
 
+struct ReceiveContext<'a> {
+    caches: Option<&'a super::Caches>,
+    directory_limit: usize,
+    open_dirs: &'a Arc<AtomicUsize>,
+}
+
 impl Prepared {
     fn requests(&self) -> files::Result<Requests> {
         let mut requests = Requests::default();
@@ -1043,6 +1142,15 @@ impl Prepared {
 
         let prev_stack: HashSet<*const DeferredDir> =
             self.prev_stack.iter().map(Arc::as_ptr).collect();
+        let left_dirs: Vec<(Arc<DeferredDir>, bool)> = self
+            .left_dirs
+            .into_iter()
+            .map(|dir| {
+                let was_prev = prev_stack.contains(&Arc::as_ptr(&dir));
+                (dir, was_prev)
+            })
+            .collect();
+        drop(self.prev_stack);
         let on_stack: HashSet<*const DeferredDir> = stack_dirs.iter().map(Arc::as_ptr).collect();
         let mut file_bearing: HashSet<*const DeferredDir> = HashSet::new();
         for copy in &copies {
@@ -1066,7 +1174,7 @@ impl Prepared {
         let mut unchanged_dirs = Vec::new();
 
         // left_dirs is in post-order (children before parents).
-        for dir in self.left_dirs {
+        for (dir, was_prev) in left_dirs {
             if file_bearing.contains(&Arc::as_ptr(&dir)) {
                 if let DirParent::Dir(parent) = &dir.parent {
                     parent.pending_files.fetch_add(1, Ordering::Relaxed);
@@ -1097,7 +1205,7 @@ impl Prepared {
             // Leave before this window's first Copy file. Finish and close it
             // in the first commit before opening a new branch (matching the
             // sender's Leave verification boundary).
-            if (open || prev_stack.contains(&Arc::as_ptr(&dir))) && !copies.is_empty() {
+            if (open || was_prev) && !copies.is_empty() {
                 early_finish_dirs.push(dir);
                 continue;
             }
@@ -1105,7 +1213,7 @@ impl Prepared {
             match &dir.parent {
                 DirParent::Dir(parent) if !on_stack.contains(&Arc::as_ptr(parent)) => {
                     let parent = parent.clone();
-                    parent.push_child(dir);
+                    parent.push_child(dir.into_subtree()?);
                     parent
                         .empty_depth
                         .fetch_max(subtree_depth, Ordering::Relaxed);
@@ -1143,12 +1251,14 @@ impl Prepared {
     async fn transfer(
         mut self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-        caches: Option<&super::Caches>,
+        ctx: &ReceiveContext<'_>,
         stats: &mut Stats,
-        directory_limit: usize,
         stack_dirs: &[Arc<DeferredDir>],
-        open_dirs: &Arc<AtomicUsize>,
-    ) -> Result<(), TransferError> {
+        mut scratch: BlockScratch,
+    ) -> Result<BlockScratch, TransferError> {
+        let caches = ctx.caches;
+        let directory_limit = ctx.directory_limit;
+        let open_dirs = ctx.open_dirs;
         frame::write_json(io, &self.requests()?).await?;
         // Read every digest before treating further input as a premature payload.
         let mut comparisons = Vec::new();
@@ -1261,7 +1371,12 @@ impl Prepared {
                 } else {
                     let (mut data, encoded_len) = match prefetched.take() {
                         Some(block) => block,
-                        None => read_block(io, size as usize).await?,
+                        None => {
+                            let (data, encoded_len, returned) =
+                                read_block(io, size as usize, scratch).await?;
+                            scratch = returned;
+                            (data, encoded_len)
+                        }
                     };
                     stats.payload_bytes += encoded_len;
                     let files = batch
@@ -1313,7 +1428,7 @@ impl Prepared {
                 let (mut reader, mut writer) = tokio::io::split(&mut *io);
                 // Receiving a block never authorizes its publication. Finish
                 // and acknowledge this commit even if reading ahead fails.
-                let ((), received) = tokio::try_join!(
+                let ((), (returned, received)) = tokio::try_join!(
                     async {
                         commit.publish(caches, stats).await?;
                         frame::write_json(&mut writer, &stream::COMMITTED).await?;
@@ -1321,25 +1436,46 @@ impl Prepared {
                     },
                     async {
                         Ok::<_, TransferError>(if super::packed(next_size) {
-                            Some(read_block(&mut reader, next_size as usize).await)
+                            match read_block(&mut reader, next_size as usize, scratch).await {
+                                Ok((data, encoded_len, returned)) => {
+                                    (returned, Some(Ok((data, encoded_len))))
+                                }
+                                Err(err) => (BlockScratch::new(), Some(Err(err))),
+                            }
                         } else {
-                            None
+                            (scratch, None)
                         })
                     }
                 )?;
+                scratch = returned;
                 prefetched = received.transpose()?;
             } else {
                 commit.publish(caches, stats).await?;
             }
         }
-        Ok(())
+        Ok(scratch)
+    }
+}
+
+struct BlockScratch {
+    wire: Vec<u8>,
+    decompressor: Option<zstd::bulk::Decompressor<'static>>,
+}
+
+impl BlockScratch {
+    fn new() -> Self {
+        Self {
+            wire: Vec::new(),
+            decompressor: None,
+        }
     }
 }
 
 async fn read_block(
     io: &mut (impl AsyncRead + Unpin),
     expected: usize,
-) -> Result<(Bytes, u64), TransferError> {
+    mut scratch: BlockScratch,
+) -> Result<(Bytes, u64, BlockScratch), TransferError> {
     let size = if super::packed(expected as u64) {
         io.read_u32().await? as usize
     } else {
@@ -1348,18 +1484,37 @@ async fn read_block(
     if (size == 0 && expected != 0) || size > expected {
         return Err(Error::BadRequest("Invalid tree block size").into());
     }
-    let mut wire = vec![0; size];
-    io.read_exact(&mut wire).await?;
     if size == expected {
-        return Ok((wire.into(), size as u64));
+        let mut wire = vec![0; size];
+        io.read_exact(&mut wire).await?;
+        return Ok((wire.into(), size as u64, scratch));
     }
-    let bytes = tokio::task::spawn_blocking(move || zstd::bulk::decompress(&wire, expected))
-        .await
-        .map_err(io::Error::other)??;
+    if scratch.wire.len() < size {
+        scratch.wire.resize(size, 0);
+    }
+    let Some(buf) = scratch.wire.get_mut(..size) else {
+        return Err(io::Error::other("Wire transfer block buffer unavailable").into());
+    };
+    io.read_exact(buf).await?;
+    let (bytes, scratch) = tokio::task::spawn_blocking(move || {
+        let decompressor = match &mut scratch.decompressor {
+            Some(decompressor) => decompressor,
+            None => scratch
+                .decompressor
+                .insert(zstd::bulk::Decompressor::new()?),
+        };
+        let Some(wire) = scratch.wire.get(..size) else {
+            return Err(io::Error::other("Wire transfer block buffer unavailable"));
+        };
+        let bytes = decompressor.decompress(wire, expected)?;
+        Ok::<_, io::Error>((bytes, scratch))
+    })
+    .await
+    .map_err(io::Error::other)??;
     if bytes.len() != expected {
         return Err(Error::BadRequest("Incorrect tree block length").into());
     }
-    Ok((bytes.into(), size as u64))
+    Ok((bytes.into(), size as u64, scratch))
 }
 
 enum Pending {
@@ -1617,7 +1772,13 @@ async fn receive(
         names_size: 0,
     };
     let open_dirs = Arc::new(AtomicUsize::new(0));
+    let ctx = ReceiveContext {
+        caches,
+        directory_limit,
+        open_dirs: &open_dirs,
+    };
     let mut stats = Stats::default();
+    let mut scratch = BlockScratch::new();
     loop {
         let mut total = 0;
         let mut prepared = Prepared {
@@ -1654,15 +1815,8 @@ async fn receive(
         stats.manifest_windows += 1;
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
-        prepared
-            .transfer(
-                io,
-                caches,
-                &mut stats,
-                directory_limit,
-                &stack_dirs,
-                &open_dirs,
-            )
+        scratch = prepared
+            .transfer(io, &ctx, &mut stats, &stack_dirs, scratch)
             .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;
@@ -1689,4 +1843,153 @@ pub(super) async fn tree(
         let _ = frame::write_json(&mut io, &stream::Receipt::Failure { failed }).await;
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::UNIX_EPOCH;
+
+    fn attrs() -> FileAttributes {
+        FileAttributes {
+            modified: UNIX_EPOCH,
+            mode: Mode::RWXU,
+        }
+    }
+
+    #[test]
+    fn dropped_window_plan_releases_nested_deferred_directories_and_handles() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_path = tmp.path().join("root");
+        let existing_path = root_path.join("existing");
+        fs::create_dir_all(&existing_path).unwrap();
+
+        let root_parent = WriteDirectory::pin(&root_path).unwrap();
+        let root_wd = Arc::new(
+            root_parent
+                .open_child(root_path.file_name().unwrap(), None)
+                .unwrap(),
+        );
+        let existing_wd = Arc::new(
+            root_wd
+                .open_child(existing_path.file_name().unwrap(), None)
+                .unwrap(),
+        );
+        let open_dirs = AtomicUsize::new(0);
+        let root_offer = Offer {
+            stamp: Stamp {
+                size: 0,
+                mtime: 1_700_000_000,
+                mtime_ns: 0,
+            },
+            mode: 0o755,
+        };
+
+        // Case 1: empty/link-only nested chain attached to an open parent from prev_stack
+        // with no copied files, dropped before Commit::publish.
+        let weak_root_parent = Arc::downgrade(&root_parent);
+        let weak_root_wd = Arc::downgrade(&root_wd);
+        let weak_existing_wd = Arc::downgrade(&existing_wd);
+
+        let root = DeferredDir::existing(
+            DirParent::RootParent(root_parent),
+            root_path.clone(),
+            root_wd.handle.metadata().unwrap(),
+            root_offer,
+            Some(root_wd),
+            &open_dirs,
+        )
+        .unwrap();
+        let existing = DeferredDir::existing(
+            DirParent::Dir(root.clone()),
+            existing_path.clone(),
+            existing_wd.handle.metadata().unwrap(),
+            root_offer,
+            Some(existing_wd),
+            &open_dirs,
+        )
+        .unwrap();
+        let child = DeferredDir::new_dir(
+            DirParent::Dir(existing.clone()),
+            existing_path.join("empty"),
+            attrs(),
+        );
+        let grandchild = DeferredDir::new_dir(
+            DirParent::Dir(child.clone()),
+            existing_path.join("empty/leaf"),
+            attrs(),
+        );
+        grandchild.push_link(existing_path.join("empty/leaf/sym"), "target".into());
+
+        let weak_dirs = [
+            Arc::downgrade(&root),
+            Arc::downgrade(&existing),
+            Arc::downgrade(&child),
+            Arc::downgrade(&grandchild),
+        ];
+
+        let prepared = Prepared {
+            prev_stack: vec![root.clone(), existing.clone()],
+            files: Vec::new(),
+            skipped_links: Vec::new(),
+            root_links: Vec::new(),
+            left_dirs: vec![grandchild, child, existing, root],
+        };
+        let plan = prepared.build_plan(&[]).unwrap();
+        assert_eq!(plan.tail_dirs.len(), 1);
+        drop(plan);
+
+        assert!(weak_root_parent.upgrade().is_none());
+        assert!(weak_root_wd.upgrade().is_none());
+        assert!(weak_existing_wd.upgrade().is_none());
+        for weak in weak_dirs {
+            assert!(weak.upgrade().is_none());
+        }
+
+        // Case 2: deferred child chain attached to a file-bearing parent dropped
+        // before Pending::publish finishes its file.
+        let root_parent = WriteDirectory::pin(&root_path).unwrap();
+        let weak_root_parent = Arc::downgrade(&root_parent);
+        let parent = DeferredDir::new_dir(
+            DirParent::RootParent(root_parent),
+            tmp.path().join("new_root"),
+            attrs(),
+        );
+        let empty = DeferredDir::new_dir(
+            DirParent::Dir(parent.clone()),
+            tmp.path().join("new_root/empty"),
+            attrs(),
+        );
+        let deep = DeferredDir::new_dir(
+            DirParent::Dir(empty.clone()),
+            tmp.path().join("new_root/empty/deep"),
+            attrs(),
+        );
+        let weak_parent = Arc::downgrade(&parent);
+        let weak_empty = Arc::downgrade(&empty);
+        let weak_deep = Arc::downgrade(&deep);
+
+        let prepared = Prepared {
+            prev_stack: Vec::new(),
+            files: vec![PreparedFile::Active {
+                path: tmp.path().join("new_root/file"),
+                parent: FileParent::Dir(parent.clone()),
+                existing: None,
+                attrs: attrs(),
+                size: 4,
+                decision: Plan::Copy,
+            }],
+            skipped_links: Vec::new(),
+            root_links: Vec::new(),
+            left_dirs: vec![deep, empty, parent],
+        };
+        let plan = prepared.build_plan(&[]).unwrap();
+        assert_eq!(plan.copies.len(), 1);
+        drop(plan);
+
+        assert!(weak_root_parent.upgrade().is_none());
+        assert!(weak_parent.upgrade().is_none());
+        assert!(weak_empty.upgrade().is_none());
+        assert!(weak_deep.upgrade().is_none());
+    }
 }

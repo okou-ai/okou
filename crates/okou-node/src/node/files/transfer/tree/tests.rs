@@ -1948,3 +1948,92 @@ async fn raw_and_invalid_packed_blocks_respect_the_declared_file_length() {
         }
     }
 }
+
+#[tokio::test]
+async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_open_modes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dst = tmp.path().join("dst");
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (mut peer, io) = duplex(8192);
+    let send = async {
+        // Send a short single-frame window containing a nested empty/link-only
+        // subtree plus a file whose payload truncates before COMMIT.
+        frame::write_json(
+            &mut peer,
+            &vec![
+                directory("", 0o555),
+                directory("empty", 0o755),
+                directory("deep", 0o755),
+                json!({"link": ["sym", "target"]}),
+                json!("leave"),
+                json!("leave"),
+                file("part"),
+                json!("leave"),
+            ],
+        )
+        .await
+        .unwrap();
+        let req: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(req.copy, vec![0]);
+        // Drop the peer before sending payload/COMMIT to cancel after build_plan.
+        drop(peer);
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
+    assert!(result.is_err());
+    // Staging the single-file batch materialized `dst` with temporary owner-write
+    // access. Dropping the aborted plan must not be blocked by an Arc cycle from
+    // `empty`/`deep`, so WriteDirectory::drop must restore mode 0o555 and leave
+    // no staging file behind.
+    let mode = fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o555);
+    assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
+    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Also test aborting after a 0o555 directory has already been opened in an
+    // earlier window while window 2 has deferred nested empty subtrees.
+    let dst2 = tmp.path().join("dst2");
+    let dest2 = Target::pin(dst2.clone()).await.unwrap();
+    let (mut peer, io) = duplex(8192);
+    let send2 = async {
+        frame::write_json(&mut peer, &vec![directory("", 0o555), file("first")])
+            .await
+            .unwrap();
+        let req: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(req.copy, vec![0]);
+        peer.write_all(b"abc").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMITTED
+        );
+        // Window 2 attaches nested deferred subdirectories to the already-open
+        // 0o555 root, then disconnects before sending the file payload.
+        frame::write_json(
+            &mut peer,
+            &vec![
+                directory("empty", 0o755),
+                directory("deep", 0o755),
+                json!("leave"),
+                json!("leave"),
+                file("second"),
+                json!("leave"),
+            ],
+        )
+        .await
+        .unwrap();
+        let req: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(req.copy, vec![0]);
+        drop(peer);
+    };
+    let (result2, ()) = tokio::join!(receive::tree(io, dest2, None, MAX_DIRECTORIES), send2);
+    assert!(result2.is_err());
+    // The already-opened 0o555 root must have been dropped (not pinned by an
+    // Arc cycle), running WriteDirectory::drop and restoring mode 0o555.
+    let mode = fs::metadata(&dst2).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o555);
+    // Restore owner write so tempdir cleanup succeeds.
+    fs::set_permissions(&dst2, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(fs::read(dst2.join("first")).unwrap(), b"abc");
+}
