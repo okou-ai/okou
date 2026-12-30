@@ -26,14 +26,13 @@ export function WorkspacePanelToggle({
   const toggle = useSet(toggleWorkspacePanel$);
   const signal = useViewSignal();
   const action = useGet(chatPanelToggle$);
-  const enabled = useGet(desktopWorkspaceMode$);
   if (action !== (pressed ? "hide" : "show")) {
     return null;
   }
   const shortcut = shortcuts.toggleWorkspacePanel;
   return (
     <>
-      {enabled && !pressed && <PanelTabs menu />}
+      {!pressed && <PanelTabs menu />}
       <ShortcutTooltipGroup
         items={[
           {

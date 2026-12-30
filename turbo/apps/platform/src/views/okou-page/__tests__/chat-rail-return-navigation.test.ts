@@ -229,6 +229,7 @@ test("Cmd+Shift+B keeps the same side chat and history entry while folding and u
   });
   expect(editor).toBeInTheDocument();
   expect(location.pathname + location.search).toBe(path + "&pnl_collapsed=1");
+  expect(queryFastControl("button", "Panel tabs")).toBeNull();
   fireEvent.keyDown(document, { ...key, repeat: true });
   expect(pane).toHaveAttribute("hidden");
   fireEvent.keyDown(document, key);
@@ -264,6 +265,9 @@ test("A side chat offers only sharing, pinning and the panel toggle while the ma
   await waitFor(() => {
     expect(pane).toHaveAttribute("hidden");
   });
+  await expect(
+    findFastControl("button", "Panel tabs"),
+  ).resolves.toHaveTextContent("1");
   click(
     await findFastControl(
       "button",

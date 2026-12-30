@@ -8,7 +8,6 @@ import {
   type PanelTab,
 } from "../external/panel-tab-store.ts";
 import { sharedThreadPreview$ } from "../okou-page/workspace-directory-panel.ts";
-import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import {
   isNodeTab,
   isPanel,
@@ -41,7 +40,7 @@ function tabId(params: URLSearchParams) {
 const activePanelTab$ = computed((get) => {
   const params = get(panelRouteParams$);
   const icon = params.get("pnl_type");
-  if (!get(desktopWorkspaceMode$) || !get(panelSession$) || !isPanel(icon)) {
+  if (!get(panelSession$) || !isPanel(icon)) {
     return null;
   }
   const query = new URLSearchParams(params);
@@ -154,9 +153,6 @@ export const panelTabWrite$ = computed((get) => {
 });
 const savedPanelTabs$ = computed(async (get) => {
   const pending = get(pending$);
-  if (!get(desktopWorkspaceMode$)) {
-    return [];
-  }
   const owner = await get(currentWorkspaceIdentity$);
   await pending;
   return owner ? await readPanelTabs(owner) : [];
