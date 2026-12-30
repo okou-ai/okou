@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "コネクタを追加",
         "attention": "要確認",
+        "createMenu": "その他の作成オプション",
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
         "more": "{{name}} のその他のオプション",
+        "newConnector": "新しいコネクタ",
+        "newDevice": "新しいデバイス",
+        "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
         "searchChats": "チャットを検索",
@@ -1849,9 +1853,9 @@
         "newWorkflow": "新しいワークフロー",
         "okouSkill": "Okou スキル",
         "personalSkill": "個人スキル",
+        "projectSkill": "プロジェクトスキル",
         "showMore": "さらに {{total}} 件を表示",
-        "title": "ワークフロー",
-        "workspaceSkill": "ワークスペースのスキル"
+        "title": "ワークフロー"
       }
     },
     "computerUse": {
@@ -7230,13 +7234,6 @@
       },
       "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なスキル、またはサブエージェントになる可能性があります。"
     },
-    "onboarding": {
-      "sourcesFirst": {
-        "skills": {
-          "importedCopy": "非公開のスキルとしてインポートしました。"
-        }
-      }
-    },
     "settings": {
       "export": {
         "description": "{{assistantName}} のチャット、メモリー、指示、アクセス可能なスキルの指示をダウンロードします。",
@@ -7932,6 +7929,7 @@
       },
       "filter": "ワークフローを絞り込む",
       "filters": "フィルター",
+      "importedSkillCopy": "非公開のスキルとしてインポートしました。",
       "noResults": "一致するワークフローがありません",
       "noWorkflows": "ワークフローなし",
       "open": "{{title}} を開く",

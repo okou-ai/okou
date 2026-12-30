@@ -166,9 +166,13 @@ export function SkillImportCopyButton({
 }
 
 /** One skill the import wrote, as the row the workflow list would show. */
-function ImportedSkillRow({ skill }: { readonly skill: WorkflowSummary }) {
-  const { t } = useTranslation();
-
+function ImportedSkillRow({
+  skill,
+  importedCopy,
+}: {
+  readonly skill: WorkflowSummary;
+  readonly importedCopy: string;
+}) {
   return (
     <div className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
       <span
@@ -182,9 +186,7 @@ function ImportedSkillRow({ skill }: { readonly skill: WorkflowSummary }) {
           {skill.displayName ?? skill.name}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {t(($) => {
-            return $.onboarding.sourcesFirst.skills.importedCopy;
-          })}
+          {importedCopy}
         </span>
       </span>
       <Check size={16} className="shrink-0 text-emerald-600" />
@@ -196,10 +198,12 @@ function ImportedSkillRow({ skill }: { readonly skill: WorkflowSummary }) {
  * The authoritative results of this session, refreshed by server notifications.
  */
 function ImportedSkillList({
+  importedCopy,
   skills,
   scroll = false,
   compact = false,
 }: {
+  readonly importedCopy: string;
   readonly skills: readonly WorkflowSummary[];
   /** Keeps a long import to a few rows, scrolling within the list. */
   readonly scroll?: boolean;
@@ -243,7 +247,13 @@ function ImportedSkillList({
           )}
         >
           {skills.map((skill) => {
-            return <ImportedSkillRow key={skill.id} skill={skill} />;
+            return (
+              <ImportedSkillRow
+                key={skill.id}
+                skill={skill}
+                importedCopy={importedCopy}
+              />
+            );
           })}
         </div>
       )}
@@ -251,16 +261,20 @@ function ImportedSkillList({
   );
 }
 
-/** A failed result read must not look like an empty import. */
-function SkillImportResultsContent({
-  signals,
-  scroll = false,
-  compact = false,
-}: {
+interface SkillImportResultsProps {
+  readonly importedCopy: string;
   readonly signals: SkillImportSignals;
   readonly scroll?: boolean;
   readonly compact?: boolean;
-}) {
+}
+
+/** A failed result read must not look like an empty import. */
+function SkillImportResultsContent({
+  importedCopy,
+  signals,
+  scroll = false,
+  compact = false,
+}: SkillImportResultsProps) {
   const result = useLoadable(signals.imported$);
   const { t } = useTranslation();
   if (result.state === "hasError") {
@@ -286,27 +300,18 @@ function SkillImportResultsContent({
     );
   }
   return (
-    <ImportedSkillList skills={result.data} scroll={scroll} compact={compact} />
-  );
-}
-
-export function SkillImportResults({
-  signals,
-  scroll = false,
-  compact = false,
-}: {
-  readonly signals: SkillImportSignals;
-  readonly scroll?: boolean;
-  readonly compact?: boolean;
-}) {
-  const content = (
-    <SkillImportResultsContent
-      signals={signals}
+    <ImportedSkillList
+      importedCopy={importedCopy}
+      skills={result.data}
       scroll={scroll}
       compact={compact}
     />
   );
-  return compact ? (
+}
+
+export function SkillImportResults(props: SkillImportResultsProps) {
+  const content = <SkillImportResultsContent {...props} />;
+  return props.compact ? (
     <div className={surfaceVariants({ className: "p-5" })}>{content}</div>
   ) : (
     content

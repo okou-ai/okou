@@ -24,7 +24,10 @@ export interface WorkflowAutomationEventPolicy {
   readonly recordLastRunAt: boolean;
 }
 
-type TriggerRenderer = (payload: WorkflowAutomationEventPayload) => string;
+type TriggerRenderer = (
+  payload: WorkflowAutomationEventPayload,
+  item: "skill" | "workflow",
+) => string;
 type DisplayMessageRenderer = (
   payload: WorkflowAutomationEventPayload,
 ) => string;
@@ -404,8 +407,8 @@ const TRIGGER_RENDERERS: Readonly<
   "notion-page-content-updated": (payload) => {
     return renderNotionEvent(payload, "Notion page", "content was updated");
   },
-  "webhook-received": (payload) => {
-    return `signed workflow webhook received an HTTP POST at ${stringField(payload, "receivedAt")} (delivery ${stringField(payload, "deliveryId")}).`;
+  "webhook-received": (payload, item) => {
+    return `signed ${item} webhook received an HTTP POST at ${stringField(payload, "receivedAt")} (delivery ${stringField(payload, "deliveryId")}).`;
   },
   schedule: (payload) => {
     const scheduleType = stringField(payload, "scheduleType");
@@ -707,8 +710,12 @@ export function workflowAutomationDisplayMessage(
  */
 export function workflowAutomationAgentPrompt(
   context: WorkflowAutomationContext,
+  asSkills: boolean,
 ): string {
-  const trigger = TRIGGER_RENDERERS[context.eventType](context.event);
+  const trigger = TRIGGER_RENDERERS[context.eventType](
+    context.event,
+    asSkills ? "skill" : "workflow",
+  );
   const notes = AGENT_EVENT_CONTEXT[context.eventType];
   return [
     `/${context.workflowName}`,

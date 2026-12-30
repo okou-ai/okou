@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
+import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
@@ -47,6 +48,14 @@ export const desktopMenuChatList$ = computed((get) => {
   return get(storedChatListHidden$) ? "hidden" : "shown";
 });
 
+// Remote desktop and terminal sessions own their keyboard input.
+function sessionOwnsKeyboard(event: KeyboardEvent) {
+  return (
+    event.target instanceof HTMLCanvasElement ||
+    event.target instanceof HTMLTextAreaElement
+  );
+}
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
@@ -58,13 +67,21 @@ export const setupChatListShortcut$ = command(
     };
     const sectionBindings: GlobalShortcutBindings = {};
     for (const [index, section] of sidebarSections.entries()) {
-      sectionBindings["alt+" + String(index + 1)] = {
-        shouldHandle: canSwitch,
-        run: () => {
-          set(replaceSidebarSection$, section);
-          set(showChatSidebar$, signal);
-        },
+      const { alt, desktop } = sidebarSectionShortcuts(index);
+      const run = () => {
+        set(replaceSidebarSection$, section);
+        set(showChatSidebar$, signal);
       };
+      sectionBindings[alt] = { shouldHandle: canSwitch, run };
+      if (desktop) {
+        sectionBindings[desktop] = {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return canSwitch(event) && !sessionOwnsKeyboard(event);
+          },
+          run,
+        };
+      }
     }
     setupGlobalShortcut(
       {
@@ -175,9 +192,7 @@ export const setupGlobalKeyboardShortcuts$ = command(
             return (
               shouldHandleShortcutPress(event) &&
               !(event.ctrlKey && event.getModifierState("AltGraph")) &&
-              // Remote desktop and terminal sessions own their keyboard input.
-              !(event.target instanceof HTMLCanvasElement) &&
-              !(event.target instanceof HTMLTextAreaElement) &&
+              !sessionOwnsKeyboard(event) &&
               get(canTogglePanelPin$)
             );
           },

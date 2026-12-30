@@ -375,8 +375,8 @@ Notes:
 Models:
   Available in Settings: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}.
   GPT Image 2.6 Sunburst and Nano Banana 3 bill the provider-reported cost.
-  Qwen Image 3 bills per output image in two resolution tiers, split at
-  2,250,000 output pixels.
+  Where enabled, qwen-image-3.5 replaces qwen-image-3. It costs 8 credits per
+  input image plus 12 credits per output up to 2,250,000 pixels or 24 above.
 
 Options:
   Support for size, quality, background, format, and provider controls
@@ -395,7 +395,7 @@ Options:
     and 2160x3840. Custom sizes must have edges <= 3840px, both
     edges divisible by 16, long:short ratio <= 3:1, and total pixels
     between 655,360 and 8,294,400.
-    qwen-image-3 and flux-2-pro accept at most 4,194,304 total pixels.
+    Both Qwen models and flux-2-pro accept at most 4,194,304 total pixels.
   - Quality: low, medium, high, or auto. Low is fastest for drafts.
     GPT Image 2.6 Sunburst also accepts xhigh and max for more detailed output.
   - Nano Banana 3 supports 1K or 2K resolution presets (square output), auto,
@@ -408,15 +408,20 @@ Options:
     and FLUX 3.1 Image do not support transparent backgrounds.
     GPT Image 2.6 Sunburst supports transparent backgrounds with png or webp.
     Nano Banana 3 transparent backgrounds require png output.
-  - Format: png, jpeg, or webp for GPT Image, Nano Banana 3, and qwen-image-3.
+  - Format: png, jpeg, or webp for GPT Image, Nano Banana 3, and both Qwen models.
     Seedream 5.5 and FLUX 3.1 Image accept png or jpeg. Recraft returns SVG.
-  - fal-only controls: --seed and --safety-tolerance for supported fal models;
+    Qwen Image 3.5 supports transparent PNG or WebP output and accepts
+    --seed up to 2147483647. Prompts can contain up to 5,000 characters.
+  - fal controls: --seed and --safety-tolerance for supported fal models;
     --enhance-prompt for flux-pro-1.1. --compression and --moderation low are
     not supported on the fal-backed image path. Ideogram prompt expansion is
     disabled because Okou supplies the final prompt and expansion costs extra.
   - Image-to-image: pass --image-url to use the model's edit/reference path.
     GPT Image 2.6 Sunburst accepts up to 16 source images.
-    FLUX.2 Pro accepts up to 9, and qwen-image-3 accepts up to 3.
+    Qwen Image 3.5 accepts up to 10 reference images, FLUX.2 Pro up to 9,
+    and Qwen Image 3 up to 3. For iterative Qwen Image 3.5 edits, pass the
+    previous RGB result with --image-url and --input-fidelity high to preserve
+    unchanged areas. Omit high fidelity for transparent output.
     Flux Redux accepts --image-prompt-strength
     to override the provider default. Supported models accept --mask-image-url.
 

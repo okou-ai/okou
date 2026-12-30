@@ -13,6 +13,7 @@
     <string name="composer_slash_workflow">工作流程</string>
     <string name="composer_personal_skill">個人技能</string>
     <string name="composer_workspace_skill">工作區技能</string>
+    <string name="composer_project_skill">專案技能</string>
     <string name="composer_skills_loading">正在載入技能</string>
     <string name="composer_skills_failed">無法載入技能</string>
     <string name="composer_slash_no_match">找不到符合的工作流程或技能</string>

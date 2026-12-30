@@ -27,6 +27,20 @@ export interface ShortcutHint {
 
 export type Shortcuts = Record<ShortcutAction, ShortcutHint>;
 
+export function sidebarSectionShortcuts(index: number) {
+  const digit = index + 1;
+  // Browser tabs and standalone PWA chat rows already own Mod+number.
+  const desktop = window.okouDesktop ? `mod+${digit}` : "";
+  const modifier = shortcutPlatform() === "mac" ? "Meta" : "Control";
+  return {
+    alt: `alt+${digit}`,
+    desktop,
+    ariaKeyShortcuts: desktop
+      ? `${modifier}+${digit} Alt+${digit}`
+      : `Alt+${digit}`,
+  };
+}
+
 function ariaShortcut(binding: string) {
   if (!binding) {
     return undefined;

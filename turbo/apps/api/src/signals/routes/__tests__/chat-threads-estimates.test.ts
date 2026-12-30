@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { captureAblyPublications } from "./helpers/ably-publications";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
 
 describe("chat thread run estimates", () => {
@@ -90,6 +91,14 @@ describe("chat thread run estimates", () => {
       estimatedCredits: 59,
     },
     {
+      classification: { kind: "image", imageSize: "2048x2048" },
+      imageModel: "alibaba/qwen-image-3/text-to-image",
+      prompt: "Draw a 2048x2048 lighthouse using a saved Qwen selection",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 39,
+    },
+    {
       classification: { kind: "image", imageSize: "1536x1024" },
       imageModel: "fal-ai/flux-2-pro",
       prompt: "Draw a lighthouse at 1536x1024",
@@ -144,6 +153,13 @@ describe("chat thread run estimates", () => {
       mockClassifier(classification);
       const actor = await autoActor();
       await enableEstimates(actor);
+      if (imageModel === "alibaba/qwen-image-3/text-to-image" && actor.orgId) {
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId: actor.orgId },
+          { qwenImage35: true, runEstimate: true },
+        );
+      }
 
       const run = await fixture.sendChatRun(actor, {
         prompt,
