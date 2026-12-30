@@ -1,24 +1,16 @@
-import type { SendMode } from "@okouai/api-contracts/contracts/user-preferences";
-import { ToggleButton } from "@okouai/ui";
-import { useGet, useLastResolved, useLastLoadable } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
-import { Cpu, Keyboard } from "lucide-react";
+import { useLastResolved } from "ccstate-react";
+import { Cpu } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { userModels$ } from "../../../../../signals/external/user-models.ts";
 import { resolveModelFirstStoredUserSelection } from "../../../../../signals/okou-page/model-default-selection.ts";
 import { updateDefaultModelPreference$ } from "../../../../../signals/okou-page/settings/default-model-preference.ts";
-import { updateSendMode$ } from "../../../../../signals/okou-page/settings/send-mode-preference.ts";
-import { pageSignal$ } from "../../../../../signals/page-signal.ts";
-import { sendMode$ } from "../../../../../signals/send-mode.ts";
-import { detach, Reason } from "../../../../../signals/utils.ts";
 import {
   ModelProviderPicker,
   useExplicitModelSelectionChange,
 } from "../../model-provider-picker.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
-
-const SEND_OPTIONS: readonly SendMode[] = ["enter", "cmd-enter"];
+import { SendModePreference } from "../send-mode-preference.tsx";
 
 function DefaultModelPreference() {
   const { t } = useTranslation();
@@ -45,65 +37,6 @@ function DefaultModelPreference() {
         triggerClassName="h-9 w-full sm:w-[260px]"
         disabled={models === undefined || mutating}
       />
-    </PreferenceCardRow>
-  );
-}
-
-function SendModePreference() {
-  const { t } = useTranslation();
-  const prefsLoadable = useLastLoadable(sendMode$);
-  const current: SendMode =
-    prefsLoadable.state === "hasData" ? prefsLoadable.data : "enter";
-  const [saveLoadable, saveSendMode] = useLoadableSet(updateSendMode$);
-  const saving = saveLoadable.state === "loading";
-  const pageSignal = useGet(pageSignal$);
-
-  const handleChange = (value: SendMode) => {
-    detach(saveSendMode(value, pageSignal), Reason.DomCallback);
-  };
-
-  return (
-    <PreferenceCardRow
-      icon={Keyboard}
-      title={t(($) => {
-        return $.settings.preferences.send.title;
-      })}
-      description={
-        current === "enter"
-          ? t(($) => {
-              return $.settings.preferences.send.enterDescription;
-            })
-          : t(($) => {
-              return $.settings.preferences.send.cmdEnterDescription;
-            })
-      }
-    >
-      <div className="flex flex-wrap gap-2 shrink-0">
-        {SEND_OPTIONS.map((value) => {
-          const isActive = current === value;
-          const label =
-            value === "enter"
-              ? t(($) => {
-                  return $.settings.preferences.send.enter;
-                })
-              : t(($) => {
-                  return $.settings.preferences.send.cmdEnter;
-                });
-          return (
-            <ToggleButton
-              key={value}
-              type="button"
-              selected={isActive}
-              disabled={saving || prefsLoadable.state !== "hasData"}
-              onClick={() => {
-                handleChange(value);
-              }}
-            >
-              {label}
-            </ToggleButton>
-          );
-        })}
-      </div>
     </PreferenceCardRow>
   );
 }

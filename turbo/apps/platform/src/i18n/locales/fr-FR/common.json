@@ -6792,7 +6792,7 @@
     "shortcuts": {
       "archive": "Archiver ou désarchiver une discussion",
       "conflict": "Déjà utilisé pour « {{action}} ». Choisissez un autre raccourci.",
-      "description": "Sélectionnez un raccourci pour le modifier sous {{system}}. Le Web utilise toujours les valeurs par défaut.",
+      "description": "Choisissez comment envoyer vos messages. Les raccourcis personnalisés s’appliquent uniquement à l’application pour {{system}}.",
       "invalid": "Ce raccourci est réservé ou incompatible. Essayez une autre combinaison.",
       "modified": "Modifiés",
       "navigation": "Navigation",
@@ -6805,10 +6805,10 @@
       "resetTitle": "Réinitialiser tous les raccourcis sous {{system}} ?",
       "search": "Rechercher un raccourci",
       "sidebar": "Rechercher dans la barre latérale",
-      "title": "Raccourcis",
+      "title": "Clavier",
       "unassigned": "Non attribué",
       "unread": "Afficher les discussions non lues uniquement",
-      "web": "Le Web utilise les raccourcis par défaut. Installez Okou sur votre ordinateur pour les personnaliser."
+      "web": "Choisissez comment envoyer vos messages. Installez Okou sur votre ordinateur pour personnaliser les autres raccourcis."
     },
     "wallet": {
       "actionError": "Impossible de terminer cette action. Vérifie ta connexion, autorise les fenêtres pop-up et réessaie.",

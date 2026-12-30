@@ -6792,7 +6792,7 @@
     "shortcuts": {
       "archive": "Archivar o desarchivar el chat",
       "conflict": "Ya se usa para «{{action}}». Prueba otro atajo.",
-      "description": "Selecciona un atajo para cambiarlo en {{system}}. La web siempre usa los valores predeterminados.",
+      "description": "Elige cómo enviar mensajes. Los atajos personalizados solo se aplican en la aplicación para {{system}}.",
       "invalid": "Este atajo está reservado o no se admite. Prueba otra combinación.",
       "modified": "Modificados",
       "navigation": "Navegación",
@@ -6805,10 +6805,10 @@
       "resetTitle": "¿Restablecer todos los atajos de {{system}}?",
       "search": "Buscar atajos",
       "sidebar": "Buscar en la barra lateral",
-      "title": "Atajos",
+      "title": "Teclado",
       "unassigned": "Sin asignar",
       "unread": "Mostrar solo chats sin leer",
-      "web": "La web usa los atajos predeterminados. Instala Okou en tu ordenador para personalizarlos."
+      "web": "Elige cómo enviar mensajes. Instala Okou en tu ordenador para personalizar otros atajos."
     },
     "wallet": {
       "actionError": "No se pudo completar la acción. Comprueba la conexión, permite las ventanas emergentes e inténtalo de nuevo.",

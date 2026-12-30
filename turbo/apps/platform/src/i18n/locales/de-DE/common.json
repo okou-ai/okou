@@ -6734,7 +6734,7 @@
     "shortcuts": {
       "archive": "Chat archivieren oder wiederherstellen",
       "conflict": "Bereits für „{{action}}“ verwendet. Wähle ein anderes Kürzel.",
-      "description": "Wähle ein Tastenkürzel aus, um es für {{system}} zu ändern. Im Web gelten immer die Standardwerte.",
+      "description": "Wähle, wie du Nachrichten sendest. Eigene Tastenkürzel gelten nur in der App für {{system}}.",
       "invalid": "Dieses Kürzel ist reserviert oder wird nicht unterstützt. Wähle ein anderes.",
       "modified": "Geändert",
       "navigation": "Navigation",
@@ -6747,10 +6747,10 @@
       "resetTitle": "Alle Tastenkürzel für {{system}} zurücksetzen?",
       "search": "Tastenkürzel suchen",
       "sidebar": "Seitenleiste durchsuchen",
-      "title": "Tastenkürzel",
+      "title": "Tastatur",
       "unassigned": "Nicht zugewiesen",
       "unread": "Nur ungelesene Chats anzeigen",
-      "web": "Im Web gelten die Standardkürzel. Installiere Okou auf deinem Computer, um sie anzupassen."
+      "web": "Wähle, wie du Nachrichten sendest. Installiere Okou auf deinem Computer, um andere Tastenkürzel anzupassen."
     },
     "wallet": {
       "actionError": "Die Aktion konnte nicht abgeschlossen werden. Prüfe deine Verbindung, erlaube Pop-ups und versuche es erneut.",
