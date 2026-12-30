@@ -31,6 +31,7 @@ export interface WorkflowAutomationThreadModel {
 }
 
 interface WorkflowAutomationDetailsOptions {
+  readonly itemLabel?: string;
   readonly workflowRef?: string;
   readonly workflowId?: string;
   readonly threadModel?: WorkflowAutomationThreadModel;
@@ -576,7 +577,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
   if (automation.kind !== "schedule") {
     return {
       label: "Edit automation",
-      command: ["okou workflow automation update --help"],
+      command: [`okou ${workflowTerms.command} automation update --help`],
     };
   }
 
@@ -585,7 +586,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
       return {
         label: "Change schedule",
         command: [
-          "okou workflow automation update \\",
+          `okou ${workflowTerms.command} automation update \\`,
           `  ${automation.id} \\`,
           '  --expr "<cron-expression>" -z <timezone>',
         ],
@@ -594,7 +595,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
       return {
         label: "Change interval",
         command: [
-          "okou workflow automation update \\",
+          `okou ${workflowTerms.command} automation update \\`,
           `  ${automation.id} \\`,
           "  --every <duration>",
         ],
@@ -603,7 +604,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
       return {
         label: "Change run time",
         command: [
-          "okou workflow automation update \\",
+          `okou ${workflowTerms.command} automation update \\`,
           `  ${automation.id} \\`,
           '  --at "<iso-time>" -z <timezone>',
         ],
@@ -634,7 +635,7 @@ function printManagementCommands(
   console.log(chalk.bold("Manage with Okou CLI:"));
   console.log(`  Edit ${workflowTerms.noun}:`);
   printCommand([
-    `okou workflow edit ${options.workflowId} \\`,
+    `okou ${workflowTerms.command} edit ${options.workflowId} \\`,
     "  --instruction-file <path>",
   ]);
   console.log("");
@@ -643,12 +644,12 @@ function printManagementCommands(
   console.log("");
   console.log(`  ${statusAction.label}:`);
   printCommand([
-    `okou workflow automation ${statusAction.command} \\`,
+    `okou ${workflowTerms.command} automation ${statusAction.command} \\`,
     `  ${automation.id}`,
   ]);
   console.log("");
   console.log("  More automation options:");
-  printCommand(["okou workflow automation --help"]);
+  printCommand([`okou ${workflowTerms.command} automation --help`]);
 
   if (!automation.chatThreadId || !options.threadModel) {
     return;
@@ -772,7 +773,7 @@ export function printWorkflowAutomationDetails(
   console.log(`${"ID:".padEnd(14)}${automation.id}`);
   if (options?.workflowRef) {
     console.log(
-      `${`${workflowTerms.label}:`.padEnd(14)}${options.workflowRef}`,
+      `${`${options.itemLabel ?? workflowTerms.label}:`.padEnd(14)}${options.workflowRef}`,
     );
   }
   console.log(`${"Status:".padEnd(14)}${status}`);

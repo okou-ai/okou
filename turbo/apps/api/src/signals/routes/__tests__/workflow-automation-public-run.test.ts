@@ -1,3 +1,5 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
@@ -61,6 +63,9 @@ test(
     mockNow(requestedAt);
     const owner = await publicChatActor(context, { clockTime: requestedAt });
     const { actor } = owner;
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.WorkflowAsSkills]: true,
+    });
     const name = `release-agenda-${randomUUID().slice(0, 8)}`;
     const workflowId = await workflows.createWorkflow(actor, { name });
     const client = automations();
@@ -123,7 +128,7 @@ test(
         parts: expect.arrayContaining([
           expect.objectContaining({
             type: "text",
-            text: "A manual run of this workflow was requested.",
+            text: "A manual run was requested.",
           }),
         ]),
       },

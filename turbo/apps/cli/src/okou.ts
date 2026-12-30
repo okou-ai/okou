@@ -347,7 +347,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     },
   },
   {
-    name: "workflow",
+    name: workflowTerms.command,
     description: `Manage ${workflowTerms.noun}s`,
     load: async () => {
       return (await import("./commands/workflow")).workflowCommand;
@@ -513,7 +513,10 @@ async function loadRequestedCommand(
     return undefined;
   }
 
-  return COMMAND_DEFINITION_BY_NAME.get(name)?.load(argv);
+  // Accept both spellings while saved Skills, scripts and older clients migrate.
+  const key =
+    name === "skill" || name === "workflow" ? workflowTerms.command : name;
+  return COMMAND_DEFINITION_BY_NAME.get(key)?.load(argv);
 }
 
 export async function registerRequestedCommand(
@@ -599,7 +602,7 @@ export function buildHelpText(
       payload,
     ),
     "  Personal Instructions? okou instructions view",
-    `  Manage ${workflowTerms.noun}s?     okou workflow --help`,
+    `  Manage ${workflowTerms.noun}s?     okou ${workflowTerms.command} --help`,
     ...commandExampleIfVisible(
       "proactive",
       "  Proactive settings?    okou proactive --help",

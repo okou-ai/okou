@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { workspaceMcpOnly } from "../../lib/okou-env";
 import { Command, Option } from "commander";
 
@@ -56,7 +57,7 @@ Notes:
   - For the standard web email handoff, do not add a mail callback prompt
 ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its link instead of creating a second draft
   - Never assume the user sent it; verify the provider reports the email as sent (Gmail: the SENT label on the message in the original thread. Outlook: isDraft=false and sentDateTime on the immutable ID).
-  - For Gmail reply tracking check for existing automations first. Read okou workflow guide. Only after user agreement add a gmail-new-message trigger scoped to the correspondent and subject. Follow-ups remain drafts. This trigger does not monitor Outlook.`;
+  - For Gmail reply tracking check for existing automations first. Read okou ${workflowTerms.command} guide. Only after user agreement add a gmail-new-message trigger scoped to the correspondent and subject. Follow-ups remain drafts. This trigger does not monitor Outlook.`;
   })
   .action(
     withErrorHandler(

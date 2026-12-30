@@ -4,6 +4,7 @@ import { command, computed, state, type State } from "ccstate";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
 import { gmailTriggerId } from "@okouai/api-contracts/validators/gmail-trigger";
 import { accept } from "../../lib/accept.ts";
+import { workflowAsSkills$ } from "../external/feature-switch.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   authorizeGmail$,
@@ -34,6 +35,7 @@ function followupMessage(
   prompt: string,
   id: string,
   sourceEventId: string,
+  asSkills: boolean,
 ): UserMessageInputDocument {
   return {
     version: 1,
@@ -41,7 +43,7 @@ function followupMessage(
       { type: "text", text: prompt },
       {
         type: "additional_info",
-        text: `Gmail trigger ${id} was created for assistant message ${sourceEventId}. Verify with okou workflow automation show ${id}. Do not create another trigger.`,
+        text: `Gmail trigger ${id} was created for assistant message ${sourceEventId}. Verify with okou ${asSkills ? "skill" : "workflow"} automation show ${id}. Do not create another trigger.`,
       },
     ],
   };
@@ -174,7 +176,12 @@ function createGmailTriggerSignals(
             threadId,
             callbackPrompt: prompt,
             callbackIds: { clientEventId: id, chatThreadSortEventId: id },
-            userMessage: followupMessage(prompt, id, sourceEventId),
+            userMessage: followupMessage(
+              prompt,
+              id,
+              sourceEventId,
+              get(workflowAsSkills$),
+            ),
           },
           signal,
         );

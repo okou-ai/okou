@@ -109,12 +109,15 @@ function arrangeTrigger(
     mailbox: mailbox ?? undefined,
     created: false,
   };
-  const open = async (enabled = true) => {
+  const open = async (enabled = true, asSkills = false) => {
     await setupPage({
       context,
       path: RUN_PATH,
       host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+      featureSwitches: {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
+        [FeatureSwitchKey.WorkflowAsSkills]: asSkills,
+      },
     });
     await readyChat();
     await screen.findByText(/Watch invoices/u);
@@ -271,6 +274,7 @@ test.each([inbox, "other@example.com"])(
 test.each(["add", "cancel", "wrong", "retry"] as const)(
   "Gmail trigger approval only resumes after creating the reviewed trigger (%s)",
   async (scenario) => {
+    const asSkills = scenario === "add";
     const { open, card, triggerId, sourceEventId } = arrangeTrigger();
     const sourceId = crypto.randomUUID();
     const connectionId = crypto.randomUUID();
@@ -335,7 +339,7 @@ test.each(["add", "cancel", "wrong", "retry"] as const)(
       expect(body.threadId).toBe(RUN_THREAD_ID);
       expect(body.clientEventId).toBe(triggerId);
       expect(JSON.stringify(body.userMessage)).toContain(
-        "okou workflow automation show " + triggerId,
+        `okou ${asSkills ? "skill" : "workflow"} automation show ${triggerId}`,
       );
       callbacks.push(body.clientEventId ?? "");
       if (scenario === "retry" && callbacks.length === 1) {
@@ -345,7 +349,7 @@ test.each(["add", "cancel", "wrong", "retry"] as const)(
       }
       return respond(201, { threadId: RUN_THREAD_ID });
     });
-    await open();
+    await open(true, asSkills);
     const approve = await findButton("Connect and watch");
     await screen.findByText(inbox);
     await screen.findByText(/Subject contains.*Invoice/iu);
