@@ -836,7 +836,7 @@ const sendActionAnswer$ = command(
       }
       signal.throwIfAborted();
     }
-    await accept(
+    const receipt = await accept(
       get(apiClient$)(chatActionsContract).decide({
         params: { actionId },
         body: {
@@ -850,16 +850,29 @@ const sendActionAnswer$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return true;
+    const view = receipt.body;
+    if (
+      view.actionId !== actionId ||
+      view.threadId !== descriptor.threadId ||
+      view.request.actionType !== "mcp.elicitation" ||
+      view.request.arguments.elicitationId !== descriptor.requestId ||
+      (view.status !== "approved" && view.status !== "denied")
+    ) {
+      throw new Error("Unexpected tool decision receipt");
+    }
+    return view.status === "approved"
+      ? ("approved" as const)
+      : ("refused" as const);
   },
 );
 
+type Submission = boolean | "approved" | "refused";
 function sendOutcome(
   descriptor: ElicitationForm,
   prepareCallback$: ReturnType<
     typeof createElicitationCallbackSignals
   >["prepareCallback$"],
-  submitted$: ReturnType<typeof state<boolean>>,
+  submitted$: ReturnType<typeof state<Submission>>,
 ) {
   const { requestId, threadId } = descriptor;
   const performSendOutcome$ = command(
@@ -883,7 +896,7 @@ function sendOutcome(
         );
         signal.throwIfAborted();
         if (sent) {
-          set(submitted$, true);
+          set(submitted$, sent);
         }
         return;
       }
@@ -920,11 +933,18 @@ function createElicitationFormSignals(
   const draft = createElicitationDraftSignals(payload, chatQuestion);
   const { setFieldValue$, ...draftSignals } = draft;
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
-  const { savedDecision$, prepareCallback$, answerUnconfirmed$ } =
-    createElicitationCallbackSignals(descriptor, chatQuestion);
-  const submitted$ = state(false);
+  const {
+    savedDecision$: previousDecision$,
+    prepareCallback$,
+    answerUnconfirmed$,
+  } = createElicitationCallbackSignals(descriptor, chatQuestion);
+  const submitted$ = state<Submission>(false);
+  const savedDecision$ = computed((get) => {
+    const receipt = get(submitted$);
+    return typeof receipt === "string" ? receipt : get(previousDecision$);
+  });
   const answered$ = computed((get) => {
-    return get(submitted$) || get(answeredInTranscript$);
+    return Boolean(get(submitted$)) || get(answeredInTranscript$);
   });
   const locked$ = computed((get) => {
     return get(answered$) || get(inFlightActionState$) !== null;

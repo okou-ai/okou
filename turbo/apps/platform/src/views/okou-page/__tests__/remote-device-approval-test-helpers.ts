@@ -11,21 +11,6 @@ export const deviceId = "b0000000-0000-4000-8000-000000000001";
 export const runId = "c0000000-0000-4000-8000-000000000001";
 
 export function createRemoteDeviceApprovalHelpers(context: TestContext) {
-  function authorizationLink(
-    actionId: string,
-    reason = "Read the build log.",
-    callbackPrompt?: string,
-  ) {
-    const url = new URL(`http://localhost/chats/${context.resourceId}`);
-    url.searchParams.set("remoteConnectionApproval", deviceId);
-    url.searchParams.set("reason", reason);
-    url.searchParams.set("actionId", actionId);
-    if (callbackPrompt !== undefined) {
-      url.searchParams.set("callbackPrompt", callbackPrompt);
-    }
-    return url.href;
-  }
-
   function mockResourceHost() {
     const date = new Date(now()).toISOString();
     const host = computerUseHostSchema.parse({
@@ -56,5 +41,5 @@ export function createRemoteDeviceApprovalHelpers(context: TestContext) {
     };
   }
 
-  return { authorizationLink, mockResourceHost };
+  return { mockResourceHost };
 }

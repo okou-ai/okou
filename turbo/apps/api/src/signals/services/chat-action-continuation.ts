@@ -44,14 +44,14 @@ export function sourceQuery(
 
 // Re-resolve the installation, account and physical thread on the deciding
 // statement. A deleted route must not silently turn a Slack input into Web.
-function slackSource(row: ActionRow, contextId: string) {
+function slackSource(row: ActionRow, context: SQL) {
   return sql`SELECT s.* FROM ${chatSlackContext} s
  JOIN ${slackChatThreadRoutes} r ON r.chat_thread_id=s.chat_thread_id
  AND r.channel_id=s.channel_id AND r.thread_ts=coalesce(s.route_thread_ts,s.thread_ts) AND r.user_id=${row.userId}
  JOIN ${slackOrgConnections} c ON c.id=r.connection_id AND c.user_id=r.user_id AND c.slack_user_id=s.sender_user_id AND c.slack_workspace_id=s.workspace_id
  AND (c.org_id IS NULL OR c.org_id=${row.orgId})
  JOIN ${slackOrgInstallations} i ON i.slack_workspace_id=s.workspace_id AND i.bot_user_id=s.bot_user_id
- WHERE s.id=${contextId}::uuid AND s.chat_thread_id=${row.chatThreadId}::uuid
+ WHERE s.id=${context}::uuid AND s.chat_thread_id=${row.chatThreadId}::uuid
  AND EXISTS (SELECT 1 FROM (${sourceQuery(row)}) src WHERE src.context_type='slack' AND src.context_id=s.id)`;
 }
 
@@ -88,7 +88,12 @@ export const decisionWrite$ = command(
       ? (receipt?.id ?? uuidv5("chat-action-input", row.id))
       : null;
     const threadId = row.chatThreadId;
-    let guard = threadId ? sql`EXISTS (${sourceQuery(row)})` : sql`TRUE`;
+    // Even a decision with no follow-up must come from a live Slack route.
+    let guard = threadId
+      ? sql`EXISTS (SELECT 1 FROM (${sourceQuery(row)}) origin
+        WHERE origin.context_type <> 'slack'
+          OR EXISTS (${slackSource(row, sql`origin.context_id`)}))`
+      : sql`TRUE`;
     let continuation = sql.empty();
     if (eventId) {
       if (!threadId || !row.sourceInputEventId) {
@@ -114,7 +119,7 @@ export const decisionWrite$ = command(
         if (!source.id) {
           return;
         }
-        const route = slackSource(row, source.id);
+        const route = slackSource(row, sql`${source.id}`);
         guard = sql`EXISTS (${route})`;
         context = sql`action_slack AS (
       INSERT INTO ${chatSlackContext} (id,chat_thread_id,channel_id,workspace_id,message_ts,bot_user_id,message_text,sender_display_name,sender_user_id,channel_type,thread_ts,route_thread_ts,conversation_context,message_files,message_assets,mention_display_names)

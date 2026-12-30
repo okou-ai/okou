@@ -2299,7 +2299,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     readSchema: chatActionsContract.get.responses[200]
       .omit({ expiresAt: true })
       .extend({
-        request: object({ actionType: string() }),
+        request: object({
+          actionType: string(),
+          arguments: object({
+            draftId: string().optional(),
+            batchId: string().optional(),
+          }).optional(),
+        }),
         dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
           actions: array(
             object({ id: string(), durations: array(string()).optional() }),

@@ -263,9 +263,11 @@ export function ChatVideoPreviewButton({
  */
 export function MarkdownCardView({
   card,
+  occurrence = card,
   label,
 }: {
   card: MarkdownCardRef;
+  occurrence?: object;
   label?: string;
   children?: ReactNode;
 }) {
@@ -279,15 +281,16 @@ export function MarkdownCardView({
       />
     );
   }
-  return renderMarkdownActionCard(card);
+  return renderMarkdownActionCard(card, occurrence);
 }
 
 function renderMarkdownActionCard(
   card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
+  occurrence: object,
 ): ReactElement {
   switch (card.kind) {
     case "chat-action": {
-      return <ApprovalCard signals={card.signals} />;
+      return <ApprovalCard signals={card.signals} occurrence={occurrence} />;
     }
     case "unavailable-action": {
       return <UnavailableActionCard />;

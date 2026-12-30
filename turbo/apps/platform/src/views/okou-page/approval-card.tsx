@@ -1,3 +1,5 @@
+import { MailDraftCard } from "./mail-draft-card.tsx";
+import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import type { ChatActionDecision } from "@okouai/api-contracts/contracts/chat-actions";
@@ -65,13 +67,15 @@ function truncated(root: HTMLElement) {
 
 export function ApprovalCard({
   signals,
+  occurrence = signals,
 }: {
+  readonly occurrence?: object;
   readonly signals: ChatActionSignals;
 }) {
   const { t } = useTranslation();
-  const open = useGet(signals.details$);
-  const show = useSet(signals.setDetails$);
-  const state = useApproval(signals);
+  // Copies share the decision, but only the initiating card owns the modal.
+  const open = useGet(signals.details$) === occurrence;
+  const state = useApproval(signals, occurrence);
   const {
     pending,
     dialog,
@@ -84,6 +88,30 @@ export function ApprovalCard({
     decide,
     view,
   } = state;
+  const bindMail = useSet(signals.bindMail$);
+  const mail = useGet(signals.mail$);
+  if (
+    signals.threadId &&
+    view?.status === "pending" &&
+    view.request.actionType === "email.review"
+  ) {
+    return (
+      <div ref={bindMail}>
+        {mail &&
+          ("draft" in mail ? (
+            <MailDraftCard signals={mail.draft} />
+          ) : (
+            <MailDraftBatchCard signals={mail.batch}>
+              <span role="status">
+                {t(($) => {
+                  return $.chat.approval.unavailable;
+                })}
+              </span>
+            </MailDraftBatchCard>
+          ))}
+      </div>
+    );
+  }
   const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
@@ -115,7 +143,7 @@ export function ApprovalCard({
           <ApprovalControls signals={signals} state={state} />
         </ChatActionCardBody>
       </ChatActionCard>
-      <Dialog open={open} onOpenChange={show}>
+      <Dialog open={open} onOpenChange={state.show}>
         <DialogContent maxWidth="md">
           <DialogHeader>
             <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
@@ -123,7 +151,7 @@ export function ApprovalCard({
               {dialog?.description ?? description}
             </DialogDescription>
           </DialogHeader>
-          <ul className="max-h-72 space-y-2 overflow-auto text-sm wrap-anywhere">
+          <ul className="space-y-2 text-sm wrap-anywhere">
             {dialog?.details.map((detail) => {
               return <li key={detail}>{detail}</li>;
             })}
@@ -176,7 +204,7 @@ function ApprovalControls({
 }) {
   const { t } = useTranslation();
   const { pending, dialog, approve, handoff, allow, changed, view } = state;
-  const show = useSet(signals.setDetails$);
+  const { show } = state;
   const signal = useViewSignal();
   const watchReturn = useSet(signals.watchReturn$);
   if (view?.request.actionType === "connector.authorize") {
@@ -236,7 +264,13 @@ function ApprovalControls({
         </Button>
       )}
       {view?.status === "pending" && !approve && !handoff && (
-        <a className={buttonVariants()} href={signals.originalUrl}>
+        <a
+          className={buttonVariants()}
+          href={signals.originalUrl}
+          onClick={() => {
+            watchReturn(signal);
+          }}
+        >
           {t(($) => {
             return $.chat.approval.review;
           })}
@@ -246,7 +280,11 @@ function ApprovalControls({
   );
 }
 
-function useApproval(signals: ChatActionSignals) {
+function useApproval(signals: ChatActionSignals, surface: object) {
+  const setDetails = useSet(signals.setDetails$);
+  function show(open: boolean) {
+    setDetails(surface, open);
+  }
   const { t } = useTranslation();
   const load = useLoadable(signals.view$);
   const selected = useGet(signals.selected$);
@@ -254,7 +292,8 @@ function useApproval(signals: ChatActionSignals) {
   const changed = useGet(signals.changed$);
   const [operation, submit] = useLoadableSet(signals.submit$);
   const signal = useViewSignal();
-  const pending = operation.state === "loading";
+  const saving = useGet(signals.saving$);
+  const pending = saving || operation.state === "loading";
   const view = load.state === "hasData" ? load.data : null;
   const dialog = view?.dialog;
   const approve = dialog?.actions.find((action) => {
@@ -310,7 +349,7 @@ function useApproval(signals: ChatActionSignals) {
           : "");
   function decide(choice: ChatActionDecision) {
     if (!pending) {
-      detach(submit(choice, signal), Reason.DomCallback);
+      detach(submit(choice, surface, signal), Reason.DomCallback);
     }
   }
   const allow =
@@ -340,6 +379,7 @@ function useApproval(signals: ChatActionSignals) {
       </Button>
     ));
   return {
+    show,
     canDeny,
     pending,
     dialog,

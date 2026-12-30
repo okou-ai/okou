@@ -19,7 +19,30 @@ public struct ChatActionView: Sendable, Decodable {
     public let actions: [Option]
   }
 
-  struct Request: Sendable, Decodable { let actionType: String }
+  struct Request: Sendable, Decodable {
+    struct Arguments: Sendable, Decodable {
+      let draftId: UUID?
+      let batchId: UUID?
+    }
+    let actionType: String
+    let arguments: Arguments?
+  }
+
+  public enum MailReview: Sendable {
+    case draft(String)
+    case batch(String)
+  }
+
+  public var mailReview: MailReview? {
+    guard request.actionType == "email.review", status == "pending",
+      let arguments = request.arguments
+    else { return nil }
+    switch (arguments.draftId, arguments.batchId) {
+    case (.some(let id), nil): return .draft(id.uuidString.lowercased())
+    case (nil, .some(let id)): return .batch(id.uuidString.lowercased())
+    default: return nil
+    }
+  }
   let actionId: UUID
   let schemaVersion: Int
   let threadId: UUID?

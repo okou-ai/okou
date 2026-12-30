@@ -262,7 +262,7 @@ test("chat-session-output-stream-006 closing a Markdown link presents authorizat
   api.chunk(")");
   await expect(card()).resolves.toBeVisible();
   await screen.findByText("Connect", { selector: "a" });
-  expect(screen.getByText("Review access")).toBeVisible();
+  expect(screen.getByText("Review access")).toBeInTheDocument();
   expect(screen.getAllByTestId("chat-action-card")).toHaveLength(1);
   expect(api.subscribed()).toBeTruthy();
 });

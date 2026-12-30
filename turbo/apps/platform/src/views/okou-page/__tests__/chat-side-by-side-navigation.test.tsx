@@ -1,3 +1,4 @@
+import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import { test, expect } from "vitest";
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -382,7 +383,8 @@ test("Explain unavailable email cards in a conversation", async () => {
     }
     return respond(200, {
       mailDraftId: params.mailDraftId,
-      mailDraftUrl: `https://app.okou.ai/mail/drafts/${params.mailDraftId}`,
+      mailDraftUrl:
+        "https://app.okou.ai/actions/" + params.mailDraftId.toLowerCase(),
       mailDraft: draft,
     });
   });
@@ -391,9 +393,9 @@ test("Explain unavailable email cards in a conversation", async () => {
       [
         "Both emails from earlier:",
         "",
-        `https://app.okou.ai/mail/drafts/${DELETED_ID}`,
+        mailUrl(context, DELETED_ID),
         "",
-        `https://app.okou.ai/mail/drafts/${RECONNECT_ID}`,
+        mailUrl(context, RECONNECT_ID),
       ].join("\n"),
     ),
   });

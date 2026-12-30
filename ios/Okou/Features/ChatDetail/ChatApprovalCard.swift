@@ -5,6 +5,7 @@ struct ChatApprovalCard: View {
   let api: ChatActionClient
   let url: URL
   let loadsState: Bool
+  let approvals: ApprovalCardRegistry
   @Environment(\.scenePhase) private var scenePhase
   @State private var icon: ChatConnectorConfirmationIcon?
   @ScaledMetric(relativeTo: .body) private var side = OkouIconSize.inline
@@ -43,7 +44,16 @@ struct ChatApprovalCard: View {
 
   var body: some View {
     Group {
-      if let view, view.isConnectorAuthorization {
+      if let mail = view?.mailReview {
+        switch mail {
+        case .draft(let id):
+          MailDraftCard(store: approvals.mailDraft(id), loadsState: loadsState)
+        case .batch(let id):
+          MailDraftBatchEntry(
+            action: ChatMailDraftBatchAction(batchID: id, url: url),
+            approvals: approvals, loadsState: loadsState)
+        }
+      } else if let view, view.isConnectorAuthorization {
         if view.status == "pending" {
           Link(destination: url) {
             ChatCardSummary(
@@ -62,10 +72,10 @@ struct ChatApprovalCard: View {
     }
     .task(id: loadsState) { if loadsState { await refresh() } }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active, loadsState, view?.isConnectorAuthorization == true,
+      if phase == .active, loadsState, !busy,
         view?.status == "pending"
       {
-        Task { await refresh() }
+        Task { await refresh(onReturn: true) }
       }
     }
   }
@@ -128,10 +138,11 @@ struct ChatApprovalCard: View {
     }
   }
 
-  private func refresh() async {
+  private func refresh(onReturn: Bool = false) async {
     do {
       let current = try await api.read()
       try Task.checkCancellation()
+      if onReturn && (busy || view?.status != "pending") { return }
       errorMessage = nil
       view = current
       selected = nil
@@ -142,6 +153,7 @@ struct ChatApprovalCard: View {
       }
     } catch {
       guard !Task.isCancelled else { return }
+      if onReturn && (busy || view?.status != "pending") { return }
       view = nil
       errorMessage = String(localized: "Unable to load this request.")
     }

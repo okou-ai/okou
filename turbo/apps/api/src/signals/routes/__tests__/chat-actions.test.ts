@@ -1,3 +1,8 @@
+import {
+  createConnectorBddApi,
+  mockSlackConnectorOAuth,
+} from "./helpers/api-bdd-connectors";
+import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
@@ -287,4 +292,87 @@ test("accepts only the authenticated connection matching the requested service",
   await expect(status(other)).resolves.toBe("pending");
   await connect(id);
   await expect(status(id)).resolves.toBe("completed");
+});
+
+test("a connector permission batch grants only missing scopes and preserves the earlier expiry on replay", async () => {
+  mockEnv("CHAT_ACTIONS_ENABLED", "true");
+  const actor = createBddApi(context).user();
+  const connectors = createConnectorBddApi(context);
+  mockSlackConnectorOAuth();
+  const started = await connectors.startOauth(actor, "slack", "oauth");
+  const state = new URL(started.authorizationUrl).searchParams.get("state");
+  if (!state) {
+    throw new Error("Missing Slack OAuth state");
+  }
+  const saved = await connectors.completeOauthCallbackResult("slack", {
+    state,
+    code: randomUUID(),
+  });
+  expect(saved.body.status).toBe("success");
+  const access = createChatConnectorAccessApi(context);
+  const account = { kind: "builtin", connectorSlug: "slack" } as const;
+  await access.applyPermissions(actor, {
+    target: account,
+    mode: "patch",
+    grants: [{ permission: "chat:write", action: "allow", expiresIn: "24h" }],
+  });
+  const before = await access.readPermissions(actor, account);
+  const client = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const create = (permission: string) => {
+    return client.create({
+      headers,
+      body: {
+        schemaVersion: 1,
+        request: {
+          actionType: "connector.permission",
+          arguments: {
+            items: [
+              { connectorSlug: "slack", permission: "chat:write" },
+              { connectorSlug: "slack", permission },
+            ],
+          },
+        },
+      },
+    });
+  };
+  await accept(create("slack:not-a-permission"), [409]);
+  const created = await accept(create("conversations:read"), [201]);
+  const params = { actionId: created.body.actionId };
+  const review = await accept(client.get({ headers, params }), [200]);
+  expect(review.body.dialog).toMatchObject({
+    reviewRequired: true,
+    details: ["slack · chat:write", "slack · conversations:read"],
+  });
+  await expect(access.readPermissions(actor, account)).resolves.toStrictEqual(
+    before,
+  );
+  const approve = () => {
+    return accept(
+      client.decide({
+        headers,
+        params,
+        body: { choice: "approve", duration: "1h" },
+      }),
+      [200],
+    );
+  };
+  await Promise.all([approve(), approve()]);
+  const granted = await access.readPermissions(actor, account);
+  expect(granted.grants).toHaveLength(2);
+  expect(granted.grants).toStrictEqual(
+    expect.arrayContaining([
+      ...before.grants,
+      {
+        permission: "conversations:read",
+        action: "allow",
+        expiresAt: expect.any(String),
+      },
+    ]),
+  );
+  await approve();
+  await expect(access.readPermissions(actor, account)).resolves.toStrictEqual(
+    granted,
+  );
 });

@@ -101,6 +101,10 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
     }
 }
 
+internal fun allowNativeApproval(actionType: String): Boolean =
+    financialActions != null ||
+        actionType !in setOf("bank.access", "wallet.approval", "wallet.connect")
+
 @Composable
 internal fun ApprovalCard(
     action: ExternalConversationActionBlock.Approval,
@@ -108,6 +112,7 @@ internal fun ApprovalCard(
     modifier: Modifier,
     links: ConversationLinkActions?,
     focusKey: String,
+    unavailable: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val browser = LocalUriHandler.current
@@ -126,24 +131,33 @@ internal fun ApprovalCard(
         current = next
         selected = null
     }
-    suspend fun refresh() {
+    suspend fun refresh(onReturn: Boolean = false) {
         try {
-            update(service.read(action.id))
+            val next = service.read(action.id)
+            if (onReturn && (busy || current?.status != ChatActionViewStatus.PENDING)) return
+            update(next)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
+            if (onReturn && (busy || current?.status != ChatActionViewStatus.PENDING)) return
             current = null
             error = R.string.chat_approval_unavailable
         }
     }
     val resumed = rememberDestinationResumed()
     LaunchedEffect(action, service, resumed) {
-        if (resumed && (current == null || current?.request?.actionType == "connector.authorize")) {
+        if (
+            resumed && !busy && (current == null || current?.status == ChatActionViewStatus.PENDING)
+        ) {
             error = null
-            refresh()
+            refresh(onReturn = current != null)
         }
     }
     val view = current
+    if (view != null && !allowNativeApproval(view.request.actionType)) {
+        unavailable()
+        return
+    }
     val status =
         when (view?.status) {
             ChatActionViewStatus.APPROVED ->
@@ -158,6 +172,23 @@ internal fun ApprovalCard(
         }
     val description =
         (error ?: status)?.let { stringResource(it) } ?: view?.dialog?.description.orEmpty()
+    if (
+        view?.request?.actionType == "email.review" && view.status == ChatActionViewStatus.PENDING
+    ) {
+        val args = view.request.arguments
+        val draft = args?.draftId
+        val batch = args?.batchId
+        val review =
+            when {
+                draft != null && batch == null -> MailReviewLink.Single(draft)
+                batch != null && draft == null -> MailReviewLink.Batch(batch)
+                else -> null
+            }
+        if (review != null) {
+            VerifiedMailCard(action, review, links, focusKey, modifier, unavailable)
+            return
+        }
+    }
     if (view?.request?.actionType == "connector.authorize") {
         val pending = view.status == ChatActionViewStatus.PENDING
         val target =

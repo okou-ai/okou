@@ -779,7 +779,20 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       [201],
     );
     const params = { actionId: created.body.actionId };
-    await accept(actions.get({ headers: userHeaders, params }), [200]);
+    const read = await accept(
+      actions.get({ headers: userHeaders, params }),
+      [200],
+    );
+    expect(read.body.dialog.reviewRequired).toBeTruthy();
+    expect(read.body.dialog.details).toStrictEqual(
+      expect.arrayContaining([
+        memberEmail,
+        "Remaining resets: 2",
+        "5h remaining: 0%",
+        "Weekly remaining: 70%",
+      ]),
+    );
+    expect(read.body.dialog.details.join(" ")).not.toContain(run.id);
     expect(consumed).toBe(0);
     const decide = () => {
       return accept(

@@ -161,7 +161,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {
+    fun imagesInHistoricalLinksOpenOnlyTheImageWithoutAnApproval() {
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
         val pngBytes = testPngBytes()
         val openedImages = mutableListOf<String>()
@@ -210,7 +210,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     links = recordLinks(),
                     scrollable = true,
                 )
-                assertUnavailableCards(3)
+                assertUnavailableCards(0)
                 assertDisplayed(partialText("Approve"), partialText("now"))
                 val bannerImage =
                     hasContentDescription("Banner", substring = true) and hasClickAction()

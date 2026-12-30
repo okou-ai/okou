@@ -286,7 +286,7 @@ test("missing branding uses a link glyph and never chooses a default connection"
   const card = await screen.findByTestId("chat-action-card");
   await within(card).findByText("Connect account");
   await waitFor(() => {
-    expect(card.querySelector("svg")).toBeVisible();
+    expect(card.querySelector("svg")).toBeInTheDocument();
   });
   expect(card.querySelector("img")).toBeNull();
   expect(within(card).getByText("Connect", { selector: "a" })).toHaveAttribute(

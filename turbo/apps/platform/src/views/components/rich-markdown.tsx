@@ -1068,7 +1068,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
         data-markdown-ui
         className="@container my-1.5"
       >
-        <MarkdownCardView card={data.card}>{children}</MarkdownCardView>
+        <MarkdownCardView card={data.card} occurrence={data}>
+          {children}
+        </MarkdownCardView>
       </div>
     );
   }

@@ -167,8 +167,9 @@ internal fun ExternalConversationCard(
     when (action) {
         is ExternalConversationActionBlock.Approval -> {
             val service = LocalConversationActionCards.current?.approvals
-            if (service != null) ApprovalCard(action, service, modifier, links, cardFocusKey)
-            else inlineText()
+            if (service != null)
+                ApprovalCard(action, service, modifier, links, cardFocusKey, inlineText)
+            else ConversationActionWithoutModel(modifier)
         }
         is ExternalConversationActionBlock.RemoteDevice ->
             RemoteDeviceConversationCard(action.request, modifier)
@@ -197,31 +198,52 @@ internal fun ExternalConversationCard(
             GmailTriggerCard(action.request, modifier)
         is ExternalConversationActionBlock.BrowserUserAction ->
             BrowserUserActionConversationCard(action.request, modifier)
-        is ExternalConversationActionBlock.Mail -> {
-            val link = conversationLink(action.originalUrl)
-            MailReviewCard(
-                review = action.review,
-                model = LocalConversationActionCards.current?.mailDrafts,
-                canOpen = link != null && links?.canOpen(link) == true,
-                onOpen = { if (link != null) links?.open(link, cardFocusKey) },
-                focusKey = cardFocusKey,
-                restoreFocusKey = links?.restoreKey,
-                onFocusRestored = { links?.restored() },
-                modifier = modifier,
-                renderProviderMark = { mark, size ->
-                    val providerMark =
-                        checkNotNull(mark as? ConnectorMailProviderMark) {
-                            "Unexpected MailProviderMark: ${mark::class.qualifiedName}"
-                        }
-                    ConnectorMark(providerMark.icon, size) {
-                        Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(size))
-                    }
-                },
-                unavailable = inlineText,
-            )
-        }
         else -> inlineText()
     }
+}
+
+@Composable
+internal fun VerifiedMailCard(
+    action: ExternalConversationActionBlock.Approval,
+    review: MailReviewLink,
+    links: ConversationLinkActions?,
+    cardFocusKey: String,
+    modifier: Modifier,
+    inlineText: @Composable () -> Unit,
+) {
+    val cards = LocalConversationActionCards.current
+    val link = conversationLink(action.originalUrl)
+    MailReviewCard(
+        review = review,
+        model = cards?.mailDrafts,
+        canOpen = cards?.mailDrafts != null && link != null,
+        onOpen = {
+            if (link != null) {
+                cards?.showMailReview(
+                    ConversationCardOverlay.MailReview(
+                        review,
+                        link,
+                        ConversationLinkSource(cardFocusKey, null),
+                        action.threadId,
+                    ),
+                )
+            }
+        },
+        focusKey = cardFocusKey,
+        restoreFocusKey = links?.restoreKey,
+        onFocusRestored = { links?.restored() },
+        modifier = modifier,
+        renderProviderMark = { mark, size ->
+            val providerMark =
+                checkNotNull(mark as? ConnectorMailProviderMark) {
+                    "Unexpected MailProviderMark: ${mark::class.qualifiedName}"
+                }
+            ConnectorMark(providerMark.icon, size) {
+                Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(size))
+            }
+        },
+        unavailable = inlineText,
+    )
 }
 
 internal fun connectorConversationId(

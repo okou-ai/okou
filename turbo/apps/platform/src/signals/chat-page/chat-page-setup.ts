@@ -68,7 +68,9 @@ const internalSetupChatPage$ = command(
 
     const hash = get(hash$);
     const initialEventId = chatEventIdFromHash(hash);
-    if (hash && !initialEventId) {
+    // Leave ordinary document anchors alone. Unsupported fragment routes with
+    // parameters must never open a chat or start an approval.
+    if (hash.includes("?") && !initialEventId) {
       set(updatePage$, createElement(NotFoundPage), "standalone");
       await set(hideAppSkeleton$, signal);
       return;

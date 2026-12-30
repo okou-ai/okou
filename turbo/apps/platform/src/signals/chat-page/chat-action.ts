@@ -1,7 +1,16 @@
+import { onRef } from "../utils.ts";
+import {
+  createMailDraftCardSignalsRegistry,
+  type MailDraftSignals,
+} from "./mail-draft.ts";
+import {
+  createMailDraftBatchCardSignalsRegistry,
+  type MailDraftBatchSignals,
+} from "./mail-draft-batch.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed, type Command } from "ccstate";
 import { isChatActionLocation } from "../integration-continuation.ts";
 import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
 import {
@@ -77,6 +86,9 @@ function openHandoff(
   }
   if (
     decision.choice !== "open" ||
+    (view.request.actionType !== "wallet.approval" &&
+      view.request.actionType !== "wallet.connect") ||
+    target.port !== "" ||
     target.protocol !== "https:" ||
     target.username ||
     target.password ||
@@ -91,29 +103,59 @@ function openHandoff(
   location.assign(target.href);
 }
 
-export function createChatActionSignals(descriptor: ActionDescriptor) {
-  const { actionId } = descriptor;
-  const params = { actionId };
-  const saved$ = state<ChatActionView | null>(null);
-  const selected$ = state<ComputerAccessDuration | undefined>(undefined);
-  const details$ = state(false);
-  const changed$ = state(false);
-  const reload$ = state(0);
-  const view$ = computed(async (get) => {
-    const saved = get(saved$);
-    if (saved) {
-      return saved;
-    }
-    get(reload$);
-    const response = await accept(
-      get(apiClient$)(chatActionsContract).get({ params }),
-      [200, 404],
-    );
-    return response.status === 200
-      ? validateAction(descriptor, response.body)
-      : null;
-  });
-  const icon$ = computed(async (get) => {
+// Only a resolved email request can attach the dedicated review UI. The
+// document URL stays the action URL. Draft IDs never come from Markdown.
+type Review = { draft: MailDraftSignals } | { batch: MailDraftBatchSignals };
+
+function createMailReview(
+  descriptor: ActionDescriptor,
+  view$: Computed<Promise<ChatActionView | null>>,
+) {
+  const mail$ = state<Review | null>(null);
+  const bindMail$ = onRef(
+    command(
+      async ({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
+        const view = await get(view$);
+        signal.throwIfAborted();
+        if (
+          !descriptor.threadId ||
+          view?.status !== "pending" ||
+          view.request.actionType !== "email.review"
+        ) {
+          return;
+        }
+        const args = view.request.arguments;
+        const drafts = createMailDraftCardSignalsRegistry(descriptor.threadId);
+        if ("batchId" in args) {
+          const batches = createMailDraftBatchCardSignalsRegistry(
+            descriptor.threadId,
+            drafts,
+          );
+          const batch = set(batches.register$, args.batchId);
+          set(batches.subscribe$, signal);
+          set(mail$, { batch });
+        } else {
+          const draft = set(drafts.register$, {
+            mailDraftId: args.draftId,
+            originalUrl: descriptor.originalUrl,
+            href: descriptor.originalUrl,
+          });
+          set(drafts.subscribe$, signal);
+          set(mail$, { draft });
+        }
+      },
+    ),
+  );
+  return {
+    bindMail$,
+    mail$: computed((get) => {
+      return get(mail$);
+    }),
+  };
+}
+
+function createApprovalIcon(view$: Computed<Promise<ChatActionView | null>>) {
+  return computed(async (get) => {
     const view = await get(view$);
     const target = view?.dialog.connectorTarget;
     if (view?.request.actionType !== "connector.authorize" || !target) {
@@ -126,11 +168,81 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       return item.id === target.customConnectorId;
     });
   });
+}
+function guardDecision(
+  send$: Command<Promise<void>, [ChatActionDecision, object, AbortSignal]>,
+) {
+  const saving$ = state(false);
   const submit$ = command(
-    async ({ get, set }, decision: ChatActionDecision, signal: AbortSignal) => {
+    async (
+      { get, set },
+      decision: ChatActionDecision,
+      surface: object,
+      signal: AbortSignal,
+    ) => {
+      if (get(saving$)) {
+        return;
+      }
+      set(saving$, true);
+      await set(send$, decision, surface, signal).finally(() => {
+        set(saving$, false);
+      });
+    },
+  );
+  return {
+    submit$,
+    saving$: computed((get) => {
+      return get(saving$);
+    }),
+  };
+}
+function watchReturn(reload$: ReturnType<typeof state<number>>) {
+  return command(({ set }, signal: AbortSignal) => {
+    window.addEventListener(
+      "focus",
+      () => {
+        set(reload$, (n) => {
+          return n + 1;
+        });
+      },
+      { once: true, signal },
+    );
+  });
+}
+export function createChatActionSignals(descriptor: ActionDescriptor) {
+  const { actionId } = descriptor;
+  const params = { actionId };
+  const saved$ = state<ChatActionView | null | undefined>(undefined);
+  const selected$ = state<ComputerAccessDuration | undefined>(undefined);
+  const details$ = state<object | null>(null);
+  const changed$ = state(false);
+  const reload$ = state(0);
+  const view$ = computed(async (get) => {
+    const saved = get(saved$);
+    if (saved !== undefined) {
+      return saved;
+    }
+    get(reload$);
+    const response = await accept(
+      get(apiClient$)(chatActionsContract).get({ params }),
+      [200, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+    return response.status === 200
+      ? validateAction(descriptor, response.body)
+      : null;
+  });
+  const submit$ = command(
+    async (
+      { get, set },
+      decision: ChatActionDecision,
+      surface: object,
+      signal: AbortSignal,
+    ) => {
       const view = await get(view$);
       signal.throwIfAborted();
-      if (!view) {
+      if (view?.status !== "pending") {
         return;
       }
       if (
@@ -163,45 +275,43 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
           body,
           fetchOptions: { signal },
         }),
-        [200, 202, 409],
+        [200, 202, 404, 409],
+        signal,
+        { showErrorToast: false },
       );
       signal.throwIfAborted();
       if (response.status === 202) {
         openHandoff(view, decision, response.body.url);
         return;
       }
-      if (response.status === 409) {
+      if (response.status === 404) {
         set(saved$, null);
+        set(details$, null);
+        return;
+      }
+      if (response.status === 409) {
+        set(saved$, undefined);
         set(changed$, true);
         set(selected$, undefined);
         set(reload$, (n) => {
           return n + 1;
         });
-        set(details$, true);
+        set(details$, surface);
         return;
       }
       set(saved$, validateAction(descriptor, response.body));
       set(changed$, false);
-      set(details$, false);
+      set(details$, null);
     },
   );
   return {
     ...descriptor,
     view$,
-    icon$,
+    ...createMailReview(descriptor, view$),
+    icon$: createApprovalIcon(view$),
     // A return to chat only triggers another authenticated read.
-    watchReturn$: command(({ set }, signal: AbortSignal) => {
-      window.addEventListener(
-        "focus",
-        () => {
-          set(reload$, (n) => {
-            return n + 1;
-          });
-        },
-        { once: true, signal },
-      );
-    }),
-    submit$,
+    watchReturn$: watchReturn(reload$),
+    ...guardDecision(submit$),
     details$: computed((get) => {
       return get(details$);
     }),
@@ -211,8 +321,10 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     changed$: computed((get) => {
       return get(changed$);
     }),
-    setDetails$: command(({ set }, open: boolean) => {
-      set(details$, open);
+    setDetails$: command(({ get, set }, surface: object, open: boolean) => {
+      if (open || get(details$) === surface) {
+        set(details$, open ? surface : null);
+      }
     }),
     selectDuration$: command(({ set }, duration: ComputerAccessDuration) => {
       set(selected$, duration);

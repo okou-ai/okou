@@ -151,11 +151,11 @@ const gmailReview$ = command(
       return createElement(GmailTriggerCard, { signals: trigger });
     }
     const shared = createThreadConnectorSignals();
-    set(shared.subscribe$, signal);
     const attachment = set(
       createGmailAttachmentRegistry(receipts$, shared).register$,
       { ...source, ...request.arguments },
     );
+    set(shared.subscribe$, signal);
     return createElement(GmailAttachmentCard, { signals: attachment });
   },
 );

@@ -355,10 +355,36 @@ const subscriptionResetDialog$ = command(
     ) {
       return;
     }
+    const details = ["Remaining resets: " + account.subscriptionResetCredits];
+    if (!account.hideAccountIdentity) {
+      if (account.accountEmail) {
+        details.unshift(account.accountEmail);
+      }
+      if (account.workspaceName) {
+        details.push(account.workspaceName);
+      }
+    }
+    for (const [name, window] of [
+      ["5h", account.subscriptionUsage?.fiveHour],
+      ["Weekly", account.subscriptionUsage?.weekly],
+    ] as const) {
+      if (typeof window?.remainingPercent === "number") {
+        details.push(name + " remaining: " + window.remainingPercent + "%");
+      }
+      if (window?.resetAt) {
+        details.push(name + " renews: " + window.resetAt);
+      }
+    }
+    if (account.subscriptionResetCreditsNextExpiresAt) {
+      details.push(
+        "Next reset credit expires: " +
+          account.subscriptionResetCreditsNextExpiresAt,
+      );
+    }
     return approval(
       "Reset Codex usage?",
       "This uses one reset credit.",
-      [account.id],
+      details,
       [],
       true,
     );

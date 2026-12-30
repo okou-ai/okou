@@ -45,8 +45,15 @@ export function batchMailId(number: number): string {
   return `a0000000-0000-4000-a000-${String(number).padStart(12, "0")}`;
 }
 
-export function singleMailUrl(id: string): string {
-  return `https://app.okou.ai/mail/drafts/${id}`;
+export function singleMailUrl(context: TestContext, id: string): string {
+  return (
+    "https://app.okou.ai" +
+    mockReview(
+      context,
+      { actionType: "email.review", arguments: { draftId: id } },
+      id,
+    )
+  );
 }
 
 /** This case's stored batches by ID, as `okou mail batch-send` creates them. */
@@ -85,10 +92,14 @@ export function batchMailPath(
   const batch = mailDraftBatchSchema.parse({ mailDraftIds: ids, title });
   const batchId = storedBatchId(batch);
   storeBatch(context, batchId, batch);
-  return mockReview(context, {
-    actionType: "email.review",
-    arguments: { batchId },
-  });
+  return mockReview(
+    context,
+    {
+      actionType: "email.review",
+      arguments: { batchId },
+    },
+    batchId,
+  );
 }
 
 export function batchMailUrl(
@@ -103,8 +114,15 @@ export function batchMailRefPath(batchId: string): string {
   return `/mail/drafts/batch?batch=${batchId}`;
 }
 
-export function batchMailRefUrl(batchId: string): string {
-  return `https://app.okou.ai${batchMailRefPath(batchId)}`;
+export function batchMailRefUrl(context: TestContext, batchId: string): string {
+  return (
+    "https://app.okou.ai" +
+    mockReview(
+      context,
+      { actionType: "email.review", arguments: { batchId } },
+      batchId,
+    )
+  );
 }
 
 /**
@@ -212,7 +230,7 @@ export function batchOutlookDraft(
 export function mailResponse(id: string, draft: MailDraft) {
   return {
     mailDraftId: id,
-    mailDraftUrl: singleMailUrl(id),
+    mailDraftUrl: "https://app.okou.ai/actions/" + id,
     mailDraft: draft,
   };
 }

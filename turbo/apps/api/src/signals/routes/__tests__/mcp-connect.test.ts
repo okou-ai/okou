@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createHash, randomUUID } from "node:crypto";
@@ -42,6 +44,9 @@ const ticket = setupApp({ context, routes: mcpServerRoutes })(
 );
 const devices = setupApp({ context, routes: remoteDevicesRoutes })(
   remoteDevicesContract,
+);
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
 );
 const verifier = "a".repeat(64);
 const challenge = createHash("sha256").update(verifier).digest("hex");
@@ -450,17 +455,17 @@ test("a declined MCP request stays denied even while the device allows asking ag
   createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   const headers = { authorization: "Bearer clerk-session" };
   const review = await accept(
-    devices.accessRequest({ headers, params: { actionId } }),
+    actions.get({ headers, params: { actionId } }),
     [200],
   );
   expect(review.body.status).toBe("pending");
   await accept(
-    devices.decideAccess({
+    actions.decide({
       headers,
       params: { actionId },
-      body: { action: "deny" },
+      body: { choice: "deny" },
     }),
-    [204],
+    [200],
   );
   expect(
     (await mcp.call(token, "remote_list", { actionId })).structuredContent,
@@ -533,27 +538,28 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     authorizationUrl: string(),
     actionId: string(),
   }).parse(request.structuredContent);
-  expect(new URL(authorizationUrl).searchParams.get("actionId")).toBe(actionId);
+  expect(new URL(authorizationUrl).pathname).toBe("/actions/" + actionId);
+  expect(new URL(authorizationUrl).search).toBe("");
   expect(
     (await mcp.call(token, "remote_list", { actionId })).structuredContent,
   ).toStrictEqual({ actionId, status: "pending" });
   const headers = { authorization: "Bearer clerk-session" };
   createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   await accept(
-    devices.decideAccess({
+    actions.decide({
       headers: { authorization: `Bearer ${token}` },
       params: { actionId },
-      body: { action: "approve", expiresIn: "1h" },
+      body: { choice: "approve", duration: "1h" },
     }),
     [401],
   );
   await accept(
-    devices.decideAccess({
+    actions.decide({
       headers,
       params: { actionId },
-      body: { action: "approve", expiresIn: "1h" },
+      body: { choice: "approve", duration: "1h" },
     }),
-    [204],
+    [200],
   );
   expect(
     (await mcp.call(token, "remote_list", { actionId })).structuredContent,
@@ -660,11 +666,21 @@ test("returns a review link for a named ungranted permission and respects a late
     ask.structuredContent,
   );
   const url = new URL(authorizationUrl);
-  expect(url.searchParams.get("items")).toBe(
-    JSON.stringify([{ connectorSlug: "slack", permission: "chat:write" }]),
-  );
-  expect(url.searchParams.get("userId")).toBe(actor.userId);
-  expect(url.searchParams.get("orgId")).toBe(actor.orgId);
+  expect(url.pathname).toMatch(/^\/actions\/[0-9a-f-]+$/);
+  expect(url.search).toBe("");
+  const params = { actionId: url.pathname.slice("/actions/".length) };
+  const headers = { authorization: "Bearer clerk-session" };
+  const { clerk } = createRouteMocks(context);
+  clerk.session(bdd.user().userId, actor.orgId);
+  await accept(actions.get({ headers, params }), [404]);
+  clerk.session(actor.userId, actor.orgId);
+  const review = await accept(actions.get({ headers, params }), [200]);
+  expect(review.body.request).toMatchObject({
+    actionType: "connector.permission",
+    arguments: {
+      items: [{ connectorSlug: "slack", permission: "chat:write" }],
+    },
+  });
   await createChatConnectorAccessApi(context).applyPermissions(actor, {
     target: { kind: "builtin", connectorSlug: "slack" },
     mode: "patch",

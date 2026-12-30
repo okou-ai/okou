@@ -124,6 +124,13 @@ test.each([true, false])(
       );
     };
     await Promise.all([decide(), decide()]);
+    if (disconnected) {
+      // A denial never resumes this request. It still needs the original installation.
+      await accept(
+        client.decide({ headers, params, body: { choice: "deny" } }),
+        [409],
+      );
+    }
     const history = await readProjectedChatEvents(context, {
       threadId,
       headers,
