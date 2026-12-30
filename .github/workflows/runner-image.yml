@@ -249,6 +249,7 @@ jobs:
         uses: ./.github/actions/build-runner-cli
         with:
           source-sha: ${{ steps.identity.outputs.head-sha }}
+          ci-stable-version: "true"
         env:
           DEFAULT_SENTRY_DSN: ${{ vars.SENTRY_DSN_CLI }}
 

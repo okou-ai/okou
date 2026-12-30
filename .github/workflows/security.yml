@@ -404,6 +404,9 @@ jobs:
       - name: Test owned Runner memory calibration collector
         run: python3 .github/scripts/tests/runner-memory-calibrate-test.py
 
+      - name: Test CI version stabilization
+        run: python3 .github/scripts/tests/stabilize-ci-versions-test.py
+
       - name: Audit mobile design specifications
         run: |
           python3 .github/scripts/tests/check-mobile-design-docs-test.py
