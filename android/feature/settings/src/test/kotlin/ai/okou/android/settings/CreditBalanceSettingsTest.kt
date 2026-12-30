@@ -319,6 +319,90 @@ internal class CreditBalanceSettingsTest : SettingsModelTestFixture() {
     }
 
     @Test
+    fun membershipAndBillingShareTheAttemptsOfOneBalanceRefresh() = withSettingsApi { api, _ ->
+        val roles = mutableListOf<Long>()
+        val billing = mutableListOf<Long>()
+        val last = SuspendGate()
+        val service =
+            api.service.onBilling {
+                billing += testScheduler.currentTime
+                if (billing.size == 2) last.hold()
+                throw httpError(503)
+            }
+        val model =
+            settings(
+                api,
+                admin = true,
+                service = service,
+                readWorkspaceAdmin = {
+                    roles += testScheduler.currentTime
+                    if (roles.size == 1) throw httpError(429, retryAfter = 9)
+                    true
+                },
+            )
+        completeOnExit(last.release) {
+            model.visible(Dest.CreditBalance)
+            last.started.await()
+            model.creditBalance.refreshOnCreditInvalidation(billing = false)
+        }
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L), roles)
+        assertEquals(listOf(9_000L, 12_000L), billing)
+        assertTrue(model.credits.initialFailure)
+    }
+
+    @Test
+    fun resyncDuringTheLastMembershipAttemptPublishesTheFailureOnce() =
+        withSettingsApi { api, fixture ->
+            val last = SuspendGate()
+            var checks = 0
+            val model =
+                settings(
+                    api,
+                    admin = true,
+                    readWorkspaceAdmin = {
+                        if (++checks == 3) last.hold()
+                        throw httpError(429, retryAfter = 9)
+                    },
+                )
+            completeOnExit(last.release) {
+                model.visible(Dest.CreditBalance)
+                last.started.await()
+                model.creditBalance.refreshOnCreditInvalidation(billing = true)
+            }
+            advanceUntilIdle()
+
+            assertEquals(3, checks)
+            assertEquals(0, fixture.billingReads.get())
+            assertTrue(model.credits.initialFailure)
+        }
+
+    @Test
+    fun leavingTheCreditSectionCancelsTheSharedRoleRetry() = withSettingsApi { api, fixture ->
+        val roles = mutableListOf<Long>()
+        val model =
+            settings(
+                api,
+                admin = true,
+                readWorkspaceAdmin = {
+                    roles += testScheduler.currentTime
+                    throw httpError(429, retryAfter = 9)
+                },
+            )
+        showAndRun(model, Dest.CreditBalance)
+        advanceAndRun(1_000L)
+        showAndRun(model, Dest.CreditUsage)
+        advanceAndRun(9_000L)
+        runStep { model.leaveSettings() }
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L), roles)
+        assertEquals(0, fixture.billingReads.get())
+        assertEquals(0, fixture.orgMembersReads.get())
+    }
+
+    @Test
     fun billingRetryReusesConfirmedAdminRoleAndClearsCacheOn403() = withSettingsApi { api, _ ->
         val cache = settingsCache()
         var roleChecks = 0
