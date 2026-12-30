@@ -555,6 +555,7 @@ describe("template guidance publication in Runs", () => {
         throw new Error("Expected FIFO head template input to launch first");
       }
       const headExecution = await runs.executionInput(headLaunched.runId);
+      expect(headExecution.prompt).toContain("Give each slide one job");
       const headEntry = tracker.track(
         actor,
         headLaunched.runId,
@@ -585,6 +586,7 @@ describe("template guidance publication in Runs", () => {
         throw new Error("Expected later template input to launch after cancel");
       }
       const laterExecution = await runs.executionInput(laterLaunched.runId);
+      expect(laterExecution.prompt).toContain("Give each slide one job");
       tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
       const laterBundle = await pullTemplate(
         context,
@@ -735,6 +737,20 @@ describe("template guidance publication in Runs", () => {
         },
       ];
 
+      const nonDeckPrompt = "Use the document and illustration templates";
+      const nonDeck = await sendTemplateRun({
+        prompt: nonDeckPrompt,
+        model: CLAUDE_MODEL,
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: nonDeckPrompt },
+            ...orderedSelectionParts.slice(1, 3),
+          ],
+        },
+      });
+      expect(nonDeck.execution.prompt).not.toContain("Give each slide one job");
+
       const launched = await sendTemplateRun({
         prompt: "Combine all four templates",
         model: CLAUDE_MODEL,
@@ -750,6 +766,9 @@ describe("template guidance publication in Runs", () => {
         presUser.id,
         presLegacy.id,
       ];
+      expect(
+        launched.execution.prompt.match(/Give each slide one job/g),
+      ).toHaveLength(1);
       expect(
         [
           ...launched.execution.prompt.matchAll(

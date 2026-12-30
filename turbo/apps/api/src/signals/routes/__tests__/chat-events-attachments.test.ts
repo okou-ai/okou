@@ -237,9 +237,11 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(restrictedIdx).toBeGreaterThan(imageModelIdx);
       expect(deckSystem.match(/^# .+$/gm)?.at(-1)).toBe(restrictedHeading);
       expect(deckSystem).not.toContain("# Inline Templates");
+      expect(deckSystem).not.toContain("Give each slide one job");
       expect(deckSystem).toContain("okou host screenshot");
       expect(deckSystem).toContain("--preview");
       expect(deckPrompt).toContain("# Inline Templates");
+      expect(deckPrompt).toContain("Give each slide one job");
       expect(deckPrompt).toContain(
         `Selected presentation template: Playful Launch Presentation (${PLAYFUL_LAUNCH_ID})`,
       );
@@ -267,6 +269,9 @@ describe("CHAT-02: generation templates and attachments", () => {
 
       const revisionSystem = revisionExec.execution.appendSystemPrompt ?? "";
       expect(revisionSystem).not.toContain("# Inline Templates");
+      expect(revisionExec.execution.prompt).not.toContain(
+        "Give each slide one job",
+      );
       expect(revisionSystem).toContain("okou host screenshot");
       expect(revisionSystem).toContain("previewImageUrl");
 
@@ -286,6 +291,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(siteSystem).toContain("--preview");
       expect(siteSystem).not.toContain("# Inline Templates");
       expect(sitePrompt).toContain("# Inline Templates");
+      expect(sitePrompt).not.toContain("Give each slide one job");
       expect(sitePrompt).toContain(
         `Template: ${website.title} (${website.id})`,
       );
@@ -1163,6 +1169,7 @@ describe("CHAT-02: generation templates and attachments", () => {
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
       expect(runPrompt).toContain("Package output format: PPTX");
+      expect(runPrompt).toContain("Give each slide one job");
       expect(runPrompt).toContain(
         "./generated/resources/pptx/schoolhouse-native/SKILL.md",
       );

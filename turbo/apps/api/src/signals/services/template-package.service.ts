@@ -356,19 +356,6 @@ export const publishValidatedTemplatePackage$ = command(
   },
 );
 
-export function visibleUserTemplatesWhere(auth: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(userTemplates.orgId, auth.orgId),
-    or(
-      eq(userTemplates.ownerUserId, auth.userId),
-      eq(userTemplates.visibility, "organization"),
-    ),
-  );
-}
-
 export function visiblePresentationTemplatesWhere(auth: {
   readonly orgId: string;
   readonly userId: string;

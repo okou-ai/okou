@@ -8,6 +8,18 @@ export const PRESENTATION_PAYWALL_RUN_PARAM = "presentationPaywallRun";
 
 export const FREE_PRESENTATION_SLIDE_INSTRUCTION = `- This workspace is on the free plan. Before planning, creating, or expanding any presentation (HTML or PowerPoint), determine the intended output slide count from the conversation. A presentation may have at most ${FREE_PRESENTATION_SLIDE_LIMIT} slides, including title and appendix slides. If the user requests more, stop before authoring or launching generation, explain the limit, and ask whether they want a ${FREE_PRESENTATION_SLIDE_LIMIT}-slide version. Run \`okou upgrade pro --presentation-limit\` and include its exact link on its own line in the final response so Web Chat can open the upgrade dialog. Do not silently shorten an explicit larger request or retry with fewer slides. If the user did not request a count, plan an output within the limit. Counts referring to input material, examples, or questions about a deck are not requests for that many output slides.`;
 
+export const PRESENTATION_DESIGN_INSTRUCTION = `## Slide design (only when creating or redesigning slides)
+
+Read this guide once per deck. Follow the user's brief and any selected template.
+
+Sum up the takeaway in one sentence. Give each slide one job, such as showing a gap or explaining a turning point. For live talks, show the evidence and let the speaker explain it. For standalone decks, include the conclusion and define key measures.
+
+Find a visual idea in the material that draws people in on the cover and clarifies the hardest slide. Make abstract ideas visible through actions or relationships. Show scale by grouping parts into a whole. Use placement and connections to show sequence, cause, or containment.
+
+Guide the eye from the main point to its evidence with size, contrast, and whitespace. Label items directly. Align comparable values side by side using the same units, periods, and baselines. Keep axes, positions, and color meanings consistent across comparisons. Vary layout or density when the question changes.
+
+Use the existing preview to check focus, overlaps, and awkward line breaks, especially in Chinese. What does the graphic say without its title? Check that numbers, areas, and arrows support the same claims as the source. Deliver the finished deck without extra variants or a separate review pass.`;
+
 const PRESENTATION_IMAGE_BATCH_INSTRUCTION =
   "- Image workflow: use supplied images first; when generated images are needed, write one outside-output TSV row per image (`asset-id<TAB>raw prompt[<TAB>size]`, with optional size chosen per image; omitted size uses the image model default), then `okou generate image-batch start <manifest.tsv> <state-dir>` once → author the deck while it runs → `okou generate image-batch wait <state-dir>` once before verification → read each returned `asset-id<TAB>URL-or-relative-path` from `<state-dir>/results.tsv`; private images are optimized WebP files under `<state-dir>/assets/` (ffmpeg required), so copy them into the output bundle and use relative paths with the original dimensions; never embed authenticated API URLs or expiring signatures; public URL results remain embeddable; with no manifest skip this workflow, keep its state outside the hosted output, let the command own generation settings/concurrency/retry, and never call `okou generate image` directly.";
 

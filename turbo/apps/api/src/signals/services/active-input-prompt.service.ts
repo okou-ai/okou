@@ -13,6 +13,7 @@ import {
   chatEvents,
   type ChatEventUserMessage,
 } from "@okouai/db/schema/chat-event";
+import { userTemplates } from "@okouai/db/schema/user-template";
 import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tools";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
@@ -20,6 +21,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import { usesManagedImageInstructions } from "../../lib/generation-template-prompt";
+import { customPresentationFilter } from "./run-templates.service";
 import { resolveThreadGenerationTemplates } from "../../lib/thread-generation-template";
 import { loadAgentPhoneActivePrompt$ } from "./agentphone-queued-launch-context.service";
 import {
@@ -330,8 +332,13 @@ const materializeActiveInputPrompt$ = command(
             ),
           )
           .limit(1);
+    const filter = customPresentationFilter(projection.templates, args);
+    const hasCustomPresentation =
+      filter !== undefined &&
+      (await get(db$).$count(userTemplates, filter)) > 0;
     signal.throwIfAborted();
     const templatePrompt = resolveThreadGenerationTemplates({
+      hasCustomPresentation,
       explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
       includeManagedImageInstructions: disabledImageGeneration === undefined,

@@ -21,6 +21,7 @@ import {
   parseUserPresentationTemplateId,
 } from "@okouai/core/presentation-template-selection";
 import {
+  PRESENTATION_DESIGN_INSTRUCTION,
   presentationImageInstructions,
   PRESENTATION_STATIC_HTML_INSTRUCTION,
   presentationDeliveryInstructions,
@@ -109,6 +110,7 @@ type GenerationTemplateGuidanceResult =
 
 interface GenerationTemplatePromptOptions {
   readonly includeManagedImageInstructions?: boolean;
+  readonly hasCustomPresentation?: boolean;
 }
 
 export function buildGenerationTemplatePrompt(
@@ -237,6 +239,11 @@ export function resolveGenerationTemplatesGuidance(
       },
     };
   }
+  const hasPresentation =
+    options.hasCustomPresentation ||
+    generationTemplates.some((template) => {
+      return template.type === "presentation";
+    });
   const details: (() => string)[] = [];
   for (const [index, generationTemplate] of generationTemplates.entries()) {
     const built = resolveGenerationTemplateGuidance(
@@ -264,6 +271,7 @@ export function resolveGenerationTemplatesGuidance(
         "- Apply each template only to the request around its marker.",
         "- A template is context, not a request by itself.",
         "",
+        ...(hasPresentation ? [PRESENTATION_DESIGN_INSTRUCTION, ""] : []),
         details
           .map((render) => {
             return render();

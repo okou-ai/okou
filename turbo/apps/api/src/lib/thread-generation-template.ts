@@ -15,9 +15,11 @@ export function resolveThreadGenerationTemplates(args: {
   readonly explicit: LiveGenerationTemplate | null | undefined;
   readonly explicitTemplates?: readonly LiveGenerationTemplate[];
   readonly includeManagedImageInstructions: boolean;
+  readonly hasCustomPresentation: boolean;
 }): string {
   const options = {
     includeManagedImageInstructions: args.includeManagedImageInstructions,
+    hasCustomPresentation: args.hasCustomPresentation,
   };
   const explicitTemplates = args.explicitTemplates ?? [];
   const built =

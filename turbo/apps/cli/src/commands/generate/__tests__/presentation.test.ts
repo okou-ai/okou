@@ -145,6 +145,8 @@ describe("okou generate presentation command", () => {
       let stdout = mockConsoleLog.mock.calls.flat().join("\n");
       expect(stdout.match(/^- New presentation format:/gm)).toHaveLength(1);
       expect(stdout.match(/^- Presentation slide count:/gm)).toHaveLength(1);
+      expect(stdout.match(/Read this guide once per deck/g)).toHaveLength(1);
+      expect(stdout).toContain("Give each slide one job");
       expect(stdout).toContain(
         "use the user's requested count or range; otherwise use 8 slides",
       );
@@ -264,6 +266,8 @@ describe("okou generate presentation command", () => {
 
       const stdout = mockConsoleLog.mock.calls.flat().join("\n");
       expect(stdout).toContain("Requested output format: pptx");
+      expect(stdout.match(/Read this guide once per deck/g)).toHaveLength(1);
+      expect(stdout).toContain("Give each slide one job");
       expect(stdout).toContain(
         "Author an editable native PPTX directly with the selected package",
       );
@@ -389,6 +393,7 @@ describe("okou generate presentation command", () => {
       expect(helpOutput).toContain("--slides <count>");
       expect(helpOutput).toContain("--visibility <visibility>");
       expect(helpOutput).toContain(`Templates (presentation, ${format}):`);
+      expect(helpOutput).not.toContain("Give each slide one job");
       expect(helpOutput).toContain("template:html-ppt-playful-launch");
       expect(helpOutput).toContain(`Package: ${packageId}`);
       expect(helpOutput).toContain(

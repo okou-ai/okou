@@ -15,9 +15,9 @@ import { db$ } from "../external/db";
 import { signPresignedGetUrl$ } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
 import { artifactReferenceById } from "../services/artifact-mention.service";
+import { visibleUserTemplatesWhere } from "../services/user-template-data.service";
 import {
   templateAuth,
-  visibleUserTemplatesWhere,
   visiblePresentationTemplatesWhere,
 } from "../services/template-package.service";
 
