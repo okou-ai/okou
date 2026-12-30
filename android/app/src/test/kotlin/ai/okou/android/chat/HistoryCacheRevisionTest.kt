@@ -404,9 +404,9 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             // the cursor without moving the read boundary.
             val middle = history(2..129).rows
             val anchor = ConversationAnchor(middle.first().id, 28f)
-            val tail = row("usage", 131, "usage.recorded", "null")
+            val tail = row("usage", 131, type = "usage.recorded", payload = "null")
             fun snapshot(version: String): Checkpoint {
-                val end = row("$version-end", 130, "run.completed", "null")
+                val end = row("$version-end", 130, type = "run.completed", payload = "null")
                 val rows = listOf(row("$version-start", 1)) + middle + end + tail
                 return Checkpoint(CHAT_PERSONAL, rows, tail.cursor())
             }
