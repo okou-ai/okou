@@ -4,6 +4,8 @@ import { HttpResponse } from "msw";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import userEvent from "@testing-library/user-event";
 import {
@@ -1122,7 +1124,20 @@ test("The chat panel toggle leaves image dialogs dismissible", async () => {
 });
 
 test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
-  await chatWithImageActions();
+  context.mocks.data.userPreferences({ imagePreviewMode: "sidebar" });
+  const first = await chatWithImageActions();
+  click(first);
+  const sidebarPreview = await screen.findByTestId("artifact-sidebar");
+  await within(sidebarPreview).findByRole("group", {
+    name: "first.png preview",
+  });
+  expect(
+    screen.queryByRole("dialog", { name: "first.png preview" }),
+  ).toBeNull();
+  click(await findNamedButton("Close artifact", sidebarPreview));
+  await waitFor(() => {
+    expect(sidebarPreview).not.toBeInTheDocument();
+  });
   click(await findNamedButton("View image"));
   const dialog = await screen.findByRole("dialog", {
     name: "first.png preview",
@@ -1179,6 +1194,48 @@ test("the gallery and library share the sidebar choice across page reloads while
   expect(
     screen.queryByRole("dialog", { name: filename + " preview" }),
   ).toBeNull();
+});
+
+test("a slow sidebar save leaves the latest dialog choice visible and persisted", async () => {
+  const prefs = {
+    ...defaultPreferences(),
+    timezone: "UTC",
+    locale: "en-US" as const,
+  };
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const saved = context.mocks.deferred<void>();
+  context.mocks.api(userPreferencesContract.get, ({ respond }) => {
+    return respond(200, prefs);
+  });
+  context.mocks.api(
+    userPreferencesContract.update,
+    async ({ body, respond }) => {
+      if (body.imagePreviewMode === "sidebar") {
+        started.resolve();
+        await release.promise;
+      }
+      Object.assign(prefs, body);
+      if (body.imagePreviewMode === "dialog") {
+        saved.resolve();
+      }
+      return respond(200, prefs);
+    },
+  );
+  await chatWithImageActions();
+  click(await findNamedButton("Open in sidebar"));
+  await started.promise;
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  await within(sidebar).findByRole("group", { name: "first.png preview" });
+  click(await findNamedButton("Close artifact", sidebar));
+  click(await findNamedButton("View image"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  release.resolve();
+  await saved.promise;
+  expect(prefs.imagePreviewMode).toBe("dialog");
+  expect(dialog).toBeInTheDocument();
 });
 
 test("keyboard enlargement focuses the image, supports arrows and returns focus on Escape", async () => {

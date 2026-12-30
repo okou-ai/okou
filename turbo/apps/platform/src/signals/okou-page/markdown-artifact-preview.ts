@@ -1,4 +1,7 @@
-import type { ImagePreviewMode } from "../image-preview-mode.ts";
+import {
+  setImagePreviewMode$,
+  type ImagePreviewMode,
+} from "../image-preview-mode.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import { command } from "ccstate";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -54,20 +57,27 @@ export const openMarkdownArtifact$ = command(
       url,
       preview: signals,
     };
-    await set(
-      openAttachmentLightbox$,
-      kind === "image"
-        ? {
-            ...input,
-            kind,
-            sourceEventId: card.eventId,
-            imagePreviewMode: card.imagePreviewMode,
-          }
-        : isTextPreviewKind(kind)
+    if (kind === "image") {
+      // Opening another card cancels its predecessor's lookup, but that
+      // card's preference write must finish before the next choice is saved.
+      await Promise.all([
+        card.imagePreviewMode &&
+          set(setImagePreviewMode$, card.imagePreviewMode, signal),
+        set(
+          openAttachmentLightbox$,
+          { ...input, kind, sourceEventId: card.eventId },
+          current,
+        ),
+      ]);
+    } else {
+      await set(
+        openAttachmentLightbox$,
+        isTextPreviewKind(kind)
           ? { ...input, kind, text$: signals.text$ }
           : { ...input, kind },
-      current,
-    );
+        current,
+      );
+    }
   },
 );
 

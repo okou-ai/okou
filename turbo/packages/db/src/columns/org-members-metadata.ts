@@ -13,6 +13,7 @@ import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat
 import type { PresentationOutputFormat } from "@okouai/api-contracts/validators/presentation-output-format";
 import type {
   ColorTheme,
+  ImagePreviewMode,
   ThemePreference,
 } from "@okouai/api-contracts/contracts/user-preferences";
 
@@ -34,6 +35,10 @@ export function orgMembersMetadataColumns() {
       .notNull()
       .default({}),
     sendMode: text("send_mode").notNull().default("enter"),
+    imagePreviewMode: text("image_preview_mode")
+      .$type<ImagePreviewMode>()
+      .notNull()
+      .default("dialog"),
     theme: text("theme").$type<ThemePreference>(),
     colorTheme: text("color_theme").$type<ColorTheme>(),
     /** Null uses the default For you cover. */
