@@ -120,6 +120,10 @@ export async function renderSignInTerminal(
     { once: true },
   );
   term.open(host);
+  // Ghostty makes the host editable and tabbable even with stdin disabled.
+  // Keep Tab and Escape with the dialog and its real form controls.
+  host.removeAttribute("contenteditable");
+  host.removeAttribute("tabindex");
   if (term.textarea) {
     term.textarea.disabled = true;
   }
