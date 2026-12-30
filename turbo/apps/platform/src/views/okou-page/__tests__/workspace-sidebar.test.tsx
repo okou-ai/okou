@@ -181,8 +181,8 @@ test("The sidebar owns the directories while the pinned guide follows the curren
   expect(guide).toHaveTextContent("For chats, hold ⌥ while you click.");
   expect(queryFastControl("button", "All artifacts", guide)).toBeNull();
   expect(queryFastControl("button", "Remote devices", guide)).toBeNull();
-  await button("Devices");
-  await button("Artifacts");
+  await button("Device");
+  await button("Artifact");
 
   click(await button("Keep panel open when switching chats or pages"));
   click(await findFastControl("link", "Launch checklist"));
@@ -209,12 +209,12 @@ test("Switching directories preserves the draft editor, project actions and pinn
   });
   await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
   await expect(button("Create Project")).resolves.toBeInTheDocument();
-  click(await button("Connectors"));
+  click(await button("Connector"));
   const search = await screen.findByPlaceholderText("Search connectors");
   await fill(search, "git");
   expect(query().get("sb_search")).toBe("git");
   await button("GitHub");
-  click(await button("Devices"));
+  click(await button("Device"));
   await button("Build Mac");
   expect(query().get("sb_type")).toBe("devices");
   expect(query().get("pnl_threadId")).toBe(other.id);
@@ -228,12 +228,12 @@ test("Switching directories preserves the draft editor, project actions and pinn
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
-  click(await button("Connectors"));
+  click(await button("Connector"));
   await expect(
     screen.findByPlaceholderText("Search connectors"),
   ).resolves.toHaveValue("");
   expect(query().has("sb_search")).toBeFalsy();
-  click(await button("Chats"));
+  click(await button("Okou"));
   expect(query().has("sb_type")).toBeFalsy();
   await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
 });
@@ -257,7 +257,7 @@ test("Command K opens workspace search from a draft and leaves Command Shift F t
 
 test("The sidebar and keyboard help advertise the same workspace search shortcut", async () => {
   await openWorkspace(threadPath);
-  const search = await button("Search workspace");
+  const search = await button("Search chats");
   expect(search).toHaveTextContent(/Ctrl\s*k/i);
   expect(search).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
   fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
@@ -271,20 +271,21 @@ test("The sidebar and keyboard help advertise the same workspace search shortcut
 
 test("Section shortcuts and arrow keys retain keyboard navigation", async () => {
   await openWorkspace(threadPath);
-  const chats = await button("Chats");
+  const chats = await button("Okou");
   chats.focus();
   fireEvent.keyDown(chats, { key: "ArrowRight", altKey: true });
   expect(chats).toHaveAttribute("aria-pressed", "true");
   fireEvent.keyDown(chats, { key: "ArrowRight" });
-  const connectors = await button("Connectors");
-  expect(connectors).toHaveFocus();
-  fireEvent.keyDown(connectors, { key: "ArrowRight" });
-  await expect(button("Devices")).resolves.toHaveFocus();
+  const devices = await button("Device");
+  expect(devices).toHaveFocus();
   await button("Build Mac");
+  fireEvent.keyDown(devices, { key: "ArrowRight" });
+  await expect(button("Connector")).resolves.toHaveFocus();
+  await button("GitHub");
   fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
-  await expect(button("GitHub")).resolves.toBeInTheDocument();
+  await expect(button("Build Mac")).resolves.toBeInTheDocument();
   fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-  const search = screen.getByPlaceholderText("Search connectors");
+  const search = screen.getByPlaceholderText("Search devices");
   await waitFor(() => {
     expect(search).toHaveFocus();
   });
@@ -322,7 +323,7 @@ test("A connector opens in the panel, survives sidebar changes, then yields to a
   expect(query().get("pnl_connectorSlug")).toBe("github");
   click(await button("Toggle right panel"));
   expect(query().get("pnl_collapsed")).toBe("1");
-  click(await button("Artifacts"));
+  click(await button("Artifact"));
   click(await button("Toggle right panel"));
   await waitFor(() => {
     expect(
@@ -367,12 +368,12 @@ test("The sidebar can be reopened without the rail, including over a split chat 
   await openWorkspace(threadPath);
   click(await button("Hide sidebar"));
   click(await button("Show sidebar"));
-  fireEvent.keyDown(document, { key: "2", code: "Digit2", altKey: true });
+  fireEvent.keyDown(document, { key: "3", code: "Digit3", altKey: true });
   click(await button("GitHub"));
   click(await button("Show sidebar"));
   const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
   expect(query().get("sb_open")).toBe("1");
-  click(await findFastControl("button", "Artifacts", drawer));
+  click(await findFastControl("button", "Artifact", drawer));
   expect(query().get("sb_open")).toBe("1");
   click(await findFastControl("button", "Release.txt", drawer));
   expect(query().has("sb_open")).toBeFalsy();
@@ -452,11 +453,11 @@ test("An artifact renamed while Devices is selected is fresh when returning to A
   });
   await setupPage(page);
   await button("Release.txt");
-  click(await button("Devices"));
+  click(await button("Device"));
   await button("Build Mac");
   title = "Renamed.txt";
   context.mocks.ably.trigger("artifact:changed", { artifactId: documentId });
-  click(await button("Artifacts"));
+  click(await button("Artifact"));
   await expect(button("Renamed.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Release.txt")).toBeNull();
 });
@@ -483,22 +484,21 @@ test("Settings retains the links to the Skills and Channels directories", async 
 test("Back restores each sidebar choice with its panel, without restarting the chat", async () => {
   await openWorkspace(threadPath + "?sb_type=unknown");
   await fill(await findComposerEditor(), "Review the release draft");
-  const chats = await button("Chats");
-  fireEvent.keyDown(chats, { key: "ArrowRight" });
+  click(await button("Connector"));
   click(await button("Acme Search"));
   await within(panel()).findByText("Acme Search", { selector: "h2" });
   expect(query().get("pnl_customConnectorId")).toBe(customConnector().id);
-  click(await button("Devices"));
+  click(await button("Device"));
   await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
   click(await button("Spare Mac"));
   await within(panel()).findByText("Spare Mac");
-  click(await button("Artifacts"));
+  click(await button("Artifact"));
   window.history.back();
   await within(panel()).findByText("Acme Search", { selector: "h2" });
   await expect(
     screen.findByPlaceholderText("Search devices"),
   ).resolves.toHaveValue("Spare");
-  await expect(button("Devices")).resolves.toHaveAttribute(
+  await expect(button("Device")).resolves.toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -508,7 +508,7 @@ test("Back restores each sidebar choice with its panel, without restarting the c
   window.history.forward();
   await within(panel()).findByText("Spare Mac");
   expect(query().has("sb_search")).toBeFalsy();
-  await expect(button("Artifacts")).resolves.toHaveAttribute(
+  await expect(button("Artifact")).resolves.toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -534,7 +534,7 @@ test("Only pinning lets a connector follow a different chat", async () => {
   const pin = "Keep panel open when switching chats or pages";
   await within(panel()).findByRole("heading", { name: "GitHub" });
   click(await button(pin));
-  click(await button("Chats"));
+  click(await button("Okou"));
   click(await findFastControl("link", "Release notes"));
   await waitFor(() => {
     expect(location.pathname).toBe("/chats/" + next.id);
