@@ -336,9 +336,13 @@ agent-browser plugin run okou changes.list --payload "$profile"
 
 ## Development
 
-Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
-Clerk resource bundle and Sparkle framework. The root Swift package contains the
-transport, command executor, host lifecycle, and preferences. `desktop/scripts/build.py`
+Use Xcode 26 or later. `Okou.xcodeproj` links the `OkouNative` Swift static library
+into a single Mac app. The launcher in `Okou/Launcher` owns the AppKit event loop
+and forwards lifecycle events to `NativeDesktop`. The library in `Okou/App`
+manages the signed-in session, permissions, local host, windows, menus and
+updates. The app target packages the artwork, Clerk resources and Sparkle
+framework. The root Swift package contains the transport, command executor,
+host lifecycle and preferences. `desktop/scripts/build.py`
 downloads, SHA-256 verifies, and bundles the pinned `vercel-labs/agent-desktop`
 release binaries (`agent-desktop` and `agent-desktop-macos-helper`) into
 `Contents/Helpers/`, which Desktop Shell prepends to `PATH`.
