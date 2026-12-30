@@ -269,6 +269,50 @@ internal class ChatListModelTest : ChatListTestFixture() {
         }
 
     @Test
+    fun hiddenInitialListFailureResetsOrdinaryBackoffAndRetryingState() = runTest {
+        val cache = InMemoryChatListCache()
+        cache.save(checkpointOf(page()), 1_234L)
+        val attempt4Gate = gate()
+        val listStarts = mutableListOf<Long>()
+        val service =
+            Service().apply {
+                listRead = {
+                    listStarts.add(currentTime)
+                    when (listStarts.size) {
+                        1,
+                        2,
+                        3 -> throw httpError(503)
+                        4 -> {
+                            attempt4Gate.await()
+                            throw httpError(503)
+                        }
+                        5 -> throw httpError(503)
+                        else -> EmptyChatEvents
+                    }
+                }
+            }
+        withCatchUpModel(service, cache = cache) { model ->
+            refreshAll(model)
+            advanceAndRun(12_000)
+            assertEquals(listOf(0L, 3_000L, 6_000L, 12_000L), listStarts)
+            assertEquals(ChatListSource.Cache, model.state.source)
+            assertTrue(model.state.listRetryProgressVisible)
+            model.listVisibilityChanged(false)
+            advanceAndRun(500)
+            release(attempt4Gate)
+            assertEquals(Phase.Idle, model.state.listPhase)
+            assertNull(model.state.listReadFailure)
+            assertFalse(model.state.listRetryProgressVisible)
+            advanceAndRun(500)
+            model.listVisibilityChanged(true)
+            advanceAndRun(3_000)
+            assertEquals(listOf(0L, 3_000L, 6_000L, 12_000L, 13_000L, 16_000L), listStarts)
+            assertEquals(Phase.Ready, model.state.listPhase)
+            assertFalse(model.state.listRetryProgressVisible)
+        }
+    }
+
+    @Test
     fun manualRetryIgnoresNonRetryableFailureFromSupersededInFlightReads() =
         refreshedModelTest { service, model ->
             val previousList = gate()
@@ -1875,6 +1919,32 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
             model.listVisibilityChanged(true)
             advanceAndRun(15_000)
             assertEquals(listOf(0L, 3_000L, 6_000L, 19_000L, 22_000L), statusStarts)
+            release(listGate)
+        }
+
+    @Test
+    fun hiddenInitialIndicatorServerWaitDoesNotExtendAfterExpiringAway() =
+        catchUpModelTest { service, model ->
+            val listGate = gate()
+            val statusStarts = mutableListOf<Long>()
+            service.listRead = {
+                listGate.await()
+                EmptyChatEvents
+            }
+            service.statusRead = {
+                statusStarts.add(currentTime)
+                if (statusStarts.size == 1) throw httpError(429, retryAfter = 9)
+                EmptyIndicators
+            }
+            refreshAll(model)
+            advanceAndRun(1_000)
+            model.listVisibilityChanged(false)
+            advanceAndRun(10_000)
+            assertEquals(listOf(0L), statusStarts)
+            model.listVisibilityChanged(true)
+            advanceAndRun(0)
+            assertEquals(listOf(0L, 11_000L), statusStarts)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
             release(listGate)
         }
 

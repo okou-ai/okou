@@ -1686,13 +1686,7 @@ class ChatListModel(
                         resetListReadFailures()
                     }
                     if (needsListRead && retryScope !== listReadScope) {
-                        val retryPending = listRetry != null
-                        state.copy(
-                            listPhase =
-                                if (retryPending) ChatReadPhase.Failed else settledListPhase(state),
-                            listSkeletonStartedAt =
-                                state.listSkeletonStartedAt.takeIf { retryPending },
-                        )
+                        inactiveListFailureState(state)
                     } else {
                         failed.copy(
                             listReadFailure = ChatListReadFailure.NeedsRetry,
@@ -1729,24 +1723,32 @@ class ChatListModel(
                             else state.listRefreshFailureOrder,
                     )
                 } else {
-                    if (retryScope === listReadScope && serverDelay != null) {
-                        listRetryDeadline =
-                            retryDeadline(
-                                serverDelay,
-                                fromServer = true,
-                                previous = listRetryDeadline,
-                            )
+                    if (retryScope === listReadScope) {
+                        resetListReadFailures(keepServerDelay = true)
+                        if (serverDelay != null) {
+                            listRetryDeadline =
+                                retryDeadline(
+                                    serverDelay,
+                                    fromServer = true,
+                                    previous = listRetryDeadline,
+                                )
+                        }
                     }
-                    val retryPending = needsListRead && listRetry != null
-                    state.copy(
-                        listPhase =
-                            if (retryPending) ChatReadPhase.Failed else settledListPhase(state),
-                        listSkeletonStartedAt = state.listSkeletonStartedAt.takeIf { retryPending },
-                    )
+                    inactiveListFailureState(state)
                 }
             }
             return false
         }
+    }
+
+    private fun inactiveListFailureState(state: ChatListUiState): ChatListUiState {
+        val retryPending = needsListRead && listRetry != null
+        return state.copy(
+            listPhase = if (retryPending) ChatReadPhase.Failed else settledListPhase(state),
+            listReadFailure = if (needsListRead) state.listReadFailure else null,
+            listSkeletonStartedAt = state.listSkeletonStartedAt.takeIf { retryPending },
+            listRetryProgressVisible = needsListRead && state.listRetryProgressVisible,
+        )
     }
 
     private fun settledListPhase(state: ChatListUiState) =
@@ -1755,7 +1757,8 @@ class ChatListModel(
     private fun resetListReadFailures(keepServerDelay: Boolean = false) {
         listRetry?.cancel()
         listRetry = null
-        listRetryDeadline = if (keepServerDelay) listRetryDeadline?.serverOnly() else null
+        listRetryDeadline =
+            if (keepServerDelay) listRetryDeadline?.serverOnly(monotonicMillis()) else null
         listFailures = 0
         listRetryIndex = 0
     }
@@ -1774,7 +1777,8 @@ class ChatListModel(
     }
 
     private class RetryDeadline(val atMillis: Long, val serverAtMillis: Long?) {
-        fun serverOnly() = serverAtMillis?.let { RetryDeadline(it, it) }
+        fun serverOnly(nowMillis: Long) =
+            serverAtMillis?.takeIf { it > nowMillis }?.let { RetryDeadline(it, it) }
     }
 
     private fun retryDeadline(
@@ -2040,7 +2044,8 @@ class ChatListModel(
     private fun resetIndicatorReadFailures(keepServerDelay: Boolean = false) {
         indicatorFailures = 0
         indicatorRetryIndex = 0
-        indicatorRetryDeadline = if (keepServerDelay) indicatorRetryDeadline?.serverOnly() else null
+        indicatorRetryDeadline =
+            if (keepServerDelay) indicatorRetryDeadline?.serverOnly(monotonicMillis()) else null
     }
 
     private fun readIndicators(
@@ -2058,7 +2063,7 @@ class ChatListModel(
                     previousRetryIndex = indicatorRetryIndex,
                     waitBeforeReadMillis =
                         indicatorRetryDeadline?.let {
-                            (it.atMillis - monotonicMillis()).coerceAtLeast(0L)
+                            (it.atMillis - monotonicMillis()).takeIf { wait -> wait > 0L }
                         },
                 )
         indicatorsRetry = retry
@@ -2076,9 +2081,11 @@ class ChatListModel(
             var verifyInvalidatedCursors = false
             var writeReads = emptyList<IndicatorWriteRead>()
             var verifyRead = verifyPendingRead
+            var retryRecordedForAttempt = false
             try {
                 suspend fun fetch():
                     Pair<Map<String, ChatReadMutationOwner.ReadConfirmation>, Indicators> {
+                    retryRecordedForAttempt = false
                     if (afterWrite) {
                         // Freeze at transport start so writes queued behind an older read share
                         // this request. Writes finishing during it belong to the next request.
@@ -2105,6 +2112,7 @@ class ChatListModel(
                         continuous = true,
                         onRetry = { failures, retryIndex, retryAfterMillis ->
                             if (retryScope !== listReadScope) return@read
+                            retryRecordedForAttempt = true
                             indicatorFailures = failures
                             indicatorRetryIndex = retryIndex
                             indicatorRetryDeadline = retryAfterMillis?.let {
@@ -2184,7 +2192,7 @@ class ChatListModel(
                                 )
                         } else {
                             if (!afterWrite) resetIndicatorReadFailures(keepServerDelay = true)
-                            if (serverDelay != null) {
+                            if (serverDelay != null && !retryRecordedForAttempt) {
                                 indicatorRetryDeadline =
                                     retryDeadline(
                                         serverDelay,
