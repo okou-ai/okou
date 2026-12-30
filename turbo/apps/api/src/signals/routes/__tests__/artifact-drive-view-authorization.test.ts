@@ -4,6 +4,7 @@ import { artifactReferencesContract } from "@okouai/api-contracts/contracts/arti
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import AdmZip from "adm-zip";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { expect, test } from "vitest";
@@ -24,7 +25,9 @@ import {
   mockGoogleDriveArtifactUpload,
   mockGoogleDriveConnectorOAuth,
   mockGoogleDriveFilesList,
+  mockGoogleWorkspaceReadback,
 } from "./helpers/api-bdd-connectors";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -126,13 +129,14 @@ async function connectDrive(
   actor: ApiTestUser,
   label: string,
   connectorSlug = "google-drive",
-  grantedScope?: string,
-  subject = label,
+  options: { grantedScope?: string; subject?: string; expiresIn?: number } = {},
 ) {
+  const subject = options.subject ?? label;
   const email = `${subject}@example.test`;
   mockGoogleDriveConnectorOAuth({
     userInfo: { id: subject, email, name: label },
-    grantedScope,
+    grantedScope: options.grantedScope,
+    expiresIn: options.expiresIn,
   });
   const started = await connections.startOauth(actor, connectorSlug, "oauth");
   const state = new URL(started.authorizationUrl).searchParams.get("state");
@@ -521,6 +525,113 @@ test(
   },
 );
 
+async function privateReportDuringReferenceOutage() {
+  const actor = bdd.user();
+  installArtifactStorageHttp(context);
+  const bytes = "Date,Cost\nApril,5\n";
+  const file = await upload(session(actor), {
+    filename: "report.csv",
+    contentType: "text/csv",
+    bytes,
+  });
+  const entry = await accept(
+    refs.ownerArtifact({ headers: session(actor), params: file.params }),
+    [200],
+  );
+  const view = await chat.createThread(actor, { title: "Private report" });
+  const connectionId = await connectDrive(actor, "report-owner");
+  const save = (artifactId: string, mode: "google" | "original") => {
+    return driveUploads.uploadFromChat({
+      headers: session(actor),
+      params: { artifactId },
+      body: { chatThreadId: view.id, connectionId, mode },
+    });
+  };
+  server.use(
+    http.get("*/test-hosted-sites/artifact-references/*", () => {
+      return HttpResponse.xml("<Error><Code>InternalError</Code></Error>", {
+        status: 500,
+      });
+    }),
+  );
+  return {
+    actor,
+    save,
+    bytes,
+    fileId: file.fileId,
+    artifactId: entry.body.artifactId,
+  };
+}
+
+test("private file and catalog IDs stay scoped to the owner and workspace during a reference outage", async () => {
+  const { actor, fileId, artifactId } =
+    await privateReportDuringReferenceOutage();
+  const drive = mockGoogleDriveArtifactUpload({
+    id: "unexpected-copy",
+    name: "report.csv",
+  });
+  for (const other of [
+    bdd.user({ orgId: actor.orgId, orgRole: "org:member" }),
+    bdd.user({ userId: actor.userId }),
+  ]) {
+    const view = await chat.createThread(other, { title: "Other view" });
+    for (const id of [fileId, artifactId]) {
+      await accept(
+        driveUploads.uploadFromChat({
+          headers: session(other),
+          params: { artifactId: id },
+          body: { chatThreadId: view.id, mode: "original" },
+        }),
+        [404],
+      );
+    }
+  }
+  expect(drive.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(drive.authorizationHeaders).toStrictEqual([]);
+});
+
+test("converts a private catalog file when the reference store is unavailable", async () => {
+  const { save, artifactId } = await privateReportDuringReferenceOutage();
+  const sheet = {
+    id: "converted-report",
+    name: "report",
+    mimeType: "application/vnd.google-apps.spreadsheet",
+  };
+  const drive = mockGoogleDriveArtifactUpload(sheet);
+  const readback = mockGoogleWorkspaceReadback(sheet);
+  const saved = await accept(save(artifactId, "google"), [200]);
+  expect(saved.body.id).toBe(sheet.id);
+  expect(drive.bodies).toHaveLength(1);
+  const workbook = new AdmZip(Buffer.from(drive.bodies[0]!));
+  const cells = workbook.readAsText("xl/worksheets/sheet1.xml");
+  expect(cells).toContain(">April</t>");
+  expect(cells).toContain(">5</t>");
+  expect(readback.readFileIds).toStrictEqual([sheet.id]);
+});
+
+test("stops before Drive when private file metadata fails and accepts a later explicit retry", async () => {
+  const { save, fileId, bytes } = await privateReportDuringReferenceOutage();
+  const drive = mockGoogleDriveArtifactUpload({
+    id: "original-report",
+    name: "report.csv",
+  });
+  let unavailable = true;
+  server.use(
+    http.head("*/test-private-artifacts/*", () => {
+      if (unavailable) {
+        return new HttpResponse(null, { status: 503 });
+      }
+    }),
+  );
+  const failed = await accept(save(fileId, "original"), [503]);
+  expect(failed.body.error.code).toBe("GOOGLE_DRIVE_UPLOAD_UNAVAILABLE");
+  expect(drive.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(drive.authorizationHeaders).toStrictEqual([]);
+  unavailable = false;
+  await accept(save(fileId, "original"), [200]);
+  expect(drive.bodies).toStrictEqual([new Uint8Array(Buffer.from(bytes))]);
+});
+
 async function workspaceDriveSave(bytes = "Date,Cost\nApril,5\n") {
   const actor = bdd.user();
   installSharedThreadStorage(context);
@@ -572,12 +683,10 @@ async function workspaceDriveSave(bytes = "Date,Cost\nApril,5\n") {
 test("a read-only Drive grant cannot start an artifact upload or silently change accounts", async () => {
   const { actor, view, status, save, connectorSlug } =
     await workspaceDriveSave();
-  const connectionId = await connectDrive(
-    actor,
-    "limited",
-    connectorSlug,
-    "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email",
-  );
+  const connectionId = await connectDrive(actor, "limited", connectorSlug, {
+    grantedScope:
+      "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email",
+  });
   await connectDrive(actor, "other-writable");
   await runSelections.select(actor, view.id, {
     target: { kind: "builtin", connectorSlug },
@@ -678,6 +787,28 @@ function driveProvider(
   return calls;
 }
 
+test("a temporary Google token refresh failure stops the save without disconnecting the account", async () => {
+  const { actor, save, connectorSlug } = await workspaceDriveSave();
+  const workspace = await connectDrive(actor, "expiring", connectorSlug, {
+    expiresIn: 30,
+  });
+  const calls = driveProvider();
+  const failedRefresh = mockGoogleDriveConnectorOAuth({
+    refreshOutcome: { type: "server-error" },
+  });
+  const failed = await accept(save(workspace), [503]);
+  expect(failed.body.error.code).toBe("GOOGLE_DRIVE_UPLOAD_UNAVAILABLE");
+  expect(failedRefresh.refreshBodies).toHaveLength(1);
+  expect(calls).toStrictEqual([]);
+
+  mockGoogleDriveConnectorOAuth({
+    refreshOutcome: { type: "ok", accessToken: "renewed" },
+  });
+  const retried = await accept(save(workspace), [403]);
+  expect(retried.body.approval?.toolName).toBe("create_file");
+  expect(calls.at(-1)?.token).toBe("Bearer renewed");
+});
+
 test("member saves and table exports use Drive MCP, resume exactly once and keep the legacy path when disabled", async () => {
   const { actor, status, save, connectorSlug } = await workspaceDriveSave();
   const legacy = await connectDrive(actor, "legacy");
@@ -770,13 +901,9 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
 test("a refused or malformed MCP search never writes or switches to REST", async () => {
   const { actor, save, connectorSlug } = await workspaceDriveSave();
   const workspace = await connectDrive(actor, "workspace", connectorSlug);
-  const regular = await connectDrive(
-    actor,
-    "member",
-    "google-drive",
-    undefined,
-    "workspace",
-  );
+  const regular = await connectDrive(actor, "member", "google-drive", {
+    subject: "workspace",
+  });
   const rest = mockGoogleDriveArtifactUpload({
     id: "unexpected",
     name: "report.csv",
@@ -809,13 +936,9 @@ test("large uploads require explicit ordinary OAuth consent bound to the same Go
     email: "workspace@example.test",
   });
   await accept(save(workspace, { authorizedConnectionId: other }), [400]);
-  const grant = await connectDrive(
-    actor,
-    "member",
-    "google-drive",
-    undefined,
-    "workspace",
-  );
+  const grant = await connectDrive(actor, "member", "google-drive", {
+    subject: "workspace",
+  });
   const confirm = await accept(save(workspace), [403]);
   expect(confirm.body.oauth).toStrictEqual({
     action: "confirm",
