@@ -1378,24 +1378,34 @@ async fn escaped_file_names_split_at_the_decoded_manifest_limit() {
 }
 
 #[tokio::test]
+async fn oversized_manifest_length_is_rejected_before_reading_the_body() {
+    let len = zstd::compress_bound(MAX_HEADER_BYTES) + 1;
+    let mut wire = (len as u32).to_be_bytes().to_vec();
+    wire.resize(4 + len, 0);
+    let mut input = wire.as_slice();
+    assert!(read_manifest(&mut input).await.is_err());
+    assert_eq!(input.len(), len);
+}
+
+#[tokio::test]
 async fn rejects_invalid_or_oversized_manifests_before_requesting_data() {
-    // Padding keeps the JSON valid, so the decoded byte limit must stop it.
+    // Keep the JSON valid on both sides of the decoded byte limit.
     let mut padded = serde_json::to_vec(&[dir(), file("new"), json!("leave")]).unwrap();
-    padded.resize(MAX_HEADER_BYTES + 1, b' ');
+    padded.resize(MAX_HEADER_BYTES, b' ');
+    let mut frame = Vec::new();
+    write_manifest(&mut frame, &padded).await.unwrap();
+    let entries = read_manifest(&mut frame.as_slice()).await.unwrap();
+    assert_eq!(entries.len(), 3);
+
+    padded.push(b' ');
     let oversized = zstd::bulk::compress(&padded, -1).unwrap();
     let streamed = zstd::stream::encode_all(padded.as_slice(), -1).unwrap();
-    let limit = zstd::compress_bound(MAX_HEADER_BYTES);
-    for (len, wire) in [
-        (limit + 1, &[][..]),
-        (3, &b"bad"[..]),
-        (oversized.len(), &oversized[..]),
-        (streamed.len(), &streamed[..]),
-    ] {
+    for wire in [b"bad".as_slice(), &oversized, &streamed] {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("dst");
         let dest = Target::pin(path.clone()).await.unwrap();
         let (mut peer, io) = duplex(1024);
-        peer.write_u32(len as u32).await.unwrap();
+        peer.write_u32(wire.len() as u32).await.unwrap();
         peer.write_all(wire).await.unwrap();
         peer.shutdown().await.unwrap();
         let send = async {
