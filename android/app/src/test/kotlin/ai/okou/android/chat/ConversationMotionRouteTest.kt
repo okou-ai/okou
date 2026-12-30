@@ -44,6 +44,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
     private val controlsStore = ViewModelStore()
     private val heldControls = mutableStateOf<ConversationRunControls?>(null)
+    private var visible by mutableStateOf(true)
     private var latestControls: ConversationRunControls? = null
     private lateinit var model: ConversationHistoryModel
     private lateinit var cache: ChatCacheStore
@@ -105,6 +106,23 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             assertFalse(diagnostic, rest.contentEquals(avatarPixels()))
             assertAvatarAnimates()
         }
+
+    @Test
+    fun coveredConversationHoldsTheReplyAvatarPoseAndResumesFromIt() = compose.runWithManualClock {
+        open(1, running = true)
+        val rest = avatarPixels()
+        assertAvatarAnimates()
+
+        updateAndSettle { visible = false }
+        nextFrameAndSettle()
+        val paused = checkAvatarMotion(avatar(), moving = false)
+        assertFalse("Expected a held pose", rest.contentEquals(paused))
+
+        updateAndSettle { visible = true }
+        nextFrameAndSettle()
+        assertTrue("Expected the held pose on return", paused.contentEquals(avatarPixels()))
+        assertAvatarAnimates()
+    }
 
     private fun avatar() = tag("conversation_reply_avatar")
 
@@ -168,6 +186,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     model,
                     CHAT_PERSONAL,
                     EmptyConversationThreadState,
+                    visible = visible,
                     controls = heldControls.value ?: controls,
                 )
             }
