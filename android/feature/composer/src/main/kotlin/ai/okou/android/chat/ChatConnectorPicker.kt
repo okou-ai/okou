@@ -155,6 +155,7 @@ internal fun ChatConnectorOptionsButton(
                 !attachmentPickerActive
         ) {
             withFrameNanos {}
+            if (presentation.page != ComposerOptionsPage.Closed) return@LaunchedWhenInteractive
             if (presentation.restoreEditor) {
                 editorFocus.requestFocus()
                 onRestoreEditor()

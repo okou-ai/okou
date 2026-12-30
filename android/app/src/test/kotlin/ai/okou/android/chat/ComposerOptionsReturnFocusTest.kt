@@ -28,6 +28,25 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     @Test
     @KeyboardInput
     fun composerOptionsReturnPreservesEditorFocusSelectionAndImeInBothModes() {
+        checkEditorReturn(listOf(InputMode.Touch, InputMode.Keyboard))
+    }
+
+    @Test
+    fun reopeningBeforeFocusReturnsPreservesSelectionAndRestoresTheImeOnce() {
+        checkEditorReturn(listOf(InputMode.Touch)) {
+            dispatchActivityIme(visible = false)
+            compose.runWithManualClock {
+                dismissByDragHandle()
+                // Reopen on the first frame without the dialog, before the editor regains focus.
+                compose.mainClock.advanceTimeUntil(1_000) { !hasAny(hasTestTag("connector-sheet")) }
+                tag("message_input").assertIsNotFocused()
+                clickBeforeNextFrame(tag("chat-options-button"))
+            }
+            waitTag("connector-sheet")
+        }
+    }
+
+    private fun checkEditorReturn(modes: List<InputMode>, beforeDismiss: () -> Unit = {}) {
         withDraftComposer { model ->
             var mode by mutableStateOf(InputMode.Touch)
             var keyboardShows = 0
@@ -58,10 +77,12 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
             editor.performTextInputSelection(TextRange(3, 10))
             dispatchActivityIme(visible = true)
 
-            for (returnMode in listOf(InputMode.Touch, InputMode.Keyboard)) {
+            for (returnMode in modes) {
                 val showsBefore = keyboardShows
                 tag("chat-options-button").clickAndExpect { waitTag("connector-sheet") }
                 compose.runOnIdle { mode = returnMode }
+                beforeDismiss()
+                assertEquals(showsBefore, keyboardShows)
                 dismissByDragHandle()
                 waitGone(hasTestTag("connector-sheet"))
                 compose.waitForIdle()
