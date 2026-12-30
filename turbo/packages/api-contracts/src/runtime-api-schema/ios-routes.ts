@@ -1,4 +1,6 @@
 import { array } from "zod";
+import { builtinTemplatesContract } from "../contracts/builtin-templates";
+import { userTemplatesContract } from "../contracts/user-templates";
 import { feedContract } from "../contracts/feed";
 import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
@@ -140,6 +142,11 @@ export const iosClientContracts: readonly {
     readonly responses: Readonly<Record<number, unknown>>;
   };
 }[] = [
+  {
+    id: "ios.builtinTemplatesContract.get",
+    route: builtinTemplatesContract.get,
+  },
+  { id: "ios.userTemplatesContract.list", route: userTemplatesContract.list },
   { id: "ios.instructionsContract.get", route: instructionsContract.get },
   { id: "ios.instructionsContract.update", route: instructionsContract.update },
   { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },

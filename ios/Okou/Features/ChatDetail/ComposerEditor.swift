@@ -53,9 +53,15 @@ final class ComposerEditor {
     guard let view = target.view, let input = inputs[ObjectIdentifier(view)],
       input.isCurrent(), view.window != nil, view.isEditable,
       view.markedTextRange == nil, !view.isSettlingComposition,
-      view.text == target.text, view.composerDocument == target.document
+      view.text == target.text, view.composerDocument.inlineParts == target.document.inlineParts
     else { return nil }
     return view
+  }
+
+  /// A new template redraws the text under it. Text still being composed is accepted first, or
+  /// the editor would write back the draft it had before the template.
+  func commitComposition() {
+    for view in mounted.compactMap(\.view) where view.markedTextRange != nil { view.unmarkText() }
   }
 
   let workflows: ComposerWorkflowSuggestions

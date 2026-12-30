@@ -141,7 +141,7 @@ final class ChatForkStore: Identifiable {
       composer.editor.dismissKeyboard()
       pending = Submission(
         text: composer.text.trimmingCharacters(in: .whitespacesAndNewlines),
-        document: composer.value.draftUserMessage?.trimmingWhitespace(),
+        document: composer.submissionDocument,
         attachments: composer.attachments.uploaded,
         model: modelSelection.models.configuration.map { _ in
           modelSelection.captureNewChatSelection()

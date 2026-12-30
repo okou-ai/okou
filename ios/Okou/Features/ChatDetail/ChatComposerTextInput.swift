@@ -117,7 +117,11 @@ struct ChatComposerTextInput: UIViewRepresentable {
       view.isApplyingDocument = false
     }
     view.followup = followup
-    view.placeholder.text = placeholder
+    if view.placeholder.text != placeholder {
+      view.placeholder.text = placeholder
+      // Its frame fits the last hint; a longer one would be cut short.
+      view.setNeedsLayout()
+    }
     container.followupHint.configure(followup, expanded: expanded)
     container.followupHint.useButton.isEnabled = isEnabled
     view.accessibilityLabel = placeholder.isEmpty ? String(localized: "Message Okou") : placeholder

@@ -71,6 +71,7 @@ export enum FeatureSwitchKey {
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
+  IosComposerTemplates = "iosComposerTemplates",
 }
 
 // Use the same rollout for a service's OAuth entry point and its agent policy.

@@ -23,6 +23,7 @@ enum OkouIconAssets {
     "chevron-left",
     "chevron-right",
     "chevron-up",
+    "chevrons-up-down",
     "circle",
     "circle-alert",
     "circle-arrow-down",

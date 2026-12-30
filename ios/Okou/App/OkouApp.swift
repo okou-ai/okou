@@ -251,6 +251,7 @@ private struct WorkspaceRootView: View {
     // Every workspace view reads the session's graph from this one provider.
     StoreProvider(store.graph) { workspace }
       .environment(\.aiDataSharingGate, AIDataSharingGate(consent: store.aiDataSharingConsent))
+      .environment(\.composerTemplates, store.composerTemplates)
   }
 
   private var workspace: some View {
@@ -680,6 +681,7 @@ private struct WorkspaceNewChatComposer: View {
           projectID: shell.newChatProjectID),
         workflowSource: store.composerWorkflows,
         placeholder: String(localized: "What can I help with?"),
+        offersTasks: true,
         project: shell.newChatProjectID.flatMap { id in
           (projects ?? store.projects.projects).first { $0.id == id }
         },

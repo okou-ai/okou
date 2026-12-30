@@ -83,12 +83,36 @@ enum OkouControl {
   /// cover under its heading for every kind, so results in a chat line up.
   static let resultWidth: CGFloat = 400
   static let coverAspect: CGFloat = 16.0 / 9.0
+  /// A portrait document page.
+  static let pageAspect: CGFloat = 8.5 / 11.0
+  /// Covers in the row above a new chat's composer: a slide or a site, a picture, a page. A
+  /// phone shows about two and a half; the smaller picture and page are for beside a keyboard.
+  static let templateCoverHeight: CGFloat = 90
+  static let templateSquare: CGFloat = 136
+  static let templateSquareCompact: CGFloat = 104
+  static let templatePageHeight: CGFloat = 190
+  static let templatePageCompact: CGFloat = 144
+  /// Below this height a new chat has room for one row of covers.
+  static let templateTrayRoom: CGFloat = 660
+  /// A template's pages fill a phone from edge to edge; an iPad stops them here.
+  static let templatePageWidth: CGFloat = 820
+  /// How far a slide fades while it waits to be drawn in another colour theme.
+  static let pendingOpacity: Double = 0.35
+  /// The panel over a full-screen template, on a screen wider than a phone.
+  static let floatingPanelWidth: CGFloat = 440
+  /// The widest a chosen template's card grows for a long name, before its remove button.
+  static let templateCardWidth: CGFloat = 240
   /// The "+" or chevron on a catalog card, inside a 44 pt target.
   static let addControl: CGFloat = 32
   /// A tile in a sideways media strip (Camera, a recent photo), and the pick mark on a photo.
   static let mediaTile: CGFloat = 88
   static let selectionMark: CGFloat = 22
   static let selectionMarkStroke: CGFloat = 1.5
+  /// The picture on a card above the composer; a 16:9 cover keeps the same height.
+  static let attachmentPicture: CGFloat = 40
+  static let attachmentCoverWidth: CGFloat = attachmentPicture * coverAspect
+  /// A colour theme's dot, inside its 44 pt target.
+  static let swatch: CGFloat = 28
   /// A loading chat's placeholder user bubble and text line (the web's h-10 and h-4).
   static let skeletonBubble: CGFloat = 40
   static let skeletonLine: CGFloat = 16

@@ -1,3 +1,4 @@
+import CCState
 import ChatData
 import ChatDomain
 import Foundation
@@ -117,4 +118,24 @@ struct ComposerEditorBlock: Identifiable, Equatable {
     }
     return result
   }
+}
+
+/// What the composer reads from the draft's graph.
+extension ComposerDraftStore {
+  var presentation: Computed<ComposerDraftPresentation> { signals.presentation }
+  var currentPresentation: ComposerDraftPresentation { signals.currentPresentation }
+  var unsentContent: Computed<Bool> { signals.unsentContent }
+  var focusRequest: EditorFocusRequest? { signals.snapshot.focusRequest }
+  var editorGeneration: UUID { signals.snapshot.generation }
+  var editorBlocks: [EditorBlock] { signals.editorBlocks }
+  var contextLabels: [String] { document.contextLabels }
+  var hasContent: Bool { ComposerDraftRules.hasContent(signals.snapshot, attachments.snapshot) }
+  var canSend: Bool {
+    ComposerDraftRules.canSend(
+      signals.snapshot, signals.statusSnapshot, attachments.snapshot, voice?.snapshot)
+  }
+
+  func requestEditorFocus(_ id: UUID) { signals.requestFocus(id) }
+
+  func consumeFocusRequest(_ request: EditorFocusRequest) { signals.consumeFocus(request) }
 }
