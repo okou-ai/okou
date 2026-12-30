@@ -12,6 +12,7 @@ import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import com.google.android.play.core.install.InstallException
 import com.google.android.play.core.install.InstallState
 import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.InstallErrorCode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -726,5 +727,212 @@ internal class PlayUpdateReconciliationOverlapTest : PlayUpdateVerificationFixtu
             assertEquals(PlayCheck.Available, window.status.step)
             assertFalse(window.status.deliveryFailed)
         }
+    }
+
+    @Test
+    fun reconciliationBeforeFailedBroadcastStillRecordsTheFailure() = runTest {
+        play.downloadFails()
+        lookup = null
+        flow.refresh(false, PlayTestLauncher)
+        deliver()
+        completeVerification()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun reconciliationBeforeCanceledBroadcastStillClearsDownloadFailure() = runTest {
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+
+        startRetry()
+        val retrySnapshot = play.appUpdateInfo.result
+        val retryReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = retryReply
+        deliver()
+
+        play.userCancelsDownload()
+        lookup = null
+        flow.refresh(false, PlayTestLauncher)
+        deliver()
+        retryReply.setResult(retrySnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        for (window in listOf(other, flow)) {
+            assertEquals(43, window.status.versionCode)
+            assertEquals(PlayCheck.Available, window.status.step)
+            assertFalse(window.status.deliveryFailed)
+        }
+    }
+
+    @Test
+    fun reconciliationWithStalePostCancelOfferPreservesRetryAfterCancel() = runTest {
+        play.userCancelsDownload()
+        deliver()
+        val afterCancel = play.appUpdateInfo.result
+        startRetry()
+        play.downloadCompletes()
+        deliver()
+
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        lookup = null
+        reconcileReply.setResult(afterCancel)
+        job.join()
+        completeVerification()
+        assertReadyToInstall()
+    }
+
+    @Test
+    fun reconciliationWithStaleOfferPreservesPassiveInstalledOutcome() = runTest {
+        completeVerification()
+        failInstall()
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
+
+        other.refresh(false, PlayTestLauncher, PlayRequest.Check)
+        val preInstallOffer = play.appUpdateInfo.result
+        startRetry()
+        play.downloadCompletes()
+        val retrySnapshot = play.appUpdateInfo.result
+        val retryReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = retryReply
+        deliver()
+        other.refresh(false, PlayTestLauncher, PlayRequest.Install)
+        play.installCompletes()
+        deliver()
+
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        lookup = null
+        reconcileReply.setResult(preInstallOffer)
+        job.join()
+        retryReply.setResult(retrySnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(PlayCheck.Current, other.status.step)
+        assertEquals(PlayCheck.Current, flow.status.step)
+    }
+
+    @Test
+    fun reconciliationWithStaleDownloadingSnapshotAppliesBufferedFailure() = runTest {
+        play.downloadFails()
+        deliver()
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        lookup = null
+        reconcileReply.setResult(snapshot)
+        job.join()
+        completeVerification()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun requiredReconciliationWithStaleDownloadingSnapshotAppliesBufferedCancel() = runTest {
+        play.userCancelsDownload()
+        deliver()
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(true, PlayTestLauncher) }
+        lookup = null
+        reconcileReply.setResult(snapshot)
+        job.join()
+        completeVerification()
+        assertFalse(play.isImmediateFlowVisible)
+        assertEquals(PlayCheck.Available, other.status.step)
+        assertEquals(PlayCheck.Available, flow.status.step)
+        assertFalse(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun requiredReconciliationOnFlexibleOnlyOfferKeepsPassiveInstallFailure() = runTest {
+        completeVerification()
+        play.userCancelsDownload()
+        deliver()
+        play.setUpdateNotAvailable()
+        flow.refresh(false, PlayTestLauncher)
+        other.refresh(false, PlayTestLauncher)
+
+        play.setUpdateAvailable(44, AppUpdateType.FLEXIBLE)
+        other.refresh(false, PlayTestLauncher)
+        startRetry()
+        val flexSnapshot = play.appUpdateInfo.result
+        val flexReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = flexReply
+        deliver()
+
+        play.downloadCompletes()
+        deliver()
+        other.refresh(false, PlayTestLauncher, PlayRequest.Install)
+        play.installFails()
+        deliver()
+
+        lookup = null
+        other.refresh(true, PlayTestLauncher)
+        flow.refresh(true, PlayTestLauncher)
+        flexReply.setResult(flexSnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(PlayDelivery.InstallFailed, other.status.step)
+        assertEquals(PlayDelivery.InstallFailed, flow.status.step)
+    }
+
+    @Test
+    fun requiredReconciliationOnFlexibleOnlyOfferShowsStoreAfterDownloadFailure() = runTest {
+        completeVerification()
+        play.userCancelsDownload()
+        deliver()
+        play.setUpdateNotAvailable()
+        flow.refresh(false, PlayTestLauncher)
+        other.refresh(false, PlayTestLauncher)
+
+        play.setUpdateAvailable(44, AppUpdateType.FLEXIBLE)
+        other.refresh(false, PlayTestLauncher)
+        startRetry()
+        val flexSnapshot = play.appUpdateInfo.result
+        val flexReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = flexReply
+        deliver()
+
+        play.downloadFails()
+        deliver()
+
+        lookup = null
+        other.refresh(true, PlayTestLauncher)
+        flow.refresh(true, PlayTestLauncher)
+        flexReply.setResult(flexSnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(PlayCheck.Store, other.status.step)
+        assertEquals(PlayCheck.Store, flow.status.step)
+    }
+
+    @Test
+    fun reconciliationDuringRetryInstallFailureReplacesPriorDownloadFailure() = runTest {
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+
+        startRetry()
+        val retrySnapshot = play.appUpdateInfo.result
+        val retryReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = retryReply
+        deliver()
+
+        failInstall()
+        lookup = null
+        flow.refresh(false, PlayTestLauncher)
+        retryReply.setResult(retrySnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
     }
 }
