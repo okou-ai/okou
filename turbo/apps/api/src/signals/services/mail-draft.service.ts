@@ -1,3 +1,4 @@
+import { mailSendReceipt$ } from "./chat-action-mail";
 import {
   GMAIL_ATTACHMENT_MAX_BYTES,
   type GmailAttachmentRequest,
@@ -2529,6 +2530,8 @@ const sendOutlookDraft$ = command(
         and(eq(mailDrafts.id, args.row.id), eq(mailDrafts.status, "sending")),
       );
     signal.throwIfAborted();
+    await set(mailSendReceipt$, args.row, signal);
+    signal.throwIfAborted();
     return okResult(args.row.id, {
       ...current.mailDraft,
       status: "sent",
@@ -4045,6 +4048,8 @@ const markGmailSent$ = command(
         bounceCheckAt: nextMailBounceCheckAt(sentAt, sentAt),
       })
       .where(eq(mailDrafts.id, args.row.id));
+    signal.throwIfAborted();
+    await set(mailSendReceipt$, args.row, signal);
     signal.throwIfAborted();
     await set(
       publishMailDraftChangedSafely$,

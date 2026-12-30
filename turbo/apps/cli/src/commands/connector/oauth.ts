@@ -1,3 +1,4 @@
+import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import {
   startBuiltinConnectorAuthorization,
@@ -98,6 +99,8 @@ Chat allowance. Firewall permissions are shared across your Chats and accounts.
           account,
         );
       }
+      if (result.result === "authorization")
+        await trustedActionUrl(result.authorizationUrl);
       if (options.json) console.log(JSON.stringify(result, null, 2));
       else if (result.result === "authorization") {
         console.log(result.authorizationUrl);

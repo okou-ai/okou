@@ -1,3 +1,6 @@
+import { now } from "../../lib/time";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
+import type { ActionWrite } from "./chat-action-continuation";
 import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
@@ -135,6 +138,33 @@ export const readStandaloneRequest$ = command(
     active: SQL | undefined,
     signal: AbortSignal,
   ) => {
+    const [action] = await get(db$)
+      .select({
+        args: chatActionRequests.arguments,
+        outcome: chatActionRequests.outcome,
+        expiresAt: chatActionRequests.expiresAt,
+      })
+      .from(chatActionRequests)
+      .where(
+        and(
+          eq(chatActionRequests.id, actionId),
+          eq(chatActionRequests.userId, owner.userId),
+          eq(chatActionRequests.orgId, owner.orgId),
+          eq(chatActionRequests.actionType, "remote.access"),
+          isNull(chatActionRequests.chatThreadId),
+          active,
+        ),
+      );
+    signal.throwIfAborted();
+    if (action && "items" in action.args) {
+      const status =
+        action.outcome === "approved"
+          ? ("approved" as const)
+          : action.outcome === null && action.expiresAt.getTime() > now()
+            ? ("pending" as const)
+            : ("denied" as const);
+      return { actionId, items: JSON.stringify(action.args.items), status };
+    }
     const [row] = await get(db$)
       .select({
         items: requests.payload,
@@ -166,7 +196,7 @@ type Target = {
 
 function batchWrite(
   owner: RemoteDeviceOwner,
-  request: RemoteBatchRequest,
+  request: RemoteBatchRequest | { write: ActionWrite; threadId: string | null },
   duration: ComputerAccessDuration,
   devices: Target[],
 ) {
@@ -204,6 +234,20 @@ function batchWrite(
       )`,
     }),
   });
+  const resource = sql`(SELECT count(*) FROM devices) = ${devices.length}
+        AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
+        AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')
+        AND ${computerGrantAllowed(owner.orgId, "allow", hours)}`;
+  const claim =
+    "write" in request
+      ? request.write.claim(resource)
+      : sql`
+      UPDATE ${requests} SET approved_at = ${start}
+      WHERE id = ${request.actionId}
+        AND approved_at IS NULL AND denied_at IS NULL AND payload = ${payload(request)}
+        AND ${approvalOwner(owner, request)}
+        AND ${resource}
+      RETURNING id`;
   // Both branches depend on the same locked request. A missing host, changed
   // endpoint, revoked share or denial prevents claiming even one permission.
   // If a denial is inserted concurrently, the NOT NULL constraint on action
@@ -236,15 +280,7 @@ function batchWrite(
       WHERE g.user_id = ${owner.userId}
       ORDER BY d.id, g.service FOR UPDATE OF g
     ), claimed AS (
-      UPDATE ${requests} SET approved_at = ${start}
-      WHERE id = ${request.actionId}
-        AND approved_at IS NULL AND denied_at IS NULL AND payload = ${payload(request)}
-        AND ${approvalOwner(owner, request)}
-        AND (SELECT count(*) FROM devices) = ${devices.length}
-        AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
-        AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')
-        AND ${computerGrantAllowed(owner.orgId, "allow", hours)}
-      RETURNING id
+      ${claim}
     ), owner_changes AS (
       INSERT INTO ${grants} (connection_id, service, action, expires_at)
       SELECT t.id, t.service, 'allow', ${expiry}
@@ -266,6 +302,7 @@ function batchWrite(
     ), changed AS (
       SELECT * FROM owner_changes UNION ALL SELECT * FROM member_changes
     )
+    ${"write" in request ? request.write.continuation : sql.empty()}
     SELECT d.id, CASE WHEN EXISTS (SELECT 1 FROM changed WHERE connection_id = d.id)
       THEN ${audit} END AS audit_id
     FROM devices d CROSS JOIN claimed
@@ -276,7 +313,10 @@ export const approveRemoteBatch$ = command(
   async (
     { get, set },
     owner: RemoteDeviceOwner,
-    request: RemoteBatchRequest & { expiresIn: ComputerAccessDuration },
+    request: (
+      | RemoteBatchRequest
+      | { write: ActionWrite; threadId: string | null; items: string }
+    ) & { expiresIn: ComputerAccessDuration },
     signal: AbortSignal,
   ) => {
     const items = remoteBatchItems.safeParse(safeJsonParse(request.items));

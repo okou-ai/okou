@@ -827,8 +827,10 @@ function withAppHeaders(response, requestUrl) {
     headers.set(name, value);
   }
   if (
+    (response.status === 404 && !validActionDocument(requestUrl)) ||
+    requestUrl.pathname.startsWith("/actions/") ||
     hasPrefillContinuation(requestUrl) ||
-    /^\/connectors\/(?:[^/]+\/callback|oauth\/(?:return|confirm))\/?$/iu.test(
+    /^\/connectors\/(?:[^/]+\/callback|oauth\/return)\/?$/iu.test(
       requestUrl.pathname,
     ) ||
     requestUrl.pathname === "/integrations/lark/callback" ||
@@ -1180,6 +1182,110 @@ async function handleRequest(
   );
 }
 
+// Check document routes before auth redirects and the SPA fallback. Keep
+// provider returns, encrypted browser input and ordinary settings available.
+function ordinaryChatForm(url) {
+  const id =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+  const payload = url.searchParams.get("payload");
+  if (
+    url.href.length > 8192 ||
+    !id.test(url.pathname.slice("/elicitation/".length)) ||
+    url.searchParams.size !== 2 ||
+    !id.test(url.searchParams.get("threadId") ?? "") ||
+    !payload ||
+    !/^[A-Za-z0-9_-]+$/u.test(payload)
+  )
+    return false;
+  try {
+    const form = JSON.parse(
+      atob(payload.replaceAll("-", "+").replaceAll("_", "/")),
+    );
+    const fields = form?.requestedSchema?.properties;
+    const workspace =
+      /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+    return (
+      form?.v === 1 &&
+      !Object.hasOwn(form, "confirmation") &&
+      fields &&
+      typeof fields === "object" &&
+      Object.keys(fields).length > 0 &&
+      !(
+        workspace.test(form.source) &&
+        ("decision" in fields || "approval_choice" in fields)
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+function validActionDocument(url) {
+  const path = url.pathname;
+  if (path.startsWith("/elicitation/")) return ordinaryChatForm(url);
+  if (path.startsWith("/actions/")) {
+    return (
+      !url.search &&
+      /^\/actions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+        path,
+      )
+    );
+  }
+  if (
+    /^\/(?:mail|remote|subscriptions|computer-use\/(?:shell\/)?authorize)\//u.test(
+      path,
+    )
+  )
+    return false;
+  if (path.startsWith("/browser/"))
+    return /^\/browser\/actions\/[^/]+$/u.test(path);
+  if (path.startsWith("/banking/"))
+    return /^\/banking\/connect\/return(?:\/[^/]+)?$/u.test(path);
+  if (path.startsWith("/connectors/")) {
+    return /^\/connectors\/(?:oauth\/return|[^/]+\/(?:callback(?:\/[^/]+)?|metadata\.json|redirecting))$/u.test(
+      path,
+    );
+  }
+  if (
+    /^\/(?:github|telegram)\/connect\/?$/u.test(path) ||
+    /^\/chats\/[^/]+\/?$/u.test(path) ||
+    /^\/settings\/(?:slack|telegram|discord|lark|wechat|whatsapp|feishu|teams|email|agentphone|github)\/?$/u.test(
+      path,
+    )
+  ) {
+    return Array.from(url.searchParams.keys()).every((key) => {
+      return (
+        /^(?:pnl_|utm_|__clerk)/u.test(key) ||
+        [
+          "settings",
+          "billingView",
+          "runId",
+          "eventId",
+          "messageId",
+          "focus",
+          "highlight",
+          "tab",
+          "code",
+          "state",
+          "error",
+          "error_description",
+          "status",
+          "connected",
+          "installation_id",
+          "setup_action",
+          "orgId",
+          "org",
+          "ref",
+          "source",
+          "suggestion",
+          "x-vercel-protection-bypass",
+        ].includes(key)
+      );
+    });
+  }
+  return true;
+}
+
 export function createWorker(
   embeddedShell,
   clerkClientFactory = createClerkClient,
@@ -1188,6 +1294,18 @@ export function createWorker(
   return {
     async fetch(request, env) {
       const requestUrl = new URL(request.url);
+      if (
+        (request.method === "GET" || request.method === "HEAD") &&
+        !validActionDocument(requestUrl)
+      ) {
+        return withAppHeaders(
+          new Response(null, {
+            status: 404,
+            headers: { "Cache-Control": "no-store" },
+          }),
+          requestUrl,
+        );
+      }
       if (isDomainConnectReturn(requestUrl)) {
         return withAppHeaders(
           domainConnectReturnResponse(request.method),

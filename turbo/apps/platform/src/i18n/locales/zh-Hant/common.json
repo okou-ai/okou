@@ -1347,6 +1347,23 @@
     "windowSize": "視窗大小"
   },
   "chat": {
+    "approval": {
+      "title": "審批請求",
+      "loading": "載入中…",
+      "details": "詳情",
+      "review": "核對",
+      "allow": "允許",
+      "deny": "拒絕",
+      "approved": "已允許",
+      "denied": "已拒絕",
+      "expired": "已過期",
+      "completed": "已完成",
+      "cancelled": "已取消",
+      "unavailable": "無法載入此請求。",
+      "failed": "提交失敗，請重試。",
+      "changed": "選項已更新，請重新核對。",
+      "queued": "工作已排入佇列"
+    },
     "actions": {
       "cancel": "取消",
       "collapseMessage": "收合",

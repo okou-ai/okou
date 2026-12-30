@@ -1347,6 +1347,23 @@
     "windowSize": "Ukuran jendela"
   },
   "chat": {
+    "approval": {
+      "title": "Permintaan persetujuan",
+      "loading": "Memuat…",
+      "details": "Detail",
+      "review": "Tinjau",
+      "allow": "Izinkan",
+      "deny": "Tolak",
+      "approved": "Disetujui",
+      "denied": "Ditolak",
+      "expired": "Kedaluwarsa",
+      "completed": "Selesai",
+      "cancelled": "Dibatalkan",
+      "unavailable": "Permintaan tidak tersedia.",
+      "failed": "Gagal mengirim. Coba lagi.",
+      "changed": "Opsi berubah. Tinjau kembali.",
+      "queued": "Tugas dalam antrean"
+    },
     "actions": {
       "cancel": "Batal",
       "collapseMessage": "Ciutkan",

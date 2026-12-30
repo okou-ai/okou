@@ -1,4 +1,4 @@
-import { connectorSetupAction, printConnectorSetup } from "./action-url";
+import { connectorSetupLink, printConnectorSetup } from "./action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -86,7 +86,7 @@ async function printMemberAction(
     );
     printLinkInstruction();
   } else {
-    const setup = connectorSetupAction(origin, connectorSlug);
+    const setup = await connectorSetupLink(origin, connectorSlug);
     printConnectorSetup(`Connect ${connectorSlug}`, setup);
     if (setup.url) printLinkInstruction();
   }

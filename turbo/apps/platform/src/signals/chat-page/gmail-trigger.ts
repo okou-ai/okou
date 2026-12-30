@@ -21,6 +21,7 @@ export interface GmailTriggerDescriptor {
   readonly threadId: string;
   readonly sourceEventId: string;
   readonly originalUrl: string;
+  readonly actionId?: string;
 }
 
 export interface GmailTriggerSummary {
@@ -166,6 +167,10 @@ function createGmailTriggerSignals(
           },
         );
         if (get(receipt.status$)) {
+          return;
+        }
+        if (card.actionId) {
+          set(sent$, true);
           return;
         }
         await set(

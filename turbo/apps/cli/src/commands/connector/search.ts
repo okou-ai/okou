@@ -281,7 +281,7 @@ async function printSearchResults(args: {
               guidance: result.guidance,
             };
           }),
-          actions: connectorSearchActionLinks({
+          actions: await connectorSearchActionLinks({
             actions,
             origin: args.origin,
             callbackPrompt: args.callbackPrompt,
@@ -367,7 +367,7 @@ async function printSearchResults(args: {
     for (const command of skills) console.log(`  ${command}`);
   }
 
-  printConnectorSearchGuidance({
+  await printConnectorSearchGuidance({
     actions,
     origin: args.origin,
     runBound,

@@ -1347,6 +1347,23 @@
     "windowSize": "窗口大小"
   },
   "chat": {
+    "approval": {
+      "title": "审批请求",
+      "loading": "正在加载…",
+      "details": "详情",
+      "review": "核对",
+      "allow": "允许",
+      "deny": "拒绝",
+      "approved": "已允许",
+      "denied": "已拒绝",
+      "expired": "已过期",
+      "completed": "已完成",
+      "cancelled": "已取消",
+      "unavailable": "无法加载此请求。",
+      "failed": "提交失败，请重试。",
+      "changed": "可选项已更新，请重新核对。",
+      "queued": "任务已排队"
+    },
     "actions": {
       "cancel": "取消",
       "collapseMessage": "收起",

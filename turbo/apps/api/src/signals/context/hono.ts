@@ -1,3 +1,4 @@
+import { connectionActionId$ } from "../services/chat-action-binding";
 import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -87,6 +88,7 @@ export const initHono$ = command(
     requestBodyPolicy: RequestBodyPolicy | undefined,
   ): void => {
     set(innerHonoContext$, context);
+    set(connectionActionId$, context.req.header("X-Okou-Chat-Action"));
     set(innerRoute$, route);
     set(innerApiStartTime$, apiStartTime);
     set(innerRequestBodyPolicy$, requestBodyPolicy);

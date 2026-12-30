@@ -12,7 +12,7 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq } from "drizzle-orm";
 
 import { conflict, notFound } from "../../lib/error";
-import { env } from "../../lib/env";
+import { createChatAction$ } from "../services/chat-actions";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
@@ -197,16 +197,27 @@ const reauthorizeMcpOAuthInner$ = command(
           "MCP reauthorization is unavailable for this run's account",
         );
       }
-      const url = new URL(
-        `/connectors/${encodeURIComponent(target.connectorSlug)}/reconnect/${encodeURIComponent(connectionId)}`,
-        env("APP_URL"),
+      const action = await set(
+        createChatAction$,
+        {
+          schemaVersion: 1,
+          request: {
+            actionType: "connector.connect",
+            arguments: { connectorSlug: target.connectorSlug, connectionId },
+          },
+        },
+        signal,
       );
+      signal.throwIfAborted();
+      if (!action) {
+        return conflict("MCP reauthorization unavailable");
+      }
       return {
         status: 200 as const,
         body: {
           kind: "reconnect" as const,
           connectionId,
-          authorizationUrl: url.toString(),
+          authorizationUrl: action.url,
         },
       };
     }

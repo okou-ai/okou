@@ -217,6 +217,10 @@ private struct MessageRenderUnitView: View {
       .id(timeFormat)
       .padding(.leading, message.leadingProseInset)
       .environment(\.assistantProseLeadingInset, message.leadingProseInset)
+    case .chatAction(let id, let url):
+      if let api = message.approvals?.chatAction(id: id) {
+        ChatApprovalCard(api: api, url: url, loadsState: message.loadsActions).id(id)
+      }
     case .connector(let action):
       if let store = message.connectorActions {
         ConnectorActionCard(action: action, store: store, loadsState: message.loadsActions)

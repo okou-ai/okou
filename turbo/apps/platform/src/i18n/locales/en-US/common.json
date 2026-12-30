@@ -1350,6 +1350,23 @@
     "windowSize": "Window size"
   },
   "chat": {
+    "approval": {
+      "title": "Approval request",
+      "loading": "Loading request…",
+      "details": "Details",
+      "review": "Review",
+      "allow": "Allow",
+      "deny": "Deny",
+      "approved": "Approved",
+      "denied": "Denied",
+      "expired": "Expired",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "unavailable": "Unable to load this request.",
+      "failed": "Could not submit. Try again.",
+      "changed": "Options changed. Review before approving.",
+      "queued": "Task queued"
+    },
     "actions": {
       "cancel": "Cancel",
       "collapseMessage": "Collapse",

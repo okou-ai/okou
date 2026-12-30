@@ -1,3 +1,5 @@
+import { chatActionsRoutes } from "../chat-actions";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { startOAuth } from "./helpers/connector-oauth-client";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -155,12 +157,7 @@ async function confirmRunRequest(
   connectionId: string,
   link: string,
 ) {
-  const url = new URL(link);
-  expect(url.pathname).toBe("/connectors/oauth/confirm");
-  const confirmationId = url.searchParams.get("attemptId");
-  if (!confirmationId) {
-    throw new Error("Missing run authorization attempt");
-  }
+  const confirmationId = await requestAttempt(link, bdd.authenticate(actor));
   const confirmed = await accept(
     startOAuth(
       context,
@@ -539,6 +536,64 @@ describe("MCP form continuations", () => {
 
     return { envSetup, first, invocation, createForm };
   }
+
+  it("binds one chat decision to the original encrypted MCP request", async () => {
+    mockEnv("CHAT_ACTIONS_ENABLED", "true");
+    const { envSetup, first, invocation, createForm } = await startFormRun();
+    const form = await createForm();
+    const actions = setupApp({ context, routes: chatActionsRoutes })(
+      chatActionsContract,
+    );
+    const headers = bearerHeaders(first.okouToken);
+    const create = (message: string) => {
+      return actions.create({
+        headers,
+        body: {
+          schemaVersion: 1,
+          request: {
+            actionType: "mcp.elicitation",
+            arguments: {
+              elicitationId: form.requestId,
+              payload: {
+                v: 1,
+                source: "manual-mcp",
+                message,
+                requestedSchema: invocation.requestedSchema,
+              },
+            },
+          },
+        },
+      });
+    };
+    await accept(create("Different question"), [409]);
+    const issued = await accept(create(invocation.message), [201]);
+    await accept(create(invocation.message), [409]);
+    await accept(mcpApi.consumeElicitation({ headers, body: form }), [404]);
+    const decision = await accept(
+      actions.decide({
+        headers: signInRunActor(envSetup.actor),
+        params: { actionId: issued.body.actionId },
+        body: { choice: "respond", answer: form.answer },
+      }),
+      [200],
+    );
+    expect(decision.body).toMatchObject({
+      status: "approved",
+      continued: true,
+    });
+    await accept(
+      mcpApi.consumeElicitation({
+        headers,
+        body: {
+          ...form,
+          answer: { action: "accept", content: { approved: false } },
+        },
+      }),
+      [404],
+    );
+    await accept(mcpApi.consumeElicitation({ headers, body: form }), [200]);
+    await accept(mcpApi.consumeElicitation({ headers, body: form }), [404]);
+  });
 
   it(
     "restricts direct forms to the owning Chat and rejects expired forms",
@@ -1610,12 +1665,7 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       expect(reauth.body.kind).toBe("oauth");
-      const confirmUrl = new URL(reauth.body.authorizationUrl);
-      expect(confirmUrl.pathname).toBe("/connectors/oauth/confirm");
-      const id = confirmUrl.searchParams.get("attemptId");
-      if (!id) {
-        throw new Error("Expected reserved attempt");
-      }
+      const id = await requestAttempt(reauth.body.authorizationUrl, headers);
       const account = {
         intent: "reconnect" as const,
         connectionId: initialAccount.id,
@@ -1781,3 +1831,22 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
     },
   );
 });
+
+async function requestAttempt(
+  link: string,
+  headers: { authorization?: string },
+) {
+  const url = new URL(link);
+  expect(url.pathname + url.search).toMatch(/^\/actions\/[0-9a-f-]{36}$/u);
+  const action = await accept(
+    setupApp({ context, routes: chatActionsRoutes })(chatActionsContract).get({
+      headers,
+      params: { actionId: url.pathname.slice(9) },
+    }),
+    [200],
+  );
+  if (action.body.request.actionType !== "connector.authorize") {
+    throw new Error("Missing authenticated connector confirmation");
+  }
+  return action.body.request.arguments.attemptId;
+}

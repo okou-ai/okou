@@ -1,3 +1,4 @@
+import { completeGmailAction$ } from "../services/gmail-actions";
 import { pinGmailAutomations$ } from "../services/gmail-automation-account.service";
 import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
 import {
@@ -324,7 +325,35 @@ const confirmGmailTrigger$ = command(
     if (!card || card.preview.sourceUrl !== choice.data.sourceUrl) {
       return notFound("Gmail trigger unavailable");
     }
+    const complete = () => {
+      return (
+        !card.action ||
+        set(
+          completeGmailAction$,
+          card.action,
+          card.id,
+          {
+            version: 1,
+            parts: [
+              {
+                type: "text",
+                text:
+                  "Gmail trigger " +
+                  card.id +
+                  " was created. Verify with okou workflow automation show " +
+                  card.id +
+                  ". Do not create another trigger.",
+              },
+            ],
+          },
+          signal,
+        )
+      );
+    };
     if (card.preview.created) {
+      if (!(await complete())) {
+        return conflict("Cannot continue this chat");
+      }
       return {
         status: 201 as const,
         body: { id: card.id, mailbox: card.preview.mailbox },
@@ -361,6 +390,9 @@ const confirmGmailTrigger$ = command(
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return automationErrorResponse(result);
+    }
+    if (result.summary.id !== card.id || !(await complete())) {
+      return conflict("Cannot continue this chat");
     }
     return {
       status: 201 as const,

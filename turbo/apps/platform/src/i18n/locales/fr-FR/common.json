@@ -1359,6 +1359,23 @@
     "windowSize": "Taille de la fenêtre"
   },
   "chat": {
+    "approval": {
+      "title": "Demande d’autorisation",
+      "loading": "Chargement…",
+      "details": "Détails",
+      "review": "Vérifier",
+      "allow": "Autoriser",
+      "deny": "Refuser",
+      "approved": "Autorisée",
+      "denied": "Refusée",
+      "expired": "Expirée",
+      "completed": "Terminée",
+      "cancelled": "Annulée",
+      "unavailable": "Demande indisponible.",
+      "failed": "Échec de l’envoi. Réessayez.",
+      "changed": "Options modifiées. Vérifiez-les.",
+      "queued": "Tâche en attente"
+    },
     "actions": {
       "cancel": "Annuler",
       "collapseMessage": "Réduire",

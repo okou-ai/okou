@@ -1,3 +1,4 @@
+import { setupActionPage$ } from "./chat-page/action-page.ts";
 import { nodePanel } from "./remote-node.ts";
 import { setupDesktopComputer$ } from "./desktop-computer.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
@@ -97,18 +98,12 @@ import {
   setupConnectorsPage$,
 } from "./connectors-page/connectors-page-setup.ts";
 import { setupForYouPage$ } from "./okou-page/for-you-page-setup.ts";
-import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-authorization-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
-import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
-import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { panelSession$ } from "./chat-page/panel-location.ts";
 import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
-import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
-import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
 import { setupConnectorRedirectingPage$ } from "./connectors-page/connector-redirecting-page-setup.ts";
 import { captureConnectorOAuth$ } from "./connectors-page/connector-oauth-continuation.ts";
-import { setupConnectorAuthorizationPage$ } from "./connectors-page/connector-authorization-page-setup.ts";
 import {
   setupConnectorCallbackPage$,
   setupConnectorOAuthReturnPage$,
@@ -124,8 +119,6 @@ import { setupOAuthConsentPage$ } from "./oauth-consent-page-setup.ts";
 import { setupHostedSiteAuthorizationPage$ } from "./hosted-site-authorization-page-setup.ts";
 import { setupHostedSiteAccessPage$ } from "./hosted-site-access-page-setup.ts";
 import { setupStandaloneChatApprovalPage$ } from "./standalone-chat-approval-page-setup.ts";
-import { setupPermissionAllowPage$ } from "./permission-allow/permission-allow-page-setup.ts";
-import { setupPermissionBatchPage$ } from "./permission-allow/permission-batch-page-setup.ts";
 import { setupLabPage$ } from "./lab-page/lab-page-setup.ts";
 import { setupExportPage$ } from "./export-page/export-page-setup.ts";
 import { initSlackOrg$ as handleSlackRedirect$ } from "./okou-page/slack.ts";
@@ -295,16 +288,8 @@ const ROUTE_CONFIG = [
     setup: setupAuthPageWrapper(setupBrowserSessionPage$),
   },
   {
-    path: ROUTES.mailDraftBatch,
-    setup: setupAuthPageWrapper(setupMailDraftBatchPage$),
-  },
-  {
-    path: ROUTES.mailDraft,
-    setup: setupAuthPageWrapper(setupMailDraftPage$),
-  },
-  {
-    path: ROUTES.subscriptionReset,
-    setup: setupAuthPageWrapper(setupSubscriptionResetPage$),
+    path: ROUTES.action,
+    setup: setupAuthPageWrapper(setupActionPage$),
   },
   {
     path: ROUTES.browserUserAction,
@@ -320,19 +305,7 @@ const ROUTE_CONFIG = [
     setup: setupAuthSidebarPageWrapper(setupIdeationPage$),
   },
   {
-    path: ROUTES.browserAuthorize,
-    setup: setupAuthPageWrapper(setupBrowserAuthorizationPage$),
-  },
-  {
-    path: ROUTES.bankingAccess,
-    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
-  },
-  {
     path: ROUTES.elicitation,
-    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
-  },
-  {
-    path: ROUTES.connectorAccountMemberApproval,
     setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
   },
   {
@@ -346,11 +319,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.connectorOAuthReturn,
     setup: setupConnectorOAuthReturnPage$,
-    analytics: false,
-  },
-  {
-    path: ROUTES.connectorOAuthConfirm,
-    setup: setupConnectorAuthorizationPage$,
     analytics: false,
   },
   {
@@ -381,18 +349,6 @@ const ROUTE_CONFIG = [
     setup: setupEmailUnsubscribePage$,
   },
   {
-    path: ROUTES.directedAuthorize,
-    setup: setupAuthPageWrapper(setupDirectedConnectPage$),
-  },
-  {
-    path: ROUTES.directedReconnect,
-    setup: setupAuthPageWrapper(setupDirectedConnectPage$),
-  },
-  {
-    path: ROUTES.directedConnect,
-    setup: setupAuthPageWrapper(setupDirectedConnectPage$),
-  },
-  {
     path: ROUTES.computers,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
@@ -412,18 +368,6 @@ const ROUTE_CONFIG = [
     path: ROUTES.me,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupPwaMePage$),
-  },
-  {
-    path: ROUTES.connectorPermissions,
-    setup: setupAuthPageWrapper(setupPermissionAllowPage$),
-  },
-  {
-    path: ROUTES.remoteBatch,
-    setup: setupAuthPageWrapper(setupPermissionBatchPage$),
-  },
-  {
-    path: ROUTES.connectorPermissionsBatch,
-    setup: setupAuthPageWrapper(setupPermissionBatchPage$),
   },
   {
     path: ROUTES.workflowDetail,

@@ -1,3 +1,4 @@
+import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
 import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -10,6 +11,7 @@ import {
   isSingleSelectEnumField,
   mcpElicitationFieldOptions,
   parseElicitationActionUrlParts,
+  WORKSPACE_SOURCE,
   readToolCallback,
   validateElicitationContent,
   type ElicitationContentValidationResult,
@@ -55,10 +57,12 @@ import { questionAnswerDocument } from "./chat-question-answer.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor extends ParsedElicitationActionUrl {
+  readonly actionId?: string;
   readonly originalUrl: string;
 }
 
 interface ElicitationForm {
+  readonly actionId?: string;
   readonly threadId: string;
   readonly requestId: string;
   readonly payload: McpElicitationPayload;
@@ -206,7 +210,14 @@ export function parseElicitationActionUrl(
 
   const parts = parseElicitationActionUrlParts(url, value);
   if (
+    parts &&
+    ("confirmation" in parts.payload || !isChatQuestion(parts.payload))
+  ) {
+    return { status: "unrelated" };
+  }
+  if (
     !parts ||
+    "confirmation" in parts.payload ||
     !context ||
     !chatActionIdMatches(parts.threadId, context.threadId)
   ) {
@@ -511,9 +522,6 @@ function createElicitationCallbackSignals(
   };
 }
 
-export const WORKSPACE_SOURCE =
-  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
-
 function isChatQuestion(payload: McpElicitationPayload): boolean {
   const { properties } = payload.requestedSchema;
   return (
@@ -566,7 +574,7 @@ export function createElicitationActionSignals(
     member
       ? undefined
       : createElicitationFormSignals(
-          { requestId, threadId, payload },
+          { requestId, threadId, payload, actionId: descriptor.actionId },
           answeredInTranscript$,
         ),
   );
@@ -617,6 +625,7 @@ export function createElicitationActionSignals(
         {
           threadId,
           requestId,
+          actionId: descriptor.actionId,
           payload: confirmation.payload,
           confirmation: { ...confirmation, reconcile$ },
         },
@@ -788,7 +797,10 @@ function createReceiptSignal(
       return "submitted";
     }
     // Only an already saved member decision could have a Chat callback.
-    if (descriptor.confirmation && "token" in descriptor.confirmation) {
+    if (
+      descriptor.actionId ||
+      (descriptor.confirmation && "token" in descriptor.confirmation)
+    ) {
       return "pending";
     }
     const result = await accept(
@@ -804,28 +816,52 @@ function createReceiptSignal(
   });
 }
 
-function createElicitationFormSignals(
-  descriptor: ElicitationForm,
-  answeredInTranscript$: Computed<boolean>,
-): ElicitationFormSignals {
-  const { threadId, requestId, payload } = descriptor;
-  const chatQuestion = !descriptor.confirmation && isChatQuestion(payload);
-  const draft = createElicitationDraftSignals(payload, chatQuestion);
-  const { setFieldValue$, ...draftSignals } = draft;
-  const inFlightActionState$ = state<ElicitationInFlightAction>(null);
-  const { savedDecision$, prepareCallback$, answerUnconfirmed$ } =
-    createElicitationCallbackSignals(descriptor, chatQuestion);
-  const submitted$ = state(false);
-  const answered$ = computed((get) => {
-    return get(submitted$) || get(answeredInTranscript$);
-  });
-  const locked$ = computed((get) => {
-    return get(answered$) || get(inFlightActionState$) !== null;
-  });
-  const { validateSubmission$, clearValidation$, ...steps } =
-    createQuestionSignals(payload, draft, locked$, savedDecision$);
-  const receipt$ = createReceiptSignal(descriptor, answered$);
+const sendActionAnswer$ = command(
+  async (
+    { get, set },
+    descriptor: ElicitationForm,
+    actionId: string,
+    result: McpElicitationResult,
+    signal: AbortSignal,
+  ) => {
+    const form = descriptor.confirmation;
+    if (
+      form &&
+      "source" in form &&
+      form.source === "okou" &&
+      result.action === "accept"
+    ) {
+      if (!(await set(reverify$, signal))) {
+        return false;
+      }
+      signal.throwIfAborted();
+    }
+    await accept(
+      get(apiClient$)(chatActionsContract).decide({
+        params: { actionId },
+        body: {
+          choice: "respond",
+          answer: result,
+          token: form && "token" in form ? form.token : undefined,
+        },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    return true;
+  },
+);
 
+function sendOutcome(
+  descriptor: ElicitationForm,
+  prepareCallback$: ReturnType<
+    typeof createElicitationCallbackSignals
+  >["prepareCallback$"],
+  submitted$: ReturnType<typeof state<boolean>>,
+) {
+  const { requestId, threadId } = descriptor;
   const performSendOutcome$ = command(
     async (
       { set },
@@ -834,6 +870,23 @@ function createElicitationFormSignals(
     ): Promise<void> => {
       signal.throwIfAborted();
 
+      if (descriptor.actionId) {
+        if (result === "notify") {
+          return;
+        }
+        const sent = await set(
+          sendActionAnswer$,
+          descriptor,
+          descriptor.actionId,
+          result,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (sent) {
+          set(submitted$, true);
+        }
+        return;
+      }
       const callback = await set(prepareCallback$, result, signal);
       signal.throwIfAborted();
       if (callback === null) {
@@ -854,6 +907,36 @@ function createElicitationFormSignals(
       // The same event ID deduplicates callback delivery across tabs and retries.
       set(submitted$, true);
     },
+  );
+
+  return performSendOutcome$;
+}
+function createElicitationFormSignals(
+  descriptor: ElicitationForm,
+  answeredInTranscript$: Computed<boolean>,
+): ElicitationFormSignals {
+  const { threadId, payload } = descriptor;
+  const chatQuestion = !descriptor.confirmation && isChatQuestion(payload);
+  const draft = createElicitationDraftSignals(payload, chatQuestion);
+  const { setFieldValue$, ...draftSignals } = draft;
+  const inFlightActionState$ = state<ElicitationInFlightAction>(null);
+  const { savedDecision$, prepareCallback$, answerUnconfirmed$ } =
+    createElicitationCallbackSignals(descriptor, chatQuestion);
+  const submitted$ = state(false);
+  const answered$ = computed((get) => {
+    return get(submitted$) || get(answeredInTranscript$);
+  });
+  const locked$ = computed((get) => {
+    return get(answered$) || get(inFlightActionState$) !== null;
+  });
+  const { validateSubmission$, clearValidation$, ...steps } =
+    createQuestionSignals(payload, draft, locked$, savedDecision$);
+  const receipt$ = createReceiptSignal(descriptor, answered$);
+
+  const performSendOutcome$ = sendOutcome(
+    descriptor,
+    prepareCallback$,
+    submitted$,
   );
 
   const respond$ = command(

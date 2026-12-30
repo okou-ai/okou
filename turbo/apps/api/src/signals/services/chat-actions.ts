@@ -1,0 +1,909 @@
+import { isDeepStrictEqual } from "node:util";
+import { mcpElicitationInvocationSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+import { decryptPersistentSecretValue } from "./crypto.utils";
+import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
+import { v5 as uuidv5 } from "uuid";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { linkWalletSpends } from "@okouai/db/schema/link-wallet";
+import { command } from "ccstate";
+import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { object, uuid } from "zod";
+import {
+  chatActionSchema,
+  chatActionDialogSchema,
+  type ChatAction,
+  type ChatActionDialog,
+  type ChatActionView,
+  type CreateChatAction,
+} from "@okouai/api-contracts/contracts/chat-actions";
+import { userPermissionGrantExpiresInSchema } from "@okouai/api-contracts/validators/user-permission-grants";
+import {
+  matchesRemoteScope,
+  remoteApprovalScope,
+} from "@okouai/api-contracts/validators/remote-device-approval";
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
+import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
+import { chatEvents } from "@okouai/db/schema/chat-event";
+import { connectors } from "@okouai/db/runtime/connector";
+import { mailDrafts, mailDraftBatches } from "@okouai/db/schema/mail-draft";
+import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
+import { env } from "../../lib/env";
+import { now } from "../../lib/time";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { db$, writeDb$ } from "../external/db";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { agentCredential$ } from "../auth/remote";
+import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
+import { computerAccessPolicy$ } from "./computer-access-limit";
+import { readPersonalSubscriptions$ } from "./personal-subscription-read";
+import { accountGuard, checkPermissions$ } from "./chat-action-grants";
+import {
+  ownerCondition,
+  sourceQuery,
+  type ActionOwner,
+  type ActionRow,
+} from "./chat-action-continuation";
+
+function approval(
+  title: string,
+  description: string,
+  details: string[],
+  durations: ComputerAccessDuration[] = [],
+  reviewRequired = false,
+): ChatActionDialog {
+  return {
+    title,
+    description,
+    details,
+    reviewRequired: reviewRequired || details.length > 1,
+    actions: [{ id: "approve", durations }, { id: "deny" }],
+  };
+}
+function review(title: string, description: string): ChatActionDialog {
+  return { title, description, details: [], reviewRequired: true, actions: [] };
+}
+const memberDurations = userPermissionGrantExpiresInSchema.options;
+
+const remoteAccessDialog$ = command(
+  async (
+    { get, set },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "remote.access" }>,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    const directory = await set(
+      readRemoteDeviceDirectory$,
+      owner,
+      undefined,
+      signal,
+    );
+    signal.throwIfAborted();
+    const details: string[] = [];
+    const items = request.arguments.items;
+    let title = "Allow device access?";
+    for (const item of items) {
+      const device = directory.find((d) => {
+        return d.id === item.deviceId;
+      });
+      const scope = device && remoteApprovalScope(device, item.service);
+      if (
+        !device ||
+        !scope ||
+        !matchesRemoteScope(item, scope.services) ||
+        scope.services.some((p) => {
+          return p.action === "deny";
+        })
+      ) {
+        return;
+      }
+      const name = item.service === "control" ? "Control" : "Network";
+      if (items.length === 1) {
+        title = `Allow ${name} on ${device.displayName}?`;
+      }
+      details.push(
+        `${device.displayName} · ${name} (${item.operations.join(", ")}) — ${item.reason}`,
+      );
+    }
+    const { durations } = await get(computerAccessPolicy$);
+    signal.throwIfAborted();
+    return approval(
+      title,
+      items.length === 1
+        ? items[0]!.reason
+        : `${items.length} device permissions`,
+      details,
+      durations,
+    );
+  },
+);
+
+const connectorPermissionDialog$ = command(
+  async (
+    { set },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "connector.permission" }>,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    if (!(await set(checkPermissions$, owner, request, signal))) {
+      return;
+    }
+    const details = request.arguments.items.map((i) => {
+      return `${i.connectorSlug} · ${i.permission}`;
+    });
+    return approval(
+      details.length === 1
+        ? `Allow ${details[0]}?`
+        : "Allow connector permissions?",
+      "Applies across all chats and accounts for each connector.",
+      details,
+      memberDurations,
+    );
+  },
+);
+
+const connectorAccountDialog$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "connector.account" }>,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    const [account] = await get(db$)
+      .select({
+        name: connectors.displayName,
+        slug: connectors.connectorSlug,
+        id: connectors.id,
+      })
+      .from(connectors)
+      .where(accountGuard(owner, request));
+    signal.throwIfAborted();
+    if (!account) {
+      return;
+    }
+    return approval(
+      `Allow access to ${account.name ?? account.slug ?? "this account"}?`,
+      "Applies to all chats.",
+      [account.id],
+      memberDurations,
+      true,
+    );
+  },
+);
+
+const emailReviewDialog$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "email.review" }>,
+    threadId: string | null,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    const owned = and(
+      eq(chatThreads.userId, owner.userId),
+      eq(chatThreads.orgId, owner.orgId),
+      eq(chatThreads.archived, false),
+      threadId ? eq(chatThreads.id, threadId) : undefined,
+    );
+    const args = request.arguments;
+    if ("batchId" in args) {
+      const [batch] = await get(db$)
+        .select({ title: mailDraftBatches.title })
+        .from(mailDraftBatches)
+        .innerJoin(
+          chatThreads,
+          eq(chatThreads.id, mailDraftBatches.chatThreadId),
+        )
+        .where(and(eq(mailDraftBatches.id, args.batchId), owned));
+      signal.throwIfAborted();
+      return batch ? review("Review email drafts", batch.title) : undefined;
+    }
+    const [draft] = await get(db$)
+      .select({ id: mailDrafts.id })
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(and(eq(mailDrafts.id, args.draftId), owned));
+    signal.throwIfAborted();
+    return draft
+      ? review(
+          "Review email draft",
+          "Check recipients, content and attachments before sending.",
+        )
+      : undefined;
+  },
+);
+
+const connectorAuthorizeDialog$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "connector.authorize" }>,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    const [attempt] = await get(db$)
+      .select({ id: connectorOauthStates.id })
+      .from(connectorOauthStates)
+      .where(
+        and(
+          eq(connectorOauthStates.id, request.arguments.attemptId),
+          eq(connectorOauthStates.orgId, owner.orgId),
+          eq(connectorOauthStates.userId, owner.userId),
+          sql`${connectorOauthStates.expiresAt}>statement_timestamp() AND ${connectorOauthStates.consumedAt} IS NULL`,
+        ),
+      );
+    signal.throwIfAborted();
+    return attempt
+      ? review(
+          "Review connector authorization",
+          "Verify the account and requested scopes before continuing.",
+        )
+      : undefined;
+  },
+);
+
+const connectorConnectDialog$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "connector.connect" }>,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    const { connectorSlug, connectionId } = request.arguments;
+    if (connectorSlug.startsWith("custom:") && !connectionId) {
+      return;
+    }
+    if (connectionId) {
+      const [account] = await get(db$)
+        .select({ id: connectors.id })
+        .from(connectors)
+        .where(
+          and(
+            eq(connectors.id, connectionId),
+            eq(connectors.userId, owner.userId),
+            eq(connectors.orgId, owner.orgId),
+            connectorSlug.startsWith("custom:")
+              ? eq(connectors.customConnectorId, connectorSlug.slice(7))
+              : eq(connectors.connectorSlug, connectorSlug),
+          ),
+        );
+      signal.throwIfAborted();
+      if (!account) {
+        return;
+      }
+    }
+    return review(
+      `${connectionId ? "Reconnect" : "Connect"} ${connectorSlug}`,
+      "Review the account and complete sign-in.",
+    );
+  },
+);
+
+const mcpElicitationDialog$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "mcp.elicitation" }>,
+    threadId: string | null,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    if (!threadId) {
+      return;
+    }
+    const [row] = await get(db$)
+      .select({ encryptedInvocation: mcpElicitations.encryptedInvocation })
+      .from(mcpElicitations)
+      .where(
+        and(
+          sql`${mcpElicitations.expiresAt}>statement_timestamp()`,
+          eq(mcpElicitations.id, request.arguments.elicitationId),
+          eq(mcpElicitations.chatThreadId, threadId),
+          eq(mcpElicitations.orgId, owner.orgId),
+          eq(mcpElicitations.userId, owner.userId),
+        ),
+      );
+    signal.throwIfAborted();
+    const { payload } = request.arguments;
+    if (row && !("confirmation" in payload)) {
+      const plaintext = await decryptPersistentSecretValue(
+        row.encryptedInvocation,
+        owner,
+      );
+      signal.throwIfAborted();
+      const invocation = mcpElicitationInvocationSchema.safeParse(
+        JSON.parse(plaintext),
+      ).data;
+      if (
+        !invocation ||
+        invocation.title !== payload.title ||
+        invocation.message !== payload.message ||
+        !isDeepStrictEqual(invocation.requestedSchema, payload.requestedSchema)
+      ) {
+        return;
+      }
+    }
+    return row
+      ? {
+          ...review(
+            "Review tool request",
+            "Check the tool and requested inputs.",
+          ),
+          actions: [{ id: "respond" }],
+        }
+      : undefined;
+  },
+);
+
+const subscriptionResetDialog$ = command(
+  async (
+    { set },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "subscription.reset" }>,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    const { modelProviders } = await set(
+      readPersonalSubscriptions$,
+      { ...owner, accountId: request.arguments.accountId },
+      signal,
+    );
+    signal.throwIfAborted();
+    const account = modelProviders.find((a) => {
+      return a.id === request.arguments.accountId;
+    });
+    if (
+      account?.type !== "codex-oauth-token" ||
+      account.needsReconnect ||
+      !account.subscriptionResetSupported ||
+      !account.subscriptionResetCredits
+    ) {
+      return;
+    }
+    return approval(
+      "Reset Codex usage?",
+      "This uses one reset credit.",
+      [account.id],
+      [],
+      true,
+    );
+  },
+);
+
+const walletApprovalDialog$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    request: Extract<ChatAction, { actionType: "wallet.approval" }>,
+    threadId: string | null,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    if (!threadId) {
+      return;
+    }
+    const [spend] = await get(db$)
+      .select()
+      .from(linkWalletSpends)
+      .where(
+        and(
+          eq(linkWalletSpends.id, request.arguments.requestId),
+          eq(linkWalletSpends.orgId, owner.orgId),
+          eq(linkWalletSpends.userId, owner.userId),
+        ),
+      );
+    signal.throwIfAborted();
+    if (
+      !spend ||
+      (spend.approvalThreadId && spend.approvalThreadId !== threadId)
+    ) {
+      return;
+    }
+    return {
+      ...review(
+        "Review " + (spend.test ? "test " : "") + "purchase on Link",
+        spend.merchantName +
+          " · " +
+          (spend.amount / 100).toFixed(2) +
+          " " +
+          spend.currency.toUpperCase(),
+      ),
+      details: [spend.merchantUrl, "Approval does not confirm payment."],
+      actions: [{ id: "open" }],
+    };
+  },
+);
+
+function threadDialog(
+  request: Extract<
+    ChatAction,
+    { actionType: "gmail.attachment" | "gmail.trigger" | "wallet.connect" }
+  >,
+  threadId: string | null,
+): ChatActionDialog | undefined {
+  switch (request.actionType) {
+    case "gmail.attachment": {
+      return threadId
+        ? review(
+            "Review Gmail attachments",
+            request.arguments.filenames.join(", "),
+          )
+        : undefined;
+    }
+    case "gmail.trigger": {
+      return threadId
+        ? review(
+            "Review Gmail trigger",
+            request.arguments.mailbox ?? "Choose a Gmail account.",
+          )
+        : undefined;
+    }
+    case "wallet.connect": {
+      return threadId
+        ? {
+            ...review(
+              "Connect Link wallet",
+              "Review and authorize access on Link.",
+            ),
+            actions: [{ id: "open" }],
+          }
+        : undefined;
+    }
+  }
+}
+
+export const actionDialog$ = command(
+  (
+    { set },
+    owner: ActionOwner,
+    request: ChatAction,
+    threadId: string | null,
+    signal: AbortSignal,
+  ): ChatActionDialog | undefined | Promise<ChatActionDialog | undefined> => {
+    switch (request.actionType) {
+      case "remote.access": {
+        return set(remoteAccessDialog$, owner, request, signal);
+      }
+      case "connector.permission": {
+        return set(connectorPermissionDialog$, owner, request, signal);
+      }
+      case "connector.account": {
+        return set(connectorAccountDialog$, owner, request, signal);
+      }
+      case "browser.authorize": {
+        return threadId
+          ? approval(
+              "Allow cloud browser access?",
+              "Use the cloud browser in this chat.",
+              [],
+            )
+          : undefined;
+      }
+      case "email.review": {
+        return set(emailReviewDialog$, owner, request, threadId, signal);
+      }
+      case "connector.authorize": {
+        return set(connectorAuthorizeDialog$, owner, request, signal);
+      }
+      case "connector.connect": {
+        return set(connectorConnectDialog$, owner, request, signal);
+      }
+      case "channel.connect": {
+        return {
+          ...review(
+            `Connect ${request.arguments.channel}`,
+            "Open settings and confirm the connection to continue.",
+          ),
+          actions: [{ id: "open" }],
+        };
+      }
+      case "bank.access": {
+        return threadId
+          ? {
+              ...review("Review bank access", request.arguments.reason),
+              actions: [{ id: "continue" }],
+            }
+          : undefined;
+      }
+      case "mcp.elicitation": {
+        return set(mcpElicitationDialog$, owner, request, threadId, signal);
+      }
+      case "subscription.reset": {
+        return set(subscriptionResetDialog$, owner, request, signal);
+      }
+      case "gmail.attachment":
+      case "gmail.trigger":
+      case "wallet.connect": {
+        return threadDialog(request, threadId);
+      }
+      case "wallet.approval": {
+        return set(walletApprovalDialog$, owner, request, threadId, signal);
+      }
+    }
+  },
+);
+
+export const actionSource$ = command(
+  async ({ get }, owner: ActionOwner, runId: string, signal: AbortSignal) => {
+    const [source] = await get(db$)
+      .select({
+        chatThreadId: chatEvents.chatThreadId,
+        sourceInputEventId: chatEvents.id,
+        contextType: chatEvents.contextType,
+      })
+      .from(runs)
+      .innerJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.runId, runs.runId),
+          eq(chatEvents.chatThreadId, runs.chatThreadId),
+        ),
+      )
+      .where(
+        and(
+          eq(runs.runId, runId),
+          eq(runs.orgId, owner.orgId),
+          eq(runs.userId, owner.userId),
+          eq(runs.status, "running"),
+          eq(chatEvents.orgId, owner.orgId),
+          eq(chatEvents.userId, owner.userId),
+          inArray(chatEvents.eventType, [
+            "input.prompt",
+            "input.automation",
+            "input.budget",
+          ]),
+        ),
+      )
+      .orderBy(desc(chatEvents.seqId))
+      .limit(1);
+    signal.throwIfAborted();
+    return source;
+  },
+);
+
+type Source = Pick<ActionRow, "chatThreadId" | "sourceInputEventId">;
+type Spend = { id: string; expiresAt: string; autoContinue: boolean };
+function continuationPlan(
+  source: Source,
+  input: CreateChatAction,
+  spend?: Spend,
+) {
+  const { request } = input;
+  const resume =
+    source.chatThreadId &&
+    request.actionType !== "subscription.reset" &&
+    (input.resumePrompt ||
+      request.actionType === "browser.authorize" ||
+      request.actionType === "bank.access");
+  const mode = spend
+    ? spend.autoContinue
+      ? "approved"
+      : "never"
+    : request.actionType.startsWith("gmail.")
+      ? "approved"
+      : request.actionType === "mcp.elicitation"
+        ? "decided"
+        : !resume
+          ? "never"
+          : request.actionType === "bank.access"
+            ? "explicit"
+            : "approved";
+  return { resume, mode };
+}
+
+// A tool invocation has exactly one form. Repeating mail link generation
+// for the same source reuses an active review. After expiry a new explicit
+// request has a different identity and cannot revive the previous URL.
+const issuanceKey$ = command(
+  async (
+    { get },
+    owner: ActionOwner,
+    input: CreateChatAction,
+    source: Source,
+    signal: AbortSignal,
+  ) => {
+    const { request, resumePrompt } = input;
+    if (request.actionType === "mcp.elicitation") {
+      return uuidv5("mcp.elicitation", request.arguments.elicitationId);
+    }
+    if (request.actionType !== "email.review") {
+      return;
+    }
+    const review = request.arguments;
+    const sourceId = resumePrompt ? source.sourceInputEventId : null;
+    const [previous] = await get(db$)
+      .select({ id: actions.id })
+      .from(actions)
+      .where(
+        and(
+          eq(actions.orgId, owner.orgId),
+          eq(actions.userId, owner.userId),
+          eq(actions.actionType, "email.review"),
+          eq(actions.arguments, review),
+          sourceId ? eq(actions.sourceInputEventId, sourceId) : undefined,
+          resumePrompt
+            ? eq(actions.resumePrompt, resumePrompt)
+            : isNull(actions.resumePrompt),
+          sql`${actions.expiresAt} <= statement_timestamp()`,
+        ),
+      )
+      .orderBy(desc(actions.expiresAt))
+      .limit(1);
+    signal.throwIfAborted();
+    return uuidv5(
+      JSON.stringify([
+        "email.review",
+        owner.orgId,
+        owner.userId,
+        resumePrompt ?? null,
+        sourceId,
+        previous?.id ?? null,
+      ]),
+      "draftId" in review ? review.draftId : review.batchId,
+    );
+  },
+);
+export const issueChatAction$ = command(
+  async (
+    { set },
+    owner: ActionOwner,
+    input: CreateChatAction,
+    { source, active, spend }: { source: Source; active: SQL; spend?: Spend },
+    signal: AbortSignal,
+  ) => {
+    if (env("CHAT_ACTIONS_ENABLED") !== "true") {
+      return;
+    }
+    const request = input.request;
+    const dialog = await set(
+      actionDialog$,
+      owner,
+      request,
+      source.chatThreadId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!dialog) {
+      return;
+    }
+    const { resume, mode } = continuationPlan(source, input, spend);
+    const scope = source.chatThreadId
+      ? sql`EXISTS (${sourceQuery({ ...source, ...owner })})`
+      : sql`TRUE`;
+    const ttl =
+      request.actionType === "browser.authorize" ||
+      request.actionType === "mcp.elicitation"
+        ? 1
+        : 24;
+    const identity = await set(issuanceKey$, owner, input, source, signal);
+    signal.throwIfAborted();
+    const conflict =
+      request.actionType === "email.review"
+        ? sql`DO UPDATE SET id=excluded.id
+    WHERE chat_action_requests.org_id=excluded.org_id AND chat_action_requests.user_id=excluded.user_id
+    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type='email.review'
+    AND chat_action_requests.schema_version=1 AND chat_action_requests.expires_at>statement_timestamp()`
+        : sql`DO NOTHING`;
+    const created = new Date(now()).toISOString();
+    const [row] = parseRawRows(
+      object({ id: uuid() }),
+      await set(writeDb$).execute(sql`
+ INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,resume_on,resume_prompt,created_at,expires_at)
+ SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(request.arguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
+ WHERE ${active} AND ${scope} ON CONFLICT (id) ${conflict} RETURNING id`),
+    );
+    signal.throwIfAborted();
+    return row
+      ? {
+          actionId: row.id,
+          url: new URL("/actions/" + row.id, env("APP_URL")).href,
+        }
+      : undefined;
+  },
+);
+
+function restricted(input: CreateChatAction, internal: boolean) {
+  if (input.request.actionType === "connector.authorize") {
+    return true;
+  }
+  if (input.request.actionType.startsWith("wallet.") && !internal) {
+    return true;
+  }
+  if (
+    input.request.actionType === "mcp.elicitation" &&
+    "confirmation" in input.request.arguments.payload &&
+    !internal
+  ) {
+    return true;
+  }
+  return false;
+}
+export const createChatAction$ = command(
+  async (
+    { get, set },
+    input: CreateChatAction,
+    signal: AbortSignal,
+    internal?: boolean,
+    spend?: { id: string; expiresAt: string; autoContinue: boolean },
+  ) => {
+    if (restricted(input, internal === true)) {
+      return;
+    }
+    const auth = get(organizationAuthContext$);
+    const owner = { orgId: auth.orgId, userId: auth.userId };
+    const credential = get(agentCredential$);
+    if (
+      auth.tokenType === "remote-agent" &&
+      input.request.actionType !== "remote.access"
+    ) {
+      return;
+    }
+    if (
+      input.request.actionType === "remote.access" &&
+      ((auth.tokenType !== "agent" && auth.tokenType !== "remote-agent") ||
+        !auth.capabilities.includes("computer-use:write"))
+    ) {
+      return;
+    }
+    const runId =
+      auth.tokenType === "agent" || auth.tokenType === "sandbox"
+        ? auth.runId
+        : undefined;
+    const source = runId
+      ? await set(actionSource$, owner, runId, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (runId && !source) {
+      return;
+    }
+    if (input.resumePrompt && !source) {
+      return;
+    }
+    return set(
+      issueChatAction$,
+      owner,
+      input,
+      {
+        source: source ?? { chatThreadId: null, sourceInputEventId: null },
+        active: credential?.active ?? sql`TRUE`,
+        spend,
+      },
+      signal,
+    );
+  },
+);
+
+function resetReceipt(row: ActionRow) {
+  const receipt =
+    row.result && "receipt" in row.result ? row.result.receipt : undefined;
+  switch (receipt) {
+    case "reset": {
+      return "Codex usage reset";
+    }
+    case "noCredit": {
+      return "No reset credit available";
+    }
+    case "nothingToReset": {
+      return "No usage needed resetting";
+    }
+    case "alreadyRedeemed": {
+      return "Reset credit already redeemed";
+    }
+    default: {
+      return "Reset approved, provider confirmation pending";
+    }
+  }
+}
+
+function applyCurrentPolicy(
+  status: ChatActionView["status"],
+  row: ActionRow,
+  request: ChatAction,
+  issued: ChatActionDialog,
+  dialog: ChatActionDialog,
+) {
+  if (status === "pending" && request.actionType === "remote.access") {
+    const original = issued.actions.find((item) => {
+      return item.id === "approve";
+    });
+    const current = dialog.actions.find((item) => {
+      return item.id === "approve";
+    });
+    if (!current || !original) {
+      return;
+    }
+    current.durations = current.durations.filter((duration) => {
+      return original.durations.includes(duration);
+    });
+    if (current.durations.length === 0) {
+      return;
+    }
+  }
+  if (
+    status === "pending" &&
+    row.resumePrompt &&
+    request.actionType !== "mcp.elicitation"
+  ) {
+    dialog.details.push("Continue after approval: " + row.resumePrompt);
+  }
+  if (status !== "pending") {
+    if (
+      request.actionType === "subscription.reset" &&
+      (status === "approved" || status === "completed")
+    ) {
+      dialog.title = resetReceipt(row);
+      dialog.description = dialog.title;
+    }
+    dialog.actions = [];
+  }
+  if (
+    status === "pending" &&
+    JSON.stringify(dialog.actions) !== JSON.stringify(issued.actions)
+  ) {
+    dialog.reviewRequired = true;
+  }
+  return true;
+}
+
+export const loadChatAction$ = command(
+  async (
+    { get, set },
+    owner: ActionOwner,
+    id: string,
+    signal: AbortSignal,
+  ): Promise<{ row: ActionRow; view: ChatActionView } | undefined> => {
+    const [row] = await get(db$)
+      .select()
+      .from(actions)
+      .where(ownerCondition(owner, id));
+    signal.throwIfAborted();
+    if (!row || row.schemaVersion !== 1) {
+      return;
+    }
+    const request = chatActionSchema.safeParse({
+      actionType: row.actionType,
+      arguments: row.arguments,
+    }).data;
+    const issued = chatActionDialogSchema.safeParse(row.dialog).data;
+    if (!request || !issued) {
+      return;
+    }
+    if (row.chatThreadId) {
+      const [source] = await get(db$)
+        .select({ id: chatEvents.id })
+        .from(chatEvents)
+        .where(
+          and(
+            eq(chatEvents.id, row.sourceInputEventId ?? ""),
+            sql`EXISTS (${sourceQuery(row)})`,
+          ),
+        );
+      signal.throwIfAborted();
+      if (!source) {
+        return;
+      }
+    }
+    const status =
+      row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
+    const dialog =
+      status === "pending"
+        ? await set(actionDialog$, owner, request, row.chatThreadId, signal)
+        : issued;
+    signal.throwIfAborted();
+    if (!dialog) {
+      return;
+    }
+    if (!applyCurrentPolicy(status, row, request, issued, dialog)) {
+      return;
+    }
+    return {
+      row,
+      view: {
+        actionId: id,
+        request,
+        schemaVersion: 1,
+        threadId: row.chatThreadId,
+        expiresAt: row.expiresAt.toISOString(),
+        status,
+        continued: row.continuationEventId !== null,
+        dialog,
+      },
+    };
+  },
+);

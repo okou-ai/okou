@@ -1,11 +1,5 @@
-import {
-  gmailTriggerLink,
-  gmailTriggerUrl,
-} from "@okouai/api-contracts/validators/gmail-trigger";
-import {
-  getOkouChatThreadId,
-  getOkouCurrentIntegration,
-} from "../../../lib/okou-env";
+import { requestChatAction } from "../../../lib/api/domains/chat-actions";
+
 import { printLinkInstruction } from "../../shared/action-link-instruction";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { Command } from "commander";
@@ -2097,17 +2091,14 @@ Notes:
             mailbox,
           );
           if (result.kind === "review") {
-            const threadId = getOkouChatThreadId();
-            if (!threadId || getOkouCurrentIntegration() !== "web")
-              throw new Error(result.message);
-            const link = gmailTriggerUrl(
-              threadId,
-              workflowId,
-              result.config,
-              mailbox,
-            );
-            if (!gmailTriggerLink(link, threadId))
-              throw new Error(result.message);
+            const link = await requestChatAction({
+              actionType: "gmail.trigger",
+              arguments: {
+                workflowId,
+                eventConfig: result.config,
+                mailbox: mailbox || undefined,
+              },
+            });
             console.log(
               "Gmail trigger pending. No automation has been created.",
             );

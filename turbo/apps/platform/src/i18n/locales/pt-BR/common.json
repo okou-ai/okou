@@ -1359,6 +1359,23 @@
     "windowSize": "Tamanho da janela"
   },
   "chat": {
+    "approval": {
+      "title": "Pedido de aprovação",
+      "loading": "Carregando…",
+      "details": "Detalhes",
+      "review": "Revisar",
+      "allow": "Permitir",
+      "deny": "Negar",
+      "approved": "Aprovado",
+      "denied": "Negado",
+      "expired": "Expirado",
+      "completed": "Concluído",
+      "cancelled": "Cancelado",
+      "unavailable": "Pedido indisponível.",
+      "failed": "Erro ao enviar. Tente de novo.",
+      "changed": "As opções mudaram. Revise novamente.",
+      "queued": "Tarefa na fila"
+    },
     "actions": {
       "cancel": "Cancelar",
       "collapseMessage": "Recolher",

@@ -1,4 +1,3 @@
-import { createThreadConnectorSignals } from "./chat-page/thread-connector-signals.ts";
 import { parseTrustedPlatformLink } from "./chat-page/trusted-platform-url.ts";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { command } from "ccstate";
@@ -6,19 +5,9 @@ import { createElement, type ReactNode } from "react";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { NotFoundPage } from "../views/not-found-page.tsx";
-import { BankingActionCard } from "../views/okou-page/banking-action-card.tsx";
-import { ConnectorAccountActionCard } from "../views/okou-page/connector-account-action-card.tsx";
 import { ElicitationActionCard } from "../views/okou-page/elicitation-action-card.tsx";
 import { apiClient$ } from "./api-client.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
-import {
-  createBankingSignals,
-  parseBankingActionUrl,
-} from "./chat-page/banking-action-block.ts";
-import {
-  createConnectorAccountActionSignals,
-  parseConnectorAccountActionUrl,
-} from "./chat-page/connector-account-action-block.ts";
 import {
   createElicitationActionSignals,
   parseElicitationActionUrl,
@@ -34,6 +23,16 @@ const loadApprovalCard$ = command(
     if (!threadId.success || params.getAll("threadId").length !== 1) {
       return null;
     }
+    const link = parseTrustedPlatformLink(`${path}?${params.toString()}`);
+    if (!link) {
+      return null;
+    }
+    const elicitation = parseElicitationActionUrl(link, {
+      threadId: threadId.data,
+    });
+    if (elicitation.status !== "valid") {
+      return null;
+    }
     const thread = await accept(
       get(apiClient$)(chatThreadMetadataContract).get({
         params: { id: threadId.data },
@@ -46,36 +45,13 @@ const loadApprovalCard$ = command(
       return null;
     }
 
-    const link = parseTrustedPlatformLink(`${path}?${params.toString()}`);
-    if (!link) {
-      return null;
-    }
-    const context = { threadId: thread.body.id };
-    const banking = parseBankingActionUrl(link, context);
-    if (banking.status === "valid") {
-      const signals = createBankingSignals(banking.descriptor);
-      set(signals.subscribe$, signal);
-      return createElement(BankingActionCard, { signals });
-    }
-    const elicitation = parseElicitationActionUrl(link, context);
-    if (elicitation.status === "valid") {
+    if (thread.body.id === elicitation.descriptor.threadId) {
       const signals = createElicitationActionSignals(elicitation.descriptor);
       set(signals.load$, signal);
       return createElement(ElicitationActionCard, {
         signals,
         variant: "standalone",
       });
-    }
-    const account = parseConnectorAccountActionUrl(link, context);
-    if (account.status === "valid") {
-      const shared = createThreadConnectorSignals();
-      const signals = createConnectorAccountActionSignals(
-        account.descriptor,
-        shared,
-      );
-      set(shared.subscribe$, signal);
-      set(shared.subscribeAccess$, signal);
-      return createElement(ConnectorAccountActionCard, { signals });
     }
     return null;
   },

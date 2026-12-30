@@ -51,7 +51,7 @@ const bankingDisabled = Object.freeze({
   }),
 });
 
-const bankingEnabled$ = command(async ({ get }) => {
+export const bankingEnabled$ = command(async ({ get }) => {
   const auth = get(organizationAuthContext$);
   const overrides = await get(
     userFeatureSwitchOverrides(auth.orgId, auth.userId),

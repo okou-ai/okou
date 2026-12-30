@@ -187,6 +187,19 @@ interface CanonicalApi {
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
 
+    @GET("/api/chat/actions/{actionId}")
+    suspend fun `getChatAction`(
+        @Header("Authorization") token: String,
+        @Path("actionId") `pathActionId`: String,
+    ): Response<ChatActionView>
+
+    @POST("/api/chat/actions/{actionId}/decision")
+    suspend fun `decideChatAction`(
+        @Header("Authorization") token: String,
+        @Path("actionId") `pathActionId`: String,
+        @Body body: ChatActionDecision,
+    ): Response<JsonObject>
+
     @GET("/api/org/members")
     suspend fun `orgMembersWire`(
         @Header("Authorization") token: String,

@@ -1,3 +1,4 @@
+import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
 import { reverify$ } from "../reverification.ts";
 import { cardCallbackIds } from "./card-callback-ids.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/client/banking";
@@ -31,6 +32,7 @@ import {
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface BankingActionDescriptor extends ChatActionCallback {
+  readonly actionId?: string;
   readonly reason: string;
   readonly originalUrl: string;
   readonly callbackPrompt: string;
@@ -203,6 +205,20 @@ function createBankingMutationSignals(
 }
 
 function createBankingContinueSignal(descriptor: BankingActionDescriptor) {
+  const actionId = descriptor.actionId;
+  if (actionId) {
+    return command(async ({ get }, signal: AbortSignal) => {
+      await accept(
+        get(apiClient$)(chatActionsContract).decide({
+          params: { actionId },
+          body: { choice: "continue" },
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+      );
+    });
+  }
   const callbackIds = descriptor.callbackIds ?? {
     clientEventId: crypto.randomUUID(),
     chatThreadSortEventId: crypto.randomUUID(),

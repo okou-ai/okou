@@ -1,3 +1,4 @@
+import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import { open, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -54,7 +55,12 @@ function amount(value: string): number {
   }
   return Number(value);
 }
-function renderSpend(value: WalletSpend, options: JsonOptions): void {
+async function renderSpend(
+  value: WalletSpend,
+  options: JsonOptions,
+): Promise<void> {
+  if (value.approvalUrl) await trustedActionUrl(value.approvalUrl, value.id);
+  if (value.action?.url) await trustedActionUrl(value.action.url, value.id);
   if (options.json) {
     console.log(JSON.stringify(value));
     return;
@@ -81,7 +87,7 @@ function renderSpend(value: WalletSpend, options: JsonOptions): void {
       );
     }
   }
-  if (value.action?.url) {
+  if (value.action?.url && !value.approvalUrl) {
     console.log(value.action.url);
     printLinkInstruction();
   }
@@ -155,7 +161,7 @@ const spend = new Command("spend")
             ...options,
             test: options.test ?? false,
           });
-          renderSpend(await walletCreateSpend(input), options);
+          await renderSpend(await walletCreateSpend(input), options);
         }),
       ),
   )
@@ -165,7 +171,7 @@ const spend = new Command("spend")
       .option("--json", "Print only the redacted JSON response")
       .action(
         withErrorHandler(async (id: string, options: JsonOptions) => {
-          renderSpend(await walletGetSpend(id), options);
+          await renderSpend(await walletGetSpend(id), options);
         }),
       ),
   )
@@ -208,7 +214,7 @@ const spend = new Command("spend")
       .option("--json", "Print only the redacted JSON response")
       .action(
         withErrorHandler(async (id: string, options: JsonOptions) => {
-          renderSpend(await walletCancelSpend(id), options);
+          await renderSpend(await walletCancelSpend(id), options);
         }),
       ),
   );
@@ -255,6 +261,7 @@ export const walletCommand = new Command("wallet")
       .action(
         withErrorHandler(async (options: JsonOptions) => {
           const value = await walletConnect();
+          await trustedActionUrl(value.url);
           if (options.json) {
             console.log(JSON.stringify(value));
             return;

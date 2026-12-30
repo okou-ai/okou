@@ -1,3 +1,4 @@
+import { bindConnectionAction$ } from "./chat-action-binding";
 import { command } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
@@ -88,6 +89,7 @@ export const insertConnectorOAuthState$ = command(
     if (!oauthState) {
       throw new Error("Failed to create connector OAuth state");
     }
+    await set(bindConnectionAction$, values, oauthState.id, signal);
     return oauthState.id;
   },
 );

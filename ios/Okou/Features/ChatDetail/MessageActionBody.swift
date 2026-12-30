@@ -7,6 +7,7 @@ import Textual
 enum MessageActionBody {
   enum Block: Equatable {
     case markdown(AttributedString)
+    case chatAction(UUID, URL)
     case connector(ChatConnectorAction)
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
@@ -25,21 +26,11 @@ enum MessageActionBody {
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
   }
 
-  /// Mail draft references on the configured web origin.
   static func approvalBlock(_ value: String, webURL: URL) -> Block? {
-    if let batch = ChatMailDraftBatchAction(value: value, webURL: webURL) {
-      return .mailDraftBatch(batch)
-    }
-    let url = URL(string: value, relativeTo: webURL)?.absoluteURL
-    guard let url, url.host() == webURL.host(), url.scheme == webURL.scheme else { return nil }
-    let parts = url.pathComponents.filter { $0 != "/" }
-    if parts.count == 3,
-      parts[0] == "mail", parts[1] == "drafts", UUID(uuidString: parts[2]) != nil
-    {
-      return .mailDraft(parts[2].lowercased())
-    }
-    return nil
+    guard let link = ChatActionLink(value, webURL: webURL) else { return nil }
+    return .chatAction(link.id, link.url)
   }
+
   static func blocks(
     _ content: AttributedString, webURL: URL, threadID: String,
     permissionMember: WorkspaceMemberID?, isStreaming: Bool = false,
@@ -47,10 +38,6 @@ enum MessageActionBody {
   )
     -> [Block]
   {
-    let attachment = isStreaming ? nil : gmailAttachment
-    let attachmentURL = attachment.flatMap {
-      URL(string: $0.sourceURL, relativeTo: webURL)?.absoluteString
-    }
     var blocks: [Block] = []
     var cursor = content.startIndex
     for run in content.runs {
@@ -73,15 +60,13 @@ enum MessageActionBody {
           of:
             #/
             (?:https?://[^\s/?\#<>"`]+)?/elicitation/[^\s<>"`'()（）【】《》「」『』“”‘’，。；：！？、]+
-            | (?:https?://|/connectors/|/mail/drafts/batch\?|/chats/[\da-fA-F\-]+\#gmail-attachment\?)[^\s<>"`]+
+            | (?:https?://|/actions/)[^\s<>"`\'()（）【】《》「」『』“”‘’，。；：！？、]+
             /#
         )
         candidates = matches.map { range in
           let raw = String(text[range])
           let value =
-            raw == attachment?.sourceURL
-            ? raw
-            : raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
+            raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
           let start = content.characters.index(
             run.range.lowerBound,
             offsetBy: text.distance(from: text.startIndex, to: range.lowerBound))
@@ -92,38 +77,20 @@ enum MessageActionBody {
       for (range, value) in candidates {
         guard range.lowerBound >= cursor else { continue }
         let block: Block
-        if let attachment, value == attachment.sourceURL || value == attachmentURL {
-          block = .gmailAttachment(attachment)
+        if let approval = approvalBlock(value, webURL: webURL) {
+          guard !isStreaming,
+            run.link != nil || standaloneActionURL(content, before: range.lowerBound)
+          else { continue }
+          block = approval
         } else if ChatElicitation.trustedURL(value, webURL: webURL) != nil {
-          guard run.link != nil || standaloneActionURL(content, before: range.lowerBound)
+          guard !isStreaming,
+            run.link != nil || standaloneActionURL(content, before: range.lowerBound),
+            let form = ChatElicitation(value: value, webURL: webURL, threadID: threadID),
+            form.isChatQuestion
           else { continue }
-          block = .elicitation(
-            isStreaming ? nil : ChatElicitation(value: value, webURL: webURL, threadID: threadID))
+          block = .elicitation(form)
         } else if let action = otherAction(value, webURL: webURL, threadID: threadID) {
-          if case .mailDraftBatch = action {
-            guard !isStreaming,
-              run.link != nil || standaloneActionURL(content, before: range.lowerBound)
-            else { continue }
-          }
           block = action
-        } else if let permissionMember,
-          let url = ChatPermissionAction.trustedURL(value, webURL: webURL)
-            ?? ChatPermissionBatchAction.trustedURL(value, webURL: webURL)
-        {
-          guard run.link != nil || standaloneActionURL(content, before: range.lowerBound)
-          else { continue }
-          if let batch = ChatPermissionBatchAction(
-            value: value, webURL: webURL, threadID: threadID),
-            batch.member == permissionMember
-          {
-            block = .permissionBatch(batch)
-          } else if let single = ChatPermissionAction(url: url, threadID: threadID),
-            single.member == permissionMember
-          {
-            block = .permission(single)
-          } else {
-            block = .unavailablePermission(value)
-          }
         } else {
           continue
         }
@@ -145,37 +112,16 @@ enum MessageActionBody {
   private static func otherAction(_ value: String, webURL: URL, threadID: String)
     -> Block?
   {
-    if let approval = approvalBlock(value, webURL: webURL) { return approval }
-    if let deviceApproval = ChatRemoteDeviceApprovalAction.parse(
-      value, webURL: webURL, threadID: threadID)
-    {
-      return .remoteDeviceApproval(deviceApproval)
-    }
     if let action = ChatBrowserUserActionLink.parse(value, webURL: webURL, threadID: threadID) {
       return .browserUserAction(action)
     }
     if let action = ChatBrowserSessionAction.parse(value, webURL: webURL) {
       return .browserSession(action)
     }
-    if let action = ChatBankingAction.parse(value, webURL: webURL, threadID: threadID) {
-      return .bankingAction(action)
-    }
-    if let action = ChatWalletAction.parse(value) {
-      return .walletAction(action)
-    }
-    if let action = ChatSubscriptionResetAction.parse(value, webURL: webURL) {
-      return .subscriptionReset(action)
-    }
     if let action = ChatPlanUpgradeAction.parse(value, webURL: webURL) {
       return .planUpgrade(action)
     }
-    if let computer = ChatComputerAuthorizationAction.parse(
-      value, webURL: webURL, threadID: threadID)
-    {
-      return .computerAuthorization(computer)
-    }
-    return ChatConnectorAction.parse(value, webURL: webURL, threadID: threadID)
-      .map(Block.connector)
+    return nil
   }
 
   /// Bare action URLs must not be embedded in markup, identifiers, or another origin's path.

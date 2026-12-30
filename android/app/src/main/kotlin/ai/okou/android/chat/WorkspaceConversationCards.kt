@@ -53,16 +53,7 @@ internal data class WorkspaceExternalActions(
         isOutputReply: Boolean,
         hasSourceSeqId: Boolean,
     ): ConversationReplyExternalAction? {
-        if (!context.confirmedThread) return null
-        val triggersEnabled = gmailTriggersEnabled && isOutputReply && hasSourceSeqId
-        if (!gmailAttachmentsEnabled && !triggersEnabled) return null
-        return gmailActionMatcher(
-            blocks = blocks,
-            threadId = context.threadId,
-            messageId = messageId,
-            gmailAttachmentsEnabled = gmailAttachmentsEnabled,
-            gmailTriggersEnabled = triggersEnabled,
-        )
+        return null
     }
 
     override fun classifyUrl(
@@ -174,6 +165,10 @@ internal fun ExternalConversationCard(
     inlineText: @Composable () -> Unit,
 ) {
     when (action) {
+        is ExternalConversationActionBlock.Approval -> {
+            val service = LocalConversationActionCards.current?.approvals
+            if (service != null) ApprovalCard(action, service, modifier) else inlineText()
+        }
         is ExternalConversationActionBlock.RemoteDevice ->
             RemoteDeviceConversationCard(action.request, modifier)
         is ExternalConversationActionBlock.Connector ->

@@ -1,7 +1,6 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { searchParams$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { accept } from "../../lib/accept.ts";
@@ -46,14 +45,6 @@ export function chatActionCallbackFromUrl(
     threadId: context.threadId,
   };
 }
-
-export const routeChatActionCallback$ = computed((get) => {
-  const params = get(searchParams$);
-  return {
-    callbackPrompt: params.get("callbackPrompt"),
-    threadId: params.get("threadId"),
-  } satisfies ChatActionCallback;
-});
 
 export type CardReceipt = "sent" | "rejected" | "revoked";
 export type CardInputReceipts = Computed<ReadonlyMap<string, CardReceipt>>;

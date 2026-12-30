@@ -1350,6 +1350,23 @@
     "windowSize": "Fenstergröße"
   },
   "chat": {
+    "approval": {
+      "title": "Anfrage",
+      "loading": "Wird geladen…",
+      "details": "Details",
+      "review": "Prüfen",
+      "allow": "Erlauben",
+      "deny": "Ablehnen",
+      "approved": "Erlaubt",
+      "denied": "Abgelehnt",
+      "expired": "Abgelaufen",
+      "completed": "Abgeschlossen",
+      "cancelled": "Abgebrochen",
+      "unavailable": "Anfrage nicht verfügbar.",
+      "failed": "Erneut versuchen.",
+      "changed": "Optionen geändert. Bitte erneut prüfen.",
+      "queued": "Aufgabe eingereiht"
+    },
     "actions": {
       "cancel": "Abbrechen",
       "collapseMessage": "Einklappen",

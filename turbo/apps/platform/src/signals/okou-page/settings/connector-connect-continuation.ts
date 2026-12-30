@@ -5,10 +5,6 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
 
 import { captureSourceOnboardingConnected$ } from "../../bootstrap/source-onboarding-telemetry.ts";
 import {
-  routeChatActionCallback$,
-  type ChatActionCallback,
-} from "../../chat-page/action-callback.ts";
-import {
   finishArtifactDriveReconnect$,
   syncArtifactAndRefresh$,
 } from "../../chat-page/artifact-google-drive-sync.ts";
@@ -19,7 +15,6 @@ import {
   completeCatalogConnectorChatAction$,
   completeExactReconnectChatAction$,
 } from "../../chat-page/connector-action-block.ts";
-import { completeDirectedConnectorAction$ } from "../../connectors-page/directed-connector-callback.ts";
 import {
   reloadDirectedConnectAccounts$,
   setDirectedConnectCustomDialogKey$,
@@ -141,7 +136,6 @@ type ConnectorConnectPlan =
     }
   | {
       readonly kind: "directed-connect";
-      readonly callback: ChatActionCallback;
       readonly reloadDirectedAccounts: boolean;
     }
   | ({ readonly kind: "artifact-drive-sync" } & ArtifactDriveSyncTarget)
@@ -196,7 +190,6 @@ const resolveConnectorConnectPlan$ = command(
       case "directed-connect": {
         return {
           kind: "directed-connect",
-          callback: get(routeChatActionCallback$),
           reloadDirectedAccounts: connector.target.kind === "custom",
         };
       }
@@ -274,7 +267,6 @@ const continueConnectorConnectPlan$ = command(
         if (plan.reloadDirectedAccounts) {
           set(reloadDirectedConnectAccounts$, signal);
         }
-        await set(completeDirectedConnectorAction$, plan.callback, signal);
         return;
       }
       case "artifact-drive-reconnect": {

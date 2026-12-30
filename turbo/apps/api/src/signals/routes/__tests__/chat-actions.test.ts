@@ -1,0 +1,290 @@
+import { randomUUID } from "node:crypto";
+import { expect } from "vitest";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
+import { createRouteMocks } from "./helpers/route-test";
+import { builtinConnectorsRoutes } from "../connectors";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { chatActionsRoutes } from "../chat-actions";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createBddApi } from "./helpers/api-bdd";
+
+const context = testContext();
+const headers = { authorization: "Bearer clerk-session" } as const;
+const target = { kind: "builtin", connectorSlug: "openai" } as const;
+async function pending() {
+  mockEnv("CHAT_ACTIONS_ENABLED", "true");
+  const user = "user_" + randomUUID(),
+    org = "org_" + randomUUID();
+  const login = (u: string, o: string) => {
+    return createRouteMocks(context).clerk.session(u, o, "org:member");
+  };
+  login(user, org);
+  const client = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const policies = setupApp({ context, routes: chatConnectorAccessRoutes })(
+    chatConnectorAccessContract,
+  );
+  const connected = await accept(
+    setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorManualGrantContract,
+    ).connect({
+      headers,
+      params: { connectorSlug: "openai" },
+      body: {
+        authMethod: "api-token",
+        values: { apiKey: "sk-test-" + randomUUID() },
+        account: { intent: "add", displayName: "Work" },
+      },
+    }),
+    [200],
+  );
+  const connectionId = connected.body.connectionId;
+  await accept(
+    policies.updateAccountPolicy({
+      headers,
+      params: { connectionId },
+      body: { target, policy: "deny" },
+    }),
+    [200],
+  );
+  const created = await accept(
+    client.create({
+      headers,
+      body: {
+        schemaVersion: 1,
+        request: {
+          actionType: "connector.account",
+          arguments: { target, connectionId },
+        },
+      },
+    }),
+    [201],
+  );
+  const params = { actionId: created.body.actionId };
+  const policy = async () => {
+    return (
+      await accept(policies.accountPolicies({ headers, query: target }), [200])
+    ).body[0];
+  };
+  return { client, params, user, org, login, policy, url: created.body.url };
+}
+test("binds the URL to the approver and organization and leaves the account disabled on preview", async () => {
+  const { client, params, user, org, login, url, policy } = await pending();
+  expect(url).toBe("http://localhost:3002/actions/" + params.actionId);
+  expect(
+    (await accept(client.get({ headers, params }), [200])).body.status,
+  ).toBe("pending");
+  await accept(
+    client.decide({
+      headers,
+      params,
+      body: { choice: "approve", duration: "30d" },
+    }),
+    [409],
+  );
+  await expect(policy()).resolves.toMatchObject({ enabled: false });
+  for (const [u, o] of [
+    ["user_" + randomUUID(), org],
+    [user, "org_" + randomUUID()],
+  ] as const) {
+    login(u, o);
+    await accept(client.get({ headers, params }), [404]);
+    await accept(
+      client.decide({
+        headers,
+        params,
+        body: { choice: "approve", duration: "1h" },
+      }),
+      [404],
+    );
+  }
+  login(user, org);
+  await expect(policy()).resolves.toMatchObject({ enabled: false });
+});
+test("commits one decision under concurrent submissions and never extends a grant on replay", async () => {
+  const { client, params, policy } = await pending();
+  const approve = () => {
+    return accept(
+      client.decide({
+        headers,
+        params,
+        body: { choice: "approve", duration: "1h" },
+      }),
+      [200],
+    );
+  };
+  const results = await Promise.all(Array.from({ length: 6 }, approve));
+  expect(
+    results.map((r) => {
+      return r.body.status;
+    }),
+  ).toStrictEqual(
+    Array.from({ length: 6 }, () => {
+      return "approved";
+    }),
+  );
+  const granted = await policy();
+  expect(granted).toMatchObject({
+    enabled: true,
+    expiresAt: expect.any(String),
+  });
+  await accept(
+    client.decide({
+      headers,
+      params,
+      body: { choice: "approve", duration: "always" },
+    }),
+    [200],
+  );
+  await expect(policy()).resolves.toStrictEqual(granted);
+});
+test("cannot reverse a rejection from another client", async () => {
+  const { client, params, policy } = await pending();
+  await accept(
+    client.decide({ headers, params, body: { choice: "deny" } }),
+    [200],
+  );
+  const result = await accept(
+    client.decide({
+      headers,
+      params,
+      body: { choice: "approve", duration: "always" },
+    }),
+    [200],
+  );
+  expect(result.body.status).toBe("denied");
+  await expect(policy()).resolves.toMatchObject({ enabled: false });
+});
+
+const runs = createRunExecutionCredentials(context);
+test("queues one input from the authenticated run without a client callback", async () => {
+  mockEnv("CHAT_ACTIONS_ENABLED", "true");
+  const actor = createBddApi(context).user();
+  const run = await runs.forActor(actor);
+  const client = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const resumePrompt = "Resume the browser task after approval";
+  const created = await accept(
+    client.create({
+      headers: { authorization: "Bearer " + run.token },
+      body: {
+        schemaVersion: 1,
+        request: { actionType: "browser.authorize", arguments: {} },
+        resumePrompt,
+      },
+    }),
+    [201],
+  );
+  const params = { actionId: created.body.actionId };
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    "org:member",
+  );
+  const decide = () => {
+    return accept(
+      client.decide({ headers, params, body: { choice: "approve" } }),
+      [200],
+    );
+  };
+  const results = await Promise.all([decide(), decide()]);
+  for (const result of results) {
+    expect(result.body).toMatchObject({
+      continued: true,
+      threadId: run.threadId,
+    });
+  }
+  const events = await createChatFilesBddApi(context).listThreadEventRows(
+    actor,
+    run.threadId,
+  );
+  expect(
+    events.filter((e) => {
+      return JSON.stringify(e).includes(resumePrompt);
+    }),
+  ).toHaveLength(1);
+});
+
+test("keeps issuance disabled before cutover, while preserving existing read access", async () => {
+  const { client, params } = await pending();
+  mockEnv("CHAT_ACTIONS_ENABLED", "false");
+  await accept(
+    client.create({
+      headers,
+      body: {
+        schemaVersion: 1,
+        request: {
+          actionType: "channel.connect",
+          arguments: { channel: "slack" },
+        },
+      },
+    }),
+    [409],
+  );
+  expect(
+    (await accept(client.get({ params, headers }), [200])).body.status,
+  ).toBe("pending");
+});
+test("accepts only the authenticated connection matching the requested service", async () => {
+  const actor = createBddApi(context).user();
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    "org:member",
+  );
+  const client = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const create = async (connectorSlug: "openai" | "github") => {
+    return (
+      await accept(
+        client.create({
+          headers,
+          body: {
+            schemaVersion: 1,
+            request: {
+              actionType: "connector.connect",
+              arguments: { connectorSlug },
+            },
+          },
+        }),
+        [201],
+      )
+    ).body.actionId;
+  };
+  const other = await create("github");
+  const id = await create("openai");
+  const connect = (actionId: string) => {
+    return accept(
+      setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorManualGrantContract,
+      ).connect({
+        headers,
+        extraHeaders: { "X-Okou-Chat-Action": actionId },
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: "sk-test-" + randomUUID() },
+          account: { intent: "add", displayName: actionId.slice(0, 8) },
+        },
+      }),
+      [200],
+    );
+  };
+  const status = async (actionId: string) => {
+    return (await accept(client.get({ headers, params: { actionId } }), [200]))
+      .body.status;
+  };
+  await connect(other);
+  await expect(status(other)).resolves.toBe("pending");
+  await connect(id);
+  await expect(status(id)).resolves.toBe("completed");
+});

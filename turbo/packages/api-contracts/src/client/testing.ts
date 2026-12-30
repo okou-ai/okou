@@ -101,6 +101,8 @@ import { builtInGenerationContract as OriginalBuiltInGenerationContract } from "
 import { builtInGenerationContract } from "./built-in-generation";
 import { builtinTemplatesContract as OriginalBuiltinTemplatesContract } from "../contracts/builtin-templates";
 import { builtinTemplatesContract } from "./builtin-templates";
+import { chatActionsContract as OriginalChatActionsContract } from "../contracts/chat-actions";
+import { chatActionsContract } from "./chat-actions";
 import { chatConnectorAccessContract as OriginalChatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatConnectorAccessContract } from "./chat-connector-access";
 import { chatEventsContract as OriginalChatEventsContract } from "../contracts/chat-event-send";
@@ -237,6 +239,7 @@ import { cronCleanupXResourceReadsContract as OriginalCronCleanupXResourceReadsC
 import { cronCleanupXResourceReadsContract } from "./cron-cleanup-x-resource-reads";
 import {
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
+  cronChatActionReceiptsContract as OriginalCronChatActionReceiptsContract,
   cronCheckMailBouncesContract as OriginalCronCheckMailBouncesContract,
   cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
@@ -271,6 +274,7 @@ import {
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
+  cronChatActionReceiptsContract,
   cronCheckMailBouncesContract,
   cronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract,
@@ -853,6 +857,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [buildInfoContract, OriginalBuildInfoContract],
   [builtInGenerationContract, OriginalBuiltInGenerationContract],
   [builtinTemplatesContract, OriginalBuiltinTemplatesContract],
+  [chatActionsContract, OriginalChatActionsContract],
   [chatConnectorAccessContract, OriginalChatConnectorAccessContract],
   [chatEventsContract, OriginalChatEventsContract],
   [chatInputStatusContract, OriginalChatInputStatusContract],
@@ -952,6 +957,7 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronCleanupXResourceReadsContract,
   ],
   [cronBrowserReconcileContract, OriginalCronBrowserReconcileContract],
+  [cronChatActionReceiptsContract, OriginalCronChatActionReceiptsContract],
   [cronCheckMailBouncesContract, OriginalCronCheckMailBouncesContract],
   [
     cronCleanupBackgroundJobsContract,

@@ -1,0 +1,17 @@
+<resources>
+    <string name="chat_approval_title">Approval request</string>
+    <string name="chat_approval_loading">Loading request…</string>
+    <string name="chat_approval_details">Details</string>
+    <string name="chat_approval_review">Review</string>
+    <string name="chat_approval_allow">Allow</string>
+    <string name="chat_approval_deny">Deny</string>
+    <string name="chat_approval_approved">Approved</string>
+    <string name="chat_approval_denied">Denied</string>
+    <string name="chat_approval_expired">Expired</string>
+    <string name="chat_approval_completed">Completed</string>
+    <string name="chat_approval_cancelled">Cancelled</string>
+    <string name="chat_approval_unavailable">Unable to load this request.</string>
+    <string name="chat_approval_failed">Could not submit. Try again.</string>
+    <string name="chat_approval_changed">Options changed. Review before approving.</string>
+    <string name="chat_approval_queued">Task queued</string>
+</resources>

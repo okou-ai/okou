@@ -6,7 +6,7 @@ import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tun
 import {
   computerServicePolicy,
   remoteApprovalScope,
-  remoteBatchPath,
+  remoteBatchItems,
   type RemoteService,
   type ComputerService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
@@ -16,15 +16,12 @@ import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { command, computed } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { infer as Infer } from "zod";
-import { randomUUID } from "node:crypto";
-import { env } from "../../lib/env";
+import { issueChatAction$ } from "../services/chat-actions";
+
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { AgentIdentity } from "../../types/auth";
 import { remoteCredentialActive } from "../auth/remote";
-import {
-  requestRemoteBatch$,
-  readStandaloneRequest$,
-} from "../services/remote-batch-approval";
+import { readStandaloneRequest$ } from "../services/remote-batch-approval";
 import { httpError, conflict, providerUnavailable } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -283,8 +280,7 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!scope) {
     return denied;
   }
-  const actionId = randomUUID();
-  const items = JSON.stringify([
+  const items = remoteBatchItems.parse([
     {
       deviceId,
       service,
@@ -295,26 +291,30 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
   ]);
   const saved = await set(
-    requestRemoteBatch$,
+    issueChatAction$,
     agent.identity,
-    agent.active,
-    { actionId, items },
+    {
+      schemaVersion: 1,
+      request: { actionType: "remote.access", arguments: { items } },
+    },
+    {
+      source: { chatThreadId: null, sourceInputEventId: null },
+      active: agent.active,
+    },
     signal,
   );
   signal.throwIfAborted();
   if (!saved) {
     return denied;
   }
-  const url = new URL(remoteBatchPath, env("APP_URL"));
-  url.searchParams.set("actionId", actionId);
   return {
     status: 200 as const,
     body: {
       action: "ask",
       deviceId,
       service,
-      actionId,
-      authorizationUrl: url.href,
+      actionId: saved.actionId,
+      authorizationUrl: saved.url,
     },
   };
 });

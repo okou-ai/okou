@@ -120,6 +120,10 @@ export const clientDescriptorManifest = [
     contracts: ["builtinTemplatesContract"],
   },
   {
+    module: "chat-actions",
+    contracts: ["chatActionsContract"],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
   },
@@ -262,6 +266,7 @@ export const clientDescriptorManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronChatActionReceiptsContract",
       "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",

@@ -1347,6 +1347,23 @@
     "windowSize": "ウィンドウサイズ"
   },
   "chat": {
+    "approval": {
+      "title": "承認リクエスト",
+      "loading": "読み込み中…",
+      "details": "詳細",
+      "review": "確認",
+      "allow": "許可",
+      "deny": "拒否",
+      "approved": "許可済み",
+      "denied": "拒否済み",
+      "expired": "期限切れ",
+      "completed": "完了",
+      "cancelled": "キャンセル済み",
+      "unavailable": "リクエストを読み込めません。",
+      "failed": "送信できません。再試行してください。",
+      "changed": "選択肢が変更されました。再度確認してください。",
+      "queued": "タスクをキューに追加しました"
+    },
     "actions": {
       "cancel": "キャンセル",
       "collapseMessage": "折りたたむ",

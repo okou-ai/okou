@@ -5370,6 +5370,13 @@
       "when": 1798631040774,
       "tag": "1845_qwen_image_35_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 1846,
+      "version": "7",
+      "when": 1798634614506,
+      "tag": "1846_chat_action_requests",
+      "breakpoints": true
     }
   ]
 }

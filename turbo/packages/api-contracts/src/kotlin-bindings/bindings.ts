@@ -1,3 +1,4 @@
+import { chatActionsContract } from "../contracts/chat-actions";
 import {
   array,
   boolean,
@@ -1321,6 +1322,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: nodeTunnelContract.authorizeStream,
   },
   {
+    name: "getChatAction",
+    response: "ChatActionView",
+    route: chatActionsContract.get,
+  },
+  {
+    name: "decideChatAction",
+    request: "ChatActionDecision",
+    response: "ChatActionView",
+    route: chatActionsContract.decide,
+    alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
     name: "remoteDeviceDirectory",
     domain: "remote-devices",
     response: "RemoteDeviceDirectory",
@@ -2278,6 +2291,39 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       }),
     direction: "output",
     reusableOutput: true,
+  },
+  {
+    name: "ChatActionView",
+    schema: chatActionsContract.get.responses[200],
+    direction: "output",
+    readSchema: chatActionsContract.get.responses[200]
+      .omit({ expiresAt: true })
+      .extend({
+        request: object({ actionType: string() }),
+        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
+          actions: array(
+            object({ id: string(), durations: array(string()).optional() }),
+          ),
+        }),
+      }),
+  },
+  {
+    name: "ChatActionFormContent",
+    schema:
+      chatActionsContract.decide.body.options[3].shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "ChatActionDecision",
+    schema: chatActionsContract.decide.body,
+    direction: "input",
+  },
+  {
+    name: "ChatActionHandoff",
+    schema: chatActionsContract.decide.responses[202],
+    direction: "output",
   },
   {
     domain: "mail",

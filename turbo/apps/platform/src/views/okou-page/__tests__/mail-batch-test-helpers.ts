@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   mailContract,
   type MailDraft,
@@ -84,7 +85,10 @@ export function batchMailPath(
   const batch = mailDraftBatchSchema.parse({ mailDraftIds: ids, title });
   const batchId = storedBatchId(batch);
   storeBatch(context, batchId, batch);
-  return batchMailRefPath(batchId);
+  return mockReview(context, {
+    actionType: "email.review",
+    arguments: { batchId },
+  });
 }
 
 export function batchMailUrl(

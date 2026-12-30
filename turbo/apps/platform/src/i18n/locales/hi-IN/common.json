@@ -1350,6 +1350,23 @@
     "windowSize": "विंडो का आकार"
   },
   "chat": {
+    "approval": {
+      "title": "अनुमोदन अनुरोध",
+      "loading": "लोड हो रहा है…",
+      "details": "विवरण",
+      "review": "समीक्षा",
+      "allow": "अनुमति दें",
+      "deny": "अस्वीकार करें",
+      "approved": "स्वीकृत",
+      "denied": "अस्वीकृत",
+      "expired": "समय समाप्त",
+      "completed": "पूर्ण",
+      "cancelled": "रद्द",
+      "unavailable": "अनुरोध उपलब्ध नहीं है।",
+      "failed": "फिर से कोशिश करें।",
+      "changed": "विकल्प बदल गए हैं। फिर से जाँचें।",
+      "queued": "कार्य कतार में है"
+    },
     "actions": {
       "cancel": "रद्द करें",
       "collapseMessage": "समेटें",
