@@ -14,9 +14,11 @@ const origin = "https://chat.example.test/";
 async function checkActivation(bundle) {
   const profile = mkdtempSync(path.join(app.getPath("temp"), "okou-chat-"));
   try {
-    const events = ["reopened", "native-menu", "closed"];
+    const events = ["reopened", "native-menu", "quit-okou"];
     await checkChat(bundle, profile, "activation", 0, events);
     await checkChat(bundle, profile, "restart", 0, events);
+    await checkChat(bundle, profile, "dock-quit", 0, ["quit-okou"]);
+    await checkChat(bundle, profile, "host-stop", 0, []);
     await checkChat(bundle, profile, "auth", 0, ["auth-failed"]);
     await checkChat(bundle, profile, "renderer", 1, ["failed"]);
     await checkChat(bundle, profile, "load", 1, ["failed"]);
@@ -44,6 +46,10 @@ async function checkChat(bundle, profile, scenario, exitCode, expected) {
       };
       chat.stdin.write(JSON.stringify(config) + "\n");
     } else if (line === "ready") {
+      if (scenario === "host-stop") {
+        chat.stdin.end();
+        continue;
+      }
       app.setActivationPolicy("accessory");
       assert.equal(app.dock.isVisible(), false);
       chat.stdin.write("chat-menu\nshow\n");
@@ -71,11 +77,15 @@ function runChat(scenario) {
   app.setPath("appData", process.argv.at(-3));
   app.once("web-contents-created", (_, contents) => {
     contents.session.protocol.handle("https", (request) => {
+      // Hold an image open so the host stops us after verification but
+      // before loadURL settles. Cancellation must not report a failure.
+      if (request.url === origin + "pending") return new Promise(() => {});
       if (request.url !== origin) return new Response(null, { status: 404 });
       if (failLoad) return Response.error();
       assert.equal(app.dock.isVisible(), false);
       return new Response(
-        '<!doctype html><script>window.okouDesktop.verify("user","org")</script>',
+        '<!doctype html><script>window.okouDesktop.verify("user","org")</script>' +
+          (scenario === "host-stop" ? '<img src="/pending">' : ""),
         { headers: { "Content-Type": "text/html" } },
       );
     });
@@ -84,6 +94,12 @@ function runChat(scenario) {
     setImmediate(async () => {
       assert.ok(app.dock.isVisible());
       assert.ok(Menu.getApplicationMenu().getMenuItemById("settings").enabled);
+      if (scenario === "dock-quit") {
+        win.close();
+        assert.equal(win.isVisible(), false);
+        app.quit();
+        return;
+      }
       if (scenario === "auth") {
         void win.webContents.executeJavaScript("window.okouDesktop.failed()");
         return;
@@ -136,7 +152,9 @@ function runChat(scenario) {
         assert.equal(command, "native-menu");
         assert.equal(app.dock.isVisible(), false);
         const items = Menu.getApplicationMenu().items[0].submenu.items;
-        items.find((item) => item.label === "Quit Chat").click();
+        const quit = items.find((item) => item.label === "Quit Okou");
+        assert.equal(quit.accelerator, "Command+Q");
+        quit.click();
       });
       process.stdout.write("reopened\n");
     });

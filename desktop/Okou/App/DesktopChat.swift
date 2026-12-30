@@ -238,6 +238,15 @@ final class DesktopChat {
         var sent = false
         readEvents: for try await line in events.fileHandleForReading.bytes.lines {
           guard child === process else { return }
+          if line == "quit-okou" {
+            // A local quit is independent of session expiry. Enter AppKit from
+            // the run loop so its termination loop can await the host shutdown.
+            stop()
+            RunLoop.main.perform(inModes: [.common]) {
+              MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
+            return
+          }
           guard session.validateChatSession(identity) else { break }
           switch line {
           case "prepare" where !sent:
@@ -266,9 +275,6 @@ final class DesktopChat {
             try giveMenuToChat(writer)
           case "native-menu" where ready && !chatMenu:
             NSApp.setActivationPolicy(.regular)
-          case "closed":
-            stop()
-            return
           case "auth-failed":
             recoverSession()
             return

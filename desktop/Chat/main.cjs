@@ -301,7 +301,7 @@ async function openChat(config, lines) {
     settings: settingsMenuItem(openSettings),
     refresh: refreshMenuItem(contents, origin, BrowserWindow),
     updates: () => process.stdout.write('{"action":"updates"}\n'),
-    quit: () => finish("closed"),
+    quit: () => app.quit(),
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
     if (!trusted(event) || exiting) return false;
@@ -377,8 +377,19 @@ async function start() {
     return finish("smoke-ok");
   }
   const lines = readline.createInterface({ input: process.stdin });
-  process.stdout.on("error", () => app.exit());
-  lines.on("close", () => app.exit());
+  // The Dock and the application menu both ask the host to drain and quit.
+  // Pipe closure and helper failures use app.exit() and never request a quit.
+  app.on("before-quit", (event) => {
+    event.preventDefault();
+    finish("quit-okou");
+  });
+  const hostDisconnected = () => {
+    // Exiting can reject a still-pending loadURL after the page verified.
+    exiting = true;
+    app.exit();
+  };
+  process.stdout.on("error", hostDisconnected);
+  lines.on("close", hostDisconnected);
   lines.once("line", (line) => {
     try {
       openChat(JSON.parse(line), lines).catch(fail);

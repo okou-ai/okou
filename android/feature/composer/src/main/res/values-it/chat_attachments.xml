@@ -10,6 +10,7 @@
     <string name="chat_attachment_remove">Rimuovi %1$s</string>
     <string name="chat_attachment_reselect">Scegli di nuovo il file</string>
     <string name="chat_attachment_retry">Riprova allegato</string>
+    <string name="chat_attachment_unavailable">File non disponibile</string>
     <string name="chat_attachment_uploading">Caricamento %1$d%%</string>
     <string name="chat_attachment_waiting">In attesa di caricamento…</string>
 </resources>
