@@ -195,15 +195,6 @@ export const saveChromeName$ = command(({ get, set }, profileId: string) => {
   }
 });
 
-export const manageChromeProfile$ = command(
-  ({ get }, action: "renameProfile" | "stopProfile", profileId: string) => {
-    const mac = get(native$);
-    if (mac?.chromeAvailable && mac.status === "online") {
-      window.okouDesktop?.computer?.open(action, profileId);
-    }
-  },
-);
-
 export const openMacAgent$ = command(
   ({ get }, connectionId: string, name: string) => {
     const mac = get(native$);

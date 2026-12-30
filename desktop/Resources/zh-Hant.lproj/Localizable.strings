@@ -52,8 +52,6 @@
 "Disconnecting…" = "正在中斷連線…";
 "Disabled" = "已停用";
 "Connection error" = "連線發生錯誤";
-"Reconnect this Mac?" = "要重新連線到這台 Mac 嗎？";
-"People with desktop access can view and control this Mac while it’s online." = "這台 Mac 連線時，擁有桌面存取權的人可以查看和操作它。";
 "Couldn’t open the Okou chat window." = "無法開啟 Okou 聊天視窗。";
 "Open Okou" = "打開 Okou";
 "In a chat, type @ and select %@ to use this Mac." = "在對話中輸入 @，選擇 %@ 即可使用這台 Mac。";

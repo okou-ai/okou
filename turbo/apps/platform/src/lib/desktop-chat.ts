@@ -42,7 +42,6 @@ export type MacPanel =
   | "logs"
   | "settings"
   | "updates"
-  | "online"
   | "keepAwake"
   | "allowSleep"
   | "accessMenu"
@@ -50,18 +49,15 @@ export type MacPanel =
   | "enableScreenRecording"
   | "accessibilitySettings"
   | "recordingSettings"
-  | "installChrome"
-  | "stopAllProfiles";
+  | "installChrome";
 
-export type MacConfirmation =
-  | {
-      readonly action: "goOnline" | "stopAllChrome";
-    }
+export type ChromeStopRequest =
+  | { readonly action: "stopAllChrome" }
   | { readonly action: "stopChromeProfile"; readonly profileId: string };
 
 export type MacSetting =
-  | MacConfirmation
-  | { readonly action: "revealChrome" }
+  | ChromeStopRequest
+  | { readonly action: "goOnline" | "revealChrome" }
   | {
       readonly action: "saveChromeName";
       readonly profileId: string;
@@ -78,7 +74,6 @@ export interface DesktopComputerBridge {
   readonly open: (
     ...request:
       | [action: MacPanel]
-      | [action: "renameProfile" | "stopProfile", profileId: string]
       | [action: "agent", connectionId: string, name: string]
       | [action: "terminal" | "desktop", connectionId: string]
       | [action: "terminal", connectionId: string, sessionId: string]
