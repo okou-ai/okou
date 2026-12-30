@@ -17,6 +17,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
   OPENROUTER_URL,
+  isFollowupRequest,
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
@@ -50,7 +51,7 @@ describe("chat thread follow-up for the latest run", () => {
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
         const parsed = openRouterTextRequest(await request.json());
-        if (parsed.model !== "google/gemini-3.8-flash") {
+        if (!isFollowupRequest(parsed)) {
           return openRouterTextResponse("Follow-up Test Thread");
         }
         requests.push(parsed);
@@ -140,7 +141,9 @@ describe("chat thread follow-up for the latest run", () => {
         );
       });
 
-      const { actor } = await fixture.entitledNativeChatActor();
+      const { actor } = await fixture.entitledNativeChatActor({
+        userId: "user_control",
+      });
       const longMiddle = "Detailed analysis section. ".repeat(110);
 
       const turn = await completeTurnWithReply({
@@ -177,6 +180,10 @@ describe("chat thread follow-up for the latest run", () => {
       });
       expect(requests).toHaveLength(1);
       const request = requests[0];
+      expect(request).toMatchObject({
+        model: "google/gemini-3.8-flash",
+        reasoning: { effort: "low", exclude: true },
+      });
       expect(request?.response_format?.type).toBe("json_schema");
       expect(request?.response_format?.json_schema.schema).toMatchObject({
         type: "object",
@@ -235,7 +242,9 @@ describe("chat thread follow-up for the latest run", () => {
         );
       });
 
-      const { actor } = await fixture.entitledNativeChatActor();
+      const { actor } = await fixture.entitledNativeChatActor({
+        userId: "user_treatment",
+      });
 
       const noneTurn = await completeTurnWithReply({
         actor,
@@ -295,6 +304,14 @@ describe("chat thread follow-up for the latest run", () => {
         followup: { kind: "talk", prompt: "Run the regression tests" },
       });
       expect(requests).toHaveLength(3);
+      for (const request of requests) {
+        expect(request).toMatchObject({
+          model: "deepseek/deepseek-v4.1-flash-1214",
+          reasoning: { enabled: false },
+          provider: { zdr: true, require_parameters: true },
+          response_format: { type: "json_schema" },
+        });
+      }
     },
   );
 

@@ -6,6 +6,7 @@ import {
   object,
   record,
   string,
+  union,
   enum as zEnum,
   unknown as zUnknown,
 } from "zod";
@@ -19,10 +20,18 @@ export const openRouterTextRequestSchema = object({
   ),
   max_tokens: number().int().positive(),
   temperature: number().optional(),
-  reasoning: object({
-    effort: zEnum(["minimal", "low"]),
-    exclude: literal(true),
-  }),
+  reasoning: union([
+    object({ enabled: literal(false) }).strict(),
+    object({
+      effort: zEnum(["minimal", "low"]),
+      exclude: literal(true),
+    }).strict(),
+  ]),
+  provider: object({
+    zdr: literal(true),
+    require_parameters: literal(true),
+    allow_fallbacks: literal(false).optional(),
+  }).optional(),
   response_format: object({
     type: literal("json_schema"),
     json_schema: object({ schema: record(string(), zUnknown()) }),
@@ -31,6 +40,17 @@ export const openRouterTextRequestSchema = object({
 
 export function openRouterTextRequest(value: unknown) {
   return openRouterTextRequestSchema.parse(value);
+}
+
+export function isFollowupRequest(
+  request: ReturnType<typeof openRouterTextRequest>,
+) {
+  return request.messages.some((message) => {
+    return (
+      message.role === "user" &&
+      message.content.startsWith("Completed turn context (JSON):\n")
+    );
+  });
 }
 
 export function openRouterTextResponse(text: string, finish = "stop") {

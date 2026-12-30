@@ -44,6 +44,7 @@ import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
 function parseTitleRequest(value: unknown) {
   return object({
+    model: string(),
     response_format: object({ type: literal("json_schema") }).optional(),
     messages: array(
       object({
@@ -635,7 +636,10 @@ describe("auxiliary generation outcomes", () => {
       expect(renamedTitles(events)).toStrictEqual([
         "Fix duplicate payments in Atlas invoice exports",
       ]);
-      expect(titleRequests).toStrictEqual([
+      expect(titleRequests.models).toStrictEqual([
+        "deepseek/deepseek-v4.1-flash-1214",
+      ]);
+      expect(titleRequests.contents).toStrictEqual([
         [
           {
             type: "text",
@@ -653,7 +657,8 @@ describe("auxiliary generation outcomes", () => {
   );
 
   function captureTitleRequests(title: string) {
-    const requests: unknown[] = [];
+    const models: string[] = [];
+    const contents: unknown[] = [];
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
         const body = parseTitleRequest(await request.json());
@@ -661,15 +666,16 @@ describe("auxiliary generation outcomes", () => {
         if (body.response_format) {
           return openRouterTextResponse(JSON.stringify({ kind: "none" }));
         }
+        models.push(body.model);
         for (const content of body.messages) {
           if (content.role === "user") {
-            requests.push(content.content);
+            contents.push(content.content);
           }
         }
         return openRouterTextResponse(title);
       }),
     );
-    return requests;
+    return { models, contents };
   }
 
   function privateUploader(
@@ -1045,7 +1051,8 @@ describe("auxiliary generation outcomes", () => {
       ...media,
       ["extra.png", "image/png"],
     ]);
-    expect(requests).toStrictEqual([
+    expect(requests.models).toStrictEqual(["google/gemini-3.1-flash-lite"]);
+    expect(requests.contents).toStrictEqual([
       [
         { type: "text", text: expect.stringContaining(prompt) },
         {
@@ -1083,7 +1090,12 @@ describe("auxiliary generation outcomes", () => {
     const requests = await requestAttachmentTitle(prompt, [
       ["recording.mp4", "video/mp4", Buffer.alloc(10 * 1024 * 1024 + 1)],
     ]);
-    expect(requests).toStrictEqual([`${prompt}\n\n[File: recording.mp4]`]);
+    expect(requests.models).toStrictEqual([
+      "deepseek/deepseek-v4.1-flash-1214",
+    ]);
+    expect(requests.contents).toStrictEqual([
+      `${prompt}\n\n[File: recording.mp4]`,
+    ]);
   });
 
   async function readVoiceTitles(source: "web" | "mcp") {
@@ -1113,6 +1125,7 @@ describe("auxiliary generation outcomes", () => {
       readonly data: string;
     }[] = [];
     let capturedUserPrompt = "";
+    let titleModel = "";
 
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
@@ -1120,6 +1133,7 @@ describe("auxiliary generation outcomes", () => {
         if (body.response_format) {
           return openRouterTextResponse(JSON.stringify({ kind: "none" }));
         }
+        titleModel = body.model;
         const userContent = body.messages.find((entry) => {
           return entry.role === "user";
         });
@@ -1232,6 +1246,7 @@ describe("auxiliary generation outcomes", () => {
         }),
       );
     }
+    expect(titleModel).toBe("google/gemini-3.1-flash-lite");
     expect(capturedUserPrompt).toBe("[Voice message: 2 clips]");
     expect(capturedAudio).toStrictEqual(
       orderedClips.map((clip) => {

@@ -2,10 +2,39 @@ import { array, object, string, unknown as zUnknown } from "zod";
 import { env } from "../../lib/env";
 import { safeJsonParse } from "../utils";
 
-export const OPENROUTER_TEXT_MODEL = "google/gemini-3.1-flash-lite";
-export const OPENROUTER_FOLLOWUP_MODEL = "google/gemini-3.8-flash";
+export const OPENROUTER_TEXT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
+export const OPENROUTER_MEDIA_MODEL = "google/gemini-3.1-flash-lite";
+export const OPENROUTER_FOLLOWUP_CONTROL_MODEL = "google/gemini-3.8-flash";
 export type AuxiliaryModel =
-  typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_FOLLOWUP_MODEL;
+  | typeof OPENROUTER_TEXT_MODEL
+  | typeof OPENROUTER_MEDIA_MODEL
+  | typeof OPENROUTER_FOLLOWUP_CONTROL_MODEL;
+
+export function auxiliaryModelOptions(
+  model: AuxiliaryModel,
+  temperature: number,
+) {
+  switch (model) {
+    case OPENROUTER_TEXT_MODEL: {
+      return {
+        model,
+        temperature,
+        reasoning: { enabled: false },
+        provider: { zdr: true, require_parameters: true },
+      };
+    }
+    case OPENROUTER_MEDIA_MODEL: {
+      return {
+        model,
+        temperature,
+        reasoning: { effort: "minimal", exclude: true },
+      };
+    }
+    case OPENROUTER_FOLLOWUP_CONTROL_MODEL: {
+      return { model, reasoning: { effort: "low", exclude: true } };
+    }
+  }
+}
 
 const OPENROUTER_DIRECT_ORIGIN = "https://openrouter.ai";
 const OPENROUTER_CHAT_COMPLETIONS_PATH = "/api/v1/chat/completions";

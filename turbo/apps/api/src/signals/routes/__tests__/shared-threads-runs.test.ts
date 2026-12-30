@@ -1006,9 +1006,9 @@ describe("optional shared-thread titles", () => {
 
       expect(titleRequests).toHaveLength(1);
       const titleRequest = titleRequests[0];
-      expect(titleRequest?.model).toBe("google/gemini-3.1-flash-lite");
+      expect(titleRequest?.model).toBe("deepseek/deepseek-v4.1-flash-1214");
       expect(titleRequest?.max_tokens).toBe(2048);
-      expect(titleRequest?.reasoning.effort).toBe("minimal");
+      expect(titleRequest?.reasoning).toStrictEqual({ enabled: false });
       const serializedTitlePrompt = JSON.stringify(titleRequest?.messages);
       expect(serializedTitlePrompt).toContain(selectedContent);
       expect(serializedTitlePrompt).not.toContain(privateTitle);

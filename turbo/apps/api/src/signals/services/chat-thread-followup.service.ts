@@ -189,7 +189,7 @@ export const requestChatThreadFollowup$ = command(
     signal.throwIfAborted();
     const outcome = await generateChatThreadFollowupFromContext(
       key,
-      { context, threadId: request.threadId },
+      { context, threadId: request.threadId, userId: request.userId },
       signal,
     );
     signal.throwIfAborted();

@@ -379,7 +379,7 @@ test.each([
   },
 );
 
-test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unavailable GitHub status to Gemini without credentials", async () => {
+test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unavailable GitHub status without credentials", async () => {
   const { captured } = await runGmailWithFailingGithubRecommendation();
 
   const model = captured.latest;
@@ -388,8 +388,9 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   }
   const wire = openRouterTextRequest(model.body);
   expect(model.routerMetadataHeader).toBeNull();
-  expect(wire.model).toBe("google/gemini-3.1-flash-lite");
-  expect(wire.reasoning.effort).toBe("minimal");
+  expect(wire.model).toBe("deepseek/deepseek-v4.1-flash-1214");
+  expect(wire.reasoning).toStrictEqual({ enabled: false });
+  expect(wire.provider).toMatchObject({ zdr: true, require_parameters: true });
   expect(wire.response_format?.type).toBe("json_schema");
   expect(wire.response_format?.json_schema.schema.required).toStrictEqual([
     "kind",

@@ -17,13 +17,14 @@ import {
   openRouterChat,
   mediaPart,
   parseChatCompletion,
+  auxiliaryModelOptions,
+  OPENROUTER_MEDIA_MODEL,
   OPENROUTER_TEXT_MODEL,
-  type AuxiliaryModel,
 } from "./openrouter-models";
 
 const L = logger("OpenRouterVoice");
 export const OPENROUTER_VOICE_MAX_OUTPUT_TOKENS = 65_536;
-export const VOICE_INPUT_MODEL = OPENROUTER_TEXT_MODEL;
+export const VOICE_INPUT_MODEL = OPENROUTER_MEDIA_MODEL;
 type OpenRouterVoiceFailureReason =
   | ProviderTransportReason
   | "http"
@@ -204,7 +205,7 @@ function parseVoiceResponse<T>(
 export async function generateOpenRouterVoice<T>(
   key: string,
   args: VoiceCompletionRequest & {
-    readonly model: AuxiliaryModel;
+    readonly model: typeof VOICE_INPUT_MODEL | typeof OPENROUTER_TEXT_MODEL;
     /** Bounds generation time as well as size; a looping model runs to this cap. */
     readonly maxOutputTokens: number;
     readonly timeoutMs?: number;
@@ -230,16 +231,15 @@ export async function generateOpenRouterVoice<T>(
             : part;
         });
   const schema = args.jsonSchema;
+  const options = auxiliaryModelOptions(args.model, 0);
   const body = JSON.stringify({
-    model: args.model,
-    provider: { allow_fallbacks: false },
+    ...options,
+    provider: { ...options.provider, allow_fallbacks: false },
     messages: [
       { role: "system", content: args.systemPrompt },
       { role: "user", content },
     ],
     max_tokens: args.maxOutputTokens,
-    temperature: 0,
-    reasoning: { effort: "minimal", exclude: true },
     ...(schema && {
       response_format: {
         type: "json_schema",
