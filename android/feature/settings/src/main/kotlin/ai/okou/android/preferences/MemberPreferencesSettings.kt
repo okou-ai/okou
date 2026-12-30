@@ -17,6 +17,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.auth.initialTimezone
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.settings.R
@@ -66,7 +67,7 @@ fun MemberPreferencesSettings(
     val theme = state?.theme ?: cachedPreferences?.theme ?: MemberTheme.SYSTEM
     val colorTheme = state?.colorTheme ?: cachedPreferences?.colorTheme ?: MemberColorTheme.DEFAULT
     SettingsSection(stringResource(R.string.settings_preferences)) {
-        SettingsGroup {
+        OkouInsetGroup {
             val appearanceTitle = stringResource(R.string.appearance)
             val colorTitle = stringResource(R.string.preference_color_theme)
             // iOS Appearance is a pop-up value picker; Android opens it as a themed menu at the

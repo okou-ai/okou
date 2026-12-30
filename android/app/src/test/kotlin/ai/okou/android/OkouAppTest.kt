@@ -219,7 +219,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                                     )
                                                 }
                                             }
-                                            MemberPreferencesSettings(models.preferences)
+                                            ProvideDetailsCardWidth {
+                                                MemberPreferencesSettings(models.preferences)
+                                            }
                                         }
                                     },
                                     onWorkspaceApplied = onWorkspaceApplied,
