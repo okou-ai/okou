@@ -178,7 +178,11 @@ calls and remote chat actions wait for the server to confirm workspace access.
 Recoverable failures keep the workspace in `LoadingWorkspace` (with cached chats
 visible when available, or the existing workspace shell loading state when
 uncached) and retry in the foreground across Clerk refresh, memberships,
-organization verification, and metadata reads. Explicit denial (a structured
+organization verification, and metadata reads. Non-retryable startup failures
+return uncached sessions to the entry recovery screen (`Try again` / `Sign out`),
+while cached startups keep cached chats and histories readable and fail pending
+workspace verification reads so each uncached surface settles into its own quiet
+read-error state. Explicit denial (a structured
 Clerk `401`/`403` error envelope or a confirmed Okou API `403`/`404` error
 envelope) or a changed scope retires the workspace presentation; bare Clerk
 proxy/WAF `401`/`403` responses and captive-portal/decode failures are

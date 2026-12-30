@@ -224,8 +224,7 @@ fun ConversationRoute(
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
-    startupFailed: Boolean = false,
-    onRetryStartup: (() -> Unit)? = null,
+    onRetryLoad: () -> Unit = model::retry,
     debugRunLinksEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     showReplyAvatars: Boolean = true,
@@ -324,13 +323,7 @@ fun ConversationRoute(
             val structuralContent = content.structuralMessages()
             val queue = presentation?.queue.orEmpty()
             val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
-            val firstReadFailed =
-                !hasContent &&
-                    thread != null &&
-                    (state.initialReadFailed || startupFailed && state.readRound == null)
-            val retryInitialRead =
-                if (startupFailed && !state.initialReadFailed) onRetryStartup ?: model::retry
-                else model::retry
+            val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
             val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
             val visit =
                 if (!interactive) null
@@ -1839,7 +1832,7 @@ fun ConversationRoute(
                                                     )
                                             firstReadFailed ->
                                                 ConversationLoadFailure(
-                                                    retryInitialRead,
+                                                    onRetryLoad,
                                                     Modifier.height(emptyViewport),
                                                 )
                                             transcript != null && queue.isEmpty() ->

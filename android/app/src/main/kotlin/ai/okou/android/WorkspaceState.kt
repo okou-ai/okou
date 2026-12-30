@@ -483,7 +483,7 @@ internal class WorkspaceState(
                 requested = navigationTarget(navigation),
                 hasListOwner = models.listOwner != null,
                 hasComposer = models.composer != null,
-                hasForYou = models.forYou != null || sessionStage != SessionStage.Ready,
+                hasForYou = models.forYou != null,
             )
         }
 

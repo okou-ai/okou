@@ -28,6 +28,7 @@ import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.robolectric.annotation.*
 
 class StaleCachedWorkspaceApplication : FreshWorkspaceAccessApplication() {
@@ -381,22 +382,18 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
-    fun uncachedStartupFailureShowsChatLoadErrorAndRetryRecoversWorkspace() {
+    fun uncachedStartupFailureShowsEntryRetryAndRecoversWorkspace() {
         val firstAuth = app.authorizationResponse
         val retryAuth = CompletableDeferred<Unit>()
         onIdle {
             app.authorizationResponse = retryAuth
             firstAuth.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
-        await {
-            sessionState().stage == SessionStage.Unavailable &&
-                sessionState().opening is OpeningWorkspace.CheckingAccess
-        }
-        text(str(ChatListR.string.chat_first_load_failed)).assertIsDisplayed()
-        tag("chat_list").performScrollToKey(ForYouRowKey)
-        tag("for_you_entry").performClick()
-        text(str(ForYouR.string.for_you_read_failed)).assertIsDisplayed()
+        await { sessionState().stage == SessionStage.Unavailable && sessionState().opening == null }
+        text(str(R.string.auth_unavailable)).assertIsDisplayed()
         val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
+        val signOut = text(str(R.string.auth_sign_out)).assertIsDisplayed()
+        assertTrue(retry.bounds().bottom <= signOut.bounds().top)
         complete(auth = true, org = true, prefs = true, list = true)
         retry.performClick()
         await { sessionState().stage == SessionStage.Ready }
@@ -419,28 +416,29 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         }
         text(CACHED_CHAT).assertIsDisplayed()
 
-        tag("chat_list").performScrollToKey(ForYouRowKey)
-        tag("for_you_entry").performClick()
-        text(str(ForYouR.string.for_you_read_failed)).assertIsDisplayed()
-        desc("Back").performClick()
-        text(CACHED_CHAT).assertIsDisplayed()
-
         tag("workspace_search_entry").performClick()
         tag("search_type_Artifacts").scrollAndClick()
-        tag("artifact_read_failure").assertIsDisplayed()
+        waitExists(hasTestTag("artifact_read_failure"))
         tag("search_type_Workflows").scrollAndClick()
-        tag("workflow_read_failure").assertIsDisplayed()
+        waitExists(hasTestTag("workflow_read_failure"))
         tag("search_type_Connectors").scrollAndClick()
-        text(str(ConnectorsR.string.connector_load_failed_title)).assertIsDisplayed()
+        waitExists(hasText(str(ConnectorsR.string.connector_load_failed_title)))
         tag("search_type_Computers").scrollAndClick()
-        text(str(RemoteDevicesR.string.computers_load_failed)).assertIsDisplayed()
+        waitExists(hasText(str(RemoteDevicesR.string.computers_load_failed)))
         desc("Back").performClick()
         tag("search_type_All").assertIsSelected()
         desc("Back").performClick()
 
         openFilter("Unread")
         text(str(ChatListR.string.chat_first_load_failed)).assertIsDisplayed()
-        val retry = text(str(UiR.string.recovery_retry)).assertIsDisplayed()
+        text(str(UiR.string.recovery_retry)).assertIsDisplayed()
+        openFilter("Chats")
+        text(CACHED_CHAT).assertIsDisplayed()
+
+        tag("chat_list").performScrollToKey(ForYouRowKey)
+        tag("for_you_entry").performClick()
+        waitExists(hasText(str(ForYouR.string.for_you_read_failed)))
+        val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
         complete(auth = true, org = true, prefs = true, list = true)
         retry.performClick()
         await { sessionState().stage == SessionStage.Ready }

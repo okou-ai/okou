@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.artifacts.ArtifactCatalogBody
-import ai.okou.android.artifacts.ArtifactCatalogFailure
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactFilter
@@ -32,8 +31,6 @@ import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorFilterButton
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionSave
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorCatalog
@@ -44,7 +41,6 @@ import ai.okou.android.remotedevices.ComputersCatalogBody
 import ai.okou.android.remotedevices.ComputersFilterButton
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computersCatalogSections
 import ai.okou.android.remotedevices.rememberComputersCatalogState
@@ -58,7 +54,6 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.workflows.WorkflowCatalogBody
 import ai.okou.android.workflows.WorkflowModel
-import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowScopeFilterButton
 import ai.okou.android.workflows.WorkflowState
 import ai.okou.android.workflows.matches
@@ -152,29 +147,15 @@ internal fun WorkspaceHubPane(
     onOpenCloudActiveChat: (ConfirmedChat) -> Unit = onOpenChat,
     onManageCloudLimit: (() -> Boolean)? = null,
 ) {
+    val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val keyword = searchState.keyword
     val searchingAll = searchState.type == WorkspaceSearchType.All && keyword.isNotEmpty()
-    val toolStartupFailed = startupFailed && chats == null
-    val activeWorkflows = workflows.takeUnless { toolStartupFailed }
-    val activeConnectors = connectors.takeUnless { toolStartupFailed }
-    val activeComputers = computers.takeUnless { toolStartupFailed }
-    val activeArtifacts = artifacts.takeUnless { toolStartupFailed }
-    val activeSearch = workspaceSearch.takeUnless { toolStartupFailed }
-    val remote = activeSearch?.results?.collectAsStateWithLifecycle()?.value
-    val workflowState = activeWorkflows?.state?.collectAsStateWithLifecycle()?.value
+    val workflowState = workflows?.state?.collectAsStateWithLifecycle()?.value
     val connectorState =
-        activeConnectors?.uiState?.collectAsStateWithLifecycle()?.value
-            ?: remember(toolStartupFailed) { startupConnectorCatalogState(toolStartupFailed) }
+        connectors?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() }
     val computersState =
-        activeComputers?.uiState?.collectAsStateWithLifecycle()?.value
-            ?: remember(toolStartupFailed) {
-                if (toolStartupFailed) {
-                    RemoteDeviceDirectoryUiState(
-                        directoryFailure = RemoteDeviceReadFailure.Transient,
-                        cloudFailed = true,
-                    )
-                } else RemoteDeviceDirectoryUiState()
-            }
+        computers?.uiState?.collectAsStateWithLifecycle()?.value
+            ?: remember { RemoteDeviceDirectoryUiState() }
     // Only All has tool result headings. Use each directory's committed rows for its preview and
     // total.
     val workflowRead =
@@ -238,13 +219,7 @@ internal fun WorkspaceHubPane(
             }
         } else null
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
-    val resolvedWorkflowState =
-        workflowState
-            ?: remember(toolStartupFailed) {
-                if (toolStartupFailed) {
-                    WorkflowState(catalogFailure = WorkflowReadFailure.Failed(0L))
-                } else WorkflowState()
-            }
+    val resolvedWorkflowState = workflowState ?: remember { WorkflowState() }
     val workflowEditing = workflowSelectedId != null && resolvedWorkflowState.isEditing
     val workflowWriting = workflowSelectedId != null && resolvedWorkflowState.writing
     val hubWriting =
@@ -358,18 +333,12 @@ internal fun WorkspaceHubPane(
         includeToolbar = false,
         artifactsTab = { clearQuery, fallbackFocus ->
             val artifactState =
-                if (activeArtifacts != null) {
-                    val catalog =
-                        remember(activeArtifacts, artifactQuery) {
-                            activeArtifacts.observeCatalog(artifactQuery)
-                        }
-                    catalog.collectAsStateWithLifecycle().value
+                if (artifacts != null) {
+                    remember(artifacts, artifactQuery) { artifacts.observeCatalog(artifactQuery) }
+                        .collectAsStateWithLifecycle()
+                        .value
                 } else {
-                    remember(toolStartupFailed) {
-                        if (toolStartupFailed) {
-                            ArtifactCatalogState(failedRead = ArtifactCatalogFailure.Initial)
-                        } else ArtifactCatalogState()
-                    }
+                    remember { ArtifactCatalogState() }
                 }
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(
@@ -378,7 +347,7 @@ internal fun WorkspaceHubPane(
                     artifactRefreshAnnouncements,
                 )
             ArtifactCatalogBody(
-                model = activeArtifacts,
+                model = artifacts,
                 state = artifactState,
                 refreshSnackbar = refreshSnackbar,
                 query = artifactQuery,
@@ -398,7 +367,7 @@ internal fun WorkspaceHubPane(
             val draftFocusAction =
                 workflowRoute.takeIf { it.mode == WorkflowsMode.Directory }?.draftReturn
             WorkflowCatalogBody(
-                model = activeWorkflows,
+                model = workflows,
                 state = resolvedWorkflowState,
                 scope = workflowRoute.scope,
                 selectedId = workflowSelectedId.takeIf { wide },
@@ -407,8 +376,8 @@ internal fun WorkspaceHubPane(
                 position = workflowPosition,
                 announced = workflowDirectoryAnnouncements,
                 canNavigate = canNavigate,
-                canCreate = workspaceReady && activeWorkflows != null,
-                waitingForWorkspace = activeWorkflows == null && !toolStartupFailed,
+                canCreate = workspaceReady && workflows != null,
+                waitingForWorkspace = workflows == null,
                 keepCreateFocus =
                     !workflowEditing &&
                         !workflowWriting &&
@@ -423,7 +392,7 @@ internal fun WorkspaceHubPane(
                 onClearQuery = clearQuery,
                 onSelect = onSelectWorkflowItem,
                 rowStillPresent = { id ->
-                    activeWorkflows?.state?.value?.catalog?.any {
+                    workflows?.state?.value?.catalog?.any {
                         it.id == id && it.matches(workflowRoute.scope, searchState.keyword)
                     } != false
                 },
@@ -447,7 +416,7 @@ internal fun WorkspaceHubPane(
                 fallbackFocus = fallbackFocus,
                 filterFocus = connectorFilterFocus,
                 rowStillPresent = { target ->
-                    val latest = activeConnectors?.uiState?.value
+                    val latest = connectors?.uiState?.value
                     latest == null ||
                         latest
                             .connectorCatalog(
@@ -458,14 +427,14 @@ internal fun WorkspaceHubPane(
                             .sections
                             ?.containsTarget(target) == true
                 },
-                waitingForWorkspace = activeConnectors == null && !toolStartupFailed,
+                waitingForWorkspace = connectors == null,
                 onClearQuery = clearQuery,
                 setScope = onSelectConnectorScope,
                 setCategory = onSelectConnectorCategory,
                 open = onSelectConnectorItem,
                 canCreateCustom =
                     workspaceReady &&
-                        activeConnectors != null &&
+                        connectors != null &&
                         !hubWriting &&
                         connectorState.canChangeDefinition &&
                         connectorState.customEditor?.session?.isCreate != true,
@@ -501,7 +470,7 @@ internal fun WorkspaceHubPane(
                 }
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
-                model = activeComputers,
+                model = computers,
                 state = computersState,
                 scope = computersScope,
                 query = searchState.keyword,
@@ -517,7 +486,7 @@ internal fun WorkspaceHubPane(
                 fallbackFocus = fallbackFocus,
                 filterFocus = computersFilterFocus,
                 rowStillPresent = { id ->
-                    val latest = activeComputers?.uiState?.value
+                    val latest = computers?.uiState?.value
                     latest == null ||
                         computersCatalogSections(
                                 state = latest,
@@ -540,12 +509,3 @@ internal fun WorkspaceHubPane(
         },
     )
 }
-
-private fun startupConnectorCatalogState(startupFailed: Boolean): ConnectorUiState =
-    if (startupFailed) {
-        ConnectorUiState(
-            browse = ConnectorRead(failure = ConnectorReadFailure.Sustained),
-            connected = ConnectorRead(failure = ConnectorReadFailure.Sustained),
-            customConnectors = ConnectorRead(failure = ConnectorReadFailure.Sustained),
-        )
-    } else ConnectorUiState()

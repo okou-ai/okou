@@ -7,7 +7,6 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.preferences.MemberPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +46,7 @@ internal class WorkspacePreparation(
                 CompletableDeferred<Unit>,
             ) -> PreparedWorkspace,
         onChanged: (WorkspaceIdentity, VerifiedWorkspaceAccess) -> Unit,
+        onUnavailable: (Exception) -> Unit = {},
     ): VerifiedWorkspaceAccess? {
         ensureCurrent()
         if (checking != null) local.restorePreferences(checking.identity)
@@ -58,10 +58,18 @@ internal class WorkspacePreparation(
         local.prepareList(scoped)
         val draft = checking?.draftComposer ?: return readStartup { refresh() }
 
-        val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
+        val gate = CompletableDeferred<Unit>()
         try {
             val prepared = showCached(scoped, known.role, draft, gate)
-            val refreshed = read { refresh() } ?: return null
+            val refreshed = read { refresh() }
+            if (refreshed == null) {
+                if (current()) {
+                    val unavailable = IllegalStateException("Workspace startup unavailable")
+                    gate.completeExceptionally(unavailable)
+                    onUnavailable(unavailable)
+                }
+                return null
+            }
             if (refreshed.membership != known) {
                 onChanged(scoped, refreshed)
                 return null

@@ -100,7 +100,6 @@ private constructor(
         catalog: List<WorkflowCatalogItem>? = null,
         catalogStartedAt: TimeMark? = null,
         catalogFailure: WorkflowReadFailure? = null,
-        detailFailure: WorkflowReadFailure? = null,
     ) : this(
         membership = WorkflowMembership(catalog),
         catalogStartedAt = catalogStartedAt,
@@ -112,7 +111,7 @@ private constructor(
         catalogFailure = catalogFailure,
         rulesFailure = null,
         connectionsFailure = null,
-        detailFailure = detailFailure,
+        detailFailure = null,
         writing = false,
         toggles = emptyMap(),
         issue = null,

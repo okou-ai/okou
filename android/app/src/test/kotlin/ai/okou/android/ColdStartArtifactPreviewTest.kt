@@ -3,9 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
-import ai.okou.android.state.ArtifactPageState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
@@ -62,30 +60,6 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 .assertIsDisplayed()
         }
         desc("Loading connectors…").assertDoesNotExist()
-    }
-
-    @Test
-    fun failedStartupArtifactDetailShowsReadErrorInsteadOfSkeleton() {
-        var closed = false
-        compose.setOkouContent {
-            ArtifactDetailPane(
-                model = null,
-                page = ArtifactPageState(selectedId = "artifact-1"),
-                selectedId = "artifact-1",
-                fromAllSearch = false,
-                openingMode = ArtifactPreviewMode.Standard,
-                wide = false,
-                saveLauncher = null,
-                actions = rememberArtifactPreviewActions(onSource = {}),
-                onBack = { closed = true },
-                startupFailed = true,
-            )
-        }
-        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) {
-            tag("artifact_read_failure").assertIsDisplayed()
-        }
-        desc(compose.activity.getString(ArtifactsR.string.artifact_return_list)).performClick()
-        compose.runOnIdle { assertTrue(closed) }
     }
 
     @Test

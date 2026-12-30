@@ -14,7 +14,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -36,7 +35,6 @@ fun ArtifactDetailPane(
     actions: ArtifactPreviewActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    startupFailed: Boolean = false,
 ) {
     val openingFullViewport = openingMode.isFullViewport
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
@@ -50,7 +48,7 @@ fun ArtifactDetailPane(
                 .value
         } else null
     val startupPreviewLoading =
-        if (previewStartedDuringStartup && !startupFailed && currentPreview?.problem == null) {
+        if (previewStartedDuringStartup && currentPreview?.problem == null) {
             key(selectedId) {
                 val readStartedAt =
                     rememberRetainedPreviewReadStart(
@@ -134,12 +132,7 @@ fun ArtifactDetailPane(
                     wideDetailInset = !openingFullViewport,
                     startupBackFocus = startupBackFocus,
                 )
-                if (model == null && startupFailed) {
-                    ArtifactInitialReadFailure(
-                        ArtifactCatalogFailure.Initial,
-                        Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
-                    )
-                } else if (openingMode == ArtifactPreviewMode.Standard) {
+                if (openingMode == ArtifactPreviewMode.Standard) {
                     ArtifactPreview(
                         source = ViewerMediaSource.Artifact(preview = null, model = null),
                         position = rememberScrollState(),

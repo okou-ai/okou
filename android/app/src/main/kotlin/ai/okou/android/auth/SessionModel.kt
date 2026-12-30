@@ -837,6 +837,7 @@ class SessionModel(
                                 prepared
                             },
                             onChanged = ::replaceAccess,
+                            onUnavailable = { responses.completeExceptionally(it) },
                         ) ?: return@launchOperation
                     if (
                         access.cached == null && verifiedAccess == null && access.membership != null
@@ -849,7 +850,7 @@ class SessionModel(
                 } catch (error: Exception) {
                     failed(error)
                 } finally {
-                    responses.cancel()
+                    if (!responses.isCompleted) responses.cancel()
                     local.close()
                 }
             }
@@ -1055,7 +1056,6 @@ class SessionModel(
                             generation,
                             SessionStage.Unavailable,
                             cachedPreferences = state.cachedPreferences,
-                            opening = identity?.let { OpeningWorkspace.CheckingAccess(it) },
                             entryFailure =
                                 state.entryFailure?.takeIf { it == SessionEntryFailure.SignOut },
                             entryReadFailed = identity == null,

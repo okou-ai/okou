@@ -8,7 +8,6 @@ import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatUpdatesModel
@@ -147,18 +146,10 @@ internal fun OkouApp(
     dismissHostOverlays: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val startupFailed = config.sessionStage == SessionStage.Unavailable
     val listState =
         models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
-                remember(startupFailed) {
-                    ChatListUiState(
-                        listPhase =
-                            if (startupFailed) ChatReadPhase.Failed else ChatReadPhase.Loading,
-                        listReadFailure =
-                            if (startupFailed) ChatListReadFailure.NeedsRetry else null,
-                    )
-                },
+                remember { ChatListUiState(listPhase = ChatReadPhase.Loading) },
             )
     val threadsState =
         remember(listState) {

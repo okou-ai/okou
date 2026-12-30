@@ -205,4 +205,19 @@ class WorkspacePreparationTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
         }
     }
+
+    @Test
+    fun cachedStartupNonRetryableFailureFailsVerificationGateForModels() {
+        val auth = memberAuth()
+        auth.refreshAction = { throw httpError(400, "BAD_REQUEST") }
+        check(auth) { model, resources ->
+            runCurrent()
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertFalse(model.uiState.value.working)
+            assertTrue(model.uiState.value.opening is OpeningWorkspace.Cached)
+
+            val failure = runCatching { resources.single().tokens.token() }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+        }
+    }
 }
