@@ -54,6 +54,17 @@ export const remoteDevicesContract: ClientDescriptor<
       503: true,
     },
   },
+  updateMany: {
+    method: "POST",
+    path: "/api/remote-devices/updates",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   listForAgent: {
     method: "GET",
     path: "/api/remote-devices/agent-directory",
