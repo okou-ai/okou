@@ -267,8 +267,9 @@ function localLink(
         pathRelay: sample.pathRelay ?? undefined,
       };
     },
-    close() {
-      link.abort();
+    close(reason, mode) {
+      if (mode === "abort") link.abort(new NodeTunnelError("internal", reason));
+      else link.abort();
       control.close();
     },
     get streamCount() {

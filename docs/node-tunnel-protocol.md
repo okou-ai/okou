@@ -65,8 +65,9 @@ Each additional socket presents the session handle and verifies a separate
 listener key before carrying one bidirectional stream. Binary messages contain
 up to 64 KiB of stream bytes. Only an empty binary message signals FIN for
 one direction. A WebSocket close before FIN interrupts the transfer, even
-when the WebSocket closes cleanly. A local reset cancels both halves even
-when the data socket is blocked.
+when the WebSocket closes cleanly. If the V3 control stream ends first, the
+session ends and any download still waiting for its own FIN is interrupted.
+A local reset cancels both halves even when the data socket is blocked.
 
 Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends

@@ -5,6 +5,14 @@ export function encodeJson(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value));
 }
 
+export function frameJson(value: unknown) {
+  const body = encodeJson(value);
+  const out = new Uint8Array(4 + body.byteLength);
+  new DataView(out.buffer).setUint32(0, body.byteLength, false);
+  out.set(body, 4);
+  return out;
+}
+
 export class TestStream extends ByteStreamChannel {
   private stream?: NodeTunnelStream;
   private bodyWriter?: WritableStreamDefaultWriter<Uint8Array>;
