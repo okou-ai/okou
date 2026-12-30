@@ -354,10 +354,10 @@ class ChatComposerModel(
         replacing: String? = null,
     ) = owner.addAttachments(connection, selection, uris, replacing)
 
-    fun addVoice(input: DraftInput, wav: ByteArray) = owner.addVoice(connection, input, wav)
+    internal suspend fun newVoiceFile() = owner.newVoiceFile()
 
-    internal fun addVoice(input: DraftInput, wav: ByteArray, upload: VoiceOpusUpload?) =
-        owner.addVoice(connection, input, wav, upload)
+    internal fun addVoice(input: DraftInput, recording: VoiceResult, upload: VoiceOpusUpload?) =
+        owner.addVoice(connection, input, recording, upload)
 
     internal fun addCapturedPhoto(
         selection: DraftInput,

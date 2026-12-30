@@ -160,7 +160,12 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   expect(screen.getByTestId("chat-list-column")).toBeInTheDocument();
   expect(screen.queryByPlaceholderText("Search devices")).toBeNull();
   expect(within(panel()).queryByText("GitHub")).toBeNull();
-  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+  const editor = await findComposerEditor();
+  expect(fireEvent.keyDown(editor, { key: "k", ctrlKey: true })).toBeTruthy();
+  fireEvent.keyDown(editor, { key: "F", ctrlKey: true, shiftKey: true });
+  await expect(
+    screen.findByRole("dialog", { name: "Search workspace..." }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("The sidebar owns the directories while the pinned guide follows the current chat", async () => {
@@ -203,7 +208,6 @@ test("Switching directories preserves the draft editor, project actions and pinn
   });
   await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
   await expect(button("Create Project")).resolves.toBeInTheDocument();
-  await expect(button("Search chats")).resolves.toBeInTheDocument();
   click(await button("Connector"));
   const search = await screen.findByPlaceholderText("Search connectors");
   await fill(search, "git");
@@ -233,6 +237,37 @@ test("Switching directories preserves the draft editor, project actions and pinn
   await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
 });
 
+test("Command K opens workspace search from a draft and leaves Command Shift F to the browser", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await openWorkspace(threadPath);
+  const editor = await findComposerEditor();
+  editor.focus();
+  expect(
+    fireEvent.keyDown(editor, { key: "F", metaKey: true, shiftKey: true }),
+  ).toBeTruthy();
+  fireEvent.keyDown(editor, { key: "k", metaKey: true });
+  const dialog = await screen.findByRole("dialog", {
+    name: "Search workspace...",
+  });
+  await waitFor(() => {
+    expect(within(dialog).getByRole("combobox")).toHaveFocus();
+  });
+});
+
+test("The sidebar and keyboard help advertise the same workspace search shortcut", async () => {
+  await openWorkspace(threadPath);
+  const search = await button("Search chats");
+  expect(search).toHaveTextContent(/Ctrl\s*k/i);
+  expect(search).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
+  const help = await screen.findByRole("dialog", {
+    name: "Keyboard Shortcuts",
+  });
+  expect(
+    within(help).getByText("Search workspace").parentElement,
+  ).toHaveTextContent(/Ctrl\s*k/i);
+});
+
 test("Section shortcuts and arrow keys retain keyboard navigation", async () => {
   await openWorkspace(threadPath);
   const chats = await button("Okou");
@@ -248,6 +283,11 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   await button("GitHub");
   fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
   await expect(button("Build Mac")).resolves.toBeInTheDocument();
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  const search = screen.getByPlaceholderText("Search devices");
+  await waitFor(() => {
+    expect(search).toHaveFocus();
+  });
 });
 
 test("Clearing a directory search returns focus and only a confirmed Enter opens a result", async () => {

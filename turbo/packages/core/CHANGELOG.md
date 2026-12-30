@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1064.1](https://github.com/okou-ai/okou/compare/core-v8.1064.0...core-v8.1064.1) (2026-12-30)
+
+
+### Refactoring
+
+* **app:** retire the composer website categories switch ([#61416](https://github.com/okou-ai/okou/issues/61416)) ([574ded2](https://github.com/okou-ai/okou/commit/574ded20f3ac3d8a3f757130265cf0a5475baee2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.126.0
+
 ## [8.1064.0](https://github.com/okou-ai/okou/compare/core-v8.1063.0...core-v8.1064.0) (2026-12-30)
 
 
