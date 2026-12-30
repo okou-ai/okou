@@ -36,7 +36,6 @@ import { createAppWithRoutes } from "../../app-factory-core";
 import {
   clerkMcpEnabled,
   MCP_DEFAULT_SCOPES,
-  mcpServerConfig,
 } from "../../lib/mcp-server-config";
 import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
 import { clerkMcpGrant$, request$ } from "../context/hono";
@@ -51,6 +50,7 @@ import {
   verifyClerkOAuthAccessToken,
   clerkMcpMetadata,
 } from "../external/clerk";
+import { mcpEndpoint, type McpEndpoint } from "../external/clerk-mcp";
 import { serveMcpRequest } from "../external/mcp-server";
 import { createOAuthChatRealtimeToken$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
@@ -324,8 +324,11 @@ function challenge(metadataUrl: string, error?: "invalid_token"): Response {
   );
 }
 
-const metadata$ = computed(() => {
-  const config = mcpServerConfig();
+const metadata$ = computed((get) => {
+  const config = mcpEndpoint(get(request$).url);
+  if (config instanceof Response) {
+    return config;
+  }
   if (!config) {
     return unavailable();
   }
@@ -345,7 +348,7 @@ const metadata$ = computed(() => {
 
 async function legacyMcpGrant(
   original: Request,
-  config: { resource: string; metadataUrl: string },
+  config: McpEndpoint,
   signal: AbortSignal,
 ) {
   const authorization = original.headers.get("authorization");
@@ -366,15 +369,18 @@ async function legacyMcpGrant(
   if (!verified.value) {
     return challenge(config.metadataUrl, "invalid_token");
   }
-  return { principal: verified.value, authorization };
+  return { principal: verified.value, authInfo: undefined };
 }
 
 const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const config = mcpServerConfig();
+  const original = get(request$).raw;
+  const config = mcpEndpoint(original.url);
+  if (config instanceof Response) {
+    return config;
+  }
   if (!config) {
     return unavailable();
   }
-  const original = get(request$).raw;
   const grant = clerkMcpEnabled()
     ? get(clerkMcpGrant$)
     : await legacyMcpGrant(original, config, signal);
@@ -398,7 +404,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   if (membership.value.kind !== "member") {
-    return "authInfo" in grant
+    return grant.authInfo
       ? Response.json({ error: "access_denied" }, { status: 403 })
       : challenge(config.metadataUrl, "invalid_token");
   }
@@ -407,12 +413,9 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     new Request(original, { signal }),
     {
       scopes: principal.scopes,
-      authInfo: "authInfo" in grant ? grant.authInfo : undefined,
+      authInfo: grant.authInfo,
       requestWebApi: async (webRequest, operationSignal) => {
         const headers = new Headers(webRequest.headers);
-        if ("authorization" in grant) {
-          headers.set("Authorization", grant.authorization);
-        }
         for (const name of [PREVIEW_BYPASS_HEADER, "cookie"]) {
           const value = original.headers.get(name);
           if (value) {
@@ -423,10 +426,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
         // validation and ownership.
         const app = createAppWithRoutes({
           routes: toolRoutes,
-          mcpToolAuth:
-            "authInfo" in grant
-              ? { tokenType: "oauth", ...principal, orgRole }
-              : undefined,
+          mcpToolAuth: { tokenType: "oauth", ...principal, orgRole },
           signal: operationSignal,
         });
         return await app.fetch(new Request(webRequest, { headers }));

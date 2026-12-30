@@ -15,6 +15,7 @@ const responses = {
   406: zUnknown(),
   413: zUnknown(),
   415: zUnknown(),
+  421: c.noBody(),
   500: zUnknown(),
   503: zUnknown(),
 };

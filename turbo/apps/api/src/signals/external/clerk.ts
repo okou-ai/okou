@@ -4,6 +4,7 @@ import {
   clerkInstrumentHandler,
   generateProtectedResourceMetadata,
   isClerkAuthInfo,
+  matchResourceUrl,
   McpAuthError,
   type ClerkAuthInfo,
 } from "@clerk/mcp-tools/hono";
@@ -110,6 +111,13 @@ declare module "hono" {
   }
 }
 
+export function matchClerkMcpResource(
+  resources: string | readonly string[],
+  requestUrl: string,
+) {
+  return matchResourceUrl(resources, requestUrl);
+}
+
 export function clerkMcpMetadata(
   resource: string,
   issuer: string,
@@ -131,6 +139,7 @@ export async function serveClerkMcp(
     readonly resourceUrl: string;
     readonly issuer: string;
     readonly debug: boolean;
+    readonly requireResourceBinding: boolean;
     readonly challengeScopes: readonly string[];
   },
   handler: () => Promise<Response>,
@@ -141,7 +150,7 @@ export async function serveClerkMcp(
         const principal = verifiedMcpIdentity(
           authInfo,
           options.issuer,
-          options.debug ? options.resourceUrl : undefined,
+          options.requireResourceBinding ? options.resourceUrl : undefined,
         );
         if (principal) {
           context.set("clerkMcpGrant", { principal, authInfo });
