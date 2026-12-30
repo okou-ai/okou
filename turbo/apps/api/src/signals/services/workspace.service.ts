@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import {
   and,
@@ -20,7 +21,6 @@ import { projects } from "@okouai/db/schema/project";
 import { workspaces } from "@okouai/db/schema/workspace";
 import {
   computerUseHostAuthorityCondition,
-  registeredEndpointSql,
   type ComputerUseHostAuthority,
 } from "./computer-use-host-auth.service";
 import { nowDate } from "../../lib/time";
@@ -105,20 +105,18 @@ const publishHostWorkspacesChangedIfConnected$ = command(
     host:
       | {
           readonly id: string;
-          readonly connectionGeneration: number;
           readonly endpointId: string | null;
           readonly hostKind: typeof computerUseHosts.$inferSelect.hostKind;
         }
       | undefined,
   ): void => {
-    if (host?.hostKind === "desktop" && host.connectionGeneration > 0) {
+    if (host?.hostKind === "desktop" && host.endpointId) {
       set(publishComputerUseWorkspacesChangedSafely$, {
         userId: params.userId,
         orgId: params.orgId,
         connectionId: host.id,
         hostKind: host.hostKind,
         endpointId: host.endpointId,
-        connectionGeneration: host.connectionGeneration,
       });
     }
   },
@@ -145,7 +143,6 @@ export const upsertWorkspace$ = command(
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
         endpointId: registeredEndpointSql,
-        connectionGeneration: computerUseHosts.connectionGeneration,
         status: computerUseHosts.status,
       })
       .from(computerUseHosts)
@@ -312,7 +309,6 @@ export const updateWorkspace$ = command(
           id: computerUseHosts.id,
           hostKind: computerUseHosts.hostKind,
           endpointId: registeredEndpointSql,
-          connectionGeneration: computerUseHosts.connectionGeneration,
         })
         .from(computerUseHosts)
         .where(
@@ -352,7 +348,6 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
         endpointId: registeredEndpointSql,
-        connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
       .where(activeOwnedHostWhere(params))

@@ -21,13 +21,12 @@ import org.junit.rules.TemporaryFolder
 
 private fun registeredHost(
     id: String,
-    generation: Long,
     channel: String,
     relayToken: String? = null,
 ) =
     AndroidHostRegistered(
         hostId = id,
-        authority = AndroidHostAuthority.Legacy(generation),
+        endpointId = "a".repeat(64),
         v3Channel = channel,
         relayUrls = if (relayToken == null) emptyList() else listOf("https://relay.example"),
         relayToken = relayToken,
@@ -149,8 +148,8 @@ class AndroidNodeHostControllerTest {
 
     internal class FakeHostApi : AndroidNodeHostApi {
         val registerCalls = CopyOnWriteArrayList<String>()
-        val syncStateCalls = CopyOnWriteArrayList<Pair<String, AndroidHostAuthority>>()
-        val unregisterCalls = CopyOnWriteArrayList<Pair<String, AndroidHostAuthority>>()
+        val syncStateCalls = CopyOnWriteArrayList<Pair<String, String>>()
+        val unregisterCalls = CopyOnWriteArrayList<Pair<String, String>>()
         val deleteCalls = CopyOnWriteArrayList<String>()
         var fetchKeysHandler: suspend () -> List<AndroidHostTicketKey> = {
             listOf(AndroidHostTicketKey(kid = "k1", publicKey = "A".repeat(43)))
@@ -160,28 +159,27 @@ class AndroidNodeHostControllerTest {
             { _, _ ->
                 registeredHost(
                     "host-1",
-                    1L,
-                    "computer-use-host:u:o:host-1:1",
+                    "computer-use-host:u:o:host-1:${"a".repeat(64)}",
                     relayToken = "okr1.token",
                 )
             }
         var syncStateHandler:
             suspend (
                 String,
-                AndroidHostAuthority,
+                String,
                 AndroidHostTransportRegistration,
             ) -> AndroidHostStateSyncResult =
             { hostId, _, _ ->
                 AndroidHostStateSyncResult(hostId, listOf("https://relay.example"), "okr1.token")
             }
-        var realtimeTokenHandler: suspend (String, AndroidHostAuthority) -> ByteArray = { _, _ ->
+        var realtimeTokenHandler: suspend (String, String) -> ByteArray = { _, _ ->
             """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
                 .encodeToByteArray()
         }
-        var v3AccessHandler: suspend (String, AndroidHostAuthority) -> ByteArray = { _, _ ->
-            """{"control":1,"network":0,"generation":1}""".encodeToByteArray()
+        var v3AccessHandler: suspend (String, String) -> ByteArray = { _, _ ->
+            """{"control":1,"network":0,"endpointId":"${"a".repeat(64)}"}""".encodeToByteArray()
         }
-        var unregisterHandler: suspend (String, AndroidHostAuthority) -> Unit = { _, _ -> }
+        var unregisterHandler: suspend (String, String) -> Unit = { _, _ -> }
         var deleteHandler: suspend (String) -> Unit = {}
 
         override suspend fun fetchTicketKeys(): List<AndroidHostTicketKey> = fetchKeysHandler()
@@ -199,28 +197,28 @@ class AndroidNodeHostControllerTest {
 
         override suspend fun syncState(
             hostId: String,
-            authority: AndroidHostAuthority,
+            endpointId: String,
             installationId: String,
             hostName: String,
             appVersion: String,
             osVersion: String,
             transport: AndroidHostTransportRegistration,
         ): AndroidHostStateSyncResult {
-            syncStateCalls += hostId to authority
-            return syncStateHandler(hostId, authority, transport)
+            syncStateCalls += hostId to endpointId
+            return syncStateHandler(hostId, endpointId, transport)
         }
 
         override suspend fun realtimeToken(
             hostId: String,
-            authority: AndroidHostAuthority,
-        ): ByteArray = realtimeTokenHandler(hostId, authority)
+            endpointId: String,
+        ): ByteArray = realtimeTokenHandler(hostId, endpointId)
 
-        override suspend fun v3Access(hostId: String, authority: AndroidHostAuthority): ByteArray =
-            v3AccessHandler(hostId, authority)
+        override suspend fun v3Access(hostId: String, endpointId: String): ByteArray =
+            v3AccessHandler(hostId, endpointId)
 
-        override suspend fun unregister(hostId: String, authority: AndroidHostAuthority) {
-            unregisterCalls += hostId to authority
-            unregisterHandler(hostId, authority)
+        override suspend fun unregister(hostId: String, endpointId: String) {
+            unregisterCalls += hostId to endpointId
+            unregisterHandler(hostId, endpointId)
         }
 
         override suspend fun deleteHost(hostId: String) {
@@ -338,7 +336,7 @@ class AndroidNodeHostControllerTest {
                 engine.watchNetworkChangesError = SecurityException("no network callback")
             }
         assertEquals(
-            listOf("host-1" to AndroidHostAuthority.Legacy(1L)),
+            listOf("host-1" to "a".repeat(64)),
             failedWatcher.unregisterCalls,
         )
         checkFailure(
@@ -427,7 +425,10 @@ class AndroidNodeHostControllerTest {
 
             // A 200 v3Access response completing after terminatingGeneration is latched must fail
             // closed with a null reply rather than admitting sessions into a terminating host.
-            accessGate.complete("""{"control":1,"network":0,"generation":1}""".encodeToByteArray())
+            accessGate.complete(
+                """{"control":1,"network":0,"endpointId":"${"a".repeat(64)}"}"""
+                    .encodeToByteArray(),
+            )
             runCurrent()
             val expected = listOf(302L to null, 303L to null)
             assertEquals(expected, engine.replies.map { it.second to it.third })
@@ -475,7 +476,7 @@ class AndroidNodeHostControllerTest {
         fun workspaceApi(host: String, suffix: String) =
             FakeHostApi().apply {
                 registerHandler = { _, _ ->
-                    registeredHost(host, 1L, "ch-$suffix", relayToken = "okr1.$suffix")
+                    registeredHost(host, "ch-$suffix", relayToken = "okr1.$suffix")
                 }
             }
         val apiA = workspaceApi("host-ws-a", "a")
@@ -929,7 +930,7 @@ class AndroidNodeHostControllerTest {
                 NodeHostV3Access(
                     control = 3L,
                     network = 2L,
-                    generation = 4L,
+                    endpointId = "a".repeat(64),
                     members =
                         listOf(
                             NodeHostV3AccessMembersItem("m1", control = 1L, network = 0L),
@@ -1026,7 +1027,7 @@ class AndroidNodeHostControllerTest {
                         val synced =
                             api.syncState(
                                 hostId,
-                                authority = reg.authority,
+                                endpointId = reg.endpointId,
                                 installationId = "22222222-2222-4222-8222-222222222222",
                                 hostName = "Pixel 9",
                                 appVersion = "0.197.1",
@@ -1037,16 +1038,16 @@ class AndroidNodeHostControllerTest {
                         assertPath("/api/node-tunnel/v3/state")
 
                         val realtimeBytes =
-                            api.realtimeToken(hostId, reg.authority).decodeToString()
+                            api.realtimeToken(hostId, reg.endpointId).decodeToString()
                         assertTrue(realtimeBytes.contains("\"timestamp\":1766412345678"))
                         assertTrue(realtimeBytes.contains("\"ttl\":3600000"))
                         assertPath("/api/node-tunnel/v3/realtime-token")
 
-                        val accessBytes = api.v3Access(hostId, reg.authority).decodeToString()
+                        val accessBytes = api.v3Access(hostId, reg.endpointId).decodeToString()
                         assertTrue(accessBytes.contains(transportReg.endpointId))
                         assertPath("/api/computer-use/hosts/$hostId/v3-access")
 
-                        api.unregister(hostId, reg.authority)
+                        api.unregister(hostId, reg.endpointId)
                         assertPath("/api/node-tunnel/v3/unregister")
 
                         api.deleteHost(hostId)

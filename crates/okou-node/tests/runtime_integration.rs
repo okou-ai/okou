@@ -138,7 +138,7 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
 
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
-async fn unavailable_state_api_withdraws_the_registered_generation() {
+async fn unavailable_state_api_withdraws_the_registered_endpoint() {
     assert!(stop_after_standby_update(503).await.starts_with("HTTP 503"));
 }
 
@@ -159,12 +159,26 @@ async fn stop_after_standby_update(status: u16) -> String {
         .await
         .unwrap();
     let api = MockServer::start_async().await;
-    api.mock_async(|when, then| {
+    let registered = Arc::new(Mutex::new(String::new()));
+    let captured = registered.clone();
+    let home_relay = relay.url();
+    api.mock_async(move |when, then| {
         when.method(POST).path("/api/node-tunnel/v3/register");
-        then.json_body(json!({
-            "hostId": "host", "connectionGeneration": 7, "v3Channel": "host",
-            "irohRelays": [relay.url()]
-        }));
+        then.respond_with(move |request: &HttpMockRequest| {
+            let body: Publication = serde_json::from_slice(request.body_ref()).unwrap();
+            let endpoint = body.iroh_transport.endpoint_id;
+            *captured.lock().unwrap() = endpoint.clone();
+            HttpMockResponse::builder()
+                .status(200)
+                .body(
+                    json!({
+                        "hostId": "host", "endpointId": endpoint, "v3Channel": "host",
+                        "irohRelays": [home_relay]
+                    })
+                    .to_string(),
+                )
+                .build()
+        });
     })
     .await;
     #[derive(serde::Deserialize)]
@@ -180,12 +194,18 @@ async fn stop_after_standby_update(status: u16) -> String {
             })
         }
     };
-    let generation = json!({"hostId": "host", "connectionGeneration": 7});
+    let current = || {
+        let registered = registered.clone();
+        move |request: &HttpMockRequest| {
+            let body: serde_json::Value = serde_json::from_slice(request.body_ref()).unwrap();
+            body["hostId"] == "host" && body["endpointId"] == *registered.lock().unwrap()
+        }
+    };
     let presence = api
         .mock_async(|when, then| {
             when.method(POST)
                 .path("/api/node-tunnel/v3/realtime-token")
-                .json_body(generation.clone());
+                .is_true(current());
             then.status(503);
         })
         .await;
@@ -193,7 +213,7 @@ async fn stop_after_standby_update(status: u16) -> String {
         .mock_async(|when, then| {
             when.method(POST)
                 .path("/api/node-tunnel/v3/unregister")
-                .json_body(generation.clone());
+                .is_true(current());
             then.json_body(json!({"ok": true}));
         })
         .await;
@@ -202,7 +222,7 @@ async fn stop_after_standby_update(status: u16) -> String {
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
-                .json_body_includes(generation.to_string())
+                .is_true(current())
                 .is_true(advertises(vec![relay.url()]));
             then.json_body(json!({
                 "hostId": "host", "ok": true, "irohRelays": [relay.url(), standby.url()]
@@ -214,7 +234,7 @@ async fn stop_after_standby_update(status: u16) -> String {
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
-                .json_body_includes(generation.to_string())
+                .is_true(current())
                 .is_true(advertises(vec![relay.url(), standby.url()]));
             then.status(status);
         })
@@ -460,7 +480,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
                 .header("authorization", "Bearer okou_gw_per_host_secret_123");
             then.status(200).json_body(json!({
                 "hostId": connection_id_reg,
-                "connectionGeneration": 1,
+                "endpointId": "a".repeat(64),
                 "v3Channel": "host"
             }));
         })

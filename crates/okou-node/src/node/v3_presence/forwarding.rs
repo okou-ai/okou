@@ -28,7 +28,7 @@ fn ticket(key: &Ed25519KeyPair, eid: &str, member: &str) -> String {
         "iss":"okou-api","aud":"node","sub":format!("org:{member}"),
         "scope":["svc:network"],"operations":["tcp"],"eid":eid,
         "exp":now_unix()+300,"jti":uuid::Uuid::new_v4(),
-        "access_version":{"generation":1,"memberId":member,"control":0,"network":0}
+        "access_version":{"memberId":member,"control":0,"network":0}
     });
     sign(key, TICKET_TYPE, payload)
 }
@@ -46,7 +46,13 @@ fn sign(key: &Ed25519KeyPair, typ: &str, payload: Value) -> String {
     )
 }
 
-async fn respond(requests: &mut mpsc::Receiver<Request>, owner: u64, alice: u64, shared: bool) {
+async fn respond(
+    id: &IrohIdentity,
+    requests: &mut mpsc::Receiver<Request>,
+    owner: u64,
+    alice: u64,
+    shared: bool,
+) {
     let request = timeout(Duration::from_secs(5), requests.recv())
         .await
         .unwrap()
@@ -62,7 +68,7 @@ async fn respond(requests: &mut mpsc::Receiver<Request>, owner: u64, alice: u64,
     };
     request
         .reply
-        .send(json!({"generation":1,"control":0,"network":owner,"members":members}))
+        .send(json!({"endpointId":id.endpoint_id_hex(),"control":0,"network":owner,"members":members}))
         .unwrap();
 }
 
@@ -112,7 +118,7 @@ async fn grants_authorize_one_interactive_stream_on_the_issuing_session() {
     let (client, mut requests) = Client::new();
     client.attached.store(true, Ordering::Release);
     let (server, dialer, addr) = endpoints(&key, &id, &temp, &client).await;
-    let version = json!({"generation":1,"memberId":"alice","control":0,"network":0});
+    let version = json!({"memberId":"alice","control":0,"network":0});
     let ticket = sign(
         &key,
         TICKET_TYPE,
@@ -123,8 +129,8 @@ async fn grants_authorize_one_interactive_stream_on_the_issuing_session() {
         }),
     );
     let connect = || IrohSession::connect(&dialer, addr.clone(), &ticket, "web");
-    let (a, ()) = tokio::join!(connect(), respond(&mut requests, 0, 0, true));
-    let (b, ()) = tokio::join!(connect(), respond(&mut requests, 0, 0, true));
+    let (a, ()) = tokio::join!(connect(), respond(&id, &mut requests, 0, 0, true));
+    let (b, ()) = tokio::join!(connect(), respond(&id, &mut requests, 0, 0, true));
     let (mut a, b) = (a.unwrap(), b.unwrap());
     let session_id = a.welcome().session_id.clone();
     let grant = |operation: &str, exp: u64, jti: uuid::Uuid| {
@@ -214,7 +220,10 @@ async fn grants_authorize_one_interactive_stream_on_the_issuing_session() {
     assert!(closed.is_err());
     assert!(a.open_target(&other_clip).await.is_err());
     let _clipboard = a.open_target(&clip).await.unwrap();
-    tokio::join!(client.check_access(), respond(&mut requests, 0, 0, false));
+    tokio::join!(
+        client.check_access(),
+        respond(&id, &mut requests, 0, 0, false)
+    );
     timeout(Duration::from_secs(5), a.connection().closed())
         .await
         .unwrap();
@@ -268,9 +277,9 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         (session, link, tcp)
     };
     let ((alice, mut first_link, mut first), ()) =
-        tokio::join!(connect("alice"), respond(&mut requests, 0, 0, true));
+        tokio::join!(connect("alice"), respond(&id, &mut requests, 0, 0, true));
     let ((bob, mut second_link, mut second), ()) =
-        tokio::join!(connect("bob"), respond(&mut requests, 0, 0, true));
+        tokio::join!(connect("bob"), respond(&id, &mut requests, 0, 0, true));
     events
         .send(Event::Disconnected { reason: None })
         .await
@@ -284,7 +293,7 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
     events.send(Event::Connected).await.unwrap();
     assert_eq!(requests.recv().await.unwrap().route, "v3Ready");
     assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
-    respond(&mut requests, 0, 0, true).await;
+    respond(&id, &mut requests, 0, 0, true).await;
     // Neither the owner's Network nor Alice's Control affects her forwarding.
     events
         .send(Event::Message(ably_subscriber::Message {
@@ -297,10 +306,13 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         .await
         .unwrap();
     assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
-    respond(&mut requests, 1, 0, true).await;
+    respond(&id, &mut requests, 1, 0, true).await;
     first_link.write_all(b"z").await.unwrap();
     assert_eq!(first.read_u8().await.unwrap(), b'z');
-    tokio::join!(client.check_access(), respond(&mut requests, 1, 1, true));
+    tokio::join!(
+        client.check_access(),
+        respond(&id, &mut requests, 1, 1, true)
+    );
     timeout(Duration::from_secs(5), alice.connection().closed())
         .await
         .unwrap();
@@ -316,7 +328,7 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
     let stale = ticket(&key, &id.endpoint_id_hex(), "alice");
     let (result, ()) = tokio::join!(
         IrohSession::connect(&dialer, addr.clone(), &stale, "cli"),
-        respond(&mut requests, 1, 1, true)
+        respond(&id, &mut requests, 1, 1, true)
     );
     assert!(result.is_err_and(|message| message.contains("unauthorized")));
     // The cached snapshot still permits Bob. Admission must discover the
@@ -324,7 +336,7 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
     let removed = ticket(&key, &id.endpoint_id_hex(), "bob");
     let (result, ()) = tokio::join!(
         IrohSession::connect(&dialer, addr.clone(), &removed, "cli"),
-        respond(&mut requests, 1, 1, false)
+        respond(&id, &mut requests, 1, 1, false)
     );
     assert!(result.is_err_and(|message| message.contains("unauthorized")));
     timeout(Duration::from_secs(5), bob.connection().closed())

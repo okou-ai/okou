@@ -760,8 +760,7 @@ data class RegisterNodeHostRequest(
 
 @Serializable
 data class NodeHostRegistration(
-    val `endpointId`: String? = null,
-    val `connectionGeneration`: Long? = null,
+    val `endpointId`: String,
     val `hostId`: String,
     val `rendezvous`: CanonicalFalse,
     val `v3Channel`: String,
@@ -828,7 +827,6 @@ data class SyncNodeHostStateRequestIrohTransport(
     val `proofTimestamp`: Long,
     val `relayUrls`: List<String>? = null,
     val `directAddrs`: List<String>? = null,
-    val `endpointRegistration`: Boolean? = null,
 )
 
 @Serializable
@@ -842,8 +840,7 @@ data class SyncNodeHostStateRequest(
     val `permissions`: SyncNodeHostStateRequestPermissions,
     val `irohTransport`: CanonicalOptional<SyncNodeHostStateRequestIrohTransport?> =
         CanonicalOptional.Absent,
-    val `endpointId`: String? = null,
-    val `connectionGeneration`: Long? = null,
+    val `endpointId`: String,
     val `hostId`: String,
 )
 
@@ -856,9 +853,8 @@ data class NodeHostState(
 )
 
 @Serializable
-data class NodeHostGenerationRequest(
-    val `endpointId`: String? = null,
-    val `connectionGeneration`: Long? = null,
+data class NodeHostEndpointRequest(
+    val `endpointId`: String,
     val `hostId`: String,
 )
 
@@ -875,8 +871,7 @@ data class NodeHostRealtimeToken(
 
 @Serializable
 data class NodeHostV3AccessRequest(
-    val `endpointId`: String? = null,
-    val `connectionGeneration`: Long? = null,
+    val `endpointId`: String,
     val `catalog`: Boolean? = null,
 )
 
@@ -898,8 +893,7 @@ data class NodeHostV3Access(
     val `catalog`: NodeHostV3AccessCatalog? = null,
     val `control`: Long,
     val `network`: Long,
-    val `generation`: Long? = null,
-    val `endpointId`: String? = null,
+    val `endpointId`: String,
     val `members`: List<NodeHostV3AccessMembersItem>? = null,
 )
 

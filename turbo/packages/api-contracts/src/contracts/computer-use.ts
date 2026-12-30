@@ -87,13 +87,7 @@ const computerUseRuntimeBodySchema = object({
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
-  irohTransport: irohHostTransportSchema
-    .extend({
-      // Older APIs strip this opt-in and return a generation-only registration.
-      endpointRegistration: boolean().optional(),
-    })
-    .nullable()
-    .optional(),
+  irohTransport: irohHostTransportSchema.nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
@@ -245,11 +239,9 @@ export type ComputerUseAuthorizationRequestsContract =
   typeof computerUseAuthorizationRequestsContract;
 export type ComputerUseHostsContract = typeof computerUseHostsContract;
 
-// Installed hosts send a generation until all three native floors require endpoint-aware builds.
 const sessionHostPathParamsSchema = object({ hostId: uuid() });
 const hostRegistrationSchema = object({
-  endpointId: irohEndpointIdSchema.optional(),
-  connectionGeneration: number().int().positive().optional(),
+  endpointId: irohEndpointIdSchema,
 });
 const sessionHostResponses = {
   401: apiErrorSchema,
@@ -268,10 +260,19 @@ export const deviceNodeContract = c.router({
     method: "POST",
     path: "/api/node-tunnel/v3/register",
     headers: authHeadersSchema,
-    body: computerUseHostStartBodySchema.strict(),
+    body: computerUseHostStartBodySchema
+      .extend({
+        // Installed native builds advertise support to the preceding API.
+        irohTransport: irohHostTransportSchema
+          .extend({
+            endpointRegistration: boolean().optional(),
+          })
+          .nullable()
+          .optional(),
+      })
+      .strict(),
     responses: {
       200: hostRegistrationSchema.extend({
-        connectionGeneration: number().int().positive(),
         hostId: uuid(),
         // Required by the published Desktop registration contract.
         rendezvous: literal(false),
@@ -361,8 +362,7 @@ export const computerUseSessionHostsContract = c.router({
         catalog: object({ url: string(), key: string() }).optional(),
         control: number().int(),
         network: number().int(),
-        generation: number().int().positive(),
-        endpointId: irohEndpointIdSchema.optional(),
+        endpointId: irohEndpointIdSchema,
         members: array(
           object({
             memberId: uuid(),

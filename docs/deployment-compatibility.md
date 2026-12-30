@@ -651,6 +651,19 @@ writers while keeping the physical column. After the preceding API has drained
 and rollback compatibility is enforced, drop the column in a later release.
 Removing only handwritten reads is insufficient if the ORM still names it.
 
+### Explicit post-promotion DDL
+
+Production runs `db:migrate --before-api-promotion`. The runner records the
+migration in the journal and skips statements marked with
+`-- okou:after-api-promotion`. A second migration run will skip that journal
+entry. Fresh databases and migration smoke tests execute the full file.
+
+The release owner must replay only the marked statements after the new API
+serves all traffic, outgoing work has drained, rollback excludes older APIs
+and catalog dependencies have been checked. Use the migration runner's lock
+and statement timeouts. Record the replay command, evidence and final schema
+in the owning PR. If any check is inconclusive, leave the old schema in place.
+
 ### Rename with a Narrow Compatibility View
 
 An in-place rename and an auto-updatable single-table view can preserve outgoing

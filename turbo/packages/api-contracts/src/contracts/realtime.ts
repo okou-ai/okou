@@ -48,9 +48,9 @@ export function computerUseHostChannelName(
   userId: string,
   orgId: string,
   connectionId: string,
-  registration: string | number,
+  endpointId: string,
 ): string {
-  return `${computerUseHostChannelScope(userId, orgId)}:${connectionId}:${registration}`;
+  return `${computerUseHostChannelScope(userId, orgId)}:${connectionId}:${endpointId}`;
 }
 
 export type ConnectorChangedPayload = zInfer<

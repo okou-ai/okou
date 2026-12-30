@@ -1,17 +1,17 @@
-import { safeJsonParse } from "../signals/utils";
+import { Client } from "pg";
+import { and, eq, isNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
+import { registeredEndpointSql } from "../signals/services/computer-use-endpoint";
+import { irohEndpointIdSchema } from "@okouai/api-contracts/contracts/node-tunnel";
+import { safeJsonParse, withAsyncCleanup } from "../signals/utils";
 import type {
   DurableObjectNamespace,
+  DurableObjectState,
+  Hyperdrive,
   WebSocket,
 } from "@cloudflare/workers-types";
-import {
-  array,
-  discriminatedUnion,
-  literal,
-  number,
-  object,
-  string,
-  uuid,
-} from "zod";
+import { array, discriminatedUnion, literal, object, string, uuid } from "zod";
 import { now } from "./time";
 
 declare const WebSocketPair: typeof import("@cloudflare/workers-types").WebSocketPair;
@@ -22,7 +22,7 @@ const admission = discriminatedUnion("role", [
   object({
     role: literal("host"),
     id: uuid(),
-    generation: number().int().positive(),
+    endpointId: irohEndpointIdSchema,
   }),
   object({ role: literal("viewer"), hosts: array(uuid()).max(128) }),
 ]);
@@ -67,6 +67,39 @@ interface Peer {
 // One object per personal directory. No storage, hibernation attachments,
 // history, offline delivery or replay. An eviction requires fresh admission.
 export class AgentCatalogRelay {
+  constructor(
+    _state: DurableObjectState,
+    private readonly bindings: { HYPERDRIVE: Hyperdrive },
+  ) {}
+
+  private currentHost(id: string, endpointId: string) {
+    // A Hyperdrive connection is scoped to a single upgrade, never to the
+    // lifetime of a WebSocket or Durable Object.
+    const client = new Client({
+      connectionString: this.bindings.HYPERDRIVE.connectionString,
+    });
+    return withAsyncCleanup(
+      async () => {
+        await client.connect();
+        const [host] = await drizzle(client)
+          .select({ id: computerUseHosts.id })
+          .from(computerUseHosts)
+          .where(
+            and(
+              eq(computerUseHosts.id, id),
+              eq(registeredEndpointSql, endpointId),
+              eq(computerUseHosts.status, "online"),
+              isNull(computerUseHosts.revokedAt),
+            ),
+          );
+        return !!host;
+      },
+      () => {
+        return client.end();
+      },
+    );
+  }
+
   private readonly pending = new Map<
     string,
     { until: number; access: Peer["access"] }
@@ -90,12 +123,17 @@ export class AgentCatalogRelay {
     const { access } = ticket;
     const id = access.role === "host" ? access.id : crypto.randomUUID();
     const previous = this.peers.get(id);
-    if (
-      previous?.access.role === "host" &&
-      access.role === "host" &&
-      previous.access.generation > access.generation
-    ) {
-      return new Response(null, { status: 409 });
+    // A single-use key may outlive its host. Endpoint IDs have no ordering.
+    // Recheck on upgrade and never evict a peer admitted during that read.
+    if (access.role === "host") {
+      const current = await this.currentHost(id, access.endpointId);
+      if (
+        !current ||
+        ticket.until <= now() ||
+        this.peers.get(id) !== previous
+      ) {
+        return new Response(null, { status: 409 });
+      }
     }
     previous?.socket.close(1000);
     const { 0: client, 1: socket } = new WebSocketPair();

@@ -106,22 +106,19 @@ public struct ComputerStreamGrant: Codable, Equatable, Sendable {
 
 /// `POST /api/node-tunnel/v3/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
-  public let connectionGeneration: Int?
-  public let endpointId: String?
+  public let endpointId: String
   public let hostId: String
   public let v3Channel: String
   public let irohRelays: [String]?
   public let irohRelayToken: String?
 
   public init(
-    connectionGeneration: Int? = nil,
-    endpointId: String? = nil,
+    endpointId: String,
     hostId: String,
     v3Channel: String,
     irohRelays: [String]? = nil,
     irohRelayToken: String? = nil
   ) {
-    self.connectionGeneration = connectionGeneration
     self.endpointId = endpointId
     self.hostId = hostId
     self.v3Channel = v3Channel

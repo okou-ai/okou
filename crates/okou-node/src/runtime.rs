@@ -5,8 +5,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{
-    ApiClient, ApiError, HostAuthority, HostPermissions, HostRegisterBody, HostRuntimeBody,
-    TokenManager,
+    ApiClient, ApiError, HostPermissions, HostRegisterBody, HostRuntimeBody, TokenManager,
 };
 use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
@@ -179,7 +178,7 @@ struct Device {
 
 struct DeviceGrant {
     connection_id: String,
-    authority: HostAuthority,
+    endpoint_id: String,
     channel: String,
 }
 
@@ -188,13 +187,13 @@ impl DeviceGrant {
         // The standalone host can preserve HTTP failures and cancel in-flight
         // token requests directly with the subscription.
         let connection_id = self.connection_id.clone();
-        let authority = self.authority.clone();
+        let endpoint_id = self.endpoint_id.clone();
         ably_subscriber::SubscribeConfig::new(
             Box::new(move || {
                 let api = api.clone();
                 let connection_id = connection_id.clone();
-                let authority = authority.clone();
-                Box::pin(async move { api.realtime_token(&connection_id, &authority).await })
+                let endpoint_id = endpoint_id.clone();
+                Box::pin(async move { api.realtime_token(&connection_id, &endpoint_id).await })
             }),
             self.channel.clone(),
         )
@@ -218,6 +217,7 @@ impl Host for Device {
             os_version: self.os_version.clone(),
             supported_capabilities: state.0.clone(),
             permissions: state.1.clone(),
+            // The previous serving API requires this flag to echo the endpoint.
             iroh_transport: Some(Transport {
                 endpoint_registration: true,
                 ..transport.clone()
@@ -241,11 +241,10 @@ impl Host for Device {
             }
         };
         let connection_id = registration.connection_id;
-        let authority = match (registration.endpoint_id, registration.connection_generation) {
-            (Some(id), _) if id == transport.endpoint_id => HostAuthority::EndpointId(id),
-            (None, Some(value)) if value > 0 => HostAuthority::ConnectionGeneration(value),
-            _ => return Err("Registration does not match the local endpoint".into()),
-        };
+        if registration.endpoint_id != transport.endpoint_id {
+            return Err("Registration does not match the local endpoint".into());
+        }
+        let endpoint_id = registration.endpoint_id;
         self.node
             .update_state(|state| state.node_id = Some(connection_id.clone()));
         tracing::info!(%connection_id, endpoint = %transport.endpoint_id, host_name = %self.options.host_name, "okou-node registered");
@@ -253,7 +252,7 @@ impl Host for Device {
             context: self.node.clone(),
             grant: DeviceGrant {
                 connection_id,
-                authority,
+                endpoint_id,
                 channel: registration.v3_channel,
             },
             relays: Relays {
@@ -273,16 +272,13 @@ impl Host for Device {
         let body = HostRuntimeBody {
             connection_id: grant.connection_id.clone(),
             installation_id: self.options.installation_id.clone(),
-            authority: grant.authority.clone(),
+            endpoint_id: grant.endpoint_id.clone(),
             host_name: self.options.host_name.clone(),
             app_version: self.node.node_version(),
             os_version: self.os_version.clone(),
             supported_capabilities: state.0.clone(),
             permissions: state.1.clone(),
-            iroh_transport: Some(Transport {
-                endpoint_registration: true,
-                ..transport.clone()
-            }),
+            iroh_transport: Some(transport.clone()),
         };
         let response = self
             .api
@@ -358,7 +354,7 @@ impl Host for Device {
                         .api
                         .v3_access(
                             &grant.connection_id,
-                            &grant.authority,
+                            &grant.endpoint_id,
                             request.route == "agent-catalog",
                         )
                         .await
@@ -423,7 +419,7 @@ impl Host for Device {
         tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
         if let Err(err) = self
             .api
-            .stop_host(&grant.connection_id, &grant.authority)
+            .stop_host(&grant.connection_id, &grant.endpoint_id)
             .await
         {
             tracing::warn!(error = %err, "Failed to report host stop");
@@ -527,7 +523,7 @@ mod tests {
         .unwrap();
         let grant = DeviceGrant {
             connection_id: "host".into(),
-            authority: HostAuthority::EndpointId("a".repeat(64)),
+            endpoint_id: "a".repeat(64),
             channel: "ch".into(),
         };
         let config = grant.presence_config(api);

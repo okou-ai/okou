@@ -16,7 +16,6 @@ import { union } from "zod";
 import { threadNodeRoutes, connectThreadNode$ } from "./thread-node";
 import { command, computed } from "ccstate";
 import {
-  NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
   threadNodeContract,
   type NodeTunnelService,
@@ -104,11 +103,10 @@ type NodeAccess =
       readonly status: "allowed";
       readonly connectionId: string;
       readonly hostKind: ComputerUseHostKind;
-      readonly connectionGeneration: number;
       readonly ownerId: string;
       readonly managed: boolean;
       readonly accessVersion: NodeAccessVersion;
-      readonly irohTransport: ComputerUseIrohTransport | null;
+      readonly irohTransport: ComputerUseIrohTransport;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
@@ -193,7 +191,6 @@ const resolveNodeAccess$ = command(
       status: "allowed",
       connectionId: access.connectionId,
       hostKind: access.hostKind,
-      connectionGeneration: access.connectionGeneration,
       ownerId: access.ownerId,
       managed: access.managed,
       accessVersion: access.accessVersion,
@@ -278,18 +275,6 @@ const connectV3 = Object.freeze({
   },
 });
 const connectV3Body$ = bodyResultOf(connectV3);
-
-function v3IrohTransportUnavailable() {
-  return {
-    status: 503 as const,
-    body: {
-      error: {
-        code: "IROH_TRANSPORT_UNAVAILABLE",
-        message: `This computer advertises ${NODE_TUNNEL_V3_CAPABILITY}, but its verified iroh transport registration is unavailable.`,
-      },
-    },
-  };
-}
 
 function v3IrohRelayUnavailable() {
   return {
@@ -468,9 +453,6 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!access.serviceSessions || grantedServices.length === 0) {
     return hostUnsupported;
   }
-  if (!access.irohTransport?.endpointId) {
-    return v3IrohTransportUnavailable();
-  }
 
   const targetEndpointId = access.irohTransport.endpointId;
   const routes = await set(
@@ -593,11 +575,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return access.response;
   }
 
-  if (
-    !access.serviceSessions ||
-    !access.ownerSession ||
-    !access.irohTransport
-  ) {
+  if (!access.serviceSessions || !access.ownerSession) {
     await recordAccess(409, access.hostKind);
     signal.throwIfAborted();
     return hostUnsupported;

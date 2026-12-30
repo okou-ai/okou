@@ -50,7 +50,7 @@ pub(crate) trait Host {
     fn endpoint_error(&self) -> Self::Error;
     async fn drain(&self);
     // A Run can withdraw by endpoint even if the register response was lost.
-    // A device needs the generation returned by a successful registration.
+    // A device needs the connection ID returned by a successful registration.
     async fn unregister(&self, grant: Option<&Self::Grant>, failure: Option<&Self::Error>);
 }
 
@@ -69,7 +69,7 @@ pub(crate) async fn run<H: Host>(
     shutdown: &CancellationToken,
 ) -> Result<(), H::Error> {
     // Discovery is cancellable. Once the registration is sent we must get
-    // the reply so shutdown can withdraw the right generation.
+    // the reply so shutdown can withdraw the right endpoint.
     let discovery = async {
         match &mut endpoint {
             Endpoint::Device(host) => host.registration(binding).await,

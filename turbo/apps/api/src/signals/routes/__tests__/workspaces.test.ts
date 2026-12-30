@@ -1,3 +1,4 @@
+import { makeIrohTransport } from "./helpers/iroh-host";
 import { randomUUID } from "node:crypto";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import {
@@ -82,11 +83,13 @@ describe("local-folder projects, skills sync, and local connections", () => {
     const owner = member();
     signIn(owner);
 
+    const installationId = randomUUID();
     const registered = await accept(
       deviceApi.register({
         headers,
         body: {
-          installationId: randomUUID(),
+          installationId,
+          irohTransport: makeIrohTransport(installationId).transport,
           hostName: "Ethan's MacBook Pro",
           appVersion: "1.9.1",
           osVersion: "macOS 15.0",
@@ -160,7 +163,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
         headers,
         params: { hostId: registered.body.hostId },
         body: {
-          connectionGeneration: registered.body.connectionGeneration,
+          endpointId: registered.body.endpointId,
           skillsHash: "personal-hash-1",
           skills: [
             {
@@ -190,7 +193,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
         headers,
         params: { hostId: registered.body.hostId },
         body: {
-          connectionGeneration: registered.body.connectionGeneration,
+          endpointId: registered.body.endpointId,
           skillsHash: "personal-hash-1",
           skills: [],
         },
@@ -207,7 +210,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
           workspaceId: created.body.id,
         },
         body: {
-          connectionGeneration: registered.body.connectionGeneration,
+          endpointId: registered.body.endpointId,
           skillsHash: "ws-hash-1",
           skills: [
             {
@@ -302,7 +305,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
         headers,
         body: {
           hostId: registered.body.hostId,
-          connectionGeneration: registered.body.connectionGeneration,
+          endpointId: registered.body.endpointId,
         },
       }),
       [200],
@@ -313,11 +316,13 @@ describe("local-folder projects, skills sync, and local connections", () => {
     const owner = member();
     signIn(owner);
 
+    const installationId = randomUUID();
     const registered = await accept(
       deviceApi.register({
         headers,
         body: {
-          installationId: randomUUID(),
+          installationId,
+          irohTransport: makeIrohTransport(installationId).transport,
           hostName: "Ethan's MacBook Pro",
           appVersion: "1.9.1",
           osVersion: "macOS 15.0",

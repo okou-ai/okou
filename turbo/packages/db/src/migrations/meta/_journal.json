@@ -5342,6 +5342,13 @@
       "when": 1798519223992,
       "tag": "1841_release_clerk_member_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 1842,
+      "version": "7",
+      "when": 1798555152720,
+      "tag": "1842_retire_host_generation",
+      "breakpoints": true
     }
   ]
 }
