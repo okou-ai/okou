@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "커넥터 추가",
         "attention": "확인 필요",
+        "createMenu": "더 많은 만들기 옵션",
         "earlier": "이전",
         "hide": "사이드바 숨기기",
         "more": "{{name}} 추가 옵션",
+        "newConnector": "새 커넥터",
+        "newDevice": "새 기기",
+        "newProject": "새 프로젝트",
         "open": "사이드바 표시",
         "openInNewTab": "새 탭에서 열기",
         "searchChats": "채팅 검색",

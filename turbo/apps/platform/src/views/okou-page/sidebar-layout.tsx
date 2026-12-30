@@ -2,6 +2,7 @@ import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts"
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
 import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
+import { WorkspaceConnectorPickerDialog } from "./workspace-connector-picker.tsx";
 import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
 import { DirectoryPanel } from "./workspace-directory-panel.tsx";
 import { sidebarViewport } from "../../signals/remote-viewport.ts";
@@ -672,7 +673,7 @@ function PageLayout({
       {activeRoute !== "chat" &&
         activeRoute !== "home" &&
         activeRoute !== "project" && (
-          <div className="shrink-0 empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&_button]:mx-3 [&_button]:mt-2">
+          <div className="shrink-0 empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3 [&>div]:mt-2">
             <SidebarReveal />
           </div>
         )}
@@ -740,6 +741,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       <ConnectorAccountDialogs />
       <ConnectorAccessManagementDialog />
       {unified && <RemoteSharingDialog />}
+      {unified && <WorkspaceConnectorPickerDialog />}
       {unified && route !== "connectors" && <CustomConnectorDirectoryDialogs />}
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />

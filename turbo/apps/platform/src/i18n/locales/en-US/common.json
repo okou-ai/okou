@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "Add connector",
         "attention": "Needs attention",
+        "createMenu": "More creation options",
         "earlier": "Earlier",
         "hide": "Hide sidebar",
         "more": "More options for {{name}}",
+        "newConnector": "New connector",
+        "newDevice": "New device",
+        "newProject": "New project",
         "open": "Show sidebar",
         "openInNewTab": "Open in a new tab",
         "searchChats": "Search chats",

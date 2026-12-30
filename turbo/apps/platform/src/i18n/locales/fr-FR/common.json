@@ -147,9 +147,13 @@
       "workspace": {
         "addConnector": "Ajouter un connecteur",
         "attention": "Action requise",
+        "createMenu": "Autres options de création",
         "earlier": "Plus tôt",
         "hide": "Masquer la barre latérale",
         "more": "Plus d’options pour {{name}}",
+        "newConnector": "Nouveau connecteur",
+        "newDevice": "Nouvel appareil",
+        "newProject": "Nouveau projet",
         "open": "Afficher la barre latérale",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
         "searchChats": "Rechercher des discussions",

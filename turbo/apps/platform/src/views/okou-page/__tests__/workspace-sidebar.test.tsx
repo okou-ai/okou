@@ -221,6 +221,8 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   ).resolves.toBeInTheDocument();
   expect(screen.getByTestId("chat-list-column")).toBeInTheDocument();
   expect(screen.queryByPlaceholderText("Search devices")).toBeNull();
+  expect(queryFastControl("button", "More creation options")).toBeNull();
+  await expect(button("Create Project")).resolves.toBeInTheDocument();
   expect(within(panel()).queryByText("Spare Mac")).toBeNull();
   const editor = await findComposerEditor();
   expect(fireEvent.keyDown(editor, { key: "3", ctrlKey: true })).toBeTruthy();
@@ -247,6 +249,103 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   expect(
     within(panel()).getByRole("heading", { name: "Spare Mac" }),
   ).toBeInTheDocument();
+});
+
+test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  await openWorkspace(threadPath);
+  const sidebar = await screen.findByTestId("chat-list-column");
+  expect(within(sidebar).queryByText("New chat")).toBeNull();
+  expect(queryFastControl("button", "Create Project", sidebar)).toBeNull();
+  click(await button("More creation options"));
+  const menu = await screen.findByRole("menu");
+  await expect(
+    findFastControl("menuitem", /^New chat/, menu),
+  ).resolves.toHaveTextContent("⌘N");
+  const project = await findFastControl("menuitem", /^New project/, menu);
+  expect(project).toHaveTextContent("⌘⇧N");
+  click(project);
+  await expect(
+    screen.findByRole("dialog", { name: "Create Project" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("The new chat button and creation menu follow remapped and cleared Mac shortcuts", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  const page = workspacePage(threadPath);
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: { mac: { newChat: "mod+j", newProject: null } },
+  });
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.CustomShortcuts]: true,
+    },
+  });
+  const link = await findFastControl("link", "New chat");
+  await waitFor(() => {
+    expect(link).toHaveAttribute("aria-keyshortcuts", "Meta+J Control+J");
+  });
+  click(await button("More creation options"));
+  const menu = await screen.findByRole("menu");
+  await expect(
+    findFastControl("menuitem", /^New chat/, menu),
+  ).resolves.toHaveTextContent("⌘J");
+  await expect(
+    findFastControl("menuitem", "New project", menu),
+  ).resolves.not.toHaveAttribute("aria-keyshortcuts");
+});
+
+test("New chat from the browser menu preserves directory search and only advertises available shortcuts", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  const search = "?sb_type=devices&sb_search=Spare";
+  await openWorkspace(threadPath + search);
+  click(await button("More creation options"));
+  const menu = await screen.findByRole("menu");
+  const chat = await findFastControl("menuitem", /^New chat/, menu);
+  expect(chat).toHaveTextContent("⌘⇧O");
+  await expect(
+    findFastControl("menuitem", "New project", menu),
+  ).resolves.not.toHaveAttribute("aria-keyshortcuts");
+  click(chat);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + search);
+  });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+});
+
+test("A collapsed sidebar still offers device setup without leaving the conversation", async () => {
+  await openWorkspace(threadPath);
+  click(await button("Hide sidebar"));
+  await button("Show sidebar");
+  click(await button("More creation options"));
+  click(await findFastControl("menuitem", "New device"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect device" }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
+});
+
+test("New connector opens the catalog without using a device search as a connector name", async () => {
+  const search = "?sb_type=devices&sb_search=Spare";
+  await openWorkspace(threadPath + search);
+  await fill(await findComposerEditor(), "Review the release draft");
+  click(await button("More creation options"));
+  click(await findFastControl("menuitem", "New connector"));
+  const picker = await screen.findByRole("dialog", { name: "Add connector" });
+  expect(within(picker).getByRole("searchbox")).toHaveValue("");
+  await expect(
+    findFastControl("button", "New custom connector", picker),
+  ).resolves.toBeEnabled();
+  expect(location.pathname + location.search).toBe(threadPath + search);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
 });
 
 test("Command-Shift-O from Skills starts a fresh chat with the current directory and panel", async () => {
@@ -329,7 +428,7 @@ test("Switching directories preserves the draft editor, project actions and pinn
     selector: '[data-testid="chat-thread-header-title"]',
   });
   await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
-  await expect(button("Create Project")).resolves.toBeInTheDocument();
+  await expect(button("More creation options")).resolves.toBeInTheDocument();
   click(await button("Connector"));
   const search = await screen.findByPlaceholderText("Search connectors");
   await fill(search, "git");
@@ -559,6 +658,21 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
+});
+
+test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {
+  const query = "?sb_type=devices&pnl_type=device&pnl_deviceId=" + spareId;
+  await openWorkspace(threadPath + query);
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Show sidebar"));
+  const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
+  const link = await findFastControl("link", "New chat", drawer);
+  expect(link).toHaveAttribute("href", "/" + query);
+  click(link);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + query);
+    expect(drawer).not.toBeInTheDocument();
+  });
 });
 
 test("The sidebar can be reopened without the rail, including over a split chat and panel", async () => {
@@ -1160,6 +1274,21 @@ function tab(name: string) {
     screen.getByRole("navigation", { name: "Main navigation" }),
   );
 }
+
+test("Mobile Add connector opens the shared picker with the directory search and returns to that list", async () => {
+  await setupPage(mobilePage("/connectors/?keywords=git"));
+  const search = await screen.findByPlaceholderText("Search connectors");
+  expect(search).toHaveValue("git");
+  click(await button("Add connector"));
+  const picker = await screen.findByRole("dialog", { name: "Add connector" });
+  expect(within(picker).getByRole("searchbox")).toHaveValue("git");
+  click(await findFastControl("button", "Close", picker));
+  await waitFor(() => {
+    expect(picker).not.toBeInTheDocument();
+  });
+  expect(search).toHaveValue("git");
+  expect(location.search).toBe("?sb_type=connectors&sb_search=git");
+});
 
 test("Mobile directory tabs replace the current panel and Back restores the filtered list", async () => {
   await setupPage(mobilePage("/connectors/?keywords=git"));

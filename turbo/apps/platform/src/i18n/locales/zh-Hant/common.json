@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "新增連接器",
         "attention": "需要處理",
+        "createMenu": "更多新增選項",
         "earlier": "更早",
         "hide": "收合側邊欄",
         "more": "{{name}} 的更多選項",
+        "newConnector": "新增連接器",
+        "newDevice": "新增裝置",
+        "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
         "searchChats": "搜尋聊天",

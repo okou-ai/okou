@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "कनेक्टर जोड़ें",
         "attention": "ध्यान देना ज़रूरी है",
+        "createMenu": "बनाने के और विकल्प",
         "earlier": "इससे पहले",
         "hide": "साइडबार छिपाएँ",
         "more": "{{name}} के लिए और विकल्प",
+        "newConnector": "नया कनेक्टर",
+        "newDevice": "नया डिवाइस",
+        "newProject": "नया प्रोजेक्ट",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
         "searchChats": "चैट खोजें",

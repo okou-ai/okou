@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "Konnektor hinzufügen",
         "attention": "Aktion erforderlich",
+        "createMenu": "Weitere Optionen zum Erstellen",
         "earlier": "Früher",
         "hide": "Seitenleiste ausblenden",
         "more": "Weitere Optionen für {{name}}",
+        "newConnector": "Neuer Konnektor",
+        "newDevice": "Neues Gerät",
+        "newProject": "Neues Projekt",
         "open": "Seitenleiste einblenden",
         "openInNewTab": "In neuem Tab öffnen",
         "searchChats": "Chats durchsuchen",

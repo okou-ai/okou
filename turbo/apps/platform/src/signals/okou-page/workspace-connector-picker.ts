@@ -16,15 +16,20 @@ import {
   openCustomConnectorShare$,
 } from "./settings/custom-connectors.ts";
 import { setConnectorAccessManagement$ } from "./settings/connector-access-management.ts";
+import { sidebarSection$ } from "../route.ts";
 import { directorySearch$ } from "./workspace-directory.ts";
 
 // Discovery belongs to this dialog, independent of both the sidebar query
 // and any filters on a /connectors page behind it.
+const open$ = state(false);
 const keyword$ = state("");
 const category$ = state<string | null>(null);
 const limit$ = state(30);
 const search = createDebouncedCatalogKeyword();
 
+export const connectorPickerOpen$ = computed((get) => {
+  return get(open$);
+});
 export const pickerKeyword$ = computed((get) => {
   return get(keyword$);
 });
@@ -41,11 +46,15 @@ export const pickerCatalog$ = relatedConnectorCatalog(
 
 export const changeConnectorPickerOpen$ = command(
   ({ get, set }, open: boolean) => {
+    set(open$, open);
     set(search.cancel$);
     if (!open) {
       return;
     }
-    set(keyword$, get(directorySearch$).trim());
+    set(
+      keyword$,
+      get(sidebarSection$) === "connectors" ? get(directorySearch$).trim() : "",
+    );
     set(category$, null);
     set(limit$, 30);
   },

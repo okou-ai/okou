@@ -58,7 +58,7 @@ import {
   sidebarSection$,
 } from "../../signals/route.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
-import { ProjectCreateButton } from "../projects/project-row.tsx";
+import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
@@ -565,8 +565,12 @@ export function WorkspaceSidebar() {
       data-testid={section === "chats" ? "chat-list-column" : undefined}
       className="flex h-full min-w-0 flex-1 flex-col bg-background md:bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
     >
-      <div className="hidden md:flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
-        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
+      <div
+        className={cn(
+          "hidden md:flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
+        )}
+      >
         <ThreeColumnChatListToggle
           hidden={false}
           showTooltip
@@ -574,6 +578,8 @@ export function WorkspaceSidebar() {
             return $.appShell.sidebar.workspace.hide;
           })}
         />
+        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
+        {!mobile && <WorkspaceCreateMenu />}
       </div>
       <DirectoryHeading section={section} />
       <div
@@ -596,15 +602,12 @@ export function WorkspaceSidebar() {
               : section === "workflows"
                 ? "w-0"
                 : section === "chats"
-                  ? "w-16"
+                  ? "w-8"
                   : "w-[5.5rem] md:w-16",
           )}
         >
           {section === "chats" ? (
-            <>
-              <ProjectCreateButton />
-              <ChatThreadsListMenu />
-            </>
+            <ChatThreadsListMenu />
           ) : (
             <>
               {section === "connectors" && <WorkspaceConnectorPicker />}

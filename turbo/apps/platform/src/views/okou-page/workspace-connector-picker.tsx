@@ -6,7 +6,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
@@ -25,6 +24,7 @@ import {
   pickerKeyword$,
   pickerLimit$,
   changeConnectorPickerOpen$,
+  connectorPickerOpen$,
   searchConnectorPicker$,
   selectPickerCategory$,
   showMorePickerResults$,
@@ -229,42 +229,46 @@ export function WorkspaceConnectorPicker({
 }) {
   const { t } = useTranslation();
   const changeOpen = useSet(changeConnectorPickerOpen$);
+  function open() {
+    changeOpen(true);
+  }
+  return search ? (
+    <Button
+      variant="quiet"
+      size="sm"
+      className="mt-2 justify-start text-muted-foreground"
+      aria-haspopup="dialog"
+      onClick={open}
+    >
+      <Search aria-hidden />
+      {t(($) => {
+        return $.connectors.catalog.directory.searchAll;
+      })}
+    </Button>
+  ) : (
+    <Button
+      variant="quiet"
+      size="icon-sm"
+      className="max-md:size-11"
+      iconSize="md"
+      aria-label={t(($) => {
+        return $.appShell.sidebar.workspace.addConnector;
+      })}
+      aria-haspopup="dialog"
+      onClick={open}
+      showTooltip
+      tooltipSide="bottom"
+    >
+      <Plus aria-hidden />
+    </Button>
+  );
+}
+
+export function WorkspaceConnectorPickerDialog() {
+  const open = useGet(connectorPickerOpen$);
+  const changeOpen = useSet(changeConnectorPickerOpen$);
   return (
-    <Dialog onOpenChange={changeOpen}>
-      {search ? (
-        <DialogTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="sm"
-              className="mt-2 justify-start text-muted-foreground"
-            />
-          }
-        >
-          <Search aria-hidden />
-          {t(($) => {
-            return $.connectors.catalog.directory.searchAll;
-          })}
-        </DialogTrigger>
-      ) : (
-        <DialogTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="icon-sm"
-              className="max-md:size-11"
-              iconSize="md"
-              aria-label={t(($) => {
-                return $.appShell.sidebar.workspace.addConnector;
-              })}
-              showTooltip
-              tooltipSide="bottom"
-            />
-          }
-        >
-          <Plus aria-hidden />
-        </DialogTrigger>
-      )}
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent
         maxWidth={560}
         height={600}

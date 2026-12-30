@@ -146,9 +146,13 @@
       "workspace": {
         "addConnector": "Tambahkan konektor",
         "attention": "Perlu perhatian",
+        "createMenu": "Opsi pembuatan lainnya",
         "earlier": "Sebelumnya",
         "hide": "Sembunyikan bilah sisi",
         "more": "Opsi lainnya untuk {{name}}",
+        "newConnector": "Konektor baru",
+        "newDevice": "Perangkat baru",
+        "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
         "searchChats": "Cari obrolan",
