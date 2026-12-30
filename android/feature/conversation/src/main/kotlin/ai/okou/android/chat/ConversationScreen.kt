@@ -672,16 +672,13 @@ fun ConversationRoute(
                         !waitingForAnchor &&
                         !waitingForSearch &&
                         (hasContent || missing)
-                val positionOnFirstMeasure =
-                    canPosition && hasContent && !missing && !transcriptShown && pendingFind == null
                 val showTimeline =
                     !hasContent ||
                         missing ||
                         pendingFind != null ||
                         transcriptShown ||
                         positioned ||
-                        positionOnFirstMeasure ||
-                        restored != null && (waitingForAnchor || waitingForSearch)
+                        restored != null
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
                 val ratingModel =
                     model.responseFeedback?.takeIf {
@@ -834,43 +831,33 @@ fun ConversationRoute(
                             )
                         }
                 val jumpIndex = if (pendingFind == null) -1 else foundIndex
-                val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
-                val offset =
-                    if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
-                        with(density) {
-                            restoredAnchor.offsetDp.dp.roundToPx() -
-                                DefaultTimelineEndClearance.roundToPx()
-                        }
-                    else 0
                 if (showTimeline && hasContent && !missing && !transcriptShown) {
-                    SideEffect {
-                        if (positionOnFirstMeasure) {
-                            // Set the scroll request as the transcript replaces the loading rows.
-                            position.requestScrollToItem(row, offset)
+                    SideEffect { transcriptShown = true }
+                }
+                if (canPosition) {
+                    if (jumpIndex >= 0) {
+                        LaunchedEffect(linkPosition, searchTarget, pendingFind, jumpIndex) {
+                            // A gesture can cancel the scroll without cancelling this entry.
+                            coroutineScope {
+                                launch { position.scrollToItem(jumpIndex + 1) }.join()
+                            }
                             positioned = true
                         }
-                        transcriptShown = true
-                    }
-                }
-                LaunchedEffect(
-                    linkPosition,
-                    searchTarget,
-                    canPosition,
-                    positionOnFirstMeasure,
-                    pendingFind,
-                    jumpIndex,
-                    row,
-                    offset,
-                ) {
-                    if (!canPosition || positionOnFirstMeasure) return@LaunchedEffect
-                    if (pendingFind == null) {
-                        position.scrollToItem(row, offset)
                     } else {
-                        // A reader's gesture can cancel the scroll without cancelling this entry.
-                        coroutineScope { launch { position.scrollToItem(row, offset) }.join() }
-                        if (interactive && jumpIndex < 0) pendingFind.finishPositioning()
+                        val offset =
+                            if (restoredIndex >= 0 && restoredAnchor != null)
+                                with(density) {
+                                    restoredAnchor.offsetDp.dp.roundToPx() -
+                                        DefaultTimelineEndClearance.roundToPx()
+                                }
+                            else 0
+                        SideEffect {
+                            // A cached row can already be visible. Let it measure for the saved
+                            // offset before the list scrolls past its partially measured height.
+                            position.requestScrollToItem(restoredIndex + 1, offset)
+                            positioned = true
+                        }
                     }
-                    positioned = true
                 }
                 if (interactive && positioned && pendingFind != null && jumpIndex < 0) {
                     LaunchedEffect(pendingFind) { pendingFind.finishPositioning() }
