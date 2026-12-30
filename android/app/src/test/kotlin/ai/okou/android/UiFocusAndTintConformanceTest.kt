@@ -79,24 +79,24 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         var open by mutableStateOf(false)
         var short by mutableStateOf(false)
         compose.setOkouContent {
-            Box(Modifier.fillMaxSize()) {
+            Column {
                 LazyColumn(Modifier.height(if (short) 120.dp else 600.dp)) {
                     items(4) { Spacer(Modifier.height(100.dp)) }
                     item { UpdateSettingsRow("1.0.0", null, false, open) { open = true } }
                 }
+                if (open) UpdateControl(Modifier, "Close", onClick = { open = false })
             }
         }
         val row = text("App updates")
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-        compose.runOnIdle {
-            assertTrue(open)
-            short = true
-        }
+        // The panel takes focus before the list shrinks, or Compose keeps the focused row in view.
+        val close = text("Close").focus(assertSuccess = false).assertIsFocused()
+        compose.runOnIdle { short = true }
         compose.onNode(hasScrollToIndexAction()).assertHeightIsEqualTo(120.dp)
-        row.assertIsNotDisplayed()
+        row.assertIsNotFocused().assertIsNotDisplayed()
         compose.runOnIdle { short = false }
         row.assertIsDisplayed().assertIsNotFocused()
-        compose.runOnIdle { open = false }
+        close.assertIsFocused().press(Key.Enter)
         row.assertIsFocused()
     }
 
