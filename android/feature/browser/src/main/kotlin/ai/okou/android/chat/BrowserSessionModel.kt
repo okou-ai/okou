@@ -9,6 +9,7 @@ import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactImageFiles
 import android.graphics.Bitmap
@@ -87,7 +88,7 @@ class BrowserSessionModel(
     fun deactivate(threadId: String) {
         visibleCards.leave(threadId)
         if (!isVisible(threadId)) {
-            cancelRead(threadId)
+            reads[threadId]?.cancel(keepScheduledRetry = true)
             cancelScreenshot(threadId)
         }
     }
@@ -192,10 +193,6 @@ class BrowserSessionModel(
         }
     }
 
-    private fun cancelRead(threadId: String) {
-        reads.remove(threadId)?.cancel()
-    }
-
     private fun updateEntry(threadId: String, transform: (Entry) -> Entry) {
         mutable.update { entries ->
             entries + (threadId to transform(entries[threadId] ?: Entry()))
@@ -222,6 +219,7 @@ class BrowserSessionModel(
             CoalescedRead(
                 scope = scope,
                 canRead = { isVisible(threadId) },
+                rerunPendingOnFailure = ::rerunWhileRetriesRemain,
                 onStart = { updateEntry(threadId) { it.copy(reading = true, failed = false) } },
                 read = { service.read(threadId) },
                 onSuccess = { result ->
