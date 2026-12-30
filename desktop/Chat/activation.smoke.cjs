@@ -21,6 +21,13 @@ async function checkActivation(bundle) {
   await checkChat(bundle, "auth", 0, ["auth-failed"]);
   await checkChat(bundle, "renderer", 1, ["failed"]);
   await checkChat(bundle, "load", 1, ["failed"]);
+  await checkChat(bundle, "reload", 1, [
+    "cancelled",
+    "resumed",
+    "open-thread",
+    "hidden",
+    "failed",
+  ]);
 }
 
 async function checkChat(bundle, scenario, exitCode, expected) {
@@ -50,6 +57,10 @@ async function checkChat(bundle, scenario, exitCode, expected) {
       chat.stdin.write("chat-menu\nshow\n");
     } else if (line === "reopened") {
       chat.stdin.write("native-menu\n");
+    } else if (line === "open-thread") {
+      chat.stdin.write('{"threadId":"target"}\nshow\n');
+    } else if (line === "hidden") {
+      chat.stdin.write("show\n");
     } else if (line === "native-menu") {
       app.setActivationPolicy("regular");
       assert.ok(app.dock.isVisible());
@@ -61,8 +72,59 @@ async function checkChat(bundle, scenario, exitCode, expected) {
   console.log("Chat", scenario, events);
 }
 
+async function checkReload(win, setStatus) {
+  const contents = win.webContents;
+  const reload = () => {
+    const loaded = once(contents, "did-finish-load");
+    contents.reload();
+    return loaded;
+  };
+  const verify = () =>
+    contents.executeJavaScript('window.okouDesktop.verify("user","org")');
+  setStatus(200);
+  win.close();
+  await reload();
+  app.emit("activate", {}, false);
+  assert.equal(win.isVisible(), false);
+  win.close();
+  assert.ok(await verify());
+  assert.equal(win.isVisible(), false);
+  process.stdout.write("cancelled\n");
+
+  await reload();
+  app.emit("activate", {}, false);
+  assert.equal(win.isVisible(), false);
+  assert.ok(await verify());
+  assert.ok(win.isVisible());
+  process.stdout.write("resumed\n");
+
+  win.close();
+  await reload();
+  const commands = createInterface({ input: process.stdin });
+  process.stdout.write("open-thread\n");
+  for await (const line of commands) {
+    if (line === "show") break;
+  }
+  assert.equal(win.isVisible(), false);
+  assert.ok(await verify());
+  assert.ok(win.isVisible());
+  const target = await contents.executeJavaScript(
+    "new Promise(resolve => window.okouDesktop.computer.subscribe(() => {}, resolve))",
+  );
+  assert.equal(target, "target");
+
+  win.close();
+  const closed = once(win, "closed");
+  setStatus(503);
+  contents.reload();
+  await closed;
+  assert.equal(BrowserWindow.getAllWindows().length, 0);
+  process.stdout.write("hidden\n");
+}
+
 function runChat(scenario) {
   let failLoad = false;
+  let reloadStatus;
   process.on("uncaughtException", (error) => {
     console.error(error);
     app.exit(1);
@@ -74,6 +136,11 @@ function runChat(scenario) {
       if (request.url === origin + "pending") return new Promise(() => {});
       if (request.url !== origin) return new Response(null, { status: 404 });
       if (failLoad) return Response.error();
+      if (reloadStatus)
+        return new Response("<!doctype html>", {
+          status: reloadStatus,
+          headers: { "Content-Type": "text/html" },
+        });
       assert.equal(app.dock.isVisible(), false);
       return new Response(
         '<!doctype html><script>window.okouDesktop.verify("user","org")</script>' +
@@ -106,6 +173,15 @@ function runChat(scenario) {
       if (scenario === "load") {
         failLoad = true;
         win.webContents.reload();
+        return;
+      }
+      if (scenario === "reload") {
+        checkReload(win, (status) => {
+          reloadStatus = status;
+        }).catch((error) => {
+          console.error(error);
+          app.exit(1);
+        });
         return;
       }
       win.close();
