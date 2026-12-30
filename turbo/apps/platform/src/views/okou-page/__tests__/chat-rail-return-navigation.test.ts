@@ -72,9 +72,10 @@ function mockLaunchProject(folder?: { connectionId: string; path: string }) {
   });
 }
 
+const connectionId = "11111111-1111-4111-8111-111111111111";
 function mockLocalProject() {
   mockLaunchProject({
-    connectionId: "11111111-1111-4111-8111-111111111111",
+    connectionId,
     path: "/work/launch",
   });
 }
@@ -450,9 +451,9 @@ test.each([
       hasBrowser,
     );
     click(git);
-    await within(panel).findByRole("heading", { name: "Launch" });
+    await findFastControl("tab", "Projects · Launch", panel);
     expect(location.pathname + location.search).toBe(
-      path + "?pnl_type=local&pnl_projectId=" + projectId,
+      `${path}?pnl_type=project&pnl_connectionId=${connectionId}&pnl_projectId=${projectId}`,
     );
   },
 );

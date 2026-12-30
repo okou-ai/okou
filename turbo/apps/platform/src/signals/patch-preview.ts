@@ -23,15 +23,26 @@ declare module "hast" {
   }
 }
 
-async function loadDiffRuntime() {
-  const runtime = await import("@pierre/diffs");
-  await runtime.preloadHighlighter({
-    themes: Object.values(runtime.DEFAULT_THEMES),
-    langs: [],
-    preferredHighlighter: "highlights",
-  });
-  return runtime;
+const panelTheme = "okou-terminal";
+
+function createDiffLoader() {
+  let registered = false;
+  return async (panel: boolean) => {
+    const runtime = await import("@pierre/diffs");
+    // Every project preview inherits the current palette from its host.
+    if (panel && !registered) {
+      runtime.registerCustomCSSVariableTheme(panelTheme, {});
+      registered = true;
+    }
+    await runtime.preloadHighlighter({
+      themes: panel ? [panelTheme] : Object.values(runtime.DEFAULT_THEMES),
+      langs: [],
+      preferredHighlighter: "highlights",
+    });
+    return runtime.FileDiff;
+  };
 }
+const loadDiffRenderer = createDiffLoader();
 
 function createPatchPreviewSignals(
   patch: string,
@@ -52,6 +63,7 @@ function createPatchPreviewSignals(
           lineDiffType: "word",
           hunkSeparators: "simple",
           disableFileHeader: panel && files.length === 1,
+          ...(panel ? { theme: panelTheme } : {}),
           themeType: activeTheme,
         });
         views.push(view);
@@ -89,13 +101,10 @@ function createPatchPreviewSignals(
 }
 
 async function parsePatch(patch: string) {
-  const { FileDiff, parsePatchFiles } = await loadDiffRuntime();
-  const files = parsePatchFiles(patch, { throwOnError: true }).flatMap(
-    (entry) => {
-      return entry.files;
-    },
-  );
-  return { FileDiff, files };
+  const { parsePatchFiles } = await import("@pierre/diffs");
+  return parsePatchFiles(patch, { throwOnError: true }).flatMap((entry) => {
+    return entry.files;
+  });
 }
 
 /**
@@ -111,13 +120,21 @@ export async function preparePatchPreview(
   if (!isFilePatch(patch) || patch.split("\n", 5001).length > 5000) {
     return null;
   }
-  const [result] = await Promise.allSettled([parsePatch(patch)]);
-  if (result.status === "rejected") {
-    throwIfAbort(result.reason);
-    // Incomplete hunks must stay readable without repairing their counts.
+  // Start syntax loading and strict parsing independently. If either is
+  // unavailable the original patch must remain readable.
+  const [renderer, parsed] = await Promise.allSettled([
+    loadDiffRenderer(panel),
+    parsePatch(patch),
+  ]);
+  if (renderer.status === "rejected") {
+    throwIfAbort(renderer.reason);
     return null;
   }
-  const { FileDiff, files } = result.value;
+  if (parsed.status === "rejected") {
+    throwIfAbort(parsed.reason);
+    return null;
+  }
+  const files = parsed.value;
   if (
     !files.length ||
     files.some((file) => {
@@ -126,7 +143,7 @@ export async function preparePatchPreview(
   ) {
     return null;
   }
-  return createPatchPreviewSignals(patch, panel, FileDiff, files);
+  return createPatchPreviewSignals(patch, panel, renderer.value, files);
 }
 
 export interface PatchPreviewRegistry {

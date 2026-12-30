@@ -1,5 +1,5 @@
 import { workspaceSidebar$ } from "../okou-page/workspace-sidebar-mode.ts";
-import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
+import { nodePanel, syncNodePanel$, isNodeTab } from "../remote-node.ts";
 import {
   panelCollapsed$,
   panelOwnerKeys,
@@ -24,12 +24,7 @@ import {
   setupToolPanel$,
 } from "./tool-panel.ts";
 import { panelSearchParams$ } from "../route.ts";
-import { projects$ } from "../projects/projects.ts";
-import {
-  gitProjectId$,
-  setupGitPanel$,
-  folderKey,
-} from "../projects/project-git.ts";
+import { syncGitPanel$, folderKey } from "../projects/project-git.ts";
 import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
@@ -55,15 +50,6 @@ const setupThreadPanel$ = command(
   },
 );
 
-function panelKind(id: keyof typeof panelOwnerKeys) {
-  return id === "dashboard" ||
-    id === "desktop" ||
-    id === "terminal" ||
-    id === "agent"
-    ? "node"
-    : id;
-}
-
 const currentPanel$ = computed((get) => {
   const params = get(panelSearchParams$);
   const id = params.get("pnl_type");
@@ -86,25 +72,19 @@ const currentPanel$ = computed((get) => {
   if ((id === "mail" || id === "mails" || id === "mail-batch") && !mail) {
     return null;
   }
-  const projectId = id === "local" ? get(gitProjectId$) : null;
-  const project =
-    projectId &&
-    get(projects$).find((p) => {
-      return p.id === projectId;
-    });
+  const project = id === "project" ? get(nodePanel.project$) : undefined;
   const folder =
     project && project.connectionId && project.path
       ? { connectionId: project.connectionId, path: project.path }
       : null;
   const threadId = params.get("pnl_threadId");
-  const kind = panelKind(id);
+  const kind = isNodeTab(id) ? "node" : id;
   const key = JSON.stringify([
     get(authenticatedSessionKey$),
     kind,
     ...panelOwnerKeys[id].map((name) => {
       return params.get("pnl_" + name);
     }),
-    folder && folderKey(folder),
   ]);
   return { id, kind, key, folder, threadId };
 });
@@ -117,55 +97,57 @@ export const stopPanel$ = command(({ get, set }) => {
   set(clearPanelThread$);
   set(clearToolPanel$);
 });
-const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const panel = get(currentPanel$);
-  if (!panel) {
-    return;
-  }
-  const { kind, threadId, folder } = panel;
-  if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
-    set(clearPanelThread$);
-  }
-  if (!get(hasToolLocation$)) {
-    set(clearToolPanel$);
-  }
-  if (kind === "node") {
-    await set(nodePanel.setup$, signal);
-    return;
-  }
-  if (kind === "image") {
-    await set(setupImagePanel$, signal);
-    return;
-  }
-  if (kind === "browser" && typeof threadId === "string") {
-    set(setupBrowserPanel$, threadId, signal);
-  }
-  if (get(hasToolLocation$)) {
-    await set(setupToolPanel$, signal);
-    return;
-  }
-  if (kind === "local" && folder) {
-    await set(setupGitPanel$, folder, signal);
-    return;
-  }
-  if (kind === "queue") {
-    set(resetQueueQuantity$);
-  }
-  if (get(threadMailLocation$)) {
-    set(setupMailPanel$, signal);
-    if (kind !== "mails") {
-      await set(selectMailPanel$, false, signal);
+const setupPanel$ = command(
+  async ({ get, set }, changed: boolean, signal: AbortSignal) => {
+    const panel = get(currentPanel$);
+    if (!panel) {
+      return;
     }
-    return;
-  }
-  if (get(libraryArtifactId$)) {
-    await set(artifactCatalogSidebar.openArtifact$, signal);
-    return;
-  }
-  if (kind === "chat" && threadId) {
-    await set(setupThreadPanel$, threadId, signal);
-  }
-});
+    const { kind, threadId, folder } = panel;
+    if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
+      set(clearPanelThread$);
+    }
+    if (!get(hasToolLocation$)) {
+      set(clearToolPanel$);
+    }
+    if (kind === "node") {
+      await Promise.all([
+        changed && set(nodePanel.setup$, signal),
+        set(syncGitPanel$, folder, signal),
+      ]);
+      signal.throwIfAborted();
+      return;
+    }
+    if (kind === "image") {
+      await set(setupImagePanel$, signal);
+      return;
+    }
+    if (kind === "browser" && typeof threadId === "string") {
+      set(setupBrowserPanel$, threadId, signal);
+    }
+    if (get(hasToolLocation$)) {
+      await set(setupToolPanel$, signal);
+      return;
+    }
+    if (kind === "queue") {
+      set(resetQueueQuantity$);
+    }
+    if (get(threadMailLocation$)) {
+      set(setupMailPanel$, signal);
+      if (kind !== "mails") {
+        await set(selectMailPanel$, false, signal);
+      }
+      return;
+    }
+    if (get(libraryArtifactId$)) {
+      await set(artifactCatalogSidebar.openArtifact$, signal);
+      return;
+    }
+    if (kind === "chat" && threadId) {
+      await set(setupThreadPanel$, threadId, signal);
+    }
+  },
+);
 
 // A history navigation can also hide a desktop with active input.
 const releaseHiddenDesktop$ = command(({ get, set }) => {
@@ -180,6 +162,19 @@ const agentSelection$ = computed((get) => {
     get(panelSearchParams$).get("pnl_agentRef") ??
     get(panelSearchParams$).get("pnl_agentSession")
   );
+});
+const panelSelection$ = computed((get) => {
+  const panel = get(currentPanel$);
+  if (panel?.folder) {
+    return folderKey(panel.folder);
+  }
+  if (panel?.id === "agent") {
+    return JSON.stringify(get(agentSelection$));
+  }
+  if (panel?.id === "image") {
+    return JSON.stringify(get(imageLocation$)?.imageId);
+  }
+  return JSON.stringify(get(threadMailLocation$));
 });
 export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (parent.aborted) {
@@ -199,13 +194,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   }
   const changed = previous?.key !== key;
   const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
-  const selection = JSON.stringify(
-    id === "agent"
-      ? get(agentSelection$)
-      : id === "image"
-        ? get(imageLocation$)?.imageId
-        : get(threadMailLocation$),
-  );
+  const selection = get(panelSelection$);
   if (panel.kind === "node") {
     set(syncNodePanel$, previous?.selection !== selection, signal);
   }
@@ -237,8 +226,10 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
       },
       { once: true },
     );
+  }
+  if (changed || panel.kind === "node") {
     // Route delivery is synchronous. Each panel owns its setup until navigation.
-    detach(set(setupPanel$, signal), Reason.Daemon);
+    detach(set(setupPanel$, changed, signal), Reason.Daemon);
   } else if (id === "image") {
     detach(set(selectGalleryImage$, signal), Reason.Daemon);
   } else if (id === "mail" || id === "mail-batch") {
