@@ -15,7 +15,12 @@ import {
   useViewSignal,
   ViewLifetime,
 } from "@okouai/ui/components/ui/view-lifetime";
-import { cn } from "@okouai/ui";
+import { cn, Sheet, SheetContent, SheetTitle } from "@okouai/ui";
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import {
+  sidebarDrawerOpen$,
+  setSidebarDrawerOpen$,
+} from "../../signals/okou-page/nav.ts";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -45,10 +50,12 @@ import {
 } from "./workspace-inset.tsx";
 import { workspaceResizing$ } from "../../signals/chat-page/workspace-resize.ts";
 
-function sidebarWidthValue(width: number | null): string {
+function sidebarWidthValue(width: number | null, unified: boolean): string {
   const preferred =
     width === null
-      ? `${Math.round(CHAT_THREAD_PANEL_DEFAULT_SHARE * 100)}%`
+      ? unified
+        ? "45.5%"
+        : `${Math.round(CHAT_THREAD_PANEL_DEFAULT_SHARE * 100)}%`
       : `${width}px`;
   return `clamp(${CHAT_THREAD_PANEL_MIN_WIDTH}px, ${preferred}, calc(100% - ${CHAT_THREAD_PANEL_MIN_THREAD_WIDTH}px))`;
 }
@@ -58,8 +65,9 @@ function panelLayout(
   resizing: boolean,
   animateEntry: boolean,
   open: boolean,
+  unified: boolean,
 ): { style: CSSProperties; transition: string } {
-  const widthValue = sidebarWidthValue(width);
+  const widthValue = sidebarWidthValue(width, unified);
   return {
     style: { "--chat-thread-sidebar-width": widthValue } as CSSProperties,
     transition:
@@ -127,6 +135,7 @@ function RightResizeSeam({
 }) {
   const { t } = useTranslation();
   const handle = useResizeHandle(workspacePanelResizeHandle);
+  const unified = useGet(workspaceSidebar$);
 
   // Rendered after the panel and placed on its leading edge, so ordinary
   // paint order puts the target above both panes without a z-index. The
@@ -140,7 +149,10 @@ function RightResizeSeam({
       valueMin={CHAT_THREAD_PANEL_MIN_WIDTH}
       valueNow={width}
       resizing={resizing}
-      className="absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden xl:block"
+      className={cn(
+        "absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden",
+        unified ? "min-[838px]:block" : "xl:block",
+      )}
     />
   );
 }
@@ -180,12 +192,46 @@ function LeftResizeSeam() {
 const LEFT_RESIZE_EDGE =
   "mac-window:md:after:pointer-events-none mac-window:md:after:absolute mac-window:md:after:inset-y-0 mac-window:md:after:left-0 mac-window:md:after:w-1.5 mac-window:md:after:[app-region:no-drag] mac-window:md:group-data-[chat-list=collapsed]/workspace-sheet:after:inset-y-(--radius-2xl)";
 
-function Sidebar({ children }: { readonly children: ReactNode }) {
+function Sidebar({
+  children,
+  split,
+}: {
+  readonly children: ReactNode;
+  readonly split: boolean;
+}) {
+  const { t } = useTranslation();
+  const unified = useGet(workspaceSidebar$);
+  const open = useGet(sidebarDrawerOpen$);
+  const setOpen = useSet(setSidebarDrawerOpen$);
   const hidden = useGet(storedChatListHidden$);
   const width = useGet(chatListWidth$);
   const resizing = useGet(workspaceResizing$);
+  if (open) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="left"
+          className="gap-0 p-0 [&>[data-slot=sheet-close]]:hidden"
+          style={{ width }}
+        >
+          <SheetTitle className="sr-only">
+            {t(($) => {
+              return $.appShell.sidebar.ariaLabel;
+            })}
+          </SheetTitle>
+          {children}
+        </SheetContent>
+      </Sheet>
+    );
+  }
   return (
-    <Collapsible.Root open={!hidden} className="hidden shrink-0 md:flex">
+    <Collapsible.Root
+      open={!hidden}
+      className={cn(
+        "hidden shrink-0",
+        unified && split ? "workspace-wide:flex" : "md:flex",
+      )}
+    >
       <Collapsible.Panel
         render={(props, state) => {
           return (
@@ -208,7 +254,11 @@ function Sidebar({ children }: { readonly children: ReactNode }) {
         )}
         style={
           {
-            "--chat-list-width": `${String(width)}px`,
+            // Leave room for the composer, panel and 1px divider before
+            // resorting to the transient drawer.
+            "--chat-list-width": unified
+              ? `min(${String(width)}px, calc(100vw - ${split ? 839 : 439}px))`
+              : `${String(width)}px`,
           } as CSSProperties
         }
       >
@@ -236,7 +286,29 @@ interface FrameProps {
   readonly panel?: WorkspacePanel;
 }
 
-export function SplitPane({
+// CSS owns layout, including the first paint. Keep the two breakpoints
+// aligned with threadPanelSplitQuery$ for scroll restoration and selection.
+function paneClasses(open: boolean, unified: boolean) {
+  if (!open) {
+    return {
+      chat: "md:rounded-r-2xl",
+      panel: "pointer-events-none w-0 flex-none basis-0",
+    };
+  }
+  return unified
+    ? {
+        chat: "hidden min-[838px]:flex min-[838px]:basis-0 md:max-workspace-wide:rounded-l-2xl",
+        panel:
+          "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border",
+      }
+    : {
+        chat: "hidden xl:flex xl:basis-0",
+        panel:
+          "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border",
+      };
+}
+
+function SplitPane({
   children,
   header,
   footer,
@@ -244,11 +316,13 @@ export function SplitPane({
   sidebar,
   panel,
 }: FrameProps & { readonly panel: WorkspacePanel }) {
+  const unified = useGet(workspaceSidebar$);
   const session = useGet(panelSession$);
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
   const visible = panel.open && !collapsed;
   const open = visible && !panel.overlay;
+  const panes = paneClasses(open, unified);
   const { animateEntry = true, fullscreen } = panel;
   const width = useGet(workspacePanelWidth$);
   const resizing = useGet(workspacePanelResizing$);
@@ -258,12 +332,13 @@ export function SplitPane({
     workspaceResizing,
     animateEntry,
     open,
+    unified,
   );
 
   return (
     <div
       // Keep both canvas paints outside cn() so neither displaces the other.
-      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS}`}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS} ${unified && open ? "md:max-workspace-wide:rounded-l-2xl" : ""}`}
       style={style}
     >
       {header}
@@ -275,10 +350,7 @@ export function SplitPane({
       >
         <WorkspaceInset
           surface="transparent"
-          className={cn(
-            SHEET_PANE_LEADING_CORNERS,
-            open ? "hidden xl:flex xl:basis-0" : "md:rounded-r-2xl",
-          )}
+          className={cn(SHEET_PANE_LEADING_CORNERS, panes.chat)}
         >
           {children}
         </WorkspaceInset>
@@ -288,13 +360,14 @@ export function SplitPane({
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
           className={cn(
             // Stretch every panel across the slot, even when its contents are short.
-            "min-h-0 min-w-0 flex-col overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            "min-h-0 min-w-0 flex-col overflow-hidden",
+            unified
+              ? "md:rounded-r-2xl md:max-[838px]:rounded-l-2xl"
+              : "md:rounded-2xl xl:rounded-l-none",
             collapsed ? "hidden" : "flex",
             pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
             transition,
-            open
-              ? "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border"
-              : "pointer-events-none w-0 flex-none basis-0",
+            panes.panel,
           )}
           hidden={collapsed}
           inert={collapsed}
@@ -324,15 +397,26 @@ export function SplitPane({
 // transcript's scroll anchor. Fixed panels must still compete inside #root.
 export function PageFrame(props: FrameProps) {
   const { sidebar, panel, pwaNavigation, header, children, footer } = props;
-  const collapsed = useGet(storedChatListHidden$);
+  const hidden = useGet(storedChatListHidden$);
+  const unified = useGet(workspaceSidebar$);
+  const panelHidden = useGet(panelCollapsed$);
+  const drawerOpen = useGet(sidebarDrawerOpen$);
+  const collapsed = hidden || drawerOpen;
   const hasLeft = !pwaNavigation && Boolean(sidebar);
   return (
     <div
       data-slot="workspace-sheet"
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
-      className="group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip"
+      className={cn(
+        unified && "md:ml-2",
+        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
+      )}
     >
-      {hasLeft && <Sidebar>{sidebar}</Sidebar>}
+      {hasLeft && (
+        <Sidebar split={!!panel?.open && !panel.overlay && !panelHidden}>
+          {sidebar}
+        </Sidebar>
+      )}
       {panel ? (
         <SplitPane {...props} panel={panel} />
       ) : (

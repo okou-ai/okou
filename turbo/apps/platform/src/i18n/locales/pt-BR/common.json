@@ -140,6 +140,17 @@
       "resizeRecents": "Redimensionar conversas recentes",
       "searchWorkspace": "Buscar no espaço de trabalho",
       "showChatList": "Mostrar lista de conversas",
+      "workspace": {
+        "attention": "Requer atenção",
+        "earlier": "Anteriores",
+        "hide": "Ocultar barra lateral",
+        "notConnected": "Não conectado",
+        "open": "Mostrar barra lateral",
+        "openInNewTab": "Abrir em nova guia",
+        "searchConnectors": "Pesquisar conectores",
+        "skills": "Habilidades",
+        "unavailable": "Indisponível"
+      },
       "workspaceSwitcher": {
         "create": "Criar espaço de trabalho",
         "creating": "Criando…",

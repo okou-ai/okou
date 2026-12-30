@@ -24,6 +24,7 @@ import {
   MessageCircle,
   MousePointer2,
   Puzzle,
+  Radio,
   Settings,
   ReceiptText,
   ShieldCheck,
@@ -36,6 +37,8 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { workspaceSidebar$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
+import { Link } from "../../../router/link.tsx";
 import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import type { DesktopComputer } from "../../../../lib/desktop-chat.ts";
@@ -463,6 +466,33 @@ function SettingsDialogSession() {
   );
 }
 
+function WorkspaceDirectoryLinks() {
+  const { t } = useTranslation();
+  const enabled = useGet(workspaceSidebar$);
+  return enabled ? (
+    <>
+      <Link
+        pathname="/workflows"
+        className="flex h-8 items-center gap-2 rounded-lg p-2 text-sm text-sidebar-foreground hover:bg-state-hover"
+      >
+        <Puzzle size={16} className="opacity-50" />
+        {t(($) => {
+          return $.appShell.sidebar.workspace.skills;
+        })}
+      </Link>
+      <Link
+        pathname="/works"
+        className="flex h-8 items-center gap-2 rounded-lg p-2 text-sm text-sidebar-foreground hover:bg-state-hover"
+      >
+        <Radio size={16} className="opacity-50" />
+        {t(($) => {
+          return $.appShell.sidebar.rail.works;
+        })}
+      </Link>
+    </>
+  ) : null;
+}
+
 function SettingsDialogNavigation({
   groups,
   resolvedSection,
@@ -582,6 +612,9 @@ function SettingsDialogNavigation({
                     </button>
                   );
                 })}
+                {group.sections.includes("my-okou") && (
+                  <WorkspaceDirectoryLinks />
+                )}
               </div>
             </div>
           );

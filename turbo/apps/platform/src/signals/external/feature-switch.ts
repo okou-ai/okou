@@ -73,6 +73,9 @@ export const threadRecentsEnabled$ = computed((get) => {
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
+export const workspaceSidebarEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceSidebar];
+});
 export const workspacePanelToggleEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelToggle];
 });

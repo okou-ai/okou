@@ -93,6 +93,13 @@ describe("matchShortcut", () => {
     ).toBe(true);
   });
 
+  it("matches an Option shortcut by digit when the key contains a symbol", () => {
+    const event = createEvent({ key: "™", code: "Digit2", altKey: true });
+    expect(matchShortcut("alt+2", event)).toBe(true);
+    expect(matchShortcut("alt+1", event)).toBe(false);
+    expect(matchShortcut("2", event)).toBe(false);
+  });
+
   it("should not match ctrl+shift+digit without ctrl", () => {
     expect(
       matchShortcut(

@@ -89,6 +89,7 @@ import { ConnectorAccessManagementDialog } from "./components/settings/connector
 import { openBuiltinAccountManager$ } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import {
   managedConnectorAccessSlug$,
+  panelPermissions$,
   setConnectorAccessManagement$,
 } from "../../signals/okou-page/settings/connector-access-management.ts";
 import {
@@ -705,9 +706,11 @@ function ConnectorCatalogHeader() {
   );
 }
 
-function SettingsConnectorCard({
+export function SettingsConnectorCard({
   connector,
+  inPanel = false,
 }: {
+  readonly inPanel?: boolean;
   readonly connector: PlatformConnectorCatalogStatusItem;
 }) {
   const { t } = useTranslation();
@@ -731,7 +734,7 @@ function SettingsConnectorCard({
         size="xs"
         className="px-2 text-xs font-normal"
         onClick={() => {
-          manageAccess(connector.slug);
+          manageAccess(connector.slug, inPanel);
         }}
       >
         {t(($) => {
@@ -742,6 +745,7 @@ function SettingsConnectorCard({
   return (
     <ConnectorCard
       variant="accounts"
+      inPanel={inPanel}
       connector={connector}
       hasAccounts={hasAccounts}
       inventoryStatus={inventoryStatus}
@@ -757,7 +761,8 @@ function SettingsConnectorCard({
 
 function ManagedConnectorAccessDialog() {
   const connectorSlug = useGet(managedConnectorAccessSlug$);
-  return connectorSlug ? (
+  const panel = useGet(panelPermissions$);
+  return connectorSlug && !panel ? (
     <ManagedConnectorAccessDialogBody connectorSlug={connectorSlug} />
   ) : null;
 }

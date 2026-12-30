@@ -140,6 +140,17 @@
       "resizeRecents": "Ridimensiona le chat recenti",
       "searchWorkspace": "Cerca nell'area di lavoro",
       "showChatList": "Mostra elenco chat",
+      "workspace": {
+        "attention": "Richiede attenzione",
+        "earlier": "Precedenti",
+        "hide": "Nascondi barra laterale",
+        "notConnected": "Non connesso",
+        "open": "Mostra barra laterale",
+        "openInNewTab": "Apri in una nuova scheda",
+        "searchConnectors": "Cerca connettori",
+        "skills": "Competenze",
+        "unavailable": "Non disponibile"
+      },
       "workspaceSwitcher": {
         "create": "Crea area di lavoro",
         "creating": "Creazione…",

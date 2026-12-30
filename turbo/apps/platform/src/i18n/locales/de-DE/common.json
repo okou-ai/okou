@@ -139,6 +139,17 @@
       "resizeRecents": "Höhe der zuletzt geöffneten Chats ändern",
       "searchWorkspace": "Arbeitsbereich durchsuchen",
       "showChatList": "Chatliste anzeigen",
+      "workspace": {
+        "attention": "Aktion erforderlich",
+        "earlier": "Früher",
+        "hide": "Seitenleiste ausblenden",
+        "notConnected": "Nicht verbunden",
+        "open": "Seitenleiste einblenden",
+        "openInNewTab": "In neuem Tab öffnen",
+        "searchConnectors": "Konnektoren suchen",
+        "skills": "Skills",
+        "unavailable": "Nicht verfügbar"
+      },
       "workspaceSwitcher": {
         "create": "Arbeitsbereich erstellen",
         "creating": "Wird erstellt…",

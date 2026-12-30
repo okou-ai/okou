@@ -1,3 +1,4 @@
+import { workspaceSidebar$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import {
   panelCollapsed$,
@@ -67,6 +68,12 @@ const currentPanel$ = computed((get) => {
   const params = get(panelSearchParams$);
   const id = params.get("pnl_type");
   if (!isPanel(id)) {
+    return null;
+  }
+  if (
+    (id === "connector" || id === "device" || id === "sharedThread") &&
+    !get(workspaceSidebar$)
+  ) {
     return null;
   }
   if (id === "start" && !get(panelStartOpen$)) {

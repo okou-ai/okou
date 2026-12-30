@@ -14,6 +14,7 @@ import {
   LogOut,
   Plus,
   ChevronRight,
+  ChevronDown,
   Settings,
   UserRoundCog,
   ArrowRightLeft,
@@ -126,15 +127,18 @@ function renderAccountTrigger(
   display: AccountDisplay,
   visible: boolean,
   avatarShape: "circle" | "square",
+  expanded: boolean,
 ) {
   return (
     <Button
-      showTooltip
+      showTooltip={!expanded}
       type="button"
       variant="quiet"
-      size="icon"
+      size={expanded ? "default" : "icon"}
       aria-label={display.name}
-      className="shrink-0 p-0"
+      className={
+        expanded ? "min-w-0 flex-1 justify-start gap-2 px-1" : "shrink-0 p-0"
+      }
     >
       {visible ? (
         <UserAvatar
@@ -146,6 +150,12 @@ function renderAccountTrigger(
         />
       ) : (
         <ThumbnailPlaceholder size="md+" shape={avatarShape} />
+      )}
+      {expanded && visible && (
+        <>
+          <span className="truncate text-sm font-medium">{display.name}</span>
+          <ChevronDown className="text-muted-foreground" />
+        </>
       )}
     </Button>
   );
@@ -723,11 +733,13 @@ function AccountCodexResetDialog({
 }
 
 export function AccountDropdown({
+  expanded = false,
   onAccountAction,
   showSubscriptionEntry = false,
   showKeyboardShortcuts = false,
 }: {
   onAccountAction?: (action: AccountAction) => void;
+  expanded?: boolean;
   showSubscriptionEntry?: boolean;
   /** Only surfaces that mount the shortcut help dialog list it under Help. */
   showKeyboardShortcuts?: boolean;
@@ -767,7 +779,10 @@ export function AccountDropdown({
     <>
       <EmbeddedGuide />
       {showSubscriptionEntry && (
-        <SidebarSubscriptionUsage resetPending={resetAction.actionPending} />
+        <SidebarSubscriptionUsage
+          onOpenSettings={expanded ? handleOpenSettings : undefined}
+          resetPending={resetAction.actionPending}
+        />
       )}
       <DropdownMenu onOpenChange={handleMenuOpenChange}>
         <DropdownMenuTrigger
@@ -775,6 +790,7 @@ export function AccountDropdown({
             accountDisplay,
             accountVisible,
             avatarShape,
+            expanded,
           )}
         />
 

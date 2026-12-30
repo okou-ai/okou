@@ -1,3 +1,4 @@
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
@@ -20,6 +21,7 @@ import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   chatRailNavigation$,
   showChatListToggle$,
+  sidebarWithPanel$,
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
@@ -179,11 +181,16 @@ function useFooterNavItems() {
 
 // Wraps AccountDropdown with the handler subscription so siblings don't have
 // to thread onAccountAction through props.
-function AccountDropdownContainer() {
+export function AccountDropdownContainer({
+  expanded = false,
+}: {
+  readonly expanded?: boolean;
+}) {
   const onAccountAction = useSet(handleAccountAction$);
   return (
     <AccountDropdown
       onAccountAction={onAccountAction}
+      expanded={expanded}
       showSubscriptionEntry
       showKeyboardShortcuts
     />
@@ -238,7 +245,7 @@ function RailItemContent({
   );
 }
 
-function MacUpdateReminder() {
+export function MacUpdateReminder() {
   const { t } = useTranslation();
   const version = useGet(availableMacUpdate$);
   const openPanel = useSet(openMacPanel$);
@@ -336,12 +343,14 @@ function LabeledRailLink({
   );
 }
 
-function ThreeColumnChatListToggle({
+export function ThreeColumnChatListToggle({
   hidden,
+  drawer = false,
   size = "icon-sm",
   ...props
 }: ComponentProps<typeof Button> & {
   hidden: boolean;
+  drawer?: boolean;
 }) {
   const onToggle = useSet(toggleSidebarOff$);
   const page = useGet(pageSignal$);
@@ -350,8 +359,9 @@ function ThreeColumnChatListToggle({
     <Button
       {...props}
       type="button"
+      data-workspace-drawer-trigger={drawer ? "" : undefined}
       onClick={() => {
-        onToggle(page);
+        onToggle(drawer, page);
       }}
       aria-keyshortcuts={
         GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.ariaKeyShortcuts
@@ -582,7 +592,6 @@ function ChatListHeader() {
 
 export function ChatListColumn() {
   const width = useGet(chatListWidth$);
-  const showRecents = useGet(threadRecentsEnabled$);
   return (
     <aside
       data-testid="chat-list-column"
@@ -597,13 +606,7 @@ export function ChatListColumn() {
       style={{ width }}
     >
       <ChatListHeader />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-1">
-        <ChatThreadsSection
-          scrollSignals={threeColumnSidebarChatThreadScrollSignals}
-          contentClassName={CHAT_LIST_INSET}
-        />
-      </div>
-      {showRecents && <ThreadRecents />}
+      <SidebarChats />
       {/* Collapses to nothing when SidebarUpgradeCard renders null, so the
           thread list reaches the column bottom instead of clipping its last
           row above a reserved strip. */}
@@ -614,11 +617,61 @@ export function ChatListColumn() {
   );
 }
 
-/** The nav rail and the dialogs it opens; the chat list lives in the sheet. */
-export function Sidebar() {
+export function SidebarChats() {
+  const showRecents = useGet(threadRecentsEnabled$);
   return (
     <>
-      <LabeledNavRail />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-1">
+        <ChatThreadsSection
+          scrollSignals={threeColumnSidebarChatThreadScrollSignals}
+          contentClassName={CHAT_LIST_INSET}
+        />
+      </div>
+      {showRecents && <ThreadRecents />}
+    </>
+  );
+}
+
+export function SidebarReveal() {
+  const { t } = useTranslation();
+  const unified = useGet(workspaceSidebar$);
+  const hidden = useGet(showChatListToggle$);
+  const split = useGet(sidebarWithPanel$);
+  if (!unified || (!hidden && !split)) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.appShell.sidebar.workspace.open;
+  });
+  return (
+    <>
+      {split && (
+        <ThreeColumnChatListToggle
+          hidden
+          drawer
+          className="mr-2 workspace-wide:hidden"
+          showTooltip
+          aria-label={label}
+        />
+      )}
+      {hidden && (
+        <ThreeColumnChatListToggle
+          hidden
+          className={cn("mr-2", split && "max-workspace-wide:hidden")}
+          showTooltip
+          aria-label={label}
+        />
+      )}
+    </>
+  );
+}
+
+/** The nav rail and the dialogs it opens; the chat list lives in the sheet. */
+export function Sidebar() {
+  const unified = useGet(workspaceSidebar$);
+  return (
+    <>
+      {!unified && <LabeledNavRail />}
       <ThreeColumnSearchDialogContainer />
 
       <ChatThreadDialogs />

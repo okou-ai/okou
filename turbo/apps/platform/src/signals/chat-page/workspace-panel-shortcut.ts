@@ -2,7 +2,7 @@ import { command, computed } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import {
-  panelSearchParams$,
+  panelRouteParams$,
   replacePanelParams$,
   updatePanelParams$,
 } from "../route.ts";
@@ -57,7 +57,7 @@ export const toggleWorkspacePanel$ = command(
     if (get(panelCollapsed$)) {
       set(expandWorkspacePanel$);
     } else {
-      const params = new URLSearchParams(get(panelSearchParams$));
+      const params = new URLSearchParams(get(panelRouteParams$));
       params.set("pnl_collapsed", "1");
       set(replacePanelParams$, params);
       await set(restoreNarrowPanelScroll$, signal);

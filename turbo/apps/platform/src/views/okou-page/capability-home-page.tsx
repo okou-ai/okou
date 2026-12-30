@@ -1,3 +1,4 @@
+import { SidebarReveal } from "./sidebar.tsx";
 import { HomeAgentSessions } from "./home-agent-sessions.tsx";
 import type { ReactNode } from "react";
 import {
@@ -659,16 +660,19 @@ export function CapabilityHomePage({
   return (
     <ChatPageLayout
       header={
-        <ChatPageActions>
-          <div className="flex min-w-0 items-center gap-2">
-            <ChristmasOfferEntry />
-            <GetStartedEntry
-              onCreate={(kind) => {
-                detach(openCapability(kind, pageSignal), Reason.DomCallback);
-              }}
-            />
-          </div>
-        </ChatPageActions>
+        <>
+          <SidebarReveal />
+          <ChatPageActions>
+            <div className="flex min-w-0 items-center gap-2">
+              <ChristmasOfferEntry />
+              <GetStartedEntry
+                onCreate={(kind) => {
+                  detach(openCapability(kind, pageSignal), Reason.DomCallback);
+                }}
+              />
+            </div>
+          </ChatPageActions>
+        </>
       }
       footer={
         <ChatComposerFooter ref={landingReady ? markLanding : undefined}>

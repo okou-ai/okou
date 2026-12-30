@@ -139,6 +139,17 @@
       "resizeRecents": "Ubah tinggi obrolan terbaru",
       "searchWorkspace": "Cari ruang kerja",
       "showChatList": "Tampilkan daftar chat",
+      "workspace": {
+        "attention": "Perlu perhatian",
+        "earlier": "Sebelumnya",
+        "hide": "Sembunyikan bilah sisi",
+        "notConnected": "Tidak terhubung",
+        "open": "Tampilkan bilah sisi",
+        "openInNewTab": "Buka di tab baru",
+        "searchConnectors": "Cari konektor",
+        "skills": "Keahlian",
+        "unavailable": "Tidak tersedia"
+      },
       "workspaceSwitcher": {
         "create": "Buat ruang kerja",
         "creating": "Membuat…",
