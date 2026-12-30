@@ -1,6 +1,7 @@
 import { escapeUTF8 } from "entities";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { strToU8, unzipSync } from "fflate";
 import { SaxesParser, type SaxesAttributeNS } from "saxes";
+import { packOfficeImport } from "./google-office-archive";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const XML = "http://www.w3.org/XML/1998/namespace";
@@ -435,5 +436,5 @@ export function prepareGoogleDocsFonts(file: Buffer): Buffer {
       changed = true;
     }
   }
-  return changed ? Buffer.from(zipSync(archive)) : file;
+  return changed ? packOfficeImport(archive) : file;
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.231.1](https://github.com/okou-ai/okou/compare/android-v0.231.0...android-v0.231.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** retry identified workspace startup and harden entry recovery ([#61337](https://github.com/okou-ai/okou/issues/61337)) ([9fdb6dc](https://github.com/okou-ai/okou/commit/9fdb6dcf0fbe12d672ec356ab8388dd3821eb7a9))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.231.0](https://github.com/okou-ai/okou/compare/android-v0.230.4...android-v0.231.0) (2026-12-30)
 
 

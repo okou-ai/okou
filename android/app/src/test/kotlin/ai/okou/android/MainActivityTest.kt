@@ -86,6 +86,21 @@ internal class MainActivityTest : MainActivityComposeFixture {
     }
 
     @Test
+    fun unavailableSessionWithSignedInSnapshotOffersRetryAndSignOut() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        compose.runOnIdle { auth.state.value = testAuthenticationState().copy(failed = true) }
+        text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        val retry = text(app.getString(UiR.string.okou_retry)).assertIsDisplayed()
+        val signOut = text(app.getString(R.string.auth_sign_out)).assertIsDisplayed()
+        assertTrue(retry.bounds().bottom <= signOut.bounds().top)
+        onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
+        retry.performClick()
+        compose.openChatListSettings()
+        text("Account and security").scrollAndAssertDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
     fun signOutWaitHidesWorkspaceAndFailureRestoresSettingsAfterRecreation() {
         val app = compose.activity.application as TestOkouApplication

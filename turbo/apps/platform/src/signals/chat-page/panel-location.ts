@@ -12,7 +12,6 @@ export const panelOwnerKeys = {
   sharedThread: ["artifactId", "artifactSource"],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
-  local: ["projectId"],
   mail: ["threadId"],
   mails: ["threadId"],
   "mail-batch": ["threadId"],
@@ -23,10 +22,11 @@ export const panelOwnerKeys = {
   computers: ["threadId"],
   automations: ["threadId"],
   queue: [],
-  agent: ["connectionId", "projectId"],
-  terminal: ["connectionId", "projectId"],
-  desktop: ["connectionId", "projectId"],
-  dashboard: ["connectionId", "projectId"],
+  agent: ["connectionId"],
+  terminal: ["connectionId"],
+  desktop: ["connectionId"],
+  dashboard: ["connectionId"],
+  project: ["connectionId"],
 } as const;
 export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
   return id !== null && Object.hasOwn(panelOwnerKeys, id);

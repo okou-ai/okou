@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberSingleChoiceSharingDraft
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
@@ -145,7 +146,9 @@ internal fun WorkflowOwnerActions(
                 sharing = true
             },
             WorkspaceMenuItem(
-                stringResource(R.string.workflow_delete_workflow),
+                stringResource(
+                    workflowLabel(R.string.workflow_delete_workflow, R.string.skill_delete_skill),
+                ),
                 destructive = true,
             ) {
                 dismiss()
@@ -190,8 +193,9 @@ internal fun WorkflowOwnerActions(
             }
             Text(
                 stringResource(
-                    if (shareForm.revoking) R.string.workflow_unshare_note
-                    else R.string.workflow_sharing_note,
+                    if (shareForm.revoking)
+                        workflowLabel(R.string.workflow_unshare_note, R.string.skill_unshare_note)
+                    else workflowLabel(R.string.workflow_sharing_note, R.string.skill_sharing_note),
                 ),
             )
             if (current == null && state.detailFailure != null)
@@ -201,7 +205,9 @@ internal fun WorkflowOwnerActions(
     if (deleting && deleteTarget != null)
         WorkflowChangeDialog(
             state,
-            stringResource(R.string.workflow_delete_workflow),
+            stringResource(
+                workflowLabel(R.string.workflow_delete_workflow, R.string.skill_delete_skill),
+            ),
             { showDeleteDialog(false) },
             { model.deleteWorkflow(deleteTarget) },
             enabled = enabled,

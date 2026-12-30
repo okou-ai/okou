@@ -1,3 +1,5 @@
+import { HttpResponse } from "msw";
+import zhHans from "../../../i18n/locales/zh-Hans/common.json";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -82,6 +84,55 @@ function weekday(): Extract<WorkflowAutomationSummary, { kind: "schedule" }> {
     scheduleSummary: "Weekday schedule",
   };
 }
+
+test("Skills introduces the rename once and opens the same saved workflow", async () => {
+  const { base, sales } = directory();
+  const schedule = weekday();
+  sales.automations = [schedule];
+  await setupPage({
+    context,
+    path: "/workflows",
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
+  });
+  await screen.findByRole("heading", { name: "Skills" });
+  expect(screen.getByText(/Workflows are now Skills/)).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Search skills…")).toBeInTheDocument();
+  await expect(findAction("link", "Create in chat")).resolves.toHaveAttribute(
+    "href",
+    expect.stringContaining("Help+me+create+a+skill"),
+  );
+  const entry = await screen.findByText("Sales Research");
+  expect(entry.closest("a")).toHaveAttribute("href", base + "/automations");
+  click(entry);
+  await waitFor(() => {
+    expect(location.pathname).toBe(base + "/automations");
+  });
+  const run = await findAction("button", "Run now");
+  expect(run).toBeEnabled();
+  expect(run.closest("[data-automation-id]")).toHaveAttribute(
+    "data-automation-id",
+    schedule.id,
+  );
+  click(await findAction("link", "Skills"));
+  await screen.findByText(/A skill tells Okou how to do a task/);
+  expect(screen.getByText("Sales Research")).toBeInTheDocument();
+});
+
+test("Skills uses the active language with the original workflow name intact", async () => {
+  directory();
+  context.mocks.http.get("*/locales/zh-Hans/common.json", () => {
+    return HttpResponse.json(zhHans);
+  });
+  await setupPage({
+    context,
+    path: "/workflows",
+    locale: "zh-Hans",
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
+  });
+  await screen.findByRole("heading", { name: "技能" });
+  expect(screen.getByPlaceholderText("搜索技能…")).toBeInTheDocument();
+  await screen.findByText("Sales Research");
+});
 
 test("workflows-page-004 a forbidden legacy detail returns to the accessible directory", async () => {
   const { base, entries } = directory();

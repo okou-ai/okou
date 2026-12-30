@@ -18,7 +18,7 @@ import org.robolectric.annotation.*
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
-    application = UnscopedSettingsColdStartApplication::class,
+    application = UncachedWorkspaceApplication::class,
 )
 internal class OpenSourceLicensesRootTest : MainActivityFixture() {
 
@@ -49,8 +49,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         }
         waitIdle {
             val state = session.uiState.value
-            state.stage == SessionStage.Unavailable &&
-                state.opening is OpeningWorkspace.CheckingAccess
+            state.stage == SessionStage.Unavailable && state.opening is OpeningWorkspace.Cached
         }
         assertNull(PackagedOpenSourceLicenses.cached)
         compose.openChatListSettings()

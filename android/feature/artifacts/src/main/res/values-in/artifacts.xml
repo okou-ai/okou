@@ -184,4 +184,6 @@
     <string name="artifact_details_kind">Jenis</string>
     <string name="artifact_details_created">Dibuat</string>
     <string name="artifact_details_source">Percakapan sumber</string>
+    <string name="chat_resources_skills">Skill yang pernah dipicu</string>
+    <string name="chat_resources_skills_load_failed">Skill terkait tidak dapat dimuat untuk sementara</string>
 </resources>

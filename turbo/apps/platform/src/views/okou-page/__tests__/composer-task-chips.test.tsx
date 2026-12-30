@@ -47,7 +47,8 @@ async function countSlides() {
   click(await screen.findByRole("option", { name: /16.20 slides/ }));
 }
 async function workflows() {
-  await press("Advanced workflows");
+  await clickComposerAddMenuItem("Workflow");
+  click(await findFastControl("tab", "Advanced"));
   await screen.findByText(options[0]!);
 }
 async function exerciseTaskMenus(task: "Image" | "Presentation") {

@@ -385,10 +385,11 @@ jobs:
           cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-node
           workspace="$(mktemp -d)"
           cp crates/target/aarch64-apple-darwin/release/okou-node "$workspace/"
-          for mode in foreground service install; do
+          for mode in foreground service install probe-update; do
             args=(run)
             if [[ "$mode" == service ]]; then args+=(--service); fi
             if [[ "$mode" == install ]]; then args=(install --no-start); fi
+            if [[ "$mode" == probe-update ]]; then args=(probe-update); fi
             if HOME="$workspace" "$workspace/okou-node" "${args[@]}" 2>"$workspace/result"; then
               exit 1
             fi

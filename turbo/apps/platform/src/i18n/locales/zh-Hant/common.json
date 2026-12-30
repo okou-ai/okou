@@ -70,7 +70,6 @@
     "total": "Token 總數"
   },
   "appShell": {
-    "keepPanelOpen": "切換對話或頁面時保留面板",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 變更",
@@ -80,6 +79,7 @@
       "sidebarTitle": "從側邊欄開啟",
       "title": "在右側開啟"
     },
+    "pinPanel": "固定面板",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -113,6 +113,7 @@
         "setIcon": "設定圖示（Ctrl+Shift+1-9）",
         "showShortcuts": "顯示快捷鍵",
         "togglePanel": "展開或收合右側面板",
+        "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置頂 / 取消置頂聊天",
         "toggleSidebar": "顯示 / 隱藏側邊欄"
       },
@@ -165,7 +166,8 @@
         "organizationFallback": "組織",
         "switch": "切換工作區"
       }
-    }
+    },
+    "unpinPanel": "取消固定面板"
   },
   "artifacts": {
     "access": {
@@ -1474,6 +1476,7 @@
       },
       "lastRun": "上次執行",
       "loadFailed": "無法載入自動化",
+      "manualStart": "已要求手動執行此技能。",
       "match": "匹配條件",
       "matchSummary": {
         "allInboundMessages": "所有收到的郵件",
@@ -1507,6 +1510,7 @@
       "runsIn": "按 {{timezone}} 執行",
       "save": "儲存自動化",
       "schedule": "定時任務",
+      "scheduledStart": "此技能已依排程開始執行。",
       "starting": "正在啟動…",
       "status": "狀態",
       "title": "自動化",
@@ -1806,8 +1810,11 @@
         "loading": "正在載入工作流…",
         "manage": "管理工作流",
         "newWorkflow": "新增工作流",
+        "okouSkill": "Okou 技能",
+        "personalSkill": "個人技能",
         "showMore": "再顯示 {{total}} 個",
-        "title": "工作流"
+        "title": "工作流",
+        "workspaceSkill": "工作區技能"
       }
     },
     "computerUse": {
@@ -2799,6 +2806,8 @@
       },
       "workflows": {
         "browse": "瀏覽工作流",
+        "inboxSkillPrompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
+        "invoicesSkillPrompt": "當我給 Gmail 郵件打上發票標籤時，幫我把發票歸檔到 Google Drive，並可選在 Google Sheets 裡記錄。開啟之前，幫我確定標籤、目標資料夾和檔案命名規則。",
         "items": {
           "competitors": {
             "description": "追蹤定價、產品和對外表述的變化，並附上來源連結。",
@@ -7090,6 +7099,240 @@
     "title": "終端機",
     "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。"
   },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "技能"
+        },
+        "rail": {
+          "workflows": "技能"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "團隊共用技能與 Webhook 觸發"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "編輯此自動化。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "進階技能"
+          },
+          "summary": "重複使用，或讓它自動執行",
+          "triggers": {
+            "eventPrompt": "請幫我用 {{source}} 設定{{task}}。步驟為 {{event}} → {{action}} → {{result}}。先問我使用哪個來源、篩選條件和輸出位置。建立技能草稿，啟用自動化前先跟我確認設定。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "搜尋操作或技能…"
+        },
+        "workflows": {
+          "loading": "正在載入技能…",
+          "manage": "管理技能",
+          "newWorkflow": "新增技能",
+          "title": "技能"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "技能"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "技能"
+        },
+        "removeWorkflow": "移除技能模板 {{title}}"
+      },
+      "workflows": {
+        "named": "技能 {{title}}",
+        "open": "開啟技能 {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "其他成員將失去存取權限，相關技能可能無法執行。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "返回技能"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "返回技能"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily 網頁調研流水線"
+            }
+          }
+        }
+      },
+      "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的技能，或者一個子智能體。"
+    },
+    "onboarding": {
+      "sourcesFirst": {
+        "skills": {
+          "importedCopy": "已匯入為私人技能。"
+        }
+      }
+    },
+    "settings": {
+      "export": {
+        "description": "下載你在 {{assistantName}} 中的聊天、記憶、指令及可存取的技能指令。",
+        "scope": {
+          "filesExcluded": "不包含成果、附件和技能的相關檔案。",
+          "workflowInstructions": "你可訪問的技能指令"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "瀏覽技能"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "當 Google Calendar 日程被取消時執行此技能。",
+          "addDescriptionCreated": "當 Google Calendar 建立新日程時執行此技能。",
+          "addDescriptionUpdated": "當 Google Calendar 日程更新時執行此技能。"
+        },
+        "chat": {
+          "addDescription": "指定對話中的任務結束後，自動執行此技能。",
+          "runFinishedDescription": "指定對話中的任務結束後，自動執行此技能。"
+        },
+        "common": {
+          "chooseAutomation": "選擇一個用於啟動此技能的自動化。",
+          "noAutomationsDescription": "新增自動化，讓技能依排程執行，或在特定事件發生時執行。"
+        },
+        "forms": {
+          "addDescription": "當所選 Google Forms 表單收到新回覆時執行此技能。"
+        },
+        "github": {
+          "addWebhookDescription": "當收到匹配的 GitHub webhook 事件時執行此技能。",
+          "addWorkflowDescription": "當符合條件的 GitHub Actions 工作流執行完畢時，執行此技能。"
+        },
+        "gmail": {
+          "addLabelDescription": "當指定的 Gmail 標籤被新增時執行此技能。",
+          "addMessageDescription": "當收到匹配的郵件時執行此技能。",
+          "newMessageDescription": "由匹配的郵件觸發此技能。"
+        },
+        "meet": {
+          "addDescription": "當 Google Meet 為所連線帳號組織的會議生成好轉錄時執行此技能。"
+        },
+        "notion": {
+          "childPageDialogDescription": "當某個 Notion 頁面下建立下一級子頁面時執行此技能。",
+          "contentUpdatedDialogDescription": "當 Notion 頁面內容更新完成後執行此技能。",
+          "databaseItemDialogDescription": "當有頁面被新增到 Notion 資料庫時執行此技能。"
+        },
+        "schedule": {
+          "addIntervalDescription": "選擇此技能的執行頻率。",
+          "addOnceDescription": "選擇此技能單次執行的日期和時間。",
+          "addScheduleDescription": "選擇此技能的執行時間。",
+          "frequencyIntervalDescription": "按固定間隔執行此技能。",
+          "frequencyOnceDescription": "在指定的日期和時間執行此技能一次。",
+          "frequencyScheduleDescription": "按時間規則執行此技能。"
+        },
+        "webhook": {
+          "addDescription": "為此技能建立一個帶簽名的接入地址。",
+          "createDescription": "透過帶簽名的 POST 請求執行此技能。",
+          "upgrade": {
+            "benefitDescription": "建立帶簽名的介面地址，讓外部系統觸發技能。",
+            "benefitTitle": "安全地從外部觸發技能"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "刪除技能",
+        "workflow": "技能",
+        "workflows": "技能"
+      },
+      "detail": {
+        "access": {
+          "help": "選擇誰可以使用和編輯此技能。",
+          "ownerHelp": "只有你可以變更存取權限或刪除此技能。",
+          "sharedHelp": "只有擁有者可以變更存取權限或刪除此技能。"
+        },
+        "delete": {
+          "dangerDescription": "刪除這個技能及其自動化。此操作無法撤銷。",
+          "description": "這是危險操作。刪除這個技能，會同時刪除綁定在它上面的所有自動化，包括其他使用者建立的自動化。",
+          "title": "刪除技能"
+        },
+        "files": {
+          "aria": "技能檔案",
+          "fileContent": "技能檔案內容",
+          "instruction": "技能指令",
+          "instructionPlaceholder": "寫下技能指令…",
+          "uploadAria": "上傳技能檔案"
+        },
+        "metadata": {
+          "aria": "技能資訊",
+          "nameHelp": "會顯示在技能列表中，以及選擇技能時。",
+          "namePlaceholder": "技能名稱",
+          "saved": "技能已儲存",
+          "slugHelp": "只能包含小寫字母、數字和連字元 -。在對話中輸入{{command}}就能使用這個技能。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "未找到該技能。",
+        "sectionNavigation": "技能詳情欄目",
+        "visibility": {
+          "confirmDescription": "這是危險操作。技能設為私有後，其他成員基於它建立的自動化會停止執行。",
+          "confirmTitle": "把這個技能設為私有？"
+        }
+      },
+      "editor": {
+        "footer": "編輯這個技能的指令。",
+        "placeholder": "為這個技能撰寫指令…"
+      },
+      "list": {
+        "directoryDescription": "技能告訴 Okou 如何完成一項任務。你可以隨時使用，也可以新增自動化，讓它定時執行或在特定事件發生時執行。",
+        "empty": {
+          "all": "在對話中描述任務，或請 Okou 把這次的做法儲存為技能。"
+        },
+        "filter": "篩選技能",
+        "noResults": "沒有符合的技能",
+        "noWorkflows": "沒有技能",
+        "search": "搜尋技能…",
+        "sort": {
+          "label": "技能排序"
+        },
+        "title": "技能"
+      },
+      "skillImport": {
+        "description": "在儲存技能的應用程式中執行這段提示詞。匯入的技能預設只有你能查看。",
+        "viewWorkflows": "查看技能"
+      },
+      "workspace": {
+        "copyDescription": "在此工作區建立你自己的私有技能。只會複製你自己的自動化。",
+        "copyExists": "你已有同名私有技能，可開啟它繼續編輯。",
+        "descriptionHelp": "告訴 Okou 何時使用這個技能。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "有人建立提取要求時，執行技能，準備一份程式碼審查清單。"
+      }
+    }
+  },
   "workflows": {
     "automations": {
       "calendar": {
@@ -7654,6 +7897,7 @@
       "ownerLoading": "正在載入作者…",
       "ownerUnavailable": "無法獲取作者",
       "search": "搜尋工作流程…",
+      "skillsIntroduction": "工作流程已更名為技能，既有內容和自動化保持不變。你可以隨時執行技能，也可以新增自動化，依時間或事件觸發。",
       "sort": {
         "alphabetical": "按名稱",
         "created": "最近建立",

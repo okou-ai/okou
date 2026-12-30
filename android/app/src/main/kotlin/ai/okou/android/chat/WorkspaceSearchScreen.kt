@@ -51,6 +51,7 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workflowLabel
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchEmptyBottomPadding
@@ -257,7 +258,6 @@ internal fun WorkspaceSearchScreen(
     guardResultNavigation: (() -> Unit) -> Unit = { it() },
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
     trailingFilter: (@Composable (onMenuOpened: () -> Unit) -> Unit)? = null,
-    startupRecovery: (@Composable () -> Unit)? = null,
     includeToolbar: Boolean = true,
     searchInputFocus: WorkspaceSearchInputFocus = remember { WorkspaceSearchInputFocus() },
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
@@ -423,11 +423,6 @@ internal fun WorkspaceSearchScreen(
                 WorkspaceSearchType.Chats,
                 WorkspaceSearchType.Messages ->
                     Column(Modifier.fillMaxSize()) {
-                        if (startupRecovery != null) {
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                                startupRecovery()
-                            }
-                        }
                         SearchResults(
                             resultList,
                             resultThreads,
@@ -881,7 +876,11 @@ private fun SearchResults(
                             icon = UiR.drawable.okou_ic_account_tree,
                             separator = separator,
                             badge =
-                                if (row in topMatches) UiR.string.chat_search_workflow_match
+                                if (row in topMatches)
+                                    workflowLabel(
+                                        UiR.string.chat_search_workflow_match,
+                                        UiR.string.chat_search_skill_match,
+                                    )
                                 else null,
                             snippet =
                                 hit.description?.takeIf(String::isNotBlank)?.let { purpose ->
@@ -1215,13 +1214,15 @@ private fun SearchEmpty(
 }
 
 @get:StringRes
+@get:Composable
 internal val WorkspaceSearchType.label: Int
     get() =
         when (this) {
             WorkspaceSearchType.All -> UiR.string.chat_search_all
             WorkspaceSearchType.Chats -> ChatListR.string.chat_list_title
             WorkspaceSearchType.Messages -> R.string.chat_search_messages
-            WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
+            WorkspaceSearchType.Workflows ->
+                workflowLabel(R.string.chat_search_workflows, R.string.chat_search_skills)
             WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts
             WorkspaceSearchType.Connectors -> ConnectorsR.string.connector_title
             WorkspaceSearchType.Computers -> R.string.chat_search_computers

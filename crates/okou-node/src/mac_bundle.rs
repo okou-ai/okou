@@ -17,40 +17,60 @@ pub fn service_executable() -> io::Result<PathBuf> {
 }
 
 #[cfg(bundled_node_app)]
-pub fn prepare() -> io::Result<PathBuf> {
+const ARCHIVE: &[u8] = include_bytes!(env!("OKOU_NODE_APP_ZIP"));
+#[cfg(bundled_node_app)]
+const APP: &str = "Okou Node.app";
+
+#[cfg(bundled_node_app)]
+fn verify_app(path: &Path) -> io::Result<bool> {
     use okou_node::config::NODE_VERSION;
+    okou_node::update::verify_signature(path, "ai.okou.node", "Okou Node.app")?;
+    let version = Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
+        .arg(path.join("Contents/Info.plist"))
+        .output()?;
+    Ok(version.status.success() && version.stdout.trim_ascii() == NODE_VERSION.as_bytes())
+}
+
+#[cfg(bundled_node_app)]
+fn unpack_and_verify(temp: &Path) -> io::Result<PathBuf> {
+    let archive = temp.join("app.zip");
+    std::fs::write(&archive, ARCHIVE)?;
+    let staged = temp.join(APP);
+    let unpack = Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(&archive)
+        .arg(temp)
+        .stdout(std::process::Stdio::null())
+        .status()?;
+    if !unpack.success() || !verify_app(&staged)? {
+        return Err(io::Error::other("Cannot verify packaged Okou Node.app"));
+    }
+    Ok(staged)
+}
+
+/// Verify the embedded `Okou Node.app` in an isolated temporary directory
+/// without touching any live installation.
+#[cfg(bundled_node_app)]
+pub fn verify_bundled_app() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let _ = unpack_and_verify(temp.path())?;
+    Ok(())
+}
+
+#[cfg(bundled_node_app)]
+pub fn prepare() -> io::Result<PathBuf> {
     use std::ffi::CString;
     use std::fs;
     use std::os::unix::ffi::OsStrExt;
-    const ARCHIVE: &[u8] = include_bytes!(env!("OKOU_NODE_APP_ZIP"));
-    const APP: &str = "Okou Node.app";
-
-    fn verify(path: &Path) -> io::Result<bool> {
-        verify_signature(path, "ai.okou.node", "Okou Node.app")?;
-        let version = Command::new("/usr/bin/plutil")
-            .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
-            .arg(path.join("Contents/Info.plist"))
-            .output()?;
-        Ok(version.status.success() && version.stdout.trim_ascii() == NODE_VERSION.as_bytes())
-    }
 
     let cli = std::env::current_exe()?;
     let root = cli.parent().ok_or(io::ErrorKind::NotFound)?;
     let app = root.join(APP);
     let exists = app.try_exists()?;
-    if !exists || !verify(&app)? {
+    if !exists || !verify_app(&app)? {
         let temp = tempfile::tempdir_in(root)?;
-        let archive = temp.path().join("app.zip");
-        fs::write(&archive, ARCHIVE)?;
-        let staged = temp.path().join(APP);
-        let unpack = Command::new("/usr/bin/ditto")
-            .args(["-x", "-k"])
-            .arg(&archive)
-            .arg(temp.path())
-            .status()?;
-        if !unpack.success() || !verify(&staged)? {
-            return Err(io::Error::other("Cannot verify packaged Okou Node.app"));
-        }
+        let staged = unpack_and_verify(temp.path())?;
         if exists {
             let from = CString::new(staged.as_os_str().as_bytes())?;
             let to = CString::new(app.as_os_str().as_bytes())?;
@@ -77,7 +97,7 @@ pub fn install_host() -> io::Result<PathBuf> {
             "Install the release binary as okou-node next to Okou Node.app before installing the service",
         ));
     }
-    verify_cli(&cli)?;
+    okou_node::update::verify_cli(&cli)?;
     prepare()
 }
 
@@ -99,30 +119,12 @@ pub fn start(service: bool) -> io::Result<()> {
     }
     let cli = service_executable()?;
     let inode = host.metadata()?.ino();
-    verify_cli(&cli)?;
+    okou_node::update::verify_cli(&cli)?;
     if !Command::new(cli).arg("prepare-app").status()?.success() {
         return Err(io::Error::other("Cannot prepare signed Okou Node.app"));
     }
     if host.metadata()?.ino() != inode {
         return enter(&host);
-    }
-    Ok(())
-}
-
-fn verify_cli(cli: &Path) -> io::Result<()> {
-    verify_signature(cli, "ai.okou.node.cli", "Okou Node CLI")
-}
-
-fn verify_signature(path: &Path, identifier: &str, name: &str) -> io::Result<()> {
-    let requirement = format!(
-        r#"-R=anchor apple generic and identifier "{identifier}" and certificate leaf[subject.OU] = "C5UWSXYB67""#
-    );
-    let status = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict", &requirement])
-        .arg(path)
-        .status()?;
-    if !status.success() {
-        return Err(io::Error::other(format!("Invalid {name} signature")));
     }
     Ok(())
 }

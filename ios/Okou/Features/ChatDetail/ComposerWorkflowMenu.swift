@@ -21,6 +21,7 @@ private struct ComposerWorkflowContent: View {
 
   let suggestions: ComposerWorkflowSuggestions
   let availableHeight: CGFloat
+  @Environment(\.workflowAsSkills) private var asSkills
   @LoadableValue private var results: Loadable<ComposerWorkflowResources.Matches>
 
   init(suggestions: ComposerWorkflowSuggestions, availableHeight: CGFloat) {
@@ -30,10 +31,23 @@ private struct ComposerWorkflowContent: View {
   }
 
   private var title: LocalizedStringKey {
+    if asSkills {
+      if suggestions.projectID == nil && suggestions.query == "" {
+        return "\(String(localized: "Search skills…", table: "ComposerSkills"))"
+      }
+      return "\(String(localized: "Skills", table: "ComposerSkills"))"
+    }
     if suggestions.projectID != nil {
       return "\(String(localized: "Workflows and skills", table: "ComposerSkills"))"
     }
     return suggestions.query == "" ? "Search workflows…" : "Workflows"
+  }
+
+  private var dismissLabel: LocalizedStringKey {
+    guard suggestions.projectID == nil else { return "Dismiss" }
+    return asSkills
+      ? "\(String(localized: "Dismiss skill suggestions", table: "ComposerSkills"))"
+      : "Dismiss Workflow suggestions"
   }
 
   var body: some View {
@@ -41,7 +55,7 @@ private struct ComposerWorkflowContent: View {
       availableHeight: availableHeight,
       header: OkouSuggestionHeader(
         title: title,
-        dismissLabel: suggestions.projectID == nil ? "Dismiss Workflow suggestions" : "Dismiss",
+        dismissLabel: dismissLabel,
         dismissIdentifier: "dismiss-workflows",
         dismiss: suggestions.dismiss)
     ) { height in
@@ -54,7 +68,11 @@ private struct ComposerWorkflowContent: View {
   private func content(maximumHeight: CGFloat) -> some View {
     switch results {
     case .loading:
-      OkouLoadingRow("Loading Workflows…").padding(.horizontal, OkouSpace.lg)
+      OkouLoadingRow(
+        asSkills
+          ? "\(String(localized: "Loading skills…", table: "ComposerSkills"))"
+          : "Loading Workflows…"
+      ).padding(.horizontal, OkouSpace.lg)
     case .hasError(let error):
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         Text(error.localizedDescription).font(.okou(.caption)).foregroundStyle(
@@ -70,7 +88,12 @@ private struct ComposerWorkflowContent: View {
             suggestions.reload()
           } label: {
             switch missing {
-            case .workflows: Text("Retry Workflows")
+            case .workflows:
+              if asSkills {
+                Text("Retry Okou skills", tableName: "ComposerSkills")
+              } else {
+                Text("Retry Workflows")
+              }
             case .skills: Text("Retry skills", tableName: "ComposerSkills")
             }
           }
@@ -110,9 +133,17 @@ private struct ComposerWorkflowContent: View {
     switch candidate {
     case .workflow(let workflow):
       title = workflow.displayName ?? workflow.name
-      kind =
-        suggestions.projectID == nil ? nil : String(localized: "Workflow", table: "ComposerSkills")
-      hint = String(localized: "Inserts this Workflow into your message")
+      if asSkills {
+        kind =
+          suggestions.projectID == nil
+          ? nil : String(localized: "Okou skill", table: "ComposerSkills")
+        hint = String(localized: "Insert skill", table: "ComposerSkills")
+      } else {
+        kind =
+          suggestions.projectID == nil
+          ? nil : String(localized: "Workflow", table: "ComposerSkills")
+        hint = String(localized: "Inserts this Workflow into your message")
+      }
     case .skill(let skill, _):
       title = skill.name
       kind =

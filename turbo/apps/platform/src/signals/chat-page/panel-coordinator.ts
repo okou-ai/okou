@@ -12,6 +12,7 @@ import { galleryImageId } from "./image-gallery.ts";
 import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
+import { projects$ } from "../projects/projects.ts";
 import { thisMac$ } from "../desktop-computer.ts";
 import { nodePanel, type NodeTab } from "../remote-node.ts";
 import { command, computed } from "ccstate";
@@ -213,11 +214,6 @@ export const openQueuePanel$ = command(({ set }) => {
   set(updatePanelParams$, panelParams({ type: "queue" }));
 });
 
-export const openProjectGit$ = command(({ set }, projectId: string) => {
-  set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "local", projectId }));
-});
-
 export const openThreadComputers$ = command(
   ({ set }, threadId: string | null) => {
     set(prepareNarrowPanelScroll$);
@@ -334,6 +330,19 @@ export const openThreadRemote$ = command(
     }
   },
 );
+
+export const openProjectGit$ = command(({ get, set }, projectId: string) => {
+  const project = get(projects$).find((item) => {
+    return item.id === projectId;
+  });
+  if (project?.connectionId && project.path) {
+    set(openThreadRemote$, undefined, {
+      type: "project",
+      connectionId: project.connectionId,
+      projectId,
+    });
+  }
+});
 
 export const openThreadBrowserSession$ = command(
   ({ set }, threadId: string) => {
