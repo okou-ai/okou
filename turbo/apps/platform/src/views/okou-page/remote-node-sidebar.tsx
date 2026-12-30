@@ -1,4 +1,4 @@
-import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 import { panelRouteParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
@@ -667,7 +667,7 @@ function NodeControls({
 }
 
 function NodePanel({ connectionId, onClose }: SidebarProps) {
-  const unified = useGet(desktopWorkspaceMode$);
+  const unified = useGet(workspaceModeEnabled$);
   const node = useNode(connectionId);
   const { title, terminal, desktop, agent, device, native } = node;
   const requested = useGet(nodePanel.tab$);
