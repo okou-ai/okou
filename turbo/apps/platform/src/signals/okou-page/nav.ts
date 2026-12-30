@@ -129,10 +129,10 @@ export const workspaceNewChatOptions$ = computed((get) => {
   if (!get(desktopWorkspaceMode$)) {
     return undefined;
   }
-  return {
-    panel: get(panelRouteParams$),
-    searchParams: get(sidebarSearchParams$),
-  };
+  // Keep the chosen directory and filters, but reveal the composer behind the drawer.
+  const searchParams = new URLSearchParams(get(sidebarSearchParams$));
+  searchParams.delete("sb_open");
+  return { panel: get(panelRouteParams$), searchParams };
 });
 
 // Only the original rail returns to a remembered page.

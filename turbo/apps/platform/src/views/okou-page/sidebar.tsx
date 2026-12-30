@@ -1,5 +1,6 @@
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
@@ -10,6 +11,7 @@ import {
   LayoutGrid,
   Package,
   Route,
+  PanelLeft,
   PanelLeftClose,
   Plug,
   Search,
@@ -353,6 +355,8 @@ export function ThreeColumnChatListToggle({
   drawer?: boolean;
 }) {
   const onToggle = useSet(toggleSidebarOff$);
+  const unified = useGet(desktopWorkspaceMode$);
+  const Icon = unified ? PanelLeft : PanelLeftClose;
   const page = useGet(pageSignal$);
 
   return (
@@ -370,11 +374,11 @@ export function ThreeColumnChatListToggle({
       size={size}
       iconSize="md"
     >
-      <PanelLeftClose
+      <Icon
         size={18}
         className={cn(
           "transition-transform duration-200",
-          hidden && "rotate-180",
+          hidden && !unified && "rotate-180",
         )}
       />
     </Button>
@@ -644,12 +648,17 @@ export function SidebarReveal() {
     return $.appShell.sidebar.workspace.open;
   });
   return (
-    <>
+    <div
+      className={cn(
+        "mr-2 flex shrink-0 items-center gap-1",
+        !hidden && "workspace-wide:hidden",
+      )}
+    >
       {split && (
         <ThreeColumnChatListToggle
           hidden
           drawer
-          className="mr-2 workspace-wide:hidden"
+          className="workspace-wide:hidden"
           showTooltip
           aria-label={label}
         />
@@ -657,12 +666,13 @@ export function SidebarReveal() {
       {hidden && (
         <ThreeColumnChatListToggle
           hidden
-          className={cn("mr-2", split && "max-workspace-wide:hidden")}
+          className={split ? "max-workspace-wide:hidden" : undefined}
           showTooltip
           aria-label={label}
         />
       )}
-    </>
+      <WorkspaceCreateMenu />
+    </div>
   );
 }
 

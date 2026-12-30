@@ -145,8 +145,12 @@
       "showChatList": "Chatliste anzeigen",
       "workspace": {
         "attention": "Aktion erforderlich",
+        "createMenu": "Weitere Optionen zum Erstellen",
         "earlier": "Früher",
         "hide": "Seitenleiste ausblenden",
+        "newConnector": "Neuer Konnektor",
+        "newDevice": "Neues Gerät",
+        "newProject": "Neues Projekt",
         "notConnected": "Nicht verbunden",
         "open": "Seitenleiste einblenden",
         "openInNewTab": "In neuem Tab öffnen",

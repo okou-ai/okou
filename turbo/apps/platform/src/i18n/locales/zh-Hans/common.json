@@ -145,8 +145,12 @@
       "showChatList": "显示聊天列表",
       "workspace": {
         "attention": "需要处理",
+        "createMenu": "更多新建选项",
         "earlier": "更早",
         "hide": "收起侧边栏",
+        "newConnector": "新建连接器",
+        "newDevice": "添加设备",
+        "newProject": "新建项目",
         "notConnected": "未连接",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",

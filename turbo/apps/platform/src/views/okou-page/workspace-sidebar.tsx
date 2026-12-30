@@ -45,7 +45,7 @@ import {
   sidebarSection$,
 } from "../../signals/route.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
-import { ProjectCreateButton } from "../projects/project-row.tsx";
+import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
@@ -382,8 +382,12 @@ export function WorkspaceSidebar() {
       data-testid={section === "chats" ? "chat-list-column" : undefined}
       className="flex h-full min-w-0 flex-1 flex-col bg-workspace-canvas-recessed text-nav-copy mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
-        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
+      <div
+        className={cn(
+          "flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
+        )}
+      >
         <ThreeColumnChatListToggle
           hidden={false}
           showTooltip
@@ -391,27 +395,19 @@ export function WorkspaceSidebar() {
             return $.appShell.sidebar.workspace.hide;
           })}
         />
+        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
+        <WorkspaceCreateMenu />
       </div>
       <div className="px-3">
         <SidebarSearch section={section} />
       </div>
       <div className="@container flex shrink-0 items-center justify-between gap-1 px-2 py-2">
         <SidebarSwitches />
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
-            section === "chats" ? "w-16" : "w-8",
-          )}
-        >
-          {section === "chats" ? (
-            <>
-              <ProjectCreateButton />
-              <ChatThreadsListMenu />
-            </>
-          ) : (
-            <DirectoryFilters section={section} />
-          )}
-        </div>
+        {section === "chats" ? (
+          <ChatThreadsListMenu />
+        ) : (
+          <DirectoryFilters section={section} />
+        )}
       </div>
       {section === "chats" ? (
         <>

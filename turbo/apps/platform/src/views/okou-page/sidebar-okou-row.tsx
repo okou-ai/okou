@@ -7,7 +7,6 @@ import {
   agentChatPageActive$,
 } from "../../signals/active-route.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { workspaceNewChatOptions$ } from "../../signals/okou-page/nav.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import { Link } from "../router/link.tsx";
 import {
@@ -51,7 +50,6 @@ function RestingShortcutHint({ label }: { label: string | null }) {
 /** New chat leads the conversation list; suggestions have their own entry. */
 export function OkouChatListRow() {
   const active = useGet(agentChatPageActive$);
-  const options = useGet(workspaceNewChatOptions$);
   const { t } = useTranslation();
 
   const newChat = GLOBAL_KEYBOARD_SHORTCUTS.newChat;
@@ -59,7 +57,6 @@ export function OkouChatListRow() {
   return (
     <Link
       pathname={ROUTES.home}
-      options={options}
       aria-current={active ? "page" : undefined}
       aria-keyshortcuts={newChat.ariaKeyShortcuts}
       className={cn(

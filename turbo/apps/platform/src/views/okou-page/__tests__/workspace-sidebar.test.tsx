@@ -21,6 +21,7 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
 import {
@@ -157,6 +158,8 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   ).resolves.toBeInTheDocument();
   expect(screen.getByTestId("chat-list-column")).toBeInTheDocument();
   expect(screen.queryByPlaceholderText("Search devices")).toBeNull();
+  expect(queryFastControl("button", "More creation options")).toBeNull();
+  await expect(button("Create Project")).resolves.toBeInTheDocument();
   expect(within(panel()).queryByText("GitHub")).toBeNull();
   const editor = await findComposerEditor();
   expect(fireEvent.keyDown(editor, { key: "k", ctrlKey: true })).toBeTruthy();
@@ -182,6 +185,56 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   expect(
     within(panel()).getByRole("heading", { name: "GitHub" }),
   ).toBeInTheDocument();
+});
+
+test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  await openWorkspace(threadPath);
+  const sidebar = await screen.findByTestId("chat-list-column");
+  expect(within(sidebar).queryByText("New chat")).toBeNull();
+  expect(queryFastControl("button", "Create Project", sidebar)).toBeNull();
+  click(await button("More creation options"));
+  const menu = await screen.findByRole("menu");
+  await expect(
+    findFastControl("menuitem", /^New chat/, menu),
+  ).resolves.toHaveTextContent("⌘N");
+  const project = await findFastControl("menuitem", /^New project/, menu);
+  expect(project).toHaveTextContent("⌘⇧N");
+  click(project);
+  await expect(
+    screen.findByRole("dialog", { name: "Create Project" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("New chat from the browser menu preserves directory search and only advertises available shortcuts", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  const search = "?sb_type=devices&sb_search=Spare";
+  await openWorkspace(threadPath + search);
+  click(await button("More creation options"));
+  const menu = await screen.findByRole("menu");
+  const chat = await findFastControl("menuitem", /^New chat/, menu);
+  expect(chat).toHaveTextContent("⌘⇧O");
+  await expect(
+    findFastControl("menuitem", "New project", menu),
+  ).resolves.not.toHaveAttribute("aria-keyshortcuts");
+  click(chat);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + search);
+  });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+});
+
+test("A collapsed sidebar still offers device setup without leaving the conversation", async () => {
+  await openWorkspace(threadPath);
+  click(await button("Hide sidebar"));
+  await button("Show sidebar");
+  click(await button("More creation options"));
+  click(await findFastControl("menuitem", "New device"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect device" }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
 });
 
 test("Command-Shift-O from Skills starts a fresh chat with the current directory and panel", async () => {
@@ -254,7 +307,7 @@ test("Switching directories preserves the draft editor, project actions and pinn
     selector: '[data-testid="chat-thread-header-title"]',
   });
   await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
-  await expect(button("Create Project")).resolves.toBeInTheDocument();
+  await expect(button("More creation options")).resolves.toBeInTheDocument();
   click(await button("Connector"));
   const search = await screen.findByPlaceholderText("Search connectors");
   await fill(search, "git");
@@ -408,6 +461,21 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
+});
+
+test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {
+  const query = "?sb_type=devices&pnl_type=connector&pnl_connectorSlug=github";
+  await openWorkspace(threadPath + query);
+  await within(panel()).findByRole("heading", { name: "GitHub" });
+  click(await button("Show sidebar"));
+  const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
+  const link = await findFastControl("link", "New chat", drawer);
+  expect(link).toHaveAttribute("href", "/" + query);
+  click(link);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + query);
+    expect(drawer).not.toBeInTheDocument();
+  });
 });
 
 test("The sidebar can be reopened without the rail, including over a split chat and panel", async () => {
@@ -597,31 +665,42 @@ test("Only pinning lets a connector follow a different chat", async () => {
   expect(queryFastControl("button", "Connect GitHub")).toBeNull();
 });
 
-test("Creating a custom connector opens it beside the current editor without changing the main page filters", async () => {
-  const page = workspacePage(threadPath + "?sb_type=connectors");
-  mockCustomConnectorStory(context);
-  await setupPage(page);
-  await fill(await findComposerEditor(), "Review the release draft");
-  await button("GitHub");
-  click(await button("New custom connector"));
-  const form = await screen.findByRole("dialog", {
-    name: "New custom connector",
-  });
-  await fill(within(form).getByPlaceholderText("Acme API"), "Product catalog");
-  await fill(
-    within(form).getByPlaceholderText("https://api.acme.com/v1/"),
-    "https://products.example.test/",
-  );
-  await chooseConnectorAuthentication(form, "No authentication");
-  click(await findFastControl("button", "Create", form));
-  await within(panel()).findByRole("heading", { name: "Product catalog" });
-  expect(location.pathname).toBe(threadPath);
-  expect(query().has("scope")).toBeFalsy();
-  expect(query().get("sb_type")).toBe("connectors");
-  await expect(findComposerEditor()).resolves.toHaveTextContent(
-    "Review the release draft",
-  );
-});
+test.each(["menu", "directory"])(
+  "Creating a custom connector from the %s opens it beside the current editor without changing the main page filters",
+  async (entry) => {
+    const page = workspacePage(threadPath + "?sb_type=connectors");
+    mockCustomConnectorStory(context);
+    await setupPage(page);
+    await fill(await findComposerEditor(), "Review the release draft");
+    await button("GitHub");
+    if (entry === "menu") {
+      click(await button("More creation options"));
+      click(await findFastControl("menuitem", "New connector"));
+    } else {
+      click(await button("New custom connector"));
+    }
+    const form = await screen.findByRole("dialog", {
+      name: "New custom connector",
+    });
+    await fill(
+      within(form).getByPlaceholderText("Acme API"),
+      "Product catalog",
+    );
+    await fill(
+      within(form).getByPlaceholderText("https://api.acme.com/v1/"),
+      "https://products.example.test/",
+    );
+    await chooseConnectorAuthentication(form, "No authentication");
+    click(await findFastControl("button", "Create", form));
+    await within(panel()).findByRole("heading", { name: "Product catalog" });
+    expect(location.pathname).toBe(threadPath);
+    expect(query().has("scope")).toBeFalsy();
+    expect(query().get("sb_type")).toBe("connectors");
+    await expect(findComposerEditor()).resolves.toHaveTextContent(
+      "Review the release draft",
+    );
+  },
+);
 
 test("A connected service manages permissions in the panel and cancelling returns to its details", async () => {
   const gmail = catalogConnectorFixture("gmail", "Gmail", {

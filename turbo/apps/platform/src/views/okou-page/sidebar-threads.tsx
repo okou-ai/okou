@@ -102,6 +102,7 @@ import {
 } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 import type { SidebarChatThreadItemSignals } from "../../signals/chat-page/sidebar-chat-thread-item.ts";
 import { HoverScrollTitle } from "./hover-scroll-title.tsx";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { ForYouChatListRow, OkouChatListRow } from "./sidebar-okou-row.tsx";
 import { useTitleReveal } from "./use-title-reveal.ts";
 import { canOpenSideChat$ } from "../../signals/chat-page/chat-thread-pane-navigation.ts";
@@ -1717,12 +1718,11 @@ export function ChatThreadsSection({
   scrollSignals: SidebarChatThreadScrollSignals;
   contentClassName: string;
 }) {
+  const unified = useGet(desktopWorkspaceMode$);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Okou's entry leads the list and stays outside its scroll viewport,
-          whose virtual rows start at the viewport's top. */}
       <div className={cn("flex flex-col gap-1 empty:hidden", contentClassName)}>
-        <OkouChatListRow />
+        {!unified && <OkouChatListRow />}
         <ForYouChatListRow />
       </div>
       <ChatThreadsContent

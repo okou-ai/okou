@@ -146,8 +146,12 @@
       "showChatList": "Mostrar lista de chats",
       "workspace": {
         "attention": "Requiere atención",
+        "createMenu": "Más opciones de creación",
         "earlier": "Anteriores",
         "hide": "Ocultar barra lateral",
+        "newConnector": "Nuevo conector",
+        "newDevice": "Nuevo dispositivo",
+        "newProject": "Nuevo proyecto",
         "notConnected": "Sin conectar",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",

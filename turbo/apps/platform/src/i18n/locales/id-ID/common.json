@@ -145,8 +145,12 @@
       "showChatList": "Tampilkan daftar chat",
       "workspace": {
         "attention": "Perlu perhatian",
+        "createMenu": "Opsi pembuatan lainnya",
         "earlier": "Sebelumnya",
         "hide": "Sembunyikan bilah sisi",
+        "newConnector": "Konektor baru",
+        "newDevice": "Perangkat baru",
+        "newProject": "Proyek baru",
         "notConnected": "Tidak terhubung",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",

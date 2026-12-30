@@ -145,8 +145,12 @@
       "showChatList": "チャットリストを表示",
       "workspace": {
         "attention": "要確認",
+        "createMenu": "その他の作成オプション",
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
+        "newConnector": "新しいコネクタ",
+        "newDevice": "新しいデバイス",
+        "newProject": "新しいプロジェクト",
         "notConnected": "未接続",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",

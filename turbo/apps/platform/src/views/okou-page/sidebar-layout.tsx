@@ -669,7 +669,7 @@ function PageLayout({
       {activeRoute !== "chat" &&
         activeRoute !== "home" &&
         activeRoute !== "project" && (
-          <div className="shrink-0 empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&_button]:mx-3 [&_button]:mt-2">
+          <div className="shrink-0 empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3 [&>div]:mt-2">
             <SidebarReveal />
           </div>
         )}

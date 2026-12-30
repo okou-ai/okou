@@ -134,10 +134,16 @@ export function AddNodeDialog({
           return $.computers.connect;
         })}
       </DialogTrigger>
-      <DialogContent maxWidth={560}>
-        <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
-      </DialogContent>
+      <AddNodeDialogContent />
     </Dialog>
+  );
+}
+
+export function AddNodeDialogContent() {
+  return (
+    <DialogContent maxWidth={560}>
+      <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
+    </DialogContent>
   );
 }
 
