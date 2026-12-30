@@ -301,7 +301,7 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
         val reads = EntryReads(auth)
         reads.memberships.onRetry = { listOf(single) }
         reads.invitations.onRetry = { attempt ->
-            if (attempt <= 3) throw httpError(503)
+            if (attempt <= 4) throw httpError(503)
             emptyList()
         }
         auth.signOutAction = { throw httpError(503) }
@@ -312,12 +312,18 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             val unavailable = model.uiState.value
             assertEquals(SessionStage.Unavailable, unavailable.stage)
 
+            // Failed sign-out pauses and resumes the entry retry loop; attempt 4 fails and keeps
+            // Unavailable with the SignOut error visible while waiting in backoff.
             runStep { model.signOut(unavailable.generation) }
+            assertEquals(4, reads.invitations.attempts)
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertEquals(SessionEntryFailure.SignOut, model.uiState.value.entryFailure)
+            assertTrue(model.uiState.value.entryReadFailed)
+            assertTrue(model.uiState.value.retrying)
 
             runStep { model.retry(model.uiState.value.generation) }
             assertNull(model.uiState.value.entryFailure)
-            reads.assertAttempts(4)
+            assertEquals(5, reads.invitations.attempts)
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertEquals(single.id, model.uiState.value.ready?.identity?.workspaceId)
         }
