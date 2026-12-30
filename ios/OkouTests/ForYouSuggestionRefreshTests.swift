@@ -8,6 +8,8 @@ import XCTest
 
 @MainActor
 final class ForYouSuggestionRefreshTests: XCTestCase {
+  private let sendError = ChatError.sendUncertain("Unknown delivery").localizedDescription
+
   private func open(
     _ api: SuggestionRefreshAPI, failSend: Bool = false,
     sending: @escaping @Sendable () async -> Void = {}
@@ -147,7 +149,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
       XCTAssertFalse(opened)
     }
     XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertEqual(feed.error, "Unknown delivery")
+    XCTAssertEqual(feed.error, sendError)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
     XCTAssertEqual(try service.sentEvents().count, 1)
     XCTAssertTrue(api.consumes.isEmpty)
@@ -207,7 +209,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
     }
     XCTAssertEqual(feed.current?.id, card.id)
     XCTAssertTrue(feed.direction === editor)
-    XCTAssertEqual(feed.error, "Unknown delivery")
+    XCTAssertEqual(feed.error, sendError)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
     XCTAssertEqual(try service.sentEvents().count, 1)
 
@@ -265,7 +267,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
     let opened = await chooseResult
     XCTAssertFalse(opened)
     XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertEqual(feed.error, "Unknown delivery")
+    XCTAssertEqual(feed.error, sendError)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
     XCTAssertEqual(try service.sentEvents().count, 1)
 
