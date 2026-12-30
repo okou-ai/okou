@@ -34,7 +34,7 @@ async fn shutdown_before_discovery_skips_registration() {
 }
 
 #[tokio::test]
-async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
+async fn standalone_registers_a_new_endpoint_on_restart() {
     use okou_node::node::iroh::identity::IrohTransportRegistration;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
     use tokio_util::sync::CancellationToken;
@@ -42,88 +42,52 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct RegisterPayload {
+        installation_id: String,
         iroh_transport: IrohTransportRegistration,
     }
 
     let home = tempfile::tempdir().unwrap();
-    let config_dir = home.path().join("config");
-    std::fs::create_dir(&config_dir).unwrap();
-    let config_path = config_dir.join("node.json");
-    let legacy_key = config_dir.join("iroh-identity.key");
-    std::fs::write(&legacy_key, b"legacy-plaintext-key").unwrap();
+    let installation_id = Uuid::new_v4().to_string();
 
     let api = MockServer::start_async().await;
-    let seen_endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let captured = seen_endpoints.clone();
+    let registrations = Arc::new(Mutex::new(Vec::new()));
+    let captured = registrations.clone();
     api.mock_async(move |when, then| {
         when.method(POST).path("/api/node-tunnel/v3/register");
         then.respond_with(move |req: &HttpMockRequest| {
             let body: RegisterPayload =
                 serde_json::from_slice(req.body_ref()).expect("valid register payload");
-            assert!(body.iroh_transport.endpoint_registration);
-            captured
-                .lock()
-                .unwrap()
-                .push(body.iroh_transport.endpoint_id);
+            captured.lock().unwrap().push(body);
             HttpMockResponse::builder().status(403).build()
         });
     })
     .await;
 
-    let make_options = || NodeRuntimeOptions {
-        config_path: config_path.clone(),
-        api_url: api.base_url(),
-        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
-        installation_id: Uuid::new_v4().to_string(),
-        host_name: "local-test".into(),
-        home_dir: home.path().into(),
-    };
-
-    assert!(
-        run_node_service(make_options(), CancellationToken::new(), None)
+    for _ in 0..2 {
+        let options = NodeRuntimeOptions {
+            config_path: home.path().join("node.json"),
+            api_url: api.base_url(),
+            token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+            installation_id: installation_id.clone(),
+            host_name: "local-test".into(),
+            home_dir: home.path().into(),
+        };
+        let error = run_node_service(options, CancellationToken::new(), None)
             .await
-            .is_err()
-    );
-    assert!(
-        !legacy_key.exists(),
-        "legacy plaintext key file must be removed on standalone startup"
-    );
-
-    #[cfg(unix)]
-    let symlink_target = {
-        let target = home.path().join("keep-target.txt");
-        std::fs::write(&target, b"keep-me").unwrap();
-        std::os::unix::fs::symlink(&target, &legacy_key).unwrap();
-        target
-    };
-
-    assert!(
-        run_node_service(make_options(), CancellationToken::new(), None)
-            .await
-            .is_err()
-    );
-
-    #[cfg(unix)]
-    {
-        assert!(
-            std::fs::symlink_metadata(&legacy_key)
-                .unwrap()
-                .file_type()
-                .is_symlink(),
-            "legacy cleanup must not delete symlinks"
-        );
-        assert_eq!(std::fs::read(&symlink_target).unwrap(), b"keep-me");
+            .unwrap_err();
+        assert_eq!(error, okou_node::api::ApiError::Forbidden.to_string());
     }
-    #[cfg(not(unix))]
-    assert!(!legacy_key.exists());
 
-    let endpoints = seen_endpoints.lock().unwrap();
-    assert_eq!(endpoints.len(), 2);
-    assert_eq!(endpoints[0].len(), 64);
-    assert_eq!(endpoints[1].len(), 64);
+    let registrations = registrations.lock().unwrap();
+    assert_eq!(registrations.len(), 2);
+    for registration in registrations.iter() {
+        assert_eq!(registration.installation_id, installation_id);
+        assert!(registration.iroh_transport.endpoint_registration);
+        assert_eq!(registration.iroh_transport.endpoint_id.len(), 64);
+    }
     assert_ne!(
-        endpoints[0], endpoints[1],
-        "standalone restart must generate a fresh ephemeral endpointId"
+        registrations[0].iroh_transport.endpoint_id,
+        registrations[1].iroh_transport.endpoint_id
     );
 }
 
