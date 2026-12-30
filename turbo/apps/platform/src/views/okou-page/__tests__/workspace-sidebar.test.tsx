@@ -24,6 +24,7 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
 import {
@@ -199,6 +200,7 @@ function panel() {
 }
 
 test("The original rail and chat list stay in place when the sidebar beta is disabled", async () => {
+  desktop();
   await openWorkspace(
     threadPath + "?sb_type=devices&pnl_type=device&pnl_deviceId=" + spareId,
     false,
@@ -210,6 +212,7 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   expect(screen.queryByPlaceholderText("Search devices")).toBeNull();
   expect(within(panel()).queryByText("Spare Mac")).toBeNull();
   const editor = await findComposerEditor();
+  expect(fireEvent.keyDown(editor, { key: "3", ctrlKey: true })).toBeTruthy();
   expect(fireEvent.keyDown(editor, { key: "k", ctrlKey: true })).toBeTruthy();
   fireEvent.keyDown(editor, { key: "F", ctrlKey: true, shiftKey: true });
   await expect(
@@ -366,10 +369,61 @@ test("The sidebar and keyboard help advertise the same workspace search shortcut
   ).toHaveTextContent(/Ctrl\s*k/i);
 });
 
+test.each([
+  ["Macintosh; Intel Mac OS X", "Meta", "⌘2"],
+  ["Windows NT 10.0; Win64; x64", "Control", "Ctrl+2"],
+  ["X11; Linux x86_64", "Control", "Ctrl+2"],
+])(
+  "Electron switches sidebar sections by position on %s",
+  async (os, modifier, hint) => {
+    context.mocks.browser.userAgent(`Mozilla/5.0 (${os}) Electron/45.0`);
+    desktop();
+    await openWorkspace(threadPath);
+    const user = userEvent.setup({ delay: null });
+    const device = await button("Device");
+    expect(device).toHaveAttribute("aria-keyshortcuts", `${modifier}+2 Alt+2`);
+    await user.hover(device);
+    await screen.findByRole("tooltip", { name: "Device " + hint });
+    const editor = await findComposerEditor();
+    await fill(editor, "Unsent draft");
+    await user.click(editor);
+    await user.keyboard(`{${modifier}>}2{/${modifier}}`);
+    await button("Build Mac");
+    await user.click(screen.getByPlaceholderText("Search devices"));
+    await user.keyboard(`{${modifier}>}3{/${modifier}}`);
+    await button("GitHub");
+    await user.keyboard(`{${modifier}>}4{/${modifier}}`);
+    await button("Release.txt");
+    await user.keyboard(`{${modifier}>}1{/${modifier}}`);
+    await button("Search chats");
+    expect(location.pathname).toBe(threadPath);
+    await expect(findComposerEditor()).resolves.toHaveTextContent(
+      "Unsent draft",
+    );
+  },
+);
+
+test("The standalone PWA keeps Ctrl+2 for the second chat", async () => {
+  const page = workspacePage(threadPath);
+  context.mocks.browser.matchMedia((query) => {
+    return (
+      query.includes("min-width") || query === "(display-mode: standalone)"
+    );
+  });
+  await setupPage(page);
+  await findFastControl("link", "Release notes");
+  fireEvent.keyDown(document, { key: "2", ctrlKey: true });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + next.id);
+  });
+  await button("Search chats");
+});
+
 test("Section shortcuts and arrow keys retain keyboard navigation", async () => {
   await openWorkspace(threadPath);
   const chats = await button("Okou");
   chats.focus();
+  expect(fireEvent.keyDown(chats, { key: "2", ctrlKey: true })).toBeTruthy();
   fireEvent.keyDown(chats, { key: "ArrowRight", altKey: true });
   expect(chats).toHaveAttribute("aria-pressed", "true");
   fireEvent.keyDown(chats, { key: "ArrowRight" });

@@ -7,6 +7,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Kbd,
+  TooltipHint,
+  getShortcutLabel,
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
@@ -21,6 +23,8 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IN_VITEST } from "../../env.ts";
+import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
@@ -106,9 +110,9 @@ function SidebarSwitches() {
       {sidebarSections.map((key, index) => {
         const Icon = icons[key];
         const selected = section === key;
-        return (
+        const shortcut = sidebarSectionShortcuts(index);
+        const trigger = (
           <Button
-            key={key}
             type="button"
             variant="quiet"
             size="sm"
@@ -122,9 +126,7 @@ function SidebarSwitches() {
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
-            aria-keyshortcuts={"Alt+" + String(index + 1)}
-            showTooltip
-            tooltipSide="bottom"
+            aria-keyshortcuts={shortcut.ariaKeyShortcuts}
             onKeyDown={(event) => {
               if (
                 event.altKey ||
@@ -170,6 +172,22 @@ function SidebarSwitches() {
               {labels[key]}
             </span>
           </Button>
+        );
+        return (
+          <TooltipHint
+            key={key}
+            render={trigger}
+            side="bottom"
+            role="tooltip"
+            delay={IN_VITEST ? 0 : 200}
+          >
+            {labels[key]}
+            {shortcut.desktop && (
+              <kbd className="ms-2 font-sans opacity-70">
+                {getShortcutLabel(shortcut.desktop)}
+              </kbd>
+            )}
+          </TooltipHint>
         );
       })}
     </nav>
