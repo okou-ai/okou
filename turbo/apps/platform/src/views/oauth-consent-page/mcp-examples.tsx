@@ -116,53 +116,6 @@ function useExampleCopy(id: McpExampleId) {
   }
 }
 
-function getExampleTheme(id: McpExampleId) {
-  switch (id) {
-    case "computer": {
-      return {
-        tabActive:
-          "data-active:bg-amber-100/80 dark:data-active:bg-amber-500/20",
-        progressTrack: "bg-amber-500/20 dark:bg-amber-400/20",
-        progressFill: "bg-amber-500 dark:bg-amber-400",
-        stage:
-          "bg-[linear-gradient(145deg,#fff5e6_0%,#fdf9f4_55%,#fff8ee_100%)] dark:bg-none dark:bg-amber-500/10",
-        dot: "text-amber-600/55 dark:text-amber-400/55",
-      };
-    }
-    case "agents": {
-      return {
-        tabActive: "data-active:bg-blue-100/80 dark:data-active:bg-blue-500/20",
-        progressTrack: "bg-blue-500/20 dark:bg-blue-400/20",
-        progressFill: "bg-blue-500 dark:bg-blue-400",
-        stage:
-          "bg-[linear-gradient(145deg,#ecf4ff_0%,#f7fafe_55%,#f0f6ff_100%)] dark:bg-none dark:bg-blue-500/10",
-        dot: "text-blue-500/55 dark:text-blue-400/55",
-      };
-    }
-    case "files": {
-      return {
-        tabActive:
-          "data-active:bg-emerald-100/80 dark:data-active:bg-emerald-500/20",
-        progressTrack: "bg-emerald-600/20 dark:bg-emerald-400/20",
-        progressFill: "bg-emerald-600 dark:bg-emerald-400",
-        stage:
-          "bg-[linear-gradient(145deg,#ecf7f0_0%,#f6fbf8_55%,#eff8f2_100%)] dark:bg-none dark:bg-emerald-500/10",
-        dot: "text-emerald-600/55 dark:text-emerald-400/55",
-      };
-    }
-    case "apps": {
-      return {
-        tabActive: "data-active:bg-rose-100/80 dark:data-active:bg-rose-500/20",
-        progressTrack: "bg-rose-500/20 dark:bg-rose-400/20",
-        progressFill: "bg-rose-500 dark:bg-rose-400",
-        stage:
-          "bg-[linear-gradient(145deg,#fdeeef_0%,#fdf7f7_55%,#fef0f1_100%)] dark:bg-none dark:bg-rose-500/10",
-        dot: "text-rose-500/55 dark:text-rose-400/55",
-      };
-    }
-  }
-}
-
 function isMcpExampleId(value: unknown): value is McpExampleId {
   return (
     typeof value === "string" &&
@@ -224,7 +177,7 @@ export function McpExamples({
           </h1>
           <TabsList
             variant="plain"
-            className="inline-flex h-auto w-fit max-w-full flex-wrap justify-start gap-1.5 @max-xs:grid @max-xs:w-full @max-xs:grid-cols-2"
+            className="inline-flex h-auto w-fit max-w-full flex-wrap justify-start gap-1.5 @max-sm:grid @max-sm:w-full @max-sm:grid-cols-2"
             aria-label={t(($) => {
               return $.auth.mcp.examples;
             })}
@@ -264,31 +217,23 @@ function ExampleTabTrigger({
   readonly autoPlay: boolean;
   readonly onAdvance: () => void;
 }) {
-  const palette = getExampleTheme(id);
   const copy = useExampleCopy(id);
   return (
     <TabsTrigger
       value={id}
-      className={cn(
-        "relative h-auto min-h-9 min-w-0 overflow-hidden rounded-lg bg-muted px-3.5 py-1.5 text-sm font-medium whitespace-normal text-muted-foreground hover:bg-state-hover hover:text-foreground data-active:text-foreground",
-        palette.tabActive,
-      )}
+      className="relative h-auto min-h-9 min-w-0 overflow-hidden rounded-lg bg-gray-200/45 px-3.5 py-1.5 text-sm font-medium whitespace-normal text-muted-foreground hover:bg-gray-200/75 hover:text-foreground data-active:bg-gray-200 data-active:text-foreground dark:bg-muted/40 dark:hover:bg-muted/70 dark:data-active:bg-muted"
     >
       {copy.tab}
       {isActive && (
         <span
           aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0 h-0.5",
-            palette.progressTrack,
-          )}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-foreground/10"
         >
           <span
             key={`${id}-${autoPlay ? "auto" : "static"}`}
             onAnimationEnd={onAdvance}
             className={cn(
-              "block h-full w-full origin-left rounded-full",
-              palette.progressFill,
+              "block h-full w-full origin-left rounded-full bg-foreground/65",
               autoPlay &&
                 "motion-safe:animate-mcp-tab-progress group-hover/showcase:[animation-play-state:paused] group-focus-within/showcase:[animation-play-state:paused]",
             )}
@@ -308,22 +253,15 @@ function ExampleTabPanel({
   readonly client: string;
   readonly logo: string | undefined;
 }) {
-  const palette = getExampleTheme(id);
   const copy = useExampleCopy(id);
   return (
     <TabsContent value={id} className="min-w-0">
-      <div
-        className={cn(
-          "flex min-w-0 flex-col gap-6 rounded-surface border border-border/50 p-5 @sm:p-6",
-          palette.stage,
-        )}
-      >
+      <div className="flex min-w-0 flex-col gap-6 rounded-surface border border-border/60 bg-gray-200/55 p-5 @sm:p-6 dark:bg-muted/60">
         <McpIllustration
           client={client}
           logo={logo}
           example={id}
           target={copy.target}
-          dotClassName={palette.dot}
         />
         <ExamplePrompt client={client} prompt={copy.prompt} />
       </div>

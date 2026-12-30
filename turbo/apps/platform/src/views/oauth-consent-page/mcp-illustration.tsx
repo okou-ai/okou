@@ -60,13 +60,11 @@ export function McpIllustration({
   logo,
   example,
   target,
-  dotClassName,
 }: {
   readonly client: string;
   readonly logo: string | undefined;
   readonly example: McpExampleId;
   readonly target: string;
-  readonly dotClassName: string;
 }) {
   const { t } = useTranslation();
 
@@ -78,10 +76,7 @@ export function McpIllustration({
           fill="none"
           aria-hidden="true"
           preserveAspectRatio="none"
-          className={cn(
-            "pointer-events-none absolute inset-x-0 top-1.5 h-9 w-full",
-            dotClassName,
-          )}
+          className="pointer-events-none absolute inset-x-0 top-1.5 h-9 w-full text-muted-foreground/45"
         >
           <path
             d="M 122 19 Q 186 8, 240 16"
