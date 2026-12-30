@@ -270,6 +270,89 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
     }
 
     @Test
+    fun aQueuedDirectoryReadWaitsForTheBalanceRoleRetry() {
+        for (firstRequestFails in listOf(false, true)) {
+            withSettingsApi { api, _ ->
+                val service = CreditService(api.service)
+                val checks = mutableListOf<Long>()
+                var limited = false
+                val model =
+                    creditModel(api, service) {
+                        if (limited) {
+                            checks += testScheduler.currentTime
+                            if (checks.size == 1) throw httpError(429, retryAfter = 9)
+                        }
+                        true
+                    }
+                showAndRun(model, Dest.CreditBalance)
+                val directory = SuspendGate()
+                service.awaitDirectory = {
+                    if (service.directoryReads == 2) {
+                        directory.hold()
+                        if (firstRequestFails) throw httpError(503)
+                    }
+                }
+                completeOnExit(directory.release) {
+                    invalidate(billing)
+                    directory.started.await()
+                    service.profile = member.copy(firstName = "Alexandra")
+                    limited = true
+                    invalidate(resync)
+                }
+                advanceAndRun(4_000L)
+                assertEquals(member, model.creditBalance.state.value.orgMembers.value?.first())
+                assertEquals(2, service.directoryReads)
+                invalidate(resync)
+                advanceUntilIdle()
+
+                val state = model.creditBalance.state.value
+                assertEquals(listOf(0L, 9_000L), checks)
+                assertEachCount(3, service.directoryReads, service.billingReads)
+                assertEquals(service.profile, state.orgMembers.value?.first())
+                assertFalse(state.orgMembers.unavailable)
+                assertFalse(state.workspaceCredits.unavailable)
+            }
+        }
+    }
+
+    @Test
+    fun returningToBalanceSharesTheDirectoryRoleFailureUntilTheNextRefresh() =
+        withSettingsApi { api, _ ->
+            val service = CreditService(api.service)
+            val checks = mutableListOf<Long>()
+            var limited = false
+            val model =
+                creditModel(api, service) {
+                    if (limited) {
+                        checks += testScheduler.currentTime
+                        throw httpError(429, retryAfter = 9)
+                    }
+                    true
+                }
+            val balance = model.creditBalance.state
+            showAndRun(model, Dest.CreditBalance)
+            showAndRun(model, Dest.MemberCreditBalances)
+            limited = true
+            invalidate(resync)
+            advanceAndRun(1_000L)
+            showAndRun(model, Dest.CreditBalance)
+            advanceUntilIdle()
+
+            assertEquals(listOf(0L, 9_000L, 18_000L), checks)
+            assertEquals(1, service.billingReads)
+            assertTrue(balance.value.orgMembers.unavailable)
+            assertTrue(balance.value.workspaceCredits.unavailable)
+            assertNotNull(balance.value.refreshFailure)
+
+            limited = false
+            invalidate(resync)
+            assertEquals(2, service.billingReads)
+            assertFalse(balance.value.orgMembers.unavailable)
+            assertFalse(balance.value.workspaceCredits.unavailable)
+            assertNull(balance.value.refreshFailure)
+        }
+
+    @Test
     fun lastDirectoryFailureSharesTheBalanceRoleRetryBudget() {
         for (finishBalanceFirst in listOf(false, true)) {
             checkRoleRetries(listOf(6_000L, 15_000L, 24_000L), finishBalanceFirst)
