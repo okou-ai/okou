@@ -96,3 +96,31 @@ export function createNodeSubscription(
     },
   };
 }
+
+/** A stalled live stream can resume on demand. Failure to start it still rejects. */
+export async function consumeAgentContext(
+  opening: Promise<ReadableStream<Uint8Array>>,
+  signal: AbortSignal,
+  receive: (chunk: Uint8Array) => void,
+): Promise<"ended" | "timed-out"> {
+  const subscription = createNodeSubscription("svc:agent:context", signal);
+  const body = await subscription.open(opening);
+  signal.throwIfAborted();
+  try {
+    for await (const chunk of subscription.read(body)) {
+      signal.throwIfAborted();
+      receive(chunk);
+    }
+    return "ended";
+  } catch (error) {
+    if (
+      error instanceof NodeSubscriptionError &&
+      !error.diagnostics.owner_closed &&
+      error.diagnostics.phase === "streaming" &&
+      error.diagnostics.read_cause === "timeout"
+    ) {
+      return "timed-out";
+    }
+    throw error;
+  }
+}

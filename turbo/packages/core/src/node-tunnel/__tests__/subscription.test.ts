@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createNodeSubscription } from "../subscription";
+import { consumeAgentContext, createNodeSubscription } from "../subscription";
 
 it("reads diagnostics without native stream iteration and cancels on early exit", async () => {
   const frame = Uint8Array.of(1, 2);
@@ -50,6 +50,43 @@ it.each([false, true])(
     expect(body.locked).toBe(false);
   },
 );
+
+it("reports a diagnostics timeout before the first chunk", async () => {
+  const { signal } = new AbortController();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.error("iroh-wasm stream read error: timeout");
+    },
+  });
+  await expect(
+    consumeAgentContext(Promise.resolve(body), signal, () => {
+      throw new Error("Unexpected diagnostics chunk");
+    }),
+  ).rejects.toMatchObject({
+    name: "NodeSubscriptionError",
+    diagnostics: { phase: "first_chunk", read_cause: "timeout" },
+  });
+});
+
+it("preserves owner cancellation when the next diagnostics read times out", async () => {
+  const owner = new AbortController();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(Uint8Array.of(1));
+    },
+    pull(controller) {
+      controller.error("iroh-wasm stream read error: timeout");
+    },
+  });
+  await expect(
+    consumeAgentContext(Promise.resolve(body), owner.signal, () => {
+      owner.abort();
+    }),
+  ).rejects.toMatchObject({
+    name: "AbortError",
+    diagnostics: { phase: "streaming", owner_closed: true },
+  });
+});
 
 it("does not attach a peer's error chain to a failed subscription", async () => {
   const { signal } = new AbortController();

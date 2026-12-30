@@ -9,7 +9,7 @@ import {
 import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
 import { tryConnectBrowserSession } from "@okouai/tunnel-wasm";
-import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
+import { consumeAgentContext } from "@okouai/core/node-tunnel/subscription";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
@@ -135,7 +135,6 @@ const connect$ = command(
       return session.close("Run diagnostics stopped");
     };
     signal.addEventListener("abort", close, { once: true });
-    const subscription = createNodeSubscription(SERVICE, signal);
     const requestDiagnostics = async () => {
       const stream = await session.openStream(SERVICE, { signal });
       signal.throwIfAborted();
@@ -150,12 +149,9 @@ const connect$ = command(
     };
     let ended = false;
     const consume = async () => {
-      const body = await subscription.open(requestDiagnostics());
-      signal.throwIfAborted();
       const decoder = new TextDecoder();
       let pending = "";
-      for await (const value of subscription.read(body)) {
-        signal.throwIfAborted();
+      const receive = (value: Uint8Array) => {
         const lines = (pending + decoder.decode(value, { stream: true })).split(
           "\n",
         );
@@ -170,6 +166,15 @@ const connect$ = command(
           const frame: unknown = JSON.parse(line);
           set(receiveFrame$, liveRunDiagnosticsSchema.parse(frame));
         }
+      };
+      const result = await consumeAgentContext(
+        requestDiagnostics(),
+        signal,
+        receive,
+      );
+      if (result === "timed-out") {
+        L.warn("Live Run diagnostics stream timed out");
+        return;
       }
       ended = true;
     };

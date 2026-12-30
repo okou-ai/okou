@@ -49,7 +49,7 @@ export class TestNode implements NativeTunnelLink {
   readonly closed = new Promise<string>((resolve) => {
     this.settle = resolve;
   });
-  private readonly streams = new Set<(error: Error) => void>();
+  private readonly streams = new Set<(error: Error | string) => void>();
   private stopped = false;
   get streamCount() {
     return this.streams.size;
@@ -75,6 +75,11 @@ export class TestNode implements NativeTunnelLink {
     for (const abort of this.streams) abort(new Error(reason));
   }
 
+  // The browser WASM transport rejects pending reads with a string.
+  failReads(reason: string) {
+    for (const abort of this.streams) abort(reason);
+  }
+
   async open() {
     if (this.stopped) throw new Error("Node closed");
     const controllers: TransformStreamDefaultController<Uint8Array>[] = [];
@@ -92,9 +97,11 @@ export class TestNode implements NativeTunnelLink {
       callbacks.push(callback);
     };
     const control = !this.control;
-    const abort = (error: Error) => {
+    const abort = (error: Error | string) => {
       if (!this.streams.delete(abort)) return;
-      if (!control && !this.stopped) this.resets.push(error.message);
+      if (!control && !this.stopped) {
+        this.resets.push(typeof error === "string" ? error : error.message);
+      }
       for (const controller of controllers) controller.error(error);
       for (const callback of callbacks) callback();
     };

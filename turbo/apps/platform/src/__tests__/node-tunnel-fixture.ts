@@ -412,6 +412,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         node.close("Node offline");
       }
     },
+    failReads(reason: string) {
+      for (const node of active) {
+        node.failReads(reason);
+      }
+    },
     /** Session tickets that authorized the file streams, in order. */
     fsSessionTickets(): readonly string[] {
       return [...fsSessionTickets];

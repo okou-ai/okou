@@ -1311,6 +1311,37 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
   expect(screen.queryByText("Live updates paused")).toBeNull();
 });
 
+test("a streaming diagnostics timeout pauses live data and resumes on demand without a Sentry error", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const warnings = vi.spyOn(console, "warn");
+  const network = context.mocks.browser.networkState(true);
+  const { panel, send, node } = await openProgress(true);
+  send(speedSample(10));
+  await panel.findByText("10.0 t/s");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+
+  node.failReads("iroh-wasm stream read error: timeout");
+  await panel.findByText("Live updates paused");
+  await rail.findByText("Live updates paused");
+  expect(panel.queryByText("10.0 t/s")).toBeNull();
+  expect(rail.getByText("Read source")).toBeInTheDocument();
+  expect(node.activeConnections()).toBe(0);
+
+  network.changeTo(false);
+  network.changeTo(true);
+  await panel.findByRole("img", { name: "Output speed" });
+  await rail.findByText("Ada");
+  expect(screen.queryByText("Live updates paused")).toBeNull();
+  expect(reports).toHaveLength(0);
+  expect(warnings).toHaveBeenCalledWith(
+    "[W][RunDiagnostics]",
+    "Live Run diagnostics stream timed out",
+  );
+});
+
 test("a timeout while reconnecting replaces the pause notice in live statistics", async () => {
   const reports = captureDiagnosticsReports(dialTimeout.message);
   const network = context.mocks.browser.networkState(true);
