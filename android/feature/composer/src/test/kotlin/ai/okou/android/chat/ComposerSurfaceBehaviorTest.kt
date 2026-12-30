@@ -233,7 +233,7 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
             accept.performSemanticsAction(SemanticsActions.OnClick) { use ->
                 // The model is current but the native field still displays the empty draft.
                 model.edit(target, "Synced draft")
-                use()
+                assertTrue(use())
             }
             editor.assertTextEquals("Synced draft")
             accept.assertDoesNotExist()
@@ -249,7 +249,7 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
             val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
             accept.performSemanticsAction(SemanticsActions.OnClick) { use ->
                 host.followup = "New suggestion"
-                use()
+                assertTrue(use())
             }
             editor.assertTextEquals("")
             accept.assertIsDisplayed().performClick()
