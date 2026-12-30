@@ -43,6 +43,10 @@ export const GLOBAL_KEYBOARD_SHORTCUTS = {
     binding: "mod+shift+b",
     ariaKeyShortcuts: "Meta+Shift+B Control+Shift+B",
   },
+  togglePanelPin: {
+    binding: "mod+alt+s",
+    ariaKeyShortcuts: "Meta+Alt+S Control+Alt+S",
+  },
   toggleUnreadOnly: {
     binding: "mod+shift+u",
     ariaKeyShortcuts: "Meta+Shift+U Control+Shift+U",

@@ -232,7 +232,7 @@ test("The sidebar owns the directories while the pinned guide follows the curren
   await button("Device");
   await button("Artifact");
 
-  click(await button("Keep panel open when switching chats or pages"));
+  click(await button("Pin panel"));
   click(await findFastControl("link", "Launch checklist"));
   await findFastControl("button", "Cloud browser", panel());
   expect(panel()).not.toHaveTextContent("Open from the sidebar");
@@ -579,7 +579,7 @@ test("Only pinning lets a connector follow a different chat", async () => {
   await openWorkspace(
     threadPath + "?sb_type=devices&pnl_type=connector&pnl_connectorSlug=github",
   );
-  const pin = "Keep panel open when switching chats or pages";
+  const pin = "Pin panel";
   await within(panel()).findByRole("heading", { name: "GitHub" });
   click(await button(pin));
   click(await button("Okou"));

@@ -7,6 +7,7 @@ import {
 } from "./workspace-sidebar-mode.ts";
 import {
   sidebarSection$,
+  togglePanelPin$,
   replaceSidebarSection$,
   detachedNavigateTo$,
 } from "../route.ts";
@@ -20,6 +21,7 @@ import {
 } from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import {
+  canTogglePanelPin$,
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
@@ -160,6 +162,22 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             return set(toggleWorkspacePanel$, signal);
+          },
+        },
+        [GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin.binding]: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              shouldHandleShortcutPress(event) &&
+              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
+              // Remote desktop and terminal sessions own their keyboard input.
+              !(event.target instanceof HTMLCanvasElement) &&
+              !(event.target instanceof HTMLTextAreaElement) &&
+              get(canTogglePanelPin$)
+            );
+          },
+          run: () => {
+            set(togglePanelPin$);
           },
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
