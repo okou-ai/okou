@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { openResourceStream } from "@okouai/core/node-tunnel/resources";
 import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import {
@@ -169,7 +170,7 @@ describe("createIrohWasmDialer", () => {
     },
   );
 
-  function connectDiagnostics(conn: WasmConnectionLike) {
+  function connectBrowser(conn: WasmConnectionLike) {
     const { target, ticket, signal } = controllerParams(
       new AbortController().signal,
     );
@@ -192,35 +193,51 @@ describe("createIrohWasmDialer", () => {
     });
   }
 
-  it("resets a blocked welcome reader when the peer shuts down", async () => {
-    let shutdown!: () => void;
-    const closed = new Promise<string>((resolve) => {
-      shutdown = () => {
-        resolve("closed by peer: shutdown (code 403)");
+  it.each(["connection", "read", "write", "read during write"])(
+    "recognizes Node shutdown during hello (%s)",
+    async (first) => {
+      let shutdown!: () => void;
+      const closed = new Promise<string>((resolve) => {
+        shutdown = () => {
+          resolve("iroh-wasm connection closed: node_shutdown");
+        };
+      });
+      let cancel!: (error: Error | string) => void;
+      let resetWrite: ((error: string) => void) | undefined;
+      const read = new Promise<Uint8Array>((_, reject) => {
+        cancel = reject;
+      });
+      const bi = makeMockBiStream([read]);
+      const conn = connection({
+        ...bi.stream,
+        async writeBytes(chunk) {
+          await bi.stream.writeBytes(chunk);
+          if (first === "connection") return shutdown();
+          if (first === "write") {
+            return Promise.reject(
+              "iroh-wasm stream write error: node_shutdown",
+            );
+          }
+          cancel("iroh-wasm stream read error: node_shutdown");
+          if (first === "read during write") {
+            return new Promise<void>((_, reject) => {
+              resetWrite = reject;
+            });
+          }
+        },
+        async reset(code) {
+          cancel(new Error("stream reset"));
+          resetWrite?.("iroh-wasm stream write error: local_reset");
+          await bi.stream.reset(code);
+        },
+      });
+      conn.waitClosed = () => {
+        return closed;
       };
-    });
-    let cancel!: (error: Error) => void;
-    const read = new Promise<Uint8Array>((_, reject) => {
-      cancel = reject;
-    });
-    const bi = makeMockBiStream([read]);
-    const conn = connection({
-      ...bi.stream,
-      async writeBytes(chunk) {
-        await bi.stream.writeBytes(chunk);
-        shutdown();
-      },
-      async reset(code) {
-        cancel(new Error("stream reset"));
-        await bi.stream.reset(code);
-      },
-    });
-    conn.waitClosed = () => {
-      return closed;
-    };
-    await expect(connectDiagnostics(conn)).resolves.toBe("node_shutdown");
-    expect(bi.resetCodes).toEqual([0]);
-  });
+      await expect(connectBrowser(conn)).resolves.toBe("node_shutdown");
+      expect(bi.resetCodes).toEqual([0]);
+    },
+  );
 
   it.each([
     { code: "timeout", message: "timed out" },
@@ -238,9 +255,9 @@ describe("createIrohWasmDialer", () => {
       const { stream } = makeMockBiStream([
         frameJson({ type: "error", ...error }),
       ]);
-      await expect(
-        connectDiagnostics(connection(stream)),
-      ).rejects.toMatchObject(error);
+      await expect(connectBrowser(connection(stream))).rejects.toMatchObject(
+        error,
+      );
     },
   );
 
@@ -279,6 +296,184 @@ describe("createIrohWasmDialer", () => {
     expect(bi.resetCodes).toEqual([0]);
     expect(link.streamCount).toBe(0);
   });
+
+  function welcome(kind: "desktop" | "sandbox") {
+    return frameJson({
+      type: "welcome",
+      version: 3,
+      nodeId: "node-1",
+      endpointId: ENDPOINT_ID,
+      kind,
+      nodeVersion: "test",
+      sessionId: "session",
+      ticketExp: 1_900_000_000,
+      services: [kind === "desktop" ? "svc:control" : "svc:agent:context"],
+      limits: { maxStreams: 8 },
+    });
+  }
+
+  it("keeps a timeout when the control reader fails before the first OPEN", async () => {
+    let failRead!: (reason: string) => void;
+    const read = new Promise<Uint8Array>((_, reject) => {
+      failRead = reject;
+    });
+    const service = "svc:agent:context";
+    const control = makeMockBiStream([welcome("sandbox"), read]);
+    const conn = connection(control.stream);
+    let close!: (reason: string) => void;
+    const closed = new Promise<string>((resolve) => {
+      close = resolve;
+    });
+    conn.waitClosed = () => {
+      return closed;
+    };
+    conn.close = (reason) => {
+      close(reason);
+      return Promise.resolve();
+    };
+    const session = await connectBrowser(conn);
+    if (typeof session === "string") throw new Error(session);
+    failRead("iroh-wasm stream read error: timeout");
+    await session.closed;
+    const { signal } = new AbortController();
+    const subscription = createNodeSubscription(service, signal);
+    await expect(
+      subscription.open(session.openStream(service, { signal })),
+    ).rejects.toMatchObject({
+      name: "NodeSubscriptionError",
+      diagnostics: { phase: "opening", opening_cause: "timeout" },
+    });
+    expect(control.resetCodes).toEqual([0]);
+  });
+
+  it.each(["pending", "partial", "refused"])(
+    "reports a resource GET failure with a %s OPEN reply",
+    async (state) => {
+      const control = makeMockBiStream([
+        welcome("desktop"),
+        new Promise<Uint8Array>(() => {}),
+      ]);
+      const conn = connection(control.stream);
+      const session = await connectBrowser(conn);
+      if (typeof session === "string") throw new Error(session);
+      let receive!: (bytes: Uint8Array) => void;
+      let cancelRead!: (reason: string) => void;
+      const reply = new Promise<Uint8Array>((resolve, reject) => {
+        receive = resolve;
+        cancelRead = reject;
+      });
+      const request = makeMockBiStream([reply]);
+      conn.openBiStream = async () => {
+        return {
+          ...request.stream,
+          writeBytes(chunk) {
+            if (!request.written.length)
+              return request.stream.writeBytes(chunk);
+            if (state === "partial") {
+              receive(frameJson({ type: "opened" }).subarray(0, 4));
+            } else if (state === "refused") {
+              receive(frameJson({ type: "error", code: "policy_denied" }));
+            }
+            return Promise.reject(
+              "iroh-wasm stream write error: stream_stopped",
+            );
+          },
+          reset(code) {
+            cancelRead("iroh-wasm stream read error: local_reset");
+            return request.stream.reset(code);
+          },
+        };
+      };
+      const result = openResourceStream(session, new AbortController().signal);
+      if (state === "refused") {
+        await expect(result).rejects.toMatchObject({ code: "policy_denied" });
+      } else {
+        await expect(result).rejects.toMatchObject({
+          name: "NodeSubscriptionError",
+          diagnostics: { phase: "opening", opening_cause: "stream_stopped" },
+        });
+      }
+      expect(request.resetCodes).toEqual([0]);
+      session.close();
+    },
+  );
+
+  it("releases a failed OPEN write without waiting for connection close", async () => {
+    const { signal } = new AbortController();
+    const bi = makeMockBiStream([new Promise<Uint8Array>(() => {})]);
+    const dial = createIrohWasmDialer({
+      loadWasm: async () => {},
+      connectFn: async () => {
+        return connection({
+          ...bi.stream,
+          writeBytes() {
+            return Promise.reject(
+              "iroh-wasm stream write error: node_shutdown",
+            );
+          },
+        });
+      },
+    });
+    const { link } = await dial(controllerParams(signal));
+    const channel = await link.open();
+    const target = "svc:agent:context";
+    const subscription = createNodeSubscription(target, signal);
+    await expect(
+      subscription.open(channel.sendHeader({ type: "open", target })),
+    ).rejects.toMatchObject({
+      name: "AbortError",
+      diagnostics: { phase: "opening", opening_cause: "node_shutdown" },
+    });
+    expect(link.streamCount).toBe(0);
+    expect(bi.resetCodes).toEqual([0]);
+  });
+
+  it.each([
+    ["publication_withdrawn", "AbortError"],
+    ["timeout", "NodeSubscriptionError"],
+  ])(
+    "keeps %s when reading ahead after OPEN resets the request writer",
+    async (reason, name) => {
+      const { signal } = new AbortController();
+      const bi = makeMockBiStream([frameJson({ type: "opened" })]);
+      const dial = createIrohWasmDialer({
+        loadWasm: async () => {},
+        connectFn: async () => {
+          return connection({
+            ...bi.stream,
+            async readChunk(size) {
+              const frame = await bi.stream.readChunk(size);
+              if (frame) return frame;
+              return Promise.reject(`iroh-wasm stream read error: ${reason}`);
+            },
+            writeBytes(chunk) {
+              if (bi.resetCodes.length) {
+                return Promise.reject(
+                  "iroh-wasm stream write error: closed_stream",
+                );
+              }
+              return bi.stream.writeBytes(chunk);
+            },
+          });
+        },
+      });
+      const { link } = await dial(controllerParams(signal));
+      const channel = await link.open();
+      const target = "svc:agent:context";
+      await channel.sendHeader({ type: "open", target });
+      await channel.readHeader();
+      const writer = channel.body().writable.getWriter();
+      const subscription = createNodeSubscription(target, signal);
+      const result = subscription.open(writer.write(Uint8Array.of(1)));
+      await expect(result).rejects.toMatchObject({
+        name,
+        diagnostics: { phase: "opening", opening_cause: reason },
+      });
+      writer.releaseLock();
+      expect(link.streamCount).toBe(0);
+      expect(bi.resetCodes).toEqual([0]);
+    },
+  );
 
   it.each([
     ["publication_withdrawn", "publication_withdrawn", "AbortError"],

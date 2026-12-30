@@ -1604,6 +1604,13 @@ revocation. When the Node shuts down during hello, Web treats the diagnostics
 publication as withdrawn. A later demand requires a fresh grant for the same
 Thread and Run with a changed endpoint or epoch.
 
+After `welcome`, the publisher can disappear while Web opens the Context
+stream or writes the initial request. Only the exact QUIC application closes
+`(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
+at this stage. Web pauses live updates until the next demand. The same
+two closes during snapshot reads also pause updates quietly. Other
+connection losses remain reportable.
+
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size
 (`window`) and visible UTF-8 byte counts by category (`bytes`). Unknown
