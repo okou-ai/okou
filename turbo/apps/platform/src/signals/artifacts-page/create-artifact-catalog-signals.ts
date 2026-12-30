@@ -1,3 +1,4 @@
+import { artifactLocalSyncEnabled$ } from "../external/feature-switch.ts";
 import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
 import type { artifactCache } from "../external/artifact-idb.ts";
 import {
@@ -363,7 +364,7 @@ function createCatalogPaging(
     if (!request || request.collection === "favorites") {
       return request;
     }
-    const local = get(localArtifacts$);
+    const local = await get(localArtifacts$);
     return local ? { ...request, local } : request;
   });
   const appended$ = state<{ query: CatalogQuery; list: CatalogList } | null>(
@@ -601,7 +602,8 @@ export function createArtifactCatalogSignals() {
         set(search$, search);
         if (
           search.trim() &&
-          (!get(localArtifacts$) || get(filters$)?.collection === "favorites")
+          (!get(artifactLocalSyncEnabled$) ||
+            get(filters$)?.collection === "favorites")
         ) {
           await set(debounceSearch$, signal);
         } else {

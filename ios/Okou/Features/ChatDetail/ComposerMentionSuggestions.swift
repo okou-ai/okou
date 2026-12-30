@@ -10,6 +10,7 @@ struct ComposerMentionSource: Equatable {
   }
 
   let threads: [ChatThread]
+  var artifactDirectory: WorkspaceArtifactDirectory?
   var projects: [ChatProject] = []
   var projectID: String?
   var threadID: String?

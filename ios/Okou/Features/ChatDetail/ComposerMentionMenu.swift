@@ -26,10 +26,13 @@ struct WorkspaceMentionMenu: View {
 
   var body: some View {
     let keyword = draft.editor.mentionQuery
+    let artifactRequest = keyword.map {
+      ComposerMentionSearch.ArtifactRequest(keyword: $0, source: source)
+    }
     let request = keyword.flatMap { source.request(for: $0) }
     let menu = ComposerMentionMenu(
       editor: draft.editor, source: source, availableHeight: availableHeight,
-      artifacts: artifacts.data?.keyword == keyword ? artifacts.data?.values ?? [] : [],
+      artifacts: artifacts.data?.request == artifactRequest ? artifacts.data?.values ?? [] : [],
       files: files.data?.request == request ? files.data?.values ?? [] : [],
       loading: artifacts.state == .loading || (request != nil && files.state == .loading))
     Group {
@@ -39,7 +42,9 @@ struct WorkspaceMentionMenu: View {
         menu
       }
     }
-    .onChange(of: keyword, initial: true) { _, next in draft.mentionSearch.updateArtifacts(next) }
+    .onChange(of: artifactRequest, initial: true) { _, next in
+      draft.mentionSearch.updateArtifacts(next)
+    }
     .onChange(of: request, initial: true) { _, next in draft.mentionSearch.updateFiles(next) }
     .onDisappear {
       draft.mentionSearch.updateArtifacts(nil)

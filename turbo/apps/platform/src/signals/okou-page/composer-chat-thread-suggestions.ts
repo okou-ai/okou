@@ -66,7 +66,7 @@ export function createArtifactSuggestions() {
       if (keyword === null || keyword.length > 500) {
         return [];
       }
-      const local = get(localArtifacts$);
+      const local = await get(localArtifacts$);
       if (local) {
         const term = keyword.trim().toLowerCase();
         return local

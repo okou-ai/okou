@@ -40,9 +40,11 @@ internal suspend fun observeArtifactDirectory(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            service.directoryFailed(error)
             onFailure(error)
         }
     }
+    var wasLocal = saved != null
     features.snapshot
         .map { it["artifactLocalSync"] }
         .distinctUntilChanged()
@@ -51,8 +53,11 @@ internal suspend fun observeArtifactDirectory(
             if (enabled == false) {
                 service.installDirectory(null)
                 cache.writeArtifactDirectory(serializer, null)
-                if (saved != null) invalidate()
+                if (wasLocal) invalidate()
+                wasLocal = false
             } else if (enabled == true || saved != null) {
+                wasLocal = true
+                service.prepareDirectory()
                 merge(
                         foreground.filter { it }.map { Unit },
                         changes.filter { it.resync || it.artifactDirectory }.map { Unit },
@@ -70,6 +75,7 @@ internal suspend fun observeArtifactDirectory(
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
+                            service.directoryFailed(error)
                             onFailure(error)
                         }
                     }

@@ -2,7 +2,7 @@ import ChatDomain
 import Foundation
 
 extension ChatSync {
-  public func cachedArtifactDirectory() async throws -> [ChatSearchArtifact]? {
+  public func cachedArtifactDirectory() async throws -> ArtifactIndex? {
     guard let member = client.member else { return nil }
     if artifactDirectory == nil, let saved = try await cache?.loadArtifactDirectory(),
       saved.belongs(to: member)
@@ -10,10 +10,10 @@ extension ChatSync {
       try Task.checkCancellation()
       artifactDirectory = saved
     }
-    return artifactDirectory?.searchable
+    return artifactDirectory.map(ArtifactIndex.init)
   }
 
-  public func refreshArtifactDirectory() async throws -> [ChatSearchArtifact]? {
+  public func refreshArtifactDirectory() async throws -> ArtifactIndex? {
     guard let member = client.member else { return nil }
     var directory = artifactDirectory
     while true {
@@ -29,7 +29,7 @@ extension ChatSync {
     artifactDirectory = directory
     try await cache?.saveArtifactDirectory(directory)
     try Task.checkCancellation()
-    return directory.searchable
+    return ArtifactIndex(directory)
   }
 
   public func searchMessages(keyword: String) async throws -> [ChatSearchResult] {

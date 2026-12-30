@@ -5,6 +5,8 @@ import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVaria
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /** Only a complete checkpoint is published. The API coalesces repeated writes in each page. */
 internal fun ArtifactSyncPage.applyTo(
@@ -40,6 +42,43 @@ private val ArtifactSyncPageUpsertsItem.id: String
             is ArtifactCatalogArtifactsItemVariant2 -> row.id
         }
 
+/** Only an explicit off decision allows the workspace to use the remote list endpoints. */
+internal class ArtifactDirectorySource {
+    private sealed interface State {
+        data object Remote : State
+
+        data object Loading : State
+
+        class Ready(val directory: OwnedArtifactDirectory) : State
+
+        class Failed(val error: Exception) : State
+    }
+
+    private val state = MutableStateFlow<State>(State.Remote)
+    val current
+        get() = (state.value as? State.Ready)?.directory
+
+    fun prepare() {
+        if (current == null) state.value = State.Loading
+    }
+
+    fun install(directory: OwnedArtifactDirectory?) {
+        state.value = if (directory == null) State.Remote else State.Ready(directory)
+    }
+
+    fun failed(error: Exception) {
+        if (current == null) state.value = State.Failed(error)
+    }
+
+    suspend fun read(): OwnedArtifactDirectory? =
+        when (val choice = state.first { it != State.Loading }) {
+            State.Remote -> null
+            is State.Ready -> choice.directory
+            is State.Failed -> throw choice.error
+            State.Loading -> error("The directory is still loading")
+        }
+}
+
 internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
     private val rows =
         snapshot.upserts
@@ -62,8 +101,38 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
             "owned-cover:${snapshot.userId}:${snapshot.orgId}:${item.id}:$url"
         else null
 
+    fun mentions(keyword: String, visibleThreads: Map<String, String?>): List<ArtifactMentionItem> {
+        val term = keyword.trim()
+        if (term.length > 500) return emptyList()
+        val prefix = mutableListOf<ArtifactMentionItem>()
+        val other = mutableListOf<ArtifactMentionItem>()
+        for ((item, thread) in rows) {
+            if (
+                thread == null ||
+                    thread !in visibleThreads ||
+                    item.kind == ArtifactKind.SharedConversation
+            )
+                continue
+            val candidate = ArtifactMentionItem(item.id, item.title, visibleThreads[thread])
+            if (item.title.startsWith(term, ignoreCase = true)) {
+                prefix.add(candidate)
+                if (prefix.size == 3) break
+            } else if (other.size < 3 && item.title.contains(term, ignoreCase = true)) {
+                other.add(candidate)
+            }
+        }
+        return prefix + other.take(3 - prefix.size)
+    }
+
     fun page(query: ArtifactQuery, cursor: String?, limit: Int): ArtifactPage {
-        val offset = cursor?.removePrefix("owned:")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val offset =
+            if (cursor == null) 0
+            else
+                cursor
+                    .takeIf { it.startsWith("owned:") }
+                    ?.removePrefix("owned:")
+                    ?.toIntOrNull()
+                    ?.takeIf { it >= 0 } ?: throw ApiFailure.IncompatibleResponse()
         val kind =
             when (query.filter) {
                 ArtifactFilter.All -> null

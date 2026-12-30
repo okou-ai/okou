@@ -35,6 +35,27 @@ class OwnedArtifactDirectoryTest {
         )
 
     @Test
+    fun mentionsUseVisibleThreadsAndPrioritizePrefixesBeforeLimiting() {
+        val rows =
+            listOf("z", "y", "x", "w", "v").map { id ->
+                val row = row(id, "thread")
+                val artifact = row.artifact as ArtifactCatalogArtifactsItemVariant2
+                row.copy(
+                    artifact = artifact.copy(title = if (id == "v") "Notes" else "My notes $id"),
+                )
+            }
+        val directory = OwnedArtifactDirectory(first.copy(upserts = rows + row("other", "hidden")))
+        assertEquals(
+            listOf("v", "z", "y"),
+            directory.mentions("NOTES", mapOf("thread" to null)).map { it.id },
+        )
+        assertEquals(
+            emptyList<ArtifactMentionItem>(),
+            directory.mentions("Photo", mapOf("thread" to null)),
+        )
+    }
+
+    @Test
     fun pageAndReplayOwnedRows() {
         val query = ArtifactQuery(ArtifactFilter.Images, "photo", "thread")
         val local = OwnedArtifactDirectory(first)

@@ -1055,7 +1055,7 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   expect(within(image).getByText("Broken image.png")).toBeInTheDocument();
 });
 
-test("An enabled library filters the owner checkpoint without fetching another catalog page", async () => {
+test("An enabled library uses no catalog requests on cold start, search, filtering or reconnect", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.ArtifactLocalSync] });
   });
@@ -1099,7 +1099,14 @@ test("An enabled library filters the owner checkpoint without fetching another c
   });
   await setupLibraryPage();
   await findArtifactAction(document.title);
-  const initial = requests.length;
+  const search = screen.getByRole("searchbox", { name: "Search artifacts" });
+  fireEvent.change(search, { target: { value: "PHOTO" } });
+  await waitFor(() => {
+    expect(getCatalogMain()).not.toHaveTextContent(document.title);
+    expect(getCatalogMain()).toHaveTextContent(photo.title);
+  });
+  fireEvent.change(search, { target: { value: "" } });
+  await findArtifactAction(document.title);
   click(categoryTab("Images"));
   await findArtifactAction(photo.title);
   await waitFor(() => {
@@ -1109,5 +1116,5 @@ test("An enabled library filters the owner checkpoint without fetching another c
   window.dispatchEvent(new Event("online"));
   await findArtifactAction(replacement.title);
   expect(getCatalogMain()).not.toHaveTextContent(photo.title);
-  expect(requests).toHaveLength(initial);
+  expect(requests).toHaveLength(0);
 });

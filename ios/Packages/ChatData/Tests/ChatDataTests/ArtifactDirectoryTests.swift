@@ -14,8 +14,8 @@ final class ArtifactDirectoryTests: XCTestCase {
         return .init(
           body: """
             {"userId":"\(owner)","orgId":"\(workspace)","reset":true,"throughSeq":2,"more":false,
-            "upserts":[{"artifact":{"id":"a","title":"Photo","kind":"image"}},
-            {"artifact":{"id":"b","title":"Chat","kind":"shared-thread"}}],"deletes":[]}
+            "upserts":[{"threadId":"t","artifact":{"id":"a","title":"Photo","kind":"image"}},
+            {"threadId":"t","artifact":{"id":"b","title":"Chat","kind":"shared-thread"}}],"deletes":[]}
             """)
       }
       try request.require("GET", "/api/artifacts/sync", query: ["since": "2"])
@@ -26,13 +26,17 @@ final class ArtifactDirectoryTests: XCTestCase {
           """)
     }
     let first = try await directory.open(api).refreshArtifactDirectory()
-    XCTAssertEqual(first?.map(\.id), ["a"])
+    XCTAssertEqual(first?.searchable.map(\.id), ["a"])
     let reopened = directory.open(api)
     let saved = try await reopened.cachedArtifactDirectory()
     XCTAssertEqual(saved, first)
+    let matches = saved?.mentions(keyword: " PH ", visibleThreads: ["t": "Trip"])
+    XCTAssertEqual(matches?.map(\.id), ["a"])
+    XCTAssertEqual(matches?.first?.sourceChatThread.title, "Trip")
+    XCTAssertTrue(try XCTUnwrap(saved).mentions(keyword: "", visibleThreads: [:]).isEmpty)
     let removed = try await reopened.refreshArtifactDirectory()
-    XCTAssertEqual(removed, [])
+    XCTAssertEqual(removed?.searchable, [])
     let restored = try await directory.open(api).cachedArtifactDirectory()
-    XCTAssertEqual(restored, [])
+    XCTAssertEqual(restored?.searchable, [])
   }
 }

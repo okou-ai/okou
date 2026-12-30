@@ -459,12 +459,19 @@ internal fun composerMentions(
         loadArtifacts =
             artifacts?.let { service ->
                 { keyword ->
-                    service.mentionCandidates(keyword).mapNotNull {
-                        val target = ComposerMentionTarget.Artifact(it.id, it.title)
-                        if (target.isValidMention())
-                            ComposerArtifactMention(target, it.sourceChatTitle)
-                        else null
-                    }
+                    service
+                        .mentionCandidates(keyword) {
+                            chats.value.confirmedThreads
+                                .asSequence()
+                                .filter { it.hidden != true }
+                                .associate { it.id to it.title }
+                        }
+                        .mapNotNull {
+                            val target = ComposerMentionTarget.Artifact(it.id, it.title)
+                            if (target.isValidMention())
+                                ComposerArtifactMention(target, it.sourceChatTitle)
+                            else null
+                        }
                 }
             },
         invalidations = invalidations.composerDeviceInvalidations(),

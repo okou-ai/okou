@@ -229,9 +229,9 @@ final class WorkspaceSynchronization {
     }
     switch change {
     case .artifactDirectory:
-      workspace?.search.refreshArtifactDirectory()
+      workspace?.settingsResources.artifactDirectory.refresh()
     case .startup, .initialSubscriptions, .reconnected, .foregroundResume, .realtimeGap:
-      workspace?.search.refreshArtifactDirectory()
+      workspace?.settingsResources.artifactDirectory.refresh()
       for resource in Resource.allCases { add(resource) }
     case .realtimeResume:
       add(.models)

@@ -112,6 +112,8 @@ internal fun ViewModelStore.workspaceEntries(
             onUnavailable = history::forgetWarmedHistory,
         )
     }
+    // Block catalog and mention reads until the workspace resolves its switch and first snapshot.
+    owner.artifacts.prepareDirectory()
     val chatArtifacts =
         workspaceModel("chat-artifacts") {
             ArtifactCatalogModel(

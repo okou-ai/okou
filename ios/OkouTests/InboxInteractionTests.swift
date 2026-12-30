@@ -101,6 +101,44 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertTrue(try app.graph.get(app.sidebar.presentation).chats.threadIDs.contains(item.id))
   }
 
+  func testLocalSearchAndMentionsShareOneColdSyncWithoutCatalogRequests() async throws {
+    let reads = Mutex(0)
+    let api = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
+        return ChatHTTPResponse(body: #"{"enabled":["artifactLocalSync"]}"#)
+      }
+      guard matchesChatRequest(request, method: "GET", path: "/api/artifacts/sync")
+      else { throw URLError(.unsupportedURL) }
+      reads.withLock { $0 += 1 }
+      return ChatHTTPResponse(
+        body: """
+          {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+          "reset":true,"throughSeq":2,"more":false,"deletes":[],"upserts":[
+          {"threadId":"t","artifact":{"id":"a","kind":"image","title":"Photo"}},
+          {"threadId":"hidden","artifact":{"id":"b","kind":"image","title":"Photo 2"}}]}
+          """)
+    }
+    let app = api.workspace()
+    defer { app.close() }
+    app.search.present()
+    app.search.updateQuery("PH")
+    let mentions = app.newComposer.mentionSearch
+    let visible = ChatThread(id: "t", title: "Trip", createdAt: .now, updatedAt: .now, sortAt: .now)
+    let hidden = ChatThread(
+      id: "hidden", title: "Hidden", createdAt: .now, updatedAt: .now, sortAt: .now, isHidden: true)
+    let source = ComposerMentionSource(
+      threads: [visible, hidden], artifactDirectory: app.settingsResources.artifactDirectory)
+    mentions.updateArtifacts(.init(keyword: "ph", source: source))
+    let results = try app.graph.get(app.search.artifactsValue)
+    let candidates = try app.graph.get(mentions.artifacts)
+    let rows = try await results.value
+    let matches = try await candidates.value
+    XCTAssertEqual(rows.map(\.id), ["b", "a"])
+    XCTAssertEqual(matches.values.map(\.referenceID), ["a"])
+    XCTAssertEqual(matches.values.first?.detail, "Trip")
+    XCTAssertEqual(reads.withLock { $0 }, 1)
+  }
+
   func testSearchBeforeOpeningAChatUsesSkillLabelsAndInsertsTheSavedCommand() async throws {
     let api = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {

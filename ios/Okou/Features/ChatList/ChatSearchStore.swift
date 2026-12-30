@@ -50,9 +50,7 @@ final class ChatSearchStore {
   private let transition: Command<Void, Action>
   private var debounceTask: Task<String?, Error>?
   private var messagesTask: Task<[ChatSearchResult], Error>?
-  private let artifactRows = CCState.State<[ChatSearchArtifact]?>(nil)
-  private var directoryTask: Task<Void, Never>?
-  private let features: WorkspaceFeatureSwitches
+  private let directory: WorkspaceArtifactDirectory
   private var artifactsTask: Task<[ChatSearchArtifact], Error>?
   private var workflowsTask: Task<[ChatSearchWorkflow], Error>?
   private let sync: ChatSync
@@ -66,7 +64,7 @@ final class ChatSearchStore {
     self.didFail = didFail
     stateStore = resources.store
     featureSwitches = resources.featureSwitches
-    features = resources.featureSnapshot
+    directory = resources.artifactDirectory
     let input = input
     let openingErrorState = openingErrorState
     presented = Computed { get in try get(input).isPresented }
@@ -180,19 +178,18 @@ final class ChatSearchStore {
   private func makeArtifactsValue() -> Computed<Task<[ChatSearchArtifact], Error>> {
     Computed { [weak self] get, options in
       guard let self else { throw CancellationError() }
-      if let rows = try get(artifactRows) {
-        let query = try get(queryRequest)?.keyword
-        let task: Task<[ChatSearchArtifact], Error> = resourceTask(options.signal) {
-          guard let query else { return [] }
-          return Array(
-            rows.lazy.filter { $0.title.lowercased().contains(query) }
-              .prefix(ChatSearchArtifact.searchLimit))
-        }
-        artifactsTask = task
-        return task
-      }
+      let query = try get(queryRequest)?.keyword
+      let source = query == nil ? nil : try get(directory.value)
       let keyword = try get(debouncedKeyword)
       let task: Task<[ChatSearchArtifact], Error> = resourceTask(options.signal) { [sync] in
+        guard let query, let source else { return [] }
+        if let local = try await source.value {
+          try Task.checkCancellation()
+          return Array(
+            local.searchable.lazy.filter { $0.title.lowercased().contains(query) }
+              .prefix(ChatSearchArtifact.searchLimit))
+        }
+        try Task.checkCancellation()
         guard let keyword = try await keyword.value else { return [] }
         try Task.checkCancellation()
         return try await sync.searchArtifacts(keyword: keyword)
@@ -244,41 +241,7 @@ final class ChatSearchStore {
   func present() {
     workflowsTask?.cancel()
     perform(.present)
-    refreshArtifactDirectory()
-  }
-
-  func refreshArtifactDirectory() {
-    guard isPresented else { return }
-    directoryTask?.cancel()
-    directoryTask = Task { [weak self] in
-      guard let self else { return }
-      do {
-        let enabled: Bool
-        if let current = features.current {
-          enabled = current.isEnabled("artifactLocalSync")
-        } else {
-          let switches = try stateStore.get(featureSwitches)
-          enabled = try await features.available(whileRefreshing: switches).isEnabled(
-            "artifactLocalSync")
-        }
-        try Task.checkCancellation()
-        guard enabled else {
-          try stateStore.set(artifactRows, nil)
-          return
-        }
-        if let cached = try await sync.cachedArtifactDirectory() {
-          try Task.checkCancellation()
-          try stateStore.set(artifactRows, cached)
-        }
-        if let updated = try await sync.refreshArtifactDirectory() {
-          try Task.checkCancellation()
-          try stateStore.set(artifactRows, updated)
-        }
-      } catch is CancellationError {
-      } catch {
-        if !Task.isCancelled { didFail(error) }
-      }
-    }
+    directory.refresh()
   }
 
   func updateQuery(_ value: String) {
@@ -292,7 +255,7 @@ final class ChatSearchStore {
     cancelQuery()
     setOpeningError(nil)
     perform(.retry)
-    refreshArtifactDirectory()
+    directory.refresh()
   }
 
   func retryWorkflows() {
@@ -312,8 +275,6 @@ final class ChatSearchStore {
   }
 
   func dismiss() {
-    directoryTask?.cancel()
-    directoryTask = nil
     cancelQuery()
     workflowsTask?.cancel()
     workflowsTask = nil
@@ -322,8 +283,6 @@ final class ChatSearchStore {
   }
 
   func close() {
-    directoryTask?.cancel()
-    directoryTask = nil
     cancelQuery()
     workflowsTask?.cancel()
     workflowsTask = nil

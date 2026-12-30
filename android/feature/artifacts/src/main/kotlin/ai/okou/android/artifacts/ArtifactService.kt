@@ -363,22 +363,35 @@ class ArtifactService(
 
     suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
 
-    suspend fun mentionCandidates(keyword: String): List<ArtifactMentionItem> {
+    suspend fun mentionCandidates(
+        keyword: String,
+        visibleThreads: () -> Map<String, String?>,
+    ): List<ArtifactMentionItem> {
+        directorySource.read()?.let { directory ->
+            return withContext(Dispatchers.Default) {
+                directory.mentions(keyword, visibleThreads())
+            }
+        }
         val result = transport.read(service) { searchArtifactMentions(it, queryKeyword = keyword) }
         return result.artifacts.map {
             ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title)
         }
     }
 
-    @Volatile private var ownedDirectory: OwnedArtifactDirectory? = null
+    private val directorySource = ArtifactDirectorySource()
+
+    fun prepareDirectory() = directorySource.prepare()
+
+    fun directoryFailed(error: Exception) = directorySource.failed(error)
 
     suspend fun installDirectory(snapshot: ArtifactSyncPage?) {
-        ownedDirectory =
-            withContext(Dispatchers.Default) { snapshot?.let(::OwnedArtifactDirectory) }
+        directorySource.install(
+            withContext(Dispatchers.Default) { snapshot?.let(::OwnedArtifactDirectory) },
+        )
     }
 
     suspend fun refreshDirectory(owner: String, workspace: String): ArtifactSyncPage? {
-        val previous = ownedDirectory?.snapshot
+        val previous = directorySource.current?.snapshot
         var next = previous
         do {
             val page = transport.read(service) { syncArtifacts(it, next?.throughSeq) }
@@ -423,11 +436,10 @@ class ArtifactService(
                 )
             }
         }
-        ownedDirectory?.let { directory ->
-            if (cursor == null || cursor.startsWith("owned:")) {
-                return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
-            }
+        directorySource.read()?.let { directory ->
+            return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
         }
+        if (cursor?.startsWith("owned:") == true) throw ApiFailure.IncompatibleResponse()
         val page =
             transport.read(service) {
                 artifactCatalog(
@@ -831,7 +843,7 @@ class ArtifactService(
         onOriginalVersion: (String?) -> Unit = {},
     ): ArtifactThumbnailRead? {
         if (value == null) return null
-        val localVersion = item?.let { ownedDirectory?.coverKey(it, value) }
+        val localVersion = item?.let { directorySource.current?.coverKey(it, value) }
         val resizeHeight = if (widthOnlyResize) InlineImageRequest.PAGE_HEIGHT else height ?: edge
         if (localVersion != null) {
             for (key in
