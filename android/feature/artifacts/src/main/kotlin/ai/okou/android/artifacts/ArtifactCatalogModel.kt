@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val ArtifactCatalogSearchDebounceMillis = 250L
 
@@ -291,7 +293,27 @@ private constructor(
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private val catalogRefresh = PendingArtifactRefresh()
-    private var catalogWrite: Job? = null
+    private val catalogWrites =
+        ResourceWriteQueue(
+            viewModelScope,
+            ::isAuthorized,
+            { cleared },
+            "Could not update the confirmed chat artifact catalog",
+        )
+    private val relatedWrites =
+        ResourceWriteQueue(
+            viewModelScope,
+            ::isAuthorized,
+            { cleared },
+            "Could not update related chat resources",
+        )
+    private val workflowWrites =
+        ResourceWriteQueue(
+            viewModelScope,
+            ::isAuthorized,
+            { cleared },
+            "Could not update workflow resources",
+        )
     private val createdRefresh = PendingArtifactRefresh()
     private val communicatingRefresh = PendingArtifactRefresh()
     private val workflowListRefresh = PendingArtifactRefresh()
@@ -757,7 +779,7 @@ private constructor(
         updateRows(ids, removeFavorite = false)
         evictThumbnails(ids)
         previewStore.evictArtifacts(ids)
-        cache?.let { store -> storeCatalog { store.invalidateArtifactCatalogs(ids) } }
+        cache?.let { store -> catalogWrites.withdraw { store.invalidateArtifactCatalogs(ids) } }
         if (restart && catalogJob?.isActive == true) readCatalog()
         syncAll()
         search?.artifactsUnavailable(ids)
@@ -918,7 +940,9 @@ private constructor(
                     }
                     if (updated != base) {
                         cache?.let { lease ->
-                            storeCatalog { lease.saveRelatedResources(threadId, updated) }
+                            relatedWrites.save(threadId) {
+                                lease.saveRelatedResources(threadId, updated)
+                            }
                         }
                     }
                 }
@@ -956,9 +980,7 @@ private constructor(
                 deniedRelatedChats.add(threadId)
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease ->
-                    storeCatalog(allowUnauthorized = true) {
-                        lease.deleteRelatedResources(threadId)
-                    }
+                    relatedWrites.withdraw(threadId) { lease.deleteRelatedResources(threadId) }
                 }
                 if (!cleared) {
                     updateCatalog { it.copy(relatedChats = RelatedChatResourcesState()) }
@@ -1003,7 +1025,7 @@ private constructor(
 
     private suspend fun restoreRelatedChats(threadId: String): ConfirmedRelatedChats? =
         try {
-            catalogWrite?.join()
+            relatedWrites.await(threadId)
             cache?.loadRelatedResources(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1081,13 +1103,9 @@ private constructor(
                     workspaceWorkflowsConfirmedOrder = -1L
                     workspaceWorkflowsDenied = true
                     val writeJob = cache?.let { lease ->
-                        storeCatalog(allowUnauthorized = true) {
-                            if (writeRevision == workflowRevision) {
-                                lease.saveWorkflowResources(null)
-                            }
-                        }
+                        workflowWrites.withdraw { lease.saveWorkflowResources(null) }
                     }
-                    if (!cleared && writeJob != null) {
+                    if (!cleared && writeJob != null && !writeJob.isCompleted) {
                         activeCatalogState =
                             activeCatalogState.copy(
                                 workflows = WorkflowResourcesState(checking = true),
@@ -1127,7 +1145,7 @@ private constructor(
         workspaceWorkflowsConfirmedOrder = requestStartedOrder
         workspaceWorkflowsDenied = false
         val writeJob = cache?.let { lease ->
-            storeCatalog {
+            workflowWrites.save {
                 if (writeRevision == workflowRevision) {
                     lease.saveWorkflowResources(confirmed)
                 }
@@ -1164,7 +1182,7 @@ private constructor(
 
     private suspend fun restoreWorkflows(): ConfirmedWorkflowResources? =
         try {
-            catalogWrite?.join()
+            workflowWrites.await()
             cache?.loadWorkflowResources()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1244,7 +1262,9 @@ private constructor(
                 if (!isAuthorized()) return@launch
                 if (threadId != null && cache != null) {
                     val appendedTo = base.takeIf { append }
-                    storeCatalog { cache.saveArtifactCatalog(threadId, snapshot, appendedTo) }
+                    catalogWrites.save(threadId) {
+                        cache.saveArtifactCatalog(threadId, snapshot, appendedTo)
+                    }
                 }
                 val cachedAt =
                     if (append) catalogs[query]?.cachedAt ?: snapshotClock.markNow()
@@ -1387,17 +1407,11 @@ private constructor(
         workspaceWorkflows = null
         workspaceWorkflowsConfirmedOrder = -1L
         workspaceWorkflowsDenied = true
-        val writeRevision = ++workflowRevision
+        workflowRevision++
         thumbnails.evictAll()
         thumbnailRevision++
         deleteCachedResources(null)
-        cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                if (writeRevision == workflowRevision) {
-                    it.saveWorkflowResources(null)
-                }
-            }
-        }
+        cache?.let { store -> workflowWrites.withdraw { store.saveWorkflowResources(null) } }
         activeCatalogState =
             ArtifactCatalogState(
                 query = activeCatalogState.query,
@@ -1409,18 +1423,13 @@ private constructor(
 
     private fun deleteCachedResources(threadId: String?) {
         val store = cache ?: return
-        storeCatalog(allowUnauthorized = true) {
-            try {
-                store.deleteArtifactCatalog(threadId)
-            } finally {
-                store.deleteRelatedResources(threadId)
-            }
-        }
+        catalogWrites.withdraw(threadId) { store.deleteArtifactCatalog(threadId) }
+        relatedWrites.withdraw(threadId) { store.deleteRelatedResources(threadId) }
     }
 
     private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
         return try {
-            catalogWrite?.join()
+            catalogWrites.await(threadId)
             cache?.loadArtifactCatalog(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1428,24 +1437,6 @@ private constructor(
             Log.w("ArtifactCatalog", "Could not read the confirmed chat artifact catalog")
             null
         }
-    }
-
-    private fun storeCatalog(allowUnauthorized: Boolean = false, write: suspend () -> Unit): Job? {
-        if (!allowUnauthorized && !isAuthorized()) return null
-        val previous = catalogWrite
-        val job = viewModelScope.launch {
-            previous?.join()
-            if (!allowUnauthorized && !isAuthorized()) return@launch
-            try {
-                write()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                Log.w("ArtifactCatalog", "Could not update the confirmed chat artifact catalog")
-            }
-        }
-        catalogWrite = job
-        return job
     }
 
     internal suspend fun readPage(
@@ -1562,6 +1553,92 @@ private class ResourceRefresh(
         job?.cancel()
         job = null
         discardPending()
+    }
+}
+
+/** Serializes saves per dataset while admitting withdrawals before retirement can drop them. */
+private class ResourceWriteQueue(
+    private val scope: CoroutineScope,
+    private val isAuthorized: () -> Boolean,
+    private val isCleared: () -> Boolean,
+    private val logMessage: String,
+) {
+    private class PendingSave(val threadId: String?, val job: Job)
+
+    private val saves = mutableListOf<PendingSave>()
+    private val withdrawals = mutableListOf<Job>()
+
+    private fun prune() {
+        saves.removeAll { it.job.isCompleted }
+        withdrawals.removeAll { it.isCompleted }
+    }
+
+    private fun PendingSave.matches(threadId: String?) =
+        threadId == null || this.threadId == null || this.threadId == threadId
+
+    fun save(threadId: String? = null, write: suspend () -> Unit): Job? {
+        prune()
+        if (!isAuthorized()) return null
+        val previous = saves.filter { it.matches(threadId) }.map { it.job } + withdrawals
+        lateinit var entry: PendingSave
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    for (prior in previous) prior.join()
+                    if (!isAuthorized()) return@launch
+                    write()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Log.w("ArtifactCatalog", logMessage)
+                } finally {
+                    saves.remove(entry)
+                }
+            }
+        entry = PendingSave(threadId, job)
+        saves.add(entry)
+        job.start()
+        return job
+    }
+
+    fun withdraw(threadId: String? = null, write: suspend () -> Unit): Job? {
+        prune()
+        if (isCleared() || !scope.isActive) return null
+        val iterator = saves.iterator()
+        while (iterator.hasNext()) {
+            val pending = iterator.next()
+            if (pending.matches(threadId)) {
+                iterator.remove()
+                pending.job.cancel()
+            }
+        }
+        val job =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    withContext(NonCancellable) {
+                        try {
+                            write()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Log.w("ArtifactCatalog", logMessage)
+                        }
+                    }
+                } finally {
+                    withdrawals.remove(coroutineContext[Job])
+                }
+            }
+        if (!job.isCompleted) withdrawals.add(job)
+        return job
+    }
+
+    suspend fun await(threadId: String? = null) {
+        while (true) {
+            prune()
+            val pending = saves.filter { it.matches(threadId) }.map { it.job } + withdrawals
+            if (pending.isEmpty()) return
+            for (job in pending) job.join()
+        }
     }
 }
 

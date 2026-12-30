@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.expectFailure
 import ai.okou.android.artifacts.*
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -12,13 +13,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatResourceRemovalTest : ChatCacheStoreFixture() {
     private val item = ArtifactItem("old", "Old", ArtifactKind.File, 1_000)
     private val page = ConfirmedArtifactCatalog(ArtifactPage(listOf(item), "next"), 2_000)
@@ -293,5 +300,332 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
             assertNull(reopened.loadArtifactCatalog(CHAT_PERSONAL))
             assertEquals(page, reopened.loadArtifactCatalog(CHAT_IN_PROJECT))
         }
+    }
+
+    @Test
+    fun queuedWithdrawalSurvivesLeaseAndPresentationRetirementBehindBusyWrite() =
+        runChatApiTest { api ->
+            val root = temporary.newFolder()
+            val otherAccount = identity.copy(userId = "other")
+            val otherWorkspace = identity.copy(workspaceId = "org-b")
+            api.historyThreadIds += CHAT_PROJECT
+            withArtifactCache(root) {
+                it.seed(CHAT_PERSONAL)
+                it.seed(CHAT_PROJECT)
+            }
+            withArtifactCache(root, otherAccount) { it.seed(CHAT_PERSONAL) }
+            withArtifactCache(root, otherWorkspace) { it.seed(CHAT_PERSONAL) }
+
+            val store = cache(root)
+            withTestMain(StandardTestDispatcher(testScheduler)) {
+                val writeStarted = CompletableDeferred<Unit>()
+                val releaseWrite = CompletableDeferred<Unit>()
+                val writeCancelled = CompletableDeferred<Unit>()
+                val unavailable = MutableStateFlow(emptySet<String>())
+                val lease1 = store.open(identity) { true }
+                val gated =
+                    GatedArtifactCatalogCache(
+                        ChatArtifactCache(lease1),
+                        onSaveCatalog = { threadId ->
+                            if (threadId == CHAT_IN_PROJECT) {
+                                writeStarted.complete(Unit)
+                                try {
+                                    releaseWrite.await()
+                                } catch (cancelled: CancellationException) {
+                                    writeCancelled.complete(Unit)
+                                    throw cancelled
+                                }
+                            }
+                        },
+                    )
+                val owners1 = ViewModelStore()
+                val model1 =
+                    owners1.own(
+                        "catalog",
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            cache = gated,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw it
+                        },
+                    )
+                val jobs1 = owners1.viewModelScopeJobs()
+                try {
+                    model1.setActive(true, ArtifactQuery(chatThreadId = CHAT_IN_PROJECT))
+                    writeStarted.await()
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactCatalogFailure.ChatUnavailable,
+                        model1
+                            .observeCatalog(ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                            .value
+                            .failedRead,
+                    )
+
+                    // Retire the lease and presentation before releasing the unrelated write.
+                    lease1.close()
+                    owners1.clear()
+                    writeCancelled.await()
+                } finally {
+                    releaseWrite.complete(Unit)
+                    lease1.close()
+                    owners1.clear()
+                    drainScopeJobs(jobs1)
+                }
+
+                assertReopenedWithdrawalState(api, store, identity.copy(sessionId = "replacement"))
+            }
+
+            withArtifactCache(root, otherAccount) {
+                assertEquals(page, it.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
+            }
+            withArtifactCache(root, otherWorkspace) {
+                assertEquals(page, it.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
+            }
+        }
+
+    @Test
+    fun retirementBetweenDeletionCallsStillWithdrawsBothSections() = runChatApiTest { api ->
+        val root = temporary.newFolder()
+        api.historyThreadIds += CHAT_PROJECT
+        withArtifactCache(root) {
+            it.seed(CHAT_PERSONAL)
+            it.seed(CHAT_PROJECT)
+        }
+
+        val store = cache(root)
+        withTestMain(StandardTestDispatcher(testScheduler)) {
+            val catalogDeleted = CompletableDeferred<Unit>()
+            val releaseAfterCatalogDelete = CompletableDeferred<Unit>()
+            val unavailable = MutableStateFlow(emptySet<String>())
+            val lease1 = store.open(identity) { true }
+            val gated =
+                GatedArtifactCatalogCache(
+                    ChatArtifactCache(lease1),
+                    afterDeleteCatalog = { threadId ->
+                        if (threadId == CHAT_PERSONAL) {
+                            catalogDeleted.complete(Unit)
+                            releaseAfterCatalogDelete.await()
+                        }
+                    },
+                )
+            val owners1 = ViewModelStore()
+            owners1.own(
+                "catalog",
+                ArtifactCatalogModel(
+                    api.service.artifacts,
+                    cache = gated,
+                    unavailableThreads = unavailable,
+                ) {
+                    throw it
+                },
+            )
+            val jobs1 = owners1.viewModelScopeJobs()
+            try {
+                runCurrent()
+                unavailable.value = setOf(CHAT_PERSONAL)
+                catalogDeleted.await()
+
+                // Retire after the first deletion ran, before it returns to the caller.
+                lease1.close()
+                owners1.clear()
+            } finally {
+                releaseAfterCatalogDelete.complete(Unit)
+                lease1.close()
+                owners1.clear()
+                drainScopeJobs(jobs1)
+            }
+
+            assertReopenedWithdrawalState(api, store, identity.copy(sessionId = "replacement"))
+        }
+    }
+
+    @Test
+    fun queuedWorkspaceDenialAndReplacementSavesRespectOwnerOrderAndBoundaries() =
+        runChatApiTest { api ->
+            val root = temporary.newFolder()
+            val otherWorkspace = identity.copy(workspaceId = "org-b")
+            val workflows =
+                ConfirmedWorkflowResources(listOf(WorkflowResource("wf-old", "Old")), 2_000)
+            val freshWorkflows =
+                ConfirmedWorkflowResources(listOf(WorkflowResource("wf-fresh", "Fresh")), 3_000)
+            val freshRelated =
+                ConfirmedRelatedChats(
+                    created =
+                        ConfirmedRelatedChatRead(
+                            listOf(
+                                RelatedChatResource(CHAT_PROJECT, "Fresh chat", CHAT_DATE, true),
+                            ),
+                            3_000,
+                        ),
+                )
+            withArtifactCache(root) {
+                it.seed(CHAT_PERSONAL)
+                it.saveWorkflowResources(workflows)
+            }
+            withArtifactCache(root, otherWorkspace) {
+                it.seed(CHAT_PERSONAL)
+                it.saveWorkflowResources(workflows)
+            }
+
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            withTestMain(dispatcher) {
+                ChatCacheStore(ApplicationProvider.getApplicationContext(), root, dispatcher)
+                    .useCache { store ->
+                        val lease1 = store.open(identity) { true }
+                        val owners1 = ViewModelStore()
+                        val model1 =
+                            owners1.own(
+                                "catalog",
+                                ArtifactCatalogModel(
+                                    api.service.artifacts,
+                                    ChatArtifactCache(lease1),
+                                ) {
+                                    throw it
+                                },
+                            )
+                        val jobs1 = owners1.viewModelScopeJobs()
+                        val busyWrite =
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                ChatArtifactCache(lease1)
+                                    .saveArtifactCatalog(CHAT_IN_PROJECT, fresh, appendedTo = null)
+                            }
+                        model1.evictDeniedCatalogs()
+                        lease1.close()
+                        owners1.clear()
+
+                        val lease2 = store.open(identity.copy(sessionId = "replacement")) { true }
+                        val cache2 = ChatArtifactCache(lease2)
+                        val owners2 = ViewModelStore()
+                        var jobs2: List<Job> = emptyList()
+                        try {
+                            assertNull(cache2.loadArtifactCatalog(CHAT_PERSONAL))
+                            assertNull(cache2.loadRelatedResources(CHAT_PERSONAL))
+                            assertNull(cache2.loadWorkflowResources())
+                            busyWrite.join()
+                            drainScopeJobs(jobs1)
+
+                            cache2.seed(CHAT_PERSONAL)
+                            cache2.saveWorkflowResources(workflows)
+                            val model2 =
+                                owners2.own(
+                                    "catalog",
+                                    ArtifactCatalogModel(api.service.artifacts, cache2) {
+                                        throw it
+                                    },
+                                )
+                            jobs2 = owners2.viewModelScopeJobs()
+                            model2.evictDeniedCatalogs()
+                            lease2.close()
+                            owners2.clear()
+
+                            store.withLease(identity.copy(sessionId = "authorized")) { lease3 ->
+                                val cache3 = ChatArtifactCache(lease3)
+                                cache3.saveArtifactCatalog(CHAT_PERSONAL, fresh, appendedTo = null)
+                                cache3.saveRelatedResources(CHAT_PERSONAL, freshRelated)
+                                cache3.saveWorkflowResources(freshWorkflows)
+                                model2.evictDeniedCatalogs()
+                                drainScopeJobs(jobs2)
+                                assertEquals(fresh, cache3.loadArtifactCatalog(CHAT_PERSONAL))
+                                assertEquals(
+                                    freshRelated,
+                                    cache3.loadRelatedResources(CHAT_PERSONAL),
+                                )
+                                assertEquals(freshWorkflows, cache3.loadWorkflowResources())
+                            }
+                        } finally {
+                            lease2.close()
+                            owners2.clear()
+                            drainScopeJobs(jobs2)
+                            lease1.close()
+                            owners1.clear()
+                            drainScopeJobs(jobs1)
+                        }
+                    }
+            }
+
+            withArtifactCache(root, otherWorkspace) {
+                assertEquals(page, it.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
+                assertEquals(workflows, it.loadWorkflowResources())
+            }
+        }
+
+    private suspend fun TestScope.assertReopenedWithdrawalState(
+        api: ChatListApiFixture,
+        store: ChatCacheStore,
+        owner: WorkspaceIdentity,
+    ) {
+        val personalQuery = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+        val unaffectedQuery = ArtifactQuery(chatThreadId = CHAT_PROJECT)
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        api.interceptCommand { request ->
+            if (
+                request.requestUrl?.encodedPath == "/api/artifacts/catalog" &&
+                    request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL
+            ) {
+                started.complete(Unit)
+            }
+            release.waitOrFail()
+            httpStatusResponse(503)
+        }
+        store.withLease(owner) { lease ->
+            val owners = ViewModelStore()
+            val model =
+                owners.own(
+                    "catalog",
+                    ArtifactCatalogModel(api.service.artifacts, ChatArtifactCache(lease)) {
+                        throw it
+                    },
+                )
+            val jobs = owners.viewModelScopeJobs()
+            val states = model.observeCatalog(personalQuery)
+            val unaffected = model.observeCatalog(unaffectedQuery)
+            try {
+                releaseLatches(release) {
+                    model.setActive(true, personalQuery)
+                    started.await()
+                    val held = states.first { it.relatedChats.checking }
+                    assertNull(held.page)
+                    assertNull(held.relatedChats.confirmed)
+
+                    model.query(unaffectedQuery, debounce = false)
+                    val warm = unaffected.first {
+                        it.page != null && it.relatedChats.confirmed != null
+                    }
+                    assertEquals(page.page, warm.page)
+                    assertEquals(related, warm.relatedChats.confirmed)
+                }
+            } finally {
+                owners.clear()
+                drainScopeJobs(jobs)
+            }
+        }
+    }
+}
+
+private class GatedArtifactCatalogCache(
+    private val delegate: ArtifactCatalogCache,
+    private val onSaveCatalog: (suspend (String) -> Unit)? = null,
+    private val afterDeleteCatalog: (suspend (String?) -> Unit)? = null,
+) : ArtifactCatalogCache by delegate {
+    override suspend fun saveArtifactCatalog(
+        threadId: String,
+        snapshot: ConfirmedArtifactCatalog,
+        appendedTo: ConfirmedArtifactCatalog?,
+    ) {
+        onSaveCatalog?.invoke(threadId)
+        delegate.saveArtifactCatalog(threadId, snapshot, appendedTo)
+    }
+
+    override suspend fun deleteArtifactCatalog(threadId: String?) {
+        delegate.deleteArtifactCatalog(threadId)
+        afterDeleteCatalog?.invoke(threadId)
     }
 }
