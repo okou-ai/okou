@@ -241,7 +241,8 @@ class ElicitationActionModel(
         InputStatusReads<ElicitationReceiptKey, ConversationInputObservation>(
             scope = scope,
             history = history,
-            canRead = ::canReadStatus,
+            isVisible = cards::isVisible,
+            isEligible = ::canReadStatus,
             read = { key -> continuation.observeInput(key.threadId, key.requestId) },
             onSuccess = { key, observed ->
                 setEntry(
@@ -272,7 +273,8 @@ class ElicitationActionModel(
         InputStatusReads<ElicitationReceiptKey, ElicitationConfirmationForm<McpElicitationPayload>>(
             scope = scope,
             history = history,
-            canRead = ::canReadMember,
+            isVisible = cards::isVisible,
+            isEligible = ::canReadMember,
             read = ::readMemberConfirmation,
             onSuccess = ::applyMemberForm,
             onFailure = { key, unavailable ->
@@ -426,7 +428,10 @@ class ElicitationActionModel(
         if (retired) return
         val key = request.receiptKey
         if (cards.activate(key)) {
-            if (reconcileRecorded(key) || effectiveEntry(key) == FollowupState.Sending) return
+            if (reconcileRecorded(key) || effectiveEntry(key) == FollowupState.Sending) {
+                readsFor(key).cancel(key)
+                return
+            }
             if (request.payload.isChatQuestion && request.payload.schema.inlineChoice != null) {
                 mutable.update { current ->
                     if (current.inlineEditor(request) != null) return@update current
@@ -443,7 +448,7 @@ class ElicitationActionModel(
         if (retired) return
         val key = request.receiptKey
         if (cards.deactivate(key)) {
-            readsFor(key).cancel(key)
+            readsFor(key).cancel(key, keepScheduledRetry = true)
             prune(key)
         }
     }
@@ -452,10 +457,7 @@ class ElicitationActionModel(
         if (key.member) memberReads else statusReads
 
     private fun canReadStatus(key: ElicitationReceiptKey): Boolean =
-        !retired &&
-            cards.isVisible(key) &&
-            !reconcileRecorded(key) &&
-            effectiveEntry(key) != FollowupState.Sending
+        !retired && !reconcileRecorded(key) && effectiveEntry(key) != FollowupState.Sending
 
     private fun canReadMember(key: ElicitationReceiptKey): Boolean {
         val current = state.value.memberConfirmations[key]
