@@ -412,6 +412,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         node.close("Node offline");
       }
     },
+    withdrawPublication() {
+      for (const node of active) {
+        node.close(
+          "closed by peer: publication_withdrawn (code 0)",
+          "iroh-wasm stream read error: publication_withdrawn",
+        );
+      }
+    },
     /** Session tickets that authorized the file streams, in order. */
     fsSessionTickets(): readonly string[] {
       return [...fsSessionTickets];
