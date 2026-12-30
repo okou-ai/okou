@@ -773,13 +773,13 @@ jobs:
             target=assembleRelease
             package_task=packageRelease
             package=app/build/outputs/apk/release/app-release.apk
-            runs=(base1 c1a c1b base2)
+            runs=(base1 half1 twice1 twice2 half2 base2)
           else
             variant=Play
             target=bundlePlay
             package_task=packagePlayBundle
             package=app/build/outputs/bundle/play/app-play.aab
-            runs=(c1a base1 base2 c1b)
+            runs=(twice1 base1 half1 half2 base2 twice2)
           fi
           cat > "$RUNNER_TEMP/measure.gradle" <<'GRADLE'
           import java.lang.management.ManagementFactory as Management
@@ -806,7 +806,10 @@ jobs:
             echo "Comparing $variant $run"
             log="$RUNNER_TEMP/$run"
             opts='-Xmx8g -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
-            if [[ "$run" == c1* ]]; then opts+=' -XX:TieredStopAtLevel=1'; fi
+            case "$run" in
+              half*) opts+=' -XX:CompileThresholdScaling=0.5' ;;
+              twice*) opts+=' -XX:CompileThresholdScaling=2.0' ;;
+            esac
             time ./gradlew --no-daemon --no-configuration-cache --info --console=plain --profile \
               -I "$RUNNER_TEMP/measure.gradle" "-Dorg.gradle.jvmargs=$opts" \
               ":app:compile${variant}Kotlin" --rerun ":app:minify${variant}WithR8" --rerun \
