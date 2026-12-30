@@ -668,7 +668,19 @@ suspend fun LazyListState.moveWithSend(
  */
 suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null }) {
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
-        scrollToItem(index, layoutInfo.viewportSize.height)
+        // A large offset makes LazyColumn measure even rows that end before the viewport.
+        // Skip the known part of that distance, keeping the same one-screen starting position.
+        val info = layoutInfo
+        var start = index
+        var offset = info.viewportSize.height
+        while (start < info.totalItemsCount - 1) {
+            val height = itemHeight(start) ?: break
+            val stride = height + info.mainAxisItemSpacing
+            if (offset - stride < info.beforeContentPadding) break
+            offset -= stride
+            start++
+        }
+        scrollToItem(start, offset)
     }
     scroll {
         if (estimateScrollTo(index, itemHeight) == 0f) return@scroll

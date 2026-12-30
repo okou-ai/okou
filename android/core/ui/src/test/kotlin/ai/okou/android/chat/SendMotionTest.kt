@@ -5,12 +5,13 @@ import ai.okou.android.drawFrame
 import ai.okou.android.setOkouContent
 import ai.okou.android.updateAndSettle
 import ai.okou.android.withManualClock
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
@@ -81,22 +82,118 @@ internal class SendMotionTest : CoreUiContentFixture() {
 
     private lateinit var state: LazyListState
     private lateinit var scope: CoroutineScope
-    private var endSpacerPx = 0
+    private val measured = mutableMapOf<Int, Int>()
 
     private fun showReverseList(count: Int, height: Dp = 300.dp, rowHeight: (Int) -> Dp) =
         compose.setOkouContent {
             state = rememberLazyListState()
             scope = rememberCoroutineScope()
-            endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
             LazyColumn(
                 Modifier.width(320.dp).height(height),
                 state = state,
                 reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
             ) {
-                items(count, key = { it }) { Box(Modifier.fillMaxWidth().height(rowHeight(it))) }
+                items(count, key = { it }) { index ->
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .layout { measurable, constraints ->
+                                val row = measurable.measure(constraints)
+                                measured[index] = row.height
+                                layout(row.width, row.height) { row.place(0, 0) }
+                            }
+                            .height(rowHeight(index)),
+                    )
+                }
             }
         }
+
+    @Test
+    fun farGlideStartsOneScreenAwayWithoutLayingOutTheKnownHiddenRows() {
+        showReverseList(count = 40) { if (it == 0) 16.dp else 60.dp }
+        val recent = compose.runOnIdle { measured.filterKeys { it <= 4 } }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
+        compose.withManualClock {
+            val offset = state.layoutInfo.viewportSize.height - recent.values.sum()
+            compose.runOnIdle {
+                measured.clear()
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
+                assertEquals(5, state.firstVisibleItemIndex)
+                assertEquals(offset, state.firstVisibleItemScrollOffset)
+                assertTrue(
+                    "Initial layout measured ${measured.keys}",
+                    measured.keys.none { it in recent },
+                )
+            }
+            compose.mainClock.advanceTimeUntil { state.firstVisibleItemScrollOffset < offset }
+            compose.runOnIdle {
+                assertEquals(5, state.firstVisibleItemIndex)
+                // The adjacent row may be prefetched as scrolling starts.
+                assertTrue(
+                    "First movement measured ${measured.keys}",
+                    measured.keys.none { it < 4 },
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
+    fun farGlideMeasuresAnUnknownRowAndAlignsAfterTheTargetGrows() {
+        var replyHeight by mutableStateOf(40.dp)
+        showReverseList(count = 30) {
+            when (it) {
+                1 -> replyHeight
+                2 -> 350.dp
+                else -> 40.dp
+            }
+        }
+        val targetHeight = compose.runOnIdle { measured.getValue(1) }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(10) } }
+        compose.withManualClock {
+            compose.runOnIdle {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    state.glideTo(1) { if (it == 1 && replyHeight == 40.dp) targetHeight else null }
+                }
+                assertEquals(2, state.firstVisibleItemIndex)
+                assertEquals(
+                    state.layoutInfo.viewportSize.height - targetHeight,
+                    state.firstVisibleItemScrollOffset,
+                )
+            }
+            compose.mainClock.advanceTimeUntil {
+                state.firstVisibleItemScrollOffset < state.layoutInfo.viewportSize.height / 2
+            }
+            compose.runOnIdle { replyHeight = 500.dp }
+            compose.drawFrame()
+        }
+        compose.waitForIdle()
+        assertEquals(1, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+        assertTrue(measured.getValue(1) > state.layoutInfo.viewportSize.height)
+    }
+
+    @Test
+    fun eightRowsAwayGlidesFromTheReadingPositionAndYieldsToUserScroll() {
+        showReverseList(count = 30) { 60.dp }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(8) } }
+        val glide = compose.withManualClock {
+            val job = compose.runOnIdle {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0) }
+            }
+            assertEquals(8, state.firstVisibleItemIndex)
+            compose.mainClock.advanceTimeUntil { state.firstVisibleItemIndex < 8 }
+            compose.runOnIdle {
+                scope.launch { state.scroll(MutatePriority.UserInput) { scrollBy(40f) } }
+            }
+            job
+        }
+        compose.waitForIdle()
+        assertTrue(glide.isCancelled)
+        assertTrue(state.canScrollBackward)
+    }
 
     @Test
     fun estimateScrollToAndGlideToAreNoOpsOnShortTopAlignedReverseList() {

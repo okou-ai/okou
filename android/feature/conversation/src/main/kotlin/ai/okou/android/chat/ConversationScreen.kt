@@ -623,7 +623,7 @@ fun ConversationRoute(
                     remember(structuralTimeline) {
                         listOf(TimelineEnd) + structuralTimeline.take(4).map { it.key }
                     }
-                val recentSizes = remember(position) { mutableStateMapOf<String, Int>() }
+                val recentSizes = remember(position) { mutableStateMapOf<String, RecentRowSize>() }
                 val pastJumpThresholdState =
                     remember(position, jumpDistance, recentKeys) {
                         derivedStateOf { position.pastEnd(jumpDistance, recentKeys, recentSizes) }
@@ -817,7 +817,9 @@ fun ConversationRoute(
                             if (lazyIndex == 0) {
                                 currentEndSpacerPx
                             } else {
-                                currentTimeline.getOrNull(lazyIndex - 1)?.key?.let(recentSizes::get)
+                                currentTimeline.getOrNull(lazyIndex - 1)?.let {
+                                    recentSizes[it.key]?.height
+                                }
                             }
                         }
                     }
@@ -1419,6 +1421,7 @@ fun ConversationRoute(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
+                        val rowLayout = remember(maxWidth, density, showReplyAvatars) { Any() }
                         val emptyViewport =
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
@@ -1477,7 +1480,10 @@ fun ConversationRoute(
                                     Box(
                                         Modifier.fillMaxWidth()
                                             .height(endSpacerHeight)
-                                            .onSizeChanged { recentSizes[TimelineEnd] = it.height },
+                                            .onSizeChanged {
+                                                recentSizes[TimelineEnd] =
+                                                    RecentRowSize(it.height, null, rowLayout)
+                                            },
                                     )
                                 }
                                 itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
@@ -1488,7 +1494,12 @@ fun ConversationRoute(
                                             .then(
                                                 if (index < 4)
                                                     Modifier.onSizeChanged {
-                                                        recentSizes[entry.key] = it.height
+                                                        recentSizes[entry.key] =
+                                                            RecentRowSize(
+                                                                it.height,
+                                                                entry,
+                                                                rowLayout,
+                                                            )
                                                     }
                                                 else Modifier,
                                             )
@@ -1866,8 +1877,21 @@ fun ConversationRoute(
                                 animate = animateJump && !workflowOpen,
                             ) { selected ->
                                 scope.launch {
+                                    // A streamed reply can grow offscreen under the same key.
+                                    // Only skip rows measured for this content and layout.
+                                    val jumpHeight: (Int) -> Int? = { index ->
+                                        if (index == 0) currentEndSpacerPx
+                                        else
+                                            currentTimeline.getOrNull(index - 1)?.let { item ->
+                                                recentSizes[item.key]
+                                                    ?.takeIf {
+                                                        it.row === item && it.layout === rowLayout
+                                                    }
+                                                    ?.height
+                                            }
+                                    }
                                     if (reducedMotion) position.scrollToItem(0)
-                                    else position.glideTo(0, scrollItemHeight)
+                                    else position.glideTo(0, jumpHeight)
                                     if (
                                         selected == R.string.conversation_new_reply &&
                                             completingReply != null &&
@@ -1878,7 +1902,7 @@ fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) {
                                             if (reducedMotion) position.scrollToItem(replyIndex + 1)
-                                            else position.glideTo(replyIndex + 1, scrollItemHeight)
+                                            else position.glideTo(replyIndex + 1, jumpHeight)
                                         }
                                     }
                                     timelineFocus.restoreFocusIfKeyboard(inputMode)
@@ -2210,16 +2234,22 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     }
 }
 
+private class RecentRowSize(
+    val height: Int,
+    val row: ConversationTimelineRow?,
+    val layout: Any,
+)
+
 private fun LazyListState.pastEnd(
     threshold: Int,
     newestKeys: List<String>,
-    measured: Map<String, Int>,
+    measured: Map<String, RecentRowSize>,
 ): Boolean {
     val first = firstVisibleItemIndex
     if (first >= newestKeys.size) return true
     var distance = firstVisibleItemScrollOffset
     for (index in 0 until first) {
-        distance += measured[newestKeys[index]] ?: return true
+        distance += measured[newestKeys[index]]?.height ?: return true
     }
     return distance > threshold
 }
