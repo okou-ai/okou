@@ -777,8 +777,6 @@
         "target": "遠端代理程式",
         "title": "查看遠端代理程式的進度"
       },
-      "approveApp": "連接 Vercel 時需要另外授權。",
-      "approveComputer": "你還需要在 Mac mini 上確認連線。",
       "apps": {
         "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
         "tab": "6,000+ 應用",
@@ -6210,7 +6208,6 @@
           "signIn": "使用 Google 登入",
           "submit": "連接 Gemini",
           "unreachable": "無法連上這個網站",
-          "usageNotice": "Google 可能會限制透過第三方用戶端使用的帳號。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "這不是本次授權的網址。請從此視窗重新開啟 Google，授權後複製新網址。"
         },
@@ -6226,8 +6223,7 @@
           "reconnectAction": "重新連線 Claude",
           "reconnectTitle": "重新連線 Claude",
           "signIn": "使用 Claude 登入",
-          "submit": "連線",
-          "usageNotice": "使用你的 Claude 訂閱登入，透過 Claude Code 驅動的智慧代理使用 Claude 系列模型。"
+          "submit": "連線"
         },
         "codex": {
           "connectedToast": "ChatGPT 已連線",

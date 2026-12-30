@@ -373,7 +373,7 @@ impl DeferredDir {
         }
         let parent_wd = match &self.parent {
             DirParent::RootParent(wd) => {
-                native::check_parent(&self.path, &wd.handle)?;
+                native::check_parent(&self.path, wd)?;
                 wd.clone()
             }
             DirParent::Dir(parent) => {
@@ -423,7 +423,7 @@ impl DeferredDir {
             chain.push(current.clone());
             match &current.parent {
                 DirParent::RootParent(wd) => {
-                    native::check_parent(&current.path, &wd.handle)?;
+                    native::check_parent(&current.path, wd)?;
                     break wd.clone();
                 }
                 DirParent::Dir(parent) => {
@@ -460,7 +460,7 @@ impl DeferredDir {
         loop {
             match &current.parent {
                 DirParent::RootParent(wd) => {
-                    native::check_parent(&current.path, &wd.handle)?;
+                    native::check_parent(&current.path, wd)?;
                     return Ok(wd.clone());
                 }
                 DirParent::Dir(parent) => {
@@ -715,7 +715,7 @@ impl TailLink {
     fn publish(self, cancelled: &CancellationToken, open_dirs: &AtomicUsize) -> files::Result<()> {
         let parent_wd = match &self.parent {
             FileParent::RootParent(wd) => {
-                native::check_parent(&self.path, &wd.handle)?;
+                native::check_parent(&self.path, wd)?;
                 wd.clone()
             }
             FileParent::Dir(dir) => {
@@ -775,7 +775,7 @@ impl Tree {
         if !name.is_empty() {
             return Err(Error::BadRequest("Expected the transfer root"));
         }
-        native::check_parent(&root.entry.path, &root.entry.directory.handle)?;
+        native::check_parent(&root.entry.path, &root.entry.directory)?;
         Ok(Some(root))
     }
 
@@ -1582,11 +1582,10 @@ impl Pending {
                                 probe_dir = Some(directory.clone());
                             }
                         }
-                        if seen_dirs.insert(Arc::as_ptr(&directory)) {
-                            let dev = directory.handle.metadata()?.dev();
-                            if seen_devs.insert(dev) {
-                                sync_dirs.push(directory.clone());
-                            }
+                        if seen_dirs.insert(Arc::as_ptr(&directory))
+                            && seen_devs.insert(directory.dev())
+                        {
+                            sync_dirs.push(directory.clone());
                         }
                     }
                     let dest = Destination {
@@ -1613,11 +1612,10 @@ impl Pending {
             })
             .await?;
 
-            // Group new Linux files for writeback. Charge the whole group against
-            // the open-file budget, even while some of its syncs are still pending.
-            let group_size = if cfg!(target_os = "linux")
-                && files.iter().all(|(dest, ..)| dest.existing.is_none())
-            {
+            // Group Linux files for writeback across new, overwritten, and mixed waves.
+            // Charge the whole group against the open-file budget, even while some of
+            // its syncs are still pending.
+            let group_size = if cfg!(target_os = "linux") {
                 WRITEBACK_GROUP.min(publications)
             } else {
                 1

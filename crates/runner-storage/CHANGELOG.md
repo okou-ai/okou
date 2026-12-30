@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.14](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.13...runner-storage-v0.18.14) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** stop read-only lock churn, retire locks on eviction, and batch gc scans ([#61484](https://github.com/okou-ai/okou/issues/61484)) ([79f7120](https://github.com/okou-ai/okou/commit/79f712034a2483418e368d6965c2b62e5ba759ce))
+
 ## [0.18.13](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.12...runner-storage-v0.18.13) (2026-12-30)
 
 ## [0.18.12](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.11...runner-storage-v0.18.12) (2026-12-29)

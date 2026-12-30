@@ -777,8 +777,6 @@
         "target": "रिमोट एजेंट",
         "title": "रिमोट एजेंट की प्रगति देखें"
       },
-      "approveApp": "Vercel के लिए अलग से अनुमति देनी होगी।",
-      "approveComputer": "आपको अपने Mac mini पर कनेक्शन की पुष्टि करनी होगी।",
       "apps": {
         "prompt": "Okou से Vercel कनेक्ट करके देखो कि मेरा पिछला प्रोडक्शन डिप्लॉयमेंट सफल हुआ या नहीं।",
         "tab": "6,000+ ऐप",
@@ -6227,7 +6225,6 @@
           "signIn": "Google से साइन इन करें",
           "submit": "Gemini कनेक्ट करें",
           "unreachable": "इस साइट तक नहीं पहुंचा जा सकता",
-          "usageNotice": "Google तृतीय-पक्ष क्लाइंट के ज़रिए उपयोग किए गए खातों को प्रतिबंधित कर सकता है।",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "यह URL किसी और साइन-इन का है। इस विंडो से Google फिर खोलें और नया URL कॉपी करें।"
         },
@@ -6243,8 +6240,7 @@
           "reconnectAction": "Claude को पुनः कनेक्ट करें",
           "reconnectTitle": "Claude को पुनः कनेक्ट करें",
           "signIn": "Claude के साथ साइन इन करें",
-          "submit": "कनेक्ट करें",
-          "usageNotice": "Claude Code पर आधारित एजेंटों के साथ Claude मॉडल इस्तेमाल करने के लिए अपनी Claude सदस्यता से साइन इन करें।"
+          "submit": "कनेक्ट करें"
         },
         "codex": {
           "connectedToast": "ChatGPT जुड़ा",

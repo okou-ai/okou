@@ -777,8 +777,6 @@
         "target": "Agen jarak jauh",
         "title": "Pantau agen dari jarak jauh"
       },
-      "approveApp": "Anda perlu memberi izin terpisah untuk Vercel.",
-      "approveComputer": "Anda perlu menyetujui koneksi di Mac mini Anda.",
       "apps": {
         "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
         "tab": "6.000+ aplikasi",
@@ -6210,7 +6208,6 @@
           "signIn": "Masuk dengan Google",
           "submit": "Hubungkan Gemini",
           "unreachable": "Situs ini tidak dapat dijangkau",
-          "usageNotice": "Google dapat membatasi akun yang digunakan melalui klien pihak ketiga.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "URL ini untuk sesi masuk lain. Buka lagi Google dari jendela ini dan salin URL baru."
         },
@@ -6226,8 +6223,7 @@
           "reconnectAction": "Hubungkan ulang Claude",
           "reconnectTitle": "Hubungkan ulang Claude",
           "signIn": "Masuk dengan Claude",
-          "submit": "Hubungkan",
-          "usageNotice": "Masuk dengan langganan Claude Anda untuk menggunakan model Claude dengan agen berbasis Claude Code."
+          "submit": "Hubungkan"
         },
         "codex": {
           "connectedToast": "ChatGPT terhubung",

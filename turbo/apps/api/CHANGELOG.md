@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.133.2](https://github.com/okou-ai/okou/compare/api-v3.133.1...api-v3.133.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** use Skill terminology when workflowAsSkills is enabled ([#61506](https://github.com/okou-ai/okou/issues/61506)) ([5d1ad4f](https://github.com/okou-ai/okou/commit/5d1ad4f940551395fa66de2ac1771fa5e93fe9e3))
+
+## [3.133.1](https://github.com/okou-ai/okou/compare/api-v3.133.0...api-v3.133.1) (2026-12-30)
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1068.1
+    * @okouai/db bumped to 3.60.1
+    * @okouai/pi-agent-runtime bumped to 1.59.108
+
 ## [3.133.0](https://github.com/okou-ai/okou/compare/api-v3.132.0...api-v3.133.0) (2026-12-30)
 
 

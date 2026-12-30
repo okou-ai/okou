@@ -5,7 +5,7 @@ import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, Skeleton } from "@okouai/ui";
+import { Button, cn } from "@okouai/ui";
 import { Laptop, Smartphone, ArrowUpCircle } from "lucide-react";
 import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { computerReleases$ } from "../../signals/computer-updates.ts";
@@ -14,7 +14,7 @@ import {
   BuiltinConnectorRow,
   CustomConnectorRow,
 } from "./workspace-connector-actions.tsx";
-import { DirectoryRow } from "./workspace-directory-row.tsx";
+import { DirectoryRow, DirectorySkeleton } from "./workspace-directory-row.tsx";
 import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -82,9 +82,9 @@ function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function DirectoryStatus({ failed }: { readonly failed: boolean }) {
+function DirectoryUnavailable() {
   const { t } = useTranslation();
-  return failed ? (
+  return (
     <p
       role="status"
       className="px-3 py-6 text-center text-sm text-muted-foreground"
@@ -93,10 +93,6 @@ function DirectoryStatus({ failed }: { readonly failed: boolean }) {
         return $.appShell.sidebar.workspace.unavailable;
       })}
     </p>
-  ) : (
-    <div className={SIDEBAR_INSET_CLASS}>
-      <Skeleton className="h-14 rounded-lg" />
-    </div>
   );
 }
 
@@ -121,7 +117,7 @@ function ConnectorRows() {
     accounts.state === "loading" ||
     custom.state === "loading"
   ) {
-    return <DirectoryStatus failed={false} />;
+    return <DirectorySkeleton variant="connectors" />;
   }
   const targets = accounts.state === "hasData" ? accounts.data : null;
   const saved =
@@ -147,7 +143,7 @@ function ConnectorRows() {
     <DirectoryScroll>
       {(!targets ||
         catalog.state === "hasError" ||
-        custom.state === "hasError") && <DirectoryStatus failed />}
+        custom.state === "hasError") && <DirectoryUnavailable />}
       {saved.length > 0 && (
         <GroupLabel>
           {t(($) => {
@@ -281,8 +277,11 @@ function DeviceRows() {
   const { t } = useTranslation();
   const list = useLoadable(computerCatalog$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
-  if (list.state !== "hasData") {
-    return <DirectoryStatus failed={list.state === "hasError"} />;
+  if (list.state === "hasError") {
+    return <DirectoryUnavailable />;
+  }
+  if (list.state === "loading") {
+    return <DirectorySkeleton variant="devices" />;
   }
   const devices = list.data.filter((item) => {
     if (
@@ -405,8 +404,11 @@ function ArtifactRows() {
   const calendar = useLastResolved(displayCalendarDayFormat$);
   const formatter = useGet(monthDayTimeFormat$);
   const clock = useGet(timeFormat$);
-  if (list.state !== "hasData" || !calendar) {
-    return <DirectoryStatus failed={list.state === "hasError"} />;
+  if (list.state === "hasError") {
+    return <DirectoryUnavailable />;
+  }
+  if (list.state === "loading" || !calendar) {
+    return <DirectorySkeleton variant="artifacts" />;
   }
   const today = calendarDay(new Date(now()), calendar);
   const periodFilter =

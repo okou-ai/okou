@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.19](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.18...runner-lifecycle-v0.24.19) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** stop read-only lock churn, retire locks on eviction, and batch gc scans ([#61484](https://github.com/okou-ai/okou/issues/61484)) ([79f7120](https://github.com/okou-ai/okou/commit/79f712034a2483418e368d6965c2b62e5ba759ce))
+
 ## [0.24.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.17...runner-lifecycle-v0.24.18) (2026-12-30)
 
 

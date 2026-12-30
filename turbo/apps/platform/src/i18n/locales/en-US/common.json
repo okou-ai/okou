@@ -777,8 +777,6 @@
         "target": "Remote agent",
         "title": "Check on a remote agent"
       },
-      "approveApp": "You’ll approve Vercel separately.",
-      "approveComputer": "You’ll approve the connection on your Mac mini.",
       "apps": {
         "prompt": "Use Okou to connect Vercel and check whether my latest production deployment succeeded.",
         "tab": "6,000+ apps",
@@ -6227,7 +6225,6 @@
           "signIn": "Sign in with Google",
           "submit": "Connect Gemini",
           "unreachable": "This site can’t be reached",
-          "usageNotice": "Google may restrict accounts that are used through third-party clients.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "This URL belongs to another sign-in. Open Google again from this window and copy the new URL."
         },
@@ -6243,8 +6240,7 @@
           "reconnectAction": "Reconnect Claude",
           "reconnectTitle": "Reconnect Claude",
           "signIn": "Sign in with Claude",
-          "submit": "Connect",
-          "usageNotice": "Sign in with your Claude subscription to use Claude models with Claude Code-backed agents."
+          "submit": "Connect"
         },
         "codex": {
           "connectedToast": "ChatGPT connected",

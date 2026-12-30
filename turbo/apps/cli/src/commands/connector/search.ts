@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 import chalk from "chalk";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -107,11 +108,11 @@ function legacyWorkspaceGuidance(
     return `Use ${editor} for agent tasks. Check the selected account with okou mcp list --json. Stop if access is unavailable.`;
   }
   if (slug === "google-drive" && driveMcpOnly && slidesMcpOnly) {
-    return "Keep google-drive for existing workflow triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.";
+    return `Keep google-drive for existing ${workflowTerms.noun} triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.`;
   }
   if (slug === "gmail" && gmailMcpOnly) {
     return (
-      "Existing Gmail workflow triggers keep their original connection. " +
+      `Existing Gmail ${workflowTerms.noun} triggers keep their original connection. ` +
       (gmailMcp
         ? "Use google-gmail-mcp for agent tasks."
         : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")

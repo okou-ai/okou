@@ -990,12 +990,13 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   dialog trigger and the directory input. A focus ring must leave the text in place.
 - Align the collapse control and first switch on the icon column where the
   window controls allow. Keep the last action against the right inset.
-  The active button owns its label and fill.
+  The active button owns its label and fill. Keep its 32px icon slot and
+  10px trailing padding even when the label needs an ellipsis.
   Use the quiet button's hover and press states for the other switches.
-- On desktop, use the toolbar **content** width. Below `@2xs` compact the
-  interior icon slots. Below `@3xs` keep the filter visible and use the
-  header creation menu for devices and connectors. Mobile directories keep
-  separate 44px actions next to the search input.
+- On desktop, use the toolbar **content** width. Below `@2xs` compact only
+  inactive slots after the first switch. Below `@3xs` keep the filter visible
+  and use the header creation menu for devices and connectors. Mobile
+  directories keep separate 44px actions next to the search input.
 - Anchor the account footer to the bottom of the sidebar during loading,
   empty and error states as well as when the list fills its scroll area.
 

@@ -795,6 +795,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       tracker.track(actor, execution.runId, execution.sandboxToken);
 
       const prompt = execution.appendSystemPrompt ?? "";
+      expect(
+        execution.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS,
+      ).toBeUndefined();
       const orderedSnippets = [
         "# Identity",
         "Your name is Okou.",
@@ -1358,6 +1361,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       userMessage,
     });
     const system = launched.execution.appendSystemPrompt ?? "";
+    expect(launched.execution.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS).toBe(
+      "1",
+    );
     expect(system).toContain("call saved Okou workflows Skills");
     expect(system).toContain("An Automation defines when to run it.");
     expect(system).toContain("okou workflow guide");
