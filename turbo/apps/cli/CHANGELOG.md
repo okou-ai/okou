@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.71.15](https://github.com/okou-ai/okou/compare/cli-v11.71.14...cli-v11.71.15) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** continue chrome forms after a manual choice ([#61463](https://github.com/okou-ai/okou/issues/61463)) ([a64420d](https://github.com/okou-ai/okou/commit/a64420d0d4ad60cedf95a38a1fefb8f2db13f2ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.128.0
+    * @okouai/core bumped to 8.1067.0
+    * @okouai/pi-agent-runtime bumped to 1.59.106
+
 ## [11.71.14](https://github.com/okou-ai/okou/compare/cli-v11.71.13...cli-v11.71.14) (2026-12-30)
 
 
