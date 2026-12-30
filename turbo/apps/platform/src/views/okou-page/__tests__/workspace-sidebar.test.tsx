@@ -727,6 +727,10 @@ async function openDeviceUpdates() {
       offline.add(name);
       context.mocks.ably.trigger("computerUseHostsChanged");
     },
+    reconnect(name: string) {
+      offline.delete(name);
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
   };
 }
 
@@ -764,11 +768,10 @@ test("device updates send only the selected versions in a single request", async
 
 test("device updates clear canceled choices and identify unconfirmed devices", async () => {
   const user = userEvent.setup({ delay: null });
-  const { dialog, requests } = await openDeviceUpdates();
+  const { dialog, devices, requests } = await openDeviceUpdates();
   await user.click(dialog.getByRole("checkbox", { name: "Linux" }));
   expect(dialog.getByRole("checkbox", { name: "Linux" })).toBeChecked();
   await user.click(await button("Cancel"));
-  expect(requests).toHaveLength(0);
   await user.click(await button("5 updates"));
   const reopened = within(
     await screen.findByRole("dialog", { name: "Update devices" }),
@@ -779,7 +782,40 @@ test("device updates clear canceled choices and identify unconfirmed devices", a
   await user.click(await button("Update now"));
   await screen.findByText("Update command sent to 1 device");
   await screen.findByText(/Couldn’t confirm delivery to Spare/);
-  expect(requests).toHaveLength(1);
+  expect(requests).toStrictEqual([
+    {
+      devices: [
+        { deviceId: devices[0]?.id, currentVersion: "1.9.0" },
+        { deviceId: devices[2]?.id, currentVersion: "1.9.2" },
+      ],
+    },
+  ]);
+});
+
+test("editing the batch while a device is offline keeps it out when it reconnects", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, disconnect, reconnect, requests } =
+    await openDeviceUpdates();
+  const linux = () => {
+    return dialog.getByRole("checkbox", { name: "Linux" });
+  };
+  await user.click(linux());
+  expect(linux()).toBeChecked();
+  disconnect("Linux");
+  await waitFor(() => {
+    expect(linux()).toHaveAttribute("aria-disabled", "true");
+  });
+  await user.click(dialog.getByRole("checkbox", { name: "Build Mac" }));
+  reconnect("Linux");
+  await waitFor(() => {
+    expect(linux()).not.toHaveAttribute("aria-disabled", "true");
+  });
+  expect(linux()).not.toBeChecked();
+  await user.click(await button("Update now"));
+  await screen.findByText("Update command sent to 1 device");
+  expect(requests).toStrictEqual([
+    { devices: [{ deviceId: devices[0]?.id, currentVersion: "1.9.0" }] },
+  ]);
 });
 
 test("device updates keep the dialog open across presence changes and skip disconnected devices", async () => {

@@ -1,5 +1,4 @@
 import { HTTPException } from "hono/http-exception";
-import { mapConcurrent } from "../../lib/map-concurrent";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
   requestRemoteBatch$,
@@ -826,7 +825,9 @@ const sendComputerUpdate$ = command(
 );
 
 const updateMany$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!isFeatureEnabled(FeatureSwitchKey.WorkspaceMode, await get(flags$))) {
+  const flags = await get(flags$);
+  signal.throwIfAborted();
+  if (!isFeatureEnabled(FeatureSwitchKey.WorkspaceMode, flags)) {
     return missing;
   }
   const body = await get(bodyResultOf(remoteDevicesContract.updateMany));
@@ -863,12 +864,13 @@ const updateMany$ = command(async ({ get, set }, signal: AbortSignal) => {
       return [host.id, validatedAt];
     }),
   );
-  const results = await mapConcurrent(rows, 4, async ({ host }) => {
+  const sent: string[] = [];
+  // Availability can refresh an expired session in PostgreSQL. Keep those
+  // writes serial even when several hosts need validation in this request.
+  for (const { host } of rows) {
     signal.throwIfAborted();
-    const version = versions.get(host.id);
-    if (!version) {
-      return null;
-    }
+    // The IN predicate only returns IDs from this map.
+    const version = versions.get(host.id)!;
     const result = await settle(
       set(sendComputerUpdate$, host, version, sessions, signal),
       signal,
@@ -879,21 +881,15 @@ const updateMany$ = command(async ({ get, set }, signal: AbortSignal) => {
         result.error instanceof HTTPException &&
         result.error.status === 503
       ) {
-        return null;
+        continue;
       }
       throw result.error;
     }
-    return result.value.status === 202 ? host.id : null;
-  });
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
-      sent: results.filter((id) => {
-        return id !== null;
-      }),
-    },
-  };
+    if (result.value.status === 202) {
+      sent.push(host.id);
+    }
+  }
+  return { status: 200 as const, body: { sent } };
 });
 
 const manageAuth = {
