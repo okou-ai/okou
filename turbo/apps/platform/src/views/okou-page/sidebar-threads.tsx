@@ -131,7 +131,7 @@ import { Link } from "../router/link.tsx";
 import { OverlayScrollArea } from "./sidebar-scroll.tsx";
 import { ThreadPinMoveMenuItems } from "./sidebar-thread-reorder.tsx";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 
 // Labels never wrap: the menu grows past its minimum when a label shares its
 // row with a long shortcut such as Ctrl+Shift+X.
@@ -238,6 +238,7 @@ function ChatThreadArchiveMenuItem({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const archived = useGet(signals.archived$);
   const toggleArchived = useSet(signals.toggleArchived$);
@@ -253,18 +254,14 @@ function ChatThreadArchiveMenuItem({
   return (
     <DropdownMenuItem
       aria-label={label}
-      aria-keyshortcuts={
-        GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.ariaKeyShortcuts
-      }
+      aria-keyshortcuts={shortcuts.toggleArchive.ariaKeyShortcuts}
       onClick={() => {
         detach(toggleArchived(rootSignal), Reason.DomCallback);
       }}
     >
       {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
       {label}
-      <ChatThreadMenuShortcut
-        shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.binding}
-      />
+      <ChatThreadMenuShortcut shortcut={shortcuts.toggleArchive.binding} />
     </DropdownMenuItem>
   );
 }
@@ -316,6 +313,7 @@ function ChatThreadPinMenuItems({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const isPinned = useGet(signals.pinned$);
   const togglePinned = useSet(signals.togglePinned$);
@@ -331,18 +329,14 @@ function ChatThreadPinMenuItems({
     <>
       <DropdownMenuItem
         aria-label={label}
-        aria-keyshortcuts={
-          GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.ariaKeyShortcuts
-        }
+        aria-keyshortcuts={shortcuts.toggleChatPin.ariaKeyShortcuts}
         onClick={() => {
           detach(togglePinned(pageSignal), Reason.DomCallback);
         }}
       >
         {isPinned ? <PinOff size={16} /> : <Pin size={16} />}
         {label}
-        <ChatThreadMenuShortcut
-          shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.binding}
-        />
+        <ChatThreadMenuShortcut shortcut={shortcuts.toggleChatPin.binding} />
       </DropdownMenuItem>
       <ThreadPinMoveMenuItems signals={signals} />
     </>
@@ -354,6 +348,7 @@ function ChatThreadRenameMenuItem({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const openRename = useSet(signals.openRename$);
   const pageSignal = useGet(pageSignal$);
@@ -364,16 +359,14 @@ function ChatThreadRenameMenuItem({
   return (
     <DropdownMenuItem
       aria-label={label}
-      aria-keyshortcuts={GLOBAL_KEYBOARD_SHORTCUTS.rename.ariaKeyShortcuts}
+      aria-keyshortcuts={shortcuts.rename.ariaKeyShortcuts}
       onClick={() => {
         detach(openRename(pageSignal), Reason.DomCallback);
       }}
     >
       <Pencil size={16} />
       {label}
-      <ChatThreadMenuShortcut
-        shortcut={GLOBAL_KEYBOARD_SHORTCUTS.rename.binding}
-      />
+      <ChatThreadMenuShortcut shortcut={shortcuts.rename.binding} />
     </DropdownMenuItem>
   );
 }
@@ -734,7 +727,7 @@ function ChatThreadItemLink({
         }
         startInlineRename();
       }}
-      className={`col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid items-center rounded-lg text-left leading-5 motion-safe:transition-colors motion-safe:duration-[180ms] motion-safe:ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${touch ? "h-14 pl-3 text-base" : "h-8 pl-2 text-sm"} ${draggable ? "cursor-grab active:cursor-grabbing" : ""} ${draggingThread?.id === signals.threadId ? "opacity-40" : ""} ${
+      className={`col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid items-center rounded-lg text-left leading-5 motion-safe:transition-colors motion-safe:duration-[180ms] motion-safe:ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${touch ? "h-14 pl-3 text-base" : "h-8 cursor-default pl-2 text-sm"} ${draggingThread?.id === signals.threadId ? "opacity-40" : ""} ${
         isHighlighted
           ? "bg-state-selected text-sidebar-foreground font-medium"
           : isUnread
@@ -1330,6 +1323,7 @@ function MarkAllReadMenuItem({
 }
 
 function ChatThreadFilterMenuItems() {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const filter = useGet(chatThreadFilter$);
   const { unarchivedLabel, allLabel } = useChatListFilterOptions();
@@ -1355,15 +1349,13 @@ function ChatThreadFilterMenuItems() {
         <DropdownMenuRadioItem
           value="unread"
           closeOnClick
-          aria-keyshortcuts={
-            GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.ariaKeyShortcuts
-          }
+          aria-keyshortcuts={shortcuts.toggleUnreadOnly.ariaKeyShortcuts}
         >
           {t(($) => {
             return $.chat.sidebar.unreadOnly;
           })}
           <ChatThreadMenuShortcut
-            shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.binding}
+            shortcut={shortcuts.toggleUnreadOnly.binding}
           />
           <DropdownMenuRadioItemIndicator className="ml-0" />
         </DropdownMenuRadioItem>

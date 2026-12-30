@@ -303,6 +303,8 @@ async fn file_reads_distinguish_empty_files_from_procfs_data() -> TestResult {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn nonempty_sources_reporting_zero_length_cannot_clear_files() -> TestResult {
+    use okou_node::node::files::transfer::tree::Direction::{Download, Upload};
+
     with_file_grant(vec![], async |session, home| {
         let source = "/proc/version";
         let upload = home.join("upload");
@@ -311,6 +313,13 @@ async fn nonempty_sources_reporting_zero_length_cannot_clear_files() -> TestResu
         fs::write(&download, b"original")?;
         let sent = session.upload_file(Path::new(source), "~/upload").await;
         let received = session.download_file(source, &download).await;
+        for result in [sent, received] {
+            assert!(result.unwrap_err().to_string().contains("unsupported"));
+        }
+        let sent = session
+            .transfer_tree(Upload, Path::new(source), "~/upload")
+            .await;
+        let received = session.transfer_tree(Download, &download, source).await;
         for result in [sent, received] {
             assert!(result.unwrap_err().to_string().contains("unsupported"));
         }

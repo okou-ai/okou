@@ -1,3 +1,4 @@
+import type { ShortcutPreferences } from "@okouai/db/jsonb-contracts/keyboard-shortcuts";
 import {
   boolean,
   jsonb,
@@ -28,6 +29,10 @@ export function orgMembersMetadataColumns() {
     /** Null is eligible for legacy import; an empty array is already initialized. */
     recentWorkflowIds: jsonb("recent_workflow_ids").$type<RecentWorkflowIds>(),
     onboardingRole: text("onboarding_role"),
+    shortcuts: jsonb("shortcuts")
+      .$type<ShortcutPreferences>()
+      .notNull()
+      .default({}),
     sendMode: text("send_mode").notNull().default("enter"),
     theme: text("theme").$type<ThemePreference>(),
     colorTheme: text("color_theme").$type<ColorTheme>(),

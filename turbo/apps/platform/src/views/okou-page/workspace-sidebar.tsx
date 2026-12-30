@@ -4,12 +4,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Kbd,
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
+  ArrowUpRight,
   Check,
   ListFilter,
   Monitor,
@@ -19,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { openThreeColumnSearchDialog$ } from "../../signals/okou-page/sidebar-state.ts";
@@ -49,7 +51,6 @@ import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
-  MacUpdateReminder,
   SidebarChats,
   ThreeColumnChatListToggle,
 } from "./sidebar.tsx";
@@ -57,6 +58,10 @@ import {
   ChatThreadsListMenu,
   useChatThreadsFilterLabel,
 } from "./sidebar-threads.tsx";
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
+import { Link } from "../router/link.tsx";
+import { ROUTES } from "../../signals/route-paths.ts";
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
 
 const icons = Object.freeze({
@@ -111,7 +116,8 @@ function SidebarSwitches() {
             className={cn(
               "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
               "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
-              "aria-pressed:text-foreground hover:bg-transparent active:bg-transparent",
+              selected &&
+                "text-foreground hover:bg-transparent active:bg-transparent",
               "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
             )}
             aria-pressed={selected}
@@ -171,6 +177,7 @@ function SidebarSwitches() {
 }
 
 function SidebarSearch({ section }: { readonly section: SidebarSection }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const open = useSet(openThreeColumnSearchDialog$);
   const search = useGet(directorySearch$);
@@ -190,7 +197,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
       return $.artifacts.library.search;
     }),
   };
-  const shortcut = GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar;
+  const shortcut = shortcuts.searchSidebar;
   const keys = (
     <span className="pointer-events-none flex shrink-0 gap-0.5" aria-hidden>
       {getShortcutParts(shortcut.binding).map((part) => {
@@ -264,8 +271,50 @@ function useFilterLabels() {
     connected: t(($) => {
       return $.connectors.accounts.connected;
     }),
-    available: t(($) => {
-      return $.appShell.sidebar.workspace.notConnected;
+    custom: t(($) => {
+      return $.connectors.catalog.directory.custom;
+    }),
+    mine: t(($) => {
+      return $.computers.mine;
+    }),
+    shared: t(($) => {
+      return $.remoteDevices.sharedWithMe;
+    }),
+    unpaired: t(($) => {
+      return $.appShell.sidebar.workspace.unpaired;
+    }),
+    favorites: t(($) => {
+      return $.artifacts.favorites.title;
+    }),
+    document: t(($) => {
+      return $.artifacts.library.categories.document;
+    }),
+    presentation: t(($) => {
+      return $.artifacts.library.categories.presentation;
+    }),
+    spreadsheet: t(($) => {
+      return $.artifacts.library.categories.spreadsheet;
+    }),
+    website: t(($) => {
+      return $.artifacts.library.categories.website;
+    }),
+    image: t(($) => {
+      return $.artifacts.library.categories.image;
+    }),
+    video: t(($) => {
+      return $.artifacts.library.categories.video;
+    }),
+    audio: t(($) => {
+      return $.artifacts.library.categories.audio;
+    }),
+    other: t(($) => {
+      return $.artifacts.library.categories.other;
+    }),
+    "shared-thread": t(($) => {
+      return $.artifacts.kinds.sharedConversation;
+    }),
+    updates: t(($) => {
+      return $.appShell.sidebar.workspace.updates;
     }),
     attention: t(($) => {
       return $.appShell.sidebar.workspace.attention;
@@ -349,6 +398,32 @@ function DirectoryFilters({
             </DropdownMenuItem>
           );
         })}
+        {section !== "devices" && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              nativeButton={false}
+              render={
+                <Link
+                  pathname={
+                    section === "connectors"
+                      ? ROUTES.connectors
+                      : ROUTES.artifacts
+                  }
+                />
+              }
+            >
+              <span className="flex-1">
+                {t(($) => {
+                  return section === "connectors"
+                    ? $.connectors.catalog.directory.builtin
+                    : $.appShell.panelStart.allArtifacts;
+                })}
+              </span>
+              <ArrowUpRight aria-hidden />
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -399,7 +474,7 @@ export function WorkspaceSidebar() {
         <div
           className={cn(
             "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
-            section === "chats" ? "w-16" : "w-8",
+            section === "artifacts" ? "w-8" : "w-16",
           )}
         >
           {section === "chats" ? (
@@ -408,7 +483,27 @@ export function WorkspaceSidebar() {
               <ChatThreadsListMenu />
             </>
           ) : (
-            <DirectoryFilters section={section} />
+            <>
+              {section === "connectors" && <WorkspaceConnectorPicker />}
+              {section === "devices" && (
+                <AddNodeDialog
+                  iconOnly
+                  trigger={
+                    <Button
+                      variant="quiet"
+                      size="icon-sm"
+                      iconSize="md"
+                      showTooltip
+                      tooltipSide="bottom"
+                      aria-label={t(($) => {
+                        return $.computers.connect;
+                      })}
+                    />
+                  }
+                />
+              )}
+              <DirectoryFilters section={section} />
+            </>
           )}
         </div>
       </div>
@@ -424,7 +519,6 @@ export function WorkspaceSidebar() {
         </>
       )}
       <footer className="flex shrink-0 items-center gap-1 border-t border-divider px-3 py-2">
-        <MacUpdateReminder />
         <AccountDropdownContainer expanded />
       </footer>
     </aside>

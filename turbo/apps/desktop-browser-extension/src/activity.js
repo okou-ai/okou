@@ -381,7 +381,6 @@ export function installActivity(key) {
   // between two edits, but it must not reset the document's draft protection.
   const edits = new WeakMap();
   const pendingFields = new Set();
-  const editedForms = new WeakSet();
   let focused;
   let inserting;
   let committing;
@@ -425,9 +424,11 @@ export function installActivity(key) {
     if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
   }
+  function isToggle(field) {
+    return field.matches("input[type=checkbox],input[type=radio]");
+  }
   function canLeave(next, backgroundOnly) {
-    const form = next.form ?? next.closest("form");
-    if (!intact() || editedForms.has(form)) return false;
+    if (!intact()) return false;
     const active = document.activeElement;
     if (!active || active === next) return true;
     if (
@@ -436,6 +437,9 @@ export function installActivity(key) {
       active.shadowRoot?.activeElement
     ) {
       if (edits.has(active)) return unchanged(active, edits.get(active));
+      // A completed choice can retain focus. Protect the control itself
+      // without treating that focus as an unfinished text edit.
+      if (isToggle(active)) return !sensitive(active);
       return (
         backgroundOnly &&
         document.hidden &&
@@ -642,12 +646,8 @@ export function installActivity(key) {
     }
     // A scripted checkbox click also generates trusted input/change events.
     // Only the originating click distinguishes a person's toggle from ours.
-    const toggle = target.matches("input[type=checkbox],input[type=radio]");
-    if (toggle ? type === "click" : type !== "click") {
+    if (isToggle(target) ? type === "click" : type !== "click")
       edited.add(target);
-      if (target.form && target.matches("input,textarea"))
-        editedForms.add(target.form);
-    }
   }
   let captures = 0;
   function capture(hide) {

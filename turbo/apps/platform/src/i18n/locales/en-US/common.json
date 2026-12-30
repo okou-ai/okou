@@ -74,7 +74,7 @@
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
       "openChat": "Hold {{modifier}} and click a chat in the sidebar to open it here.",
-      "sidebarDescription": "Click a connector, device, or artifact to view it here.",
+      "sidebarDescription": "Click a device or artifact to view it here.",
       "sidebarOpenChat": "For chats, hold {{modifier}} while you click.",
       "sidebarTitle": "Open from the sidebar",
       "title": "Open in the right panel"
@@ -144,16 +144,19 @@
       "searchWorkspace": "Search workspace",
       "showChatList": "Show chat list",
       "workspace": {
+        "addConnector": "Add connector",
         "attention": "Needs attention",
         "earlier": "Earlier",
         "hide": "Hide sidebar",
-        "notConnected": "Not connected",
+        "more": "More options for {{name}}",
         "open": "Show sidebar",
         "openInNewTab": "Open in a new tab",
         "searchChats": "Search chats",
         "searchConnectors": "Search connectors",
         "skills": "Skills",
-        "unavailable": "Unavailable"
+        "unavailable": "Unavailable",
+        "unpaired": "Not paired",
+        "updates": "Updates"
       },
       "workspaceSwitcher": {
         "create": "Create workspace",
@@ -763,6 +766,43 @@
     },
     "homeLink": "Go to {{brandName}} home",
     "loading": "Loading authentication",
+    "mcp": {
+      "agents": {
+        "prompt": "Use Okou to connect my Mac mini and check what the coding agent in my store project is working on.",
+        "tab": "Agents",
+        "target": "Remote agent",
+        "title": "Check on a remote agent"
+      },
+      "approveApp": "You’ll approve Vercel separately.",
+      "approveComputer": "You’ll approve the connection on your Mac mini.",
+      "apps": {
+        "prompt": "Use Okou to connect Vercel and check whether my latest production deployment succeeded.",
+        "tab": "6,000+ apps",
+        "target": "Your apps",
+        "title": "Work across 6,000+ apps"
+      },
+      "client": "your MCP client",
+      "computer": {
+        "prompt": "Use Okou to connect my Mac mini and show me the three processes using the most CPU.",
+        "tab": "Computer",
+        "target": "Mac mini",
+        "title": "Control your other computer"
+      },
+      "examples": "Example tasks",
+      "files": {
+        "prompt": "Use Okou to connect my Mac mini and list the three newest screenshots on its desktop.",
+        "tab": "Files",
+        "target": "Remote files",
+        "title": "Find files on another computer"
+      },
+      "leave": "Continue on the web",
+      "leaveDescription": "This ends the connection request. You can set up Okou on the web without giving the app access.",
+      "leaveTitle": "Continue on the web?",
+      "paste": "Paste in {{client}} after approval",
+      "service": "{{brandName}} MCP",
+      "stay": "Stay here",
+      "web": "Continue in Okou on the web"
+    },
     "theme": {
       "darkEnabled": "Dark theme enabled",
       "lightEnabled": "Light theme enabled"
@@ -6700,6 +6740,27 @@
       "save": "Save",
       "saveChanges": "Save changes",
       "saving": "Saving..."
+    },
+    "shortcuts": {
+      "archive": "Archive or unarchive chat",
+      "conflict": "Already used by “{{action}}”. Try another shortcut.",
+      "description": "Select a shortcut to change it for {{system}}. Web always uses defaults.",
+      "invalid": "This shortcut is reserved or unsupported. Try another combination.",
+      "modified": "Modified",
+      "navigation": "Navigation",
+      "record": "Press a new shortcut",
+      "remove": "Remove shortcut",
+      "rename": "Rename chat or project",
+      "reset": "Reset {{action}} to {{binding}}",
+      "resetAll": "Reset all",
+      "resetBody": "This will restore the default shortcuts on all your {{system}} devices.",
+      "resetTitle": "Reset all shortcuts for {{system}}?",
+      "search": "Search shortcuts",
+      "sidebar": "Search sidebar",
+      "title": "Shortcuts",
+      "unassigned": "Unassigned",
+      "unread": "Show only unread chats",
+      "web": "Web always uses default shortcuts. Install Okou on your computer to customize them."
     },
     "wallet": {
       "actionError": "Couldn’t complete the action. Check your connection, allow pop-ups, and try again.",

@@ -74,7 +74,7 @@
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
       "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
-      "sidebarDescription": "コネクター、デバイス、アーティファクトをクリックすると、ここに表示されます。",
+      "sidebarDescription": "デバイスまたはアーティファクトをクリックすると、ここに表示されます。",
       "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
@@ -144,16 +144,19 @@
       "searchWorkspace": "ワークスペースを検索",
       "showChatList": "チャットリストを表示",
       "workspace": {
+        "addConnector": "コネクタを追加",
         "attention": "要確認",
         "earlier": "それ以前",
         "hide": "サイドバーを隠す",
-        "notConnected": "未接続",
+        "more": "{{name}} のその他のオプション",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
-        "unavailable": "利用できません"
+        "unavailable": "利用できません",
+        "unpaired": "未ペアリング",
+        "updates": "アップデート"
       },
       "workspaceSwitcher": {
         "create": "ワークスペースの作成",
@@ -763,6 +766,43 @@
     },
     "homeLink": "{{brandName}} のホームに移動",
     "loading": "認証を読み込み中",
+    "mcp": {
+      "agents": {
+        "prompt": "Okou で自分の Mac mini に接続して、ストアのプロジェクトでコーディングエージェントが何をしているか確認して。",
+        "tab": "エージェント",
+        "target": "リモートエージェント",
+        "title": "別のパソコンで動くエージェントの進捗を確認"
+      },
+      "approveApp": "Vercel への接続には別途承認が必要です。",
+      "approveComputer": "Mac mini 側でも接続の承認が必要です。",
+      "apps": {
+        "prompt": "Okou で Vercel に接続して、直近の本番デプロイが成功したか確認して。",
+        "tab": "6,000+ アプリ",
+        "target": "アプリ",
+        "title": "6,000 以上のアプリと連携"
+      },
+      "client": "お使いの MCP クライアント",
+      "computer": {
+        "prompt": "Okou で自分の Mac mini に接続して、CPU 使用率が高い順にプロセスを 3 つ教えて。",
+        "tab": "パソコン",
+        "target": "Mac mini",
+        "title": "別のパソコンを遠隔操作"
+      },
+      "examples": "タスクの例",
+      "files": {
+        "prompt": "Okou で自分の Mac mini に接続して、デスクトップにある最新のスクリーンショットを 3 つリストアップして。",
+        "tab": "ファイル",
+        "target": "リモートファイル",
+        "title": "別のパソコンのファイルを検索"
+      },
+      "leave": "ウェブ版に進む",
+      "leaveDescription": "この接続リクエストは終了します。アプリにアクセスを許可せずに、ウェブ版で Okou を設定できます。",
+      "leaveTitle": "ウェブ版に進みますか？",
+      "paste": "承認後に {{client}} に貼り付けてください",
+      "service": "{{brandName}} MCP",
+      "stay": "このページに戻る",
+      "web": "ウェブ版 Okou に進む"
+    },
     "theme": {
       "darkEnabled": "ダークテーマを有効にしました",
       "lightEnabled": "ライトテーマを有効にしました"
@@ -6671,6 +6711,27 @@
       "save": "保存",
       "saveChanges": "変更を保存する",
       "saving": "保存中..."
+    },
+    "shortcuts": {
+      "archive": "チャットをアーカイブまたは復元",
+      "conflict": "「{{action}}」で使用中です。別の組み合わせをお試しください。",
+      "description": "ショートカットを選択すると {{system}} の設定を変更できます。Web 版では常に初期設定が使われます。",
+      "invalid": "予約済みまたは非対応のキーです。別の組み合わせをお試しください。",
+      "modified": "変更済み",
+      "navigation": "ナビゲーション",
+      "record": "新しいショートカットを押してください",
+      "remove": "ショートカットを削除",
+      "rename": "チャットまたはプロジェクトの名前を変更",
+      "reset": "「{{action}}」を {{binding}} に戻す",
+      "resetAll": "すべてリセット",
+      "resetBody": "すべての {{system}} デバイスで初期設定に戻ります。",
+      "resetTitle": "{{system}} のショートカットをすべてリセットしますか？",
+      "search": "ショートカットを検索",
+      "sidebar": "サイドバーを検索",
+      "title": "ショートカット",
+      "unassigned": "未設定",
+      "unread": "未読チャットのみ表示",
+      "web": "Web 版では常に初期設定が使われます。変更するにはパソコンに Okou をインストールしてください。"
     },
     "wallet": {
       "actionError": "操作を完了できませんでした。接続を確認し、ポップアップを許可して再試行してください。",

@@ -75,7 +75,7 @@
       "allArtifacts": "Todos os artefatos",
       "gitChanges": "Alterações do Git",
       "openChat": "Mantenha {{modifier}} pressionado e clique em uma conversa na barra lateral para abri-la aqui.",
-      "sidebarDescription": "Clique em um conector, dispositivo ou artefato para vê-lo aqui.",
+      "sidebarDescription": "Clique em um dispositivo ou artefato para vê-lo aqui.",
       "sidebarOpenChat": "Para chats, segure {{modifier}} ao clicar.",
       "sidebarTitle": "Abrir pela barra lateral",
       "title": "Abrir no painel direito"
@@ -145,16 +145,19 @@
       "searchWorkspace": "Buscar no espaço de trabalho",
       "showChatList": "Mostrar lista de conversas",
       "workspace": {
+        "addConnector": "Adicionar conector",
         "attention": "Requer atenção",
         "earlier": "Anteriores",
         "hide": "Ocultar barra lateral",
-        "notConnected": "Não conectado",
+        "more": "Mais opções para {{name}}",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir em nova guia",
         "searchChats": "Pesquisar chats",
         "searchConnectors": "Pesquisar conectores",
         "skills": "Habilidades",
-        "unavailable": "Indisponível"
+        "unavailable": "Indisponível",
+        "unpaired": "Não pareado",
+        "updates": "Atualizações"
       },
       "workspaceSwitcher": {
         "create": "Criar espaço de trabalho",
@@ -766,6 +769,43 @@
     },
     "homeLink": "Ir para a página inicial do {{brandName}}",
     "loading": "Carregando autenticação",
+    "mcp": {
+      "agents": {
+        "prompt": "Use o Okou para conectar meu Mac mini e ver no que o agente de programação está trabalhando no projeto da minha loja.",
+        "tab": "Agentes",
+        "target": "Agente remoto",
+        "title": "Acompanhe um agente remoto"
+      },
+      "approveApp": "Você precisará autorizar a Vercel separadamente.",
+      "approveComputer": "Você precisará aprovar a conexão no Mac mini.",
+      "apps": {
+        "prompt": "Use o Okou para conectar a Vercel e verificar se minha última implantação em produção foi concluída com sucesso.",
+        "tab": "6.000+ apps",
+        "target": "Seus apps",
+        "title": "Trabalhe com mais de 6.000 apps"
+      },
+      "client": "seu cliente MCP",
+      "computer": {
+        "prompt": "Use o Okou para conectar meu Mac mini e mostrar os três processos que mais consomem CPU.",
+        "tab": "Computador",
+        "target": "Mac mini",
+        "title": "Controle seu outro computador"
+      },
+      "examples": "Exemplos de tarefas",
+      "files": {
+        "prompt": "Use o Okou para conectar meu Mac mini e listar as três capturas de tela mais recentes na mesa.",
+        "tab": "Arquivos",
+        "target": "Arquivos remotos",
+        "title": "Encontre arquivos em outro computador"
+      },
+      "leave": "Continuar pela web",
+      "leaveDescription": "A solicitação de conexão será encerrada. Você pode configurar o Okou pela web sem dar acesso ao app.",
+      "leaveTitle": "Continuar pela web?",
+      "paste": "Cole em {{client}} após autorizar",
+      "service": "{{brandName}} MCP",
+      "stay": "Ficar aqui",
+      "web": "Continuar no Okou pela web"
+    },
     "theme": {
       "darkEnabled": "Tema escuro ativado",
       "lightEnabled": "Tema claro ativado"
@@ -6756,6 +6796,27 @@
       "save": "Salvar",
       "saveChanges": "Salvar alterações",
       "saving": "Salvando..."
+    },
+    "shortcuts": {
+      "archive": "Arquivar ou desarquivar conversa",
+      "conflict": "Já usado por “{{action}}”. Tente outro atalho.",
+      "description": "Selecione um atalho para alterá-lo no {{system}}. A versão web sempre usa os padrões.",
+      "invalid": "Atalho reservado ou incompatível. Tente outra combinação.",
+      "modified": "Modificados",
+      "navigation": "Navegação",
+      "record": "Pressione o novo atalho",
+      "remove": "Remover atalho",
+      "rename": "Renomear conversa ou projeto",
+      "reset": "Restaurar {{binding}} para {{action}}",
+      "resetAll": "Redefinir tudo",
+      "resetBody": "Os atalhos padrão serão restaurados em todos os seus dispositivos com {{system}}.",
+      "resetTitle": "Redefinir todos os atalhos do {{system}}?",
+      "search": "Pesquisar atalhos",
+      "sidebar": "Pesquisar na barra lateral",
+      "title": "Atalhos",
+      "unassigned": "Não atribuído",
+      "unread": "Mostrar apenas conversas não lidas",
+      "web": "A versão web usa os atalhos padrão. Instale o Okou no computador para personalizá-los."
     },
     "wallet": {
       "actionError": "Não foi possível concluir a ação. Verifique sua conexão, permita pop-ups e tente novamente.",

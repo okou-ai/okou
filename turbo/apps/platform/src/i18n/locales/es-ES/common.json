@@ -75,7 +75,7 @@
       "allArtifacts": "Todos los artefactos",
       "gitChanges": "Cambios de Git",
       "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en un chat de la barra lateral para abrirlo aquí.",
-      "sidebarDescription": "Haz clic en un conector, dispositivo o artefacto para verlo aquí.",
+      "sidebarDescription": "Haz clic en un dispositivo o artefacto para verlo aquí.",
       "sidebarOpenChat": "Para los chats, mantén pulsada la tecla {{modifier}} al hacer clic.",
       "sidebarTitle": "Abrir desde la barra lateral",
       "title": "Abrir en el panel derecho"
@@ -145,16 +145,19 @@
       "searchWorkspace": "Buscar en el espacio de trabajo",
       "showChatList": "Mostrar lista de chats",
       "workspace": {
+        "addConnector": "Añadir conector",
         "attention": "Requiere atención",
         "earlier": "Anteriores",
         "hide": "Ocultar barra lateral",
-        "notConnected": "Sin conectar",
+        "more": "Más opciones para {{name}}",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
-        "unavailable": "No disponible"
+        "unavailable": "No disponible",
+        "unpaired": "Sin vincular",
+        "updates": "Actualizaciones"
       },
       "workspaceSwitcher": {
         "create": "Crear espacio de trabajo",
@@ -766,6 +769,43 @@
     },
     "homeLink": "Ir al inicio de {{brandName}}",
     "loading": "Cargando autenticación",
+    "mcp": {
+      "agents": {
+        "prompt": "Usa Okou para conectar mi Mac mini y ver en qué está trabajando el agente de programación de mi proyecto de tienda.",
+        "tab": "Agentes",
+        "target": "Agente remoto",
+        "title": "Consulta el progreso de un agente remoto"
+      },
+      "approveApp": "Tendrás que autorizar Vercel por separado.",
+      "approveComputer": "Tendrás que confirmar la conexión en tu Mac mini.",
+      "apps": {
+        "prompt": "Usa Okou para conectar Vercel y comprobar si mi último despliegue en producción se completó correctamente.",
+        "tab": "6000+ apps",
+        "target": "Tus apps",
+        "title": "Trabaja con más de 6000 aplicaciones"
+      },
+      "client": "tu cliente MCP",
+      "computer": {
+        "prompt": "Usa Okou para conectar mi Mac mini y mostrarme los tres procesos que más CPU consumen.",
+        "tab": "Equipo",
+        "target": "Mac mini",
+        "title": "Controla tu otro ordenador"
+      },
+      "examples": "Ejemplos de tareas",
+      "files": {
+        "prompt": "Usa Okou para conectar mi Mac mini y mostrar las tres capturas de pantalla más recientes del escritorio.",
+        "tab": "Archivos",
+        "target": "Archivos remotos",
+        "title": "Busca archivos en otro ordenador"
+      },
+      "leave": "Continuar en la web",
+      "leaveDescription": "Se cancelará la solicitud de conexión. Puedes configurar Okou en la web sin dar acceso a la aplicación.",
+      "leaveTitle": "¿Continuar en la web?",
+      "paste": "Pega esto en {{client}} tras autorizar el acceso",
+      "service": "{{brandName}} MCP",
+      "stay": "Quedarme aquí",
+      "web": "Continuar en la web de Okou"
+    },
     "theme": {
       "darkEnabled": "Tema oscuro activado",
       "lightEnabled": "Tema claro activado"
@@ -6756,6 +6796,27 @@
       "save": "Guardar",
       "saveChanges": "Guardar cambios",
       "saving": "Guardando..."
+    },
+    "shortcuts": {
+      "archive": "Archivar o desarchivar el chat",
+      "conflict": "Ya se usa para «{{action}}». Prueba otro atajo.",
+      "description": "Selecciona un atajo para cambiarlo en {{system}}. La web siempre usa los valores predeterminados.",
+      "invalid": "Este atajo está reservado o no se admite. Prueba otra combinación.",
+      "modified": "Modificados",
+      "navigation": "Navegación",
+      "record": "Pulsa el nuevo atajo",
+      "remove": "Eliminar atajo",
+      "rename": "Cambiar el nombre del chat o proyecto",
+      "reset": "Restablecer {{action}} a {{binding}}",
+      "resetAll": "Restablecer todo",
+      "resetBody": "Se restaurarán los atajos predeterminados en todos tus dispositivos con {{system}}.",
+      "resetTitle": "¿Restablecer todos los atajos de {{system}}?",
+      "search": "Buscar atajos",
+      "sidebar": "Buscar en la barra lateral",
+      "title": "Atajos",
+      "unassigned": "Sin asignar",
+      "unread": "Mostrar solo chats sin leer",
+      "web": "La web usa los atajos predeterminados. Instala Okou en tu ordenador para personalizarlos."
     },
     "wallet": {
       "actionError": "No se pudo completar la acción. Comprueba la conexión, permite las ventanas emergentes e inténtalo de nuevo.",

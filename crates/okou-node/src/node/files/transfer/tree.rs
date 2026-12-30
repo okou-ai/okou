@@ -18,7 +18,7 @@ use std::{
 use tokio_util::io::{InspectReader, InspectWriter};
 
 use super::block::{self, MAX_BYTES};
-use super::{Error, Native, Offer, TransferError, native, stream};
+use super::{Error, FileVersion, Native, Offer, TransferError, native, stream, verify_version};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
     files::{self, Conflict},
@@ -90,7 +90,6 @@ struct Open {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
     File(String, #[serde(with = "attributes")] Offer),
-    SameAttrs(String, u64),
     Directory(String, #[serde(with = "attributes")] Offer),
     Link(String, String),
     Leave,
@@ -127,6 +126,34 @@ mod attributes {
             mode,
         })
     }
+}
+
+// The header limit applies to the decoded JSON. Allow Zstd's worst-case
+// expansion on the wire, including tiny offers and scan errors.
+async fn write_manifest(
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    json: &[u8],
+) -> io::Result<()> {
+    let wire = zstd::bulk::compress(json, -1)?;
+    frame::write_bytes(writer, &wire, zstd::compress_bound(MAX_HEADER_BYTES)).await
+}
+
+async fn read_manifest(
+    reader: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> Result<Vec<Entry>, TransferError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Failure {
+        scan_error: String,
+    }
+
+    let wire = frame::read_bytes(reader, zstd::compress_bound(MAX_HEADER_BYTES)).await?;
+    let json = zstd::bulk::decompress(&wire, MAX_HEADER_BYTES)?;
+    if json.trim_ascii_start().starts_with(b"{") {
+        let failure: Failure = serde_json::from_slice(&json).map_err(io::Error::from)?;
+        return Err(TransferError::Rejected(failure.scan_error));
+    }
+    Ok(serde_json::from_slice(&json).map_err(io::Error::from)?)
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -182,8 +209,17 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
-fn check_location(path: &Path, handle: &fs::File) -> files::Result<()> {
-    native::check_location(&fs::symlink_metadata(path)?, handle)
+fn verify_entry(path: &Path, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, CWD, statat};
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn check_location(path: &Path, handle: &fs::File) -> files::Result<fs::Metadata> {
+    let current = fs::symlink_metadata(path)?;
+    let pinned = handle.metadata()?;
+    native::check_location(&current, &pinned)?;
+    Ok(pinned)
 }
 
 fn root(path: &Path) -> files::Result<PathBuf> {

@@ -68,15 +68,15 @@ pub(super) async fn digest(
 // is reading, and the receiver needs no stage until it finds a difference.
 pub(super) async fn destination_digest(
     path: &std::path::Path,
-    existing: Option<&std::fs::Metadata>,
+    existing: Option<&rustix::fs::Stat>,
 ) -> Result<Option<[u8; 32]>, TransferError> {
     let Some(old) = existing else {
         return Ok(None);
     };
-    let Some(mut file) = super::open_basis(path, Some(old)).await? else {
+    let Some(mut file) = super::open_basis(path, old).await? else {
         return Ok(None);
     };
-    Ok(Some(digest(&mut file, old.len()).await?))
+    Ok(Some(digest(&mut file, old.st_size as u64).await?))
 }
 
 pub(super) async fn receive_checked(

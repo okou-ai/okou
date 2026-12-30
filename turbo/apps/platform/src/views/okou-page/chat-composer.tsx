@@ -4228,6 +4228,16 @@ function ComposerCard({
   );
 }
 
+function ComposerNotices({ signals }: { signals: ComposerSignals }) {
+  const paidNotice = useComposerPaidToolNotice(signals);
+  if (paidNotice) {
+    return paidNotice;
+  }
+  return signals.model.temporaryModelNoticeEnabled ? (
+    <ComposerTemporaryModelNotice signals={signals} inline={false} />
+  ) : null;
+}
+
 export function ChatComposer({
   signals,
   showPendingItems = true,
@@ -4235,11 +4245,6 @@ export function ChatComposer({
   discovery,
 }: ChatComposerProps) {
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
-  const paidNotice = useComposerPaidToolNotice(signals);
-  const modelNotice =
-    !paidNotice && signals.model.temporaryModelNoticeEnabled ? (
-      <ComposerTemporaryModelNotice signals={signals} inline={false} />
-    ) : null;
   return (
     <>
       {/* The composer group's width, named once. The card is not the container
@@ -4250,8 +4255,7 @@ export function ChatComposer({
         ref={setLifecycleRef}
         className="@container/composer relative flex w-full min-w-0 flex-col"
       >
-        {paidNotice}
-        {modelNotice}
+        <ComposerNotices signals={signals} />
         {discovery}
         {showPendingItems && <PendingItemsStrip signals={signals} />}
 

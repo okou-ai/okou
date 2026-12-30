@@ -1,7 +1,7 @@
 //! Desktop and standalone storage for the node file service.
 
 use bytes::Bytes;
-use rustix::fs::Mode;
+use rustix::fs::{FileType, Mode, Stat};
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
@@ -823,8 +823,7 @@ impl From<Native<'_>> for HostUpload {
     }
 }
 
-pub(super) fn check_location(current: &fs::Metadata, handle: &fs::File) -> Result<()> {
-    let pinned = handle.metadata()?;
+pub(super) fn check_location(current: &fs::Metadata, pinned: &fs::Metadata) -> Result<()> {
     if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
         return Err(Error::Conflict(Conflict::DirectoryChanged));
     }
@@ -836,7 +835,7 @@ pub(super) fn check_parent(target: &Path, directory: &fs::File) -> Result<()> {
         .parent()
         .ok_or(Error::BadRequest("Expected a parent"))?;
     // Like pin_parent, resolve parent links but never follow the target itself.
-    check_location(&fs::metadata(parent)?, directory)
+    check_location(&fs::metadata(parent)?, &directory.metadata()?)
 }
 
 pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
@@ -853,7 +852,7 @@ pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
 // Pin before negotiation, but create a stage only when the peer will send data.
 pub(super) struct Destination {
     pub path: PathBuf,
-    pub existing: Option<fs::Metadata>,
+    pub existing: Option<Stat>,
     pub directory: Arc<WriteDirectory>,
 }
 
@@ -868,9 +867,11 @@ impl Destination {
     }
 
     pub fn inspect_in(path: PathBuf, directory: Arc<WriteDirectory>) -> Result<Self> {
-        let existing = match fs::symlink_metadata(&path) {
+        use rustix::fs::{AtFlags, statat};
+        let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
+        let existing = match statat(&directory.handle, leaf, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(meta) => Some(meta),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(rustix::io::Errno::NOENT) => None,
             Err(e) => return Err(e.into()),
         };
         Ok(Self {
@@ -880,13 +881,17 @@ impl Destination {
         })
     }
 
+    pub fn file_type(&self) -> Option<FileType> {
+        self.existing
+            .as_ref()
+            .map(|meta| FileType::from_raw_mode(meta.st_mode))
+    }
+
     pub fn regular_file(self) -> Result<Self> {
-        match &self.existing {
-            Some(meta) if meta.is_dir() => Err(Error::IsDirectory),
-            Some(meta) if !meta.is_file() => {
-                Err(Error::BadRequest("Destination is not a regular file"))
-            }
-            _ => Ok(self),
+        match self.file_type() {
+            Some(FileType::Directory) => Err(Error::IsDirectory),
+            Some(FileType::RegularFile) | None => Ok(self),
+            _ => Err(Error::BadRequest("Destination is not a regular file")),
         }
     }
 
@@ -1580,8 +1585,9 @@ mod tests {
         let path = dir.path().join("note");
         fs::write(&path, b"first").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
-        let initial = fs::symlink_metadata(&path).unwrap();
         let wd = WriteDirectory::pin(&path).unwrap();
+        let current = Destination::inspect_in(path.clone(), wd.clone()).unwrap();
+        let stale = Destination::inspect_in(path.clone(), wd).unwrap();
         let cancelled = CancellationToken::new();
         let attrs = FileAttributes {
             modified: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
@@ -1589,13 +1595,9 @@ mod tests {
         };
 
         // Matching version replaces content while preserving existing mode (0o750).
-        Destination {
-            path: path.clone(),
-            existing: Some(initial.clone()),
-            directory: wd.clone(),
-        }
-        .publish_named(b"second", attrs, None, &cancelled)
-        .unwrap();
+        current
+            .publish_named(b"second", attrs, None, &cancelled)
+            .unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"second");
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
@@ -1605,13 +1607,9 @@ mod tests {
             modified: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_001),
             mode: Mode::from_raw_mode(0o644),
         };
-        let err = Destination {
-            path: path.clone(),
-            existing: Some(initial),
-            directory: wd,
-        }
-        .publish_named(b"stale", attrs, None, &cancelled)
-        .unwrap_err();
+        let err = stale
+            .publish_named(b"stale", attrs, None, &cancelled)
+            .unwrap_err();
         assert!(matches!(
             err,
             Error::PreconditionFailed(Conflict::VersionMismatch)

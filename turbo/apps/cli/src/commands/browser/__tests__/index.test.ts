@@ -417,6 +417,9 @@ describe("okou browser command", () => {
       ]);
       const output = consoleLog.mock.calls.flat().join("");
       expect(output).toContain(profileId);
+      expect(output).toContain(
+        "A manual edit alone does not authorize submission",
+      );
       expect(output).not.toContain(new URL(PROXY_URL).protocol);
       const session = output.match(/okou-chrome-[0-9a-f-]{36}/u)?.[0];
       expect(session).toBeDefined();
