@@ -192,35 +192,44 @@ describe("createIrohWasmDialer", () => {
     });
   }
 
-  it("resets a blocked welcome reader when the peer shuts down", async () => {
-    let shutdown!: () => void;
-    const closed = new Promise<string>((resolve) => {
-      shutdown = () => {
-        resolve("closed by peer: shutdown (code 403)");
+  it.each(["connection", "read", "write"])(
+    "recognizes Node shutdown when the %s fails first during hello",
+    async (first) => {
+      let shutdown!: () => void;
+      const closed = new Promise<string>((resolve) => {
+        shutdown = () => {
+          resolve("iroh-wasm connection closed: node_shutdown");
+        };
+      });
+      let cancel!: (error: Error | string) => void;
+      const read = new Promise<Uint8Array>((_, reject) => {
+        cancel = reject;
+      });
+      const bi = makeMockBiStream([read]);
+      const conn = connection({
+        ...bi.stream,
+        async writeBytes(chunk) {
+          await bi.stream.writeBytes(chunk);
+          if (first === "connection") shutdown();
+          else if (first === "read")
+            cancel("iroh-wasm stream read error: node_shutdown");
+          else
+            return Promise.reject(
+              "iroh-wasm stream write error: node_shutdown",
+            );
+        },
+        async reset(code) {
+          cancel(new Error("stream reset"));
+          await bi.stream.reset(code);
+        },
+      });
+      conn.waitClosed = () => {
+        return closed;
       };
-    });
-    let cancel!: (error: Error) => void;
-    const read = new Promise<Uint8Array>((_, reject) => {
-      cancel = reject;
-    });
-    const bi = makeMockBiStream([read]);
-    const conn = connection({
-      ...bi.stream,
-      async writeBytes(chunk) {
-        await bi.stream.writeBytes(chunk);
-        shutdown();
-      },
-      async reset(code) {
-        cancel(new Error("stream reset"));
-        await bi.stream.reset(code);
-      },
-    });
-    conn.waitClosed = () => {
-      return closed;
-    };
-    await expect(connectDiagnostics(conn)).resolves.toBe("node_shutdown");
-    expect(bi.resetCodes).toEqual([0]);
-  });
+      await expect(connectDiagnostics(conn)).resolves.toBe("node_shutdown");
+      expect(bi.resetCodes).toEqual([0]);
+    },
+  );
 
   it.each([
     { code: "timeout", message: "timed out" },
@@ -278,6 +287,54 @@ describe("createIrohWasmDialer", () => {
     second.abort(new Error("cancelled"));
     expect(bi.resetCodes).toEqual([0]);
     expect(link.streamCount).toBe(0);
+  });
+
+  it("keeps a timeout when the control reader fails before the first OPEN", async () => {
+    let failRead!: (reason: string) => void;
+    const read = new Promise<Uint8Array>((_, reject) => {
+      failRead = reject;
+    });
+    const service = "svc:agent:context";
+    const control = makeMockBiStream([
+      frameJson({
+        type: "welcome",
+        version: 3,
+        nodeId: "node-1",
+        endpointId: ENDPOINT_ID,
+        kind: "sandbox",
+        nodeVersion: "test",
+        sessionId: "session",
+        ticketExp: 1_900_000_000,
+        services: [service],
+        limits: { maxStreams: 8 },
+      }),
+      read,
+    ]);
+    const conn = connection(control.stream);
+    let close!: (reason: string) => void;
+    const closed = new Promise<string>((resolve) => {
+      close = resolve;
+    });
+    conn.waitClosed = () => {
+      return closed;
+    };
+    conn.close = (reason) => {
+      close(reason);
+      return Promise.resolve();
+    };
+    const session = await connectDiagnostics(conn);
+    if (typeof session === "string") throw new Error(session);
+    failRead("iroh-wasm stream read error: timeout");
+    await session.closed;
+    const { signal } = new AbortController();
+    const subscription = createNodeSubscription(service, signal);
+    await expect(
+      subscription.open(session.openStream(service, { signal })),
+    ).rejects.toMatchObject({
+      name: "NodeSubscriptionError",
+      diagnostics: { phase: "opening", opening_cause: "timeout" },
+    });
+    expect(control.resetCodes).toEqual([0]);
   });
 
   it("releases a failed OPEN write without waiting for connection close", async () => {

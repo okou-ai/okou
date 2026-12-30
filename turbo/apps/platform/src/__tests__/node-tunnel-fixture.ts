@@ -183,7 +183,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             }
             const rejection = options.publication?.hello();
             if (rejection === "shutdown") {
-              node.close("closed by peer: shutdown (code 403)");
+              node.close("iroh-wasm connection closed: node_shutdown");
               return;
             }
             if (rejection) {
@@ -431,7 +431,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     withdrawPublication() {
       for (const node of active) {
         node.close(
-          "closed by peer: publication_withdrawn (code 0)",
+          "iroh-wasm connection closed: publication_withdrawn",
           "iroh-wasm stream read error: publication_withdrawn",
         );
       }

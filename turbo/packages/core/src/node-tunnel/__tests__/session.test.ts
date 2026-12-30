@@ -537,7 +537,7 @@ describe("node tunnel session", () => {
         throw new Error(await peer.closed);
       },
     });
-    peer.close(`aborted by peer: ${NODE_ID}`);
+    peer.close("iroh-wasm connection closed: peer_aborted");
     await expect(started).rejects.toStrictEqual(
       new NodeTunnelError(
         "handshake_closed",
@@ -567,7 +567,7 @@ describe("node tunnel session", () => {
         await expect(started).rejects.toBe(owner.signal.reason);
         expect(close).toHaveBeenCalledExactlyOnceWith("aborted", "abort");
       } else {
-        peer.close(`aborted by peer: ${NODE_ID}`);
+        peer.close("iroh-wasm connection closed: peer_aborted");
         await expect(started).rejects.toStrictEqual(
           new NodeTunnelError(
             "handshake_closed",
@@ -617,11 +617,11 @@ describe("node tunnel session", () => {
 
   it.each([
     [
-      `aborted by peer: ${NODE_ID}`,
+      "iroh-wasm connection closed: peer_aborted",
       "Peer aborted the tunnel while awaiting welcome",
     ],
     [
-      "closed by peer: access_revoked (code 403)",
+      "iroh-wasm connection closed: peer_closed",
       "Tunnel link closed while awaiting welcome",
     ],
     [
@@ -677,7 +677,7 @@ describe("node tunnel session", () => {
         yield payload;
         // The next read starts once the session has consumed the reply.
         if (source === "owner") owner.abort(reason);
-        else peer.close(`aborted by peer: ${NODE_ID}`);
+        else peer.close("iroh-wasm connection closed: peer_aborted");
       }
       const started = start(
         {
@@ -769,13 +769,16 @@ describe("node tunnel session", () => {
   });
 
   it.each([
-    { reason: "closed by peer: publication_withdrawn (code 0)", quiet: true },
-    { reason: "closed by peer: shutdown (code 403)", quiet: true },
-    { reason: "closed by peer: access_revoked (code 403)", quiet: false },
-    { reason: "closed by peer: shutdown (code 0)", quiet: false },
+    { cause: "publication_withdrawn", quiet: true },
+    { cause: "node_shutdown", quiet: true },
+    { cause: "peer_closed", quiet: false },
+    { cause: "peer_aborted", quiet: false },
+    { cause: "timeout", quiet: false },
+    { cause: "connection_reset", quiet: false },
+    { cause: "connection_lost", quiet: false },
   ])(
-    "handles $reason before the first diagnostics OPEN",
-    async ({ reason, quiet }) => {
+    "handles $cause before the first diagnostics OPEN",
+    async ({ cause, quiet }) => {
       const service = "svc:agent:context";
       const link = fakeNode(undefined, {
         ...WELCOME,
@@ -783,7 +786,7 @@ describe("node tunnel session", () => {
         services: [service],
       });
       const session = await start(link);
-      link.close(reason);
+      link.close(`iroh-wasm connection closed: ${cause}`);
       await session.closed;
       const { signal } = new AbortController();
       const subscription = createNodeSubscription(service, signal);
@@ -793,7 +796,7 @@ describe("node tunnel session", () => {
       } else {
         await expect(result).rejects.toMatchObject({
           name: "NodeSubscriptionError",
-          diagnostics: { phase: "opening", opening_cause: "peer_closed" },
+          diagnostics: { phase: "opening", opening_cause: cause },
         });
       }
       expect(link.streamCount).toBe(0);
@@ -832,17 +835,22 @@ describe("node tunnel session", () => {
   it("keeps a disconnect before the first target stream distinct from a failed handshake", async () => {
     const link = fakeNode();
     const session = await start(link);
-    link.close(`aborted by peer: ${NODE_ID}`);
+    link.close("iroh-wasm connection closed: peer_aborted");
     await session.closed;
-    await expect(session.openStream("svc:meta")).rejects.toStrictEqual(
-      new NodeTunnelError("internal", "Tunnel link closed after startup"),
-    );
+    const opening = session.openStream("svc:meta");
+    await expect(opening).rejects.toBeInstanceOf(NodeTunnelError);
+    await expect(opening).rejects.toMatchObject({
+      name: "NodeTunnelError",
+      code: "internal",
+      message: "Tunnel link closed after startup",
+      closeCause: "peer_aborted",
+    });
   });
 
   it("reports shutdown while waiting for welcome", async () => {
     const link = new TestNode({
       control() {
-        link.close("closed by peer: shutdown (code 403)");
+        link.close("iroh-wasm connection closed: node_shutdown");
       },
     });
     await expect(start(link)).rejects.toMatchObject({
@@ -854,9 +862,9 @@ describe("node tunnel session", () => {
 
   it.each([
     { reason: "connection lost", code: "internal" },
-    { reason: "closed by peer: access_revoked (code 403)", code: "internal" },
+    { reason: "iroh-wasm connection closed: peer_closed", code: "internal" },
     {
-      reason: "closed by peer: shutdown (code 403)",
+      reason: "iroh-wasm connection closed: node_shutdown",
       code: "node_shutdown",
       message: "Node shut down during reauth",
     },

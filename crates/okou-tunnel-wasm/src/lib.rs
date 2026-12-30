@@ -317,10 +317,11 @@ mod wasm_client {
             })
         }
 
-        /// Resolves with a reason string once the QUIC connection closes.
+        /// Report the same bounded cause even if the connection closes before the next stream opens.
         #[wasm_bindgen(js_name = waitClosed)]
         pub async fn wait_closed(&self) -> String {
-            self.conn.closed().await.to_string()
+            let cause = connection_error_cause(self.conn.closed().await);
+            format!("iroh-wasm connection closed: {cause}")
         }
 
         /// Closes the QUIC connection and tears down the ephemeral browser `iroh::Endpoint`.
@@ -404,6 +405,7 @@ mod tests {
             "publication_withdrawn"
         );
         assert_eq!(application_close_cause(403, b"shutdown"), "node_shutdown");
+        assert_eq!(application_close_cause(0, b"shutdown"), "peer_closed");
         assert_eq!(
             application_close_cause(403, b"publication_withdrawn"),
             "peer_closed"

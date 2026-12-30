@@ -237,7 +237,7 @@ export class WasmIrohConnection {
         }
     }
     /**
-     * Resolves with a reason string once the QUIC connection closes.
+     * Report the same bounded cause even if the connection closes before the next stream opens.
      * @returns {Promise<string>}
      */
     waitClosed() {

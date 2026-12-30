@@ -1,36 +1,23 @@
-import { NodePeerClosedError, NodeTunnelError } from "./session";
+import { NodeTransportClosedError, NodeTunnelError } from "./session";
+import { wasmCause, type WasmCause } from "./wasm-error";
 
 type SubscriptionService = "svc:agent:context" | "svc:resources";
 type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
 
-// Match only complete rejection labels from okou-tunnel-wasm. Other
-// transports can reject with arbitrary messages, including peer-supplied text.
-const streamCauses = [
-  "publication_withdrawn",
-  "node_shutdown",
-  "peer_closed",
-  "peer_aborted",
-  "timeout",
-  "local_close",
-  "connection_reset",
-  "connection_lost",
-  "stream_reset",
-  "stream_stopped",
-  "closed_stream",
-  "zero_rtt_rejected",
-  "local_reset",
-] as const;
-type StreamCause = (typeof streamCauses)[number] | "unknown";
+type StreamCause = WasmCause | "unknown";
 
 function streamCause(phase: SubscriptionPhase, cause: unknown): StreamCause {
   // Opening includes reading the OPEN reply before writing the request.
-  for (const kind of streamCauses) {
-    if (cause === `iroh-wasm stream read error: ${kind}`) return kind;
-    if (phase !== "opening") continue;
-    if (cause === `iroh-wasm open_bi failed: ${kind}`) return kind;
-    if (cause === `iroh-wasm stream write error: ${kind}`) return kind;
+  const read = wasmCause("stream read error", cause);
+  if (phase !== "opening") {
+    return read ?? "unknown";
   }
-  return "unknown";
+  return (
+    read ??
+    wasmCause("open_bi failed", cause) ??
+    wasmCause("stream write error", cause) ??
+    "unknown"
+  );
 }
 
 function publisherClosed(service: SubscriptionService, cause?: StreamCause) {
@@ -72,7 +59,7 @@ export function createNodeSubscription(
     // here, before releasing the session can trigger another cancellation.
     const ownerClosed = signal.aborted;
     let kind: StreamCause;
-    if (cause instanceof NodePeerClosedError) {
+    if (cause instanceof NodeTransportClosedError) {
       kind = cause.closeCause;
     } else if (!ownerClosed && cause instanceof NodeTunnelError) {
       throw cause;
