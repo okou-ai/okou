@@ -100,6 +100,7 @@ struct DeferredSubtree {
     deferred_links: Vec<DeferredLink>,
     deferred_children: Vec<DeferredSubtree>,
     state: DirState,
+    needs_parent_wd: bool,
 }
 
 impl DeferredSubtree {
@@ -113,7 +114,7 @@ impl DeferredSubtree {
     fn finish(
         self,
         parent_path: &Path,
-        parent_wd: &WriteDirectory,
+        parent_wd: Option<&WriteDirectory>,
         cancelled: &CancellationToken,
         open_dirs: &AtomicUsize,
     ) -> files::Result<()> {
@@ -121,8 +122,11 @@ impl DeferredSubtree {
         let needs_finish = self.needs_finish();
         let wd = match self.state {
             DirState::Finished => return Ok(()),
-            DirState::Open(wd) => wd,
-            DirState::Unopened => {
+            DirState::Open(wd) => Some(wd),
+            DirState::Unopened if self.needs_parent_wd => {
+                let parent_wd = parent_wd.ok_or_else(|| {
+                    Error::Internal("Missing open parent for deferred directory".into())
+                })?;
                 check_location(parent_path, &parent_wd.handle)?;
                 let opened = match &self.kind {
                     DirKind::New { mode } => {
@@ -136,26 +140,38 @@ impl DeferredSubtree {
                     }
                 };
                 open_dirs.fetch_add(1, Ordering::Relaxed);
-                opened
+                Some(opened)
             }
+            DirState::Unopened => None,
         };
-        for link in self.deferred_links {
+        if let Some(wd) = wd {
+            for link in self.deferred_links {
+                native::check_active(cancelled)?;
+                check_location(&self.path, &wd.handle)?;
+                let name = link.path.file_name().ok_or(Error::PermissionDenied)?;
+                symlinkat(link.target.as_str(), &wd.handle, name)?;
+            }
+            for child in self.deferred_children {
+                native::check_active(cancelled)?;
+                child.finish(&self.path, Some(&wd), cancelled, open_dirs)?;
+            }
             native::check_active(cancelled)?;
+            open_dirs.fetch_sub(1, Ordering::Relaxed);
             check_location(&self.path, &wd.handle)?;
-            let name = link.path.file_name().ok_or(Error::PermissionDenied)?;
-            symlinkat(link.target.as_str(), &wd.handle, name)?;
-        }
-        for child in self.deferred_children {
+            if needs_finish {
+                wd.finish(self.modified)?;
+            } else if let DirKind::Existing { initial, .. } = &self.kind {
+                verify_existing_dir(initial, &wd.handle.metadata()?)?;
+            }
+        } else {
+            for child in self.deferred_children {
+                native::check_active(cancelled)?;
+                child.finish(&self.path, None, cancelled, open_dirs)?;
+            }
             native::check_active(cancelled)?;
-            child.finish(&self.path, &wd, cancelled, open_dirs)?;
-        }
-        native::check_active(cancelled)?;
-        open_dirs.fetch_sub(1, Ordering::Relaxed);
-        check_location(&self.path, &wd.handle)?;
-        if needs_finish {
-            wd.finish(self.modified)?;
-        } else if let DirKind::Existing { initial, .. } = &self.kind {
-            verify_existing_dir(initial, &wd.handle.metadata()?)?;
+            if let DirKind::Existing { initial, .. } = &self.kind {
+                verify_unchanged_dir(&self.path, initial)?;
+            }
         }
         Ok(())
     }
@@ -299,20 +315,33 @@ impl DeferredDir {
         let dir = Arc::into_inner(self).ok_or_else(|| {
             Error::Internal("Deferred directory still has active references".into())
         })?;
+        let mutated = dir.mutated.into_inner();
+        let deferred_links = dir
+            .deferred_links
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner());
+        let deferred_children = dir
+            .deferred_children
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner());
+        let state = dir.state.into_inner().unwrap_or_else(|e| e.into_inner());
+        let needs_finish = match &dir.kind {
+            DirKind::New { .. } => true,
+            DirKind::Existing { mtime_matches, .. } => !*mtime_matches || mutated,
+        };
+        let needs_parent_wd = matches!(state, DirState::Unopened)
+            && (needs_finish
+                || !deferred_links.is_empty()
+                || deferred_children.iter().any(|child| child.needs_parent_wd));
         Ok(DeferredSubtree {
             path: dir.path,
             modified: dir.modified,
             kind: dir.kind,
-            mutated: dir.mutated.into_inner(),
-            deferred_links: dir
-                .deferred_links
-                .into_inner()
-                .unwrap_or_else(|e| e.into_inner()),
-            deferred_children: dir
-                .deferred_children
-                .into_inner()
-                .unwrap_or_else(|e| e.into_inner()),
-            state: dir.state.into_inner().unwrap_or_else(|e| e.into_inner()),
+            mutated,
+            deferred_links,
+            deferred_children,
+            state,
+            needs_parent_wd,
         })
     }
 
@@ -485,16 +514,22 @@ impl DeferredDir {
                 .unwrap_or_else(|e| e.into_inner()),
         );
         if !links.is_empty() || !children.is_empty() {
-            let wd = self.materialize(cancelled, open_dirs)?;
-            for link in links {
-                native::check_active(cancelled)?;
-                check_location(&self.path, &wd.handle)?;
-                let name = link.path.file_name().ok_or(Error::PermissionDenied)?;
-                symlinkat(link.target.as_str(), &wd.handle, name)?;
+            let wd = if !links.is_empty() || children.iter().any(|child| child.needs_parent_wd) {
+                Some(self.materialize(cancelled, open_dirs)?)
+            } else {
+                self.open_handle()
+            };
+            if let Some(wd) = &wd {
+                for link in links {
+                    native::check_active(cancelled)?;
+                    check_location(&self.path, &wd.handle)?;
+                    let name = link.path.file_name().ok_or(Error::PermissionDenied)?;
+                    symlinkat(link.target.as_str(), &wd.handle, name)?;
+                }
             }
             for child in children {
                 native::check_active(cancelled)?;
-                child.finish(&self.path, &wd, cancelled, open_dirs)?;
+                child.finish(&self.path, wd.as_deref(), cancelled, open_dirs)?;
             }
         }
         native::check_active(cancelled)?;
