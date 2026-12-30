@@ -1,4 +1,10 @@
 import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
+import type { artifactCache } from "../external/artifact-idb.ts";
+import {
+  localArtifacts$,
+  localArtifactPage,
+  artifactOwner$,
+} from "./owned-artifacts.ts";
 import { threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -60,7 +66,7 @@ export type CatalogArtifactDetail = ArtifactDetail & {
   readonly isOwner?: boolean;
 };
 
-type CatalogCovers = Computed<Promise<Readonly<Record<string, string>>>>;
+type CatalogCovers = Computed<Promise<Readonly<Record<string, string | Blob>>>>;
 
 export type CatalogArtifact = ArtifactSummary & {
   readonly covers$: CatalogCovers;
@@ -80,6 +86,7 @@ interface CatalogEntry {
 
 interface CatalogQuery {
   readonly query: ArtifactCatalogListClientQuery;
+  readonly local?: Parameters<typeof localArtifactPage>[0];
   readonly collection: ArtifactLibraryCollection;
   readonly favoritesEnabled: boolean;
 }
@@ -140,9 +147,93 @@ function createCatalogBatch(
   );
   const covers$: CatalogCovers = computed(async (get) => {
     const { artifacts } = "artifacts" in page ? page : await get(page);
+    const owner = get(artifactOwner$);
+    if (owner?.directory && !artifacts[0]?.favoritedAt) {
+      return cachedCovers(get(apiClient$), artifacts, owner.cache);
+    }
     return readCatalogCovers(get(apiClient$), artifacts, library);
   });
   return { statuses$, covers$ };
+}
+
+async function cachedCovers(
+  client: ApiClientFactory,
+  entries: readonly CatalogEntry[],
+  cache: ReturnType<typeof artifactCache>,
+) {
+  const urls: Record<string, string | Blob> = {};
+  const misses: { id: string; url: string }[] = [];
+  const legacy: CatalogEntry[] = [];
+  await Promise.all(
+    entries.map(async (entry) => {
+      const { id, artifact } = entry;
+      const url = artifact?.thumbnail?.url;
+      if (!url) {
+        return;
+      }
+      // A legacy mutable alias cannot identify immutable bytes.
+      const reference = parseArtifactReference(url, location.origin);
+      if (!reference || (!reference.id && url === artifact?.sourceUrl)) {
+        legacy.push(entry);
+        return;
+      }
+      const saved = await cache.image(url);
+      if (saved) {
+        urls[id] = saved;
+      } else {
+        misses.push({ id, url });
+      }
+    }),
+  );
+  const fetchMisses = async () => {
+    if (!misses.length) {
+      return;
+    }
+    const response = await accept(
+      client(artifactLibraryPreviewsContract).resolve({
+        body: {
+          artifactIds: misses.map((item) => {
+            return item.id;
+          }),
+          expected: misses,
+        },
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    await Promise.allSettled(
+      response.body.previews.map(async (preview) => {
+        const expected = misses.find((item) => {
+          return item.id === preview.artifactId;
+        });
+        if (!expected) {
+          return;
+        }
+        const src = attachmentThumbnailUrl(preview, COVER_SIZE);
+        urls[expected.id] = src;
+        const image = await cache.fetchImage(src);
+        if (
+          !image.ok ||
+          !image.headers.get("content-type")?.startsWith("image/")
+        ) {
+          return;
+        }
+        const blob = await image.blob();
+        urls[expected.id] = blob;
+        await cache.saveImage(expected.id, expected.url, blob);
+      }),
+    );
+  };
+  await Promise.allSettled([
+    fetchMisses(),
+    (async () => {
+      if (legacy.length) {
+        Object.assign(urls, await readCatalogCovers(client, legacy, true));
+      }
+    })(),
+  ]);
+  return urls;
 }
 
 async function readCatalogCovers(
@@ -195,7 +286,7 @@ async function readCatalogCovers(
 
 async function readCatalogPage(
   client: ApiClientFactory,
-  { query, collection, favoritesEnabled }: CatalogQuery,
+  { query, collection, favoritesEnabled, local }: CatalogQuery,
   signal?: AbortSignal,
 ): Promise<CatalogPage> {
   if (collection === "favorites") {
@@ -224,11 +315,18 @@ async function readCatalogPage(
       nextCursor: body.nextCursor,
     };
   }
-  const { body } = await accept(
-    client(artifactCatalogContract).list({ query, fetchOptions: { signal } }),
-    [200],
-    signal,
-  );
+  const body = local
+    ? localArtifactPage(local, query)
+    : (
+        await accept(
+          client(artifactCatalogContract).list({
+            query,
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        )
+      ).body;
   return {
     artifacts: body.artifacts.map((artifact) => {
       return { id: artifact.id, artifact, hasFavoriteStatus: favoritesEnabled };
@@ -257,9 +355,17 @@ function withBatch(page: CatalogPage, batch: CatalogRow["batch"]): CatalogList {
 
 // A query owns just its current rows. A late cursor cannot extend a replacement list.
 function createCatalogPaging(
-  query$: Computed<CatalogQuery | null | Promise<CatalogQuery | null>>,
+  request$: Computed<CatalogQuery | null | Promise<CatalogQuery | null>>,
   library = false,
 ) {
+  const query$ = computed(async (get) => {
+    const request = await get(request$);
+    if (!request || request.collection === "favorites") {
+      return request;
+    }
+    const local = get(localArtifacts$);
+    return local ? { ...request, local } : request;
+  });
   const appended$ = state<{ query: CatalogQuery; list: CatalogList } | null>(
     null,
   );
@@ -490,10 +596,13 @@ export function createArtifactCatalogSignals() {
       return get(search$);
     }),
     setSearch$: command(
-      async ({ set }, search: string, parent: AbortSignal) => {
+      async ({ get, set }, search: string, parent: AbortSignal) => {
         const signal = set(resetSearch$, parent);
         set(search$, search);
-        if (search.trim()) {
+        if (
+          search.trim() &&
+          (!get(localArtifacts$) || get(filters$)?.collection === "favorites")
+        ) {
           await set(debounceSearch$, signal);
         } else {
           set(applySearch$, signal);

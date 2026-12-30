@@ -1,3 +1,4 @@
+import { thumbnailRef$ } from "../../signals/artifacts-page/thumbnail-ref.ts";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { AgentPairingDialog } from "./agent-session-pairing.tsx";
@@ -333,8 +334,10 @@ function ArtifactRow({
   readonly selected: boolean;
 }) {
   const open = useSet(openDirectoryResource$);
-  const covers = useLastResolved(entry.batch.covers$);
-  const cover = covers?.[artifact.id];
+  const imageRef = useSet(thumbnailRef$);
+  const covers = useLoadable(entry.batch.covers$);
+  const cover =
+    covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   const kind = artifactGalleryKind(artifact);
   const label = useArtifactKindLabel(kind);
   return (
@@ -344,11 +347,18 @@ function ArtifactRow({
         <>
           {cover && (
             <img
-              key={cover}
+              key={artifact.thumbnail?.url}
               alt=""
               loading="lazy"
               className="peer size-full object-cover"
-              src={cover}
+              src={typeof cover === "string" ? cover : undefined}
+              ref={
+                cover instanceof Blob
+                  ? (element) => {
+                      return imageRef(element, cover);
+                    }
+                  : undefined
+              }
               onError={(event) => {
                 event.currentTarget.hidden = true;
               }}

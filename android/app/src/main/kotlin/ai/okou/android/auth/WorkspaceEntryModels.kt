@@ -156,6 +156,22 @@ internal fun ViewModelStore.workspaceEntries(
             authorized = authorized,
         )
     }
+    artifacts.viewModelScope.launch {
+        observeArtifactDirectory(
+            owner.artifacts,
+            identity,
+            cache,
+            featureSwitches,
+            realtime.changes,
+            foreground,
+            authorized,
+            onFailure,
+        ) {
+            artifacts.directoryChanged()
+            chatArtifacts.directoryChanged()
+            search.directoryChanged()
+        }
+    }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
                 owner,

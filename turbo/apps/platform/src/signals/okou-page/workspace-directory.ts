@@ -6,6 +6,7 @@ import { apiClient$ } from "../api-client.ts";
 import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
+import { localArtifacts$ } from "../artifacts-page/owned-artifacts.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { activeRoute$ } from "../active-route.ts";
@@ -157,8 +158,13 @@ const artifactKeyword$ = computed((get) => {
     ? get(directorySearch$).trim()
     : "";
 });
+const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
 export const sidebarCatalog = createArtifactDirectory(
-  artifactSearch.debouncedFor(artifactKeyword$),
+  computed(async (get) => {
+    return get(localArtifacts$) && get(directoryFilter$) !== "favorites"
+      ? get(artifactKeyword$)
+      : await get(remoteKeyword$);
+  }),
   {
     category$: directoryCategory$,
     ascending$: directoryAscending$,
@@ -183,7 +189,10 @@ export const searchDirectory$ = command(
       params.delete("sb_search");
     }
     if (get(sidebarSection$) === "artifacts") {
-      if (search.trim()) {
+      if (
+        search.trim() &&
+        (!get(localArtifacts$) || get(directoryFilter$) === "favorites")
+      ) {
         set(artifactSearch.scheduleKeyword$, search.trim(), signal);
       } else {
         set(artifactSearch.cancel$);

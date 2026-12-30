@@ -1,3 +1,6 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   artifactCatalogContract,
   type ArtifactCatalogCategory,
@@ -1050,4 +1053,61 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   ).resolves.toBeInTheDocument();
   expect(getButtonByName("Preview Broken image.png", image)).toBeEnabled();
   expect(within(image).getByText("Broken image.png")).toBeInTheDocument();
+});
+
+test("An enabled library filters the owner checkpoint without fetching another catalog page", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.ArtifactLocalSync] });
+  });
+  const photo = artifact({
+    id: FIRST_ID,
+    kind: "image",
+    category: "image",
+    title: "Offline photo.png",
+  });
+  const document = artifact({
+    id: SECOND_ID,
+    category: "document",
+    title: "Offline notes.txt",
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    requests.push(query);
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  let renamed = false;
+  const replacement = { ...photo, title: "Renamed photo.png" };
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const upserts = [];
+    if (query.since === undefined) {
+      upserts.push(
+        { artifact: photo, threadId: null },
+        { artifact: document, threadId: null },
+      );
+    } else if (renamed && Number(query.since) === 2) {
+      upserts.push({ artifact: replacement, threadId: null });
+    }
+    return respond(200, {
+      userId: "test-user-123",
+      orgId: "org_default",
+      throughSeq: renamed ? 3 : 2,
+      more: false,
+      reset: query.since === undefined,
+      upserts,
+      deletes: [],
+    });
+  });
+  await setupLibraryPage();
+  await findArtifactAction(document.title);
+  const initial = requests.length;
+  click(categoryTab("Images"));
+  await findArtifactAction(photo.title);
+  await waitFor(() => {
+    return expect(getCatalogMain()).not.toHaveTextContent(document.title);
+  });
+  renamed = true;
+  window.dispatchEvent(new Event("online"));
+  await findArtifactAction(replacement.title);
+  expect(getCatalogMain()).not.toHaveTextContent(photo.title);
+  expect(requests).toHaveLength(initial);
 });

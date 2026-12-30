@@ -94,6 +94,7 @@ internal constructor(
     @Volatile private var writer: PendingWrite? = null
     private val unreadLock = Mutex()
     private val workflowsLock = Mutex()
+    private val directoryLock = Mutex()
     private val readingLock = Mutex()
     private val removalDirectory = directory.resolve("history-removals")
     @Volatile private var removals = HistoryRemovals(removalDirectory)
@@ -296,6 +297,8 @@ internal constructor(
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile =
             ChatSnapshotFile(directory, "$key-unread.json", "the unread snapshot")
+        private val directoryFile =
+            ChatSnapshotFile(directory, "$key-artifacts.json", "the owned artifact directory")
         private val workflowsFile =
             ChatSnapshotFile(directory, "$key-workflows.json", "workflow resources cache")
         private val readingFile = ReadingPositionFile(directory, key)
@@ -494,6 +497,20 @@ internal constructor(
             if (!current()) delete()
             checkCurrent()
         }
+
+        internal suspend fun <T> readArtifactDirectory(serializer: KSerializer<T>): T? =
+            withContext(dispatcher) {
+                directoryLock.withLock { directoryFile.readCurrent(serializer) }
+            }
+
+        internal suspend fun <T> writeArtifactDirectory(serializer: KSerializer<T>, data: T?) =
+            withContext(dispatcher) {
+                directoryLock.withLock {
+                    checkCurrent()
+                    if (data == null) directoryFile.evict()
+                    else directoryFile.writeCurrent(serializer, data)
+                }
+            }
 
         internal suspend fun <T> readWorkflowResources(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {

@@ -1,4 +1,5 @@
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
+import { localArtifacts$ } from "../artifacts-page/owned-artifacts.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/client/artifact-mention-candidates";
 import { accept } from "../../lib/accept.ts";
@@ -64,6 +65,35 @@ export function createArtifactSuggestions() {
       const keyword = get(keyword$);
       if (keyword === null || keyword.length > 500) {
         return [];
+      }
+      const local = get(localArtifacts$);
+      if (local) {
+        const term = keyword.trim().toLowerCase();
+        return local
+          .flatMap(({ artifact }) => {
+            if (
+              !artifact.sourceChatThread ||
+              artifact.kind === "shared-thread" ||
+              !artifact.title.toLowerCase().includes(term)
+            ) {
+              return [];
+            }
+            return [
+              {
+                kind: "artifact" as const,
+                id: artifact.id,
+                title: artifact.title,
+                sourceChatThread: artifact.sourceChatThread,
+              },
+            ];
+          })
+          .sort((a, b) => {
+            return (
+              Number(b.title.toLowerCase().startsWith(term)) -
+              Number(a.title.toLowerCase().startsWith(term))
+            );
+          })
+          .slice(0, SUGGESTIONS_PER_SOURCE);
       }
       // Hide older rows immediately while the new keyword settles.
       if (get(settledKeyword$) !== keyword) {

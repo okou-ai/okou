@@ -30,6 +30,7 @@ public actor ChatSync {
     await historyIO.readCachedHistory(threadID: threadID, memory: histories[threadID])
   }
   let cache: ChatCache?
+  var artifactDirectory: ArtifactDirectory?
   private var indicatorState = ChatIndicatorCacheState()
   private var histories: [String: CachedHistory] = [:]
   private var readingHistories = Set<String>()

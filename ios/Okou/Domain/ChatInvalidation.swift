@@ -32,6 +32,7 @@ enum ChatInvalidation: Hashable, Sendable {
   case realtimeResume
   case realtimeGap
   case computerAccess
+  case artifactDirectory
   case connectorAccounts
   case draft(String, DraftVersion?)
   case mailDraft(id: String)
@@ -68,6 +69,7 @@ enum ChatInvalidation: Hashable, Sendable {
       "browserSessionChanged", "bankingAccessChanged", "wallet:changed",
       "connectorPermissionUpdated":
       self = .computerAccess
+    case "artifact:changed": self = .artifactDirectory
     case "connector:changed": self = .connectorAccounts
     case "runModelsChanged": self = .runModels
     case "remoteDevicesChanged": self = .remoteDevices

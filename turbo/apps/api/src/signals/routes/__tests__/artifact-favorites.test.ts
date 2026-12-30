@@ -752,6 +752,30 @@ describe("artifact favorites", () => {
       }),
       [200],
     );
+    for (const client of ["App", "iOS", "Android"]) {
+      const scoped = await accept(
+        api(viewer)(artifactFavoritesContract).list({
+          headers,
+          extraHeaders: { "X-Client-Type": client },
+          query: {},
+        }),
+        [200],
+      );
+      expect(scoped.body.favorites).toStrictEqual([]);
+      const mine = await accept(
+        api(owner)(artifactCatalogContract).list({
+          headers,
+          extraHeaders: { "X-Client-Type": client },
+          query: {},
+        }),
+        [200],
+      );
+      expect(
+        mine.body.artifacts.map((item) => {
+          return item.id;
+        }),
+      ).toContain(file.artifactId);
+    }
     // The viewer leaves the owner's workspace.
     directory([owner, viewer], [owner]);
     expect(

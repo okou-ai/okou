@@ -151,6 +151,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ArtifactLocalSync]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Read the personal artifact directory from local snapshots and incremental updates.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
     maintainer: "bingjie@okou.ai",
     description:

@@ -18,7 +18,10 @@ import { pgTextDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
-import { ownedChatThreadJoin } from "./artifact-catalog.service";
+import {
+  artifactCatalogOwnerFilter,
+  ownedChatThreadJoin,
+} from "./artifact-catalog.service";
 import { readFavoriteArtifactRows$ } from "./artifact-favorite-access.service";
 import { readArtifactChatReferences$ } from "./artifact-mention.service";
 
@@ -164,7 +167,10 @@ export const listArtifactFavorites$ = command(
   async (
     { get, set },
     args: CollectionOwner &
-      ArtifactFavoritesListQuery & { readonly includeChatReferences: boolean },
+      ArtifactFavoritesListQuery & {
+        readonly includeChatReferences: boolean;
+        readonly ownedOnly: boolean;
+      },
     signal: AbortSignal,
   ) => {
     const limit = args.limit ?? 20;
@@ -202,6 +208,12 @@ export const listArtifactFavorites$ = command(
         and(
           eq(artifactFavorites.orgId, args.orgId),
           eq(artifactFavorites.userId, args.userId),
+          args.ownedOnly
+            ? and(
+                eq(artifacts.orgId, args.orgId),
+                artifactCatalogOwnerFilter(args.userId),
+              )
+            : undefined,
           cursor
             ? lt(
                 sql`(${artifactFavorites.createdAt}, ${artifactFavorites.artifactId})`,
