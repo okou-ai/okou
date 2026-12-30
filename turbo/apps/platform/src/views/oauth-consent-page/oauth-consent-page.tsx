@@ -71,7 +71,7 @@ export function OAuthConsentPage({
           <div
             className={
               request
-                ? "grid grid-cols-1 gap-y-5 min-[52rem]:grid-cols-[minmax(0,7fr)_minmax(0,8fr)] min-[52rem]:grid-rows-[1fr_auto_auto_1fr] min-[52rem]:gap-x-8 min-[52rem]:gap-y-0 lg:gap-x-16"
+                ? "grid grid-cols-1 gap-y-6 min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,26.5rem)] min-[52rem]:grid-rows-[1fr_auto_auto_1fr] min-[52rem]:gap-x-10 min-[52rem]:gap-y-0 lg:gap-x-16"
                 : undefined
             }
           >
@@ -102,7 +102,7 @@ export function OAuthConsentPage({
               )}
             </div>
             {request && (
-              <div className="flex min-w-0 justify-center min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:pt-6">
+              <div className="flex min-w-0 justify-center min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:justify-start min-[52rem]:pt-4">
                 <ContinueOnWeb />
               </div>
             )}

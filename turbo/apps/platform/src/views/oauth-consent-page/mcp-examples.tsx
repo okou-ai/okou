@@ -23,22 +23,9 @@ import { useTranslation } from "react-i18next";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { settingsIcon } from "../okou-page/components/settings/settings-icon-assets.ts";
-import {
-  computerUseInstallIllustrationImg,
-  emptyAutomationsImg,
-  emptySearchImg,
-  noConnectorImg,
-} from "../okou-page/platform-assets.ts";
 import { McpIllustration } from "./mcp-illustration.tsx";
 
 const examples = ["computer", "agents", "files", "apps"] as const;
-
-const illustrations = {
-  computer: computerUseInstallIllustrationImg,
-  agents: emptyAutomationsImg,
-  files: emptySearchImg,
-  apps: noConnectorImg,
-} as const;
 
 export function McpExamples({
   request,
@@ -63,13 +50,14 @@ export function McpExamples({
 
   return (
     <aside className="min-w-0 min-[52rem]:col-start-1 min-[52rem]:row-start-2">
-      {/* Keep one tab list between the active example and its prompt. The
-          panel shares those rows so the list stays mounted and keeps focus. */}
-      <Tabs defaultValue="computer" className="@container grid grid-cols-1">
+      <Tabs
+        defaultValue="computer"
+        className="@container flex min-w-0 flex-col"
+      >
         <TabsList
           variant="plain"
           indicator
-          className="relative z-10 col-start-1 row-start-2 flex h-auto w-full flex-wrap items-stretch @max-2xs:grid @max-2xs:grid-cols-2"
+          className="inline-flex h-auto w-fit max-w-full flex-wrap justify-start gap-1 @max-xs:grid @max-xs:w-full @max-xs:grid-cols-2"
           aria-label={t(($) => {
             return $.auth.mcp.examples;
           })}
@@ -79,7 +67,7 @@ export function McpExamples({
               <TabsTrigger
                 key={id}
                 value={id}
-                className="h-auto min-h-8 min-w-0 grow shrink px-2 py-1 text-xs whitespace-normal @sm:min-h-9 @sm:text-sm"
+                className="h-auto min-h-8 min-w-0 px-2.5 py-1 text-xs whitespace-normal @sm:px-3 @sm:text-sm"
               >
                 {t(($) => {
                   return $.auth.mcp[id].tab;
@@ -93,38 +81,29 @@ export function McpExamples({
             <TabsContent
               key={id}
               value={id}
-              className="col-start-1 row-span-3 row-start-1 grid min-w-0 grid-rows-subgrid"
+              className="mt-7 flex min-w-0 flex-col gap-6 @sm:mt-8 @sm:gap-7"
             >
-              <div className="grid min-w-0 gap-5 pb-5 text-center @sm:gap-6 @sm:pb-6">
-                <div className="grid justify-items-center gap-3 @sm:gap-4">
-                  <img
-                    src={illustrations[id]}
-                    alt=""
-                    className="h-16 w-auto object-contain sm:h-28"
-                  />
-                  <div className="grid gap-1.5 @sm:gap-2">
-                    <h1 className="text-xl leading-tight font-semibold tracking-tight text-balance @sm:text-[28px]">
-                      {t(($) => {
-                        return $.auth.mcp[id].title;
-                      })}
-                    </h1>
-                    <p className="text-sm text-muted-foreground @sm:text-base">
-                      {t(($) => {
-                        return id === "apps"
-                          ? $.auth.mcp.approveApp
-                          : $.auth.mcp.approveComputer;
-                      })}
-                    </p>
-                  </div>
-                </div>
-                <McpIllustration
-                  client={client}
-                  logo={logo}
-                  example={id}
-                  target={t(($) => {
-                    return $.auth.mcp[id].target;
+              <McpIllustration
+                client={client}
+                logo={logo}
+                example={id}
+                target={t(($) => {
+                  return $.auth.mcp[id].target;
+                })}
+              />
+              <div className="flex flex-col gap-1.5">
+                <h1 className="text-2xl leading-[1.2] font-semibold tracking-[-0.02em] text-balance text-foreground @sm:text-[26px]">
+                  {t(($) => {
+                    return $.auth.mcp[id].title;
                   })}
-                />
+                </h1>
+                <p className="text-sm leading-relaxed text-muted-foreground @sm:text-[15px]">
+                  {t(($) => {
+                    return id === "apps"
+                      ? $.auth.mcp.approveApp
+                      : $.auth.mcp.approveComputer;
+                  })}
+                </p>
               </div>
               <ExamplePrompt
                 client={client}
@@ -149,15 +128,12 @@ function ExamplePrompt({
 }) {
   const { t } = useTranslation();
   return (
-    <Card
-      surface="composer"
-      className="row-start-3 mt-2 grid min-w-0 gap-2 p-4 pb-3 @sm:p-5 @sm:pb-3"
-    >
-      <p className="text-sm leading-relaxed select-text @sm:text-base">
+    <Card className="flex min-w-0 flex-col gap-3 p-4 @sm:px-5 @sm:py-4">
+      <p className="text-sm leading-relaxed text-foreground select-text @sm:text-[15px]">
         {prompt}
       </p>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs wrap-anywhere text-muted-foreground @sm:text-sm">
+        <span className="text-xs wrap-anywhere text-muted-foreground">
           {t(
             ($) => {
               return $.auth.mcp.paste;
@@ -207,7 +183,7 @@ export function ContinueOnWeb() {
           <Button
             variant="quiet"
             size="sm"
-            className="h-auto min-h-8 max-w-full whitespace-normal"
+            className="h-auto min-h-8 max-w-full whitespace-normal text-muted-foreground hover:text-foreground min-[52rem]:-ml-2.5"
           />
         }
       >

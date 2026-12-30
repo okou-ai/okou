@@ -1,4 +1,5 @@
-import { ArrowRight, Bot, Folder, Monitor, Terminal } from "lucide-react";
+import { surfaceVariants } from "@okouai/ui";
+import { Bot, ChevronRight, Folder, Monitor, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import {
@@ -7,6 +8,11 @@ import {
 } from "../okou-page/components/settings/connector-icons.tsx";
 
 type Example = "computer" | "agents" | "files" | "apps";
+
+const NODE_TILE_CLASS = surfaceVariants({
+  radius: "compact",
+  className: "flex size-12 items-center justify-center @sm:size-14",
+});
 
 function Destination({ example }: { readonly example: Example }) {
   if (example === "apps") {
@@ -17,7 +23,7 @@ function Destination({ example }: { readonly example: Example }) {
             <ConnectorIcon
               key={slug}
               icon={connectorCatalogIcon(slug)}
-              className="size-3 @sm:size-4"
+              className="size-3.5 @sm:size-4"
             />
           );
         })}
@@ -25,14 +31,20 @@ function Destination({ example }: { readonly example: Example }) {
     );
   }
   const Icon = { computer: Monitor, agents: Bot, files: Folder }[example];
-  return <Icon className="size-8 @sm:size-10" strokeWidth={1.6} />;
+  return (
+    <Icon
+      className="size-5 text-foreground @sm:size-6"
+      strokeWidth={1.6}
+      aria-hidden="true"
+    />
+  );
 }
 
 function ConnectionArrow() {
   return (
-    <div className="flex w-5 items-center text-muted-foreground @2xs:w-8 @sm:w-12">
-      <span className="grow border-t border-dashed border-gray-500" />
-      <ArrowRight size={16} className="-ml-1" />
+    <div className="flex w-full items-center text-gray-400 dark:text-gray-500">
+      <span className="flex-1 border-t border-dashed border-current" />
+      <ChevronRight size={14} strokeWidth={1.75} className="-ml-1.5 shrink-0" />
     </div>
   );
 }
@@ -50,32 +62,41 @@ export function McpIllustration({
 }) {
   const { t } = useTranslation();
   return (
-    <figure className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] gap-x-1 gap-y-2">
+    <figure className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(1.25rem,0.5fr)_minmax(0,1fr)_minmax(1.25rem,0.5fr)_minmax(0,1fr)] gap-x-1.5 gap-y-2.5 @sm:grid-cols-[minmax(0,5.5rem)_1fr_minmax(0,5.5rem)_1fr_minmax(0,5.5rem)] @sm:gap-x-2">
       <div
         aria-hidden="true"
-        className="col-span-full grid grid-cols-subgrid place-items-center"
+        className="col-span-full grid grid-cols-subgrid items-center justify-items-center"
       >
-        <div className="relative grid size-8 place-items-center @sm:size-10">
-          <Terminal className="size-full" />
-          {logo?.startsWith("https://") && (
-            <img
-              key={logo}
-              src={logo}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 size-full bg-gray-50 object-contain dark:rounded-lg dark:bg-[#ffffff] dark:p-1"
-              onError={(event) => {
-                event.currentTarget.hidden = true;
-              }}
+        <div className={NODE_TILE_CLASS}>
+          <div className="relative grid size-6 place-items-center @sm:size-7">
+            <Terminal
+              className="size-5 text-foreground @sm:size-6"
+              strokeWidth={1.6}
             />
-          )}
+            {logo?.startsWith("https://") && (
+              <img
+                key={logo}
+                src={logo}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 size-full bg-card object-contain"
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                }}
+              />
+            )}
+          </div>
         </div>
         <ConnectionArrow />
-        <OkouLogomark className="size-9 text-primary @sm:size-11" />
+        <div className={NODE_TILE_CLASS}>
+          <OkouLogomark className="size-7 text-primary @sm:size-8" />
+        </div>
         <ConnectionArrow />
-        <Destination example={example} />
+        <div className={NODE_TILE_CLASS}>
+          <Destination example={example} />
+        </div>
       </div>
-      <figcaption className="col-span-full grid grid-cols-subgrid items-start text-center text-xs font-medium wrap-anywhere @sm:text-sm">
+      <figcaption className="col-span-full grid grid-cols-subgrid items-start text-center text-xs font-medium leading-snug text-foreground wrap-anywhere @sm:text-[13px]">
         <bdi className="line-clamp-2" title={client}>
           {client}
         </bdi>
