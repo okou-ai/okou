@@ -1576,14 +1576,15 @@ describe("okou generate image command", () => {
     expect(helpOutput).toContain("--compression <0-100>");
     expect(helpOutput).toContain("Moderation strictness: auto or low");
     expect(helpOutput).toContain(
-      "Uses fal.ai for the current built-in image models",
+      "Uses DashScope for Qwen Image 3.5 and fal.ai for the other models",
     );
     expect(helpOutput).toContain("--seed");
     expect(helpOutput).toContain("--safety-tolerance");
     expect(helpOutput).toContain("--image-url");
     expect(helpOutput).toContain("--image-prompt-strength");
     expect(helpOutput).toContain("up to 14 reference images");
-    expect(helpOutput).toContain("qwen-image-3");
+    expect(helpOutput).toContain("qwen-image-3.5 replaces qwen-image-3");
+    expect(helpOutput).toContain("up to 10 reference images");
     expect(helpOutput).toContain("flux-2-pro");
     expect(helpOutput).toContain("seedream-5.5");
     expect(helpOutput).toContain("--style <id>");

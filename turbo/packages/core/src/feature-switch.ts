@@ -124,6 +124,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.QwenImage35]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:

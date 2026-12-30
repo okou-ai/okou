@@ -40,7 +40,7 @@ interface CreateImageGenerationJobArgs {
 
 interface BuiltInGenerationRequestInternal {
   readonly privateArtifacts?: boolean;
-  readonly provider?: "fal" | "minimax" | "joggai";
+  readonly provider?: "dashscope" | "fal" | "minimax" | "joggai";
   readonly providerJobId?: string;
   readonly providerStatusUrl?: string;
   readonly providerResponseUrl?: string;
@@ -165,6 +165,7 @@ export function readBuiltInGenerationRequestInternal(
   return {
     privateArtifacts: parsePrivateArtifactsPolicy(value.privateArtifacts),
     provider:
+      value.provider === "dashscope" ||
       value.provider === "fal" ||
       value.provider === "minimax" ||
       value.provider === "joggai"

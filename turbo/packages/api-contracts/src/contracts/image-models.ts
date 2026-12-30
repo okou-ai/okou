@@ -3,7 +3,11 @@
  */
 import { enum as zEnum } from "zod";
 
+export const QWEN_IMAGE_3 = "alibaba/qwen-image-3/text-to-image";
+export const QWEN_IMAGE_35 = "alibaba/qwen-image-3.5";
+
 export const EXPANDED_IMAGE_MODELS = [
+  QWEN_IMAGE_35,
   "recraft/recraft-v4.1-vector",
   "bytedance-seed/seedream-5-5",
   "krea/krea-2-large",
@@ -30,7 +34,7 @@ const LEGACY_IMAGE_MODEL_IDS = [
   "fal-ai/flux-pro/v1.1",
   "fal-ai/flux-pro/v1.1-ultra",
   "fal-ai/flux-2-pro",
-  "alibaba/qwen-image-3/text-to-image",
+  QWEN_IMAGE_3,
   "ideogram/v4",
   "fal-ai/bytedance/seedream/v4/text-to-image",
   "fal-ai/nano-banana-2",
@@ -73,6 +77,15 @@ export function currentImageModelId(
   return isImageModelId(model)
     ? (IMAGE_MODEL_REPLACEMENTS.get(model) ?? model)
     : null;
+}
+
+/** Resolve the rollout only for new work. Stored jobs and usage keep their model. */
+export function isQwenImageModel(model: string | null | undefined) {
+  return model === QWEN_IMAGE_3 || model === QWEN_IMAGE_35;
+}
+
+export function qwenImageModel(enabled: boolean) {
+  return enabled ? QWEN_IMAGE_35 : QWEN_IMAGE_3;
 }
 
 /** Keep the preference field readable by installed native clients. */
@@ -165,7 +178,12 @@ export const IMAGE_MODEL_CONFIGS = {
     label: "FLUX.2 Pro",
     vendor: "Black Forest Labs",
   },
-  "alibaba/qwen-image-3/text-to-image": {
+  [QWEN_IMAGE_35]: {
+    alias: "qwen-image-3.5",
+    label: "Qwen Image 3.5",
+    vendor: "Alibaba",
+  },
+  [QWEN_IMAGE_3]: {
     alias: "qwen-image-3",
     label: "Qwen Image 3",
     vendor: "Alibaba",
@@ -196,7 +214,7 @@ export const IMAGE_MODEL_CONFIGS = {
 export const PUBLIC_IMAGE_MODELS = [
   "fal-ai/flux-2-pro",
   "ideogram/v4",
-  "alibaba/qwen-image-3/text-to-image",
+  QWEN_IMAGE_3,
 ] as const satisfies readonly ImageModelId[];
 
 export const PICKER_VENDORS = [
@@ -215,7 +233,10 @@ const REPLACED_PICKER_MODELS: ReadonlySet<ImageModelId> = new Set([
 ]);
 
 /** Options shared by the Web picker and generated native catalogs. */
-export function imageModelPickerOptions(current: ImageModelId | null) {
+export function imageModelPickerOptions(
+  current: ImageModelId | null,
+  qwen35 = false,
+) {
   const models: readonly ImageModelId[] = [
     ...PUBLIC_IMAGE_MODELS,
     ...EXPANDED_IMAGE_MODELS,
@@ -227,6 +248,7 @@ export function imageModelPickerOptions(current: ImageModelId | null) {
       .filter((model) => {
         return (
           IMAGE_MODEL_CONFIGS[model].vendor === vendor &&
+          (!isQwenImageModel(model) || model === qwenImageModel(qwen35)) &&
           !REPLACED_PICKER_MODELS.has(model)
         );
       })

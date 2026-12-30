@@ -117,7 +117,10 @@ test("Image model guidance lets users select a model by its description", async 
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ImageModelGuidance]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.ImageModelGuidance]: true,
+      [FeatureSwitchKey.QwenImage35]: true,
+    },
   });
   click(await findFastControl("button", "Image"));
   const picker = await imageModelPicker();
@@ -131,13 +134,14 @@ test("Image model guidance lets users select a model by its description", async 
       name: "Nano Banana 3 Reference photos and targeted edits $$",
     }),
   ).resolves.toBeInTheDocument();
+  expect(list.getAllByRole("option", { name: /Qwen Image/u })).toHaveLength(1);
   click(list.getByText("Chinese text, posters and graphics"));
   await waitFor(() => {
-    expect(picker).toHaveTextContent("Qwen Image 3");
+    expect(picker).toHaveTextContent("Qwen Image 3.5");
   });
   click(picker);
   await expect(
-    screen.findByRole("option", { name: /Qwen Image 3/u, selected: true }),
+    screen.findByRole("option", { name: /Qwen Image 3\.5/u, selected: true }),
   ).resolves.toBeInTheDocument();
 });
 

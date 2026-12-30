@@ -45,6 +45,10 @@ import {
   mergeBuiltInGenerationJobInternal$,
   type BuiltInGenerationErrorResponse,
 } from "../services/built-in-generation.service";
+import {
+  dashScopeConfig,
+  submitQwenImage$,
+} from "../services/qwen-image.service";
 import { falBuiltInGenerationWebhookUrl } from "../services/built-in-generation-provider-webhooks.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import { admitRunBuiltInImageGeneration$ } from "../services/run-built-in-admission.service";
@@ -55,11 +59,20 @@ import { resolveProviderReferenceUrls$ } from "../services/provider-reference-ur
 const L = logger("ImageGeneration");
 const imageBody$ = bodyResultOf(imageIoGenerateContract.post);
 
+function imageProviderConfig(provider: ImageOptions["provider"]) {
+  if (provider === "dashscope") {
+    return dashScopeConfig();
+  }
+  const key = env("FAL_KEY");
+  return key ? { provider: "fal" as const, key } : null;
+}
+
 interface ImageJobArgs {
   readonly generationId: string;
   readonly orgId: string;
   readonly userId: string;
   readonly options: ImageOptions;
+  readonly config: NonNullable<ReturnType<typeof imageProviderConfig>>;
 }
 
 function imageRequestRecord(options: ImageOptions): Record<string, unknown> {
@@ -88,6 +101,7 @@ function imageRequestRecord(options: ImageOptions): Record<string, unknown> {
 function acceptedImageResponse(
   generationId: string,
   realtime: BuiltInGenerationRealtimeSubscription,
+  provider: ImageOptions["provider"],
 ) {
   return {
     status: 202 as const,
@@ -96,6 +110,9 @@ function acceptedImageResponse(
       type: "image" as const,
       status: "queued" as const,
       realtime,
+      ...(provider === "dashscope"
+        ? { clientReconciliation: true as const }
+        : {}),
     },
   };
 }
@@ -130,7 +147,7 @@ const resolveImageProviderReferences$ = command(
   },
 );
 
-const submitImageProviderWebhookJob$ = command(
+const submitImageProviderJob$ = command(
   async (
     { set },
     args: ImageJobArgs,
@@ -138,20 +155,6 @@ const submitImageProviderWebhookJob$ = command(
   ): Promise<BuiltInGenerationErrorResponse | null> => {
     await set(markBuiltInGenerationRunning$, args.generationId, signal);
 
-    const falKey = env("FAL_KEY");
-    if (!falKey) {
-      return await set(
-        failBuiltInGenerationJobWithErrorResponse$,
-        {
-          generationId: args.generationId,
-          errorResponse: serviceUnavailable(
-            "Fal image generation is not configured",
-            "NOT_CONFIGURED",
-          ),
-        },
-        signal,
-      );
-    }
     const references = await set(resolveImageProviderReferences$, args, signal);
     if ("status" in references) {
       return await set(
@@ -160,10 +163,32 @@ const submitImageProviderWebhookJob$ = command(
         signal,
       );
     }
+    if (args.config.provider === "dashscope") {
+      const errorResponse = await set(
+        submitQwenImage$,
+        {
+          ...args,
+          config: args.config,
+          sourceImageUrls: references.sourceImageUrls,
+        },
+        signal,
+      );
+      if (!errorResponse) {
+        return null;
+      }
+      return await set(
+        failBuiltInGenerationJobWithErrorResponse$,
+        {
+          generationId: args.generationId,
+          errorResponse,
+        },
+        signal,
+      );
+    }
     const handle = await submitFalImageQueueGeneration(
       args.options,
       references,
-      falKey,
+      args.config.key,
       falBuiltInGenerationWebhookUrl({ generationId: args.generationId }),
       signal,
     );
@@ -314,9 +339,12 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  if (!env("FAL_KEY")) {
+  const config = imageProviderConfig(options.provider);
+  if (!config) {
     return serviceUnavailable(
-      "Fal image generation is not configured",
+      options.provider === "dashscope"
+        ? "DashScope image generation is not configured"
+        : "Fal image generation is not configured",
       "NOT_CONFIGURED",
     );
   }
@@ -365,12 +393,13 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const submitError = await set(
-    submitImageProviderWebhookJob$,
+    submitImageProviderJob$,
     {
       generationId,
       orgId: auth.orgId,
       userId: auth.userId,
       options,
+      config,
     },
     signal,
   );
@@ -379,7 +408,7 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return submitError;
   }
 
-  return acceptedImageResponse(generationId, realtime);
+  return acceptedImageResponse(generationId, realtime, options.provider);
 });
 
 const imageWriteAuth = {

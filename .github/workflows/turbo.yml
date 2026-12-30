@@ -36,6 +36,10 @@ on:
         required: false
       CRON_SECRET:
         required: false
+      DASHSCOPE_API_KEY:
+        required: false
+      DASHSCOPE_WORKSPACE_ID:
+        required: false
       FAL_KEY:
         required: false
       NEON_API_KEY:

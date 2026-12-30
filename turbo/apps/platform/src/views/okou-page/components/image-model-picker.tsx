@@ -11,7 +11,11 @@ import {
   IMAGE_MODEL_PRICE_TIER,
   isImageModelRestrictedForPlan,
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { imageModelPickerOptions } from "@okouai/api-contracts/contracts/image-models";
+import {
+  imageModelPickerOptions,
+  isQwenImageModel,
+  qwenImageModel,
+} from "@okouai/api-contracts/contracts/image-models";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
@@ -88,7 +92,11 @@ function ImageModelUpgradeDialog({
   );
 }
 
-function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
+function useImageModelOptions(
+  current: ImageModel | null,
+  enabled: boolean,
+  qwen35: boolean,
+) {
   const { t } = useTranslation();
   const descriptions: Partial<Record<ImageModel, string>> = enabled
     ? {
@@ -104,7 +112,7 @@ function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
         "recraft/recraft-v4.1-vector": t(($) => {
           return $.settings.paidTools.imageModel.recraft;
         }),
-        "alibaba/qwen-image-3/text-to-image": t(($) => {
+        [qwenImageModel(qwen35)]: t(($) => {
           return $.settings.paidTools.imageModel.qwen;
         }),
         "black-forest-labs/flux-3-1-image": t(($) => {
@@ -112,7 +120,7 @@ function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
         }),
       }
     : {};
-  return imageModelPickerOptions(current).map((option) => {
+  return imageModelPickerOptions(current, qwen35).map((option) => {
     return {
       ...option,
       description: descriptions[option.value],
@@ -566,14 +574,20 @@ function ImageModelSelect({
 
 export function ImageModelPicker(props: ImageModelPickerProps) {
   const { composer, label, upgrade } = props;
-  const { current, unavailable, isRestricted, handleChange, setUpgrading } =
-    useImageModelSelection(props);
-  const upgrading = useGet(upgrade.open$);
   const features = useLastResolved(featureSwitches$);
+  const qwen35 = features?.[FeatureSwitchKey.QwenImage35] === true;
+  const { current, unavailable, isRestricted, handleChange, setUpgrading } =
+    useImageModelSelection({
+      ...props,
+      preferred: isQwenImageModel(props.preferred)
+        ? qwenImageModel(qwen35)
+        : props.preferred,
+    });
+  const upgrading = useGet(upgrade.open$);
   const showGuidance = features?.[FeatureSwitchKey.ImageModelGuidance] === true;
   const nativeFallback = composer?.nativeFallback === true;
   const offCopy = useImageModelOffCopy(showGuidance, nativeFallback);
-  const options = useImageModelOptions(current, showGuidance);
+  const options = useImageModelOptions(current, showGuidance, qwen35);
   return (
     <>
       {composer?.layout === "drawer" ? (

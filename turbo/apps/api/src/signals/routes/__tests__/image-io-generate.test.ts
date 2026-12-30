@@ -25,7 +25,10 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockEnv } from "../../../lib/env";
+import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
+import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
@@ -1338,6 +1341,293 @@ describe("POST /api/image-io/generate", () => {
       billingCategory: "output_megapixel.turbo",
       sourceImageUrls: [sourceUrl],
     });
+  });
+
+  it.each([
+    { count: 0, edge: 1024, credits: 12 },
+    { count: 1, edge: 1024, credits: 20 },
+    { count: 10, edge: 2048, credits: 104 },
+  ])(
+    "upgrades a saved Qwen model and charges once for $count inputs and one $edge px output",
+    async ({ count, edge, credits }) => {
+      const admin = await setupAdmin({
+        credits: 1000,
+        model: "alibaba/qwen-image-3/text-to-image",
+      });
+      const outsider = bdd.user({ orgId: admin.orgId });
+      const switches = createAuthDeviceSupportApi(context);
+      await switches.updateFeatureSwitches(admin, { qwenImage35: true });
+      const pref = setupApp({ context, routes: userModelPreferenceRoutes })(
+        userModelPreferenceContract,
+      );
+      const preference = await accept(
+        pref.get({ headers: signIn(admin) }),
+        [200],
+      );
+      expect(preference.body).toMatchObject({
+        selectedImageModel: null,
+        selectedExpandedImageModel: "alibaba/qwen-image-3.5",
+      });
+      mockEnv("DASHSCOPE_WORKSPACE_ID", "ws-image-tests");
+      mockEnv("DASHSCOPE_API_KEY", "qwen-test-key");
+      const storage = installStorageTracker();
+      const base =
+        "https://ws-image-tests.ap-southeast-1.maas.aliyuncs.com/api/v1";
+      const taskId = randomUUID();
+      const image =
+        "https://dashscope-result.oss-ap-southeast-1.aliyuncs.com/generated.png";
+      const prompt =
+        count === 1
+          ? "Make the teapot blue, preserve the background"
+          : "A blue teapot on a transparent background";
+      const background = count === 1 ? "opaque" : "transparent";
+      const imageUrls = Array.from({ length: count }, (_, index) => {
+        return `https://images.example.test/${index}.png`;
+      });
+      const submissions: unknown[] = [];
+      let polls = 0;
+      server.use(
+        http.post(
+          `${base}/services/aigc/image-generation/generation`,
+          async ({ request }) => {
+            expect(request.headers.get("authorization")).toBe(
+              "Bearer qwen-test-key",
+            );
+            expect(request.headers.get("X-DashScope-Async")).toBe("enable");
+            submissions.push(await request.json());
+            return HttpResponse.json({
+              output: { task_id: taskId, task_status: "PENDING" },
+            });
+          },
+        ),
+        http.get(`${base}/tasks/${taskId}`, ({ request }) => {
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer qwen-test-key",
+          );
+          polls++;
+          if (!count && polls === 1) {
+            return HttpResponse.json({
+              output: { task_id: taskId, task_status: "RUNNING" },
+            });
+          }
+          return HttpResponse.json({
+            output: {
+              task_id: taskId,
+              task_status: "SUCCEEDED",
+              choices: [{ message: { content: [{ image, type: "image" }] } }],
+            },
+            usage: {
+              input_image_count: count,
+              output_image_count: 1,
+              output_width: edge,
+              output_height: edge,
+            },
+          });
+        }),
+        http.get(image, ({ request }) => {
+          expect(request.headers.has("authorization")).toBeFalsy();
+          return new HttpResponse(new Uint8Array([1, 2, 3]), {
+            headers: { "content-type": "image/png" },
+          });
+        }),
+      );
+      if (count === 1) {
+        await accept(
+          generateClient(admin).post({
+            headers,
+            body: {
+              prompt,
+              imageUrls,
+              background: "transparent",
+              inputFidelity: "high",
+            },
+          }),
+          [400],
+        );
+      }
+      if (count === 10) {
+        const invalid = await accept(
+          generateClient(admin).post({
+            headers,
+            body: {
+              prompt,
+              imageUrls: [
+                ...imageUrls,
+                "https://images.example.test/extra.png",
+              ],
+            },
+          }),
+          [400],
+        );
+        expect(invalid.body.error.message).toContain("at most 10");
+      }
+      const receipt = await accept(
+        generateClient(admin).post({
+          headers,
+          body: {
+            prompt,
+            imageUrls,
+            size: count ? "auto" : "1024x1024",
+            background,
+            inputFidelity: count === 1 ? "high" : undefined,
+            seed: 42,
+          },
+        }),
+        [202],
+      );
+      expect(receipt.body.clientReconciliation).toBeTruthy();
+      const { generationId } = receipt.body;
+      const jobs = setupApp({ context, routes: builtInGenerationRoutes })(
+        builtInGenerationContract,
+      );
+      const params = { generationId };
+      await accept(
+        jobs.reconcile({ headers: signIn(outsider), params }),
+        [404],
+      );
+      expect(polls).toBe(0);
+      if (count) {
+        // A CLI that only requested a receipt must not strand an accepted task.
+        const cron = setupApp({
+          context,
+          routes: cronProcessBackgroundJobsRoutes,
+        })(cronProcessBackgroundJobsContract);
+        await accept(
+          cron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      } else {
+        // The queue uses the database clock. Advance past one defer interval
+        // without waiting on a real timer in the test.
+        mockNow(new Date(now() - 10_000));
+        const pending = await accept(
+          jobs.reconcile({ headers: signIn(admin), params }),
+          [200],
+        );
+        expect(pending.body.status).toBe("running");
+        await expect(readBalance(admin)).resolves.toBe(1000);
+        await accept(jobs.reconcile({ headers: signIn(admin), params }), [200]);
+      }
+      const writes = [...storage.putKeys];
+      const replay = await accept(
+        jobs.reconcile({ headers: signIn(admin), params }),
+        [200],
+      );
+      const result = parseCompletedResult(replay.body);
+      expect(result).toMatchObject({
+        provider: "dashscope",
+        model: "alibaba/qwen-image-3.5",
+        privateArtifacts: true,
+        creditsCharged: credits,
+        imageSize: `${edge}x${edge}`,
+        background,
+      });
+      expectShortArtifactPathname(result.url, ".png");
+      expect(submissions).toStrictEqual([
+        {
+          model: "qwen-image-3.5",
+          input: {
+            messages: [
+              {
+                role: "user",
+                content: [
+                  ...imageUrls.map((url) => {
+                    return { image: url };
+                  }),
+                  { text: prompt },
+                ],
+              },
+            ],
+          },
+          parameters: {
+            n: 1,
+            ...(count ? {} : { size: "1024*1024" }),
+            ...(count === 1 ? { consistent_edit: true } : { force_rgba: true }),
+            seed: 42,
+          },
+        },
+      ]);
+      expect(polls).toBe(count ? 1 : 2);
+      expect(storage.putKeys).toStrictEqual(writes);
+      expect(
+        writes.filter((key) => {
+          return key.startsWith("private-artifacts/") && key.endsWith(".png");
+        }),
+      ).toHaveLength(1);
+      await expect(readBalance(admin)).resolves.toBe(1000 - credits);
+    },
+  );
+
+  it("rejects an unconfigured Qwen provider before accepting a paid job", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "alibaba/qwen-image-3.5",
+    });
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
+      qwenImage35: true,
+    });
+    mockEnv("DASHSCOPE_API_KEY", undefined);
+    const response = await accept(
+      generateClient(admin).post({ headers, body: { prompt: "Blue teapot" } }),
+      [503],
+    );
+    expect(response.body.error.code).toBe("NOT_CONFIGURED");
+    await expect(readBalance(admin)).resolves.toBe(1000);
+  });
+
+  it("fails a rejected DashScope task without charging the member", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "alibaba/qwen-image-3.5",
+    });
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
+      qwenImage35: true,
+    });
+    mockEnv("DASHSCOPE_WORKSPACE_ID", "ws-image-tests");
+    mockEnv("DASHSCOPE_API_KEY", "qwen-test-key");
+    const base =
+      "https://ws-image-tests.ap-southeast-1.maas.aliyuncs.com/api/v1";
+    const taskId = randomUUID();
+    server.use(
+      http.post(`${base}/services/aigc/image-generation/generation`, () => {
+        return HttpResponse.json({
+          output: { task_id: taskId, task_status: "PENDING" },
+        });
+      }),
+      http.get(`${base}/tasks/${taskId}`, () => {
+        return HttpResponse.json({
+          output: {
+            task_id: taskId,
+            task_status: "FAILED",
+            message: "private provider diagnostic",
+          },
+        });
+      }),
+    );
+    const receipt = await accept(
+      generateClient(admin).post({ headers, body: { prompt: "Blue teapot" } }),
+      [202],
+    );
+    const jobs = setupApp({ context, routes: builtInGenerationRoutes })(
+      builtInGenerationContract,
+    );
+    const response = await accept(
+      jobs.reconcile({
+        headers,
+        params: { generationId: receipt.body.generationId },
+      }),
+      [200],
+    );
+    expect(response.body).toMatchObject({
+      status: "failed",
+      error: {
+        code: "GENERATION_FAILED",
+        message: "Qwen image generation failed.",
+      },
+    });
+    await expect(readBalance(admin)).resolves.toBe(1000);
   });
 
   it("image-io-generate-073 generates Qwen Image 3 images through fal and bills the standard resolution tier", async () => {
