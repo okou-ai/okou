@@ -62,7 +62,7 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   }
   if (!current) {
     return (
-      <Panel>
+      <Panel aria-busy={false}>
         <ThreadPanelHeader
           image
           title={t(($) => {
