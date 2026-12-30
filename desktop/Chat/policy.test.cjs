@@ -1,5 +1,6 @@
 "use strict";
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const { test } = require("node:test");
 const {
   accountRequest,
@@ -16,6 +17,7 @@ const {
   canNavigate,
   commandWAction,
   acceptsIdentity,
+  watchChatPage,
   isNewVersion,
   canRefresh,
 } = require("./policy.cjs");
@@ -47,6 +49,89 @@ const blockedLinks = [
   "data:text/plain,example",
   "not a URL",
 ];
+
+function chatPage(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const contents = new EventEmitter();
+  const start = () =>
+    contents.emit("did-start-navigation", { isMainFrame: true });
+  const commit = (status = 200) => {
+    contents.mainFrame = { url: origin };
+    contents.emit("did-navigate", {}, origin, status);
+    return { sender: contents, senderFrame: contents.mainFrame };
+  };
+  const failures = [];
+  const page = watchChatPage(
+    contents,
+    origin,
+    { userId: "user", orgId: "org" },
+    () => {},
+    (reason) => failures.push(reason),
+  );
+  start();
+  const first = commit();
+  assert.ok(page.verify(first, "user", "org"));
+  return { contents, page, start, commit, first, failures };
+}
+
+test("every full navigation gets its own verification deadline", (t) => {
+  const { contents, page, start, commit, first, failures } = chatPage(t);
+  contents.emit("did-start-navigation", { isMainFrame: false });
+  contents.emit("did-start-navigation", {
+    isMainFrame: true,
+    isSameDocument: true,
+  });
+  t.mock.timers.tick(61_000);
+  assert.ok(page.ready());
+  start();
+  assert.equal(page.ready(), false);
+  assert.equal(page.verify(first, "user", "org"), false);
+  page.authFailed(first);
+  t.mock.timers.tick(59_999);
+  start();
+  contents.emit("did-fail-load", {}, -3, "", origin, true);
+  contents.emit("did-fail-load", {}, -2, "", origin, false);
+  const current = commit();
+  contents.emit("did-finish-load");
+  assert.equal(page.verify(first, "user", "org"), false);
+  page.authFailed(first);
+  t.mock.timers.tick(59_999);
+  assert.deepEqual(failures, []);
+  t.mock.timers.tick(1);
+  assert.equal(page.verify(current, "user", "org"), false);
+  page.authFailed(current);
+  start();
+  assert.equal(page.verify(commit(), "user", "org"), false);
+  assert.deepEqual(failures, ["failed"]);
+});
+
+test("verified reloads cancel the deadline and preserve auth recovery", (t) => {
+  const { page, start, commit, failures } = chatPage(t);
+  start();
+  const current = commit();
+  assert.ok(page.verify(current, "user", "org"));
+  t.mock.timers.tick(60_000);
+  assert.ok(page.ready());
+  page.authFailed(current);
+  assert.equal(page.ready(), false);
+  assert.deepEqual(failures, ["auth-failed"]);
+});
+
+for (const [status, user, org] of [
+  [503, "user", "org"],
+  [200, "other", "org"],
+  [200, "user", "other"],
+]) {
+  test(`reject reload with HTTP ${status}, ${user} and ${org}`, (t) => {
+    const { page, start, commit, failures } = chatPage(t);
+    start();
+    assert.equal(page.verify(commit(status), user, org), false);
+    assert.equal(page.ready(), false);
+    assert.deepEqual(failures, ["failed"]);
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(failures, ["failed"]);
+  });
+}
 
 test("account changes are scoped to the verified workspace and one specific destination", () => {
   const current = "org_A";
@@ -390,7 +475,6 @@ test("only the settings channel accepts Chrome edits, stops and reconnects", () 
   assert.equal(settingRequest({ action: "grant" }), null);
 });
 
-const { EventEmitter } = require("node:events");
 const { installContextMenu } = require("./context-menu.cjs");
 
 test("only a terminal can target a specific shell on a specific computer", () => {
