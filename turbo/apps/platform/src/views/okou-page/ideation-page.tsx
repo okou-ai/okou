@@ -221,10 +221,10 @@ export function IdeationPage() {
                               pathname="/"
                               options={{
                                 searchParams: new URLSearchParams({
-                                  prompt:
-                                    asSkills && useCase.skillPrompt
-                                      ? useCase.skillPrompt
-                                      : useCase.prompt,
+                                  prompt: useCase.prompt.replace(
+                                    "{{workflow}}",
+                                    asSkills ? "skill" : "workflow",
+                                  ),
                                 }),
                               }}
                               className={cn(
