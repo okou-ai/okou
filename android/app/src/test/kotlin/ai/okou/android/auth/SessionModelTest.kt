@@ -351,8 +351,10 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertTrue(resources.single().closed)
             assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
 
+            val signedIn = auth.state.value
             auth.refreshAction = { throw httpError(503) }
-            step { model.retry() }
+            step { auth.state.value = signedIn.copy(failed = true) }
+            step { auth.state.value = signedIn }
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             model.foregroundChanged(false)
             step { model.foregroundChanged(true) }
