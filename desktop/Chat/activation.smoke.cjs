@@ -5,20 +5,25 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
+const { mkdtempSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { app, BrowserWindow, Menu, session } = require("electron");
+const { app, BrowserWindow, Menu } = require("electron");
 const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle) {
-  await checkChat(bundle, "activation", 0, ["reopened", "native-menu", "closed"]);
-  await checkChat(bundle, "auth", 0, ["auth-failed"]);
-  await checkChat(bundle, "renderer", 1, ["failed"]);
-  await checkChat(bundle, "load", 1, ["failed"]);
+  const profile = mkdtempSync(path.join(app.getPath("temp"), "okou-chat-"));
+  const events = ["reopened", "native-menu", "closed"];
+  await checkChat(bundle, profile, "activation", 0, events);
+  await checkChat(bundle, profile, "restart", 0, events);
+  await checkChat(bundle, profile, "auth", 0, ["auth-failed"]);
+  await checkChat(bundle, profile, "renderer", 1, ["failed"]);
+  await checkChat(bundle, profile, "load", 1, ["failed"]);
 }
 
-async function checkChat(bundle, scenario, exitCode, expected) {
-  const chat = spawn(process.execPath, [__filename, scenario, bundle], {
+async function checkChat(bundle, profile, scenario, exitCode, expected) {
+  const args = [__filename, profile, scenario, bundle];
+  const chat = spawn(process.execPath, args, {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const finished = once(chat, "close");
@@ -53,12 +58,15 @@ async function checkChat(bundle, scenario, exitCode, expected) {
 
 function runChat(scenario) {
   let failLoad = false;
-  process.on("uncaughtException", (error) => {
+  const fail = (error) => {
     console.error(error);
     app.exit(1);
-  });
-  app.whenReady().then(() => {
-    session.fromPartition("okou-chat").protocol.handle("https", (request) => {
+  };
+  process.on("uncaughtException", fail);
+  process.on("unhandledRejection", fail);
+  app.setPath("appData", process.argv.at(-3));
+  app.once("web-contents-created", (_, contents) => {
+    contents.session.protocol.handle("https", (request) => {
       if (request.url !== origin) return new Response(null, { status: 404 });
       if (failLoad) return Response.error();
       assert.equal(app.dock.isVisible(), false);
@@ -69,7 +77,7 @@ function runChat(scenario) {
     });
   });
   app.once("browser-window-focus", (_, win) => {
-    setImmediate(() => {
+    setImmediate(async () => {
       assert.ok(app.dock.isVisible());
       assert.ok(Menu.getApplicationMenu().getMenuItemById("settings").enabled);
       if (scenario === "auth") {
@@ -78,7 +86,11 @@ function runChat(scenario) {
       }
       if (scenario === "renderer") {
         win.webContents.once("render-process-gone", (_, details) => {
-          console.error("Test renderer exited", details.reason, details.exitCode);
+          console.error(
+            "Test renderer exited",
+            details.reason,
+            details.exitCode,
+          );
         });
         win.webContents.forcefullyCrashRenderer();
         return;
@@ -87,6 +99,29 @@ function runChat(scenario) {
         failLoad = true;
         win.webContents.reload();
         return;
+      }
+      const contents = win.webContents;
+      if (scenario === "activation") {
+        await contents.executeJavaScript(`
+          document.cookie = "session=old; Secure; Max-Age=3600";
+          localStorage.setItem("session", "old");
+          new Promise((resolve, reject) => {
+            const request = indexedDB.open("chat");
+            request.onsuccess = () => { request.result.close(); resolve(); };
+            request.onerror = () => reject(request.error);
+          });
+        `);
+        await contents.session.cookies.flushStore();
+        contents.session.flushStorageData();
+      } else if (scenario === "restart") {
+        const stored = await contents.executeJavaScript(`
+          indexedDB.databases().then(dbs => ({
+            chat: dbs.some(db => db.name === "chat"),
+            cookies: document.cookie,
+            session: localStorage.getItem("session")
+          }))
+        `);
+        assert.deepEqual(stored, { chat: true, cookies: "", session: null });
       }
       win.close();
       assert.equal(win.isVisible(), false);

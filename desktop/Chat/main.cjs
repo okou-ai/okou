@@ -27,7 +27,7 @@ app.enableSandbox();
 app.setPath("userData", path.join(app.getPath("appData"), "Okou Chat"));
 
 const preferences = {
-  partition: "okou-chat",
+  partition: "persist:okou-chat",
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
@@ -347,6 +347,11 @@ async function openChat(config, lines) {
   });
   const transfer = config.transfer;
   delete config.transfer;
+  // Keep the Web app's per-user, per-workspace IndexedDB across launches.
+  // Start each native sign-in without the previous Web session.
+  await contents.session.clearStorageData({
+    storages: ["cookies", "localstorage", "serviceworkers", "cachestorage"],
+  });
   await win.loadURL(transfer);
 }
 

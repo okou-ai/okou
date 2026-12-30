@@ -64,9 +64,11 @@ trusted activation of the matching menu item. Only a trusted click can change
 the keep-awake preference. Chat receives display state over the private pipe.
 It never receives native session credentials.
 
-The helper uses an in-memory partition and redeems a single-use Clerk transfer
-over a private pipe. Never log the transfer URL. Command-R refreshes the Web
-app. A hidden, idle window can reload a new Web version after ten minutes.
+The helper keeps the Web app's per-user, per-workspace IndexedDB across launches.
+It clears cookies, local storage, service workers and Cache Storage before
+redeeming a single-use Clerk transfer over a private pipe. Never log the
+transfer URL. Command-R refreshes the Web app. A hidden, idle window can
+reload a new Web version after ten minutes.
 Sparkle updates the enclosing app, including the bundled Electron runtime.
 
 Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
