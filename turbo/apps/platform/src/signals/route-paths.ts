@@ -94,7 +94,7 @@ export const ROUTES = {
   oauthConsent: "/oauth-consent",
   hostedSiteAuthorize: HOSTED_SITE_AUTHORIZATION_PATH,
   hostedSiteAccess: HOSTED_SITE_ACCESS_PATH,
-  signInToken: "/sign-in-token",
+  legacySignInToken: "/sign-in-token",
   lab: "/_/lab",
   exportData: "/export",
   emailUnsubscribe: "/email/unsubscribe",

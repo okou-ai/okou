@@ -111,8 +111,8 @@ import {
 } from "./connectors-page/connector-callback-page-setup.ts";
 import { setupBankingConnectReturnPage$ } from "./banking-connect-return-page-setup.ts";
 import { setupEmailUnsubscribePage$ } from "./email-unsubscribe/email-unsubscribe-page-setup.ts";
-import { setupSignInTokenPage$ } from "./sign-in-token-setup.ts";
 import {
+  redirectLegacySignIn$,
   setupSignInV1Page$,
   setupSignUpV1Page$,
 } from "./auth-v1-page-setup.ts";
@@ -616,10 +616,6 @@ const ROUTE_CONFIG = [
     authenticatedSetupWithHandoff: setupOnboardingReadyPage$,
   },
   {
-    path: ROUTES.signInToken,
-    setup: setupSignInTokenPage$,
-  },
-  {
     path: ROUTES.skeleton,
     setup: setupSkeletonPage$,
   },
@@ -634,6 +630,11 @@ const ROUTE_CONFIG = [
   },
 
   // --- Redirect routes (backward compatibility) ---
+  {
+    path: ROUTES.legacySignInToken,
+    setup: redirectLegacySignIn$,
+    analytics: false,
+  },
   { path: "/chat/:id", setup: redirectLegacyChat$ },
   {
     path: "/preferences",

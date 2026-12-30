@@ -2,7 +2,7 @@ import type {
   BrowserClerk,
   CreateOrganizationParams,
 } from "@clerk/react/types";
-import type { ClerkOptions, SignInFutureResource } from "@clerk/shared/types";
+import type { ClerkOptions } from "@clerk/shared/types";
 import type { ClerkUIConstructor } from "@clerk/shared/ui";
 import { vi } from "vitest";
 import { replaceState } from "../signals/location.ts";
@@ -251,7 +251,6 @@ function clearMockedAuth() {
   mockedClerk.load = mockedClerkLoad;
   mockedClerkLoad.mockReset();
   mockedClerkLoad.mockImplementation(defaultLoadImpl);
-  ticket.mockReset();
   mockedClerk.buildUrlWithAuth.mockReset();
   mockedClerk.buildUrlWithAuth.mockImplementation(defaultBuildUrlWithAuthImpl);
   mockedClerk.buildSignInUrl.mockReset();
@@ -315,10 +314,6 @@ const defaultSessionTouchImpl: SessionTouchImpl = () => {
   return Promise.resolve();
 };
 const sessionTouch = vi.fn<SessionTouchImpl>(defaultSessionTouchImpl);
-
-const ticket = vi.fn<SignInFutureResource["ticket"]>(() => {
-  return Promise.resolve({ error: null });
-});
 
 const defaultBuildUrlWithAuthImpl = (to: string) => {
   return to;
@@ -531,13 +526,6 @@ export const mockedClerk = {
     >(),
     get sessions() {
       return internalMockedClientSessions;
-    },
-    signIn: {
-      __internal_future: {
-        ticket,
-        status: "complete",
-        createdSessionId: "test-created-session-id",
-      },
     },
   },
   openUserProfile: vi.fn<BrowserClerk["openUserProfile"]>(),
