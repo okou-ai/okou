@@ -1514,13 +1514,14 @@ fun ConversationRoute(
                                 itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
                                     index,
                                     entry ->
-                                    val resize =
-                                        if (index < MeasuredRecentRows) remember { RowResize() }
+                                    val reuse =
+                                        if (index < MeasuredRecentRows)
+                                            remember { RowHeightReuse() }
                                         else null
                                     val trackSize =
                                         Modifier.animateItem(null, motion.placement, null)
                                             .then(
-                                                if (resize != null) {
+                                                if (reuse != null) {
                                                     val layout = rowLayout
                                                     Modifier.onSizeChanged {
                                                         recentSizes[entry.key] =
@@ -1528,7 +1529,7 @@ fun ConversationRoute(
                                                                 it.height,
                                                                 entry,
                                                                 layout,
-                                                                resize,
+                                                                reuse,
                                                             )
                                                     }
                                                 } else Modifier,
@@ -1623,9 +1624,9 @@ fun ConversationRoute(
                                             val awaitingFind by
                                                 rememberUpdatedState(awaitingFindPosition)
                                             val beforeEarlierRepliesResize =
-                                                remember(position, entryKey, resize) {
+                                                remember(position, entryKey, reuse) {
                                                     {
-                                                        resize?.started = true
+                                                        reuse?.allowed = false
                                                         if (
                                                             !awaitingFind &&
                                                                 !position.isScrollInProgress
@@ -1635,9 +1636,9 @@ fun ConversationRoute(
                                                     }
                                                 }
                                             val beforeRichContentResize =
-                                                remember(position, entryKey, resize) {
+                                                remember(position, entryKey, reuse) {
                                                     {
-                                                        resize?.started = true
+                                                        reuse?.allowed = false
                                                         if (
                                                             !awaitingFind &&
                                                                 position.canScrollBackward &&
@@ -1765,6 +1766,7 @@ fun ConversationRoute(
                                                 }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
+                                                    LocalRowHeightReuse provides reuse,
                                                     LocalMarkdownTimeFormat provides
                                                         markdownTimeFormat,
                                                     LocalBeforeRichContentResize provides
@@ -1919,7 +1921,7 @@ fun ConversationRoute(
                                             }
                                     }
                                     if (reducedMotion) position.scrollToItem(0)
-                                    else position.glideTo(0, jumpHeight)
+                                    else position.glideTo(0, jumpHeight, scrollItemHeight)
                                     if (
                                         selected == R.string.conversation_new_reply &&
                                             completingReply != null &&
@@ -1930,7 +1932,12 @@ fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) {
                                             if (reducedMotion) position.scrollToItem(replyIndex + 1)
-                                            else position.glideTo(replyIndex + 1, jumpHeight)
+                                            else
+                                                position.glideTo(
+                                                    replyIndex + 1,
+                                                    jumpHeight,
+                                                    scrollItemHeight,
+                                                )
                                         }
                                     }
                                     timelineFocus.restoreFocusIfKeyboard(inputMode)
@@ -2267,20 +2274,29 @@ private data class RecentRowLayout(
     val usage: List<RunUsageResult?>,
 )
 
-// A row can leave composition mid-disclosure. Its saved state restores the final
-// size, so none of that composition's intermediate heights are safe to skip.
-private class RowResize {
-    var started = false
+// A row can leave composition mid-disclosure or return with new card content.
+// Keep the height for estimates and button visibility, but remeasure it for jumps.
+private class RowHeightReuse {
+    var allowed = true
+}
+
+private val LocalRowHeightReuse = compositionLocalOf<RowHeightReuse?> { null }
+
+/** Cards backed by live state can change height without a new timeline row. */
+@Composable
+internal fun RemeasureRowOnJump() {
+    val reuse = LocalRowHeightReuse.current ?: return
+    SideEffect { reuse.allowed = false }
 }
 
 private class RecentRowSize(
     val height: Int,
     val row: ConversationTimelineRow? = null,
     val layout: RecentRowLayout? = null,
-    val resize: RowResize? = null,
+    val reuse: RowHeightReuse? = null,
 ) {
     fun jumpHeight(item: ConversationTimelineRow, currentLayout: RecentRowLayout): Int? =
-        if (row === item && layout == currentLayout && resize?.started == false) height else null
+        if (row === item && layout == currentLayout && reuse?.allowed == true) height else null
 }
 
 private fun LazyListState.pastEnd(

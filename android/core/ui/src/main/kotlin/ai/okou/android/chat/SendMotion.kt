@@ -664,9 +664,14 @@ suspend fun LazyListState.moveWithSend(
 
 /**
  * Glides to the row at [index], which then rests on the lower edge. From far back it starts close
- * to the row, so that a long conversation does not rush past.
+ * to the row, so that a long conversation does not rush past. Only [startHeight] can replace a
+ * measurement. The animation can use a recent [itemHeight] as an estimate even for a changing row.
  */
-suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null }) {
+suspend fun LazyListState.glideTo(
+    index: Int,
+    startHeight: (Int) -> Int? = { null },
+    itemHeight: (Int) -> Int? = startHeight,
+) {
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
         // Skip hidden rows but let LazyColumn measure the one nearest the viewport.
         // Otherwise that row can need composition and layout on the first moving frame.
@@ -674,9 +679,9 @@ suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null
         val spacing = info.mainAxisItemSpacing
         var start = index
         var offset = info.viewportSize.height
-        var height = itemHeight(start)
+        var height = startHeight(start)
         while (height != null && start < info.totalItemsCount - 1) {
-            val nextHeight = itemHeight(start + 1) ?: break
+            val nextHeight = startHeight(start + 1) ?: break
             val remaining = offset - height - spacing
             if (remaining - nextHeight - spacing < info.beforeContentPadding) break
             offset = remaining

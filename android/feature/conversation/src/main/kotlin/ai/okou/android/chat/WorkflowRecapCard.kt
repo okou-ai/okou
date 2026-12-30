@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 @Composable
 private fun recapConnectorNames(slugs: List<String>): Map<String, String> {
     if (slugs.isEmpty()) return emptyMap()
+    RemeasureRowOnJump()
     val hostNames = LocalWorkflowRecapConnectorNames.current?.collectNames().orEmpty()
     return remember(slugs, hostNames) {
         slugs.associateWith { slug ->

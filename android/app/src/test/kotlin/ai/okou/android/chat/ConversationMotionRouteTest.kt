@@ -142,6 +142,26 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         assertEquals(jumpStart(), first, 0.01f)
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp")
+    fun farJumpRemeasuresAnOffscreenRecapWhenConnectorNamesWrap() {
+        val recap = recapEvent(31, run = null)
+        service.recap = recap
+        var names by mutableStateOf(emptyMap<String, String>())
+        open(32, connectorNames = WorkflowRecapConnectorNames { names })
+        val card = tag("message_${recap.id}")
+        val original = card.bounds().height
+        scrollTo(20)
+        card.assertDoesNotExist()
+        onIdle { names = mapOf("github" to "GitHub Enterprise Cloud for large organizations") }
+
+        val first = jumpStart()
+        assertTrue(card.bounds().height > original)
+        scrollTo(20)
+        assertEquals(jumpStart(), first, 0.01f)
+        row(32).assertIsDisplayed()
+    }
+
     private fun jumpStart(): Float {
         val axis =
             tag("conversation")
@@ -229,7 +249,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         return after
     }
 
-    private fun open(initialRows: Int, running: Boolean = false) {
+    private fun open(
+        initialRows: Int,
+        running: Boolean = false,
+        connectorNames: WorkflowRecapConnectorNames? = null,
+    ) {
         service.count = initialRows
         if (running) service.promptSequence = initialRows
         cache = testChatCacheStore(temporary.newFolder())
@@ -255,13 +279,15 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 )
             SideEffect { latestControls = controls }
             OkouTheme {
-                ConversationRoute(
-                    model,
-                    CHAT_PERSONAL,
-                    EmptyConversationThreadState,
-                    visible = visible,
-                    controls = heldControls.value ?: controls,
-                )
+                CompositionLocalProvider(LocalWorkflowRecapConnectorNames provides connectorNames) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        visible = visible,
+                        controls = heldControls.value ?: controls,
+                    )
+                }
             }
         }
         if (compose.mainClock.autoAdvance) {
@@ -325,6 +351,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         @Volatile var count = 0
         var promptSequence = 0
         var groupedReplies = IntRange.EMPTY
+        var recap: HistoryEvent? = null
         var createdAt: (Int) -> String = { CHAT_DATE }
 
         override suspend fun sendControl(request: SendRequest): AcceptedInput =
@@ -338,6 +365,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             val rows =
                 ((cursor.seqId.toInt() + 1)..count).map { seq ->
+                    val card = recap
+                    if (card != null && card.seqId == seq.toLong()) return@map card
                     val prompt = seq == promptSequence
                     val completed = promptSequence > 0 && seq == promptSequence + 1
                     val type =

@@ -138,6 +138,29 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun farGlideUsesTheRemeasuredCardHeightForMotionBesideATallReply() {
+        showReverseList(count = 40) { if (it == 2) 4000.dp else 40.dp }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
+        compose.withManualClock {
+            val start = compose.runOnIdle {
+                measured.clear()
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    state.glideTo(0, itemHeight = measured::get)
+                }
+                assertEquals(2, state.firstVisibleItemIndex)
+                state.firstVisibleItemScrollOffset
+            }
+            // Using the tall reply's height for the card would finish the glide in a few frames.
+            compose.mainClock.advanceTimeBy(96)
+            assertEquals(2, state.firstVisibleItemIndex)
+            assertTrue(state.firstVisibleItemScrollOffset in 1 until start)
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
     fun farGlideMeasuresAnUnknownRowAndAlignsAfterTheTargetGrows() {
         var replyHeight by mutableStateOf(40.dp)
         showReverseList(count = 30) {
