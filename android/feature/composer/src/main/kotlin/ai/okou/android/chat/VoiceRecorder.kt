@@ -28,7 +28,6 @@ internal const val MaxVoiceCaptureBytes =
 
 internal enum class VoiceAction {
     Draft,
-    Text,
     Send,
 }
 
@@ -36,10 +35,9 @@ internal fun voiceActionAtStop(
     action: VoiceAction?,
     elapsedMillis: Long,
     bytes: Int,
-    dictationOnly: Boolean = false,
 ): VoiceAction =
     if (elapsedMillis >= VoiceCaptureSeconds * 1000L || bytes >= MaxVoiceCaptureBytes)
-        if (dictationOnly && action != VoiceAction.Draft) VoiceAction.Text else VoiceAction.Draft
+        VoiceAction.Draft
     else action ?: VoiceAction.Draft
 
 internal data class VoiceResult(val wav: ByteArray, val action: VoiceAction)
@@ -112,17 +110,8 @@ internal class VoiceCaptureBuffer {
         }
 }
 
-internal fun wavDurationSeconds(wav: ByteArray): Double {
-    require(wav.size in VoiceHeaderBytes + 1..MaxVoiceBytes.toInt())
-    val buffer = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
-    require(buffer.getInt(0) == 0x46464952 && buffer.getInt(8) == 0x45564157)
-    val bytesPerSecond = buffer.getInt(28)
-    require(bytesPerSecond > 0)
-    return (wav.size - VoiceHeaderBytes).toDouble() / bytesPerSecond
-}
-
 /** One capture, owned by the foreground composer. Only the audio worker operates the device. */
-internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
+internal class VoiceRecorder {
     private val stop = AtomicReference<VoiceAction?>(null)
 
     val requestedAction: VoiceAction?
@@ -195,7 +184,6 @@ internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
                         requestedAction,
                         SystemClock.elapsedRealtime() - start,
                         VoiceHeaderBytes + samples.size * 2,
-                        dictationOnly,
                     )
                 VoiceResult(samples.wav(), action)
             } finally {

@@ -2104,7 +2104,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Oficina de Ano Novo",
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
@@ -2114,7 +2113,6 @@
         "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
         "title": "Espelhos cintilantes"
       },
-      "title": "Oficina de Natal",
       "together": {
         "description": "Escrevam na neve e iluminem a árvore juntos.",
         "sample": "Crie um parque de neve para mim e minha irmã. Quando mantivermos o botão pressionado ao mesmo tempo, ilumine a casa da nossa infância.",
@@ -3300,22 +3298,13 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
       "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
-      "detectionFailed": "A detecção de fala está indisponível. Sua gravação foi preservada.",
       "discarding": "Removendo rascunho de voz...",
       "discardRecording": "Descartar gravação",
       "discardRecordingFailed": "Não foi possível descartar o rascunho de voz.",
       "finishRecordingFailed": "Não foi possível finalizar a gravação.",
       "input": "Entrada de voz",
-      "inputLimitReached": "Limite de entrada de voz atingido. Faça upgrade para Pro ou Team para aumentar os limites.",
-      "inputLimitReachedMember": "Limite de entrada de voz atingido. Peça a um administrador do workspace para fazer upgrade e aumentar os limites.",
-      "inputLimitReachedPro": "Limite de entrada de voz atingido. Faça upgrade para Team para aumentar os limites.",
-      "inputLimitReachedProMember": "Limite de entrada de voz atingido. Peça a um administrador do workspace para fazer upgrade para Team e aumentar os limites.",
-      "inputLimitReachedReset": "Limite de entrada de voz atingido. Aguarde até que seu limite seja redefinido.",
-      "insertVoiceRecording": "Anexar à sua mensagem como áudio",
       "microphoneAccessDenied": "O acesso ao microfone foi negado. Permita o acesso e tente novamente.",
-      "noSpeechDetected": "Nenhuma fala detectada. Grave novamente.",
       "openingMicrophone": "Abrindo microfone...",
       "recordingSaved": "Sua gravação foi salva.",
       "removeDraft": "Remover rascunho de voz",
@@ -3325,12 +3314,7 @@
       "starting": "Iniciando entrada de voz",
       "startRecordingFailed": "Não foi possível iniciar a gravação.",
       "storageFailed": "Não foi possível salvar o áudio. Somente o áudio já salvo neste dispositivo está disponível.",
-      "textOption": "Transcrever",
-      "timeLeft": "Faltam {{time}}",
-      "transcribeToText": "Converter em texto editável",
-      "transcribing": "Transcrevendo",
-      "uploadingRecording": "Enviando a gravação…",
-      "voiceOption": "Anexar áudio"
+      "timeLeft": "Faltam {{time}}"
     },
     "walletAction": {
       "approvalApproved": "Aprovado; aguardando para continuar",

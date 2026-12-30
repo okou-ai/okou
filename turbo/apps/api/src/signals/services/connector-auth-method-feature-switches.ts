@@ -14,8 +14,6 @@ import {
 const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   Record<string, FeatureSwitchKey | undefined>
 >({
-  "app-store-connect\0individual-key": FeatureSwitchKey.AppStoreConnect,
-  "app-store-connect\0team-key": FeatureSwitchKey.AppStoreConnect,
   "chrome-extension\0oauth": FeatureSwitchKey.ChromeWebStoreOAuth,
   "docusign\0oauth": FeatureSwitchKey.DocuSignConnector,
   "google-postmaster\0oauth": FeatureSwitchKey.GooglePostmasterConnector,

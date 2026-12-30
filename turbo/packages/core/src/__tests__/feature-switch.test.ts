@@ -95,14 +95,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.ComposerImageCategories, "released"],
-    [FeatureSwitchKey.HolidayTemplates, "released"],
-    [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.PresentationColorThemes, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
-    [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
-    [FeatureSwitchKey.ComposerVoiceOnly, "released"],
-    [FeatureSwitchKey.AppStoreConnect, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -365,9 +358,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
-    );
-    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
-      "released",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");

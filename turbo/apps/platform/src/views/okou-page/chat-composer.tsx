@@ -1,12 +1,6 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  composerRoundControls$,
-  composerVoiceOnly$,
-  featureSwitches$,
-  presentationColorThemes$,
-} from "../../signals/external/feature-switch.ts";
+import { composerRoundControls$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
@@ -18,10 +12,7 @@ import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
-import type {
-  ComposerVoiceInputStatus,
-  ComposerVoicePendingAction,
-} from "../../signals/okou-page/composer-voice-input.ts";
+import type { ComposerVoiceInputStatus } from "../../signals/okou-page/composer-voice-input.ts";
 import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
 import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "../../signals/voice-io/voice-draft-pcm.ts";
@@ -87,7 +78,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertTriangle,
   ArrowUp,
-  AudioLines,
   Bolt,
   ChevronDown,
   ListClock,
@@ -145,7 +135,7 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { Reason, detach } from "../../signals/utils.ts";
-import { audioInputAvailable$ } from "../../signals/voice-io/voice-io-stt.ts";
+import { audioInputAvailable$ } from "../../signals/voice-io/microphone.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   SubscriptionLinkingComposerMenu,
@@ -2025,7 +2015,6 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const colorThemesEnabled = useGet(presentationColorThemes$);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -2089,7 +2078,7 @@ function PresentationRail({
               },
             });
           };
-          if (colorThemesEnabled && hasPresentationTemplateThemes(item)) {
+          if (hasPresentationTemplateThemes(item)) {
             return (
               <ThemedPresentationTemplateCard
                 key={item.slug}
@@ -2544,54 +2533,20 @@ function formatVoiceMessageClock(elapsedTime: number): ReactNode {
 
 const VOICE_DRAFT_TRAY_CLASS = "min-h-12 rounded-xl bg-state-hover";
 
-function VoiceDraftActionButtons({
+function VoiceDraftSendButton({
   voiceDisabled,
-  textDisabled,
   onVoice,
-  onText,
 }: {
   voiceDisabled: boolean;
-  textDisabled: boolean;
   onVoice: () => void;
-  onText: () => void;
 }) {
   const { t } = useTranslation();
-  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLabel = t(($) => {
-    return voiceOnly ? $.chat.voice.sendRecording : $.chat.voice.voiceOption;
+    return $.chat.voice.sendRecording;
   });
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
-        {!voiceOnly && (
-          <TooltipHint
-            role="tooltip"
-            side="top"
-            render={
-              // A compact composer cannot hold both labelled actions beside the
-              // clock, so Attach audio keeps its glyph and the label returns
-              // once the composer is wide.
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
-                aria-label={voiceLabel}
-                disabled={voiceDisabled}
-                onClick={onVoice}
-              >
-                <AudioLines size={14} aria-hidden="true" />
-                <span className="hidden composer-wide:inline">
-                  {voiceLabel}
-                </span>
-              </Button>
-            }
-          >
-            {t(($) => {
-              return $.chat.voice.insertVoiceRecording;
-            })}
-          </TooltipHint>
-        )}
         <TooltipHint
           role="tooltip"
           side="top"
@@ -2600,32 +2555,20 @@ function VoiceDraftActionButtons({
             <Button
               type="button"
               variant="default"
-              size={voiceOnly ? "icon-sm" : "sm"}
-              iconSize={voiceOnly ? "md" : undefined}
+              size="icon-sm"
+              iconSize="md"
               className="shrink-0"
-              aria-label={voiceOnly ? voiceLabel : undefined}
+              aria-label={voiceLabel}
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-              disabled={voiceOnly ? voiceDisabled : textDisabled}
-              onClick={voiceOnly ? onVoice : onText}
+              disabled={voiceDisabled}
+              onClick={onVoice}
             >
-              {voiceOnly ? (
-                <ArrowUp aria-hidden="true" />
-              ) : (
-                t(($) => {
-                  return $.chat.voice.textOption;
-                })
-              )}
+              <ArrowUp aria-hidden="true" />
             </Button>
           }
         >
-          <span>
-            {voiceOnly
-              ? voiceLabel
-              : t(($) => {
-                  return $.chat.voice.transcribeToText;
-                })}
-          </span>
+          <span>{voiceLabel}</span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
             {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
           </kbd>
@@ -2638,21 +2581,15 @@ function VoiceDraftActionButtons({
 function VoiceDraftRecordedTray({
   recordingAvailable,
   voiceMessage,
-  textActionFailed,
   onDiscard,
   onFinishVoice,
-  onFinishText,
 }: {
   recordingAvailable: boolean;
   voiceMessage: string | undefined;
-  textActionFailed: boolean;
   onDiscard: () => void;
   onFinishVoice: () => void;
-  onFinishText: () => void;
 }) {
   const { t } = useTranslation();
-  const textDisabled =
-    !recordingAvailable || textActionFailed || voiceMessage !== undefined;
   return (
     <div
       className={cn(
@@ -2687,23 +2624,15 @@ function VoiceDraftRecordedTray({
           <Trash2 />
         </Button>
       )}
-      <VoiceDraftActionButtons
+      <VoiceDraftSendButton
         voiceDisabled={!recordingAvailable}
-        textDisabled={textDisabled}
         onVoice={onFinishVoice}
-        onText={onFinishText}
       />
     </div>
   );
 }
 
-type VoiceDraftLivePhase =
-  | "starting"
-  | "recording"
-  | "transcribing"
-  | "uploading"
-  | "sending"
-  | "discarding";
+type VoiceDraftLivePhase = "starting" | "recording" | "sending" | "discarding";
 
 function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
   switch (phase) {
@@ -2712,19 +2641,9 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
         return $.chat.voice.openingMicrophone;
       });
     }
-    case "transcribing": {
-      return i18n.t(($) => {
-        return $.chat.voice.transcribing;
-      });
-    }
     case "sending": {
       return i18n.t(($) => {
         return $.chat.voice.sendingRecording;
-      });
-    }
-    case "uploading": {
-      return i18n.t(($) => {
-        return $.chat.voice.uploadingRecording;
       });
     }
     case "discarding": {
@@ -2750,7 +2669,6 @@ function VoiceDraftLiveTray({
   samples,
   onDiscard,
   onFinishVoice,
-  onFinishText,
 }: {
   phase: VoiceDraftLivePhase;
   /** The live clock's origin; null until the microphone delivers audio. */
@@ -2760,7 +2678,6 @@ function VoiceDraftLiveTray({
   samples: readonly VoiceLevelSample[];
   onDiscard: () => void;
   onFinishVoice: () => void;
-  onFinishText: () => void;
 }) {
   const { t } = useTranslation();
   const recording = phase === "recording";
@@ -2846,11 +2763,9 @@ function VoiceDraftLiveTray({
           )}
           inert={handling}
         >
-          <VoiceDraftActionButtons
+          <VoiceDraftSendButton
             voiceDisabled={!recording}
-            textDisabled={!recording}
             onVoice={onFinishVoice}
-            onText={onFinishText}
           />
         </div>
         <div
@@ -2871,20 +2786,6 @@ function VoiceDraftLiveTray({
   );
 }
 
-function voiceDraftLivePhase(
-  status: ComposerVoiceInputStatus,
-  capturing: boolean,
-  pendingAction: ComposerVoicePendingAction | null,
-): VoiceDraftLivePhase {
-  if (status === "recording") {
-    return capturing ? "recording" : "starting";
-  }
-  if (status === "discarding" || pendingAction === "discarding") {
-    return "discarding";
-  }
-  return pendingAction === "uploading" ? "uploading" : "transcribing";
-}
-
 function VoiceDraftFooter({
   signals,
   status: draftStatus,
@@ -2901,7 +2802,6 @@ function VoiceDraftFooter({
   children: ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
-  const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const [sendOperation, sendRecording] = useLoadableSet(
     signals.submission.sendRecording$,
@@ -2910,18 +2810,13 @@ function VoiceDraftFooter({
     sendOperation.state === "loading"
       ? "sending"
       : operation.state === "loading"
-        ? "transcribing"
+        ? "discarding"
         : draftStatus;
-  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const finishVoice = () => {
-    if (voiceOnly) {
-      detach(sendRecording(signal, rootSignal), Reason.DomCallback);
-    } else {
-      detach(runVoice("finish-voice", signal), Reason.DomCallback);
-    }
+    detach(sendRecording(signal, rootSignal), Reason.DomCallback);
   };
 
   if (status === undefined || status === "idle") {
@@ -2932,32 +2827,17 @@ function VoiceDraftFooter({
       <VoiceDraftRecordedTray
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
-        textActionFailed={
-          operation.state === "hasError" &&
-          invocation?.action === "transcribing"
-        }
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
         }}
         onFinishVoice={finishVoice}
-        onFinishText={() => {
-          detach(runVoice("finish-text", signal), Reason.DomCallback);
-        }}
       />
     );
   }
 
   return (
     <VoiceDraftLiveTray
-      phase={
-        status === "sending"
-          ? "sending"
-          : voiceDraftLivePhase(
-              status,
-              capture !== null,
-              invocation?.active ? invocation.action : null,
-            )
-      }
+      phase={status === "recording" && !capture ? "starting" : status}
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
@@ -2965,9 +2845,6 @@ function VoiceDraftFooter({
         detach(runVoice("discard", signal), Reason.DomCallback);
       }}
       onFinishVoice={finishVoice}
-      onFinishText={() => {
-        detach(runVoice("finish-text", signal), Reason.DomCallback);
-      }}
     />
   );
 }
@@ -3956,9 +3833,6 @@ function ComposerIdleControls({
 }) {
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
-  const switches = useLastResolved(featureSwitches$);
-  const imageOptions =
-    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
     <div
       className={cn(
@@ -3979,7 +3853,7 @@ function ComposerIdleControls({
         <ComposerTaskControls
           task={task}
           signals={signals}
-          imageOptions={imageOptions}
+          imageOptions={imageMode}
         >
           <ComposerTools signals={signals} />
         </ComposerTaskControls>
@@ -4085,7 +3959,7 @@ function ComposerFooter({
             ? t(($) => {
                 return $.chat.voice.storageFailed;
               })
-            : voiceDraft?.message
+            : undefined
         }
       >
         <ComposerIdleControls

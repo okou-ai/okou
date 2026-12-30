@@ -1,10 +1,6 @@
 import { wakeThreadInput$ } from "./runner-input.service";
 import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
-import { findBrandGuide } from "@okouai/core/brand-guide-templates";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { findSocialImage } from "@okouai/core/social-image-templates";
 import {
   chatThreadMutation,
   type ThreadListEvent,
@@ -2344,27 +2340,6 @@ const prepareNormalSendAuthorization$ = command(
       );
       if (invalidTemplate) {
         return invalidTemplate;
-      }
-      if (
-        args.templates.some((template) => {
-          return (
-            template.type === "illustration" &&
-            (findSocialImage(template.selection.illustrationStyleId) !==
-              undefined ||
-              findBrandGuide(template.selection.illustrationStyleId) !==
-                undefined)
-          );
-        })
-      ) {
-        const features = await get(args.context.featureSwitches$);
-        signal.throwIfAborted();
-        if (
-          !isFeatureEnabled(FeatureSwitchKey.ComposerImageCategories, features)
-        ) {
-          return badRequestMessage(
-            "Categorized image templates are unavailable",
-          );
-        }
       }
       if (attachmentRecords?.voiceIds.length) {
         const voiceError = await validateIncomingVoiceClips(

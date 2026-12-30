@@ -12,7 +12,7 @@ import {
   openMedia,
   startAudioActivityMonitor,
   stopAudioActivityMonitorAndWait,
-} from "./voice-io-stt.ts";
+} from "./microphone.ts";
 import {
   startVoiceDraftPcmCapture,
   type VoiceDraftPcmPersistence,

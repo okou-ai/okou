@@ -2087,7 +2087,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "New Year Studio",
       "open": "Open website",
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",
@@ -2097,7 +2096,6 @@
         "sample": "Make a mirror puzzle for kids. Reveal a different animal as each lantern lights up.",
         "title": "Tinsel mirrors"
       },
-      "title": "Christmas Studio",
       "together": {
         "description": "Write in the snow and light the tree with a friend.",
         "sample": "Make a snowy playground for my sister and me. When we both hold down the button, light up our childhood home.",
@@ -3260,22 +3258,13 @@
       "unmuted": "Chat unmuted"
     },
     "voice": {
-      "cleanupFailed": "Text was added, but the saved recording could not be removed.",
       "createRecordingFailed": "Could not create the voice draft.",
-      "detectionFailed": "Speech detection is unavailable. Your recording is kept.",
       "discarding": "Removing voice draft...",
       "discardRecording": "Discard recording",
       "discardRecordingFailed": "Could not discard the voice draft.",
       "finishRecordingFailed": "Could not finish recording.",
       "input": "Voice input",
-      "inputLimitReached": "Voice input limit reached. Upgrade to Pro or Team for higher limits.",
-      "inputLimitReachedMember": "Voice input limit reached. Ask a workspace admin to upgrade for higher limits.",
-      "inputLimitReachedPro": "Voice input limit reached. Upgrade to Team for higher limits.",
-      "inputLimitReachedProMember": "Voice input limit reached. Ask a workspace admin to upgrade to Team for higher limits.",
-      "inputLimitReachedReset": "Voice input limit reached. Please wait for your limit to reset.",
-      "insertVoiceRecording": "Attach to your message as audio",
       "microphoneAccessDenied": "Microphone access was denied. Allow microphone access and try again.",
-      "noSpeechDetected": "No speech detected. Please record again.",
       "openingMicrophone": "Opening microphone...",
       "recordingSaved": "Your recording is saved.",
       "removeDraft": "Remove voice draft",
@@ -3285,12 +3274,7 @@
       "starting": "Starting voice input",
       "startRecordingFailed": "Could not start recording.",
       "storageFailed": "Audio could not be saved. Only audio already saved on this device is available.",
-      "textOption": "Transcribe",
-      "timeLeft": "{{time}} left",
-      "transcribeToText": "Turn into editable text",
-      "transcribing": "Transcribing",
-      "uploadingRecording": "Uploading recording…",
-      "voiceOption": "Attach audio"
+      "timeLeft": "{{time}} left"
     },
     "walletAction": {
       "approvalApproved": "Approved; waiting to continue",

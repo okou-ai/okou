@@ -20,11 +20,6 @@ import { createSidebarChatThreadLayoutRef } from "../signals/chat-page/chat-list
 import { createChatListNavigation } from "../signals/chat-page/chat-list-navigation.ts";
 import { createSidebarChatThreadItemSignalsRegistry } from "../signals/chat-page/sidebar-chat-thread-item.ts";
 import { desktopMenuChatList$ } from "../signals/okou-page/global-keyboard-shortcuts.ts";
-import { pageSignal$ } from "../signals/page-signal.ts";
-import {
-  installVoiceQuotaPlans$,
-  openVoiceQuotaPlans$,
-} from "../signals/voice-io/voice-io-stt.ts";
 import { rootSignal$ } from "../signals/root-signal.ts";
 import { theme$ } from "../signals/theme.ts";
 import { handleAppToasterReady$ } from "../signals/bootstrap/toaster-redirects.ts";
@@ -82,11 +77,6 @@ export const setupRouter = (
     layoutRef$: createSidebarChatThreadLayoutRef(signal),
     items: createSidebarChatThreadItemSignalsRegistry(signal),
     recentItems: createSidebarChatThreadItemSignalsRegistry(signal),
-  });
-  // A side chat can survive a route change. The recording owns the quota
-  // check, but the page visible when it completes owns the plans dialog.
-  store.set(installVoiceQuotaPlans$, () => {
-    return store.set(openVoiceQuotaPlans$, store.get(pageSignal$));
   });
   const menu = window.okouDesktop?.applicationMenu;
   if (menu) {

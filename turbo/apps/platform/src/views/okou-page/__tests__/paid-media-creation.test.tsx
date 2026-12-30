@@ -121,7 +121,6 @@ test("Image mode keeps the size picker when image generation is off", async () =
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerImageCategories]: true },
   });
   click(await findFastControl("button", "Image"));
   await findImagePicker("Off");

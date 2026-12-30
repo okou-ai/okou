@@ -42,14 +42,8 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
-export const terminalColorThemes$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.TerminalColorThemes];
-});
 export const runEstimateEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.RunEstimate];
-});
-export const composerVoiceOnly$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
 });
 export const composerRoundControls$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerRoundControls];
@@ -66,9 +60,6 @@ export const chatReplyLayout$ = computed((get) => {
 });
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
-});
-export const smoothMailDraftExpansion$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
 });
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
@@ -90,14 +81,8 @@ export const artifactOpenInGoogleDrive$ = computed((get) => {
     FeatureSwitchKey.ArtifactOpenInGoogleDrive
   ];
 });
-export const presentationColorThemes$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
-});
 export const unifiedBuildHome$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
-});
-export const composerImageCategories$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
 });
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {

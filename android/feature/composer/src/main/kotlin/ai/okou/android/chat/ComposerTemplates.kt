@@ -38,7 +38,6 @@ internal data class ComposerTemplate(
     val previewUrl: String? = null,
     val themes: List<String> = emptyList(),
     val supportsPptx: Boolean = false,
-    val requiresImageCategories: Boolean = false,
 ) {
     val configurable
         get() = !custom && kind == TemplateKind.Presentation
@@ -96,7 +95,6 @@ internal fun BuiltinTemplates.choices(): List<ComposerTemplate> = buildList {
                 TemplateKind.Illustration,
                 style,
                 title,
-                requiresImageCategories = true,
             ),
         )
     }
@@ -148,24 +146,16 @@ internal class ComposerTemplateCatalog(
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
-    readImageCategories: suspend () -> Boolean,
 ) {
     private var open = false
-    private var imageCategories by mutableStateOf<Boolean?>(null)
     private var allBuiltins by mutableStateOf(TemplateList())
     private var workspace by mutableStateOf(TemplateList())
 
-    // The switch can add results without blocking already available rows.
     val state by derivedStateOf {
-        val visible =
-            if (imageCategories == true) allBuiltins
-            else
-                allBuiltins.copy(items = allBuiltins.items.filterNot { it.requiresImageCategories })
-        val pendingImages = imageCategories == null && visible.items.size < allBuiltins.items.size
         TemplateCatalogState(
-            visible,
+            allBuiltins,
             workspace,
-            complete = !allBuiltins.loading && !workspace.loading && !pendingImages,
+            complete = !allBuiltins.loading && !workspace.loading,
         )
     }
 
@@ -191,13 +181,11 @@ internal class ComposerTemplateCatalog(
         source({ service.workspace().choices() }) {
             if (!workspaceRead.pending) workspace = result(it)
         }
-    private val categoryRead = source(readImageCategories) { imageCategories = it == true }
 
     fun show() {
         open = true
         builtinRead.join()
         workspaceRead.join()
-        categoryRead.join()
     }
 
     fun refreshWorkspace() {
@@ -211,8 +199,6 @@ internal class ComposerTemplateCatalog(
         val keep = keepScheduledRetry && current()
         builtinRead.cancel(keep)
         workspaceRead.cancel(keep)
-        categoryRead.cancel(keep)
-        imageCategories = null
         allBuiltins = TemplateList()
         workspace = TemplateList()
     }

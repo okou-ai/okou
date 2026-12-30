@@ -2082,7 +2082,6 @@
           "title": "ミッドナイト・ピンボール 2027"
         }
       },
-      "newYearTitle": "新年工房",
       "open": "サイトを開く",
       "reference": "「{{title}}」（{{url}}）を参考にサイトを作ってください。",
       "request": "ご要望",
@@ -2092,7 +2091,6 @@
         "sample": "子ども向けの鏡のパズルを作って。ランタンが点灯するたびに違う動物が現れるようにして。",
         "title": "ティンセルミラー"
       },
-      "title": "クリスマス工房",
       "together": {
         "description": "雪にメッセージを書いて、二人でツリーを点灯。",
         "sample": "妹と遊べる雪の広場を作って。二人で同時に長押しすると、子どもの頃に住んでいた家に明かりがつくようにして。",
@@ -3240,22 +3238,13 @@
       "unmuted": "ミュートを解除しました"
     },
     "voice": {
-      "cleanupFailed": "テキストは追加されましたが、保存済みの録音を削除できませんでした。",
       "createRecordingFailed": "音声の下書きを作成できませんでした。",
-      "detectionFailed": "音声検出を利用できません。録音は保存されています。",
       "discarding": "音声の下書きを削除中...",
       "discardRecording": "録音を破棄",
       "discardRecordingFailed": "音声の下書きを破棄できませんでした。",
       "finishRecordingFailed": "録音を終了できませんでした。",
       "input": "音声入力",
-      "inputLimitReached": "音声入力の制限に達しました。より高い制限を得るには、Pro または Team にアップグレードしてください。",
-      "inputLimitReachedMember": "音声入力の制限に達しました。より高い制限を得るには、ワークスペース管理者にアップグレードを依頼してください。",
-      "inputLimitReachedPro": "音声入力の制限に達しました。より高い制限を得るには、Team にアップグレードしてください。",
-      "inputLimitReachedProMember": "音声入力の制限に達しました。より高い制限を得るには、ワークスペース管理者に Team へのアップグレードを依頼してください。",
-      "inputLimitReachedReset": "音声入力の制限に達しました。制限がリセットされるまでお待ちください。",
-      "insertVoiceRecording": "音声としてメッセージに添付",
       "microphoneAccessDenied": "マイクへのアクセスが拒否されました。マイクへのアクセスを許可して、再試行してください。",
-      "noSpeechDetected": "発話が検出されませんでした。もう一度録音してください。",
       "openingMicrophone": "マイクを開いて...",
       "recordingSaved": "録音を保存しました。",
       "removeDraft": "音声の下書きを削除",
@@ -3265,12 +3254,7 @@
       "starting": "音声入力を開始する",
       "startRecordingFailed": "録音を開始できませんでした。",
       "storageFailed": "音声を保存できませんでした。この端末に保存済みの音声のみ利用できます。",
-      "textOption": "文字起こし",
-      "timeLeft": "残り {{time}}",
-      "transcribeToText": "編集できるテキストに変換",
-      "transcribing": "文字起こし",
-      "uploadingRecording": "録音をアップロード中…",
-      "voiceOption": "音声を添付"
+      "timeLeft": "残り {{time}}"
     },
     "walletAction": {
       "approvalApproved": "承認済み、続行を待っています",

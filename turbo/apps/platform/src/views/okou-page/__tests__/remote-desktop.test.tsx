@@ -3646,33 +3646,17 @@ test.each([
     "agent",
     "light",
     "deep-lagoon",
-    true,
     { backgroundColor: "#f4fbf9", color: "#183b37" },
   ],
   [
     "terminal",
     "dark",
     "cotton-sky",
-    true,
     { backgroundColor: "#252331", color: "#e1dcf3" },
   ],
-  [
-    "agent",
-    "dark",
-    "deep-lagoon",
-    false,
-    { backgroundColor: "#002b36", color: "#839496" },
-  ],
-  [
-    "terminal",
-    "light",
-    "cotton-sky",
-    false,
-    { backgroundColor: "#fdf6e3", color: "#657b83" },
-  ],
 ] as const)(
-  "the %s panel centers the unscaled %s %s canvas on matching margins (workspace colors: %s)",
-  async (tab, theme, colorTheme, enabled, { backgroundColor, color }) => {
+  "the %s panel centers the unscaled %s %s canvas on matching margins",
+  async (tab, theme, colorTheme, { backgroundColor, color }) => {
     context.mocks.data.userPreferences({ theme, colorTheme });
     const connectionId = crypto.randomUUID();
     const agent = tab === "agent";
@@ -3685,7 +3669,6 @@ test.each([
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
       featureSwitches: {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-        [FeatureSwitchKey.TerminalColorThemes]: enabled,
       },
     });
     const keyboard = await screen.findByLabelText("Terminal input");
@@ -3733,7 +3716,6 @@ test.each(["terminal", "agent"])(
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}&settings=preference`,
       featureSwitches: {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-        [FeatureSwitchKey.TerminalColorThemes]: true,
       },
     });
     await screen.findByLabelText("Terminal input");

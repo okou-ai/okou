@@ -45,10 +45,9 @@ async function append(editor: HTMLElement, text: string) {
   selection?.collapseToEnd();
   await userEvent.setup({ delay: null }).paste(text);
 }
-test("unified Home keeps Build across refreshes without developer onboarding", async () => {
+test("unified Home keeps Build across refreshes", async () => {
   const featureSwitches = {
     [FeatureSwitchKey.UnifiedBuildHome]: true,
-    [FeatureSwitchKey.DeveloperOnboarding]: false,
   };
   await setupPage({ context, path: "/", featureSwitches });
   const cards = await screen.findByRole("group", {

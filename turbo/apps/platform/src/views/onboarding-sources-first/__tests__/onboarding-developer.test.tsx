@@ -4,7 +4,6 @@ import {
   type RemoteDeviceConnectionKind,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -286,26 +285,6 @@ test("restarting at Home resumes the developer plan and counts only a successful
   ]);
 });
 
-test("a disabled developer switch cannot resume halfway through standard onboarding", async () => {
-  newcomer();
-  const saved = mockOnboardingDraft(context);
-  await setupPage({ context, path });
-  click(await screen.findByText("Codex"));
-  click(await findAction("button", "Continue"));
-  await screen.findByRole("heading", { name: "Connect your computer" });
-  await waitFor(() => {
-    expect(saved()?.step).toBe("ready");
-  });
-  cleanup();
-  await setupPage({
-    context: createTestRuntime(context),
-    path: "/onboarding",
-    featureSwitches: { [FeatureSwitchKey.DeveloperOnboarding]: false },
-  });
-  await screen.findByRole("heading", { name: "What kind of work do you do?" });
-  expect(location.pathname).toBe("/onboarding");
-});
-
 test("returning developers go straight to Home", async () => {
   const events = context.mocks.posthog().events;
   await setupPage({ context, path });
@@ -315,19 +294,6 @@ test("returning developers go straight to Home", async () => {
   expect(events).not.toContainEqual(
     expect.objectContaining({ name: "Onboarding: Completed" }),
   );
-});
-
-test("the disabled developer switch keeps the standard onboarding entry", async () => {
-  newcomer();
-  await setupPage({
-    context,
-    path,
-    featureSwitches: { [FeatureSwitchKey.DeveloperOnboarding]: false },
-  });
-  await expect(
-    screen.findByRole("heading", { name: "What kind of work do you do?" }),
-  ).resolves.toBeInTheDocument();
-  expect(screen.getAllByLabelText("Step 1 of 5").length).toBeGreaterThan(0);
 });
 
 function directoryDevice(

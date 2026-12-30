@@ -1,5 +1,4 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -19,10 +18,6 @@ export { findButton, readyChat, RUN_PATH, RUN_THREAD_ID };
 
 export const FIRST_CAPABILITY_RUN_ID = "d0000000-0000-4000-a000-000000000811";
 export const SECOND_CAPABILITY_RUN_ID = "d0000000-0000-4000-a000-000000000812";
-
-export const withDictation = {
-  [FeatureSwitchKey.ComposerVoiceOnly]: false,
-} as const;
 
 export interface CapturedChatSend {
   readonly prompt: string;

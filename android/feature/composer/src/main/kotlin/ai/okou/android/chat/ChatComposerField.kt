@@ -1422,9 +1422,7 @@ private fun ComposerDraftAttachmentsSection(
     }
     if (sheetOpen) {
         ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
-            VoiceDrafts(voiceInput, model, clips, controls.editingEnabled, target.key) {
-                attachmentsOpen.value = false
-            }
+            VoiceDrafts(voiceInput, model, clips, controls.editingEnabled, target.key)
             if (attachments.isNotEmpty()) attachmentContent()
         }
     }
@@ -1506,7 +1504,6 @@ private fun ComposerInputCard(
                     shown,
                     onDiscard = { controls.voice?.input?.capture?.discard() },
                     onSend = { controls.voice?.input?.capture?.finish(VoiceAction.Send) },
-                    onText = { controls.voice?.input?.capture?.finish(VoiceAction.Text) },
                     onSaveDraft = { controls.voice?.input?.capture?.finish(VoiceAction.Draft) },
                     enabled = metrics.tray != null && controls.interactive,
                 )
@@ -1613,7 +1610,6 @@ private fun ComposerInputCard(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .heightIn(max = availableTextHeight)
-                                .voiceEditorMotion(controls.voice?.input)
                                 .focusRequester(wiring.editorFocus)
                                 .onFocusChanged { wiring.onInputFocusChanged(it.isFocused) }
                                 .onPreviewKeyEvent { event ->

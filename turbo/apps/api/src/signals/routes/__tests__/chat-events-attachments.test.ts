@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomUUID } from "node:crypto";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import type {
@@ -153,7 +151,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       reference: "brand-guides-v1/folio/6.webp",
     },
   ])(
-    "uses the selected $titleSnapshot layout in the active image run when image categories are enabled",
+    "uses the selected $titleSnapshot layout in the active image run",
     async ({
       titleSnapshot,
       illustrationStyleId,
@@ -162,9 +160,6 @@ describe("CHAT-02: generation templates and attachments", () => {
       additionalInfo,
     }) => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.ComposerImageCategories]: true,
-      });
       const prompt = "Introduce the new collection.";
       const launched = await fixture.sendChatRun(actor, {
         prompt,

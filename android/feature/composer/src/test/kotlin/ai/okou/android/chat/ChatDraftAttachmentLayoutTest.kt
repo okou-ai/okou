@@ -13,9 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
-import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -47,29 +45,10 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
 
     private fun withDraft(
         draft: Draft = Draft(),
-        transcript: CompletableDeferred<String>? = null,
         test: (ChatComposerModel) -> Unit,
     ) =
         withDraftComposer(
             draft = draft,
-            wrapService = { service ->
-                if (transcript == null) service
-                else
-                    object : ChatComposerService by service {
-                        override val voiceService: VoiceService =
-                            object : VoiceService by checkNotNull(service.voiceService) {
-                                override suspend fun readClip(file: File?, fileId: String?) =
-                                    encodeVoiceWav(ShortArray(3200), 3200)
-
-                                override suspend fun dictate(
-                                    wav: ByteArray,
-                                    text: String,
-                                    start: Int,
-                                    end: Int,
-                                ) = transcript.await()
-                            }
-                    }
-            },
             block = test,
         )
 
@@ -116,7 +95,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
     @Test
     fun restoredVoiceDraftShowsTheLimitUntilRemovingAClipEnablesSend() {
         val clips = List(2) { restoredVoiceClip().copy(size = MaxVoiceBytes / 2 + 1) }
-        withDraft(Draft(dirty = true, attachments = clips), CompletableDeferred()) { model ->
+        withDraft(Draft(dirty = true, attachments = clips)) { model ->
             val target = openField(model)
             val limit = "Voice messages can include up to 32 clips and 25 MB of audio."
             awaitLabel(limit).assertIsDisplayed()
