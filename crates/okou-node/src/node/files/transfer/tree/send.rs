@@ -1,6 +1,6 @@
 use super::{
     Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests, ResponseFrame, Stats,
-    TransferError, check_name, data_batches, files, frame, more_frames, native, stream,
+    TransferError, block, check_name, data_batches, files, frame, more_frames, native, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, verify_version};
 use bytes::{Buf, Bytes};
@@ -251,18 +251,10 @@ async fn compare(
     Ok(checked)
 }
 
+#[derive(Default)]
 struct BlockScratch {
     raw: Vec<u8>,
     compressor: Option<zstd::bulk::Compressor<'static>>,
-}
-
-impl BlockScratch {
-    fn new() -> Self {
-        Self {
-            raw: Vec::new(),
-            compressor: None,
-        }
-    }
 }
 
 struct Block {
@@ -278,20 +270,20 @@ impl Block {
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let size: u64 = batch.iter().map(|item| item.meta.len()).sum();
-        if !super::packed(size) {
+        if !block::packed(size) {
             return Ok((
                 Self {
                     items: batch,
                     size,
                     packed: None,
-                    encoded_len: size,
+                    encoded_len: 0,
                 },
                 scratch,
             ));
         }
         let (items, data, scratch) = tokio::task::spawn_blocking(move || {
             let size_usize = size as usize;
-            super::ensure_scratch_len(&mut scratch.raw, size_usize);
+            block::ensure_scratch_len(&mut scratch.raw, size_usize);
             let Some(mut remaining) = scratch.raw.get_mut(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
@@ -303,17 +295,16 @@ impl Block {
                 std::io::Read::read_exact(&mut file, chunk)?;
                 remaining = rest;
             }
-            let compressor = match &mut scratch.compressor {
-                Some(compressor) => compressor,
-                None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
-            };
             let Some(data) = scratch.raw.get(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
                 )));
             };
-            let encoded = compressor.compress(data)?;
-            let payload = if encoded.len() < size_usize {
+            let compressor = match &mut scratch.compressor {
+                Some(compressor) => compressor,
+                None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
+            };
+            let payload = if let Some(encoded) = block::compress(compressor, data)? {
                 encoded
             } else {
                 let mut raw = std::mem::take(&mut scratch.raw);
@@ -345,13 +336,13 @@ impl Block {
         stats: &mut Stats,
     ) -> Result<Vec<Item>, TransferError> {
         stats.bytes += self.size;
-        stats.payload_bytes += self.encoded_len;
         if let Some(mut data) = self.packed {
+            stats.payload_bytes += self.encoded_len;
             writer.write_all_buf(&mut data).await?;
         } else {
             for item in &self.items {
-                let mut source = item.source().await?;
-                stream::copy(&mut source, writer).await?;
+                let source = item.source().await?;
+                stats.payload_bytes += stream::copy(source.file, source.meta.len(), writer).await?;
             }
         }
         Ok(self.items)
@@ -566,7 +557,7 @@ pub(super) async fn tree(
         pending: None,
     };
     let mut stats = Stats::default();
-    let mut scratch = BlockScratch::new();
+    let mut scratch = BlockScratch::default();
     let (mut reader, writer) = tokio::io::split(&mut io);
     let mut exchange = Some(tokio::try_join!(
         offer(writer, walk),
