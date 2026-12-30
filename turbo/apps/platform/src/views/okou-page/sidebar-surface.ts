@@ -1,3 +1,5 @@
+import { cn } from "@okouai/ui";
+
 // As in chat-message-surface, the column owns the inset. Rows share a
 // 32px leading slot, so icons, search text and labels stay on the same axes.
 export const SIDEBAR_INSET_CLASS = "px-3";
@@ -14,3 +16,12 @@ export const SIDEBAR_SEARCH_CLASS =
 
 // Narrow desktop sidebars already expose creation in the header menu.
 export const SIDEBAR_ADD_CLASS = "max-md:size-11 md:@max-3xs:hidden";
+
+// Projects have separate controls inside their fill. Navigation rows paint
+// the same surface on the link itself.
+export function sidebarRowClass(selected: boolean) {
+  return cn(
+    "h-8 min-w-0 items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
+    selected ? "bg-state-selected" : "hover:bg-state-hover",
+  );
+}

@@ -41,9 +41,8 @@ const chatTitleBar = {
   titleBarOverlay: { height: 46 },
   trafficLightPosition: { x: 10, y: 19 },
 };
-// Align the 14 pt buttons with the first row after the sheet's 8 pt margin,
-// 1 pt border and 56 pt header. The leading edge matches the old logo.
-const workspaceButtons = { x: 29, y: 30 };
+// Center the 14 pt buttons in the 48 pt workspace toolbar.
+const workspaceButtons = { x: 18, y: 17 };
 let exiting = false;
 
 function finish(event) {

@@ -79,6 +79,11 @@ export function DeviceAuthDialogShell({
         </DialogHeader>
 
         {children}
+        <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
+          {t(($) => {
+            return $.settings.models.deviceAuth.subscriptionScopeNotice;
+          })}
+        </p>
       </DialogContent>
     </Dialog>
   );

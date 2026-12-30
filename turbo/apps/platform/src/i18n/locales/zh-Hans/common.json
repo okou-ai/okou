@@ -6249,6 +6249,7 @@
           "signIn": "使用 ChatGPT 登录"
         },
         "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。",
+        "subscriptionScopeNotice": "这份订阅仅用于在你的 Okou 云电脑上运行你自己的任务。",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },

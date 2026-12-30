@@ -1,4 +1,5 @@
 import {
+  type NodeTab,
   updatePanelParams$,
   replacePanelParams$,
   panelRouteParams$,
@@ -14,7 +15,7 @@ import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
 import { thisMac$ } from "../desktop-computer.ts";
-import { nodePanel, type NodeTab } from "../remote-node.ts";
+import { nodePanel } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,

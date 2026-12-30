@@ -6311,6 +6311,7 @@
           "signIn": "Accedi con ChatGPT"
         },
         "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou.",
+        "subscriptionScopeNotice": "Il tuo abbonamento viene usato solo per eseguire le tue attività sul tuo computer cloud Okou.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },

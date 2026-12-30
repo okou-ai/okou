@@ -1,7 +1,15 @@
 import { canOpenViewer, thisMac$ } from "./desktop-computer.ts";
-import { panelCollapsed$, panelSession$ } from "./chat-page/panel-location.ts";
+import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
 import {
+  panelCollapsed$,
+  panelParams,
+  panelSession$,
+} from "./chat-page/panel-location.ts";
+import {
+  isNodeTab,
+  type NodeTab,
   panelSearchParams$,
+  updatePanelParams$,
   replacePanelParams$,
   updateSearchParams$,
 } from "./route.ts";
@@ -20,19 +28,6 @@ export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
   return connectionId && isNodeTab(type) ? { type, connectionId } : null;
 });
-export type NodeTab =
-  "dashboard" | "terminal" | "desktop" | "agent" | "project";
-
-export function isNodeTab(value: unknown): value is NodeTab {
-  return (
-    value === "dashboard" ||
-    value === "terminal" ||
-    value === "desktop" ||
-    value === "agent" ||
-    value === "project"
-  );
-}
-
 interface RemotePanelTarget {
   readonly connectionId: string;
   readonly type: NodeTab;
@@ -72,6 +67,27 @@ const selectProject$ = command(({ get, set }, id: string | null) => {
 });
 const cwd$ = computed((get) => {
   return get(project$)?.path ?? undefined;
+});
+
+const switchDevice$ = command(({ get, set }, connectionId: string) => {
+  const current = get(remotePanel$);
+  if (
+    !get(workspaceModeEnabled$) ||
+    !current ||
+    current.connectionId === connectionId
+  ) {
+    return;
+  }
+  // Preserve the panel context, but never carry a project, file or session across hosts.
+  const params = get(panelSearchParams$);
+  set(
+    updatePanelParams$,
+    panelParams({
+      type: "dashboard",
+      connectionId,
+      threadId: params.get("pnl_threadId") ?? undefined,
+    }),
+  );
 });
 
 function createNodePanel() {
@@ -148,6 +164,7 @@ function createNodePanel() {
       );
       await set(dashboard.start$, id, signal);
     }),
+    switchDevice$,
     checkMacAccess$: command(({ get, set }) => {
       const target = get(remotePanel$);
       if (!target) {

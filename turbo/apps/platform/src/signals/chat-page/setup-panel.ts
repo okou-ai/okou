@@ -1,5 +1,5 @@
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
-import { nodePanel, syncNodePanel$, isNodeTab } from "../remote-node.ts";
+import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import {
   panelCollapsed$,
   panelOwnerKeys,
@@ -23,7 +23,7 @@ import {
   hasToolLocation$,
   setupToolPanel$,
 } from "./tool-panel.ts";
-import { panelSearchParams$ } from "../route.ts";
+import { isNodeTab, panelSearchParams$ } from "../route.ts";
 import { syncGitPanel$, folderKey } from "../projects/project-git.ts";
 import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
