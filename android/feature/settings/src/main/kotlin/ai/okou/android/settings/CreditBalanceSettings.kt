@@ -5,8 +5,10 @@ import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAuthorizationLostFailure
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryBoundedRead
@@ -246,8 +248,11 @@ class CreditBalanceSettings(
                 }
                 saveWorkspaceCredits(ConfirmedSetting(summary, readAt))
             },
-            onFailure = { _, denied -> failBalance(denied) },
-            onInvalidatedGrant = ::recheckAfterBillingFailure,
+            onFailure = { error, invalidated ->
+                failBalance(error.isAccessDeniedFailure())
+                // A billing denial settles this read. A newer membership change still applies.
+                if (invalidated) recheckAfterBillingFailure()
+            },
             onFinish = {
                 membersRequested = false
                 mutable.update {
@@ -281,11 +286,14 @@ class CreditBalanceSettings(
                 orgMembersSnapshots.put(Unit, members)
                 mutable.update { it.copy(orgMembers = SettingsRead(members)) }
             },
-            onFailure = { error, denied ->
-                if ((error as? ApiFailure.Http)?.status == 403) revokeAdminAccess()
-                else failDirectory(denied)
+            onFailure = { error, invalidated ->
+                if ((error as? ApiFailure.Http)?.status == 403) {
+                    revokeAdminAccess()
+                } else {
+                    failDirectory(error.isAccessDeniedFailure())
+                    if (invalidated) recheckAfterDirectoryFailure()
+                }
             },
-            onInvalidatedGrant = ::recheckAfterDirectoryFailure,
             onFinish = {
                 mutable.update { it.copy(orgMembers = it.orgMembers.withoutActiveRead()) }
             },
@@ -565,8 +573,7 @@ class CreditBalanceSettings(
         onStart: () -> Unit,
         read: suspend () -> T,
         onSuccess: (T) -> Unit,
-        onFailure: (Exception, Boolean) -> Unit,
-        onInvalidatedGrant: () -> Unit,
+        onFailure: (error: Exception, grantInvalidated: Boolean) -> Unit,
         onFinish: () -> Unit,
     ): CoalescedRead<T> {
         var grant: RoleCheck? = null
@@ -595,7 +602,7 @@ class CreditBalanceSettings(
                             return@CoalescedRead null
                         request.takePending()
                         if (error != null) {
-                            onFailure(error, error.isAccessDeniedFailure())
+                            onFailure(error, false)
                             return@CoalescedRead null
                         }
                         if (!mutable.value.showWorkspaceCredits) return@CoalescedRead null
@@ -613,11 +620,10 @@ class CreditBalanceSettings(
                     rerunWhileRetriesRemain(remaining - roleRetries)
                 },
                 onSuccess = onSuccess,
-                onFailure = { error, denied ->
-                    onFailure(error, denied)
-                    if (grant?.revision != billingRevision && !error.isAuthorizationLostFailure()) {
-                        onInvalidatedGrant()
-                    }
+                onFailure = { error, _ ->
+                    val invalidated =
+                        grant?.revision != billingRevision && !error.isWorkspaceSessionFailure()
+                    onFailure(error, invalidated)
                 },
                 onSessionFailure = onSessionFailure,
                 onFinish = {
@@ -660,7 +666,13 @@ class CreditBalanceSettings(
                     retryBoundedRead<Exception>(
                         canRead = ::canReadOrgMembers,
                         retryDelay = { error, index ->
-                            error.boundedApiRetryDelayMillis(spent + index)?.also { retries++ }
+                            // A resync that arrived during a failed lookup still needs a current
+                            // answer. It can use only the remaining attempts of this check.
+                            val invalidated =
+                                revision != billingRevision && !error.isAuthorizationLostFailure()
+                            if (invalidated || error.isTransientApiFailure()) {
+                                boundedRetryDelayMillis(spent + index, error)?.also { retries++ }
+                            } else null
                         },
                     ) {
                         try {
