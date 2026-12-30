@@ -32,25 +32,11 @@ class GmailAttachmentAuthorizationTest {
     }
 
     @Test
-    fun providerCancellationReleasesOnlyThisAttemptAndCannotReturnAnAccount() =
-        nativeAttempt(cancel = true)
-
-    @Test fun verifiedNativeReturnProvidesTheExactAccountOnlyOnce() = nativeAttempt(cancel = false)
-
-    @Test
-    fun providerRefusalCannotBeUsedAsAnAuthorizationReceipt() =
-        nativeAttempt(cancel = false, refuse = true)
-
-    @Test
-    fun aLostGoogleCallbackResponseRecoversOnlyFromTheReceipt() =
-        nativeAttempt(cancel = false, loseResponse = true)
-
-    @Test
     fun browserReturnsCannotLaunchAnotherGrantOrConsumeAnUnrelatedAttempt() = runTest {
         ConnectorApiFixture().use { fixture ->
             withConnectorModelEnv(fixture.service) { env ->
                 val model = env.overlay.connector
-                val attempt = async { env.overlay.authorizeGmail(null) }
+                val attempt = async { env.authorizeGmail(null) }
                 val pending =
                     model.uiState.first {
                         val action = it.action
@@ -59,61 +45,17 @@ class GmailAttachmentAuthorizationTest {
                             action.authorization is ConnectorAuthorization.Browser
                     }
                 val step = pending.action?.authorization as ConnectorAuthorization.Browser
+                assertNull(env.auth.authorizing.value)
+                assertEquals(ConversationAuthorizationOwner.Gmail, env.overlay.owner.value)
                 model.openBrowser { true }
-                assertFalse(model.onNativeAuthorizationReturn("unrelated-attempt"))
+                assertFalse(env.stores.onAuthorizationReturn("unrelated-attempt"))
                 fixture.authorizeGmail()
-                assertTrue(model.onNativeAuthorizationReturn(step.attemptId))
-                model.onNativeAuthorizationReturn(step.attemptId)
+                assertTrue(env.stores.onAuthorizationReturn(step.attemptId))
+                env.stores.onAuthorizationReturn(step.attemptId)
                 assertEquals(GmailSignIn.Connected(CONNECTOR_GMAIL_ACCOUNT), attempt.await())
                 assertNull(env.overlay.owner.value)
                 assertEquals(1, fixture.oauthStartRequests.get())
                 assertEquals(1, fixture.oauthCompletionRequests.get())
-            }
-        }
-    }
-
-    private fun nativeAttempt(
-        cancel: Boolean,
-        refuse: Boolean = false,
-        loseResponse: Boolean = false,
-    ) = runTest {
-        ConnectorApiFixture().use { fixture ->
-            fixture.enableAndroidGoogleNative = true
-            fixture.loseFirstGoogleNativeCallbackReply = loseResponse
-            if (refuse) fixture.googleNativeCallbackErrorMessage = "Access denied"
-            withConnectorModelEnv(fixture.service) { env ->
-                val model = env.overlay.connector
-                val attempt = async { env.overlay.authorizeGmail(null) }
-                val pending =
-                    model.uiState.first {
-                        val action = it.action
-                        action != null &&
-                            !action.busy &&
-                            action.authorization is ConnectorAuthorization.GoogleNative
-                    }
-                val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-                assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
-                assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
-                assertEquals(GmailSignIn.Failed, env.overlay.authorizeGmail(null))
-                assertNull(env.auth.authorizing.value)
-                if (cancel) model.cancelGoogleNativeAuthorization(step.attemptId)
-                else
-                    model.completeGoogleNativeAuthorization(
-                        step.attemptId,
-                        CONNECTOR_GOOGLE_NATIVE_CODE,
-                    )
-                assertEquals(
-                    when {
-                        cancel -> GmailSignIn.Cancelled
-                        refuse -> GmailSignIn.Failed
-                        else -> GmailSignIn.Connected(CONNECTOR_GMAIL_ACCOUNT)
-                    },
-                    attempt.await(),
-                )
-                assertNull(env.overlay.owner.value)
-                assertEquals(1, fixture.oauthStartRequests.get())
-                assertEquals(if (cancel) 0 else 1, fixture.googleNativeCallbackRequests.size)
-                if (loseResponse) assertTrue(fixture.oauthCompletionRequests.get() > 0)
             }
         }
     }

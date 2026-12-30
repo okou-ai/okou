@@ -85,10 +85,9 @@ NODE_MATRIX_STEPS = ("Validate immutable source",)
 
 REQUIRED_SINGLETON_JOBS = {
     "detect": (
-        "Verify change detection and scripts",
         "Verify generated Android palette",
         "Select Android checks",
-        "Verify Android CI reuse script",
+        "Verify Android CI scripts",
         "Validate Gradle Wrapper",
     ),
     "module-tests": (

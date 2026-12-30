@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+internal const val GmailReviewSwitch = "_googleOAuthRemediation"
+
 /** Structural identity for a failure recovery reset confirmation dialog. */
 internal data class RecoveryResetKey(
     val target: ComposerTarget,
@@ -524,7 +526,7 @@ private constructor(
                                 history,
                                 scope,
                                 featureSwitches.snapshot,
-                                { overlayAuthorization.authorizeGmailWithTimeout(it) },
+                                overlayAuthorization::authorizeGmail,
                                 refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)

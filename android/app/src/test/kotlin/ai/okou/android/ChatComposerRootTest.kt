@@ -45,6 +45,28 @@ private fun ActivityScenario<MainActivity>.activity(): MainActivity {
     return checkNotNull(current)
 }
 
+class UltrafastModelApplication : DraftModelRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        modelFixture.gptUltrafastAvailable = true
+        val created =
+            JsonObject(
+                parseJsonObject(chatEventWire()) +
+                    mapOf(
+                        "selectedModel" to JsonPrimitive("gpt-test"),
+                        "serviceTier" to JsonPrimitive("ultrafast"),
+                    ),
+            )
+        fixture.chats.events = { request ->
+            val since = request.requestUrl?.queryParameter("sinceSeqId")
+            val events =
+                if (since == null) ChatReplayFixture.eventsJson(created.toString())
+                else ChatReplayFixture.eventsJson()
+            events.toJsonResponse()
+        }
+    }
+}
+
 internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
     @Test
     fun foregroundReconnectUpdatesTheFocusedEditorWithoutReopeningTheChat() {
@@ -140,6 +162,93 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             configure()
             defaultModel.foreground(true)
         }
+    }
+
+    private fun sendNewDraft(edit: (DefaultModelApiFixture) -> Unit = {}): JsonObject {
+        val app = rootApp as DraftModelRootApplication
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+        clickThrough(text("New Message"), input())
+        input().performTextInput("First message")
+        waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
+        edit(app.modelFixture)
+        sendButton().assertEnabledAndClick()
+        awaitConversation { app.fixture.inputs.isNotEmpty() }
+        assertTrue(app.modelFixture.writes.isEmpty())
+        return app.fixture.inputs.values.single()
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun untouchedDraftInheritsTheServerDefaultAtSendTime() {
+        val sent = sendNewDraft()
+        assertFalse("model" in sent)
+        assertFalse("runOptions" in sent)
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun choosingOkouPinsAutoEvenWithANamedDefault() {
+        val sent = sendNewDraft {
+            openModelPicker()
+            chooseModel("Okou")
+            closeModelPicker()
+        }
+        assertEquals(JsonNull, sent.getValue("model"))
+        assertTrue(sent.getValue("runOptions").jsonObject.isEmpty())
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun firstInputSendsTheDraftEffortAndSpeedWithoutChangingTheDefault() {
+        val sent = sendNewDraft {
+            openModelPicker()
+            chooseSpeed("Fast")
+            chooseEffort("High")
+            closeModelPicker()
+        }
+        assertEquals("gpt-test", sent.str("model"))
+        val options = sent.getValue("runOptions").jsonObject
+        assertEquals("high", options.str("reasoningEffort"))
+        assertEquals("fast", options.str("codexServiceTier"))
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun aNewPlanRestrictionKeepsTheDraftModelButDropsItsEffortAndSpeedAtSend() {
+        val sent = sendNewDraft { catalog ->
+            openModelPicker()
+            chooseEffort("High")
+            chooseSpeed("Fast")
+            refreshDefaultModel { catalog.planRestricted = true }
+            waitGone(hasTestTag("chat-model-effort"))
+            tag("chat-model-speed").gone()
+            assertModel("GPT 5.6 Sol")
+            closeModelPicker()
+        }
+        assertEquals("gpt-test", sent.str("model"))
+        assertTrue(sent.getValue("runOptions").jsonObject.isEmpty())
+    }
+
+    @Test
+    @Config(application = UltrafastModelApplication::class)
+    fun changingEffortLeavesTheConfirmedUltrafastTierUntouched() {
+        val requests = ConcurrentLinkedQueue<JsonObject>()
+        rootApp.fixture.chats.interceptModelSelection { body ->
+            requests += body
+            MockResponse().setResponseCode(204)
+        }
+        openPersonalChat()
+        waitExists(hasTestTag("message_input") and isEnabled())
+        openModelPicker()
+        assertSpeed("Ultrafast")
+        chooseEffort("High")
+        awaitConversation { requests.isNotEmpty() }
+        val patch = requests.single()
+        assertEquals("gpt-test", patch.str("model"))
+        assertEquals("high", patch.str("reasoningEffort"))
+        assertFalse("codexServiceTier" in patch)
+        assertSpeed("Ultrafast")
     }
 
     @Test

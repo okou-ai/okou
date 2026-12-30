@@ -132,7 +132,7 @@ name. Both architecture jobs consume its exact immutable artifact ID.
 Turbo independently builds its host E2E CLI with the same build, integrity and
 smoke action. Its serial E2E consumes that workflow's immutable artifact ID and
 verifies the package against the captured event source before installation. Host
-E2E selection is independent of metal hosts and image reuse. If a private CLI
+E2E selection is independent of metal hosts and runner image selection. If a private CLI
 input expires, rerun its producer in the owning workflow before its consumers.
 
 Production prepares CLI only for a Runner release, using the same build,

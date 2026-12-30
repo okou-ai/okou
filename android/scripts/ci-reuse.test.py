@@ -265,10 +265,9 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
             make_step("Verify dependency discovery with shallow history", conclusion="skipped")
         )
     detect_steps = [
-        make_step("Verify change detection and scripts"),
         make_step("Verify generated Android palette"),
         make_step("Select Android checks"),
-        make_step("Verify Android CI reuse script"),
+        make_step("Verify Android CI scripts"),
         make_step("Validate Gradle Wrapper"),
     ]
     if node_r2_hit:
@@ -657,7 +656,7 @@ class CiReuseHashTest(unittest.TestCase):
         )
 
         instrumentation_avd = android_jobs["instrumentation-avd"]
-        self.assertEqual(instrumentation_avd["needs"], ["instrumentation"])
+        self.assertEqual(instrumentation_avd["needs"], ["detect", "instrumentation"])
         self.assertEqual(
             instrumentation_avd["if"],
             "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
@@ -1361,7 +1360,7 @@ class CiReuseResolveTest(unittest.TestCase):
         ]
 
         for name, conclusion in (
-            ("Verify Android CI reuse script", "skipped"),
+            ("Verify Android CI scripts", "skipped"),
             ("Probe prebuilt native libraries in R2", "skipped"),
             ("Validate Gradle Wrapper", None),
             ("Validate Gradle Wrapper", "skipped"),

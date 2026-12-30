@@ -2146,6 +2146,9 @@ function catalogRelay(...connections: string[]) {
     admit(ids: string[]) {
       accepted = ids;
     },
+    disconnect() {
+      socket.close(1006);
+    },
     pauseRenewal() {
       const hold = context.mocks.deferred<void>();
       const next = connected.promise;
@@ -2478,6 +2481,22 @@ test("Devices can retry a failed subscription renewal without pairing again", as
   click(await findFastControl("button", "Agent sessions · Build Mac"));
   await findFastControl("menuitem", "Manage pairing");
   expect(queryFastControl("menuitem", /Retry/)).toBeNull();
+});
+
+test("Devices detects a silent computer after reconnecting the Agent directory", async () => {
+  const { relay, peer } = await pairingPage();
+  await peer.pair("Build Mac");
+  relay.disconnect();
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  await relay.retry(await findFastControl("menuitem", /Retry.*Not synced/));
+  const viewer = await peer.subscribe();
+  await viewer.update(1, { kind: "snapshot", sessions: [] });
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  await findFastControl("menuitem", "Manage pairing");
+  mockNow(now() + 61_000, context.signal);
+  await expect(
+    findFastControl("menuitem", /Retry.*Not synced/),
+  ).resolves.toBeEnabled();
 });
 
 test("partial admission preserves the other browser pairing", async () => {

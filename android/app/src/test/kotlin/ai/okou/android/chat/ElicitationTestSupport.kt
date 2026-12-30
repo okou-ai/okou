@@ -20,33 +20,8 @@ import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.mockwebserver.*
-import okio.ByteString.Companion.encodeUtf8
 import org.junit.*
 import org.robolectric.annotation.*
-
-internal const val ElicitationTestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-internal const val ElicitationFixtureFields =
-    """
-    "choice":{"type":"string","title":"Access","oneOf":[{"const":"once","title":"Allow once"}]},
-    "tags":{"type":"array","items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}},
-    "include":{"type":"boolean"},
-    "limit":{"type":"integer","minimum":0,"maximum":10},
-    "reference":{"type":"string","format":"uri"},
-    "when":{"type":"string","format":"date-time"}
-"""
-
-internal fun elicitationFixtureLink(
-    fields: String = "",
-    required: String = "",
-    thread: String = CHAT_PERSONAL,
-): String {
-    val payload =
-        """{"v":1,"source":"Example tool","title":"Review  request","message":"確認してください 🔎","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
-    return elicitationLink(payload, thread)
-}
-
-internal fun elicitationLink(payload: String, thread: String = CHAT_PERSONAL) =
-    "/elicitation/$ElicitationTestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"
 
 internal fun elicitationFixtureRequest(fields: String = "", required: String = "") =
     (classifyConversationActionUrl(

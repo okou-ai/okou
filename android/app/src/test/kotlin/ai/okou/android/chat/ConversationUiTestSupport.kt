@@ -15,27 +15,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.Node
 import org.junit.Assert.*
 
-internal fun historyWithInput(
-    threadId: String,
-    eventId: String,
-    outcome: FollowupDelivery = FollowupDelivery.Sent,
-) =
-    ConversationUiState(
-        thread = testConfirmedChat(threadId),
-        transcript =
-            HistoryTranscript(
-                listOf(
-                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
-                ),
-                HistoryExecution.Idle,
-                0,
-                persistedIds = setOf(eventId),
-                pendingInputIds =
-                    if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
-                inputReceipts = mapOf(eventId to outcome),
-            ),
-    )
-
 internal fun assertApproxDp(expected: Dp, actual: Dp) =
     assertEquals(expected.value, actual.value, 1f)
 
