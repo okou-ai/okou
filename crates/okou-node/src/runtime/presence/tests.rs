@@ -126,6 +126,31 @@ fn response(value: impl serde::Serialize) -> RawHttpAction {
     ))
 }
 
+fn loopback_config(
+    api: &RawHttpTestServer,
+    exchange: &RawHttpTestServer,
+    listener: &TcpListener,
+) -> SubscribeConfig {
+    let client = ApiClient::with_token_manager(
+        api.url(),
+        Arc::new(TokenManager::static_token("test".into()).unwrap()),
+    )
+    .unwrap();
+    let mut config = grant().presence_config(client);
+    config.host = Some(listener.local_addr().unwrap().to_string());
+    config.rest_host = Some(exchange.url().trim_start_matches("http://").into());
+    config
+}
+
+async fn assert_waits_for_shutdown(loss: &AuthorityLoss, result: Result<(), String>) {
+    let shutdown = CancellationToken::new();
+    let service = loss.finish(result, &shutdown);
+    tokio::pin!(service);
+    assert!(futures_util::poll!(&mut service).is_pending());
+    shutdown.cancel();
+    service.await.unwrap();
+}
+
 #[tokio::test]
 async fn renewal_rotates_only_on_a_changed_target_and_retires_the_old_client() {
     for (channel, id) in [("new", "host"), ("new", "user"), ("old", "host")] {
@@ -136,6 +161,57 @@ async fn renewal_rotates_only_on_a_changed_target_and_retires_the_old_client() {
 #[tokio::test]
 async fn terminal_ably_error_recovers_on_the_same_registration() {
     recover("old", "user", true).await;
+}
+
+#[tokio::test]
+async fn renewal_denial_survives_concurrent_host_teardown() {
+    let home = tempfile::tempdir().unwrap();
+    let node = node(&home);
+    let loss = AuthorityLoss::default();
+    let stop = CancellationToken::new();
+    let denied = Arc::new(tokio::sync::Notify::new());
+    let exchange = RawHttpTestServer::spawn(vec![response(json!({
+        "token": "initial", "clientId": "user", "expires": 4_102_444_800_000_i64
+    }))])
+    .await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = RawHttpTestServer::spawn(vec![
+        response(token("old", "user", "initial")),
+        RawHttpAction::Respond(json_response(
+            "409 Conflict",
+            r#"{"error":{"code":"HOST_CONNECTION_INVALID"}}"#,
+        )),
+    ])
+    .await;
+    let config = || {
+        let mut config = loopback_config(&api, &exchange, &listener);
+        let fetch = config.get_token;
+        let signal = denied.clone();
+        config.get_token = Box::new(move || {
+            let request = fetch();
+            let signal = signal.clone();
+            Box::pin(async move { request.await.inspect_err(|_| signal.notify_one()) })
+        });
+        config
+    };
+    let work = async {
+        let mut socket = attach(&listener, "old").await;
+        renew(&mut socket).await;
+        denied.notified().await;
+        // A failed state update stops presence while the subscriber is closing.
+        stop.cancel();
+        receive(&mut socket, action::CLOSE).await;
+    };
+    let ((), result) = timeout(Duration::from_secs(10), async {
+        tokio::join!(biased; work, run(&node, &loss, &stop, config, |_| {}, async |_| Ok(())))
+    })
+    .await
+    .unwrap();
+    result.unwrap();
+    // The host returns the state error, even after joining the listener.
+    assert_waits_for_shutdown(&loss, Err("HTTP 503".into())).await;
+    api.assert_finished().await;
+    exchange.assert_finished().await;
 }
 
 async fn recover(channel: &str, id: &str, terminal: bool) {
@@ -163,18 +239,8 @@ async fn recover(channel: &str, id: &str, terminal: bool) {
     let exchange = RawHttpTestServer::spawn(responses.collect()).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let node = node(&home);
-    let client = ApiClient::with_token_manager(
-        api.url(),
-        Arc::new(TokenManager::static_token("test".into()).unwrap()),
-    )
-    .unwrap();
-    let grant = grant();
-    let config = || {
-        let mut config = grant.presence_config(client.clone());
-        config.host = Some(listener.local_addr().unwrap().to_string());
-        config.rest_host = Some(exchange.url().trim_start_matches("http://").into());
-        config
-    };
+    let loss = AuthorityLoss::default();
+    let config = || loopback_config(&api, &exchange, &listener);
     let stop = CancellationToken::new();
     let (online, mut status) = watch::channel(false);
     let work = async {
@@ -223,6 +289,7 @@ async fn recover(channel: &str, id: &str, terminal: bool) {
         tokio::join!(
             run(
                 &node,
+                &loss,
                 &stop,
                 config,
                 |active| {
@@ -235,12 +302,7 @@ async fn recover(channel: &str, id: &str, terminal: bool) {
     })
     .await
     .unwrap();
-    assert!(matches!(result, Err(DeviceFailure::AuthorityLost)));
-    let service = super::super::finish_service(result, &stop);
-    tokio::pin!(service);
-    assert!(futures_util::poll!(&mut service).is_pending());
-    stop.cancel();
-    service.await.unwrap();
+    assert_waits_for_shutdown(&loss, result).await;
     let requests = api.assert_finished_with_requests().await;
     assert_eq!(requests.len(), 4);
     for request in requests {
@@ -292,6 +354,7 @@ async fn temporary_setup_failure_retries_but_denied_credentials_and_shutdown_sto
     for status in [401, 403, 409, 503] {
         let home = tempfile::tempdir().unwrap();
         let node = node(&home);
+        let loss = AuthorityLoss::default();
         let attempts = std::sync::atomic::AtomicUsize::new(0);
         let config = || {
             let status = if attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
@@ -305,8 +368,10 @@ async fn temporary_setup_failure_retries_but_denied_credentials_and_shutdown_sto
             )
         };
         let stop = CancellationToken::new();
+        let revoked = node.session_token();
         let running = run(
             &node,
+            &loss,
             &stop,
             config,
             |_| panic!("unexpected change"),
@@ -322,9 +387,10 @@ async fn temporary_setup_failure_retries_but_denied_credentials_and_shutdown_sto
         } else {
             assert!(matches!(
                 futures_util::poll!(&mut running),
-                std::task::Poll::Ready(Err(DeviceFailure::AuthorityLost))
+                std::task::Poll::Ready(Ok(()))
             ));
         }
+        assert_eq!(revoked.is_cancelled(), status != 503);
         assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 }

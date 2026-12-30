@@ -1,5 +1,5 @@
 //! A standalone device keeps its registered endpoint while replacing Ably subscriptions.
-use super::{ApiError, DeviceFailure, NodeContext, v3_presence};
+use super::{ApiError, AuthorityLoss, NodeContext, v3_presence};
 use ably_subscriber::{BoxError, SubscribeConfig, TokenRequest, TokenRequestStatus};
 use std::{
     collections::BTreeMap,
@@ -178,11 +178,12 @@ impl Recovery {
 
 pub(super) async fn run(
     node: &Arc<NodeContext>,
+    authority_loss: &AuthorityLoss,
     stop: &CancellationToken,
     config: impl Fn() -> SubscribeConfig,
     mut connected: impl FnMut(bool),
     handle: impl AsyncFn(v3_presence::Request) -> Result<(), ApiError>,
-) -> Result<(), DeviceFailure> {
+) -> Result<(), String> {
     let mut recovery = Recovery::default();
     let mut next = None;
     while !stop.is_cancelled() {
@@ -213,8 +214,10 @@ pub(super) async fn run(
             biased;
             result = control => {
                 cancel.cancel();
-                listening.await;
-                result
+                match listening.await {
+                    End::Denied => Ok(End::Denied),
+                    _ => result,
+                }
             }
             end = &mut listening => Ok(end),
         };
@@ -223,18 +226,21 @@ pub(super) async fn run(
         if recovery.attached.is_some() {
             connected(false);
         }
-        if stop.is_cancelled() {
-            break;
-        }
         let rotation = match result {
             Ok(End::Retry) => None,
             Ok(End::Rotate(token)) => Some(token),
             Err(error @ ApiError::UpgradeRequired { .. }) => {
                 node.revoke_all();
-                return Err(DeviceFailure::Failed(error.to_string()));
+                return Err(error.to_string());
             }
-            Ok(End::Denied) | Err(_) => return Err(DeviceFailure::authority_lost(node)),
+            Ok(End::Denied) | Err(_) => {
+                authority_loss.record(node);
+                break;
+            }
         };
+        if stop.is_cancelled() {
+            break;
+        }
         let delay = recovery.retry(rotation.is_some());
         if delay.is_zero() {
             next = rotation;

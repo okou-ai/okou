@@ -51,9 +51,7 @@ pub(crate) trait Host {
     async fn drain(&self);
     // A Run can withdraw by endpoint even if the register response was lost.
     // A device needs the connection ID returned by a successful registration.
-    // Withdrawal may identify a superseded registration after an earlier
-    // transport error. An explicit shutdown has no failure to reclassify.
-    async fn unregister(&self, grant: Option<&Self::Grant>, failure: Option<&mut Self::Error>);
+    async fn unregister(&self, grant: Option<&Self::Grant>, failure: Option<&Self::Error>);
 }
 
 // Devices register a live listener. Runs must authenticate the assignment
@@ -93,13 +91,13 @@ pub(crate) async fn run<H: Host>(
         context,
     } = match api.register(&transport, &observed).await {
         Ok(reply) => reply,
-        Err(mut error) => {
+        Err(error) => {
             if let Endpoint::Device(host) = endpoint {
                 host.shutdown().await;
             } else {
                 api.drain().await;
             }
-            api.unregister(None, Some(&mut error)).await;
+            api.unregister(None, Some(&error)).await;
             return Err(error);
         }
     };
@@ -110,7 +108,7 @@ pub(crate) async fn run<H: Host>(
     let stop = CancellationToken::new();
     let presence = api.presence(&grant, stop.clone());
     tokio::pin!(presence);
-    let (mut result, presence_done) = tokio::select! {
+    let (result, presence_done) = tokio::select! {
         biased;
         () = shutdown.cancelled() => (Ok(()), false),
         result = &mut presence => (result, true),
@@ -142,7 +140,7 @@ pub(crate) async fn run<H: Host>(
         };
         tokio::join!(
             shutdown_host,
-            api.unregister(Some(&grant), result.as_mut().err())
+            api.unregister(Some(&grant), result.as_ref().err())
         );
     };
     tokio::join!(close, teardown);
