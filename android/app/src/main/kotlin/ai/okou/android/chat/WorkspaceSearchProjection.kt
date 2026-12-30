@@ -120,7 +120,41 @@ internal data class SearchChatMatches(val rows: List<ConfirmedChat>, val total: 
 internal data class SearchMessageGroups(
     val rows: List<SearchItem.Message>,
     val missingChatIds: Set<String>,
-)
+    val resolvedChatIds: Set<String> = emptySet(),
+) {
+    fun withoutResolvedMissing(resolved: Set<String>): SearchMessageGroups {
+        if (missingChatIds.isEmpty() || resolved.isEmpty()) return this
+        val missing = missingChatIds - resolved
+        return if (missing.size == missingChatIds.size) this else copy(missingChatIds = missing)
+    }
+}
+
+/**
+ * Keep committed chat order and labels while composing, omitting deleted rows and masking newly
+ * hidden ones so title and message matching drop them without creating missing-chat lookups.
+ */
+internal fun List<ConfirmedChat>.visibleSearchChats(
+    current: List<ConfirmedChat>,
+): List<ConfirmedChat> {
+    if (this === current || isEmpty()) return this
+    if (current.isEmpty()) return emptyList()
+    val liveById = HashMap<String, ConfirmedChat>(current.size * 2)
+    for (chat in current) liveById[chat.id] = chat
+    var changed = false
+    val retained = ArrayList<ConfirmedChat>(size)
+    for (chat in this) {
+        val live = liveById[chat.id]
+        when {
+            live == null -> changed = true
+            live.hidden == true && chat.hidden != true -> {
+                changed = true
+                retained += chat.copy(hidden = true)
+            }
+            else -> retained += chat
+        }
+    }
+    return if (changed) retained else this
+}
 
 internal fun groupSearchMessages(
     threadsByRecency: List<ConfirmedChat>,
@@ -134,7 +168,7 @@ internal fun groupSearchMessages(
         val chat = chats[threadId] ?: return@mapNotNull null
         if (chat.hidden == true) null else SearchItem.Message(matches.first(), chat, matches.size)
     }
-    return SearchMessageGroups(rows, byThread.keys - chats.keys)
+    return SearchMessageGroups(rows, byThread.keys - chats.keys, chats.keys)
 }
 
 internal enum class SearchOutcome {
