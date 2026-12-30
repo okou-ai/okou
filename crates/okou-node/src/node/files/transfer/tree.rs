@@ -30,7 +30,7 @@ use crate::node::{
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
-const DIRECTORY_HEADER: HeaderName = HeaderName::from_static("okou-tree-directories");
+const MANIFEST_HEADER: HeaderName = HeaderName::from_static("okou-tree-manifest");
 const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -41,7 +41,7 @@ const LOW_DIRECTORIES: usize = 164;
 const MAX_DIRECTORIES: usize = MAX_WINDOW / 2;
 
 // With 256 descriptors, share the headroom above two traversal stacks.
-// One receiver can hold 164 directories + 2 staged files, another 68 + 2.
+// One receiver can hold 164 pinned directories + 2 staged files, another 68 + 2.
 // Never wait on an unrelated peer to start a transfer.
 struct ReceiverBudget {
     directories: usize,
@@ -68,16 +68,18 @@ impl ReceiverBudget {
     }
 }
 
-fn directory_limit(headers: &HeaderMap) -> files::Result<usize> {
-    [MIN_DIRECTORIES, LOW_DIRECTORIES, 384, MAX_DIRECTORIES]
-        .into_iter()
-        .find(|&n| headers.get(DIRECTORY_HEADER) == Some(&HeaderValue::from(n)))
-        .ok_or(Error::BadRequest("Invalid tree directory limit"))
+fn check_manifest_limit(headers: &HeaderMap) -> files::Result<()> {
+    if headers.get(MANIFEST_HEADER) == Some(&HeaderValue::from(MAX_WINDOW)) {
+        Ok(())
+    } else {
+        Err(Error::BadRequest("Invalid tree manifest limit"))
+    }
 }
 
-// A full frame may also exhaust the receiver's directory allowance.
-fn more_frames(frame_len: usize, total: usize, open: bool, room: bool) -> bool {
-    frame_len == MAX_ENTRIES && total < MAX_WINDOW && open && room
+// A short array (including a split at 64 KiB), the end of the tree, or the
+// fixed manifest bound ends a window. No extra round trip or delimiter.
+fn more_frames(frame_len: usize, total: usize, open: bool) -> bool {
+    frame_len == MAX_ENTRIES && total < MAX_WINDOW && open
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
@@ -159,9 +161,7 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     let mut bytes = 0u64;
     for copy in copies {
         let len = size(&copy);
-        if !current.is_empty()
-            && (current.len() == MAX_ENTRIES || bytes.saturating_add(len) > MAX_BYTES)
-        {
+        if !current.is_empty() && bytes.saturating_add(len) > MAX_BYTES {
             batches.push(std::mem::take(&mut current));
             bytes = 0;
         }
@@ -242,13 +242,6 @@ impl Endpoint {
         }
     }
 
-    fn directory_limit(&self) -> usize {
-        match self {
-            Self::Send(_) => MAX_DIRECTORIES,
-            Self::Receive(_, budget) => budget.directories,
-        }
-    }
-
     fn request(&self, remote: &str) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
         let direction = match self {
             Self::Send(_) => Direction::Upload,
@@ -260,7 +253,7 @@ impl Endpoint {
             .header("Host", "node")
             .header("Connection", "Upgrade")
             .header("Upgrade", PROTOCOL)
-            .header(DIRECTORY_HEADER, self.directory_limit())
+            .header(MANIFEST_HEADER, MAX_WINDOW)
             .header("Content-Type", "application/json")
             .body(Full::new(Bytes::from(body)))
             .map_err(io::Error::other)?)
@@ -270,15 +263,16 @@ impl Endpoint {
         self,
         io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
-        limit: usize,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
         let io = InspectReader::new(io, |data| read += data.len() as u64);
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
-            Self::Send(path) => send::tree(io, path, limit).await,
-            Self::Receive(root, _budget) => receive::tree(io, *root, caches, limit).await,
+            Self::Send(path) => send::tree(io, path).await,
+            Self::Receive(root, budget) => {
+                receive::tree(io, *root, caches, budget.directories).await
+            }
         }?;
         stats.control_bytes = read + written - stats.payload_bytes;
         Ok(stats)
@@ -325,7 +319,7 @@ pub(super) async fn accept(
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
-    let offered = directory_limit(headers)?;
+    check_manifest_limit(headers)?;
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
     let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
@@ -353,9 +347,8 @@ pub(super) async fn accept(
         Direction::Upload => Endpoint::receiver(path).await?,
         Direction::Download => Endpoint::Send(path),
     };
-    let limit = offered.min(endpoint.directory_limit());
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref(), limit).await;
+        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -367,7 +360,7 @@ pub(super) async fn accept(
     });
     Ok(http::upgrade_response(
         PROTOCOL,
-        &[(DIRECTORY_HEADER, HeaderValue::from(limit))],
+        &[(MANIFEST_HEADER, HeaderValue::from(MAX_WINDOW))],
     ))
 }
 
@@ -388,16 +381,13 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
-    let limit = directory_limit(response.headers())?;
-    if limit > local.directory_limit() {
-        return Err(Error::BadRequest("Tree directory limit exceeds advertised capacity").into());
-    }
+    check_manifest_limit(response.headers())?;
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None, limit).await
+    local.transfer(io, None).await
 }
 
 impl IrohSession {

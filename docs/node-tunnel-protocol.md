@@ -1111,7 +1111,7 @@ never changes transport on failure.
 
 Desktop and standalone advertise `tree` independently of `transfer`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`, `Okou-Tree-Directories: 1024`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, `Okou-Tree-Manifest: 2048`
 and a JSON body such as
 `{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
 direction. Require the feature and a matching 101 response. The same size,
@@ -1123,32 +1123,35 @@ download or accepting an upload. The first offer must not redirect the copy
 to a different parent, merge into a replaced directory or overwrite an edit
 made during negotiation. Inspect child destinations as their batches arrive.
 
-The receiver budgets pinned directories, including ancestors carried over
-from the previous window. A directory consumes a slot when offered and
-keeps it through the window's last commit, even after its `"leave"`.
+The receiver budgets its own open directories, including open ancestors across
+window boundaries and directories active in a local publication wave.
 A receiver with a soft file descriptor limit of at least 4,096 uses
 1,024 slots. With 1,024 to 4,095 descriptors it uses 384 slots.
 With 256 to 1,023 descriptors one receiver can reserve 164 slots.
 Concurrent receivers use 68 slots. Below 256 descriptors the limit
 is 68 slots.
+During manifest inspection the receiver drops transient subdirectory scan
+handles on `"leave"` and between windows. Unchanged existing directories whose
+modification times already match the offer recheck their identity and version
+at commit without reopening a write descriptor. New directories and existing
+directories requiring mutations open lazily during descriptor-bounded
+publication waves—rechecking each existing directory's identity and full
+version before writing—stay pinned through their writes and permission cleanup,
+and close bottom-up as soon as their last operation finishes.
 The sender only keeps directory cursors for the current traversal and
 opens regular files as needed. Before reading a digest or file data,
 reopen without following a replacement link and verify the open file
 against the offered version.
 
-Both the request and the 101 response require `Okou-Tree-Directories`
-with one of these four values. The client advertises its receiver budget
-for downloads and 1,024 for uploads. The host echoes the download budget
-or selects the smaller of the offered and local budgets for uploads.
-Reject a response above the advertised budget.
+Both the request and the 101 response require `Okou-Tree-Manifest: 2048`.
 
 After upgrade the source streams depth-first arrays of up to 256 entries
 in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
-than 2,048 entries, a directory slot remains and the root directory is
-still open. A short array ends the window, including when the next entry
-would exceed the frame size. Reject a frame exceeding the remaining
-directory budget before preparing its entries.
+than 2,048 entries and the root directory is still open. A short array ends
+the window, including when the next entry would exceed the frame size.
+Reject frames exceeding these limits or violating depth or attribute rules
+before preparing entries.
 Never send an empty array. Offered file sizes do not limit the manifest.
 
 Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
@@ -1190,19 +1193,19 @@ digest comparison, counting only copies. Skips are allowed. Recheck the
 original destinations at commit. Earlier batches and directories created
 during inspection can remain after a rejection.
 
-After the last array in a window the receiver replies once with the
-zero-based indices of regular files it needs, for example
-`{"copy":[0,3],"compare":[2]}`. Number only regular files in traversal
-order, starting over at each window. Both lists must be strictly increasing,
-disjoint and in range. Omitted files are skips. Apply the single-file
-metadata rule. Matching whole-second stamps require comparison even for
-small files. The sender provides one raw 32-byte SHA-256 digest per comparison
-in order. If any digests were requested the receiver replies again with an
-empty `compare` list and only adds copies for mismatches or unreadable files.
-An all-skip window uses `{"copy":[],"compare":[]}`.
+After the last array in a window the receiver replies with the zero-based
+indices of regular files it needs, for example `{"copy":[0,3],"compare":[2]}`.
+Number only regular files in traversal order, starting over at each window.
+Both lists must be strictly increasing, disjoint and in range. Omitted files
+are skips. Apply the single-file metadata rule. Matching whole-second stamps
+require comparison even for small files. The sender provides one raw 32-byte
+SHA-256 digest per comparison in order. If any digests were requested the
+receiver replies again with an empty `compare` list and only adds copies for
+mismatches or unreadable files. An all-skip window uses
+`{"copy":[],"compare":[]}`.
 
 Both endpoints partition only the final `copy` list, in order. Start a new
-data batch before adding a file that would exceed 256 files or 8 MiB.
+data batch before adding a file that would exceed 8 MiB.
 Stream a larger file alone. An empty list still requires one commit.
 The peers know the batch size from the requested file sizes. For batches
 from 4 KiB through 8 MiB concatenate the file contents in order. Send a
@@ -1217,8 +1220,8 @@ Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
 sender can start writing one more length-prefixed block. The receiver can decode that block while publishing the
 previous one. Neither endpoint may discard the earlier outcome because the
-next block failed. At the last commit the sender can instead stream the
-entire following manifest window. Keep reading failures during writes.
+next block failed. At the last commit of a window's final chunk the sender can instead stream
+the entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.

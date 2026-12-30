@@ -6,6 +6,7 @@ use crate::node::files::transfer::{LocalFile, Plan, verify_version};
 use bytes::{Buf, Bytes};
 use rustix::fs::{CWD, Dir, Mode, OFlags, openat, readlinkat};
 use std::{
+    collections::VecDeque,
     fs, io,
     os::fd::{AsFd, BorrowedFd},
     path::{Path, PathBuf},
@@ -58,8 +59,6 @@ impl Item {
 }
 
 struct Walk {
-    directory_limit: usize,
-    finished: usize,
     root: Option<PathBuf>,
     stack: Vec<Directory>,
     pending: Option<Item>,
@@ -138,16 +137,11 @@ impl Walk {
         Ok(Item { entry, path, meta })
     }
 
-    // The receiver keeps closed directories pinned until the window commits.
-    fn has_room(&self) -> bool {
-        self.stack.len() + self.finished < self.directory_limit
-    }
-
     fn frame(&mut self) -> files::Result<Vec<Item>> {
         let mut items = Vec::new();
         let mut previous = None;
         let mut control = 2;
-        while items.len() < MAX_ENTRIES && self.has_room() {
+        while items.len() < MAX_ENTRIES {
             let Some(mut item) = self.next()? else { break };
             // Size the full record first. A pending file starts a new frame
             // and must carry its own attributes.
@@ -169,7 +163,6 @@ impl Walk {
                     item.entry = Entry::SameAttrs(std::mem::take(name), stamp.size);
                 }
             }
-            self.finished += usize::from(matches!(item.entry, Entry::Leave));
             items.push(item);
         }
         Ok(items)
@@ -339,7 +332,6 @@ async fn offer(
 ) -> Result<Window, TransferError> {
     let mut items = Vec::new();
     let mut frames = 0;
-    walk.finished = 0;
     loop {
         let frame;
         (walk, frame) = match walk.advance().await {
@@ -355,7 +347,7 @@ async fn offer(
         let len = frame.len();
         items.extend(frame);
         let open = !walk.stack.is_empty() || walk.pending.is_some();
-        if !more_frames(len, items.len(), open, walk.has_room()) {
+        if !more_frames(len, items.len(), open) {
             return Ok(Window {
                 items,
                 frames,
@@ -368,42 +360,56 @@ async fn offer(
 async fn send_window(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     manifest: Window,
-    decisions: Vec<Plan>,
+    requests: Requests,
     stats: &mut Stats,
 ) -> Result<Option<(Window, Requests)>, TransferError> {
+    stats.manifest_windows += 1;
+    let decisions = compare(io, &manifest.items, requests, stats).await?;
     let mut copies = Vec::new();
     let mut skipped = Vec::new();
-    let mut metadata = Vec::new();
+    let mut metadata = VecDeque::new();
     let mut plans = decisions.into_iter();
-    for item in manifest.items {
+    for (pos, item) in manifest.items.into_iter().enumerate() {
         if !item.meta.is_file() {
-            metadata.push(item);
+            metadata.push_back((pos, item));
             continue;
         }
         stats.files += 1;
         match plans.next() {
-            Some(Plan::Copy) => copies.push(item),
+            Some(Plan::Copy) => copies.push((pos, item)),
             Some(Plan::Skip) => skipped.push(item),
             _ => return Err(Error::BadRequest("Invalid tree decision").into()),
         }
     }
     stats.skipped += skipped.len() as u64;
-    let mut batches = data_batches(copies, |item| item.meta.len()).into_iter();
-    let mut block = Block::prepare(batches.next().unwrap_or_default()).await?;
+    let mut batches = data_batches(copies, |(_, item)| item.meta.len()).into_iter();
+    let take_items = |batch: Vec<(usize, Item)>| -> Vec<Item> {
+        batch.into_iter().map(|(_, item)| item).collect()
+    };
+    let mut block = Block::prepare(take_items(batches.next().unwrap_or_default())).await?;
     loop {
         let following = batches.next();
-        let last = following.is_none();
+        let cutoff = following
+            .as_ref()
+            .and_then(|next| next.first().map(|(pos, _)| *pos));
         let (reader, mut writer) = tokio::io::split(&mut *io);
         stats.batches += 1;
+        let mut verified_meta = Vec::new();
+        while metadata
+            .front()
+            .is_some_and(|(pos, _)| cutoff.is_none_or(|limit| *pos < limit))
+        {
+            if let Some((_, item)) = metadata.pop_front() {
+                verified_meta.push(item);
+            }
+        }
         let payload = async {
             let mut batch = block.send(&mut writer, stats).await?;
             writer.flush().await?;
-            // Skips are checked before the first publication. Links and
-            // directory completion belong to the final commit only.
+            // Skips are checked before the first publication. Each directory
+            // or link is verified before the commit that can publish or close it.
             batch.append(&mut skipped);
-            if last {
-                batch.append(&mut metadata);
-            }
+            batch.append(&mut verified_meta);
             tokio::task::spawn_blocking(move || {
                 for item in batch {
                     verify_version(&item.meta, &fs::symlink_metadata(item.path)?)?;
@@ -414,7 +420,36 @@ async fn send_window(
             .map_err(io::Error::other)??;
             Ok(writer)
         };
-        if last && let Some(next) = manifest.next {
+        if let Some(following) = following {
+            // Write ahead until the receipt arrives. write_all_buf advances
+            // the cursor even if interrupted, so the next commit resumes at
+            // the exact byte while monitoring its own receipt.
+            let acknowledged = tokio::sync::Notify::new();
+            let stop = acknowledged.notified();
+            let next_items = take_items(following);
+            (block, ()) = stream::commit_then(
+                reader,
+                payload,
+                |mut writer| async move {
+                    let mut ready = Block::prepare(next_items).await?;
+                    if let Some(data) = &mut ready.packed {
+                        tokio::select! {
+                            biased;
+                            _ = stop => {}
+                            result = writer.write_all_buf(data) => result?,
+                        }
+                    }
+                    Ok(ready)
+                },
+                |_| async {
+                    acknowledged.notify_one();
+                    Ok(())
+                },
+            )
+            .await?;
+            continue;
+        }
+        if let Some(next) = manifest.next {
             return stream::commit_then(
                 reader,
                 payload,
@@ -424,46 +459,16 @@ async fn send_window(
             .await
             .map(Some);
         }
-        let Some(following) = following else {
-            stream::commit(reader, payload).await?;
-            return Ok(None);
-        };
-        // Write ahead until the receipt arrives. write_all_buf advances
-        // the cursor even if interrupted, so the next commit resumes at
-        // the exact byte while monitoring its own receipt.
-        let acknowledged = tokio::sync::Notify::new();
-        let stop = acknowledged.notified();
-        (block, ()) = stream::commit_then(
-            reader,
-            payload,
-            |mut writer| async move {
-                let mut ready = Block::prepare(following).await?;
-                if let Some(data) = &mut ready.packed {
-                    tokio::select! {
-                        biased;
-                        _ = stop => {}
-                        result = writer.write_all_buf(data) => result?,
-                    }
-                }
-                Ok(ready)
-            },
-            |_| async {
-                acknowledged.notify_one();
-                Ok(())
-            },
-        )
-        .await?;
+        stream::commit(reader, payload).await?;
+        return Ok(None);
     }
 }
 
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
-    directory_limit: usize,
 ) -> Result<Stats, TransferError> {
     let walk = Walk {
-        directory_limit,
-        finished: 0,
         root: Some(path),
         stack: Vec::new(),
         pending: None,
@@ -476,9 +481,7 @@ pub(super) async fn tree(
     )?);
     while let Some((manifest, requests)) = exchange {
         stats.manifest_frames += manifest.frames;
-        stats.manifest_windows += 1;
-        let decisions = compare(&mut io, &manifest.items, requests, &mut stats).await?;
-        exchange = send_window(&mut io, manifest, decisions, &mut stats).await?;
+        exchange = send_window(&mut io, manifest, requests, &mut stats).await?;
     }
     Ok(stats)
 }
