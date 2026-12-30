@@ -79,9 +79,11 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         var open by mutableStateOf(false)
         var short by mutableStateOf(false)
         compose.setOkouContent {
-            LazyColumn(Modifier.height(if (short) 120.dp else 600.dp)) {
-                items(4) { Spacer(Modifier.height(100.dp)) }
-                item { UpdateSettingsRow("1.0.0", null, false, open) { open = true } }
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.height(if (short) 120.dp else 600.dp)) {
+                    items(4) { Spacer(Modifier.height(100.dp)) }
+                    item { UpdateSettingsRow("1.0.0", null, false, open) { open = true } }
+                }
             }
         }
         val row = text("App updates")
@@ -90,6 +92,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             assertTrue(open)
             short = true
         }
+        compose.onNode(hasScrollToIndexAction()).assertHeightIsEqualTo(120.dp)
         row.assertIsNotDisplayed()
         compose.runOnIdle { short = false }
         row.assertIsDisplayed().assertIsNotFocused()
