@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var wordmarkView: NSImageView?
   private var modeSwitchControl: NSSegmentedControl?
   private var modeSwitchModes: [WindowMode] = []
+  private static let welcomeSize = NSSize(width: 492, height: 438)
   private static let compactSize = NSSize(width: 640, height: 700)
   private var expandedSize = NSSize(width: 1024, height: 700)
   private var window: NSWindow!
@@ -116,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
       model = desktopModel
       window = DesktopWindow(
-        contentRect: NSRect(origin: .zero, size: Self.compactSize),
+        contentRect: NSRect(origin: .zero, size: Self.welcomeSize),
         styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
         backing: .buffered,
         defer: false)
@@ -129,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       toolbar.displayMode = .iconOnly
       toolbar.centeredItemIdentifiers = [Self.modeSwitchItem]
       window.toolbar = toolbar
+      toolbar.isVisible = !model.showsWelcome
       window.isReleasedWhenClosed = false
       window.isMovableByWindowBackground = true
       window.collectionBehavior = [.fullScreenNone]
@@ -143,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       hostingView.autoresizingMask = [.width, .height]
       contentView.addSubview(hostingView)
       window.titlebarSeparatorStyle = .none
-      fitWindow(Self.compactSize, relativeTo: window.frame)
+      fitWindow(model.showsWelcome ? Self.welcomeSize : Self.compactSize, relativeTo: window.frame)
       window.center()
       // Show the running instance in the Dock even after a background update.
       NSApplication.shared.setActivationPolicy(.regular)
@@ -374,22 +376,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     item.isBordered = false
     return item
   }
-  private func syncWindowSize(expanded: Bool) {
-    guard !model.computers.fullScreen, window.styleMask.contains(.resizable) != expanded else {
+  private func syncWindowSize(toolbar: NSToolbar, expanded: Bool) {
+    let welcome = model.showsWelcome
+    let wasExpanded = window.styleMask.contains(.resizable)
+    guard !model.computers.fullScreen, wasExpanded != expanded || toolbar.isVisible == welcome else {
       return
     }
 
     let previous = window.frame
+    toolbar.isVisible = !welcome
     if expanded {
       window.styleMask.insert(.resizable)
       window.contentMinSize = NSSize(width: 840, height: 580)
-    } else {
+    } else if wasExpanded {
       expandedSize = previous.size
       window.contentMinSize = .zero
       window.styleMask.remove(.resizable)
     }
 
-    fitWindow(expanded ? expandedSize : Self.compactSize, relativeTo: previous)
+    let compact = welcome ? Self.welcomeSize : Self.compactSize
+    fitWindow(expanded ? expandedSize : compact, relativeTo: previous)
   }
   // Keep the centered tab control under the pointer unless the screen edge intervenes.
   private func fitWindow(_ requested: NSSize, relativeTo previous: NSRect) {
@@ -423,7 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
     let shouldShow = model.canShow(.status)
-    syncWindowSize(expanded: (shouldShow && model.windowMode == .computers)
+    syncWindowSize(toolbar: toolbar, expanded: (shouldShow && model.windowMode == .computers)
       || (model.windowMode == .logs && model.canShow(.logs)))
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
@@ -498,7 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     model.computers.visible = window.occlusionState.contains(.visible)
   }
   func windowDidUpdate(_ notification: Notification) {
-    guard let contentView = window?.contentView else { return }
+    guard window?.toolbar?.isVisible == true, let contentView = window.contentView else { return }
     let top = contentView.convert(contentView.bounds, to: nil).maxY
     // Center within the native toolbar and its matching SwiftUI extension together.
     let titlebarHeight = top - window.contentLayoutRect.maxY + DesktopView.titlebarExtension
@@ -734,7 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       accessOpen: phase.isOpen,
       canChangeAccess: available != nil && !model.accessUpdating,
       ready: ready || model.chatIdentity != nil,
-      signInEnabled: !model.preparing && !model.signedIn ? !model.busy : nil,
+      signInEnabled: model.destination == .signIn && !model.compatibility.required ? !model.busy : nil,
       online: online,
       canToggleOnline: !model.busy && ready)
     guard state != installedStatusMenu else { return }

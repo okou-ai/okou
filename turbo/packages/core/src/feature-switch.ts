@@ -215,7 +215,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:
-      "Open chat as the main Mac window and manage this Mac in Settings.",
+      "After sign-in, open chat as the main window on Mac. Turn this off to keep the Status window and open chat in your browser.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

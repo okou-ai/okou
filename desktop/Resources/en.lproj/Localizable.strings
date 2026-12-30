@@ -9,8 +9,12 @@
 "Drag Okou to Applications, then open it from there." = "Drag Okou to Applications, then open it from there.";
 "Connecting to Okou…" = "Connecting to Okou…";
 "Account" = "Account";
-"Connect your Mac to Okou" = "Connect your Mac to Okou";
-"Sign in to use this Mac from your phone or another computer." = "Sign in to use this Mac from your phone or another computer.";
+"Welcome to Okou" = "Welcome to Okou";
+"Sign in to continue on this Mac." = "Sign in to continue on this Mac.";
+"Your browser will open for sign-in." = "Your browser will open for sign-in.";
+"Opening Okou…" = "Opening Okou…";
+"Couldn’t open your workspace" = "Couldn’t open your workspace";
+"We couldn’t load your workspace settings." = "We couldn’t load your workspace settings.";
 "Sign in" = "Sign in";
 "Finish signing in" = "Finish signing in";
 "Complete sign-in in the window that opened. We’ll continue automatically." = "Complete sign-in in the window that opened. We’ll continue automatically.";
