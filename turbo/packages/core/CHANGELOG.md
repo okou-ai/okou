@@ -17,6 +17,18 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1068.1](https://github.com/okou-ai/okou/compare/core-v8.1068.0...core-v8.1068.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **platform:** classify failures while opening live run diagnostics ([#61413](https://github.com/okou-ai/okou/issues/61413)) ([244242b](https://github.com/okou-ai/okou/commit/244242b834c937f133a4f908bf728e09a658b8f4))
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
 ## [8.1068.0](https://github.com/okou-ai/okou/compare/core-v8.1067.0...core-v8.1068.0) (2026-12-30)
 
 
