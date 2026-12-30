@@ -484,13 +484,10 @@ function DirectoryActions({ section }: { readonly section: DirectorySection }) {
               <DropdownMenuContent align="end">
                 {payload === "more" && (
                   <>
-                    <DialogTrigger
-                      nativeButton={false}
-                      render={<DropdownMenuItem />}
-                    >
+                    <DropdownMenuItem nativeButton render={<DialogTrigger />}>
                       <Plus aria-hidden />
                       {addLabel}
-                    </DialogTrigger>
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                   </>
                 )}
@@ -590,7 +587,7 @@ export function WorkspaceSidebar() {
       <footer
         className={cn(
           SIDEBAR_INSET_CLASS,
-          "flex shrink-0 items-center gap-1 border-t border-divider py-2",
+          "mt-auto flex shrink-0 items-center gap-1 border-t border-divider py-2",
         )}
       >
         <AccountDropdownContainer expanded />

@@ -994,6 +994,8 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
 - Respond to available toolbar **content** width. Below `@2xs` compact the
   interior icon slots. Below `@3xs` put directory creation in the same menu
   as filtering. Preserve keyboard access to both actions.
+- Anchor the account footer to the bottom of the sidebar during loading,
+  empty and error states as well as when the list fills its scroll area.
 
 Verify all four sections at the minimum sidebar width and on either side of
 each container breakpoint. Compare icon centers, text starts and shortcut

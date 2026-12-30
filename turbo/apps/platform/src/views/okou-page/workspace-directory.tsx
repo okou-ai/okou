@@ -98,7 +98,9 @@ function DirectoryStatus({ failed }: { readonly failed: boolean }) {
       })}
     </p>
   ) : (
-    <Skeleton className="h-14 rounded-lg" />
+    <div className={SIDEBAR_INSET_CLASS}>
+      <Skeleton className="h-14 rounded-lg" />
+    </div>
   );
 }
 
