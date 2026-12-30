@@ -410,6 +410,7 @@ internal fun SessionRoot(
                                         ConversationDebugVisibility(settingsModel, visible)
                                     },
                                     consumeIncomingShare = consumeIncomingShare,
+                                    retryStartup = retry,
                                 ),
                             config =
                                 OkouAppConfig(

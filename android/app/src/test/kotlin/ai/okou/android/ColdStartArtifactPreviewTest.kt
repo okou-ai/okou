@@ -2,7 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
-import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.connectors.*
+import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.state.ArtifactPageState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
@@ -36,6 +38,51 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         loading.assertDoesNotExist()
         advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { loading.assertIsDisplayed() }
         back.performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
+    fun failedStartupConnectorDetailShowsReadErrorInsteadOfSkeleton() {
+        compose.setOkouContent {
+            DirectConnectorDetailScreen(
+                model = null,
+                slug = "github",
+                actionsEnabled = false,
+                state =
+                    ConnectorUiState(
+                        detail = ConnectorRead(failure = ConnectorReadFailure.Sustained),
+                    ),
+                close = {},
+            )
+        }
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) {
+            text(compose.activity.getString(ConnectorsR.string.connector_load_failed_title))
+                .assertIsDisplayed()
+        }
+        desc("Loading connectors…").assertDoesNotExist()
+    }
+
+    @Test
+    fun failedStartupArtifactDetailShowsReadErrorInsteadOfSkeleton() {
+        var closed = false
+        compose.setOkouContent {
+            ArtifactDetailPane(
+                model = null,
+                page = ArtifactPageState(selectedId = "artifact-1"),
+                selectedId = "artifact-1",
+                fromAllSearch = false,
+                openingMode = ArtifactPreviewMode.Standard,
+                wide = false,
+                saveLauncher = null,
+                actions = rememberArtifactPreviewActions(onSource = {}),
+                onBack = { closed = true },
+                startupFailed = true,
+            )
+        }
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) {
+            tag("artifact_read_failure").assertIsDisplayed()
+        }
+        desc("Back").performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
 

@@ -3,12 +3,16 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberHubArtifactQuoteHandler
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
+import ai.okou.android.connectors.ConnectorRead
+import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.remotedevices.ComputerDetailHost
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
+import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
@@ -27,12 +31,17 @@ internal fun WorkspaceDirectConnectorHost(
     page: WorkspaceScreen.DirectConnector,
     state: WorkspaceState,
 ) {
+    val models = state.models
+    val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
     DirectConnectorDetailScreen(
-        model = state.models.connectors,
+        model = models.connectors,
         slug = page.slug,
         actionsEnabled = state.workspaceReady,
         ownsVisibility = false,
         handleSystemBack = false,
+        state =
+            models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
+                ?: remember(startupFailed) { startupConnectorDetailState(startupFailed) },
         close = state.actions::leaveDirectConnector,
     )
 }
@@ -70,12 +79,15 @@ internal fun WorkspaceDirectWorkflowHost(route: WorkflowsRoute, state: Workspace
             }
         }
     }
+    val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
+    val resolvedWorkflowState =
+        input ?: remember(startupFailed) { startupWorkflowDetailState(startupFailed) }
     val id = checkNotNull(route.id)
     chrome.workflowPageState.Content("workflow:$id", retain = { actions.retainWorkflowPage(id) }) {
         Box(Modifier.fillMaxSize()) {
             WorkflowDetailHost(
                 model = models.workflows,
-                state = input,
+                state = resolvedWorkflowState,
                 initialRuleId =
                     route.sourceReturnRow?.substringAfter("automation:", "")?.ifEmpty { null },
                 actionsEnabled = state.workspaceReady,
@@ -132,6 +144,7 @@ internal fun WorkspaceHubDetailHost(
     val actions = state.actions
     val hubActions = state.hubActions
     val conversationActions = state.conversationActions
+    val startupFailed = state.sessionStage == SessionStage.Unavailable && models.chats == null
     when (kind) {
         HubDetailKind.Workflow -> {
             // Retain hub route across the phone Pop exit after selection clears.
@@ -143,7 +156,11 @@ internal fun WorkspaceHubDetailHost(
             val workflowContent: @Composable () -> Unit = {
                 WorkflowDetailHost(
                     model = models.workflows,
-                    state = models.workflows?.state?.collectAsStateWithLifecycle()?.value,
+                    state =
+                        models.workflows?.state?.collectAsStateWithLifecycle()?.value
+                            ?: remember(startupFailed) {
+                                startupWorkflowDetailState(startupFailed)
+                            },
                     actionsEnabled = frame.workspaceReady,
                     workflowId = route.id,
                     tab = route.tab,
@@ -204,7 +221,7 @@ internal fun WorkspaceHubDetailHost(
                 model = models.connectors,
                 state =
                     models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
-                        ?: remember { ConnectorUiState() },
+                        ?: remember(startupFailed) { startupConnectorDetailState(startupFailed) },
                 selected = selectedConnector,
                 filter = directory.connectorBrowseFilter,
                 scope = directory.connectorScope,
@@ -228,7 +245,13 @@ internal fun WorkspaceHubDetailHost(
                 model = models.computers,
                 state =
                     models.computers?.uiState?.collectAsStateWithLifecycle()?.value
-                        ?: remember { RemoteDeviceDirectoryUiState() },
+                        ?: remember(startupFailed) {
+                            if (startupFailed) {
+                                RemoteDeviceDirectoryUiState(
+                                    directoryFailure = RemoteDeviceReadFailure.Transient,
+                                )
+                            } else RemoteDeviceDirectoryUiState()
+                        },
                 selectedId = selectedComputerId,
                 currentUserId = inputs.actionUserId,
                 wide = frame.wide,
@@ -277,6 +300,7 @@ internal fun WorkspaceHubDetailHost(
                             quoteHandler = hubQuoteHandler,
                         ),
                     onBack = hubActions::closeArtifactDetail,
+                    startupFailed = startupFailed && models.artifacts == null,
                 )
             }
             if (retainedArtifactId != null) {
@@ -291,3 +315,11 @@ internal fun WorkspaceHubDetailHost(
         }
     }
 }
+
+private fun startupConnectorDetailState(startupFailed: Boolean): ConnectorUiState =
+    if (startupFailed) {
+        ConnectorUiState(detail = ConnectorRead(failure = ConnectorReadFailure.Sustained))
+    } else ConnectorUiState()
+
+private fun startupWorkflowDetailState(startupFailed: Boolean): WorkflowState? =
+    if (startupFailed) WorkflowState(detailFailure = WorkflowReadFailure.Failed(0L)) else null

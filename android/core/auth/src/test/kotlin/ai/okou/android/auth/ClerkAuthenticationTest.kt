@@ -181,6 +181,10 @@ class ClerkAuthenticationTest {
             ClerkResult.Failure(error = null, throwable = IllegalStateException("Unexpected HTML"))
         assertTrue(failureOf(captivePortal) is ApiFailure.Network)
 
+        val emptyApiFailure: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.apiFailure(ClerkErrorResponse(errors = emptyList()))
+        assertTrue(failureOf(emptyApiFailure) is IllegalStateException)
+
         val clerkErrorResponse =
             ClerkErrorResponse(errors = listOf(Error(code = "form_identifier_exists")))
         val slugConflict: ClerkResult<String, ClerkErrorResponse> =
@@ -278,6 +282,10 @@ class ClerkAuthenticationTest {
         val structuredApiFailure: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.apiFailure(clerkError)
         assertTrue(failureOf(structuredApiFailure) is IllegalStateException)
+
+        val emptyApiFailure: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.apiFailure(ClerkErrorResponse(errors = emptyList()))
+        assertTrue(failureOf(emptyApiFailure) is IllegalStateException)
 
         val badRequest: ClerkResult<String, Unit> = ClerkResult.httpFailure(400)
         assertTrue(failureOf(badRequest) is IllegalStateException)

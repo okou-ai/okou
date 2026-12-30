@@ -282,6 +282,27 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertMissing(str(R.string.auth_access_removed), str(R.string.auth_unavailable))
     }
 
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun uncachedStartupFailureShowsChatLoadErrorAndRetryRecoversWorkspace() {
+        val firstAuth = app.authorizationResponse
+        val retryAuth = CompletableDeferred<Unit>()
+        onIdle {
+            app.authorizationResponse = retryAuth
+            firstAuth.completeExceptionally(httpError(400, "BAD_REQUEST"))
+        }
+        await {
+            sessionState().stage == SessionStage.Unavailable &&
+                sessionState().opening is OpeningWorkspace.CheckingAccess
+        }
+        text(str(ChatListR.string.chat_first_load_failed)).assertIsDisplayed()
+        val retry = text(str(UiR.string.recovery_retry)).assertIsDisplayed()
+        complete(auth = true, org = true, prefs = true, list = true)
+        retry.performClick()
+        await { sessionState().stage == SessionStage.Ready }
+        tag("chat_list_first_read_status").assertDoesNotExist()
+    }
+
     private fun awaitCachedRow() {
         await { listState()?.source == ChatListSource.Cache }
         tag("chat_list").performScrollToNode(hasText(CACHED_CHAT))

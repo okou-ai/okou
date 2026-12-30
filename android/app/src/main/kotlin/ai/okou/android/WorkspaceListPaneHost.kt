@@ -357,6 +357,7 @@ internal fun WorkspaceListPaneHost(
                 forYouVisible = frame.forYouVisible,
                 shareEpoch = chrome.shareEpoch,
                 startupFailed = state.sessionStage == SessionStage.Unavailable,
+                retryStartup = inputs.retryStartup,
                 ground = ground,
                 snackbar = inputs.snackbar,
                 onOpenChat = conversationActions::openListChat,

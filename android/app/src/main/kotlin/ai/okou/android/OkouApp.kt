@@ -8,6 +8,7 @@ import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatUpdatesModel
@@ -135,6 +136,7 @@ internal data class OkouAppHost(
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
+    val retryStartup: () -> Unit = {},
 )
 
 @Composable
@@ -145,13 +147,18 @@ internal fun OkouApp(
     dismissHostOverlays: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val startupPhase =
-        if (config.sessionStage == SessionStage.Unavailable) ChatReadPhase.Idle
-        else ChatReadPhase.Loading
+    val startupFailed = config.sessionStage == SessionStage.Unavailable
     val listState =
         models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
-                remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
+                remember(startupFailed) {
+                    ChatListUiState(
+                        listPhase =
+                            if (startupFailed) ChatReadPhase.Failed else ChatReadPhase.Loading,
+                        listReadFailure =
+                            if (startupFailed) ChatListReadFailure.NeedsRetry else null,
+                    )
+                },
             )
     val threadsState =
         remember(listState) {
@@ -219,6 +226,7 @@ internal fun OkouApp(
             isWorkspaceAdmin = config.isWorkspaceAdmin,
             renderContext = renderContext,
             mermaidRenderer = mermaidRenderer,
+            retryStartup = host.retryStartup,
         )
     val state =
         rememberWorkspaceState(

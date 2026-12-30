@@ -147,6 +147,7 @@ internal data class WorkspaceInputs(
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
+    val retryStartup: () -> Unit = {},
 )
 
 @Stable

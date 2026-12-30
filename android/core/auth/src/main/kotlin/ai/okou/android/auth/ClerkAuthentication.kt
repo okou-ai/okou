@@ -468,7 +468,11 @@ internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAc
             }
             val cause = throwable
             if (cause is IOException) throw ApiFailure.Network(cause)
-            if ((status == null || status !in 400..499) && !structured) {
+            if (
+                (status == null || status !in 400..499) &&
+                    !structured &&
+                    errorType != ClerkResult.Failure.ErrorType.API
+            ) {
                 throw ApiFailure.Network(IOException("Workspace action response failed", cause))
             }
             throw IllegalStateException("Workspace action failed")
@@ -522,7 +526,11 @@ internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
             }
             val cause = throwable
             if (cause is IOException) throw ApiFailure.Network(cause)
-            if ((status == null || status !in 400..499) && !structured) {
+            if (
+                (status == null || status !in 400..499) &&
+                    !structured &&
+                    errorType != ClerkResult.Failure.ErrorType.API
+            ) {
                 throw ApiFailure.Network(IOException("Authentication response failed", cause))
             }
             // Provider diagnostics may contain identifiers; the UI uses localized generic recovery.
