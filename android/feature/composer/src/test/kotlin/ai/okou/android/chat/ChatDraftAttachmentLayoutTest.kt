@@ -137,14 +137,35 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val draft = Draft(dirty = true, attachments = listOf(first, failed))
         withDraft(draft) { model ->
             val target = openField(model)
-            waitExists(hasText("Upload failed"))
+            waitExists(hasText("File unavailable"))
             desc("Send").assertEnabledAndClick()
             assertDisplayed("Voice message · Clip 2 of 2")
             text("Return to editing").performClick()
-            text("Upload failed").scrollAndAssertDisplayed()
+            text("File unavailable").scrollAndAssertDisplayed()
             onIdle {
                 assertEquals(draft.attachments, model.uiState.value.attachments(target))
             }
+        }
+    }
+
+    @Test
+    fun failedVoiceUploadStillShowsUploadFailed() {
+        val clip = restoredVoiceClip()
+        val failed =
+            clip.copy(
+                key = uuid(),
+                staged = true,
+                reference = null,
+                failure = Failure.UploadFailed,
+            )
+        withDraft(Draft(dirty = true, attachments = listOf(failed))) { model ->
+            val file = model.attachmentFile(failed.key)
+            checkNotNull(file.parentFile).mkdirs()
+            file.writeBytes(byteArrayOf(1))
+            openField(model)
+            waitExists(hasText("Upload failed"))
+            text("Upload failed").scrollAndAssertDisplayed()
+            text("File unavailable").assertDoesNotExist()
         }
     }
 
@@ -181,6 +202,46 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
             val status = unmergedText("File exceeds 512 MiB")
             assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
             assertTrue(filename.bounds().bottom <= status.bounds().top)
+        }
+    }
+
+    @Test
+    fun unavailableAttachmentShowsFileUnavailableAndReselectAtLargeFontScale() {
+        val unavailable =
+            DraftChatAttachment(
+                "d4f0f5c4-7f44-4d88-8b2f-27d70d4e2a61",
+                "clip.mp4",
+                "video/mp4",
+                size = 0L,
+                failure = Failure.SourceUnavailable,
+            )
+        withAttachment(unavailable, fontScale = 2f) { _, _ ->
+            desc("clip.mp4").assert(hasStateDescription("File unavailable"))
+            val filename = unmergedText("clip.mp4")
+            val status = unmergedText("File unavailable")
+            assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
+            assertTrue(filename.bounds().bottom <= status.bounds().top)
+            text("Choose file again").assertIsDisplayed()
+            unmergedText("Upload failed").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun failedUploadAttachmentShowsUploadFailedAndRetry() {
+        val failed =
+            DraftChatAttachment(
+                "8b6a4e4e-8d19-4c72-9d5f-67652c0fa0f1",
+                "report.pdf",
+                "application/pdf",
+                size = 2048L,
+                staged = true,
+                failure = Failure.UploadFailed,
+            )
+        withAttachment(failed) { _, _ ->
+            desc("report.pdf").assert(hasStateDescription("Upload failed"))
+            unmergedText("Upload failed").assertIsDisplayed()
+            text("Retry attachment").assertIsDisplayed()
+            unmergedText("File unavailable").assertDoesNotExist()
         }
     }
 }
