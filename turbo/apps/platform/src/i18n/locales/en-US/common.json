@@ -6351,6 +6351,7 @@
           "preparing": "Preparing...",
           "reconnectAction": "Reconnect ChatGPT",
           "reconnectTitle": "Re-connect Codex",
+          "regionUnavailable": "This subscription is unavailable in your current region.",
           "signIn": "Sign in with ChatGPT"
         },
         "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits."

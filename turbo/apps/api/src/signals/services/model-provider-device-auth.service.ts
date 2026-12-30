@@ -72,6 +72,9 @@ async function codexApproval(signal: AbortSignal) {
       message: errorMessage(result.error, "Codex device code request failed"),
     };
   }
+  if ("status" in result.value) {
+    return { ok: false, ...result.value } as const;
+  }
   const { deviceAuthId, userCode, interval } = result.value;
   return {
     ok: true,
@@ -103,7 +106,7 @@ const initializeApproval$ = command(
         ? await codexApproval(signal)
         : claudeApproval();
     if (!approval.ok) {
-      return await set(failDeviceSession$, session, approval.message, signal);
+      return await set(failDeviceSession$, session, approval, signal);
     }
     const updated = await settle(
       set(awaitDeviceApproval$, session, approval.browserUrl, {
@@ -128,7 +131,12 @@ const initializeApproval$ = command(
       return await set(
         failDeviceSession$,
         session,
-        errorMessage(updated.error, "Claude Code device auth session failed"),
+        {
+          message: errorMessage(
+            updated.error,
+            "Claude Code device auth session failed",
+          ),
+        },
         signal,
       );
     }
@@ -252,7 +260,7 @@ async function deviceGrant(
       return { status: "pending", errorMessage: null } as const;
     }
     if (result.status === "error") {
-      return { status: "failed", message: result.message } as const;
+      return { ...result, status: "failed" } as const;
     }
     return {
       status: "approved",
@@ -328,6 +336,9 @@ type Grant = Extract<
 async function exchangeGrant(grant: Grant, signal: AbortSignal) {
   if (grant.provider === "codex") {
     const tokens = await exchangeOpenAiAuthorizationCode(grant, signal);
+    if ("status" in tokens) {
+      return tokens;
+    }
     return {
       provider: grant.provider,
       rawAuthJson: authJsonFromTokens(tokens),
@@ -377,6 +388,9 @@ const importDeviceAccount$ = command(
         ),
       };
     }
+    if ("status" in tokens.value) {
+      return tokens.value;
+    }
     const imported = await settle(
       tokens.value.provider === "codex"
         ? set(importCodexAccount$, account, tokens.value.rawAuthJson, signal)
@@ -421,7 +435,7 @@ export const completeDeviceAuth$ = command(
     const grant = await deviceGrant(input, payload, signal);
     signal.throwIfAborted();
     if (grant.status === "failed") {
-      return await set(failDeviceSession$, session, grant.message, signal);
+      return await set(failDeviceSession$, session, grant, signal);
     }
     if (grant.status !== "approved") {
       return grant;
@@ -456,11 +470,11 @@ export const completeDeviceAuth$ = command(
     );
     signal.throwIfAborted();
     if ("message" in imported) {
-      return await set(failDeviceSession$, session, imported.message, signal);
+      return await set(failDeviceSession$, session, imported, signal);
     }
     if ("status" in imported) {
       const { message } = imported.body.error;
-      await set(failDeviceSession$, session, message, signal);
+      await set(failDeviceSession$, session, { message }, signal);
       if (provider === "antigravity" && imported.status === 400) {
         return { status: "session_ended", message } as const;
       }

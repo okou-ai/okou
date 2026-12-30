@@ -59,6 +59,7 @@
     <string name="settings_account_invalid_code">Check the pasted value and try again.</string>
     <string name="settings_account_expired">Sign-in expired. Start again.</string>
     <string name="settings_account_link_failed">Couldn’t connect the account. Try again.</string>
+    <string name="settings_account_region_unavailable">This subscription is unavailable in your current region.</string>
     <string name="settings_model_account_fallback">Account %1$d</string>
     <string name="settings_account_switching">Switching…</string>
     <string name="settings_account_switch_failed">Couldn’t switch accounts.</string>

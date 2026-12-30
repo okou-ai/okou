@@ -6323,6 +6323,7 @@
           "preparing": "準備中...",
           "reconnectAction": "ChatGPT を再接続する",
           "reconnectTitle": "Codex を再接続します",
+          "regionUnavailable": "現在の地域では、このサブスクリプションを利用できません。",
           "signIn": "ChatGPT でサインインする"
         },
         "planUsageNotice": "このプランで実行したタスクはプランの利用枠にカウントされ、Okou クレジットは消費しません。"

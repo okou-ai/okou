@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">請檢查貼上的內容後再試一次。</string>
     <string name="settings_account_expired">授權已過期，請重新開始。</string>
     <string name="settings_account_link_failed">無法連結帳號，請再試一次。</string>
+    <string name="settings_account_region_unavailable">你所在的地區無法使用此訂閱。</string>
     <string name="settings_model_account_fallback">帳號 %1$d</string>
     <string name="settings_account_switching">正在切換…</string>
     <string name="settings_account_switch_failed">未能切換帳號</string>

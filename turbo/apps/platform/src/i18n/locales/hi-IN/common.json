@@ -6351,6 +6351,7 @@
           "preparing": "तैयारी...",
           "reconnectAction": "ChatGPT को पुनः कनेक्ट करें",
           "reconnectTitle": "Codex को पुनः कनेक्ट करें",
+          "regionUnavailable": "आपके मौजूदा क्षेत्र में यह सदस्यता उपलब्ध नहीं है।",
           "signIn": "ChatGPT के साथ साइन इन करें"
         },
         "planUsageNotice": "इस प्लान से चलाए गए काम इसकी उपयोग सीमा में गिने जाते हैं और Okou क्रेडिट खर्च नहीं करते।"

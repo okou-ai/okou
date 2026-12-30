@@ -38,6 +38,7 @@ internal enum class LinkPhase {
     InvalidCode,
     Submitting,
     Expired,
+    UnsupportedRegion,
     Failed,
 }
 
@@ -155,7 +156,13 @@ internal class ModelAccountAccess(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 onFailure(error)
-                if (authorized()) mutable.value = start.copy(phase = LinkPhase.Failed)
+                if (authorized()) {
+                    val phase =
+                        if (error is ApiFailure.Http && error.code == "CODEX_UNSUPPORTED_REGION")
+                            LinkPhase.UnsupportedRegion
+                        else LinkPhase.Failed
+                    mutable.value = start.copy(phase = phase)
+                }
             } finally {
                 session?.let { cancelRemote(it) }
             }
