@@ -341,9 +341,9 @@ private fun ChatResourcesList(
         references?.forwarded?.takeIf {
             it.threadId != threadId &&
                 related?.failure != RelatedChatReadFailure.AccessLost &&
-                confirmedRelated?.unavailable(it.threadId) != true
+                related?.unavailable(it.threadId) != true
         }
-    val peers = remember(confirmedRelated) { confirmedRelated?.rows().orEmpty() }
+    val peers = remember(confirmedRelated, related?.unavailableIds) { related?.rows().orEmpty() }
     val relatedIds =
         remember(forwardingSource?.threadId, peers) {
             buildSet(peers.size + 1) {
@@ -476,12 +476,12 @@ private fun ChatResourcesList(
                                 forwarded?.threadId == relatedId &&
                                     relatedId in availableRelatedChats &&
                                     latestRelated.failure != RelatedChatReadFailure.AccessLost &&
-                                    latestRelated.confirmed?.unavailable(relatedId) != true
+                                    !latestRelated.unavailable(relatedId)
                             forwardedStillPresent ||
-                                latestRelated.confirmed?.rows()?.any { peer ->
+                                latestRelated.rows().any { peer ->
                                     peer.threadId in availableRelatedChats &&
                                         peer.threadId == relatedId
-                                } == true
+                                }
                         }
                         else -> true
                     }

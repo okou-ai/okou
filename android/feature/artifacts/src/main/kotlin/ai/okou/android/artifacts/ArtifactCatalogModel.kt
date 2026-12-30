@@ -252,10 +252,27 @@ private constructor(
         val requestedAtOrder: Long,
     )
 
+    private data class UnavailableRelatedPeers(
+        val created: Set<String> = emptySet(),
+        val communicating: Set<String> = emptySet(),
+    ) {
+        val all: Set<String> =
+            when {
+                created.isEmpty() -> communicating
+                communicating.isEmpty() -> created
+                else -> created + communicating
+            }
+
+        fun missingFrom(snapshot: ConfirmedRelatedChats): Boolean =
+            (snapshot.created == null && created.isNotEmpty()) ||
+                (snapshot.communicating == null && communicating.isNotEmpty())
+    }
+
     private var activeCatalogState = ArtifactCatalogState()
     private val catalogs = LinkedHashMap<ArtifactQuery, CachedCatalog>(8, 0.75f, true)
     private val relatedChatsCache = LinkedHashMap<String, ConfirmedRelatedChats>(8, 0.75f, true)
     private val deniedRelatedChats = mutableSetOf<String>()
+    private val unavailableRelatedPeers = mutableMapOf<String, UnavailableRelatedPeers>()
     private val workflowReferences = LinkedHashMap<String, ThreadWorkflowReferences>(8, 0.75f, true)
     private var workspaceWorkflows: ConfirmedWorkflowResources? = null
     private var workspaceWorkflowsConfirmedOrder = -1L
@@ -370,6 +387,7 @@ private constructor(
         catalogs.clear()
         relatedChatsCache.clear()
         deniedRelatedChats.clear()
+        unavailableRelatedPeers.clear()
         thumbnails.evictAll()
         activeCatalogState = ArtifactCatalogState()
         catalogObservers.clear { query -> ArtifactCatalogState(query = query) }
@@ -499,16 +517,20 @@ private constructor(
         if (cleared) return ArtifactCatalogState(query = query)
         val state =
             if (activeCatalogState.query == query) activeCatalogState else inactiveCatalog(query)
+        val threadId = query.chatThreadId ?: return state
         // The transcript can supply an origin even when there are no cached related rows.
-        if (query.chatThreadId !in deniedRelatedChats) return state
-        return state.copy(
-            relatedChats =
-                RelatedChatResourcesState(
-                    failure = RelatedChatReadFailure.AccessLost,
-                    checking = state.relatedChats.checking,
-                    refreshFailure = state.relatedChats.refreshFailure,
-                ),
-        )
+        if (threadId in deniedRelatedChats) {
+            return state.copy(
+                relatedChats =
+                    RelatedChatResourcesState(
+                        failure = RelatedChatReadFailure.AccessLost,
+                        checking = state.relatedChats.checking,
+                        refreshFailure = state.relatedChats.refreshFailure,
+                    ),
+            )
+        }
+        val unavailableIds = unavailableRelatedPeers[threadId]?.all ?: return state
+        return state.copy(relatedChats = state.relatedChats.copy(unavailableIds = unavailableIds))
     }
 
     private fun inactiveCatalog(query: ArtifactQuery): ArtifactCatalogState {
@@ -906,6 +928,9 @@ private constructor(
             val base = if (denied) null else previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
             if (!isAuthorized()) return@request
+            if (previous.confirmed == null && base != null) {
+                rememberUnavailableRelatedPeers(threadId, base)
+            }
             val confirmedAt = base?.oldestConfirmation
             val state =
                 RelatedChatResourcesState(
@@ -934,11 +959,22 @@ private constructor(
                             communicatingResult.getOrNull() ?: base?.communicating,
                         )
                         .takeIf { it.oldestConfirmation != null && !(denied && failed) }
+                val exclusionsChanged =
+                    if (denied && failed) false
+                    else
+                        updateUnavailableRelatedPeers(
+                            threadId,
+                            createdResult.getOrNull(),
+                            communicatingResult.getOrNull(),
+                        )
                 if (updated != null) {
                     relatedChatsCache.remember(threadId, updated, 8) {
                         catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
                     }
-                    if (updated != base) {
+                    if (
+                        updated != base &&
+                            unavailableRelatedPeers[threadId]?.missingFrom(updated) != true
+                    ) {
                         cache?.let { lease ->
                             relatedWrites.save(threadId) {
                                 lease.saveRelatedResources(threadId, updated)
@@ -952,7 +988,7 @@ private constructor(
                 if (sessionFailed) relatedRefresh.discardPending()
                 val followUpPending = relatedRefresh.hasPending
                 if (failed && followUpPending) {
-                    if (updated != null && updated != base) {
+                    if (updated != null && (updated != base || exclusionsChanged)) {
                         updateCatalog { it.copy(relatedChats = state.copy(confirmed = updated)) }
                     }
                     return@request
@@ -978,6 +1014,7 @@ private constructor(
                 currentCoroutineContext().ensureActive()
                 relatedRefresh.discardPending()
                 deniedRelatedChats.add(threadId)
+                unavailableRelatedPeers.remove(threadId)
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease ->
                     relatedWrites.withdraw(threadId) { lease.deleteRelatedResources(threadId) }
@@ -987,6 +1024,43 @@ private constructor(
                 }
             }
         }
+    }
+
+    private fun rememberUnavailableRelatedPeers(
+        threadId: String,
+        confirmed: ConfirmedRelatedChats,
+    ) {
+        val created = confirmed.created.unavailableIds()
+        val communicating = confirmed.communicating.unavailableIds()
+        if (created.isEmpty() && communicating.isEmpty()) return
+        val previous = unavailableRelatedPeers[threadId]
+        val next =
+            UnavailableRelatedPeers(
+                created = previous?.created.orEmpty() + created,
+                communicating = previous?.communicating.orEmpty() + communicating,
+            )
+        if (next != previous) unavailableRelatedPeers[threadId] = next
+    }
+
+    private fun updateUnavailableRelatedPeers(
+        threadId: String,
+        created: ConfirmedRelatedChatRead?,
+        communicating: ConfirmedRelatedChatRead?,
+    ): Boolean {
+        if (created == null && communicating == null) return false
+        val previous = unavailableRelatedPeers[threadId]
+        val nextCreated =
+            if (created != null) created.unavailableIds() else previous?.created.orEmpty()
+        val nextCommunicating =
+            if (communicating != null) communicating.unavailableIds()
+            else previous?.communicating.orEmpty()
+        val next =
+            if (nextCreated.isEmpty() && nextCommunicating.isEmpty()) null
+            else UnavailableRelatedPeers(nextCreated, nextCommunicating)
+        if (next == previous) return false
+        if (next == null) unavailableRelatedPeers.remove(threadId)
+        else unavailableRelatedPeers[threadId] = next
+        return true
     }
 
     // The two sources retry independently. A retry can cover a new invalidation for one
@@ -1688,6 +1762,10 @@ internal suspend fun <T> retryArtifactOperation(
     if (failure != null) throw failure
     return (completed ?: throw checkNotNull(lastError)).getOrThrow()
 }
+
+private fun ConfirmedRelatedChatRead?.unavailableIds(): Set<String> =
+    if (this == null || items.none { !it.available }) emptySet()
+    else buildSet { for (item in items) if (!item.available) add(item.threadId) }
 
 fun <K, V> LinkedHashMap<K, V>.peekKey(key: K): V? = entries.firstOrNull { it.key == key }?.value
 

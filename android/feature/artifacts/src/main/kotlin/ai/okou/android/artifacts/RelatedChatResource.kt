@@ -50,7 +50,17 @@ data class RelatedChatResourcesState(
     val readStart: TimeMark? = null,
     val syncingStale: Boolean = false,
     val refreshFailure: ArtifactRefreshFailure? = null,
-)
+    val unavailableIds: Set<String> = emptySet(),
+) {
+    fun unavailable(id: String): Boolean =
+        id in unavailableIds || confirmed?.unavailable(id) == true
+
+    fun rows(): List<RelatedChatResource> {
+        val rows = confirmed?.rows().orEmpty()
+        if (unavailableIds.isEmpty()) return rows
+        return rows.filter { it.threadId !in unavailableIds }
+    }
+}
 
 enum class RelatedChatReadFailure {
     Temporary,
