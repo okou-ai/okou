@@ -123,6 +123,12 @@ until explicitly stopped. This also applies if withdrawal after a transport
 failure first reveals the loss of authority. It prevents the service manager
 from restarting the old instance and displacing the new endpoint.
 
+An access check can also report `HOST_CONNECTION_INVALID` when the minimum
+Node version increases. The node revokes access immediately. If withdrawal
+confirms that the endpoint was still current and no other request reported
+lost authority, the service can restart to receive the upgrade requirement
+at registration. Otherwise it stays offline.
+
 The API excludes hosts below their product's minimum version from new
 connections. Registration and state sync return HTTP 426. A host that
 advertises `node.update.v1` can also receive `updateRequested` when renewing

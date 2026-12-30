@@ -229,6 +229,10 @@ pub(super) async fn run(
         let rotation = match result {
             Ok(End::Retry) => None,
             Ok(End::Rotate(token)) => Some(token),
+            Err(ApiError::ConnectionInvalid) => {
+                authority_loss.access_conflict(node);
+                return Err("Host access rejected. Check for a required okou-node update.".into());
+            }
             Err(error @ ApiError::UpgradeRequired { .. }) => {
                 node.revoke_all();
                 return Err(error.to_string());

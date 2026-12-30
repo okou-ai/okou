@@ -430,25 +430,21 @@ impl ApiClient {
         Ok(resp)
     }
 
-    async fn authed_post_bytes<B: Serialize>(
+    async fn post_for_endpoint<B: Serialize>(
         &self,
         url: &str,
         body: &B,
         timeout: Duration,
-    ) -> Result<(StatusCode, bytes::Bytes), ApiError> {
+    ) -> Result<reqwest::Response, ApiError> {
         let resp = self.authed_post(url, body, timeout).await?;
-        let status = resp.status();
-        let bytes = resp.bytes().await?;
-        Ok((status, bytes))
-    }
-
-    async fn authed_post_json<B: Serialize, T: for<'de> Deserialize<'de>>(
-        &self,
-        url: &str,
-        body: &B,
-        timeout: Duration,
-    ) -> Result<T, ApiError> {
-        decode_json_response(self.authed_post(url, body, timeout).await?).await
+        // State, access and withdrawal use 409 only for HOST_CONNECTION_INVALID.
+        // A broken error body must not hide a rejection during teardown.
+        match resp.status() {
+            StatusCode::UNAUTHORIZED => Err(ApiError::Unauthorized),
+            StatusCode::FORBIDDEN => Err(ApiError::Forbidden),
+            StatusCode::CONFLICT => Err(ApiError::ConnectionInvalid),
+            _ => Ok(resp),
+        }
     }
 
     pub async fn register_host(
@@ -456,8 +452,10 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/node-tunnel/v3/register", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
+        let resp = self
+            .authed_post(&url, body, Duration::from_secs(10))
+            .await?;
+        decode_json_response(resp).await
     }
 
     pub(crate) async fn publish_state(
@@ -465,8 +463,10 @@ impl ApiClient {
         body: &HostRuntimeBody,
     ) -> Result<HostStateResponse, ApiError> {
         let url = format!("{}/api/node-tunnel/v3/state", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
+        let resp = self
+            .post_for_endpoint(&url, body, Duration::from_secs(10))
+            .await?;
+        decode_json_response(resp).await
     }
 
     pub(crate) async fn realtime_token(
@@ -503,8 +503,10 @@ impl ApiClient {
             endpoint_id,
             catalog: catalog.then_some(true),
         };
-        self.authed_post_json(&url, &body, Duration::from_secs(10))
-            .await
+        let resp = self
+            .post_for_endpoint(&url, &body, Duration::from_secs(10))
+            .await?;
+        decode_json_response(resp).await
     }
 
     pub async fn stop_host(&self, connection_id: &str, endpoint_id: &str) -> Result<(), ApiError> {
@@ -513,9 +515,11 @@ impl ApiClient {
             host_id: connection_id,
             endpoint_id,
         };
-        let (status, bytes) = self
-            .authed_post_bytes(&url, &payload, Duration::from_secs(5))
+        let resp = self
+            .post_for_endpoint(&url, &payload, Duration::from_secs(5))
             .await?;
+        let status = resp.status();
+        let bytes = resp.bytes().await?;
         if status.is_success() {
             return Ok(());
         }
@@ -528,9 +532,11 @@ impl ApiClient {
             self.base_url
         );
         let payload = serde_json::json!({});
-        let (status, bytes) = self
-            .authed_post_bytes(&url, &payload, Duration::from_secs(10))
+        let resp = self
+            .authed_post(&url, &payload, Duration::from_secs(10))
             .await?;
+        let status = resp.status();
+        let bytes = resp.bytes().await?;
         if status.is_success() || status == StatusCode::UNAUTHORIZED {
             return Ok(());
         }
@@ -595,7 +601,37 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
 mod tests {
     use super::*;
     use httpmock::prelude::*;
+    use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn a_truncated_response_cannot_hide_a_rejected_withdrawal() {
+        let replies = [
+            "401 Unauthorized",
+            "403 Forbidden",
+            "409 Conflict",
+            "503 Service Unavailable",
+        ];
+        let api = RawHttpTestServer::spawn(
+            replies
+                .map(|status| {
+                    let mut bytes = json_response(status, "{}");
+                    bytes.pop();
+                    RawHttpAction::Respond(bytes)
+                })
+                .into(),
+        )
+        .await;
+        let token = TokenManager::static_token("test".into()).unwrap();
+        let client = ApiClient::with_token_manager(api.url(), Arc::new(token)).unwrap();
+        let endpoint_id = "a".repeat(64);
+        let withdraw = || client.stop_host("host", &endpoint_id);
+        assert!(matches!(withdraw().await, Err(ApiError::Unauthorized)));
+        assert!(matches!(withdraw().await, Err(ApiError::Forbidden)));
+        assert!(matches!(withdraw().await, Err(ApiError::ConnectionInvalid)));
+        assert!(matches!(withdraw().await, Err(ApiError::Transport(_))));
+        api.assert_finished().await;
+    }
 
     #[tokio::test]
     async fn host_requests_use_only_the_authority_issued_at_registration() {

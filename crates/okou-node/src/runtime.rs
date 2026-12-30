@@ -176,13 +176,32 @@ pub async fn run_node_service(
 // Presence, state publication and withdrawal can each discover a rejection.
 // Keep it for this registration even when another task ends the host first.
 #[derive(Default)]
-struct AuthorityLoss(AtomicBool);
+struct AuthorityLoss {
+    confirmed: AtomicBool,
+    access_conflict: AtomicBool,
+    withdrawn: AtomicBool,
+}
 
 impl AuthorityLoss {
     fn record(&self, node: &NodeContext) {
-        if !self.0.swap(true, Ordering::Relaxed) {
+        if !self.confirmed.swap(true, Ordering::Relaxed) {
             tracing::warn!("Device authority lost, retiring this registration");
             node.revoke_all();
+        }
+    }
+
+    fn access_conflict(&self, node: &NodeContext) {
+        self.access_conflict.store(true, Ordering::Relaxed);
+        node.revoke_all();
+    }
+
+    fn withdrawal(&self, node: &NodeContext, result: Result<(), ApiError>) {
+        match result {
+            Ok(()) => self.withdrawn.store(true, Ordering::Relaxed),
+            Err(ApiError::Unauthorized | ApiError::Forbidden | ApiError::ConnectionInvalid) => {
+                self.record(node);
+            }
+            Err(err) => tracing::warn!(error = %err, "Failed to report host stop"),
         }
     }
 
@@ -191,7 +210,12 @@ impl AuthorityLoss {
         result: Result<(), String>,
         shutdown: &CancellationToken,
     ) -> Result<(), String> {
-        if !self.0.load(Ordering::Relaxed) {
+        // v3-access also returns HOST_CONNECTION_INVALID below the minimum
+        // version. Only the current endpoint can successfully unregister.
+        // A confirmed denial from another task always takes precedence.
+        let unresolved =
+            self.access_conflict.load(Ordering::Relaxed) && !self.withdrawn.load(Ordering::Relaxed);
+        if !self.confirmed.load(Ordering::Relaxed) && !unresolved {
             return result;
         }
         // Exiting would let the service manager register over the new owner.
@@ -427,17 +451,11 @@ impl Host for Device {
             return;
         };
         tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
-        match self
+        let result = self
             .api
             .stop_host(&grant.connection_id, &grant.endpoint_id)
-            .await
-        {
-            Ok(()) => {}
-            Err(ApiError::Unauthorized | ApiError::Forbidden | ApiError::ConnectionInvalid) => {
-                self.authority_loss.record(&self.node);
-            }
-            Err(err) => tracing::warn!(error = %err, "Failed to report host stop"),
-        }
+            .await;
+        self.authority_loss.withdrawal(&self.node, result);
     }
 }
 

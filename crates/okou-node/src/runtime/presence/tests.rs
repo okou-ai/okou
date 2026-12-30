@@ -131,15 +131,18 @@ fn loopback_config(
     exchange: &RawHttpTestServer,
     listener: &TcpListener,
 ) -> SubscribeConfig {
-    let client = ApiClient::with_token_manager(
-        api.url(),
-        Arc::new(TokenManager::static_token("test".into()).unwrap()),
-    )
-    .unwrap();
-    let mut config = grant().presence_config(client);
+    let mut config = grant().presence_config(api_client(api));
     config.host = Some(listener.local_addr().unwrap().to_string());
     config.rest_host = Some(exchange.url().trim_start_matches("http://").into());
     config
+}
+
+fn api_client(api: &RawHttpTestServer) -> ApiClient {
+    ApiClient::with_token_manager(
+        api.url(),
+        Arc::new(TokenManager::static_token("test".into()).unwrap()),
+    )
+    .unwrap()
 }
 
 async fn assert_waits_for_shutdown(loss: &AuthorityLoss, result: Result<(), String>) {
@@ -212,6 +215,85 @@ async fn renewal_denial_survives_concurrent_host_teardown() {
     assert_waits_for_shutdown(&loss, Err("HTTP 503".into())).await;
     api.assert_finished().await;
     exchange.assert_finished().await;
+}
+
+#[tokio::test]
+async fn access_conflict_allows_upgrade_only_after_withdrawing_the_same_endpoint() {
+    let conflict = r#"{"error":{"code":"HOST_CONNECTION_INVALID"}}"#;
+    for (status, body) in [
+        ("200 OK", r#"{"ok":true,"hostId":"host"}"#),
+        ("409 Conflict", conflict),
+        ("503 Service Unavailable", "{}"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let grant = grant();
+        let api = RawHttpTestServer::spawn(vec![
+            response(token("old", "user", "initial")),
+            RawHttpAction::Respond(json_response("409 Conflict", conflict)),
+            RawHttpAction::Respond(json_response(status, body)),
+        ])
+        .await;
+        let exchange = RawHttpTestServer::spawn(vec![response(json!({
+            "token": "initial", "clientId": "user", "expires": 4_102_444_800_000_i64
+        }))])
+        .await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = api_client(&api);
+        let node = node(&home);
+        let loss = AuthorityLoss::default();
+        let revoked = node.session_token();
+        let stop = CancellationToken::new();
+        let work = async {
+            let mut socket = attach(&listener, "old").await;
+            receive(&mut socket, action::CLOSE).await;
+        };
+        // Exercise the access check made on attachment with an active session.
+        let handle = async |request: v3_presence::Request| {
+            if request.route == "accessChanged" {
+                client
+                    .v3_access(&grant.connection_id, &grant.endpoint_id, false)
+                    .await?;
+            }
+            Ok(())
+        };
+        let ((), result) = timeout(Duration::from_secs(10), async {
+            tokio::join!(
+                work,
+                run(
+                    &node,
+                    &loss,
+                    &stop,
+                    || loopback_config(&api, &exchange, &listener),
+                    |_| {},
+                    handle
+                )
+            )
+        })
+        .await
+        .unwrap();
+        assert!(revoked.is_cancelled());
+        let withdrawal = client
+            .stop_host(&grant.connection_id, &grant.endpoint_id)
+            .await;
+        loss.withdrawal(&node, withdrawal);
+        let requests = api.assert_finished_with_requests().await;
+        assert!(requests[1].starts_with("POST /api/computer-use/hosts/host/v3-access "));
+        assert!(requests[2].starts_with("POST /api/node-tunnel/v3/unregister "));
+        assert!(requests.iter().all(|r| r.contains(&grant.endpoint_id)));
+        exchange.assert_finished().await;
+        if status == "200 OK" {
+            let shutdown = CancellationToken::new();
+            assert!(
+                matches!(
+                    futures_util::poll!(Box::pin(loss.finish(result, &shutdown))),
+                    std::task::Poll::Ready(Err(_))
+                ),
+                "valid endpoint must return to the managed upgrade path"
+            );
+        } else {
+            assert_waits_for_shutdown(&loss, result).await;
+        }
+    }
 }
 
 async fn recover(channel: &str, id: &str, terminal: bool) {
