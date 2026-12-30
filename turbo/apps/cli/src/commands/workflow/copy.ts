@@ -15,17 +15,14 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 export const copyCommand = new Command()
   .name("copy")
   .description("Make your private copy in the current workspace")
-  .argument(
-    `<${workflowTerms.command}>`,
-    `${workflowTerms.label} ID or name to copy`,
-  )
+  .argument("<workflow>", `${workflowTerms.label} ID or name to copy`)
 
   .addHelpText(
     "after",
     `
 Examples:
-  okou ${workflowTerms.command} copy tell-a-joke
-  okou ${workflowTerms.command} copy <${workflowTerms.command}-id>`,
+  okou workflow copy tell-a-joke
+  okou workflow copy <workflow-id>`,
   )
   .action(
     withErrorHandler(async (workflowRef: string) => {
@@ -39,9 +36,7 @@ Examples:
       const existing = await existingCopy();
       if (existing) {
         console.log(`Private copy already exists: ${existing.id}`);
-        console.log(
-          `Open it: okou ${workflowTerms.command} view ${existing.id}`,
-        );
+        console.log(`Open it: okou workflow view ${existing.id}`);
         return;
       }
       const workflow = await copyWorkflow(workflowId).catch(
@@ -50,7 +45,7 @@ Examples:
             const existing = await existingCopy();
             if (existing)
               throw new Error(
-                `Private copy already exists. Open it: okou ${workflowTerms.command} view ${existing.id}`,
+                `Private copy already exists. Open it: okou workflow view ${existing.id}`,
               );
           }
           throw error;
@@ -81,6 +76,6 @@ Examples:
         printWorkflowAutomationsTable(automations);
       }
       console.log();
-      console.log(`View it: okou ${workflowTerms.command} view ${workflow.id}`);
+      console.log(`View it: okou workflow view ${workflow.id}`);
     }),
   );

@@ -8,14 +8,14 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 export const viewCommand = new Command()
   .name("view")
   .description(`View a ${workflowTerms.noun}`)
-  .argument(`<${workflowTerms.command}>`, `${workflowTerms.label} ID or name`)
+  .argument("<workflow>", `${workflowTerms.label} ID or name`)
 
   .addHelpText(
     "after",
     `
 Examples:
-  okou ${workflowTerms.command} view tell-a-joke
-  okou ${workflowTerms.command} view <${workflowTerms.command}-id>`,
+  okou workflow view tell-a-joke
+  okou workflow view <workflow-id>`,
   )
   .action(
     withErrorHandler(async (workflowRef: string) => {

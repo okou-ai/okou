@@ -13,7 +13,7 @@ export const listCommand = new Command()
     "after",
     `
 Examples:
-  okou ${workflowTerms.command} list`,
+  okou workflow list`,
   )
   .action(
     withErrorHandler(async () => {
@@ -23,7 +23,7 @@ Examples:
         console.log(chalk.dim(`No ${workflowTerms.noun}s found`));
         console.log(
           chalk.dim(
-            `  Create one with: okou ${workflowTerms.command} create <name> --instruction <text>`,
+            "  Create one with: okou workflow create <name> --instruction <text>",
           ),
         );
         return;

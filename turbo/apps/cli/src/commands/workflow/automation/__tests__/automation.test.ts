@@ -1575,7 +1575,7 @@ describe("okou workflow automation commands", () => {
       expect(helpOutput).toContain("google-meet-transcript-generated");
       expect(helpOutput).toContain("--form-url <url>");
       expect(helpOutput).toContain(
-        "okou workflow automation add triage google-forms-response-submitted",
+        "okou workflow trigger add triage google-forms-response-submitted",
       );
       expect(helpOutput).toContain(
         "okou workflow automation add meeting-notes google-meet-transcript-generated",

@@ -15,7 +15,7 @@ function visibilityCommand(visibility: "public" | "private") {
         ? `Share your ${workflowTerms.noun} with the workspace`
         : `Make your shared ${workflowTerms.noun} private`,
     )
-    .argument(`<${workflowTerms.command}>`, `${workflowTerms.label} ID or name`)
+    .argument("<workflow>", `${workflowTerms.label} ID or name`)
     .action(
       withErrorHandler(
         async (ref: string, options: { role?: "viewer" | "editor" }) => {
@@ -28,16 +28,14 @@ function visibilityCommand(visibility: "public" | "private") {
             console.log(
               `${workflowTerms.label} is shared with workspace ${access.organizationRole}s`,
             );
-            console.log(`View it: okou ${workflowTerms.command} view ${id}`);
+            console.log(`View it: okou workflow view ${id}`);
             return;
           }
           const workflow = await setWorkflowVisibility(id, visibility);
           console.log(
             `${workflowTerms.label} "${workflow.name}" is now ${workflow.visibility}`,
           );
-          console.log(
-            `View it: okou ${workflowTerms.command} view ${workflow.id}`,
-          );
+          console.log(`View it: okou workflow view ${workflow.id}`);
         },
       ),
     );

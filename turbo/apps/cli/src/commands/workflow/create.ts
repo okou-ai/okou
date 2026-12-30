@@ -35,10 +35,10 @@ export const createCommand = new Command()
     "after",
     `
 Examples:
-  okou ${workflowTerms.command} create my-${workflowTerms.command} --instruction "Summarize the inbox"
-  okou ${workflowTerms.command} create my-${workflowTerms.command} --instruction-file ./instruction.md
-  okou ${workflowTerms.command} create my-${workflowTerms.command} --instruction "Do things" --dir ./${workflowTerms.command}s/my-${workflowTerms.command}/files/
-  okou ${workflowTerms.command} create shared-${workflowTerms.command} --instruction "Shared logic" --public
+  okou workflow create my-workflow --instruction "Summarize the inbox"
+  okou workflow create my-workflow --instruction-file ./instruction.md
+  okou workflow create my-workflow --instruction "Do things" --dir ./workflows/my-workflow/files/
+  okou workflow create shared-workflow --instruction "Shared logic" --public
 
 Notes:
   - ${workflowTerms.label} names resolve in the current workspace
@@ -46,7 +46,7 @@ Notes:
   - --dir uploads supplementary files only; any SKILL.md is rejected
   - This command persists the ${workflowTerms.noun} through the API. Local /home/user/.agents/skills folders are runtime-only and will not sync back
   - New ${workflowTerms.noun}s are private by default
-  - Make a private copy: okou ${workflowTerms.command} copy <${workflowTerms.command}-id>`,
+  - Make a private copy: okou workflow copy <workflow-id>`,
   )
   .action(
     withErrorHandler(
@@ -105,9 +105,7 @@ Notes:
           console.log(`  Description:  ${workflow.description}`);
         }
         console.log();
-        console.log(
-          `View it: okou ${workflowTerms.command} view ${workflow.id}`,
-        );
+        console.log(`View it: okou workflow view ${workflow.id}`);
       },
     ),
   );
