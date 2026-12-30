@@ -5,6 +5,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,31 +29,72 @@ fun SettingsPage(
     progress: @Composable () -> Unit = {},
     content: @Composable ColumnScope.(viewportHeight: Dp) -> Unit,
 ) {
+    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
+        val viewportHeight =
+            (maxHeight - topPadding - SettingsBottomPadding - bottomInset.height).coerceAtLeast(
+                0.dp,
+            )
+        SettingsPageColumn(
+            Modifier.topScrollEdge(LocalOkouColors.current.groupedBackground) { scroll.value }
+                .verticalScroll(scroll)
+                .pageBottomInset()
+                .padding(
+                    start = sideInset,
+                    end = sideInset,
+                    top = topPadding,
+                    bottom = SettingsBottomPadding,
+                )
+                .widthIn(max = SettingsMaxWidth),
+        ) {
+            content(viewportHeight)
+        }
+    }
+}
+
+@Composable
+fun LazySettingsPage(
+    state: LazyListState,
+    progress: @Composable () -> Unit = {},
+    content: LazyListScope.() -> Unit,
+) {
+    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
+        val cardWidth = (maxWidth - sideInset * 2).coerceIn(0.dp, SettingsMaxWidth)
+        ProvideDetailsCardWidth(cardWidth) {
+            LazyColumn(
+                modifier =
+                    Modifier.widthIn(max = SettingsMaxWidth + sideInset * 2)
+                        .fillMaxSize()
+                        .topScrollEdge(LocalOkouColors.current.groupedBackground, state),
+                state = state,
+                contentPadding =
+                    bottomInset.contentPadding(
+                        top = topPadding,
+                        bottom = SettingsBottomPadding,
+                        horizontal = sideInset,
+                    ),
+                content = content,
+            )
+        }
+    }
+}
+
+private val SettingsBottomPadding = 32.dp
+private val SettingsMaxWidth = 720.dp
+
+@Composable
+private fun SettingsPageFrame(
+    progress: @Composable () -> Unit,
+    content: @Composable BoxWithConstraintsScope.(Dp, Dp, PageBottomInset) -> Unit,
+) {
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
     val bottomInset = rememberPageBottomInset()
     Column(Modifier.fillMaxSize().imePadding().then(bottomInset.modifier)) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val topPadding = if (wide) 24.dp else 12.dp
-            val bottomPadding = 32.dp
             // iOS inset-grouped cards sit 16 dp from a phone's edges; wider windows keep 24 dp.
             val sideInset = if (wide) OkouControl.pageInsetWide else OkouControl.pageInset
-            val viewportHeight =
-                (maxHeight - topPadding - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
-            SettingsPageColumn(
-                Modifier.topScrollEdge(LocalOkouColors.current.groupedBackground) { scroll.value }
-                    .verticalScroll(scroll)
-                    .pageBottomInset()
-                    .padding(
-                        start = sideInset,
-                        end = sideInset,
-                        top = topPadding,
-                        bottom = bottomPadding,
-                    )
-                    .widthIn(max = 720.dp),
-            ) {
-                content(viewportHeight)
-            }
+            content(sideInset, topPadding, bottomInset)
             progress()
         }
     }

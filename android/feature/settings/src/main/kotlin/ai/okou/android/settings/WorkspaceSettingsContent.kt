@@ -5,6 +5,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsPage
 import ai.okou.android.SettingsPageColumn
 import ai.okou.android.SettingsRow
 import ai.okou.android.core.ui.R as UiR
@@ -36,7 +37,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -81,9 +81,9 @@ fun SettingsPageActions(
 }
 
 @Composable
-fun ColumnScope.WorkspaceSettingsContent(
+fun WorkspaceSettingsContent(
     destination: SettingsDestination,
-    viewportHeight: Dp,
+    progress: @Composable () -> Unit,
     scroll: ScrollState,
     settings: WorkspaceSettingsModel?,
     defaultModel: DefaultModelSettings?,
@@ -161,157 +161,164 @@ fun ColumnScope.WorkspaceSettingsContent(
                     .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
         }
     }
-    if (pages.showReadFailure(destination)) {
-        ContentReadFailure(
-            UiR.string.chat_list_first_load_failed,
-            Modifier.fillMaxWidth().heightIn(min = viewportHeight),
+    val readFailure = pages.showReadFailure(destination)
+    if (destination == SettingsDestination.CreditUsage && !readFailure) {
+        val openUsageChatScope = rememberCoroutineScope()
+        val openUsageChatJob = remember { arrayOfNulls<Job>(1) }
+        CreditUsagePage(
+            workspaceName = workspaceName,
+            model = settings?.creditUsage,
+            timezone = confirmedTimezone,
+            showTeamTab = creditState?.showWorkspaceCredits == true,
+            orgMembers = creditState?.orgMembers?.value.orEmpty(),
+            progress = progress,
+            onOpenChat = { threadId ->
+                openUsageChatJob[0]?.cancel()
+                openUsageChatJob[0] = openUsageChatScope.launch {
+                    openChat(threadId)?.let { snackbar.showFeedbackFailure(it) }
+                }
+            },
+            startupReadFailed = startupReadFailed,
         )
         return
     }
-    when (destination) {
-        SettingsDestination.Account,
-        SettingsDestination.OpenSourceLicenses,
-        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns these pages.
-        SettingsDestination.ModelAccounts,
-        SettingsDestination.CreditBalance,
-        SettingsDestination.MemberCreditBalances ->
-            SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
-                WorkspaceSettingsDataPage(
-                    destination = destination,
-                    workspace = workspaceName,
-                    model = settings,
-                    viewportHeight = viewportHeight,
-                    actionsEnabled = actionsEnabled,
-                    startupReadFailed = startupReadFailed,
-                    onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
-                    rowFocusModifier = ::focusFor,
-                )
-            }
-        SettingsDestination.CreditUsage -> {
-            val openUsageChatScope = rememberCoroutineScope()
-            val openUsageChatJob = remember { arrayOfNulls<Job>(1) }
-            CreditUsagePage(
-                workspaceName = workspaceName,
-                model = settings?.creditUsage,
-                timezone = confirmedTimezone,
-                showTeamTab = creditState?.showWorkspaceCredits == true,
-                orgMembers = creditState?.orgMembers?.value.orEmpty(),
-                scroll = scroll,
-                onOpenChat = { threadId ->
-                    openUsageChatJob[0]?.cancel()
-                    openUsageChatJob[0] = openUsageChatScope.launch {
-                        openChat(threadId)?.let { snackbar.showFeedbackFailure(it) }
-                    }
-                },
-                startupReadFailed = startupReadFailed,
+    SettingsPage(scroll, progress) { viewportHeight ->
+        if (readFailure) {
+            ContentReadFailure(
+                UiR.string.chat_list_first_load_failed,
+                Modifier.fillMaxWidth().heightIn(min = viewportHeight),
             )
+            return@SettingsPage
         }
-        SettingsDestination.ModelUsage -> {
-            if (redirect == null) {
-                ModelUsagePage(
-                    workspaceName = workspaceName,
-                    model = settings?.modelUsage?.takeIf { pages.showModelUsage },
-                    timezone = confirmedTimezone,
-                    startupReadFailed = startupReadFailed,
-                )
-            }
-        }
-        SettingsDestination.DeveloperOptions -> {
-            if (pages.showDeveloperOptions) {
-                DeveloperOptionsPage(
-                    snackbar,
-                    preferences = preferences,
-                    pushDiagnostics = pushDiagnostics,
-                    featureSwitches = {
-                        SettingsGroup {
-                            SettingsRow(
-                                stringResource(R.string.settings_feature_switches),
-                                leading = null,
-                                modifier = focusFor(SettingsDestination.FeatureSwitches),
-                                onClick = { openPage(SettingsDestination.FeatureSwitches) },
-                            )
-                        }
-                    },
-                )
-            } else if (redirect == null) {
-                if (startupReadFailed) SettingsReadError()
-                else {
-                    DeveloperOptionsPlaceholder(
-                        visible =
-                            rememberContentPresentationSkeleton(
-                                settingsState?.conversationOptions?.initialReadStartedAt,
-                                preparing = true,
-                            ),
+        when (destination) {
+            SettingsDestination.Account,
+            SettingsDestination.OpenSourceLicenses,
+            SettingsDestination.OpenSourceLicenseDetail,
+            SettingsDestination.CreditUsage -> Unit // These pages own their scroll container.
+            SettingsDestination.ModelAccounts,
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances ->
+                SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
+                    WorkspaceSettingsDataPage(
+                        destination = destination,
+                        workspace = workspaceName,
+                        model = settings,
+                        viewportHeight = viewportHeight,
+                        actionsEnabled = actionsEnabled,
+                        startupReadFailed = startupReadFailed,
+                        onOpenMemberBalances = {
+                            openPage(SettingsDestination.MemberCreditBalances)
+                        },
+                        rowFocusModifier = ::focusFor,
+                    )
+                }
+            SettingsDestination.ModelUsage -> {
+                if (redirect == null) {
+                    ModelUsagePage(
+                        workspaceName = workspaceName,
+                        model = settings?.modelUsage?.takeIf { pages.showModelUsage },
+                        timezone = confirmedTimezone,
+                        startupReadFailed = startupReadFailed,
                     )
                 }
             }
-        }
-        SettingsDestination.FeatureSwitches -> {
-            if (redirect == null) {
-                FeatureSwitchPage(
-                    settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
-                    actionsEnabled,
-                    viewportHeight,
-                    startupReadFailed = startupReadFailed,
-                )
-            }
-        }
-        SettingsDestination.BuiltInTools ->
-            BuiltInToolsPage(
-                workspaceName,
-                tools,
-                snackbar,
-                actionsEnabled = actionsEnabled,
-                startupReadFailed = startupReadFailed,
-                onFeedbackInOverlay = onFeedbackInOverlay,
-            )
-        SettingsDestination.ProactiveServices ->
-            ProactiveSettingsPage(
-                workspaceName,
-                proactive,
-                preferences,
-                actionsEnabled,
-                startupReadFailed,
-            )
-        SettingsDestination.Overview,
-        SettingsDestination.Instructions -> {
-            SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
-                SettingsOverview(
-                    slots = overview,
-                    pages = pages,
-                    defaultModel = defaultModel,
-                    preferences = preferences,
-                    cachedPreferences = cachedPreferences,
-                    snackbar = snackbar,
-                    onFeedbackInOverlay = onFeedbackInOverlay,
-                    modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
-                    focusFor = ::focusFor,
-                    openPage = ::openPage,
-                    emailUpdates = {
-                        EmailSubscriptionSetting(
-                            settings?.emailSubscription,
-                            modifier =
-                                Modifier.focusRequester(emailFocus).onFocusChanged {
-                                    emailFocused = it.isFocused
-                                },
-                            actionsEnabled = actionsEnabled,
-                            startupReadFailed = startupReadFailed,
-                            openAccount = {
-                                if (emailFocused) focusManager.clearFocus()
-                                returnFocus.openedAccountFromEmail()
-                                open(SettingsDestination.Account)
-                            },
+            SettingsDestination.DeveloperOptions -> {
+                if (pages.showDeveloperOptions) {
+                    DeveloperOptionsPage(
+                        snackbar,
+                        preferences = preferences,
+                        pushDiagnostics = pushDiagnostics,
+                        featureSwitches = {
+                            SettingsGroup {
+                                SettingsRow(
+                                    stringResource(R.string.settings_feature_switches),
+                                    leading = null,
+                                    modifier = focusFor(SettingsDestination.FeatureSwitches),
+                                    onClick = { openPage(SettingsDestination.FeatureSwitches) },
+                                )
+                            }
+                        },
+                    )
+                } else if (redirect == null) {
+                    if (startupReadFailed) SettingsReadError()
+                    else {
+                        DeveloperOptionsPlaceholder(
+                            visible =
+                                rememberContentPresentationSkeleton(
+                                    settingsState?.conversationOptions?.initialReadStartedAt,
+                                    preparing = true,
+                                ),
                         )
-                    },
-                )
+                    }
+                }
             }
-            if (destination == SettingsDestination.Instructions) {
-                PersonalInstructionsSettings(
-                    instructions,
-                    close,
+            SettingsDestination.FeatureSwitches -> {
+                if (redirect == null) {
+                    FeatureSwitchPage(
+                        settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
+                        actionsEnabled,
+                        viewportHeight,
+                        startupReadFailed = startupReadFailed,
+                    )
+                }
+            }
+            SettingsDestination.BuiltInTools ->
+                BuiltInToolsPage(
+                    workspaceName,
+                    tools,
+                    snackbar,
                     actionsEnabled = actionsEnabled,
                     startupReadFailed = startupReadFailed,
+                    onFeedbackInOverlay = onFeedbackInOverlay,
                 )
+            SettingsDestination.ProactiveServices ->
+                ProactiveSettingsPage(
+                    workspaceName,
+                    proactive,
+                    preferences,
+                    actionsEnabled,
+                    startupReadFailed,
+                )
+            SettingsDestination.Overview,
+            SettingsDestination.Instructions -> {
+                SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
+                    SettingsOverview(
+                        slots = overview,
+                        pages = pages,
+                        defaultModel = defaultModel,
+                        preferences = preferences,
+                        cachedPreferences = cachedPreferences,
+                        snackbar = snackbar,
+                        onFeedbackInOverlay = onFeedbackInOverlay,
+                        modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
+                        focusFor = ::focusFor,
+                        openPage = ::openPage,
+                        emailUpdates = {
+                            EmailSubscriptionSetting(
+                                settings?.emailSubscription,
+                                modifier =
+                                    Modifier.focusRequester(emailFocus).onFocusChanged {
+                                        emailFocused = it.isFocused
+                                    },
+                                actionsEnabled = actionsEnabled,
+                                startupReadFailed = startupReadFailed,
+                                openAccount = {
+                                    if (emailFocused) focusManager.clearFocus()
+                                    returnFocus.openedAccountFromEmail()
+                                    open(SettingsDestination.Account)
+                                },
+                            )
+                        },
+                    )
+                }
+                if (destination == SettingsDestination.Instructions) {
+                    PersonalInstructionsSettings(
+                        instructions,
+                        close,
+                        actionsEnabled = actionsEnabled,
+                        startupReadFailed = startupReadFailed,
+                    )
+                }
             }
         }
     }

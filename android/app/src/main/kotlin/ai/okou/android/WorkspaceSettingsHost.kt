@@ -35,7 +35,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -60,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -90,9 +88,9 @@ internal fun WorkspaceSettingsTopBar(
 
 internal typealias SettingsPageContent =
     @Composable
-    ColumnScope.(
+    (
         SettingsDestination,
-        viewportHeight: Dp,
+        progress: @Composable () -> Unit,
         scroll: ScrollState,
         open: (SettingsDestination) -> Unit,
         close: () -> Unit,
@@ -152,16 +150,14 @@ internal fun WorkspaceSettingsScreenHost(
                 }
             }
             else ->
-                SettingsPage(scroll, progress = { settingsProgress(destination) }) { viewport ->
-                    settingsContent(
-                        destination,
-                        viewport,
-                        scroll,
-                        state.actions::openSettingsPage,
-                        onBack,
-                        state.conversationActions::openUsageChat,
-                    )
-                }
+                settingsContent(
+                    destination,
+                    { settingsProgress(destination) },
+                    scroll,
+                    state.actions::openSettingsPage,
+                    onBack,
+                    state.conversationActions::openUsageChat,
+                )
         }
     }
 }
