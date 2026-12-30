@@ -372,6 +372,59 @@ test(
       },
     );
     await t.test(
+      "select transparent radios only through their own hit area with a visible label",
+      async () => {
+        await page.route("https://shop.test/delivery", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<style>input { opacity: 0; width: 40px; height: 40px }</style>
+              <form>
+                <input type="radio" name="delivery" id="pickup" checked>
+                <label for="pickup">Pickup</label>
+                <input type="radio" name="delivery" id="ship">
+                <label for="ship"><span>Ship</span></label>
+                <input type="radio" name="delivery" aria-label="Unlabeled">
+                <input type="radio" name="delivery" id="hidden">
+                <label for="hidden" style="opacity:0">Hidden</label>
+                <label><input type="radio" name="delivery" style="pointer-events:none">Pass through</label>
+                <label><input type="radio" name="delivery" disabled>Disabled</label>
+                <label><input type="checkbox">Insurance</label>
+                <label>Note<textarea></textarea></label>
+              </form>
+              <script>
+                document.onclick = e => document.title += e.target.id + "!";
+                document.querySelector("textarea").onblur = () => {
+                  document.querySelector("label[for=ship]").hidden = true;
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/delivery");
+        snapshot = await cli("snapshot", "-i");
+        await cli("check", ref("Ship"));
+        await cli("check", ref("Ship"));
+        assert.equal(await page.getByLabel("Ship").isChecked(), true);
+        assert.equal(await page.getByLabel("Pickup").isChecked(), false);
+        await cli("click", ref("Pickup"));
+        for (const name of [
+          "Unlabeled",
+          "Hidden",
+          "Pass through",
+          "Disabled",
+          "Insurance",
+        ])
+          await assert.rejects(cli("check", ref(name)));
+        await cli("type", ref("Note"), "Leave at door");
+        await assert.rejects(cli("check", ref("Ship")), /Click blocked/);
+        assert.equal(
+          await page.getByText("Ship", { exact: true }).isVisible(),
+          false,
+        );
+        assert.equal(await page.getByLabel("Pickup").isChecked(), true);
+        assert.equal(await page.title(), "ship!pickup!");
+      },
+    );
+    await t.test(
       "use the file chooser opened by one click among identical inputs",
       async () => {
         await page.route("https://shop.test/receipts", (route) =>

@@ -159,13 +159,11 @@ export function point() {
     inline: "nearest",
   });
   const rect = this.getBoundingClientRect();
-  const style = getComputedStyle(this);
   const unavailable =
     this.matches(":disabled,[aria-disabled=true]") ||
     !rect.width ||
     !rect.height ||
-    style.visibility !== "visible" ||
-    Number(style.opacity) === 0;
+    getComputedStyle(this).visibility !== "visible";
   return {
     connected: true,
     x: rect.x + rect.width / 2,
