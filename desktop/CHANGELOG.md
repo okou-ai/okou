@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.68.0](https://github.com/okou-ai/okou/compare/desktop-v1.67.4...desktop-v1.68.0) (2026-12-30)
+
+
+### Features
+
+* **desktop:** surface sign-up and offer local Mac setup during onboarding ([#61394](https://github.com/okou-ai/okou/issues/61394)) ([637016e](https://github.com/okou-ai/okou/commit/637016e149d607402c783319aaa9aefc3a441719))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.67.4](https://github.com/okou-ai/okou/compare/desktop-v1.67.3...desktop-v1.67.4) (2026-12-30)
 
 

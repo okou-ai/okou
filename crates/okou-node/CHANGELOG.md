@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.4](https://github.com/okou-ai/okou/compare/okou-node-v1.56.3...okou-node-v1.56.4) (2026-12-30)
+
+
+### Refactoring
+
+* **okou-node:** remove legacy iroh key cleanup at startup ([#61354](https://github.com/okou-ai/okou/issues/61354)) ([08e01e9](https://github.com/okou-ai/okou/commit/08e01e935db00fbd6422fec0a725a69c7d3142a8))
+
 ## [1.56.3](https://github.com/okou-ai/okou/compare/okou-node-v1.56.2...okou-node-v1.56.3) (2026-12-30)
 
 
