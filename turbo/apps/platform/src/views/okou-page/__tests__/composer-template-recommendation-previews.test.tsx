@@ -1,5 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
+import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
@@ -324,7 +324,7 @@ test("The Document card opens a report preview that can be dismissed, reopened a
   );
 });
 
-const site = WEBSITE_TEMPLATE_ITEMS[0];
+const site = findWebsiteTemplateItem("beauty-mistgallery")!;
 const siteExampleTitle = "Beauty collection";
 async function website() {
   const sent = captureTemplateSubmission(context);

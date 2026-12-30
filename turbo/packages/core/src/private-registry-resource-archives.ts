@@ -85,6 +85,26 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
     "f7d18cf4c2fb93c2f67a24981a8f015c5f4b86022e55584de4562420baf919e6",
   "template:saas-glassline":
     "7fcd6ec935ad06d3ab02064cbf747fea94e02604ff4a427e80f2ee19a14dce60",
+  "template:beauty-pleat":
+    "cf24d9b0288fbf8c53c0a4bfb8412f6fa620d5c676c05dba05a193ec5073e312",
+  "template:consumer-penumbra":
+    "da62ede8c79e4430ef63d155f35f6d0f19c6f459c358cff14452022fd639e551",
+  "template:creator-overprint":
+    "dfa41064964afe9f7f55b35b3bd923fc4a56f26780f0cb05a3d04fa3d3926d63",
+  "template:health-cadence":
+    "22bde70066e1bf94ba86ebd94c2c17d9a5869f45fa900fbc4ac463bf787dadef",
+  "template:hotel-nocturne":
+    "05efd893f6313545c8cb746d3a817ab5c7bd40e76944c314c310a90c489e1464",
+  "template:realestate-loomlight":
+    "8537b5fc83310d50b0d2c085eded488f6d2e9d794ea6238ea8148a697d09be10",
+  "template:realestate-sunprint":
+    "bf811b3705e4466436a4d14213b5e26dbdbff3a645f6ffbee6b6bdda582da3bc",
+  "template:restaurant-tideglass":
+    "3658891b48d59337df3325a98d37f14387eb7f379e4afc3d7c33db9f4191e2d9",
+  "template:saas-beamline":
+    "f856c3f90914481a7d8413206be41d578c26d980bd58a18863b0d913cf0e7c8a",
+  "template:saas-sounding":
+    "807e296cff55ed012f96130d7e30d58ac939ca4b0f44c80b4004f0a11436aa7c",
   "template:beauty-mistgallery":
     "bd9a86a6db4f1bdb84339559d6bba7fc2202a88d87dea701e802e3350057e380",
   "template:consumer-limelight":

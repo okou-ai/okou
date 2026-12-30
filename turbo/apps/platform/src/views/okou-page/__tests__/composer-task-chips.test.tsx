@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -198,9 +199,11 @@ test("composer-task-chips-012 Website presents the full recommendation shelf and
     return /^Use template /i.test(button.getAttribute("aria-label") ?? "");
   });
   expect(choices.length).toBeGreaterThan(5);
-  const choice = choices[4]!;
-  click(choice);
-  await expectInlineTemplateInComposer("Posterfield");
+  const choiceIndex = 4;
+  click(choices[choiceIndex]!);
+  await expectInlineTemplateInComposer(
+    WEBSITE_TEMPLATE_ITEMS[choiceIndex]!.title,
+  );
   expect(editor).toHaveTextContent(draft);
 });
 test("composer-task-chips-015 Advanced workflows keeps nine ordered recommendations beside the unsent draft", async () => {

@@ -11,6 +11,16 @@ import {
 } from "../resource-registry";
 
 const EXPECTED_WEBSITE_TEMPLATE_IDS = [
+  "website-template:beauty-pleat",
+  "website-template:consumer-penumbra",
+  "website-template:creator-overprint",
+  "website-template:health-cadence",
+  "website-template:hotel-nocturne",
+  "website-template:realestate-loomlight",
+  "website-template:realestate-sunprint",
+  "website-template:restaurant-tideglass",
+  "website-template:saas-beamline",
+  "website-template:saas-sounding",
   "website-template:beauty-mistgallery",
   "website-template:consumer-limelight",
   "website-template:creative-driftwall",
@@ -120,6 +130,26 @@ const EXPECTED_WEBSITE_TEMPLATE_SHA256: Record<string, string> = {
     "071c9b9142b93e3d701d77d22431fa02d269df6a51f5ddf1780fc404998e3293",
   "saas-glassline":
     "e67b58084e421d369654303391bc2e6a59a51a67223fd6516f84ff8737391cec",
+  "beauty-pleat":
+    "ff6c1a57bcb91ef736c598a12ffe79c0af876f9cb8f0ae240efe04e55fadd17b",
+  "consumer-penumbra":
+    "a3799e0b47e940cda8bb48245dea094947b1d5b5d1bd60f1984a487467597867",
+  "creator-overprint":
+    "f91f22c184eca0ce68421c7eff18455caf093d83cbe887ce03d8d17f3311d5a6",
+  "health-cadence":
+    "0504cae4b96088c2a7ca15e94ad140fea5ccad21f9d53426a543f7029047a8b5",
+  "hotel-nocturne":
+    "492944c544f96d3837ff4bd1e13d0b7a4c2fbf7a3dce1a1ac1ea43a2441c5d0d",
+  "realestate-loomlight":
+    "198343b3b95f5f364363270b2c32f007b2f7a1ed73f33f745612a743b98d75c4",
+  "realestate-sunprint":
+    "16c2472fd9886edc2ca4d10e7451e67984164799174387fce9cb371dc32e90f6",
+  "restaurant-tideglass":
+    "900a717df80d52e9513f150be3e01ea84df88fc34c76d41cb019bcefd44a9ebc",
+  "saas-beamline":
+    "fa74ae4068f63f5a2073cde608fdab37883ed273399f9e911211363e2bab11f8",
+  "saas-sounding":
+    "7809db4525f9c29e723ad733188e6531224cb8654201c0b9bae5080262e7d213",
   "beauty-mistgallery":
     "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
   "consumer-limelight":
@@ -183,12 +213,16 @@ describe("website template items", () => {
 
     const item = WEBSITE_TEMPLATE_ITEMS[0]!;
     expect(item).toMatchObject({
-      id: "website-template:beauty-mistgallery",
-      slug: "beauty-mistgallery",
-      title: "Mist Gallery",
-      templateId: "template:beauty-mistgallery",
+      id: "website-template:beauty-pleat",
+      slug: "beauty-pleat",
+      title: "Pleat",
+      templateId: "template:beauty-pleat",
+      previewUrl:
+        "https://static.vm0.io/vm0/artifact-templates/website/beauty-pleat-3071e71ff5/index.html",
+      previewVideoUrl:
+        "https://static.vm0.io/vm0/artifact-templates/website/motion/beauty-pleat-8600640532ae.mp4",
       previewImageUrl:
-        "https://static.vm0.io/vm0/artifact-templates/website/beauty-mistgallery-7dc6065561/beauty-mistgallery-preview-960x540.webp",
+        "https://static.vm0.io/vm0/artifact-templates/website/beauty-pleat-3071e71ff5/beauty-pleat-preview-960x540.webp",
     });
   });
 
