@@ -24,12 +24,7 @@ import org.junit.*
 import org.robolectric.annotation.*
 
 internal fun elicitationFixtureRequest(fields: String = "", required: String = "") =
-    (classifyConversationActionUrl(
-            elicitationFixtureLink(fields, required),
-            ActionContext(CHAT_PERSONAL),
-        )
-            as ConversationActionBlock.Elicitation)
-        .request
+    elicitationModelRequest(ordinaryFormPayload(fields, required))
 
 internal fun memberConfirmationFixtureLink(
     payload: String = """{"v":1,"confirmation":"member"}""",
@@ -39,13 +34,7 @@ internal fun memberConfirmationFixtureLink(
 internal fun memberConfirmationFixtureRequest(
     payload: String = """{"v":1,"confirmation":"member"}""",
     thread: String = CHAT_PERSONAL,
-): ElicitationActionRequest =
-    (classifyConversationActionUrl(
-            memberConfirmationFixtureLink(payload, thread),
-            ActionContext(thread),
-        )
-            as ConversationActionBlock.Elicitation)
-        .request
+): ElicitationActionRequest = elicitationModelRequest(payload, thread)
 
 internal fun optionsFixtureRequest(
     payload: String = optionsFixturePayload(),

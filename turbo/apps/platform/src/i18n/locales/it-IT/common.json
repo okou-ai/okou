@@ -817,24 +817,8 @@
     "toggleTheme": "Cambia tema"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "Impossibile continuare.",
-      "allow": "Consenti",
-      "cardDescription": "Usa un browser cloud per questa chat. Questo disconnette Computer Use.",
-      "cardTitle": "Consentire a Okou di usare un browser cloud?",
-      "description": "{{assistantName}} condivide lo stato di accesso ai siti web tra le chat. Ogni chat ha una propria finestra del browser con le relative schede. L'attivazione del browser disconnette Computer Use per questa chat.",
-      "enable": "Abilita per questo thread",
-      "enabled": "Browser cloud abilitato",
-      "linkExpires": "Il collegamento scade {{date}}.",
-      "title": "Abilita il browser cloud",
-      "unavailableDescription": "Questo collegamento di autorizzazione del browser cloud non è valido, è scaduto o non è disponibile per questa area di lavoro.",
-      "unavailableTitle": "Collegamento di autorizzazione non disponibile"
-    },
-    "callbackFailed": "Accesso abilitato, ma non è stato possibile continuare la conversazione. Riprova.",
     "permission": {
-      "confirm": "Conferma",
       "duration": "Durata",
-      "durationLabel": "Durata del permesso",
       "durationOptions": {
         "always": "Sempre",
         "oneHour": "1 ora",
@@ -842,13 +826,6 @@
         "twoHours": "2 ore"
       },
       "errors": {
-        "loadGrants": "Impossibile caricare le concessioni di autorizzazioni",
-        "loadMember": "Impossibile caricare il membro dello spazio di lavoro.",
-        "loadMetadata": "Impossibile caricare i metadati delle autorizzazioni",
-        "missingPermission": "Autorizzazione mancante nei parametri dell'URL",
-        "unknownAction": "Azione di autorizzazione sconosciuta: {{action}}",
-        "unknownConnector": "Connettore sconosciuto: {{connector}}",
-        "unknownPermission": "Autorizzazione sconosciuta: {{permission}}",
         "updateFailed": "Impossibile aggiornare le autorizzazioni"
       },
       "expiration": {
@@ -862,47 +839,12 @@
         "lessThanHour": "Scade in meno di 1 ora",
         "lessThanHourShort": "<1 ora",
         "prefix": "Scade tra "
-      },
-      "greeting": "Ehi {{userName}}, stai aggiornando le tue autorizzazioni per {{targetName}}.",
-      "result": {
-        "alreadyAllowedDescription": "La concessione dell'autorizzazione del connettore è già consentita",
-        "alreadyAllowedTitle": "Già consentito",
-        "alreadyDeniedDescription": "La concessione dell'autorizzazione al connettore è già stata negata",
-        "alreadyDeniedTitle": "Già negato",
-        "deniedDescription": "La concessione dell'autorizzazione al connettore è stata negata",
-        "deniedTitle": "Autorizzazioni negate",
-        "updatedDescription": "La concessione dell'autorizzazione del connettore è stata aggiornata",
-        "updatedTitle": "Autorizzazioni aggiornate"
-      },
-      "saving": "Salvataggio...",
-      "userFallback": "lì",
-      "wouldLike": "Mi piacerebbe"
+      }
     },
     "permissionBatch": {
-      "allowAll_one": "Concedi {{count}} autorizzazione",
-      "allowAll_many": "Concedi tutte le {{count}} autorizzazioni",
-      "allowAll_other": "Concedi tutte le {{count}} autorizzazioni",
-      "allowed": "Autorizzazioni concesse",
-      "allowedCount": "{{allowed}} autorizzazioni concesse su {{total}}",
-      "alreadyAllowed_one": "{{count}} già consentita",
-      "alreadyAllowed_many": "{{count}} già consentite",
-      "alreadyAllowed_other": "{{count}} già consentite",
-      "alwaysNote": "Queste autorizzazioni restano concesse finché non le modifichi o le revochi.",
-      "continued": "La conversazione è ripresa.",
-      "continuedShort": "Chat ripresa",
       "continueFailed": "Le autorizzazioni sono state concesse, ma non è stato possibile riprendere la conversazione.",
       "details": "Visualizza i dettagli delle autorizzazioni",
-      "dismissed": "Nessuna autorizzazione è stata modificata.",
-      "invalid": "Questo link di autorizzazione non è valido o non è disponibile.",
-      "loadFailed": "Impossibile verificare tutte le autorizzazioni richieste. Nessuna autorizzazione può essere modificata.",
-      "loading": "Caricamento delle autorizzazioni",
-      "myOkouSharedScopeNote": "Si applica a questo connettore nelle tue chat di questo spazio di lavoro. I colleghi hanno le proprie autorizzazioni.",
-      "notNow": "Non ora",
-      "pending_one": "{{count}} autorizzazione da consentire",
-      "pending_many": "{{count}} autorizzazioni da consentire",
-      "pending_other": "{{count}} autorizzazioni da consentire",
-      "review": "Esamina autorizzazioni",
-      "title": "Concedi le seguenti autorizzazioni"
+      "review": "Esamina autorizzazioni"
     }
   },
   "billing": {
@@ -1359,23 +1301,6 @@
     "windowSize": "Dimensioni finestra"
   },
   "chat": {
-    "approval": {
-      "title": "Richiesta di approvazione",
-      "loading": "Caricamento…",
-      "details": "Dettagli",
-      "review": "Verifica",
-      "allow": "Consenti",
-      "deny": "Nega",
-      "approved": "Approvata",
-      "denied": "Negata",
-      "expired": "Scaduta",
-      "completed": "Completata",
-      "cancelled": "Annullata",
-      "unavailable": "Richiesta non disponibile.",
-      "failed": "Invio non riuscito. Riprova.",
-      "changed": "Opzioni modificate. Controlla di nuovo.",
-      "queued": "Attività in coda"
-    },
     "actions": {
       "cancel": "Annulla",
       "collapseMessage": "Comprimi",
@@ -1464,6 +1389,23 @@
       "viewSource": "Vedi origine",
       "wontDo": "Non lo farò",
       "wontDoRecorded": "Annotato, non lo farai"
+    },
+    "approval": {
+      "allow": "Consenti",
+      "approved": "Approvata",
+      "cancelled": "Annullata",
+      "changed": "Opzioni modificate. Controlla di nuovo.",
+      "completed": "Completata",
+      "denied": "Negata",
+      "deny": "Nega",
+      "details": "Dettagli",
+      "expired": "Scaduta",
+      "failed": "Invio non riuscito. Riprova.",
+      "loading": "Caricamento…",
+      "queued": "Attività in coda",
+      "review": "Verifica",
+      "title": "Richiesta di approvazione",
+      "unavailable": "Richiesta non disponibile."
     },
     "attachments": {
       "attach": "Allega",
@@ -1899,17 +1841,6 @@
       "downloadMacos": "Scarica per macOS",
       "unsupportedIntelMac": "Richiede un Mac Apple Silicon"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "Account del connettore",
-      "actionFailed": "Impossibile confermare l’accesso all’account.",
-      "continue": "Continua",
-      "customConnector": "Connettore personalizzato",
-      "loadFailed": "Impossibile caricare questo account del connettore.",
-      "memberScope": "Tutte le tue chat",
-      "reconnectRequired": "È necessario riconnettersi. Le esecuzioni successive potrebbero usare l'alternativa esistente.",
-      "unavailableDescription": "Questo account non esiste o non è disponibile per questo connettore.",
-      "unavailableTitle": "Account non disponibile"
-    },
     "connectors": {
       "directory": {
         "askAdmin": "Chiedi a un amministratore di abilitarlo",
@@ -2319,21 +2250,10 @@
         "whatsTheMove": "Qual è la mossa, {{userName}}?"
       }
     },
-    "integrationConnected": {
-      "bot": "Scrivi al bot per iniziare a chattare.",
-      "direct": "Scrivi a {{assistantName}} per iniziare a chattare.",
-      "email": "Invia o inoltra email a {{assistantName}}.",
-      "github": "Menziona {{assistantName}} in una issue o una pull request.",
-      "phone": "Puoi ricevere avvisi da {{assistantName}} via SMS e rispondere direttamente.",
-      "team": "Menziona {{assistantName}} in un canale o invia un messaggio diretto."
-    },
     "mail": {
       "attachmentAccessAction": "Autorizza e continua",
       "attachmentsFailed": "Impossibile caricare gli allegati. Riprova o apri il messaggio in Gmail.",
       "batch": {
-        "bouncedCount_one": "{{count}} respinta",
-        "bouncedCount_many": "{{count}} respinte",
-        "bouncedCount_other": "{{count}} respinte",
         "collapseAll": "Comprimi tutto",
         "collapseEmail": "Comprimi {{subject}}",
         "discard": "Elimina",
@@ -2342,12 +2262,6 @@
         "discardTitle_one": "Eliminare questa bozza?",
         "discardTitle_many": "Eliminare {{count}} bozze?",
         "discardTitle_other": "Eliminare {{count}} bozze?",
-        "draftCount_one": "{{count}} bozza",
-        "draftCount_many": "{{count}} bozze",
-        "draftCount_other": "{{count}} bozze",
-        "emailCount_one": "{{count}} email",
-        "emailCount_many": "{{count}} email",
-        "emailCount_other": "{{count}} email",
         "expandAll": "Espandi tutto",
         "expandEmail": "Espandi {{subject}}",
         "failed": "Non riuscito",
@@ -2356,9 +2270,6 @@
         "moreEmails_many": "+{{count}} altre",
         "moreEmails_other": "+{{count}} altre",
         "noDrafts": "Non ci sono più bozze",
-        "queuedCount_one": "{{count}} in coda",
-        "queuedCount_many": "{{count}} in coda",
-        "queuedCount_other": "{{count}} in coda",
         "review": "Controlla il gruppo di email",
         "selectEmail": "Seleziona {{subject}}",
         "selectReady": "Seleziona tutte le email pronte",
@@ -2369,9 +2280,6 @@
         "sendTitle_one": "Invia {{count}} email?",
         "sendTitle_many": "Invia {{count}} email?",
         "sendTitle_other": "Invia {{count}} email?",
-        "sentCount_one": "{{count}} inviata",
-        "sentCount_many": "{{count}} inviate",
-        "sentCount_other": "{{count}} inviate",
         "separateEmails": "Ogni bozza verrà inviata separatamente.",
         "unknown": "Esito sconosciuto",
         "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
@@ -2406,7 +2314,6 @@
       "connectForAttachment": "Non riesco ancora ad aprire «{{filename}}». Mi autorizzi a caricare il file da Gmail?",
       "connectForAttachments": "Non riesco ancora a vedere gli allegati di questa email. Mi autorizzi a controllare su Gmail?",
       "deleted": "Questa bozza è stata eliminata.",
-      "deletedEmail": "E-mail eliminata: {{subject}}",
       "details": "Dettagli e-mail",
       "email": "E-mail",
       "gmailAttachments": "Apri Gmail per vedere o scaricare gli allegati.",
@@ -2471,15 +2378,12 @@
       "noMessage": "(Nessun messaggio)",
       "noRecipient": "Nessun destinatario",
       "noSubject": "(Nessun oggetto)",
-      "noSubjectPlain": "Nessun oggetto",
-      "openEmail": "Apri {{status}} email: {{subject}}",
       "openInProvider": "Apri in {{provider}}",
       "queuedDescription": "In coda per l'invio. Lo stato si aggiornerà automaticamente una volta inviata.",
       "recipientsLine": "a {{recipients}}",
       "reconnectDescription": "Non hai più l'autorizzazione per accedere a questa email. Riconnetti {{provider}} per continuare.",
       "reconnecting": "Riconnessione…",
       "reconnectProvider": "Riconnetti {{provider}}",
-      "reconnectToAccess": "Riconnetti {{provider}} per accedere all'e-mail: {{subject}}",
       "refreshDraft": "Aggiorna bozza",
       "refreshStatus": "Aggiorna stato",
       "reviewUnavailable": "Questa revisione non è disponibile in questo spazio di lavoro.",
@@ -2540,29 +2444,12 @@
       "allowFile": "Consenti sempre per questo file",
       "allowRecipient": "Consenti sempre per questo destinatario",
       "allowTool": "Consenti sempre questo strumento",
-      "alreadyAllowed": "Già consentito",
-      "block": "Blocca",
-      "blocked": "Bloccato",
       "cancelled": "Annullata",
-      "checking": "Verifica dello stato delle autorizzazioni...",
       "connectorDenyTitle": "Bloccare questa azione in {{connectorName}}?",
-      "connectorTitle": "Consentire a Okou di usare {{connectorName}}?",
       "denied": "Negato",
       "deny": "Nega",
-      "expired": "Scaduto",
-      "expiresInDays_one": "Scade tra {{count}} giorno",
-      "expiresInDays_many": "Scade tra {{count}} giorni",
-      "expiresInDays_other": "Scade tra {{count}} giorni",
-      "expiresInHours_one": "Scade tra {{count}} ora",
-      "expiresInHours_many": "Scade tra {{count}} ore",
-      "expiresInHours_other": "Scade tra {{count}} ore",
-      "loadFailed": "Impossibile caricare lo stato dell'autorizzazione",
-      "memberNotFound": "Membro dello spazio di lavoro non disponibile.",
       "operationTitle": "Consentire questa azione in {{connectorName}}?",
-      "otherEndpoints": "altri endpoint",
-      "toolTitle": "Consentire questo strumento MCP in {{connectorName}}?",
-      "unknown": "Autorizzazione sconosciuta",
-      "updateFailed": "Impossibile aggiornare le autorizzazioni"
+      "toolTitle": "Consentire questo strumento MCP in {{connectorName}}?"
     },
     "presentationActions": {
       "animation": "Aggiungi animazioni",
@@ -2747,30 +2634,8 @@
       "unreadOnly": "Non letto"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "Questa richiesta di reimpostazione è già stata elaborata.",
-      "confirm_one": "{{count}} ripristino",
-      "confirm_many": "{{count}} ripristini",
-      "confirm_other": "{{count}} ripristini",
-      "confirmation": "La reimpostazione consuma un credito di ripristino. La richiesta viene inviata solo quando fai clic sul pulsante.",
-      "confirmUnknown": "— ripristini",
-      "credits_one": "Ripristini rimanenti: {{count}}",
-      "credits_many": "Ripristini rimanenti: {{count}}",
-      "credits_other": "Ripristini rimanenti: {{count}}",
-      "creditsUnknown": "Ripristini rimanenti: sconosciuti",
-      "error": "Non è stato possibile confermare il ripristino.",
       "expiresAt": "Scadenza crediti: {{time}}",
-      "loadFailed": "Impossibile leggere l’utilizzo dell’abbonamento.",
-      "loading": "Caricamento dell’abbonamento…",
-      "noCredit": "Nessun credito di ripristino disponibile.",
-      "nothingToReset": "Non hai raggiunto alcun limite di utilizzo. Non serve reimpostare nulla.",
-      "reconnect": "Ricollega questo abbonamento in Impostazioni > Modelli.",
-      "reset": "Utilizzo ripristinato correttamente.",
-      "resetting": "Ripristino…",
-      "title": "Reimposta l’utilizzo dell’abbonamento",
-      "unavailable": "Questo abbonamento non è disponibile nell’area di lavoro attuale.",
-      "unknown": "Sconosciuto",
-      "unsupported": "L’utilizzo si azzera automaticamente. Non puoi azzerarlo manualmente."
+      "unknown": "Sconosciuto"
     },
     "taskChips": {
       "colorPlay": "Giochi di colore",
@@ -3385,26 +3250,6 @@
       "startRecordingFailed": "Impossibile avviare la registrazione.",
       "storageFailed": "Impossibile salvare l’audio. È disponibile solo l’audio già salvato su questo dispositivo.",
       "timeLeft": "Ancora {{time}}"
-    },
-    "walletAction": {
-      "approvalApproved": "Approvato; in attesa di continuare",
-      "approvalContinued": "Richiesta di acquisto ripresa",
-      "approvalStopped": "L’attesa automatica è terminata.",
-      "approvalWaiting": "In attesa dell’approvazione dell’acquisto",
-      "approveButton": "Verifica",
-      "approveTitle": "Consentire questo acquisto?",
-      "authorized": "Autorizzato",
-      "callbackFailed": "Autorizzato. Non è stato possibile inviare il messaggio.",
-      "callbackPrompt": "Il wallet Link è stato autorizzato. Continua l’attività precedente.",
-      "checkFailed": "Impossibile verificare l’autorizzazione.",
-      "connectButton": "Autorizza",
-      "connectTitle": "Consentire a Okou di usare il tuo wallet Link?",
-      "continueButton": "Continua",
-      "continueTitle": "Continua su Link",
-      "expired": "Autorizzazione scaduta",
-      "failed": "Autorizzazione non completata",
-      "unavailable": "Autorizzazione non disponibile",
-      "waiting": "In attesa di autorizzazione"
     },
     "websiteExamples": {
       "categories": {
@@ -6087,14 +5932,7 @@
     "alwaysAllowed": "Sempre consentito",
     "androidPhone": "Telefono Android",
     "applyProfiles": "Applica selezione",
-    "approval": "Accesso a un dispositivo remoto",
-    "approvalTitle": "Consentire a Okou di accedere a {{device}}?",
     "ask": "Chiedi ogni volta",
-    "batchDevices_one": "Dispositivi: {{count}}",
-    "batchDevices_many": "Dispositivi: {{count}}",
-    "batchDevices_other": "Dispositivi: {{count}}",
-    "batchScope": "Vale per tutte le chat. Le autorizzazioni esistenti mantengono la scadenza.",
-    "batchTitle": "Consentire a Okou di accedere ai tuoi dispositivi?",
     "blockAccess": "Blocca accesso",
     "blocked": "Bloccato",
     "cancel": "Annulla",
@@ -6102,8 +5940,6 @@
     "chromeUnavailable": "Collega un profilo Chrome in Okou Desktop e riprova.",
     "confirmUpdate": "Aggiorna ora",
     "connections": "Connessioni",
-    "continuationFailed": "L’accesso al dispositivo è stato concesso. Non è stato possibile continuare l’attività.",
-    "continueTask": "Continua l’attività",
     "copyCommand": "Copia comando",
     "dashboard": "Pannello",
     "deleteDescription": "Il dispositivo e tutte le sue connessioni verranno eliminati definitivamente.",
@@ -6137,7 +5973,6 @@
     "revoke": "Revoca accesso",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
-    "serviceControl": "Controllo",
     "serviceLabels": {
       "desktop": "Desktop remoto",
       "exec": "Esegui comandi",

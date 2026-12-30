@@ -1199,7 +1199,7 @@ function ordinaryChatForm(url) {
     return false;
   try {
     const form = JSON.parse(
-      atob(payload.replaceAll("-", "+").replaceAll("_", "/")),
+      globalThis.atob(payload.replaceAll("-", "+").replaceAll("_", "/")),
     );
     const fields = form?.requestedSchema?.properties;
     const workspace =

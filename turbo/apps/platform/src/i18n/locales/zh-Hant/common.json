@@ -814,24 +814,8 @@
     "toggleTheme": "切換主題"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "無法繼續。",
-      "allow": "允許",
-      "cardDescription": "在此聊天中使用雲端瀏覽器。這將中斷 Computer Use。",
-      "cardTitle": "允許 Okou 使用雲端瀏覽器？",
-      "description": "{{assistantName}} 會在不同對話間共用網站登入狀態，每個對話使用獨立的瀏覽器視窗和分頁。啟用瀏覽器後，此對話的 Computer Use 會中斷。",
-      "enable": "為這個對話啟用",
-      "enabled": "雲端瀏覽器已啟用",
-      "linkExpires": "連結將於{{date}}過期。",
-      "title": "啟用雲端瀏覽器",
-      "unavailableDescription": "這個雲端瀏覽器授權連結無效、已過期，或不適用於當前工作區。",
-      "unavailableTitle": "授權連結不可用"
-    },
-    "callbackFailed": "存取已啟用，但對話未能繼續。請重試。",
     "permission": {
-      "confirm": "確認",
       "duration": "有效期",
-      "durationLabel": "權限有效期",
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小時",
@@ -839,13 +823,6 @@
         "twoHours": "2 小時"
       },
       "errors": {
-        "loadGrants": "載入權限授予失敗",
-        "loadMember": "無法載入工作區成員資料。",
-        "loadMetadata": "載入權限資訊失敗",
-        "missingPermission": "URL 參數中缺少權限",
-        "unknownAction": "未知的權限操作：{{action}}",
-        "unknownConnector": "未知的連接器：{{connector}}",
-        "unknownPermission": "未知的權限：{{permission}}",
         "updateFailed": "無法更新權限"
       },
       "expiration": {
@@ -857,41 +834,12 @@
         "lessThanHour": "不到 1 小時後過期",
         "lessThanHourShort": "< 1 小時",
         "prefix": "剩餘 "
-      },
-      "greeting": "你好，{{userName}}，你正在更新{{targetName}}的權限。",
-      "result": {
-        "alreadyAllowedDescription": "你的連接器權限已經是允許狀態",
-        "alreadyAllowedTitle": "已允許",
-        "alreadyDeniedDescription": "你的連接器權限已經是拒絕狀態",
-        "alreadyDeniedTitle": "已拒絕",
-        "deniedDescription": "你的連接器權限已被拒絕",
-        "deniedTitle": "權限已拒絕",
-        "updatedDescription": "你的連接器權限已更新",
-        "updatedTitle": "權限已更新"
-      },
-      "saving": "儲存中…",
-      "userFallback": "朋友",
-      "wouldLike": "希望進行以下操作"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "允許全部 {{count}} 項權限",
-      "allowed": "權限已允許",
-      "allowedCount": "已允許 {{allowed}} / {{total}} 項權限",
-      "alreadyAllowed_other": "已允許 {{count}} 項",
-      "alwaysNote": "這些權限會持續允許，直到你變更或撤銷為止。",
-      "continued": "對話已繼續。",
-      "continuedShort": "對話已繼續",
       "continueFailed": "權限已允許，但無法繼續對話。",
       "details": "查看權限詳情",
-      "dismissed": "未變更任何權限。",
-      "invalid": "此權限連結無效或無法使用。",
-      "loadFailed": "無法驗證所有請求的權限，因此無法變更任何權限。",
-      "loading": "正在載入權限",
-      "myOkouSharedScopeNote": "適用於你在本工作區所有聊天中使用此連接器。同事的授權各自獨立。",
-      "notNow": "暫不允許",
-      "pending_other": "待允許 {{count}} 項權限",
-      "review": "檢視並授權",
-      "title": "允許以下權限"
+      "review": "檢視並授權"
     }
   },
   "billing": {
@@ -1347,23 +1295,6 @@
     "windowSize": "視窗大小"
   },
   "chat": {
-    "approval": {
-      "title": "審批請求",
-      "loading": "載入中…",
-      "details": "詳情",
-      "review": "核對",
-      "allow": "允許",
-      "deny": "拒絕",
-      "approved": "已允許",
-      "denied": "已拒絕",
-      "expired": "已過期",
-      "completed": "已完成",
-      "cancelled": "已取消",
-      "unavailable": "無法載入此請求。",
-      "failed": "提交失敗，請重試。",
-      "changed": "選項已更新，請重新核對。",
-      "queued": "工作已排入佇列"
-    },
     "actions": {
       "cancel": "取消",
       "collapseMessage": "收合",
@@ -1452,6 +1383,23 @@
       "viewSource": "查看來源",
       "wontDo": "不做了",
       "wontDoRecorded": "已記下，這件事不做了"
+    },
+    "approval": {
+      "allow": "允許",
+      "approved": "已允許",
+      "cancelled": "已取消",
+      "changed": "選項已更新，請重新核對。",
+      "completed": "已完成",
+      "denied": "已拒絕",
+      "deny": "拒絕",
+      "details": "詳情",
+      "expired": "已過期",
+      "failed": "提交失敗，請重試。",
+      "loading": "載入中…",
+      "queued": "工作已排入佇列",
+      "review": "核對",
+      "title": "審批請求",
+      "unavailable": "無法載入此請求。"
     },
     "attachments": {
       "attach": "新增附件",
@@ -1880,17 +1828,6 @@
       "downloadMacos": "下載 macOS 版",
       "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "連接器帳戶",
-      "actionFailed": "無法確認帳號權限。",
-      "continue": "繼續",
-      "customConnector": "自定義連接器",
-      "loadFailed": "無法載入這個連接器帳戶。",
-      "memberScope": "你的所有對話",
-      "reconnectRequired": "需要重新連線。之後的執行可能會繼續使用現有的備用帳戶。",
-      "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
-      "unavailableTitle": "帳戶不可用"
-    },
     "connectors": {
       "directory": {
         "askAdmin": "請管理員開啟",
@@ -2297,41 +2234,28 @@
         "whatsTheMove": "下一步怎麼走，{{userName}}？"
       }
     },
-    "integrationConnected": {
-      "bot": "開啟與機器人的對話，直接向 {{assistantName}} 提問。",
-      "direct": "直接傳訊息給 {{assistantName}}，提問或安排工作。",
-      "email": "可以寄信或轉寄郵件給 {{assistantName}}。",
-      "github": "在 Issue 或 PR 中提及 {{assistantName}} 即可。",
-      "phone": "可接收 {{assistantName}} 的簡訊提醒，也能直接回覆。",
-      "team": "可以在頻道中 @{{assistantName}}，也可以傳私訊。"
-    },
     "mail": {
       "attachmentAccessAction": "授權並繼續",
       "attachmentsFailed": "無法載入附件。請再試一次或在 Gmail 中開啟郵件。",
       "batch": {
-        "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
         "collapseEmail": "收合 {{subject}}",
         "discard": "捨棄",
         "discarded": "已捨棄",
         "discarding": "正在捨棄…",
         "discardTitle_other": "捨棄 {{count}} 封草稿？",
-        "draftCount_other": "{{count}} 封草稿",
-        "emailCount_other": "{{count}} 封郵件",
         "expandAll": "全部展開",
         "expandEmail": "展開 {{subject}}",
         "failed": "失敗",
         "fromSender": "寄件人：{{sender}}",
         "moreEmails_other": "還有 {{count}} 封",
         "noDrafts": "沒有剩餘草稿",
-        "queuedCount_other": "排隊中 {{count}} 封",
         "review": "檢視批次郵件",
         "selectEmail": "選取 {{subject}}",
         "selectReady": "選取所有可傳送郵件",
         "sendEmails_other": "傳送 {{count}} 封郵件",
         "sendProgress": "正在傳送 {{done}} / {{total}}…",
         "sendTitle_other": "傳送 {{count}} 封郵件？",
-        "sentCount_other": "已傳送 {{count}} 封",
         "separateEmails": "每封草稿將個別傳送。",
         "unknown": "結果未知",
         "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
@@ -2362,7 +2286,6 @@
       "connectForAttachment": "我還看不到「{{filename}}」的內容。可以授權我從 Gmail 讀取它嗎？",
       "connectForAttachments": "我還看不到這封郵件有哪些附件。可以授權我到 Gmail 看看嗎？",
       "deleted": "這封草稿已刪除。",
-      "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
       "email": "郵件",
       "gmailAttachments": "請在 Gmail 中查看或下載附件。",
@@ -2427,15 +2350,12 @@
       "noMessage": "（無正文）",
       "noRecipient": "無收件人",
       "noSubject": "（無主題）",
-      "noSubjectPlain": "無主題",
-      "openEmail": "開啟{{status}}郵件：{{subject}}",
       "openInProvider": "在 {{provider}} 中開啟",
       "queuedDescription": "已加入傳送佇列，稍後會自動傳送並更新狀態。",
       "recipientsLine": "發給{{recipients}}",
       "reconnectDescription": "你已沒有訪問這封郵件的權限。重新連線 {{provider}} 後可繼續。",
       "reconnecting": "正在重新連線…",
       "reconnectProvider": "重新連線 {{provider}}",
-      "reconnectToAccess": "重新連線 {{provider}} 以訪問郵件：{{subject}}",
       "refreshDraft": "重新整理草稿",
       "refreshStatus": "重新整理狀態",
       "reviewUnavailable": "目前的工作區無法開啟這個審核連結。",
@@ -2496,27 +2416,12 @@
       "allowFile": "一律允許存取此檔案",
       "allowRecipient": "一律允許寄給此收件人",
       "allowTool": "一律允許使用此工具",
-      "alreadyAllowed": "已允許",
-      "block": "禁止",
-      "blocked": "已禁止",
       "cancelled": "已取消",
-      "checking": "正在檢查權限狀態…",
       "connectorDenyTitle": "禁止這項 {{connectorName}} 操作？",
-      "connectorTitle": "允許 Okou 使用 {{connectorName}}？",
       "denied": "已拒絕",
       "deny": "拒絕",
-      "expired": "已過期",
-      "expiresInDays_one": "{{count}} 天后過期",
-      "expiresInDays_other": "{{count}} 天后過期",
-      "expiresInHours_one": "{{count}} 小時後過期",
-      "expiresInHours_other": "{{count}} 小時後過期",
-      "loadFailed": "無法載入權限狀態",
-      "memberNotFound": "工作區成員無法使用。",
       "operationTitle": "允許在 {{connectorName}} 中執行此操作嗎？",
-      "otherEndpoints": "其他介面",
-      "toolTitle": "允許在 {{connectorName}} 中使用此 MCP 工具嗎？",
-      "unknown": "未知權限",
-      "updateFailed": "無法更新權限"
+      "toolTitle": "允許在 {{connectorName}} 中使用此 MCP 工具嗎？"
     },
     "presentationActions": {
       "animation": "新增動畫",
@@ -2692,26 +2597,8 @@
       "unreadOnly": "未讀"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "這次重設要求已處理。",
-      "confirm_other": "{{count}} 次重設",
-      "confirmation": "重設用量會消耗 1 次重設額度。按下按鈕後才會送出要求。",
-      "confirmUnknown": "— 次重設",
-      "credits_other": "剩餘重設次數：{{count}}",
-      "creditsUnknown": "剩餘重設次數：未知",
-      "error": "無法確認重設結果。",
       "expiresAt": "重設額度將於 {{time}} 到期",
-      "loadFailed": "無法讀取訂閱用量。",
-      "loading": "正在讀取訂閱…",
-      "noCredit": "沒有可用的重設次數。",
-      "nothingToReset": "用量尚未達到上限，目前無需重設。",
-      "reconnect": "請在「設定 > 模型」中重新連線此訂閱。",
-      "reset": "用量已成功重設。",
-      "resetting": "正在重設…",
-      "title": "重設訂閱用量",
-      "unavailable": "目前工作區無法存取此訂閱。",
-      "unknown": "未知",
-      "unsupported": "可用額度會自動恢復，不支援手動重設。"
+      "unknown": "未知"
     },
     "taskChips": {
       "colorPlay": "隨心換色",
@@ -3325,26 +3212,6 @@
       "startRecordingFailed": "無法開始錄音。",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
       "timeLeft": "剩餘 {{time}}"
-    },
-    "walletAction": {
-      "approvalApproved": "審批已通過，等待接續",
-      "approvalContinued": "已接續此購買請求",
-      "approvalStopped": "自動等待已結束。",
-      "approvalWaiting": "等待購買審批",
-      "approveButton": "審核",
-      "approveTitle": "允許這筆購買？",
-      "authorized": "已授權",
-      "callbackFailed": "已授權，但未能傳送你的訊息。",
-      "callbackPrompt": "Link 錢包授權已完成，請繼續先前的任務。",
-      "checkFailed": "無法檢查授權狀態。",
-      "connectButton": "授權",
-      "connectTitle": "允許 Okou 使用你的 Link 錢包？",
-      "continueButton": "繼續",
-      "continueTitle": "繼續 Link 錢包操作",
-      "expired": "授權已過期",
-      "failed": "授權未完成",
-      "unavailable": "授權無法使用",
-      "waiting": "等待授權"
     },
     "websiteExamples": {
       "categories": {
@@ -6008,12 +5875,7 @@
     "alwaysAllowed": "一律允許",
     "androidPhone": "Android 手機",
     "applyProfiles": "套用選擇",
-    "approval": "遠端裝置存取",
-    "approvalTitle": "允許 Okou 存取 {{device}}？",
     "ask": "每次先詢問我",
-    "batchDevices_other": "{{count}} 部裝置",
-    "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
-    "batchTitle": "允許 Okou 存取你的裝置？",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",
@@ -6021,8 +5883,6 @@
     "chromeUnavailable": "在 Okou Desktop 中連接 Chrome 設定檔後再試一次。",
     "confirmUpdate": "確認升級",
     "connections": "連線",
-    "continuationFailed": "已授權存取裝置。任務未能繼續。",
-    "continueTask": "繼續任務",
     "copyCommand": "複製指令",
     "dashboard": "儀表板",
     "deleteDescription": "此操作將永久刪除這部裝置及其所有連線。",
@@ -6056,7 +5916,6 @@
     "revoke": "撤銷存取權",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
-    "serviceControl": "控制",
     "serviceLabels": {
       "desktop": "遠端桌面",
       "exec": "執行命令",

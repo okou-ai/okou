@@ -1,3 +1,4 @@
+import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import type { ChatActionDecision } from "@okouai/api-contracts/contracts/chat-actions";
 import {
@@ -23,9 +24,11 @@ import {
 } from "./components/chat-action-card.tsx";
 
 function truncated(root: HTMLElement) {
-  return Array.from(root.querySelectorAll(".truncate")).some((node) => {
-    return node.scrollWidth > node.clientWidth;
-  });
+  return Array.from(root.querySelectorAll("[data-chat-summary]")).some(
+    (node) => {
+      return node.scrollWidth > node.clientWidth;
+    },
+  );
 }
 
 export function ApprovalCard({
@@ -97,11 +100,11 @@ export function ApprovalCard({
             </Button>
           )}
           {view?.status === "pending" && !approve && !handoff && (
-            <Button render={<a href={signals.originalUrl} />}>
+            <a className={buttonVariants()} href={signals.originalUrl}>
               {t(($) => {
                 return $.chat.approval.review;
               })}
-            </Button>
+            </a>
           )}
         </ChatActionCardBody>
       </ChatActionCard>
@@ -189,16 +192,30 @@ function useApproval(signals: ChatActionSignals) {
     t(($) => {
       return $.chat.approval.title;
     });
-  const finalStatus = view && view.status !== "pending" ? view.status : "title";
+  const labels = {
+    approved: t(($) => {
+      return $.chat.approval.approved;
+    }),
+    denied: t(($) => {
+      return $.chat.approval.denied;
+    }),
+    completed: t(($) => {
+      return $.chat.approval.completed;
+    }),
+    expired: t(($) => {
+      return $.chat.approval.expired;
+    }),
+    cancelled: t(($) => {
+      return $.chat.approval.cancelled;
+    }),
+  };
   const description = !view
     ? t(($) => {
         return $.chat.approval.loading;
       })
     : view.status === "pending"
       ? view.dialog.description
-      : t(($) => {
-          return $.chat.approval[finalStatus];
-        }) +
+      : labels[view.status] +
         (view.continued
           ? " · " +
             t(($) => {

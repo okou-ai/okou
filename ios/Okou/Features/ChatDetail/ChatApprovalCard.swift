@@ -52,8 +52,8 @@ struct ChatApprovalCard: View {
                 let durations = option.durations ?? []
                 let duration = selected ?? durations.first
                 if durations.count > 1 {
-                  Picker("Duration", selection: Binding(get: { duration }, set: { selected = $0 }))
-                  {
+                  let selection = Binding(get: { duration }, set: { selected = $0 })
+                  Picker("Duration", selection: selection) {
                     ForEach(durations, id: \.self) { Text($0).tag(Optional($0)) }
                   }
                 }

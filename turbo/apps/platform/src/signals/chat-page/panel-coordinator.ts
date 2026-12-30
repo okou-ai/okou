@@ -40,7 +40,6 @@ import { createThreadPanelLayoutMotion } from "./workspace-panel-motion.ts";
 import { workspaceResizing$ } from "./workspace-resize.ts";
 import { animationFrame } from "signal-timers";
 import {
-  threadMailLocation$,
   threadMailParams,
   type ThreadMailDestination,
 } from "./thread-mail-location.ts";
@@ -272,33 +271,6 @@ export const openThreadMailList$ = command(
   },
 );
 
-export const openThreadMailBatch$ = command(
-  (
-    { set },
-    threadId: string | undefined,
-    batchId: string,
-    signal: AbortSignal,
-  ) => {
-    if (threadId) {
-      set(navigateThreadMail$, threadId, { view: "batch", batchId }, signal);
-    }
-  },
-);
-
-export const openThreadMailDraft$ = command(
-  (
-    { set },
-    threadId: string | undefined,
-    mailDraftId: string,
-    signal: AbortSignal,
-  ) => {
-    if (!threadId) {
-      return;
-    }
-    set(navigateThreadMail$, threadId, { view: "detail", mailDraftId }, signal);
-  },
-);
-
 // Project and new-chat composers have no thread to own their sidebar.
 type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
 
@@ -388,15 +360,6 @@ export const openArtifactSidebar$ = command(
     return true;
   },
 );
-
-/**
- * Card selection indicators for which mail draft / browser session the open
- * sidebar is showing, page-wide.
- */
-export const activePanelMailDraftId$ = computed((get) => {
-  const location = get(threadMailLocation$);
-  return location?.view === "detail" ? location.mailDraftId : null;
-});
 
 export const activePanelBrowserThreadId$ = computed((get): string | null => {
   const params = get(panelSearchParams$);

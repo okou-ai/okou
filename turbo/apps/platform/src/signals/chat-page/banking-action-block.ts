@@ -1,6 +1,5 @@
 import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
 import { reverify$ } from "../reverification.ts";
-import { cardCallbackIds } from "./card-callback-ids.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/client/banking";
 import type {
   BankingWorkspaceStatus,
@@ -14,22 +13,10 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
-  chatActionCallbackFromUrl,
   recordedCardCallback$,
   runChatActionCallback$,
   type ChatActionCallback,
-  type CardInputReceipts,
-  withCardReceipt,
 } from "./action-callback.ts";
-import type {
-  ChatActionContext,
-  ChatActionParseResult,
-} from "./chat-action-context.ts";
-import {
-  createCardSignalsRegistry,
-  type CardSignalsRegistry,
-} from "./card-signal-map.ts";
-import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface BankingActionDescriptor extends ChatActionCallback {
   readonly actionId?: string;
@@ -66,45 +53,6 @@ export interface BankingSignals extends BankingActionDescriptor {
   readonly continue$: Command<Promise<void>, [AbortSignal]>;
   readonly runAction$: Command<Promise<void>, [BankingCardAction, AbortSignal]>;
   readonly updateUiState$: Command<void, [Partial<BankingCardUiState>]>;
-}
-
-type BankingCardSignalsRegistry = CardSignalsRegistry<
-  BankingActionDescriptor,
-  BankingSignals
->;
-
-function bankingActionResourceKey(descriptor: BankingActionDescriptor): string {
-  return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
-}
-
-export function parseBankingActionUrl(
-  { url, value }: TrustedPlatformLink,
-  context: ChatActionContext | undefined,
-): ChatActionParseResult<BankingActionDescriptor> {
-  if (url.pathname !== "/banking/access") {
-    return { status: "unrelated" };
-  }
-  const reason = url.searchParams.get("reason")?.trim() ?? "";
-  const callback = context ? chatActionCallbackFromUrl(url, context) : null;
-  if (
-    !context ||
-    !reason ||
-    reason.length > 500 ||
-    !callback?.callbackPrompt ||
-    !callback.threadId
-  ) {
-    return { status: "invalid", originalUrl: value };
-  }
-  return {
-    status: "valid",
-    descriptor: {
-      reason,
-      callbackIds: cardCallbackIds(context, value, "banking"),
-      originalUrl: value,
-      callbackPrompt: callback.callbackPrompt,
-      threadId: callback.threadId,
-    },
-  };
 }
 
 function createBankingStatusSignals() {
@@ -346,20 +294,4 @@ export function createBankingSignals(
     continue$,
     runAction$: performAction$,
   };
-}
-
-export function createBankingCardSignalsRegistry(
-  receipts$: CardInputReceipts,
-): BankingCardSignalsRegistry {
-  const sharedStatusSignals = createBankingStatusSignals();
-  return createCardSignalsRegistry(
-    bankingActionResourceKey,
-    (descriptor) => {
-      return createBankingSignals(
-        withCardReceipt(descriptor, receipts$),
-        sharedStatusSignals,
-      );
-    },
-    createBankingSubscription(sharedStatusSignals.refresh$),
-  );
 }

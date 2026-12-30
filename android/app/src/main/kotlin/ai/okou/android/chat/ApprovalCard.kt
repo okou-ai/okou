@@ -1,6 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.OkouJson
@@ -18,16 +21,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,7 +82,6 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ApprovalCard(
     action: ExternalConversationActionBlock.Approval,
@@ -147,12 +143,12 @@ internal fun ApprovalCard(
         }
     }
     if (!open) return
-    ModalBottomSheet(onDismissRequest = { if (!busy) open = false }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
-            Text(
-                view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
+    SettingsSheet(
+        title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
+        onDismiss = { open = false },
+        dismissible = !busy,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             Text(description)
             view?.dialog?.details?.forEach { Text(it, Modifier.padding(vertical = 6.dp)) }
             if (view != null && view.status == ChatActionViewStatus.PENDING) {
@@ -181,9 +177,10 @@ internal fun ApprovalCard(
                     }
                 }
                 if (approve == null) {
-                    Button(onClick = { browser.openUri(action.originalUrl) }) {
-                        Text(stringResource(R.string.chat_approval_review))
-                    }
+                    OkouActionButton(
+                        label = stringResource(R.string.chat_approval_review),
+                        onClick = { browser.openUri(action.originalUrl) },
+                    )
                 } else {
                     if (durations.size > 1)
                         durations.forEach { option ->
@@ -198,15 +195,19 @@ internal fun ApprovalCard(
                         }
                     Row {
                         if (view.dialog.actions.any { it.id == "deny" })
-                            TextButton(onClick = { decide(false) }, enabled = !busy) {
-                                Text(stringResource(R.string.chat_approval_deny))
-                            }
-                        Button(onClick = { decide(true) }, enabled = !busy) {
-                            Text(
+                            OkouActionButton(
+                                label = stringResource(R.string.chat_approval_deny),
+                                onClick = { decide(false) },
+                                enabled = !busy,
+                                treatment = OkouActionTreatment.Text,
+                            )
+                        OkouActionButton(
+                            label =
                                 stringResource(R.string.chat_approval_allow) +
                                     (duration?.let { " · $it" } ?: ""),
-                            )
-                        }
+                            onClick = { decide(true) },
+                            enabled = !busy,
+                        )
                     }
                 }
             }

@@ -1,3 +1,4 @@
+import { resolvePlatformOriginForTarget } from "../api-base.ts";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { command, computed, state } from "ccstate";
 import { isChatActionLocation } from "../integration-continuation.ts";
@@ -34,7 +35,7 @@ export function actionDescriptor(
   if (
     value !== url.pathname &&
     url.origin !== location.origin &&
-    url.protocol !== "https:"
+    url.origin !== resolvePlatformOriginForTarget("app")
   ) {
     return null;
   }
