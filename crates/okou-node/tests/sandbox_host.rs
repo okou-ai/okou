@@ -100,8 +100,74 @@ async fn round_trip(dial: &Dial) {
 enum Failure {
     Register,
     Presence,
+    #[cfg(feature = "dev-relay")]
     Refresh,
     Relay,
+}
+
+// The loopback peer is only available to dev-relay binaries. Wake the
+// registered endpoint over its subscription before testing state writes.
+async fn request_relay(
+    api: &TcpListener,
+    mut presence: TcpStream,
+) -> tokio_tungstenite::WebSocketStream<TcpStream> {
+    use ably_subscriber::protocol::{AblyMessage, ProtocolMessage, action, decode_msg, encode_msg};
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let signed = json!({
+        "keyName": "test", "timestamp": now, "nonce": "test", "mac": "test", "capability": "{}"
+    });
+    presence
+        .write_all(&json_response("200 OK", &signed.to_string()))
+        .await
+        .unwrap();
+    let (mut exchange, _) = api.accept().await.unwrap();
+    let raw = read_http_request(&mut exchange).await.unwrap();
+    assert!(raw.starts_with("POST /keys/test/requestToken "));
+    let token =
+        json!({"token": "fixture", "clientId": "user", "issued": now, "expires": now + 3_600_000});
+    exchange
+        .write_all(&json_response("200 OK", &token.to_string()))
+        .await
+        .unwrap();
+
+    let (socket, _) = api.accept().await.unwrap();
+    let mut peer = tokio_tungstenite::accept_async(socket).await.unwrap();
+    let frame = |msg| Message::Binary(encode_msg(&msg).unwrap().into());
+    peer.send(frame(ProtocolMessage {
+        action: action::CONNECTED,
+        connection_id: Some("fixture".into()),
+        ..Default::default()
+    }))
+    .await
+    .unwrap();
+    let attach = decode_msg(&peer.next().await.unwrap().unwrap().into_data()).unwrap();
+    assert_eq!(attach.action, action::ATTACH);
+    assert_eq!(attach.channel.as_deref(), Some("test"));
+    peer.send(frame(ProtocolMessage {
+        action: action::ATTACHED,
+        channel: attach.channel.clone(),
+        ..Default::default()
+    }))
+    .await
+    .unwrap();
+    let enter = decode_msg(&peer.next().await.unwrap().unwrap().into_data()).unwrap();
+    assert_eq!(enter.action, action::PRESENCE);
+    // Leave the presence ACK outstanding while the endpoint refreshes.
+    peer.send(frame(ProtocolMessage {
+        action: action::MESSAGE,
+        channel: attach.channel,
+        messages: Some(vec![AblyMessage {
+            name: Some("relayRequested".into()),
+            ..Default::default()
+        }]),
+        ..Default::default()
+    }))
+    .await
+    .unwrap();
+    peer
 }
 
 async fn rejecting_relay(
@@ -194,7 +260,7 @@ async fn exercise(failure: Failure) {
         register
     } else {
         let mut reply = json!({"runId":run,"nodeId":thread,"subject":"org:user","keys":[],
-            "v3Channel":"test","irohRelays":["https://127.0.0.1:1"],"irohRelayToken":"test"});
+            "v3Channel":"test","relayOnDemand":true,"irohRelays":["https://127.0.0.1:1"],"irohRelayToken":"test"});
         let expired = if failure == Failure::Relay {
             let (relay, _) = rejecting_relay("Bearer okr1.expired").await;
             reply["irohRelays"] = json!([relay.base_url()]);
@@ -211,7 +277,7 @@ async fn exercise(failure: Failure) {
         if failure == Failure::Presence {
             presence
         } else {
-            pending = Some(presence);
+            pending = Some(request_relay(&api, presence).await);
             if expired.is_some() {
                 renew_relay(&api, reply, endpoint).await
             } else {
@@ -238,7 +304,9 @@ async fn exercise(failure: Failure) {
     let stage = match failure {
         Failure::Register => "register",
         Failure::Presence => "realtime-token",
-        Failure::Refresh | Failure::Relay => "refresh",
+        #[cfg(feature = "dev-relay")]
+        Failure::Refresh => "refresh",
+        Failure::Relay => "refresh",
     };
     assert_eq!(
         serde_json::from_str::<Value>(&report).unwrap(),
@@ -270,6 +338,7 @@ async fn presence_failure_keeps_remote_dials() {
         .unwrap();
 }
 
+#[cfg(feature = "dev-relay")]
 #[tokio::test]
 async fn refresh_failure_keeps_remote_dials() {
     timeout(Duration::from_secs(15), exercise(Failure::Refresh))
