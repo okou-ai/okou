@@ -10,6 +10,7 @@ import {
 import {
   Button,
   Card,
+  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -22,6 +23,8 @@ import {
   Input,
   Kbd,
   KbdGroup,
+  SegmentControl,
+  SegmentControlItem,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -43,9 +46,11 @@ import {
 } from "../../../../../signals/okou-page/settings/user-preferences.ts";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
-import { SendModePreference } from "../send-mode-preference.tsx";
+import { useSendModePreference } from "../send-mode-preference.tsx";
 
-function useActionLabels(): Record<ShortcutAction, string> {
+type KeyboardAction = ShortcutAction | "sendMessage";
+
+function useActionLabels(): Record<KeyboardAction, string> {
   const { t } = useTranslation();
   return {
     searchSidebar: t(($) => {
@@ -65,6 +70,9 @@ function useActionLabels(): Record<ShortcutAction, string> {
     }),
     showShortcuts: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
+    }),
+    sendMessage: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.sendMessage;
     }),
     newChat: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.newChat;
@@ -102,7 +110,13 @@ function useActionLabels(): Record<ShortcutAction, string> {
   };
 }
 
-function ShortcutKeys({ binding }: { readonly binding: string }) {
+function ShortcutKeys({
+  binding,
+  selected = false,
+}: {
+  readonly binding: string;
+  readonly selected?: boolean;
+}) {
   const { t } = useTranslation();
   if (!binding) {
     return (
@@ -119,7 +133,12 @@ function ShortcutKeys({ binding }: { readonly binding: string }) {
         return (
           <Kbd
             key={part}
-            className="h-6 min-w-6 rounded-md border border-border bg-card px-1.5 text-foreground shadow-sm"
+            className={cn(
+              "h-6 min-w-6 rounded-md border px-1.5 shadow-sm",
+              selected
+                ? "border-primary/40 bg-primary/10 text-selected-foreground dark:border-primary/50 dark:bg-primary/15"
+                : "border-border bg-card text-foreground",
+            )}
           >
             {part.length === 1 || /^f[0-9]+$/u.test(part)
               ? part.toUpperCase()
@@ -353,6 +372,54 @@ function ShortcutDialog({ platform }: { readonly platform: ShortcutPlatform }) {
   );
 }
 
+function useSendKeyLabels() {
+  const { t } = useTranslation();
+  const enter = t(($) => {
+    return $.settings.preferences.send.enter;
+  });
+  const [modifier] = getShortcutParts("mod");
+  return { enter, modEnter: modifier + " " + enter };
+}
+
+function SendMessageRow({ label }: { readonly label: string }) {
+  const { current, disabled, onChange } = useSendModePreference();
+  const platform = useGet(editableShortcutPlatform$);
+  const { enter, modEnter } = useSendKeyLabels();
+  return (
+    <div className="flex min-h-12 items-center gap-2 text-sm">
+      <span className="mr-auto">{label}</span>
+      <SegmentControl
+        aria-label={label}
+        size="sm"
+        variant="plain"
+        className={cn("shrink-0 gap-1", platform ? "mr-9" : "-mr-2")}
+        value={current}
+        disabled={disabled}
+        onValueChange={onChange}
+      >
+        <SegmentControlItem
+          className="px-2 data-checked:bg-transparent"
+          value="enter"
+          aria-label={enter}
+        >
+          <ShortcutKeys binding="enter" selected={current === "enter"} />
+        </SegmentControlItem>
+        <span aria-hidden="true" className="h-4 w-px bg-border" />
+        <SegmentControlItem
+          className="px-2 data-checked:bg-transparent"
+          value="cmd-enter"
+          aria-label={modEnter}
+        >
+          <ShortcutKeys
+            binding="mod+enter"
+            selected={current === "cmd-enter"}
+          />
+        </SegmentControlItem>
+      </SegmentControl>
+    </div>
+  );
+}
+
 function ShortcutRow({
   action,
   label,
@@ -429,7 +496,7 @@ function ShortcutRow({
 
 function useShortcutGroups() {
   const { t } = useTranslation();
-  const groups: { title: string; actions: ShortcutAction[] }[] = [
+  const groups: { title: string; actions: KeyboardAction[] }[] = [
     {
       title: t(($) => {
         return $.settings.shortcuts.navigation;
@@ -448,6 +515,7 @@ function useShortcutGroups() {
         return $.appShell.pwaNavigation.chats;
       }),
       actions: [
+        "sendMessage",
         "newChat",
         "copyLink",
         "rename",
@@ -472,13 +540,13 @@ function useShortcutGroups() {
   return groups;
 }
 
-function useVisibleShortcuts(labels: Record<ShortcutAction, string>) {
+function useVisibleShortcuts(labels: Record<KeyboardAction, string>) {
   const platform = useGet(editableShortcutPlatform$);
   const { query, modified } = useGet(shortcutEditor$);
   const shortcuts = useGet(shortcuts$);
   const overrides = useGet(shortcutOverrides$);
   const search = query.trim().toLowerCase();
-  return shortcutActions.filter((action) => {
+  const visible: KeyboardAction[] = shortcutActions.filter((action) => {
     const { binding } = shortcuts[action];
     if (
       (!platform && !binding) ||
@@ -489,7 +557,20 @@ function useVisibleShortcuts(labels: Record<ShortcutAction, string>) {
     const text = [labels[action], binding, getShortcutLabel(binding)].join(" ");
     return text.toLowerCase().includes(search);
   });
+  const { modEnter } = useSendKeyLabels();
+  const sendKeys = [
+    labels.sendMessage,
+    "mod+enter",
+    modEnter,
+    modEnter.replace(" ", "+"),
+    getShortcutLabel("mod+enter"),
+  ].join(" ");
+  if (!modified && sendKeys.toLowerCase().includes(search)) {
+    visible.push("sendMessage");
+  }
+  return visible;
 }
+
 export function ShortcutsSection() {
   const { t } = useTranslation();
   const platform = useGet(editableShortcutPlatform$);
@@ -511,7 +592,6 @@ export function ShortcutsSection() {
   const visible = useVisibleShortcuts(labels);
   return (
     <section className="flex flex-col gap-6">
-      <SendModePreference />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-40 max-w-sm flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -580,6 +660,9 @@ export function ShortcutsSection() {
               className="divide-y divide-border px-5 py-1"
             >
               {rows.map((action) => {
+                if (action === "sendMessage") {
+                  return <SendMessageRow key={action} label={labels[action]} />;
+                }
                 return (
                   <ShortcutRow
                     key={action}

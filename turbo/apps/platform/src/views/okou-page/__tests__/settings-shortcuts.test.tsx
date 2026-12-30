@@ -36,27 +36,39 @@ test("Keyboard and Chat share the send key even on the web", async () => {
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
   );
   const view = within(settings);
-  const expectSendKey = (key: string) => {
-    return waitFor(() => {
-      const button = getAction("button", key, settings);
-      expect(button).toBeEnabled();
-      expect(button).toHaveAttribute("aria-pressed", "true");
-    });
-  };
-
-  await expectSendKey("Enter");
-  click(getAction("button", "⌘ Enter", settings));
-  await expectSendKey("⌘ Enter");
+  const app = view.getByRole("group", { name: "App" });
+  const choices = view.getByRole("radiogroup", { name: "Send message" });
+  await waitFor(() => {
+    expect(getAction("radio", "Enter", choices)).toBeChecked();
+    expect(choices).not.toHaveAttribute("aria-disabled", "true");
+  });
+  click(getAction("radio", "⌘ Enter", choices));
+  await waitFor(() => {
+    expect(getAction("radio", "⌘ Enter", choices)).toBeChecked();
+  });
 
   click(getAction("button", "Chat", settings));
   await view.findByRole("heading", { name: "Chat" });
-  await expectSendKey("⌘ Enter");
-  click(getAction("button", "Enter", settings));
-  await expectSendKey("Enter");
+  const enter = getAction("button", "Enter", settings);
+  await waitFor(() => {
+    expect(getAction("button", "⌘ Enter", settings)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+  click(enter);
+  await waitFor(() => {
+    expect(enter).toHaveAttribute("aria-pressed", "true");
+  });
 
-  click(getAction("button", "Keyboard", settings));
+  click(getAction("button", "Keyboard", app));
   await view.findByRole("heading", { name: "Keyboard" });
-  await expectSendKey("Enter");
+  await fill(
+    view.getByRole("searchbox", { name: "Search shortcuts" }),
+    "⌘ Enter",
+  );
+  await view.findByRole("heading", { name: "Chats" });
+  expect(getAction("radio", "Enter", settings)).toBeChecked();
 });
 
 test("installed Mac records a binding, rejects duplicates and immediately retires the old key", async () => {
@@ -102,6 +114,7 @@ test("installed Windows finds and resets only its modified shortcuts", async () 
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
   );
   const view = within(settings);
+  expect(getAction("radio", "Ctrl Enter", settings)).toBeInTheDocument();
   expect(view.getByText("New chat").closest("button")).toHaveTextContent(
     "CtrlJ",
   );

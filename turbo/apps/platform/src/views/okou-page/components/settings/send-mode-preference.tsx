@@ -13,8 +13,7 @@ import { PreferenceCardRow } from "./preference-card-row.tsx";
 
 const SEND_OPTIONS: readonly SendMode[] = ["enter", "cmd-enter"];
 
-export function SendModePreference() {
-  const { t } = useTranslation();
+export function useSendModePreference() {
   const prefsLoadable = useLastLoadable(sendMode$);
   const current: SendMode =
     prefsLoadable.state === "hasData" ? prefsLoadable.data : "enter";
@@ -22,9 +21,20 @@ export function SendModePreference() {
   const saving = saveLoadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
 
-  const handleChange = (value: SendMode) => {
+  const onChange = (value: SendMode) => {
     detach(saveSendMode(value, pageSignal), Reason.DomCallback);
   };
+
+  return {
+    current,
+    disabled: saving || prefsLoadable.state !== "hasData",
+    onChange,
+  };
+}
+
+export function SendModePreference() {
+  const { t } = useTranslation();
+  const { current, disabled, onChange } = useSendModePreference();
 
   return (
     <PreferenceCardRow
@@ -58,9 +68,9 @@ export function SendModePreference() {
               key={value}
               type="button"
               selected={isActive}
-              disabled={saving || prefsLoadable.state !== "hasData"}
+              disabled={disabled}
               onClick={() => {
-                handleChange(value);
+                onChange(value);
               }}
             >
               {label}
