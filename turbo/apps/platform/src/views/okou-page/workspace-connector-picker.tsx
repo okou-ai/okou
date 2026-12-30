@@ -249,6 +249,7 @@ export function WorkspaceConnectorPicker({
     <Button
       variant="quiet"
       size="icon-sm"
+      className="max-md:size-11"
       iconSize="md"
       aria-label={t(($) => {
         return $.appShell.sidebar.workspace.addConnector;

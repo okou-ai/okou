@@ -35,6 +35,7 @@ import {
 import { onDomEventFn } from "../utils.ts";
 import {
   hasDrawerTrigger,
+  showChatSidebar$,
   sidebarDrawerOpen$,
   setSidebarDrawerOpen$,
 } from "./nav.ts";
@@ -48,11 +49,6 @@ import {
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
-const artifactCatalogFilters = [
-  "favorites",
-  ...catalogCategories,
-  "shared-thread",
-] as const;
 export const directoryFilters = {
   connectors: ["all", "connected", "attention", "custom"],
   devices: [
@@ -69,7 +65,8 @@ export const directoryFilters = {
     "today",
     "yesterday",
     "earlier",
-    ...artifactCatalogFilters,
+    "favorites",
+    "shared-thread",
   ],
 } as const satisfies Record<
   Exclude<SidebarSection, "chats">,
@@ -84,7 +81,7 @@ export const directorySearch$ = computed((get) => {
 });
 export const directoryFilter$ = computed((get): DirectoryFilter => {
   const section = get(sidebarSection$);
-  if (section === "chats") {
+  if (section === "chats" || section === "workflows") {
     return "all";
   }
   const value = get(sidebarSearchParams$).get("sb_filter");
@@ -95,17 +92,62 @@ export const directoryFilter$ = computed((get): DirectoryFilter => {
   );
 });
 
-export const filterDirectory$ = command(
-  ({ get, set }, filter: DirectoryFilter) => {
+export const directoryCategory$ = computed((get) => {
+  const params = get(sidebarSearchParams$);
+  const category = params.get("sb_category");
+  if (category || get(sidebarSection$) !== "artifacts") {
+    return category;
+  }
+  // Existing workspace links store an artifact type as their only filter.
+  const filter = params.get("sb_filter");
+  return (
+    catalogCategories.find((item) => {
+      return item === filter;
+    }) ?? null
+  );
+});
+
+export const directoryAscending$ = computed((get) => {
+  return get(sidebarSearchParams$).get("sb_direction") === "asc";
+});
+
+export const setDirectoryOption$ = command(
+  (
+    { get, set },
+    key: "sb_filter" | "sb_category" | "sb_direction",
+    value: string | null,
+  ) => {
     const params = new URLSearchParams(get(sidebarSearchParams$));
-    if (filter === "all") {
-      params.delete("sb_filter");
+    if (key === "sb_category") {
+      params.delete("sb_tab");
+      const filter = get(directoryFilter$);
+      if (
+        filter === "custom" ||
+        filter === "shared-thread" ||
+        filter === "all"
+      ) {
+        params.delete("sb_filter");
+      }
+    }
+    if (
+      key === "sb_filter" &&
+      (value === "custom" || value === "shared-thread" || value === "all")
+    ) {
+      params.delete("sb_tab");
+      params.delete("sb_category");
+    }
+    if (!value || value === "all") {
+      params.delete(key);
     } else {
-      params.set("sb_filter", filter);
+      params.set(key, value);
     }
     set(replaceSidebarParams$, params);
   },
 );
+
+export const filterDirectory$ = command(({ set }, filter: DirectoryFilter) => {
+  set(setDirectoryOption$, "sb_filter", filter);
+});
 
 const artifactSearch = createDebouncedCatalogKeyword(
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
@@ -117,14 +159,18 @@ const artifactKeyword$ = computed((get) => {
 });
 export const sidebarCatalog = createArtifactDirectory(
   artifactSearch.debouncedFor(artifactKeyword$),
-  computed((get) => {
-    const filter = get(directoryFilter$);
-    return (
-      artifactCatalogFilters.find((key) => {
-        return key === filter;
-      }) ?? null
-    );
-  }),
+  {
+    category$: directoryCategory$,
+    ascending$: directoryAscending$,
+    favorites$: computed((get) => {
+      return get(directoryFilter$) === "favorites";
+    }),
+    kind$: computed((get) => {
+      return get(directoryFilter$) === "shared-thread"
+        ? "shared-thread"
+        : get(sidebarSearchParams$).get("sb_tab");
+    }),
+  },
 );
 
 export const searchDirectory$ = command(
@@ -144,6 +190,20 @@ export const searchDirectory$ = command(
       }
     }
     set(replaceSidebarParams$, params);
+  },
+);
+
+// A directory link can change just sb_type on Home. Reveal the destination
+// on navigation, never on a filter edit or a panel update.
+export const revealHomeDirectory$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (
+      get(sidebarSection$) !== "chats" &&
+      get(desktopWorkspaceMode$) &&
+      !get(panelSearchParams$).size
+    ) {
+      set(showChatSidebar$, signal);
+    }
   },
 );
 
@@ -236,7 +296,7 @@ type Resource =
 
 export const openDirectoryResource$ = command(
   ({ get, set }, resource: Resource) => {
-    if (!get(desktopWorkspaceMode$)) {
+    if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
@@ -258,7 +318,7 @@ export const createSidebarConnector$ = command(({ set }, name: string) => {
 });
 
 export const directoryPanel$ = computed((get) => {
-  if (!get(desktopWorkspaceMode$)) {
+  if (!get(workspaceModeEnabled$)) {
     return null;
   }
   const params = get(panelSearchParams$);

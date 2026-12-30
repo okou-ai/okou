@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.10](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.9...desktop-browser-extension-v0.3.10) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** continue chrome forms after a manual choice ([#61463](https://github.com/okou-ai/okou/issues/61463)) ([a64420d](https://github.com/okou-ai/okou/commit/a64420d0d4ad60cedf95a38a1fefb8f2db13f2ce))
+
 ## [0.3.9](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.8...desktop-browser-extension-v0.3.9) (2026-12-30)
 
 

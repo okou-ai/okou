@@ -3,7 +3,10 @@ import { useGet, useSet, useLastResolved } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { user$ } from "../../signals/auth.ts";
-import { chatReplyLayout$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatReplyLayout$,
+  workspaceModeEnabled$,
+} from "../../signals/external/feature-switch.ts";
 import {
   userModelIconType,
   userModels$,
@@ -392,9 +395,9 @@ export function WorkspaceComposerPage() {
 
 export function HomeChatPage({ project = false }: { project?: boolean }) {
   const showChatList = useGet(pwaChatListVisible$);
-  return showChatList && !project ? (
-    <PwaChatListPage />
-  ) : (
-    <WorkspaceComposerPage />
-  );
+  const unified = useGet(workspaceModeEnabled$);
+  if (showChatList && !project) {
+    return unified ? null : <PwaChatListPage />;
+  }
+  return <WorkspaceComposerPage />;
 }

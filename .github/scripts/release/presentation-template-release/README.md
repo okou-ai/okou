@@ -88,17 +88,17 @@ is not a production publication or proof of successful PowerPoint generation.
 
 ## Website templates
 
-`website` publishes industry website templates from `Template-Website`. These
+`website` publishes website templates from `Template-Website`. These
 resources are **digest-pinned in Core**, like the original website packages, so a
 website publication is archive-only: it uploads
 `registry-archives/v1/<sha256>.tar.gz` and inserts the immutable
 `registry_resource_archives` row, and never reads or writes a HEAD (the HEAD
 table only accepts presentation runbook IDs). Website ids are exactly
 `template:<slug>`; the build requires `SKILL.md`, a JSON-object `template.json`
-and `design-system.md`. The eleven original Website Studio skins stay in
-`deferredTemplates`: their pinned archives already exist and are not
-republished. Every other `Template-Website` directory must be listed in
-`templates` (publish) or `deferredTemplates` (hold), or the build fails.
+and `design-system.md`. Move a deferred Website Studio skin to
+`templates` when it needs a new archive. The build requires every
+`Template-Website` directory to appear in `templates` (publish) or
+`deferredTemplates` (hold).
 Website `storageId` values are UUIDv5 in the URL namespace of
 `https://github.com/okou-ai/Template-artifact/tree/main/Template-Website/<slug>`;
 like the native ids they only salt the version-ID hash.

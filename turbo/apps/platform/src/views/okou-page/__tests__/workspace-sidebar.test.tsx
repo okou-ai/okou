@@ -1,4 +1,7 @@
-import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import {
+  salesWorkflow,
+  serveWorkflows,
+} from "../../workflows-page/__tests__/workflow-boundary.ts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { browserAuthMethod } from "./chat-capability-connector-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -8,7 +11,14 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -23,6 +33,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import { workflowOptions } from "./workflow-composer-boundary.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
@@ -337,15 +348,25 @@ test("New connector opens the catalog without using a device search as a connect
 
 test("Command-Shift-O from Skills starts a fresh chat with the current directory and panel", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  await openWorkspace(
-    threadPath + "?settings=preference&sb_type=devices&sb_search=Spare",
-  );
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  await openWorkspace(threadPath + "?settings=preference");
   const settings = await screen.findByRole("dialog");
   click(await findFastControl("link", "Skills", settings));
   await waitFor(() => {
-    expect(location.pathname).toBe("/workflows");
+    expect(location.pathname + location.search).toBe("/?sb_type=workflows");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+  click(await findFastControl("link", "Open Sales Research"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(
+      "/workflows/" + workflow.id + "/automations",
+    );
+  });
+  click(await button("Device"));
+  await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
   click(await button("Spare Mac"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   const directoryAndPanel = location.search;
@@ -706,7 +727,7 @@ test("Settings retains the links to the Skills and Channels directories", async 
   const dialog = await screen.findByRole("dialog");
   await expect(
     findFastControl("link", "Skills", dialog),
-  ).resolves.toHaveAttribute("href", "/workflows?sb_type=devices");
+  ).resolves.toHaveAttribute("href", "/?sb_type=workflows");
   const channels = await findFastControl("link", "Channels", dialog);
   click(channels);
   await waitFor(() => {
@@ -1183,4 +1204,285 @@ test("A favorited shared conversation opens its saved link without leaving chat"
   expect(link).toHaveAttribute("target", "_blank");
   expect(link).toHaveAttribute("href", "/share/threads/" + shareId);
   expect(location.pathname).toBe(threadPath);
+});
+
+function mobilePage(path: string) {
+  const page = workspacePage(path);
+  context.mocks.browser.matchMedia(() => {
+    return false;
+  });
+  return page;
+}
+
+function tab(name: string) {
+  return findFastControl(
+    "link",
+    name,
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  );
+}
+
+test("Mobile Add connector opens the shared picker with the directory search and returns to that list", async () => {
+  await setupPage(mobilePage("/connectors/?keywords=git"));
+  const search = await screen.findByPlaceholderText("Search connectors");
+  expect(search).toHaveValue("git");
+  click(await button("Add connector"));
+  const picker = await screen.findByRole("dialog", { name: "Add connector" });
+  expect(within(picker).getByRole("searchbox")).toHaveValue("git");
+  click(await findFastControl("button", "Close", picker));
+  await waitFor(() => {
+    expect(picker).not.toBeInTheDocument();
+  });
+  expect(search).toHaveValue("git");
+  expect(location.search).toBe("?sb_type=connectors&sb_search=git");
+});
+
+test("Mobile directory tabs replace the current panel and Back restores the filtered list", async () => {
+  await setupPage(mobilePage("/connectors/?keywords=git"));
+  const search = await screen.findByPlaceholderText("Search connectors");
+  expect(search).toHaveValue("git");
+  expect(location.pathname).toBe("/");
+  await expect(tab("Connectors")).resolves.toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  click(await button("GitHub"));
+  const manager = await screen.findByRole("dialog", {
+    name: "Manage GitHub accounts",
+  });
+  fireEvent.keyDown(manager, { key: "Escape" });
+  await waitFor(() => {
+    expect(manager).not.toBeInTheDocument();
+  });
+  expect(location.search).toBe("?sb_type=connectors&sb_search=git");
+  expect(search).toHaveValue("git");
+  click(await tab("Devices"));
+  await button("Spare Mac");
+  expect(location.search).toBe("?sb_type=devices");
+  await expect(tab("Devices")).resolves.toHaveAttribute("aria-current", "page");
+  await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  history.back();
+  await waitFor(() => {
+    expect(location.search).toBe("?sb_type=devices&sb_search=Spare");
+  });
+  await expect(
+    screen.findByPlaceholderText("Search devices"),
+  ).resolves.toHaveValue("Spare");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await tab("Artifacts"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await expect(tab("Chats")).resolves.toHaveAttribute("href", "/");
+  click(await tab("Chats"));
+  await screen.findByText("Launch checklist");
+  expect(location.search).toBe("");
+  click(await button("New chat"));
+  await findComposerEditor();
+  expect(location.search).toBe("?compose=1");
+});
+
+test("A connector permissions bookmark returns to the mobile directory with its search", async () => {
+  const page = mobilePage("/connectors?keywords=gm&connectorPermissions=gmail");
+  memberPolicies(
+    context,
+    permissionMetadataFixture("gmail", "Gmail", ["create_filter"]),
+    [],
+  );
+  await setupPage(page);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Gmail permissions",
+  });
+  click(await findFastControl("button", "Cancel", dialog));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe(
+      "/?sb_type=connectors&sb_search=gm",
+    );
+  });
+  await expect(
+    screen.findByPlaceholderText("Search connectors"),
+  ).resolves.toHaveValue("gm");
+});
+
+test("The Workflows bookmark opens the directory under Me and keeps the query across detail navigation", async () => {
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  await setupPage(mobilePage("/workflows?q=sales&filter=private"));
+  const link = await findFastControl("link", "Open Sales Research");
+  await expect(tab("Me")).resolves.toHaveAttribute("aria-current", "page");
+  expect(query().get("sb_type")).toBe("workflows");
+  expect(query().get("sb_filter")).toBe("private");
+  click(link);
+  await waitFor(() => {
+    expect(location.pathname).toBe(
+      "/workflows/" + workflow.id + "/automations",
+    );
+  });
+  click(await findFastControl("link", "Back"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  expect(query().get("sb_search")).toBe("sales");
+  click(await findFastControl("link", "Back"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/me");
+  });
+  click(await findFastControl("link", "Workflows"));
+  await findFastControl("link", "Open Sales Research");
+  expect(location.search).toBe("?sb_type=workflows");
+});
+
+test("A collapsed desktop sidebar becomes the mobile device list without changing the desktop preference", async () => {
+  const page = workspacePage("/devices");
+  const viewport = context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage(page);
+  expect(location.pathname).toBe("/");
+  await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
+  click(await button("Hide sidebar"));
+  await button("Show sidebar");
+  act(() => {
+    viewport.setMatches(false);
+  });
+  await expect(tab("Devices")).resolves.toHaveAttribute("aria-current", "page");
+  expect((await button("Spare Mac")).closest("[inert]")).toBeNull();
+  expect(queryFastControl("button", "Build Mac")).toBeNull();
+  act(() => {
+    viewport.setMatches((query) => {
+      return query.includes("min-width");
+    });
+  });
+  click(await button("Show sidebar"));
+  await expect(
+    screen.findByPlaceholderText("Search devices"),
+  ).resolves.toHaveValue("Spare");
+  click(await button("More options for Spare Mac"));
+  click(await findFastControl("menuitem", "Rename"));
+  await expect(
+    screen.findByRole("textbox", { name: "Device name" }),
+  ).resolves.toHaveValue("Spare Mac");
+});
+
+test("Manage workflows from Home reveals a collapsed sidebar without losing the draft", async () => {
+  const page = workspacePage("/");
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  workflowOptions(context, [
+    "sales-research",
+    "leads",
+    "costs",
+    "notes",
+    "review",
+  ]);
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.SlashActions]: false,
+    },
+  });
+  click(await button("Hide sidebar"));
+  await button("Show sidebar");
+  const editor = await findComposerEditor();
+  await fill(editor, "Draft /");
+  click(await button("Show 1 more"));
+  click(await findFastControl("link", "Manage workflows"));
+  await waitFor(() => {
+    expect(location.search).toBe("?sb_type=workflows");
+  });
+  await findFastControl("link", "Open Sales Research");
+  expect(editor).toHaveTextContent("Draft");
+});
+
+test("A prepared composer can switch to a directory and return to the chat list", async () => {
+  await setupPage(mobilePage("/?prompt=Draft+a+launch+plan"));
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Draft a launch plan",
+  );
+  click(await tab("Devices"));
+  await button("Build Mac");
+  expect(location.search).toBe("?sb_type=devices");
+  click(await tab("Chats"));
+  await screen.findByText("Launch checklist");
+  expect(location.search).toBe("");
+});
+
+test("Switching an artifact bookmark to shared chats replaces the file category and keeps the ordering", async () => {
+  const page = mobilePage("/artifacts?category=document&direction=asc");
+  const file = artifact({ id: documentId, title: "Release.txt" });
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    const matches =
+      query.category === "document"
+        ? [file]
+        : query.kind === "shared-thread"
+          ? [share]
+          : [];
+    return respond(200, {
+      artifacts: query.direction === "asc" ? matches : [],
+      nextCursor: null,
+    });
+  });
+  await setupPage(page);
+  await button("Release.txt");
+  click(await button("Filter"));
+  click(await findFastControl("menuitem", "Shared chat"));
+  await button("Review summary");
+  expect(query().has("sb_category")).toBeFalsy();
+  expect(query().get("sb_direction")).toBe("asc");
+});
+
+test("An Artifacts bookmark previews a shared favorite through the favorites API", async () => {
+  const favorite = artifact({ id: documentId, title: "Shared plan.txt" });
+  const url = "https://files.example.test/shared-plan.txt";
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    return respond(200, {
+      favorites: [
+        {
+          artifactId: documentId,
+          createdAt: favorite.createdAt,
+          artifact: favorite,
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...fileArtifactDetail(favorite, {
+        filename: favorite.title,
+        contentType: "text/plain",
+        fileId: "a0000000-0000-4000-a000-000000000014",
+        url,
+      }),
+      isOwner: false,
+    });
+  });
+  context.mocks.http.get(url, () => {
+    return HttpResponse.text("Our shared plan");
+  });
+  await setupPage(mobilePage("/artifacts?collection=favorites"));
+  click(await button("Shared plan.txt"));
+  await within(panel()).findByText("Our shared plan");
+  expect(query().get("pnl_artifactSource")).toBe("favorite");
+});
+
+test("A Computers deep link closes back to the filtered device directory", async () => {
+  await setupPage(
+    mobilePage("/computers?keywords=Build&remoteDevice=" + deviceId),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  click(await findFastControl("button", "Close", dialog));
+  await waitFor(() => {
+    expect(location.search).toBe("?sb_type=devices&sb_search=Build");
+  });
+  await expect(tab("Devices")).resolves.toHaveAttribute("aria-current", "page");
+  await button("Build Mac");
+  expect(queryFastControl("button", "Spare Mac")).toBeNull();
 });

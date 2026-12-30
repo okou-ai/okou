@@ -1,4 +1,4 @@
-import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import {
   act,
   waitFor,
@@ -1475,7 +1475,7 @@ async function transcribeInSplitChat(title: string) {
   return limit;
 }
 
-test.each([nextChat, "Skills"])(
+test.each([nextChat, "Channels"])(
   "Back dismisses the side chat's voice upgrade after navigating to %s",
   async (destination) => {
     const limit = await transcribeInSplitChat(sideChat);
@@ -1483,10 +1483,10 @@ test.each([nextChat, "Skills"])(
       click(await findFastControl("link", destination));
       await findEnabledButton("Voice input", await findVoiceChat(nextChat));
     } else {
-      await openWorkspaceSkills("Chat list user");
+      await openWorkspaceChannels("Chat list user");
     }
     expect(location.pathname).toBe(
-      destination === nextChat ? "/chats/" + nextThread.id : "/workflows",
+      destination === nextChat ? "/chats/" + nextThread.id : "/works",
     );
     expect(
       within(await findVoiceChat(sideChat)).getByText("Transcribing"),
