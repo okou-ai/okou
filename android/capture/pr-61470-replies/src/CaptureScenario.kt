@@ -94,7 +94,7 @@ private fun Replies(frames: Channel<String>, resume: Channel<Unit>) {
     OkouTheme(dark = false) {
         var active by remember { mutableStateOf<Trial?>(null) }
         val trial = active
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
             val bottom = constraints.maxHeight.toFloat()
             if (trial != null)
                 key(trial) {
