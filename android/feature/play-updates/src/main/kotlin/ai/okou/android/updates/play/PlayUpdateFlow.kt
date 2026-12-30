@@ -22,8 +22,10 @@ import com.google.android.play.core.install.model.InstallErrorCode
 import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 import com.google.android.play.core.install.model.UpdatePrecondition
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 
 internal enum class PlayRequest {
@@ -146,77 +148,33 @@ private fun PlayUpdateStatus.advance(state: InstallState, step: PlayDelivery): P
     return advance(step, progress)
 }
 
-// While a window is discovering a transfer, keep only its furthest progress and outcome.
+// While a lookup is verifying a transfer, keep only its furthest progress and outcome.
 // Notifications have no version, so apply them only to a transfer confirmed by Play.
-private class PlayLookup {
+private class PlayLookup(
+    val request: PlayRequest = PlayRequest.Reconcile,
+    val window: Any? = null,
+    val previous: PlayUpdateStatus? = null,
+    private val hadTransfer: Boolean = false,
+) {
     private var transfer: PlayUpdateStatus? = null
-    private var superseded = false
     var outcome: InstallState? = null
         private set
 
-    private var afterOutcome: PlayUpdateStatus? = null
-    var result: AppUpdateInfo? = null
-    var completed = false
-    var stale = false
-    var expectedVersion: Int? = null
-
     val sawTransfer
-        get() = transfer != null && outcome == null
-
-    val sawTransferAfterOutcome
-        get() = afterOutcome != null
-
-    fun matchesVersion(version: Int): Boolean {
-        if (expectedVersion != null && expectedVersion != version) return false
-        val confirmed = result?.takeIf { completed }?.offerVersion()
-        return confirmed == null || confirmed == version
-    }
+        get() = (transfer != null || hadTransfer) && outcome == null
 
     fun record(state: InstallState, step: PlayDelivery?) {
-        if (state.installStatus() == InstallStatus.UNKNOWN) return
-        if (outcome == null) {
-            if (step == null) {
-                outcome = state
-            } else {
-                val current = transfer ?: PlayUpdateStatus(delivery = PlayDelivery.Waiting)
-                transfer = current.advance(state, step)
-            }
+        if (outcome != null || state.installStatus() == InstallStatus.UNKNOWN) return
+        if (step == null) {
+            outcome = state
             return
         }
-        // Events after an outcome could be late progress or another attempt in a different window.
-        if (step != null) {
-            val current = afterOutcome ?: PlayUpdateStatus(delivery = PlayDelivery.Waiting)
-            afterOutcome = current.advance(state, step)
-        } else if (afterOutcome != null || state.installStatus() != outcome?.installStatus()) {
-            transfer = afterOutcome
-            superseded = true
-            outcome = state
-            afterOutcome = null
-        }
+        val current = transfer ?: PlayUpdateStatus(delivery = PlayDelivery.Waiting)
+        transfer = current.advance(state, step)
     }
 
-    fun advance(snapshot: PlayUpdateStatus): PlayUpdateStatus {
-        val buffered = transfer ?: return snapshot
-        return if (superseded && snapshot.delivery?.failed == false) {
-            snapshot.copy(delivery = buffered.delivery, progress = buffered.progress)
-        } else {
-            snapshot.advance(buffered)
-        }
-    }
-
-    fun advanceRetry(snapshot: PlayUpdateStatus): PlayUpdateStatus =
-        afterOutcome?.let { snapshot.advance(it) } ?: snapshot
+    fun advance(snapshot: PlayUpdateStatus) = transfer?.let { snapshot.advance(it) } ?: snapshot
 }
-
-private val PlayCheck.blocksDownload
-    get() = this == PlayCheck.Store || this == PlayCheck.Storage
-
-private fun AppUpdateInfo.offerVersion(): Int? =
-    when (updateAvailability()) {
-        UpdateAvailability.UPDATE_AVAILABLE,
-        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> availableVersionCode()
-        else -> null
-    }
 
 // Play only defines installStatus for an update in progress. A withdrawn offer
 // can still carry the previous download's status.
@@ -230,15 +188,9 @@ private fun PlayUpdateStatus.failureFor(version: Int) = delivery?.takeIf {
     it.failed && (versionCode == null || versionCode == version)
 }
 
-private fun PlayUpdateStatus.confirmedTransfer(
-    info: AppUpdateInfo,
-    preserveBlocker: Boolean = false,
-): PlayUpdateStatus? {
+private fun PlayUpdateStatus.confirmedTransfer(info: AppUpdateInfo): PlayUpdateStatus? {
     val step = transferStep(info.activeInstall() ?: return null) ?: return null
     val version = info.availableVersionCode()
-    val offerCheck =
-        if (preserveBlocker && versionCode == version && check.blocksDownload) check
-        else PlayCheck.Available
     val delivery =
         if (step == PlayDelivery.Downloaded && failureFor(version) == PlayDelivery.InstallFailed)
             PlayDelivery.InstallFailed
@@ -247,29 +199,8 @@ private fun PlayUpdateStatus.confirmedTransfer(
         if (step == PlayDelivery.Downloading)
             UpdateProgress(info.bytesDownloaded(), info.totalBytesToDownload())
         else null
-    return PlayUpdateStatus(offerCheck, version, delivery, progress)
+    return PlayUpdateStatus(PlayCheck.Available, version, delivery, progress)
 }
-
-private fun PlayUpdateStatus.passiveOffer(
-    info: AppUpdateInfo,
-    options: AppUpdateOptions,
-): PlayUpdateStatus? =
-    when (info.updateAvailability()) {
-        UpdateAvailability.UPDATE_NOT_AVAILABLE ->
-            if (hasUpdate) PlayUpdateStatus(PlayCheck.Current) else null
-        UpdateAvailability.UPDATE_AVAILABLE,
-        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> {
-            val version = info.availableVersionCode()
-            if (versionCode != null && versionCode != version)
-                PlayUpdateStatus(info.offer(options), version)
-            else null
-        }
-        else -> null
-    }
-
-private fun PlayUpdateStatus.canFinish(outcome: InstallState?): Boolean =
-    delivery?.failed == false ||
-        (delivery != null && outcome?.installStatus() == InstallStatus.INSTALLED)
 
 private fun PlayUpdateStatus.reconcile(
     info: AppUpdateInfo,
@@ -306,32 +237,25 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     var status by mutableStateOf(PlayUpdateStatus())
         private set
 
-    private var required = false
+    private val observers = LinkedHashSet<Any>()
     private var lookup: PlayLookup? = null
-    private var recovery: PlayLookup? = null
+    private var confirmingWindow: Any? = null
     private var declined = false
     private var pendingInstall: Task<Void>? = null
-
-    private fun offerOptions(required: Boolean = this.required) =
-        AppUpdateOptions.newBuilder(
-                if (required) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE,
-            )
-            .build()
 
     private fun delivery(step: PlayDelivery) {
         status = status.copy(delivery = step, progress = null)
     }
 
-    private fun failureDelivery(code: Int?, installing: Boolean) =
-        when {
-            needsStore(code) -> PlayDelivery.StoreRequired
-            code == InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT -> PlayDelivery.DownloadFailed
-            installing -> PlayDelivery.InstallFailed
-            else -> PlayDelivery.DownloadFailed
-        }
-
     private fun failed(code: Int?, installing: Boolean) {
-        delivery(failureDelivery(code, installing))
+        delivery(
+            when {
+                needsStore(code) -> PlayDelivery.StoreRequired
+                code == InstallErrorCode.ERROR_DOWNLOAD_NOT_PRESENT -> PlayDelivery.DownloadFailed
+                installing -> PlayDelivery.InstallFailed
+                else -> PlayDelivery.DownloadFailed
+            },
+        )
     }
 
     private val listener = InstallStateUpdatedListener(::onInstallState)
@@ -340,140 +264,101 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val current = status.delivery
         val step = transferStep(state.installStatus())
         if (current == null || current.failed) {
-            val activeLookup = lookup?.takeUnless { it.stale }
-            if (activeLookup != null || recovery != null) {
-                activeLookup?.record(state, step)
-                recovery?.record(state, step)
-            } else if (step != null) {
-                recoverTransfer()
-            }
+            val pending = lookup
+            if (pending != null) pending.record(state, step)
+            else if (step != null) recoverTransfer()
         } else if (step != null) {
             status = status.advance(state, step)
+            if (status.delivery != PlayDelivery.Confirming) confirmingWindow = null
         } else {
             finish(state)
         }
     }
 
     private fun finish(state: InstallState) {
-        val blocker = status.check.takeIf { it.blocksDownload }
         when (state.installStatus()) {
             InstallStatus.INSTALLED -> status = PlayUpdateStatus(PlayCheck.Current)
             InstallStatus.CANCELED ->
-                status = PlayUpdateStatus(blocker ?: PlayCheck.Available, status.versionCode)
-            InstallStatus.FAILED -> {
-                val failure =
-                    failureDelivery(
-                        state.installErrorCode(),
-                        installing = status.delivery == PlayDelivery.Installing,
-                    )
-                if (blocker != null && failure == PlayDelivery.DownloadFailed) {
-                    status = PlayUpdateStatus(blocker, status.versionCode)
-                } else {
-                    delivery(failure)
-                }
-            }
+                status = PlayUpdateStatus(PlayCheck.Available, status.versionCode)
+            InstallStatus.FAILED ->
+                failed(
+                    state.installErrorCode(),
+                    installing = status.delivery == PlayDelivery.Installing,
+                )
             else -> return
         }
-        lookup?.stale = true
+        confirmingWindow = null
         pendingInstall = null
     }
 
-    private fun applyLookup(latest: PlayUpdateStatus?, query: PlayLookup) {
-        if (latest != null) {
-            status = latest
-            val outcome = query.outcome
-            if (outcome != null && latest.canFinish(outcome)) finish(outcome)
-        }
-        if (query.sawTransferAfterOutcome) recoverTransfer()
+    private fun applyLookup(latest: PlayUpdateStatus, outcome: InstallState?) {
+        status = latest
+        if (outcome != null && latest.delivery?.failed == false) finish(outcome)
     }
 
-    private fun applyPassive(
-        transfer: PlayUpdateStatus?,
-        offer: PlayUpdateStatus?,
-        query: PlayLookup,
-    ) {
-        val outcome = query.outcome
-        val latest =
-            when {
-                transfer == null -> offer
-                outcome == null ||
-                    outcome.installStatus() == InstallStatus.FAILED ||
-                    outcome.installStatus() == InstallStatus.INSTALLED ||
-                    (outcome.installStatus() == InstallStatus.CANCELED && status.hasUpdate) ->
-                    query.advance(transfer)
-                else -> null
-            }
-        applyLookup(latest, query)
-    }
-
-    private fun finishRecovery(query: PlayLookup, info: AppUpdateInfo?) {
-        val transfer =
-            info
-                ?.let { status.confirmedTransfer(it, preserveBlocker = true) }
-                ?.takeIf {
-                    query.expectedVersion == null || query.expectedVersion == it.versionCode
-                }
-        val offer =
-            if (query.expectedVersion == null) {
-                info?.let { status.passiveOffer(it, offerOptions()) }
-            } else {
-                null
-            }
-        applyPassive(transfer, offer, query)
-    }
-
-    private fun settleRecovery() {
-        val pending = recovery ?: return
-        if (!pending.completed) return
-        recovery = null
-        finishRecovery(pending, pending.result)
-    }
-
-    private fun reconcileRecovery(request: PlayRequest, next: PlayUpdateStatus) {
-        val passive = recovery ?: return
-        if (
-            request == PlayRequest.Reconcile &&
-                next.check != PlayCheck.Current &&
-                next.delivery?.failed != false
-        ) {
-            next.versionCode?.let { passive.expectedVersion = it }
-            settleRecovery()
-        } else {
-            recovery = null
-        }
-    }
-
-    // InstallState has no version. Verify a transfer started in another window before
+    // InstallState has no version. Verify a transfer started outside this process before
     // showing it here. A delayed notification alone cannot revive a withdrawn offer.
     private fun recoverTransfer() {
         val query = PlayLookup()
-        recovery = query
+        lookup = query
         manager.appUpdateInfo.addOnCompleteListener { task ->
-            if (recovery !== query) return@addOnCompleteListener
-            val info = if (task.isSuccessful) task.result else null
-            if (lookup != null) {
-                query.result = info
-                query.completed = true
-                return@addOnCompleteListener
+            if (lookup !== query) return@addOnCompleteListener
+            lookup = null
+            if (!task.isSuccessful) return@addOnCompleteListener
+            val transfer = status.confirmedTransfer(task.result) ?: return@addOnCompleteListener
+            val outcome = query.outcome
+            if (
+                outcome == null ||
+                    outcome.installStatus() == InstallStatus.FAILED ||
+                    outcome.installStatus() == InstallStatus.INSTALLED
+            ) {
+                applyLookup(query.advance(transfer), outcome)
             }
-            recovery = null
-            finishRecovery(query, info)
         }
     }
 
-    fun observe() = manager.registerListener(listener)
-
-    fun stopObserving() {
+    private fun abandonLookup(query: PlayLookup) {
+        if (lookup !== query) return
         lookup = null
-        recovery = null
-        manager.unregisterListener(listener)
+        query.previous?.let { previous ->
+            if (status.step == PlayCheck.Checking && status.request == query.request) {
+                status = previous
+            }
+        }
+        if (query.sawTransfer && observers.isNotEmpty()) recoverTransfer()
     }
 
-    fun confirmationResult(result: ActivityResult) {
+    fun observe(window: Any = this) {
+        if (observers.add(window) && observers.size == 1) {
+            manager.registerListener(listener)
+        }
+    }
+
+    fun stopObserving(window: Any = this) {
+        val removed = observers.remove(window)
+        if (confirmingWindow === window) {
+            confirmingWindow = null
+            if (status.delivery == PlayDelivery.Confirming) {
+                status = PlayUpdateStatus(PlayCheck.Available, status.versionCode)
+            }
+        }
+        lookup?.takeIf { it.window === window }?.let(::abandonLookup)
+        if (removed && observers.isEmpty()) {
+            lookup = null
+            confirmingWindow = null
+            manager.unregisterListener(listener)
+        }
+    }
+
+    fun confirmationResult(result: ActivityResult, window: Any = this) {
         // A recreated window can receive consent before its first lookup. Later checks
         // and restart requests do not belong to the old consent activity.
         val restoring = status.step == PlayCheck.Checking && status.request == PlayRequest.Reconcile
-        if (status.step != PlayDelivery.Confirming && !restoring) return
+        val confirming =
+            status.step == PlayDelivery.Confirming &&
+                (confirmingWindow == null || confirmingWindow === window)
+        if (!confirming && !restoring) return
+        confirmingWindow = null
         declined = result.resultCode != Activity.RESULT_OK
         when {
             result.resultCode == Activity.RESULT_OK -> delivery(PlayDelivery.Waiting)
@@ -491,42 +376,52 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         required: Boolean,
         launcher: ActivityResultLauncher<IntentSenderRequest>,
         request: PlayRequest = PlayRequest.Reconcile,
+        window: Any = this,
     ) {
-        this.required = required
         if (!status.accepts(request)) return
+        if (request == PlayRequest.Reconcile) {
+            if (
+                status.delivery == PlayDelivery.Confirming &&
+                    confirmingWindow != null &&
+                    confirmingWindow !== window
+            ) {
+                return
+            }
+            val inFlight = lookup
+            if (
+                inFlight != null &&
+                    inFlight.request != PlayRequest.Reconcile &&
+                    inFlight.window !== window
+            ) {
+                return
+            }
+        }
         // A foreground return can rejoin a submitted restart. After acceptance, read back
         // the latest install state in case Play finished while the app was paused.
         val pending = pendingInstall
         if (pending != null && !awaitInstall(pending)) return
+        val previous = status.takeIf { request != PlayRequest.Reconcile }
         if (request != PlayRequest.Reconcile) {
-            recovery = null
+            confirmingWindow = null
             status = PlayUpdateStatus(versionCode = status.versionCode, request = request)
         }
         val before = status
-        var query = PlayLookup()
+        var query = PlayLookup(request, window, previous)
         var info = readOffer(query, request) ?: return
-        // If another window started a transfer after the snapshot, verify it once before
+        // If a transfer started after the snapshot, verify it once before
         // launching consent. A stale notification alone cannot prove an update is active.
         if (query.sawTransfer && info.activeInstall() == null) {
-            query = PlayLookup()
+            query = PlayLookup(request, window, previous, hadTransfer = true)
             info = readOffer(query, request) ?: return
         }
 
-        val options = offerOptions(required)
-        val passive = recovery?.takeIf {
-            request == PlayRequest.Reconcile && info.offerVersion()?.let(it::matchesVersion) == true
-        }
-        val usePassive =
-            passive != null &&
-                (query.outcome != null ||
-                    passive.outcome == null ||
-                    !passive.sawTransferAfterOutcome)
-        val activeOutcome = if (usePassive) passive.outcome else query.outcome
+        val type = if (required) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
+        val options = AppUpdateOptions.newBuilder(type).build()
         // A required gate can appear while Play is still delivering a flexible update.
         val resume =
             required &&
                 !declined &&
-                activeOutcome == null &&
+                query.outcome == null &&
                 info.activeInstall() != null &&
                 info.isUpdateTypeAllowed(options)
         val next = status.reconcile(info, options, request, resume)
@@ -538,63 +433,53 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 next.check != PlayCheck.Current
         ) {
             status = status.advance(next)
-            if (status.delivery?.failed != false) settleRecovery() else recovery = null
+            if (status.delivery != PlayDelivery.Confirming) confirmingWindow = null
             return
         }
-        val effective = if (usePassive && next.canFinish(passive.outcome)) passive else query
-        val latest =
-            if (next.delivery?.failed == false && passive != null && !usePassive) {
-                passive.advanceRetry(next)
-            } else {
-                effective.advance(next)
-            }
-        // A finished transfer supersedes an earlier tap, including a cancellation in a
-        // different window. Apply its outcome only when Play confirmed an active transfer.
-        if (effective.outcome != null || latest != next) {
-            if (latest.canFinish(effective.outcome)) {
-                recovery = null
-                applyLookup(latest, effective)
-            } else {
-                status = latest
-                reconcileRecovery(request, latest)
-                if (effective.sawTransferAfterOutcome && recovery == null) recoverTransfer()
-            }
+        val latest = query.advance(next)
+        val outcome = query.outcome
+        // A finished transfer supersedes an earlier tap, including a cancellation.
+        // Apply its outcome only when Play confirmed an active transfer.
+        if (outcome != null || latest != next) {
+            confirmingWindow = null
+            applyLookup(latest, outcome)
             return
         }
         // A stale download tap must never authorize installation, or vice versa.
         when {
             next.delivery == PlayDelivery.Downloaded && request == PlayRequest.Install -> {
-                recovery = null
+                confirmingWindow = null
                 status = next.copy(delivery = PlayDelivery.Installing)
                 submitInstall()
             }
             next.step == PlayCheck.Available && (request == PlayRequest.Download || resume) -> {
-                recovery = null
+                confirmingWindow = window
                 status = next.copy(delivery = PlayDelivery.Confirming)
                 confirm(info, launcher, options)
             }
             else -> {
+                if (next.delivery != PlayDelivery.Confirming) confirmingWindow = null
                 status = next
-                reconcileRecovery(request, next)
             }
         }
     }
 
     private suspend fun readOffer(query: PlayLookup, request: PlayRequest): AppUpdateInfo? {
         lookup = query
-        var info: AppUpdateInfo? = null
         try {
-            info = manager.appUpdateInfo.await().takeIf { lookup === query }
-            return info
+            return manager.appUpdateInfo.await().takeIf { lookup === query }
+        } catch (error: CancellationException) {
+            abandonLookup(query)
+            throw error
         } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
+            if (!currentCoroutineContext().isActive) {
+                abandonLookup(query)
+                currentCoroutineContext().ensureActive()
+            }
             if (lookup === query) lookupFailed(request, (error as? InstallException)?.errorCode)
             return null
         } finally {
-            if (lookup === query) {
-                lookup = null
-                if (info == null) settleRecovery()
-            }
+            if (lookup === query) lookup = null
         }
     }
 
@@ -622,6 +507,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 false
             }
         if (!started) {
+            confirmingWindow = null
             declined = true
             delivery(PlayDelivery.StoreRequired)
         }

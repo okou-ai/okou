@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.google.android.play.core.appupdate.AppUpdateManager
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,11 @@ class PlayUpdates(
 ) {
     private val mutable = MutableStateFlow(PlayUpdateState(version))
     val state = mutable.asStateFlow()
+    private var session: PlayUpdateFlow? = null
+
+    internal fun flow(createManager: () -> AppUpdateManager): PlayUpdateFlow =
+        session ?: PlayUpdateFlow(createManager()).also { session = it }
+
     // Do not grant access before the installed version's saved decision is known.
     val required: StateFlow<Boolean?> =
         state
