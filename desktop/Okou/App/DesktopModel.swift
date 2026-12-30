@@ -4,6 +4,7 @@ import Combine
 import Darwin
 import IOKit.pwr_mgt
 import OkouCore
+import Security
 
 struct DesktopConfiguration: Decodable {
   let platformUrl: URL
@@ -35,9 +36,12 @@ struct DesktopConfiguration: Decodable {
     let previewID =
       isDevelopmentPreview
       ? ProcessInfo.processInfo.environment["OKOU_DESKTOP_PREVIEW_PROFILE"] : nil
+    let applicationIdentifier = SecTaskCreateFromSelf(nil).flatMap {
+      SecTaskCopyValueForEntitlement($0, "com.apple.application-identifier" as CFString, nil) as? String
+    }
     return try DesktopProfile(
       directory: support.appendingPathComponent(name), bundleIdentifier: bundleID,
-      previewID: previewID)
+      previewID: previewID, applicationIdentifier: applicationIdentifier)
   }
 }
 
@@ -335,13 +339,11 @@ final class DesktopModel: ObservableObject {
   static func configureAuthentication(
     _ configuration: DesktopConfiguration, profile: DesktopProfile
   ) {
-    // Start a new login after Electron migration. Native releases reuse this
-    // namespace; changing it every launch would discard their own sessions.
     Clerk.configure(
       publishableKey: configuration.clerkPublishableKey,
       options: .init(
         keychainConfig: .init(
-          service: profile.keychainService, prefersDataProtectionForDeviceToken: true)))
+          service: profile.keychainService, accessGroup: profile.keychainAccessGroup)))
   }
   func start() {
     applyKeepAwake()
