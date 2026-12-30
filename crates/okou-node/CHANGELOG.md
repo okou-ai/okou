@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.3](https://github.com/okou-ai/okou/compare/okou-node-v1.56.2...okou-node-v1.56.3) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** reduce remote memory retained after svc:fs directory transfers ([#61342](https://github.com/okou-ai/okou/issues/61342)) ([019396d](https://github.com/okou-ai/okou/commit/019396dd86e7b428967d88aec91cfa368488e3ed))
+
 ## [1.56.2](https://github.com/okou-ai/okou/compare/okou-node-v1.56.1...okou-node-v1.56.2) (2026-12-30)
 
 

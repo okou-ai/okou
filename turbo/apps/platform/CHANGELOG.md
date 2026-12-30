@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1396.0](https://github.com/okou-ai/okou/compare/app-v0.1395.0...app-v0.1396.0) (2026-12-30)
+
+
+### Features
+
+* **app:** match terminal and agent colors to the workspace theme ([#61370](https://github.com/okou-ai/okou/issues/61370)) ([386347e](https://github.com/okou-ai/okou/commit/386347e71ed13b4d356756d06a4d4a7f540184c1))
+* **chat:** roll out voice-only recording to all workspaces ([#61362](https://github.com/okou-ai/okou/issues/61362)) ([8b87128](https://github.com/okou-ai/okou/commit/8b871287671ede5f8df101dd2f99f6115ec00c96))
+
+
+### Bug Fixes
+
+* **app:** keep the mention menu stable while artifacts load ([#61348](https://github.com/okou-ai/okou/issues/61348)) ([f895900](https://github.com/okou-ai/okou/commit/f895900d87fbf28c5a55603dc6860beec53b42ff))
+* **app:** wait for chat creation before saving the latest pin ([#61304](https://github.com/okou-ai/okou/issues/61304)) ([adda814](https://github.com/okou-ai/okou/commit/adda814bae37942cf0c214494d6564b800a90d95))
+* **desktop:** retire blocking chat confirmations ([#61343](https://github.com/okou-ai/okou/issues/61343)) ([08fd6d9](https://github.com/okou-ai/okou/commit/08fd6d980d8d08dc37f7f19060cad3b0dfbe3aef))
+
+
+### Refactoring
+
+* remove imagePanelThumbnails feature switch ([#61385](https://github.com/okou-ai/okou/issues/61385)) ([a350009](https://github.com/okou-ai/okou/commit/a350009a0742b6129ddb9e2dd62e644d2d3d05fe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1064.0
+    * @okouai/ui bumped to 1.39.1
+
 ## [0.1395.0](https://github.com/okou-ai/okou/compare/app-v0.1394.1...app-v0.1395.0) (2026-12-30)
 
 

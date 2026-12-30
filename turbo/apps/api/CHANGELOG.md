@@ -11,6 +11,27 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.130.3](https://github.com/okou-ai/okou/compare/api-v3.130.2...api-v3.130.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **api:** send queue notices in wechat and email ([#61104](https://github.com/okou-ai/okou/issues/61104)) ([f8ea7b4](https://github.com/okou-ai/okou/commit/f8ea7b4feff5fdd536d09d8bca32d4286c65df01))
+
+
+### Refactoring
+
+* **api:** route auxiliary generation through openrouter presets ([#61366](https://github.com/okou-ai/okou/issues/61366)) ([750bedf](https://github.com/okou-ai/okou/commit/750bedf1186546d92f3cbe52d3ba787b7da1d62f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1064.0
+    * @okouai/db bumped to 3.58.3
+    * @okouai/pi-agent-runtime bumped to 1.59.102
+
 ## [3.130.2](https://github.com/okou-ai/okou/compare/api-v3.130.1...api-v3.130.2) (2026-12-30)
 
 
