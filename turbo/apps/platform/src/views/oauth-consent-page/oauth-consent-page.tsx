@@ -56,13 +56,13 @@ export function OAuthConsentPage({
   }
 
   return (
-    <AuthShell authBrand={authBrand}>
+    <AuthShell authBrand={authBrand} split={Boolean(request)}>
       <Show when="signed-in">
         <div
           className={cn(
-            "relative flex w-[var(--okou-auth-card-page-width)] shrink-0 flex-col gap-3",
+            "relative w-[var(--okou-auth-card-page-width)] shrink-0",
             request
-              ? "max-w-lg min-[52rem]:max-w-[62.25rem]"
+              ? "max-w-lg min-[52rem]:max-w-5xl"
               : "max-w-[var(--okou-auth-card-max-width)]",
           )}
           data-testid="app-oauth-consent"
@@ -73,13 +73,13 @@ export function OAuthConsentPage({
               request
                 ? surfaceVariants({
                     className:
-                      "grid grid-cols-1 overflow-hidden min-[52rem]:grid-cols-[51%_49%]",
+                      "grid grid-cols-1 overflow-hidden min-[52rem]:grid-cols-2 min-[52rem]:grid-rows-[1fr_auto]",
                   })
                 : undefined
             }
           >
             {request && <McpExamples request={request} />}
-            <div className="min-w-0 self-center">
+            <div className="min-w-0 self-center min-[52rem]:row-span-2">
               {verification.state === "loading" ? (
                 <div ref={loadingRef}>
                   <OAuthConsentLoadingFallback />
@@ -95,8 +95,12 @@ export function OAuthConsentPage({
                 />
               )}
             </div>
+            {request && (
+              <div className="flex justify-center border-t border-border bg-gray-50 px-4 py-3 min-[52rem]:border-t-0 min-[52rem]:border-r min-[52rem]:pb-6">
+                <ContinueOnWeb />
+              </div>
+            )}
           </div>
-          {request && <ContinueOnWeb />}
         </div>
       </Show>
     </AuthShell>

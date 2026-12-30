@@ -97,7 +97,9 @@ export function getClerkOAuthConsentAppearance(
       cardBox: "w-full max-w-full rounded-none border-0 bg-card shadow-none",
       card: cn(
         CLERK_AUTH_APPEARANCE_BASE.elements.card,
-        "max-sm:px-4 max-sm:py-5",
+        // Keep Allow and Deny visible on short laptop screens without
+        // reducing the permission list or hiding the trust warning.
+        "gap-4 p-6 max-sm:p-4",
       ),
     };
   }
