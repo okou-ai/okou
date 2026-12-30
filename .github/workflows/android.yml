@@ -652,8 +652,8 @@ jobs:
       needs.detect.outputs.reused-ci != 'true' &&
       (needs.node.result == 'success' ||
         (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
-    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest-8-cores' || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    runs-on: ${{ (github.event_name == 'merge_group' || (github.head_ref == 'perf/issue-61411-android-cold-r8' && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-latest-8-cores' || 'ubuntu-24.04' }}
+    timeout-minutes: 50
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
@@ -752,6 +752,93 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - *report-r2-gradle-cache
+      - &measure-r8
+        name: Compare cold R8 on the merge queue runner class
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/issue-61411-android-cold-r8' && github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
+          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+          GRADLE_OPTS: >-
+            -Dorg.gradle.parallel=true
+            -Dorg.gradle.workers.max=8
+            -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OKOU_GRADLE_REMOTE_CACHE_URL OKOU_GRADLE_REMOTE_CACHE_PUSH
+          if [[ "$GITHUB_JOB" == release-smoke-apk ]]; then
+            variant=Release
+            target=assembleRelease
+            package_task=packageRelease
+            package=app/build/outputs/apk/release/app-release.apk
+            runs=(base1 c1a c1b base2)
+          else
+            variant=Play
+            target=bundlePlay
+            package_task=packagePlayBundle
+            package=app/build/outputs/bundle/play/app-play.aab
+            runs=(c1a base1 base2 c1b)
+          fi
+          cat > "$RUNNER_TEMP/measure.gradle" <<'GRADLE'
+          import java.lang.management.ManagementFactory as Management
+          def os = Management.operatingSystemMXBean
+          def jit = Management.compilationMXBean
+          def gc = Management.garbageCollectorMXBeans
+          def sample = {
+              [System.nanoTime().intdiv(1000000), os.processCpuTime.intdiv(1000000), jit.totalCompilationTime, gc.sum { it.collectionTime }]
+          }
+          def start = [:]
+          println "R8JVM cores=${os.availableProcessors} heap=${Runtime.runtime.maxMemory()} gc=${gc*.name} opts=${Management.runtimeMXBean.inputArguments.findAll { it.contains('TieredStop') || it.contains('ThresholdScaling') }}"
+          gradle.taskGraph.beforeTask { task ->
+              if (task.path ==~ /:app:(minify.*WithR8|compile.*Kotlin)/) start[task.path] = sample()
+          }
+          gradle.taskGraph.afterTask { task, state ->
+              if (start.containsKey(task.path)) {
+                  def end = sample()
+                  def delta = (0..3).collect { end[it] - start[task.path][it] }
+                  println "R8TIMING ${task.path} [elapsed,cpu,jit,gc] ms ${delta} executed=${state.didWork} skip=${state.skipMessage}"
+              }
+          }
+          GRADLE
+          for run in "${runs[@]}"; do
+            echo "Comparing $variant $run"
+            log="$RUNNER_TEMP/$run"
+            opts='-Xmx8g -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
+            if [[ "$run" == c1* ]]; then opts+=' -XX:TieredStopAtLevel=1'; fi
+            time ./gradlew --no-daemon --no-configuration-cache --info --console=plain --profile \
+              -I "$RUNNER_TEMP/measure.gradle" "-Dorg.gradle.jvmargs=$opts" \
+              ":app:compile${variant}Kotlin" --rerun ":app:minify${variant}WithR8" --rerun \
+              ":app:$package_task" --rerun ":app:$target" > "$log.out" 2>&1 || {
+              grep -E '^(R8JVM|R8TIMING|FAILURE:|[> ]*Execution failed for task|BUILD FAILED|\* What went wrong:)' "$log.out"
+              exit 1
+            }
+            grep -E "^R8(JVM|TIMING)|^BUILD SUCCESSFUL|^Build cache key for task ':app:minify${variant}WithR8'" "$log.out"
+            grep -F "R8TIMING :app:minify${variant}WithR8 " "$log.out" | grep -F 'executed=true skip=null'
+            profiles=(build/reports/profile/*.html)
+            grep -A2 ":app:minify${variant}WithR8</td>" "${profiles[-1]}"
+            mapping="app/build/outputs/mapping/${variant,,}/mapping.txt"
+            python3 scripts/check-release-dex.py "$package" "$mapping"
+            gzip -1nc "$mapping" > "$log.map.gz"
+            python3 - "$package" "$log.map.gz" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          sys.path.insert(0, 'scripts')
+          from release_mapping import read_release_mapping
+          package = pathlib.Path(sys.argv[1])
+          mapping, compiler, map_id = read_release_mapping(package, sys.argv[2])
+          print('R8PAIR', compiler, map_id, hashlib.sha256(mapping).hexdigest())
+          with zipfile.ZipFile(package) as z:
+              resources = hashlib.sha256()
+              for name in sorted(z.namelist()):
+                  if name.endswith('.dex'):
+                      print('R8DEX', name, hashlib.sha256(z.read(name)).hexdigest())
+                  if name in ('resources.arsc', 'base/resources.pb') or name.startswith(('res/', 'base/res/')):
+                      resources.update(name.encode())
+                      resources.update(hashlib.sha256(z.read(name)).digest())
+              print('R8RES', resources.hexdigest())
+          PY
+          done
 
   release-smoke-aab:
     needs: [detect, node]
@@ -763,8 +850,8 @@ jobs:
       needs.detect.outputs.reused-ci != 'true' &&
       (needs.node.result == 'success' ||
         (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
-    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest-8-cores' || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    runs-on: ${{ (github.event_name == 'merge_group' || (github.head_ref == 'perf/issue-61411-android-cold-r8' && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-latest-8-cores' || 'ubuntu-24.04' }}
+    timeout-minutes: 50
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
@@ -829,6 +916,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - *report-r2-gradle-cache
+      - *measure-r8
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
