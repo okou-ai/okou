@@ -1,6 +1,7 @@
 import { useOAuthConsent } from "@clerk/react";
 import {
   Button,
+  cn,
   CopyButton,
   Dialog,
   DialogClose,
@@ -132,10 +133,10 @@ function ExamplePrompt({
   const { t } = useTranslation();
   return (
     <div
-      className={surfaceVariants({
-        className:
-          "flex min-w-0 flex-col gap-3 rounded-2xl p-4 @sm:px-5 @sm:py-4",
-      })}
+      className={cn(
+        surfaceVariants(),
+        "flex min-w-0 flex-col gap-3 rounded-2xl p-4 @sm:px-5 @sm:py-4",
+      )}
     >
       <p className="text-sm leading-relaxed text-foreground select-text @sm:text-[15px]">
         {prompt}

@@ -1,4 +1,4 @@
-import { surfaceVariants } from "@okouai/ui";
+import { cn, surfaceVariants } from "@okouai/ui";
 import { Bot, Folder, Monitor, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
@@ -9,20 +9,20 @@ import {
 
 type Example = "computer" | "agents" | "files" | "apps";
 
-const CLIENT_TILE_CLASS = surfaceVariants({
-  radius: "compact",
-  className:
-    "relative flex size-12 items-center justify-center rounded-2xl @sm:size-13",
-});
+const CLIENT_TILE_CLASS = cn(
+  surfaceVariants({ radius: "compact" }),
+  "relative flex size-12 items-center justify-center rounded-2xl @sm:size-13",
+);
 
-const HUB_TILE_CLASS = surfaceVariants({
-  className:
-    "relative flex size-13 items-center justify-center rounded-full border-primary/25 @sm:size-14",
-});
+const HUB_TILE_CLASS = cn(
+  surfaceVariants(),
+  "relative flex size-13 items-center justify-center rounded-full border-primary/25 @sm:size-14",
+);
 
-const APP_MEDALLION_CLASS = surfaceVariants({
-  className: "flex items-center justify-center rounded-full",
-});
+const APP_MEDALLION_CLASS = cn(
+  surfaceVariants(),
+  "flex items-center justify-center rounded-full",
+);
 
 function FlowCurve({
   direction,
@@ -45,7 +45,14 @@ function FlowCurve({
       className="h-9 w-full overflow-visible"
     >
       <defs>
-        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient
+          id={gradientId}
+          gradientUnits="userSpaceOnUse"
+          x1="3"
+          y1="18"
+          x2="77"
+          y2="18"
+        >
           <stop
             offset="0%"
             stopColor={
@@ -106,7 +113,14 @@ function AppsFanCurves({ gradientId }: { readonly gradientId: string }) {
       className="h-20 w-full overflow-visible"
     >
       <defs>
-        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient
+          id={gradientId}
+          gradientUnits="userSpaceOnUse"
+          x1="3"
+          y1="40"
+          x2="78"
+          y2="40"
+        >
           <stop offset="0%" stopColor="hsl(var(--primary-300))" />
           <stop offset="100%" stopColor="hsl(var(--gray-400))" />
         </linearGradient>
