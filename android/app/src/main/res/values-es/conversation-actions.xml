@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">Restablecer el uso de Codex</string>
-    <string name="conversation_reset_reconnect">Vuelve a conectar esta cuenta de Codex para restablecer el uso.</string>
-    <string name="conversation_reset_unsupported">Esta cuenta no admite el restablecimiento del uso.</string>
-    <string name="conversation_reset_credits_unknown">El saldo de créditos de restablecimiento no está disponible.</string>
-    <string name="conversation_reset_no_credit">No hay créditos de restablecimiento disponibles.</string>
-    <string name="conversation_reset_applying">Restableciendo el uso de Codex…</string>
-    <string name="conversation_reset_done">Uso de Codex restablecido</string>
-    <string name="conversation_reset_nothing">No había uso que restablecer.</string>
-    <string name="conversation_reset_already_redeemed">Esta solicitud de restablecimiento ya se ha canjeado.</string>
     <string name="gmail_attachment_title">Añadir adjunto de Gmail</string>
     <string name="gmail_attachment_hint">Elige un archivo guardado y revísalo en el chat antes de enviarlo.</string>
     <string name="gmail_run_attachment_approve">Permitir una vez y continuar</string>

@@ -1244,7 +1244,7 @@ fun modelAccountRemainingLabel(remaining: Double): String {
 
 /** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
-fun ModelAccountQuotaRow(
+internal fun ModelAccountQuotaRow(
     quota: ModelAccountQuota,
     nowMillis: Long,
     modifier: Modifier = Modifier,
@@ -1275,7 +1275,7 @@ fun ModelAccountQuotaRow(
 
 /** [nowMillis] for one account's allowance and reset-credit deadlines until the last passes. */
 @Composable
-fun rememberModelAccountResetClock(
+internal fun rememberModelAccountResetClock(
     account: ModelAccountSubscription,
     deadlines: List<Instant>,
     nowMillis: () -> Long = System::currentTimeMillis,

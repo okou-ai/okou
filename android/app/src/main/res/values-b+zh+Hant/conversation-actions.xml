@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">重設 Codex 用量</string>
-    <string name="conversation_reset_reconnect">請重新連接此 Codex 帳戶以重設用量。</string>
-    <string name="conversation_reset_unsupported">此帳戶無法重設用量。</string>
-    <string name="conversation_reset_credits_unknown">無法取得重設次數。</string>
-    <string name="conversation_reset_no_credit">沒有可用的重設次數。</string>
-    <string name="conversation_reset_applying">正在重設 Codex 用量…</string>
-    <string name="conversation_reset_done">已重設 Codex 用量</string>
-    <string name="conversation_reset_nothing">沒有需要重設的用量。</string>
-    <string name="conversation_reset_already_redeemed">此重設請求已經兌換。</string>
     <string name="gmail_attachment_title">新增 Gmail 附件</string>
     <string name="gmail_attachment_hint">選擇已儲存的檔案，在聊天框確認後傳送。</string>
     <string name="gmail_run_attachment_approve">允許一次並繼續</string>
