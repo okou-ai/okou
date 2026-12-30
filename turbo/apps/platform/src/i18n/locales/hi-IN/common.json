@@ -1022,8 +1022,7 @@
         "sharedWorkflows": "टीम वर्कफ़्लो और Webhook ट्रिगर",
         "supportPriority": "प्राथमिकता सहायता",
         "teamCompliance": "SOC 2 Type II प्रगति में · GDPR और CCPA/CPRA का अनुपालन",
-        "templates": "तैयार और अपने टेम्पलेट",
-        "voiceInput": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन"
+        "templates": "तैयार और अपने टेम्पलेट"
       },
       "legacy": "पुराना",
       "loadError": "बिलिंग स्थिति लोड नहीं हो सकी.",

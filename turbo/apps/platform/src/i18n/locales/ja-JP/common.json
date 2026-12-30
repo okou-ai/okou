@@ -1019,8 +1019,7 @@
         "sharedWorkflows": "チーム共有ワークフローと Webhook 起動",
         "supportPriority": "優先サポート",
         "teamCompliance": "SOC 2 Type II 対応中 · GDPR・CCPA/CPRA 準拠",
-        "templates": "既存・カスタムテンプレート",
-        "voiceInput": "音声：1日 {{requests}} 回、{{minutes}} 分"
+        "templates": "既存・カスタムテンプレート"
       },
       "legacy": "旧プラン",
       "loadError": "請求ステータスを読み込めませんでした。",

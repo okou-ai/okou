@@ -1030,8 +1030,7 @@
         "sharedWorkflows": "Workflows de equipo y webhooks",
         "supportPriority": "Soporte prioritario",
         "teamCompliance": "SOC 2 Type II en curso · Conforme con GDPR y CCPA/CPRA",
-        "templates": "Plantillas listas o propias",
-        "voiceInput": "Voz: {{requests}} solicitudes, {{minutes}} min/día"
+        "templates": "Plantillas listas o propias"
       },
       "legacy": "Heredado",
       "loadError": "No se pudo cargar el estado de facturación.",

@@ -1030,8 +1030,7 @@
         "sharedWorkflows": "Workflows de equipe e webhooks",
         "supportPriority": "Suporte prioritário",
         "teamCompliance": "SOC 2 Type II em andamento · Em conformidade com GDPR e CCPA/CPRA",
-        "templates": "Modelos prontos ou próprios",
-        "voiceInput": "Voz: {{requests}} solicitações, {{minutes}} min/dia"
+        "templates": "Modelos prontos ou próprios"
       },
       "legacy": "Legado",
       "loadError": "Não foi possível carregar o status de cobrança.",
