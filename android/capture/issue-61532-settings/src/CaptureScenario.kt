@@ -1,0 +1,160 @@
+package ai.okou.android.capture
+
+import ai.okou.android.*
+import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.*
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.*
+import androidx.core.view.allViews
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.*
+import java.util.concurrent.ConcurrentLinkedQueue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CaptureScenario {
+    @Test
+    fun settings() =
+        runNativeCase("settings-failure.png", "settings-tree.xml") {
+            val auth = preserveAuth()
+            preserveAppState(clearPreferences = true)
+            val fixture = autoClose(ChatListApiFixture())
+            replace(app::chatService, fixture.service)
+            auth.state.value = testAuthenticationState()
+            val activity = launchMainAndTrackReadyJobs()
+            val nav = CaptureNavigation(instrumentation)
+            val entry = app.pkgDesc(R.string.settings).enabled(true)
+            val back = app.pkgDesc(UiR.string.okou_back).enabled(true)
+            val balance = app.getString(SettingsR.string.settings_credit_balance)
+            val rows = app.pkgSelector().scrollable(true)
+            val appearance =
+                app.pkgSelector()
+                    .clickable(true)
+                    .enabled(true)
+                    .hasDescendant(app.pkgText(SettingsR.string.appearance))
+            fun settle() {
+                device.waitForStableInActiveWindow(stableTimeoutMs = 1800).screenshot?.recycle()
+            }
+            fun open() {
+                nav.await(entry).click()
+                nav.await(app.pkgText(balance))
+                settle()
+                nav.await(back)
+            }
+            fun leave(toolbar: Boolean) {
+                if (toolbar) nav.await(back).click() else device.pressBackKey()
+                device.awaitChatList(app)
+                settle()
+                nav.await(entry)
+            }
+            nav.await(app.pkgText("Personal chat"))
+            settle()
+            ScreenCapture.takeScreenshot("list.png")
+
+            val records = ConcurrentLinkedQueue<String>()
+            val thread = HandlerThread("FrameMetrics").apply { start() }
+            onCleanup { thread.quitSafely() }
+            val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+                fun metric(id: Int) = metrics.getMetric(id)
+                records.add(
+                    "frame ${metric(FrameMetrics.VSYNC_TIMESTAMP)} ${metric(FrameMetrics.LAYOUT_MEASURE_DURATION)} ${metric(FrameMetrics.DRAW_DURATION)} ${metric(FrameMetrics.TOTAL_DURATION)} $dropped",
+                )
+            }
+            var sample = "idle"
+            var anchor: SemanticsNode? = null
+            fun mark(name: String) = instrumentation.runOnMainSync {
+                sample = name
+                anchor = null
+                records.add("start ${System.nanoTime()} $sample")
+            }
+            fun findAnchor(node: SemanticsNode): SemanticsNode? {
+                if (sample.startsWith("open")) {
+                    if (
+                        node.config.getOrNull(SemanticsProperties.Text)?.any {
+                            it.text == balance
+                        } == true
+                    )
+                        return node
+                } else if (
+                    node.config.getOrNull(SemanticsProperties.TestTag) == "workspace_settings"
+                )
+                    return node
+                return node.children.firstNotNullOfOrNull(::findAnchor)
+            }
+            activity.onActivity { owner ->
+                val window = owner.window
+                val decor = window.decorView
+                val original = checkNotNull(window.callback)
+                val root = decor.allViews.filterIsInstance<ViewRootForTest>().first()
+                val observer = ViewTreeObserver.OnPreDrawListener {
+                    if (sample.startsWith("open") || sample.startsWith("back")) {
+                        if (anchor == null)
+                            anchor = findAnchor(root.semanticsOwner.unmergedRootSemanticsNode)
+                        anchor?.let {
+                            records.add("draw ${System.nanoTime()} $sample ${it.positionInRoot.x}")
+                        }
+                    }
+                    true
+                }
+                window.callback =
+                    object : Window.Callback by original {
+                        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                            if (event.actionMasked == MotionEvent.ACTION_UP)
+                                records.add("up ${System.nanoTime()} $sample")
+                            return original.dispatchTouchEvent(event)
+                        }
+
+                        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                            if (event.action == KeyEvent.ACTION_UP)
+                                records.add("up ${System.nanoTime()} $sample")
+                            return original.dispatchKeyEvent(event)
+                        }
+                    }
+                decor.viewTreeObserver.addOnPreDrawListener(observer)
+                window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
+                onCleanup {
+                    instrumentation.runOnMainSync {
+                        window.removeOnFrameMetricsAvailableListener(listener)
+                        decor.viewTreeObserver.removeOnPreDrawListener(observer)
+                        window.callback = original
+                    }
+                }
+            }
+            try {
+                repeat(5) { i ->
+                    mark("open$i")
+                    open()
+                    mark(if (i % 2 == 0) "backToolbar$i" else "backSystem$i")
+                    leave(i % 2 == 0)
+                }
+                mark("video")
+                ScreenCapture.recordVideo("settings.mp4") { open() }
+                ScreenCapture.takeScreenshot("overview.png")
+                mark("scroll")
+                nav.await(rows).scroll(Direction.DOWN, 0.52f)
+                val preference = nav.reveal(rows, appearance, requireFullAction = true)
+                mark("tap")
+                preference.click()
+                nav.await(
+                    app.pkgSelector()
+                        .checkable(true)
+                        .hasDescendant(app.pkgText(SettingsR.string.appearance_system)),
+                )
+                settle()
+                mark("done")
+                ScreenCapture.takeScreenshot("preferences.png")
+                device.pressBackKey()
+                settle()
+                nav.await(back)
+                leave(false)
+            } finally {
+                records.forEach { Log.i("OkouSettingsPerf", it) }
+            }
+        }
+}
