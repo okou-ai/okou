@@ -24,7 +24,7 @@ import {
   openThreadComputers$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { currentLocalProjectId$ } from "../../signals/projects/project-git-workspace.ts";
 import { emptyChatImg } from "./platform-assets.ts";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
@@ -131,7 +131,7 @@ export function WorkspacePanelStart({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const threadId = useGet(currentChatThreadId$);
   const projectId = useGet(currentLocalProjectId$);
   const sidebarGuide = unified && !threadId && !projectId;

@@ -227,8 +227,7 @@ test.each([
         ...batchMailPageFixture(),
         featureSwitches: {
           ...batchMailPageFixture().featureSwitches,
-          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+          [FeatureSwitchKey.WorkspaceMode]: true,
         },
       });
       await requested.promise;
