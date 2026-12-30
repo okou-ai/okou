@@ -223,6 +223,7 @@ pub(super) async fn run(
         };
         client.disconnect();
         drop(catalog);
+        drop(requests);
         if recovery.attached.is_some() {
             connected(false);
         }

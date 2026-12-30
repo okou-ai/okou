@@ -165,7 +165,10 @@ enum DeniedAt {
 async fn denied_device(denied: DeniedAt) {
     use okou_node::node::iroh::relay_server::LocalIrohRelay;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use raw_http_test_support::raw_http::{json_response, read_http_request};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio_util::sync::CancellationToken;
 
     let home = tempfile::tempdir().unwrap();
@@ -173,25 +176,6 @@ async fn denied_device(denied: DeniedAt) {
         .await
         .unwrap();
     let url = relay.url();
-    let api = MockServer::start_async().await;
-    let registration = api
-        .mock_async(move |when, then| {
-            when.method(POST).path("/api/node-tunnel/v3/register");
-            then.respond_with(move |req: &HttpMockRequest| {
-                let body: serde_json::Value = serde_json::from_slice(req.body_ref()).unwrap();
-                HttpMockResponse::builder()
-                    .status(200)
-                    .body(
-                        json!({
-                            "hostId": "host", "endpointId": body["irohTransport"]["endpointId"],
-                            "v3Channel": "host", "irohRelays": [url]
-                        })
-                        .to_string(),
-                    )
-                    .build()
-            });
-        })
-        .await;
     // Only one request confirms the loss of authority. A 503 on the
     // other path must neither hide that result nor cause it on its own.
     let (route, failure_status, withdrawal_status) = match denied {
@@ -199,51 +183,111 @@ async fn denied_device(denied: DeniedAt) {
         DeniedAt::State => ("state", 409, 503),
         DeniedAt::Withdrawal(status) => ("state", 503, status),
     };
-    let error = |status| {
-        let response = HttpMockResponse::builder().status(status);
-        if status == 409 {
-            response
-                .body(json!({"error":{"code":"HOST_CONNECTION_INVALID"}}).to_string())
-                .build()
-        } else {
-            response.build()
-        }
+    let error = |status: u16| match status {
+        401 => json_response("401 Unauthorized", "{}"),
+        403 => json_response("403 Forbidden", "{}"),
+        409 => json_response(
+            "409 Conflict",
+            r#"{"error":{"code":"HOST_CONNECTION_INVALID"}}"#,
+        ),
+        503 => json_response("503 Service Unavailable", "{}"),
+        other => panic!("unexpected status {other}"),
     };
-    let failure = api
-        .mock_async(move |when, then| {
-            when.method(POST)
-                .path(format!("/api/node-tunnel/v3/{route}"));
-            then.respond_with(move |_: &HttpMockRequest| error(failure_status));
-        })
-        .await;
-    if route == "state" {
-        api.mock_async(|when, then| {
-            when.method(POST).path("/api/node-tunnel/v3/realtime-token");
-            then.status(503);
-        })
-        .await;
-    } else {
-        api.mock_async(|when, then| {
-            when.method(POST).path("/api/node-tunnel/v3/state");
-            then.json_body(json!({"ok":true, "hostId":"host"}));
-        })
-        .await;
-    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_url = format!("http://{}", listener.local_addr().unwrap());
+    let registrations = Arc::new(AtomicUsize::new(0));
+    let failures = Arc::new(AtomicUsize::new(0));
+    let withdrawals = Arc::new(AtomicUsize::new(0));
     let withdrawn = Arc::new(tokio::sync::Notify::new());
-    let signal = withdrawn.clone();
-    let withdraw = api
-        .mock_async(move |when, then| {
-            when.method(POST).path("/api/node-tunnel/v3/unregister");
-            then.respond_with(move |_: &HttpMockRequest| {
-                signal.notify_one();
-                error(withdrawal_status)
-            });
-        })
-        .await;
+    let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn({
+        let registrations = registrations.clone();
+        let failures = failures.clone();
+        let withdrawals = withdrawals.clone();
+        let withdrawn = withdrawn.clone();
+        async move {
+            let mut conns = tokio::task::JoinSet::new();
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let url = url.clone();
+                let registrations = registrations.clone();
+                let failures = failures.clone();
+                let withdrawals = withdrawals.clone();
+                let withdrawn = withdrawn.clone();
+                conns.spawn(async move {
+                    let Ok(request) = read_http_request(&mut socket).await else {
+                        return;
+                    };
+                    let path = request
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or_default();
+                    let (response, notify_after_close) = match path {
+                        "/api/node-tunnel/v3/register" => {
+                            registrations.fetch_add(1, Ordering::Relaxed);
+                            let body = request.split_once("\r\n\r\n").unwrap().1;
+                            let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
+                            (
+                                json_response(
+                                    "200 OK",
+                                    &json!({
+                                        "hostId": "host",
+                                        "endpointId": parsed["irohTransport"]["endpointId"],
+                                        "v3Channel": "host",
+                                        "irohRelays": [url]
+                                    })
+                                    .to_string(),
+                                ),
+                                false,
+                            )
+                        }
+                        "/api/node-tunnel/v3/realtime-token" => {
+                            if route == "realtime-token" {
+                                failures.fetch_add(1, Ordering::Relaxed);
+                                (error(failure_status), false)
+                            } else {
+                                (error(503), false)
+                            }
+                        }
+                        "/api/node-tunnel/v3/state" => {
+                            if route == "state" {
+                                failures.fetch_add(1, Ordering::Relaxed);
+                                (error(failure_status), false)
+                            } else {
+                                (
+                                    json_response(
+                                        "200 OK",
+                                        &json!({"ok": true, "hostId": "host"}).to_string(),
+                                    ),
+                                    false,
+                                )
+                            }
+                        }
+                        "/api/node-tunnel/v3/unregister" => {
+                            withdrawals.fetch_add(1, Ordering::Relaxed);
+                            (error(withdrawal_status), true)
+                        }
+                        other => panic!("unexpected path {other}"),
+                    };
+                    let _ = socket.write_all(&response).await;
+                    let _ = socket.shutdown().await;
+                    if notify_after_close {
+                        // Wait until reqwest finishes consuming or dropping the
+                        // closing response so the test observes post-withdrawal state.
+                        let mut eof = [0; 1];
+                        let _ = socket.read(&mut eof).await;
+                        withdrawn.notify_one();
+                    }
+                });
+            }
+        }
+    }));
     let config_path = home.path().join("node.json");
     let options = NodeRuntimeOptions {
         config_path: config_path.clone(),
-        api_url: api.base_url(),
+        api_url,
         token_manager: Arc::new(TokenManager::static_token("test".into()).unwrap()),
         installation_id: Uuid::new_v4().to_string(),
         host_name: "local-test".into(),
@@ -257,6 +301,15 @@ async fn denied_device(denied: DeniedAt) {
             result = &mut service => panic!("service exited before shutdown: {result:?}"),
             () = withdrawn.notified() => {}
         }
+        // Poll the service after withdrawal completes to prove it stays parked
+        // in AuthorityLoss::finish rather than exiting before explicit shutdown.
+        for _ in 0..8 {
+            tokio::select! {
+                biased;
+                result = &mut service => panic!("service exited before shutdown: {result:?}"),
+                () = tokio::task::yield_now() => {}
+            }
+        }
         assert!(
             !okou_node::instance::status(&config_path)
                 .unwrap()
@@ -268,9 +321,10 @@ async fn denied_device(denied: DeniedAt) {
     })
     .await
     .unwrap();
-    registration.assert_async().await;
-    failure.assert_async().await;
-    withdraw.assert_async().await;
+    drop(server);
+    assert_eq!(registrations.load(Ordering::Relaxed), 1);
+    assert!(failures.load(Ordering::Relaxed) >= 1);
+    assert_eq!(withdrawals.load(Ordering::Relaxed), 1);
     relay.shutdown().await;
 }
 
