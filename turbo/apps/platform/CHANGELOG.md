@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.4.0](https://github.com/okou-ai/okou/compare/app-v1.3.0...app-v1.4.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add image preview mode to chat settings ([#61527](https://github.com/okou-ai/okou/issues/61527)) ([0f33d3f](https://github.com/okou-ai/okou/commit/0f33d3f383256bf678fffe106473a475801c11db))
+
+
+### Bug Fixes
+
+* **app:** keep sidebar directory headings stable when updates appear ([#61542](https://github.com/okou-ai/okou/issues/61542)) ([de2d9d1](https://github.com/okou-ai/okou/commit/de2d9d10161f61c23c7f3e3b21fe5dcc6a5c8917))
+* **app:** keep the for you header readable over cover artwork ([#61554](https://github.com/okou-ai/okou/issues/61554)) ([15eb8a5](https://github.com/okou-ai/okou/commit/15eb8a524d684f28ed5a87bf5b54e26d3c353b65))
+* **app:** restore workspace sidebar switch animations ([#61544](https://github.com/okou-ai/okou/issues/61544)) ([a57e558](https://github.com/okou-ai/okou/commit/a57e5581f99b3475af38cf29146dc7dcca1ea79e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1070.1
+    * @okouai/ui bumped to 1.40.5
+
 ## [1.3.0](https://github.com/okou-ai/okou/compare/app-v1.2.0...app-v1.3.0) (2026-12-30)
 
 
