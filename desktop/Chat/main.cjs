@@ -41,10 +41,8 @@ const chatTitleBar = {
   titleBarOverlay: { height: 46 },
   trafficLightPosition: { x: 10, y: 19 },
 };
-// Center the 14 pt controls in the 48 pt toolbar. Older pages still
-// request the inset sheet with its 8 pt margin, border and 56 pt header.
+// Center the 14 pt buttons in the 48 pt workspace toolbar.
 const workspaceButtons = { x: 18, y: 17 };
-const insetWorkspaceButtons = { x: 29, y: 30 };
 let exiting = false;
 
 function finish(event) {
@@ -189,12 +187,11 @@ async function openChat(config, lines) {
   }
   const connector = connectorHandoff(shell);
   let workspaceTitlebar = false;
-  function setWorkspaceTitlebar(mode) {
-    if (mode === workspaceTitlebar || win.isDestroyed()) return;
-    workspaceTitlebar = mode;
-    const buttons = mode === "flush" ? workspaceButtons : insetWorkspaceButtons;
+  function setWorkspaceTitlebar(enabled) {
+    if (enabled === workspaceTitlebar || win.isDestroyed()) return;
+    workspaceTitlebar = enabled;
     win.setWindowButtonPosition(
-      mode ? buttons : chatTitleBar.trafficLightPosition,
+      enabled ? workspaceButtons : chatTitleBar.trafficLightPosition,
     );
   }
   let wantsWindow = false;
@@ -353,13 +350,9 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (!exiting) page.authFailed(event);
   });
-  ipcMain.on("chat:workspace-titlebar", (event, mode) => {
-    if (
-      isReady() &&
-      trusted(event) &&
-      (typeof mode === "boolean" || mode === "flush")
-    )
-      setWorkspaceTitlebar(mode);
+  ipcMain.on("chat:workspace-titlebar", (event, enabled) => {
+    if (isReady() && trusted(event) && typeof enabled === "boolean")
+      setWorkspaceTitlebar(enabled);
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
     if (!isReady() || !trusted(event)) return;

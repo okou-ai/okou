@@ -101,24 +101,6 @@ test("the Mac window sends the selected workspace to its verified owner", async 
   ).toBeInTheDocument();
 });
 
-test("the Mac window keeps the compact title bar when the sidebar is hidden and restored", async () => {
-  const bridge = desktop();
-  vi.stubGlobal("okouDesktop", { ...bridge, workspaceTitlebarMode: "flush" });
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
-  });
-  const toggle = await findFastControl("button", "Hide sidebar");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith("flush");
-  click(toggle);
-  const reveal = await findFastControl("button", "Show sidebar");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith("flush");
-  click(reveal);
-  await findFastControl("button", "Hide sidebar");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith("flush");
-});
-
 test("the Mac workspace sidebar keeps the window buttons in place and switches workspaces from the account menu", async () => {
   const bridge = desktop();
   await directory(
@@ -128,8 +110,12 @@ test("the Mac workspace sidebar keeps the window buttons in place and switches w
     },
     { workspaceMode: true },
   );
-  click(await findFastControl("button", "Hide sidebar"));
-  click(await findFastControl("button", "Show sidebar"));
+  const toggle = await findFastControl("button", "Hide sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(toggle);
+  const reveal = await findFastControl("button", "Show sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(reveal);
   const account = await findFastControl("button", "Taylor");
   expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   expect(screen.queryByLabelText("Switch workspace")).toBeNull();

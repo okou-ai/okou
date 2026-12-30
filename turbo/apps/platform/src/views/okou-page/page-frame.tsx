@@ -295,14 +295,10 @@ interface FrameProps {
 
 // CSS owns layout, including the first paint. Keep the two breakpoints
 // aligned with threadPanelSplitQuery$ for scroll restoration and selection.
-function paneClasses(
-  open: boolean,
-  unified: boolean,
-  titlebar: boolean | "flush",
-) {
+function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
   // macOS clips the window. A second set of corners would expose the
   // workspace background at the edges, especially in full screen.
-  const framed = titlebar !== "flush";
+  const framed = !titlebar;
   const narrowCorners =
     framed && unified && open && "md:max-workspace-wide:rounded-l-2xl";
   const canvas = cn(framed && SHEET_PANE_CORNERS, narrowCorners);
@@ -436,7 +432,7 @@ export function PageFrame(props: FrameProps) {
       data-directory={directory || undefined}
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className={cn(
-        titlebar !== "flush" && [
+        !titlebar && [
           unified && "md:ml-2",
           "md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border",
         ],

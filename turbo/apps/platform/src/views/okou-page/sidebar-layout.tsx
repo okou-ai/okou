@@ -676,7 +676,7 @@ function PageLayout({
           <div
             className={cn(
               "shrink-0 empty:hidden [&>div]:mt-2",
-              titlebar === "flush"
+              titlebar
                 ? "pl-[max(0.75rem,var(--mac-workspace-start,0px))] pr-3"
                 : "mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3",
             )}
