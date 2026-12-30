@@ -34,6 +34,7 @@ import { request$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
   awsRequestContext,
+  connectorRequestHeaders,
   prepareConnectorApiRequest,
   sendConnectorApiRequest,
 } from "../external/connector-api-proxy";
@@ -120,17 +121,15 @@ function providerRequest(input: ConnectorAccountProxyBody, firewall: Firewall) {
   ) {
     return null;
   }
-  return { url, api, relativePath };
+  const headers = connectorRequestHeaders(api, input);
+  return headers ? { url, api, relativePath, headers } : null;
 }
 
 function overridesCredentials(
   api: FirewallApi,
   url: URL,
-  { body, awsTarget }: ConnectorAccountProxyBody,
+  { body }: ConnectorAccountProxyBody,
 ) {
-  if (awsTarget && !api.auth.awsSigv4) {
-    return true;
-  }
   const reserved = new Set([
     "token",
     "access_token",
@@ -227,7 +226,7 @@ type Account = Exclude<
 
 function allowed(
   account: Account,
-  { api, url }: { api: FirewallApi; url: URL },
+  { api, url, headers }: { api: FirewallApi; url: URL; headers: Headers },
   input: ConnectorAccountProxyBody,
   features: FeatureSwitchContext,
 ) {
@@ -256,7 +255,7 @@ function allowed(
     method: input.method,
     url: url.href,
     base,
-    aws: api.auth.awsSigv4 ? awsRequestContext(url, input) : undefined,
+    aws: api.auth.awsSigv4 ? awsRequestContext(url, headers) : undefined,
   });
 }
 

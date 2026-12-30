@@ -8,6 +8,7 @@ import {
   literal,
   number,
   object,
+  record,
   string,
   union,
   uuid,
@@ -152,9 +153,14 @@ const proxyRequest = object({
   method: zEnum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
   path: string().startsWith("/"),
   body: json().optional(),
-  awsTarget: string()
-    .regex(/^[A-Za-z0-9._:-]+$/u)
-    .optional(),
+  headers: record(
+    string()
+      .max(128)
+      .regex(/^[A-Za-z][A-Za-z0-9-]*$/u),
+    string()
+      .max(4096)
+      .regex(/^[\x20-\x7e]*$/u),
+  ).optional(),
 }).strict();
 const connectorAccountProxyBodySchema = union([
   proxyRequest.extend({ connectorSlug: connectorSlugSchema }),

@@ -807,6 +807,12 @@ const connectors = [
               "POST /?Version=2011-06-15 AWS sigv4=sts action=GetFederationToken",
             ],
           },
+          {
+            name: "dynamodb:get-item",
+            rules: [
+              "POST / AWS sigv4=dynamodb target=DynamoDB_20120810.GetItem",
+            ],
+          },
         ],
       },
       {

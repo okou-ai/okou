@@ -136,6 +136,7 @@ test("connector-account-proxy-001 checks the switch on every session and CLI req
       );
       expect(request.headers.get("user-agent")).toBe("Okou");
       expect(request.headers.has("cookie")).toBeFalsy();
+      expect(request.headers.has("x-client-trace")).toBeFalsy();
       return HttpResponse.json([{ number: 12 }]);
     }),
   );
@@ -144,7 +145,7 @@ test("connector-account-proxy-001 checks the switch on every session and CLI req
       headers,
       params,
       body: pulls,
-      extraHeaders: { cookie: "session=local" },
+      extraHeaders: { cookie: "session=local", "X-Client-Trace": "okou-only" },
     });
   }
   await accept(list(session), [404]);
@@ -283,7 +284,18 @@ test("connector-account-proxy-004 rejects destination, credential and decision o
     { path: "/user#fragment" },
     { path: "/user?access_token=override" },
     { method: "POST", body: { token: "override" } },
-    { headers: { Authorization: "override" } },
+    { headers: { aUtHoRiZaTiOn: "override" } },
+    { headers: { Cookie: "session=override" } },
+    { headers: { "X-API-Key": "override" } },
+    { headers: { Host: "other.example.test" } },
+    { headers: { "X-Forwarded-Host": "other.example.test" } },
+    { headers: { "X-HTTP-Method-Override": "DELETE" } },
+    { headers: { "Transfer-Encoding": "chunked" } },
+    { headers: { "Content-Length": "42" } },
+    { headers: { "X-Amz-Security-Token": "override" } },
+    { headers: { "Invalid Name": "value" } },
+    { headers: { "X-Trace": "value\r\nX-Other: value" } },
+    { headers: { "If-Match": "one", "if-match": "two" } },
     { userId: owner.userId },
     { permission: "allow" },
   ]) {
@@ -535,19 +547,26 @@ test("connector-account-proxy-011 checks the exact registered API and permission
       return HttpResponse.json({ id: "file" });
     }),
   );
-  function read(base: string, path: string) {
+  function read(base: string, path: string, headers?: Record<string, string>) {
     return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId: id },
-      body: { connectorSlug: "notion", method: "GET", path, base },
+      body: { connectorSlug: "notion", method: "GET", path, base, headers },
     });
   }
+  await accept(
+    read("https://api.notion.com", "/v1/blocks/1", {
+      "Notion-Version": "2022-06-28",
+    }),
+    [200],
+  );
   await accept(read("https://api.notion.com", "/v1/blocks/1"), [200]);
   await accept(read("https://files.notion.com", "/files/1"), [200]);
   await accept(read("https://api.notion.com", "/v1/pages/1"), [403]);
   await accept(read("https://api.notion.com", "/files/1"), [403]);
   expect(calls).toStrictEqual([
-    ["https://api.notion.com/v1/blocks/1", "2026-03-11"],
+    ["https://api.notion.com/v1/blocks/1", "2022-06-28"],
+    ["https://api.notion.com/v1/blocks/1", null],
     ["https://files.notion.com/files/1", null],
   ]);
 });
@@ -674,6 +693,7 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
   const { id } = await connectors.readDefaultBuiltinAccount(owner, "aws");
   await enable(owner);
   const base = "https://sts.us-east-1.amazonaws.com";
+  const dynamo = "https://dynamodb.us-east-1.amazonaws.com";
   let calls = 0;
   server.use(
     http.post(base + "/", ({ request }) => {
@@ -687,8 +707,19 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
       calls++;
       return HttpResponse.json({ account: "selected" });
     }),
+    http.post(dynamo + "/", ({ request }) => {
+      expect(request.headers.get("x-amz-target")).toBe(
+        "DynamoDB_20120810.GetItem",
+      );
+      expect(request.headers.get("content-type")).toBe(
+        "application/x-amz-json-1.0",
+      );
+      expect(request.headers.get("authorization")).toContain("x-amz-target");
+      calls++;
+      return HttpResponse.json({ Item: {} });
+    }),
   );
-  function send() {
+  function send(headers?: Record<string, string>) {
     return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId: id },
@@ -697,21 +728,43 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
         base,
         path: "/?Action=GetCallerIdentity&Version=2011-06-15",
         method: "POST",
+        headers,
+      },
+    });
+  }
+  const target = { "X-Amz-Target": "DynamoDB_20120810.GetItem" };
+  function getItem() {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: {
+        connectorSlug: "aws",
+        base: dynamo,
+        path: "/",
+        method: "POST",
+        headers: { ...target, "Content-Type": "application/x-amz-json-1.0" },
+        body: { TableName: "example" },
       },
     });
   }
   await accept(send(), [200]);
+  await accept(send(target), [403]);
+  await accept(send({ "x-amz-acl": "private" }), [403]);
+  await accept(getItem(), [200]);
   await access.applyPermissions(owner, {
     target: { kind: "builtin", connectorSlug: "aws" },
     mode: "replace",
-    grants: ["sts:get-caller-identity", "sts:get-caller-identity-alias"].map(
-      (permission) => {
-        return { permission, action: "deny" as const };
-      },
-    ),
+    grants: [
+      "sts:get-caller-identity",
+      "sts:get-caller-identity-alias",
+      "dynamodb:get-item",
+    ].map((permission) => {
+      return { permission, action: "deny" as const };
+    }),
   });
   await accept(send(), [403]);
-  expect(calls).toBe(1);
+  await accept(getItem(), [403]);
+  expect(calls).toBe(2);
 });
 
 test("connector-account-proxy-015 applies the selected API's path authentication and preserves repeated query keys", async () => {
@@ -729,6 +782,8 @@ test("connector-account-proxy-015 applies the selected API's path authentication
     http.get(base + "/*", ({ request }) => {
       paths.push(new URL(request.url).pathname);
       expect(request.headers.has("authorization")).toBeFalsy();
+      expect(request.headers.has("x-client-trace")).toBeFalsy();
+      expect(request.headers.get("content-type")).toBe("application/json");
       expect(new URL(request.url).searchParams.getAll("tag")).toStrictEqual([
         "one",
         "two",
@@ -740,7 +795,16 @@ test("connector-account-proxy-015 applies the selected API's path authentication
     return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId: id },
-      body: { connectorSlug: "test-subdomain", base, method: "GET", path },
+      body: {
+        connectorSlug: "test-subdomain",
+        base,
+        method: "GET",
+        path,
+        headers: {
+          "X-Client-Trace": "public-only",
+          "Content-Type": "application/json",
+        },
+      },
     });
   }
   const result = await accept(read("/items?tag=one&tag=two"), [200]);
@@ -1039,16 +1103,20 @@ async function connectVersionedApi(
     [{ key: "secret", kind: "secret", value: "versioned-api-test-key" }],
   );
   await enable(owner);
-  return (method: "GET" | "DELETE", path: string) => {
+  return (
+    method: "GET" | "DELETE",
+    path: string,
+    headers?: Record<string, string>,
+  ) => {
     return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId },
-      body: { customConnectorId: custom.id, method, path },
+      body: { customConnectorId: custom.id, method, path, headers },
     });
   };
 }
 
-test("connector-account-proxy-022 sends the API version and the beta required by each Managed Agents operation", async () => {
+test("connector-account-proxy-022 forwards the caller's version and beta without inferring them from the operation", async () => {
   const base = "https://api.anthropic.com";
   const send = await connectVersionedApi(base, [
     { name: "x-api-key", valueTemplate: "{{secrets.secret}}" },
@@ -1056,6 +1124,7 @@ test("connector-account-proxy-022 sends the API version and the beta required by
   const calls: [string, string | null, string | null][] = [];
   server.use(
     http.all(base + "/v1/*", ({ request }) => {
+      expect(request.headers.get("x-api-key")).toBe("versioned-api-test-key");
       calls.push([
         request.method,
         request.headers.get("anthropic-version"),
@@ -1064,27 +1133,48 @@ test("connector-account-proxy-022 sends the API version and the beta required by
       return HttpResponse.json({ ok: true });
     }),
   );
-  await accept(send("GET", "/v1/agents/agent_1"), [200]);
-  await accept(send("DELETE", "/v1/agents/agent_1"), [200]);
-  await accept(send("GET", "/v1/organizations/me"), [200]);
+  const path = "/v1/agents/agent_1";
+  await accept(
+    send("GET", path, {
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "managed-agents-2026-04-01",
+    }),
+    [200],
+  );
+  await accept(
+    send("DELETE", path, { "anthropic-beta": "agent-api-2026-03-01" }),
+    [200],
+  );
+  await accept(send("GET", path), [200]);
   expect(calls).toStrictEqual([
     ["GET", "2023-06-01", "managed-agents-2026-04-01"],
-    ["DELETE", "2023-06-01", "agent-api-2026-03-01"],
-    ["GET", "2023-06-01", null],
+    ["DELETE", null, "agent-api-2026-03-01"],
+    ["GET", null, null],
   ]);
 });
 
-test("connector-account-proxy-023 keeps the version specified by a custom connector", async () => {
-  const base = "https://api.notion.com";
+test("connector-account-proxy-023 keeps business headers and gives configured headers case-insensitive precedence", async () => {
+  const base = "https://provider.example.test";
   const send = await connectVersionedApi(base, [
-    { name: "Authorization", valueTemplate: "Bearer {{secrets.secret}}" },
-    { name: "notion-version", valueTemplate: "2022-06-28" },
+    { name: "X-Account", valueTemplate: "{{secrets.secret}}" },
+    { name: "x-api-version", valueTemplate: "v2" },
   ]);
   server.use(
     http.get(base + "/v1/users/me", ({ request }) => {
-      expect(request.headers.get("Notion-Version")).toBe("2022-06-28");
+      expect(request.headers.get("x-account")).toBe("versioned-api-test-key");
+      expect(request.headers.get("X-Api-Version")).toBe("v2");
+      expect(request.headers.get("X-Client-Trace")).toBe("trace-123");
+      expect(request.headers.get("If-Match")).toBe('"revision-1"');
       return HttpResponse.json({ object: "user" });
     }),
   );
-  await accept(send("GET", "/v1/users/me"), [200]);
+  await accept(
+    send("GET", "/v1/users/me", {
+      "x-account": "override",
+      "X-API-Version": "v1",
+      "X-Client-Trace": "trace-123",
+      "If-Match": '"revision-1"',
+    }),
+    [200],
+  );
 });

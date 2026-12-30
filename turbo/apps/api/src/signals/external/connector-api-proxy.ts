@@ -1,4 +1,5 @@
 import type { ConnectorAccountProxyBody } from "@okouai/api-contracts/contracts/connector-accounts";
+import { AWS_S3_PERMISSION_HEADER_NAMES } from "@okouai/connectors/firewall-expander";
 import type { FirewallAwsDiagnosticContext } from "@okouai/connectors/firewall-rule-matcher";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { AwsV4Signer } from "aws4fetch";
@@ -7,63 +8,92 @@ import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fe
 
 type ResolvedAuth = ReturnType<typeof resolveTemplates>;
 
-function requestHeaders(
-  { origin, pathname }: URL,
-  { method, body, awsTarget }: ConnectorAccountProxyBody,
-) {
-  const headers = new Headers({ "User-Agent": "Okou" });
-  if (body !== undefined) {
-    headers.set("Content-Type", "application/json");
-  }
-  // These APIs require version headers even for reads. Registered header
-  // templates are applied last so an explicit version takes precedence.
-  if (origin === "https://api.notion.com" && pathname.startsWith("/v1/")) {
-    headers.set("Notion-Version", "2026-03-11");
-  }
-  if (origin === "https://api.anthropic.com" && pathname.startsWith("/v1/")) {
-    headers.set("anthropic-version", "2023-06-01");
+// The proxy owns the destination, wire method, framing and credentials.
+// Only consider the caller's explicit provider headers, never the Okou request.
+const RESERVED_HEADERS = Object.freeze([
+  "accept-encoding",
+  "connection",
+  "content-encoding",
+  "content-length",
+  "cookie",
+  "expect",
+  "forwarded",
+  "host",
+  "keep-alive",
+  "origin",
+  "set-cookie",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "via",
+  "x-amz-content-sha256",
+  "x-amz-date",
+  "x-http-method",
+  "x-http-method-override",
+  "x-method-override",
+  "x-original-url",
+  "x-rewrite-url",
+]);
+
+export function connectorRequestHeaders(
+  api: FirewallApi,
+  { headers, body }: ConnectorAccountProxyBody,
+): Headers | null {
+  const outbound = new Headers();
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    const name = key.toLowerCase();
     if (
-      /^\/v1\/(?:agents|environments|sessions|vaults)(?:\/|$)/u.test(pathname)
+      outbound.has(name) ||
+      RESERVED_HEADERS.includes(name) ||
+      /^(?:cf|proxy|sec|x-forwarded|x-okou)-/u.test(name) ||
+      /(?:^|-)(?:authorization|api-key|apikey|token|credential|signature)$/u.test(
+        name,
+      ) ||
+      (name === "x-amz-target" && !api.auth.awsSigv4)
     ) {
-      // Deleting an agent uses a separate, mutually exclusive beta.
-      const deleteAgent =
-        method === "DELETE" && /^\/v1\/agents\/[^/]+\/?$/u.test(pathname);
-      headers.set(
-        "anthropic-beta",
-        deleteAgent ? "agent-api-2026-03-01" : "managed-agents-2026-04-01",
-      );
+      return null;
+    }
+    // Like mitmproxy, only carry representation metadata over a private
+    // auth.base rewrite. This proxy always serializes uncompressed JSON.
+    if (!api.auth.base || name === "content-type") {
+      outbound.set(name, value);
     }
   }
-  if (awsTarget) {
-    headers.set("X-Amz-Target", awsTarget);
-    headers.set("Content-Type", "application/x-amz-json-1.1");
+  if (!outbound.has("user-agent")) {
+    outbound.set("User-Agent", "Okou");
   }
-  return headers;
+  if (body !== undefined && !outbound.has("content-type")) {
+    outbound.set("Content-Type", "application/json");
+  }
+  return outbound;
 }
 
 // Let the signer infer the service from the exact host and target before
 // reading account credentials. No signature or request is made at this stage.
 export function awsRequestContext(
   url: URL,
-  input: ConnectorAccountProxyBody,
+  headers: Headers,
 ): FirewallAwsDiagnosticContext {
   const { service } = new AwsV4Signer({
     url: url.href,
-    headers: requestHeaders(url, input),
+    headers,
     accessKeyId: "",
     secretAccessKey: "",
   });
   return {
     sigv4Service: service,
     action: url.searchParams.get("Action") ?? undefined,
-    target: input.awsTarget,
+    target: headers.get("x-amz-target") ?? undefined,
     query: [...url.searchParams].map(([key, value]) => {
       return {
         key,
         value: value || undefined,
       };
     }),
-    headerNames: [],
+    headerNames: AWS_S3_PERMISSION_HEADER_NAMES.filter((name) => {
+      return headers.has(name);
+    }),
   };
 }
 
@@ -168,7 +198,8 @@ export async function prepareConnectorApiRequest(
     url: destination,
     api,
     relativePath,
-  }: { url: URL; api: FirewallApi; relativePath: string },
+    headers: outbound,
+  }: { url: URL; api: FirewallApi; relativePath: string; headers: Headers },
   input: ConnectorAccountProxyBody,
   auth: ResolvedAuth,
   credentials: readonly string[],
@@ -182,7 +213,6 @@ export async function prepareConnectorApiRequest(
   );
   const { method } = input;
   const body = JSON.stringify(input.body);
-  const outbound = requestHeaders(url, input);
   const redact = [...credentials];
   for (const [name, value] of Object.entries(auth.headers)) {
     outbound.set(name, value);
