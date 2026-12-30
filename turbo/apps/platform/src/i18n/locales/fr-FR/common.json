@@ -71,6 +71,7 @@
     "total": "Total des tokens"
   },
   "appShell": {
+    "keepPanelOpen": "Garder le panneau ouvert en changeant de discussion ou de page",
     "panelStart": {
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",

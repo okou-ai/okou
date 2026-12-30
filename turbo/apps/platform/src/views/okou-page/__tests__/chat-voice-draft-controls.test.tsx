@@ -1464,7 +1464,7 @@ async function transcribeInSplitChat(title: string) {
   await setupPage({
     context,
     ...pageOptions,
-    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
+    path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}&pnl_pinned=1`,
     featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
   });
   const chat = await findVoiceChat(title);

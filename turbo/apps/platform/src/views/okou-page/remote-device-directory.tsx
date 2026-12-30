@@ -138,7 +138,11 @@ import {
   closeRemoteResource$,
   remoteResourceSearchParams,
 } from "../../signals/remote-resource-detail.ts";
-import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
+import {
+  withDefaultPanelPin$,
+  searchParams$,
+  updateSearchParams$,
+} from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
 import {
   AccessPolicyDropdown,
@@ -936,6 +940,7 @@ function DeleteDeviceButton({
 }
 
 function useViewerLink() {
+  const withDefaultPanelPin = useGet(withDefaultPanelPin$);
   const mac = useGet(thisMac$);
   const open = useSet(openDirectoryViewer$);
   return (
@@ -943,12 +948,14 @@ function useViewerLink() {
     connectionId: string,
     keywords?: string,
   ) => {
-    const searchParams = new URLSearchParams({
-      ...directoryParams,
-      ...(keywords ? { keywords } : {}),
-      pnl_type: type,
-      pnl_connectionId: connectionId,
-    });
+    const searchParams = withDefaultPanelPin(
+      new URLSearchParams({
+        ...directoryParams,
+        ...(keywords ? { keywords } : {}),
+        pnl_type: type,
+        pnl_connectionId: connectionId,
+      }),
+    );
     return {
       options: { searchParams },
       onClick(event: MouseEvent<HTMLAnchorElement>) {

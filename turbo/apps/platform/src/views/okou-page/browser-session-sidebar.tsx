@@ -1,4 +1,7 @@
-import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
+import {
+  WorkspacePanelPin,
+  WorkspacePanelToggle,
+} from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
@@ -64,6 +67,7 @@ function BrowserSessionActions({
       }
       close={
         <>
+          <WorkspacePanelPin />
           <PanelClose
             onClick={() => {
               if (viewSignal.aborted) {

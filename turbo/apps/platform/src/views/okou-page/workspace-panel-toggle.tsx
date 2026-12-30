@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { PanelRight } from "lucide-react";
+import { PanelRight, Pin } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn, PanelAction, PanelClose, ShortcutTooltipGroup } from "@okouai/ui";
@@ -9,6 +9,11 @@ import {
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
+import {
+  panelPinEnabled$,
+  panelPinned$,
+  togglePanelPin$,
+} from "../../signals/route.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
@@ -61,6 +66,35 @@ export function WorkspacePanelToggle({
   );
 }
 
+export function WorkspacePanelPin({
+  disabled,
+}: {
+  readonly disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const enabled = useGet(panelPinEnabled$);
+  const pinned = useGet(panelPinned$);
+  const toggle = useSet(togglePanelPin$);
+  if (!enabled) {
+    return null;
+  }
+  return (
+    <PanelAction
+      aria-label={t(($) => {
+        return $.appShell.keepPanelOpen;
+      })}
+      aria-pressed={pinned}
+      className={CHAT_HEADER_OPEN_CLASS}
+      disabled={disabled}
+      onClick={() => {
+        toggle();
+      }}
+    >
+      <Pin fill={pinned ? "currentColor" : "none"} />
+    </PanelAction>
+  );
+}
+
 // Image previews also reuse the panel header inside a dismissible dialog.
 export function WorkspacePanelClose({
   image,
@@ -68,8 +102,17 @@ export function WorkspacePanelClose({
 }: ComponentProps<typeof PanelClose> & { readonly image?: boolean }) {
   const action = useGet(chatPanelToggle$);
   const preview = useGet(imagePreviewMode$);
-  if (!action || (image && preview === "dialog")) {
+  if (image && preview === "dialog") {
     return <PanelClose {...props} />;
   }
-  return <WorkspacePanelToggle pressed disabled={props.disabled} />;
+  return (
+    <>
+      <WorkspacePanelPin disabled={props.disabled} />
+      {action ? (
+        <WorkspacePanelToggle pressed disabled={props.disabled} />
+      ) : (
+        <PanelClose {...props} />
+      )}
+    </>
+  );
 }

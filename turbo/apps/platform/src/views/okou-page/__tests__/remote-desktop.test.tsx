@@ -3699,6 +3699,45 @@ test("the standalone Agent requires host capability", async () => {
   expect(requests).toStrictEqual([]);
 });
 
+test("the terminal keeps its selected shell across pages until unpinned", async () => {
+  const connectionId = crypto.randomUUID();
+  const shell = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  arrangeDesktop({ ids: [shell], requests: [] });
+  await setupPage({
+    context,
+    path: "/computers?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+  });
+  click(await findFastControl("link", "Terminal"));
+  const input = await screen.findByLabelText("Terminal input");
+  const label = "Keep panel open when switching chats or pages";
+  const pin = await findFastControl("button", label);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
+      shell,
+    );
+  });
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
+  click(await findFastControl("button", label));
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
+  click(await findFastControl("link", "Okou"));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/");
+    expect(input).not.toBeInTheDocument();
+  });
+});
+
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);

@@ -70,6 +70,7 @@
     "total": "Total tokens"
   },
   "appShell": {
+    "keepPanelOpen": "Keep panel open when switching chats or pages",
     "panelStart": {
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
