@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
@@ -202,8 +203,11 @@ fun ComputerDetailHost(
         val remoteName = device?.displayName.takeIf { phone == null }
         var deleteDialogOpen by
             remember(device?.id, phone?.link, remoteName) { mutableStateOf(false) }
+        // A rename retires the confirmation, but an outstanding delete can still fail.
         var deleteError by
-            remember(device?.id, remoteName) { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
+            remember(device?.id) {
+                mutableStateOf<FeedbackReceipt<RemoteDeviceFeedbackKind>?>(null)
+            }
         var updateDialogOpen by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf<DetailFocusTarget?>(null) }
         val updateFocus = remember { FocusRequester() }
@@ -300,20 +304,29 @@ fun ComputerDetailHost(
             @Composable
             (androidx.compose.material3.SnackbarHostState) -> List<PaneFeedbackError?> =
             { snackbar ->
+                fun failure(order: Long, kind: RemoteDeviceFeedbackKind, dismiss: () -> Unit) =
+                    PaneFeedbackError(order) {
+                        PaneFeedbackFailure(
+                            snackbar,
+                            order,
+                            stringResource(remoteDeviceFeedbackMessageRes(kind)),
+                            dismiss,
+                        )
+                    }
                 val receipt =
                     displayedState.detailFeedback.firstOrNull { it.value.deviceId == device?.id }
-                if (receipt == null || model == null) {
-                    emptyList()
-                } else {
-                    val message = stringResource(remoteDeviceFeedbackMessageRes(receipt.value.kind))
-                    listOf(
-                        PaneFeedbackError(receipt.order) {
-                            PaneFeedbackFailure(snackbar, receipt, message) {
-                                model.dismissFeedback(receipt)
-                            }
+                listOf(
+                    if (receipt == null || model == null) null
+                    else
+                        failure(receipt.order, receipt.value.kind) {
+                            model.dismissFeedback(receipt)
                         },
-                    )
-                }
+                    deleteError
+                        ?.takeUnless { deleteVisible }
+                        ?.let {
+                            failure(it.order, it.value) { deleteError = null }
+                        },
+                )
             }
         val detailSnackbar =
             rememberPaneReadFeedback(
@@ -688,7 +701,7 @@ fun ComputerDetailHost(
                                             onDeleted(device.id)
                                         }
                                         is RemoteDeviceMutationResult.Failed -> {
-                                            deleteError = result.kind
+                                            deleteError = FeedbackReceipt(result.kind)
                                         }
                                         RemoteDeviceMutationResult.Cancelled -> Unit
                                     }
@@ -700,7 +713,7 @@ fun ComputerDetailHost(
                             pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
                             confirmPending = deletePending,
                             actionStatus =
-                                deleteError?.let { kind ->
+                                deleteError?.value?.let { kind ->
                                     {
                                         Text(
                                             stringResource(remoteDeviceFeedbackMessageRes(kind)),

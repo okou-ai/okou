@@ -152,41 +152,80 @@ internal class ComputerToolsUiTest {
         }
     }
 
-    @Test
-    fun computerDeletionRequiresFreshConfirmationAfterRenameOrLostAccess() = withPhoneDetail {
-        var device = RemoteDeviceItem("mac", "Studio")
+    private fun PhoneDetail.openComputer(device: RemoteDeviceItem) {
         service.listDevicesHandler = { listOf(device) }
         compose.runOnUiThread {
             model.setOpen(true, catalogOpen = false)
             model.select(device.id)
         }
         compose.setOkouContent { Detail(device.id) }
-        fun refresh(next: RemoteDeviceItem) = compose.runOnIdle {
-            device = next
-            model.onExternalChange()
-        }
-        fun openDelete() {
-            compose.onNodeWithTag("computer-manage").performClick()
-            compose.onNodeWithText("Delete computer").performClick()
-            compose.onNodeWithText("Delete ${device.displayName}?").assertExists()
-        }
+    }
+
+    private fun PhoneDetail.refreshComputer(device: RemoteDeviceItem) = compose.runOnIdle {
+        service.listDevicesHandler = { listOf(device) }
+        model.onExternalChange()
+    }
+
+    private fun openDelete(device: RemoteDeviceItem) {
+        compose.onNodeWithTag("computer-manage").performClick()
+        compose.onNodeWithText("Delete computer").performClick()
+        compose.onNodeWithText("Delete ${device.displayName}?").assertExists()
+    }
+
+    @Test
+    fun computerDeletionRequiresFreshConfirmationAfterRenameOrLostAccess() = withPhoneDetail {
+        val device = RemoteDeviceItem("mac", "Studio")
+        val connected =
+            device.copy(connections = listOf(RemoteDeviceConnectionInfo("host", "Mac", null)))
+        val renamed = connected.copy(displayName = "Build Mac")
+        openComputer(device)
         val confirm = compose.onNodeWithText("Delete")
-        openDelete()
-        refresh(device.copy(connections = listOf(RemoteDeviceConnectionInfo("host", "Mac", null))))
+        openDelete(device)
+        refreshComputer(connected)
         confirm.assertIsEnabled()
-        refresh(device.copy(displayName = "Build Mac"))
+        refreshComputer(renamed)
         confirm.assertDoesNotExist()
-        openDelete()
-        refresh(device.copy(sharedWithMe = true))
+        openDelete(renamed)
+        refreshComputer(renamed.copy(sharedWithMe = true))
         confirm.assertDoesNotExist()
-        refresh(device.copy(sharedWithMe = false))
+        refreshComputer(renamed)
         confirm.assertDoesNotExist()
         assertTrue(service.deleteCalls.isEmpty())
-        openDelete()
+        openDelete(renamed)
         confirm.performClick()
         compose.runOnIdle {
             assertEquals(listOf(device.id), service.deleteCalls)
             assertEquals(device.id, deleted)
+        }
+    }
+
+    @Test
+    fun failedDeleteStaysVisibleAfterARenameClosesTheDialog() = withPhoneDetail {
+        val device = RemoteDeviceItem("mac", "Studio")
+        val renamed = device.copy(displayName = "Build Mac")
+        val response = CompletableDeferred<Unit>()
+        service.deleteHandler = {
+            response.await()
+            throw httpError(409, "REVOCATION_PENDING", message = "Revocation pending")
+        }
+        openComputer(device)
+        openDelete(device)
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Deleting…").assertExists()
+        refreshComputer(renamed)
+        compose.onNodeWithText("Deleting…").assertDoesNotExist()
+        compose.runOnIdle { response.complete(Unit) }
+
+        val message = "Still closing previous access. Try again shortly."
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText("Delete").assertDoesNotExist()
+        openDelete(renamed)
+        compose.onNodeWithText(message).assertDoesNotExist()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNode(hasText(message) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf(device.id, device.id), service.deleteCalls)
+            assertNull(deleted)
         }
     }
 
