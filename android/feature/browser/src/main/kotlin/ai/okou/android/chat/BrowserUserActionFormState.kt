@@ -177,6 +177,7 @@ private fun Field.sameControl(older: Field): Boolean {
                 control.accept == before.accept
         FieldKind.RANGE ->
             control.rangeValue == before.rangeValue &&
+                control.rangeStepBase == before.rangeStepBase &&
                 control.min == before.min &&
                 control.max == before.max &&
                 control.step == before.step

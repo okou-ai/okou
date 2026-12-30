@@ -142,6 +142,7 @@ data class BrowserUserActionResponseFieldsItemControl(
     val `maxLength`: Long? = null,
     val `pattern`: String? = null,
     val `rangeValue`: String? = null,
+    val `rangeStepBase`: String? = null,
     val `colorValue`: String? = null,
     val `colorMode`: BrowserUserActionResponseFieldsItemControlColorMode? = null,
     val `min`: String? = null,

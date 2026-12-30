@@ -200,14 +200,121 @@ class BrowserRangeSubmissionTest {
         }
     }
 
+    @Test
+    fun absentMinDistinguishesStepBasesAndPreservesExplicitConfirmation() {
+        val step = "0.3333333333333333"
+        val observed = "0.333333333333333"
+        val controlA = rangeField(step, min = null, observed = observed, stepBase = "0")
+        val controlB = rangeField(step, min = null, observed = observed, stepBase = observed)
+
+        val rangeA = BrowserRange(controlA.control)
+        val stopsA = listOf(0f to "0", 0.3f to observed, 0.67f to "0.666666666666667", 1f to "1")
+        for ((fraction, expected) in stopsA) {
+            val edit = rangeA.at(fraction)
+            assertEquals(expected, edit)
+            assertEquals(
+                Range("level", observed, null, "1", step, expected),
+                controlA.submitRange(edit).body.values.single(),
+            )
+        }
+        assertEquals(setOf("level"), controlA.submitRange("0.666666666666666").invalid)
+
+        val rangeB = BrowserRange(controlB.control)
+        val stopsB = listOf(0f to observed, 0.67f to "0.666666666666666", 1f to "1")
+        for ((fraction, expected) in stopsB) {
+            val edit = rangeB.at(fraction)
+            assertEquals(expected, edit)
+            assertEquals(
+                Range("level", observed, null, "1", step, expected),
+                controlB.submitRange(edit).body.values.single(),
+            )
+        }
+        for (rejected in listOf("0", "0.666666666666667")) {
+            assertEquals(rejected, setOf("level"), controlB.submitRange(rejected).invalid)
+        }
+    }
+
+    @Test
+    fun absentMinUsesZeroWhenStepBaseMissingAndRespectsOutOfBoundsBases() {
+        val step = "0.3333333333333333"
+        val noAttr = rangeField(step, min = null, observed = "0.666666666666667")
+        val range = BrowserRange(noAttr.control)
+        for ((fraction, expected) in
+            listOf(
+                0f to "0",
+                0.3f to "0.333333333333333",
+                0.67f to "0.666666666666667",
+                1f to "1",
+            )) {
+            val edit = range.at(fraction)
+            assertEquals(expected, edit)
+            assertEquals(
+                Range("level", "0.666666666666667", null, "1", step, expected),
+                noAttr.submitRange(edit).body.values.single(),
+            )
+        }
+        assertEquals(setOf("level"), noAttr.submitRange("0.666666666666666").invalid)
+
+        for (stepBase in listOf("-2", "100")) {
+            val shifted =
+                rangeField("3", min = null, max = "10", observed = "4", stepBase = stepBase)
+            val shiftedRange = BrowserRange(shifted.control)
+            assertEquals("1", shiftedRange.at(0f))
+            assertEquals("10", shiftedRange.at(1f))
+            assertEquals(
+                Range("level", "4", null, "10", "3", "7"),
+                shifted.submitRange("7").body.values.single(),
+            )
+            assertEquals(setOf("level"), shifted.submitRange("0").invalid)
+            assertEquals(setOf("level"), shifted.submitRange("3").invalid)
+        }
+    }
+
+    @Test
+    fun explicitMinOverridesStepBaseAndReconcileResetsEditsOnStepBaseChange() {
+        val step = "0.3333333333333333"
+        val observed = "0.333333333333333"
+        val explicitMin = rangeField(step, min = "0", observed = observed, stepBase = observed)
+        val range = BrowserRange(explicitMin.control)
+        assertEquals("0", range.at(0f))
+        assertEquals("0.666666666666667", range.at(0.67f))
+        assertEquals(
+            Range("level", observed, "0", "1", step, "0"),
+            explicitMin.submitRange("0").body.values.single(),
+        )
+        assertEquals(setOf("level"), explicitMin.submitRange("0.666666666666666").invalid)
+
+        val controlA = rangeField(step, min = null, observed = observed, stepBase = "0")
+        val controlB = rangeField(step, min = null, observed = observed, stepBase = observed)
+        val edited =
+            BrowserInputForm(
+                browserInputResponse(controlA),
+                mapOf("level" to BrowserFieldEdit.Text("0")),
+            )
+        val unchanged = edited.reconcile(browserInputResponse(controlA))
+        assertEquals(edited.edits, unchanged.edits)
+        assertEquals(false, unchanged.resetFields)
+
+        val mutated = edited.reconcile(browserInputResponse(controlB))
+        assertEquals(emptyMap<String, BrowserFieldEdit>(), mutated.edits)
+        assertEquals(true, mutated.resetFields)
+    }
+
     private fun rangeField(
         step: String,
-        min: String = "0",
+        min: String? = "0",
         max: String = "1",
-        observed: String = min,
+        observed: String = min ?: "0",
+        stepBase: String? = null,
     ) =
         browserInputField("level", FieldKind.RANGE, InputType.RANGE) {
-            it.copy(rangeValue = observed, min = min, max = max, step = step)
+            it.copy(
+                rangeValue = observed,
+                rangeStepBase = stepBase,
+                min = min,
+                max = max,
+                step = step,
+            )
         }
 
     private fun BrowserUserActionField.submitRange(value: String) =

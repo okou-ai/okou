@@ -338,6 +338,7 @@ export const browserUserActionDisplayFieldSchema = object({
     maxLength: textLengthLimitSchema.optional(),
     pattern: string().max(512).optional(),
     rangeValue: nonEmptyNumberConstraintSchema.optional(),
+    rangeStepBase: nonEmptyNumberConstraintSchema.optional(),
     colorValue: opaqueColorSchema.optional(),
     colorMode: literal("opaque-srgb").optional(),
     min: numberConstraintSchema.optional(),

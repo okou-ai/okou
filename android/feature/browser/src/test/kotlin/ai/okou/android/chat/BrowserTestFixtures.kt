@@ -313,6 +313,7 @@ internal fun BrowserUserAction.toWireJson(): String = buildJsonObject {
                     field.control.maxLength?.let { put("maxLength", it) }
                     field.control.pattern?.let { put("pattern", it) }
                     field.control.rangeValue?.let { put("rangeValue", it) }
+                    field.control.rangeStepBase?.let { put("rangeStepBase", it) }
                     field.control.colorValue?.let { put("colorValue", it) }
                     field.control.colorMode?.let {
                         put("colorMode", it.name.lowercase(Locale.ROOT).replace('_', '-'))
