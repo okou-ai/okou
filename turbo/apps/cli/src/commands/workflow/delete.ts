@@ -10,19 +10,19 @@ export const deleteCommand = new Command()
   .name("delete")
   .alias("rm")
   .description(`Delete a ${workflowTerms.noun}`)
-  .argument("<workflow>", `${workflowTerms.label} ID or name`)
+  .argument(`<${workflowTerms.command}>`, `${workflowTerms.label} ID or name`)
 
   .option("-y, --yes", "Skip confirmation prompt")
   .addHelpText(
     "after",
     `
 Examples:
-  okou workflow delete tell-a-joke -y
-  okou workflow delete <workflow-id>
-  okou workflow delete <workflow-id> -y
+  okou ${workflowTerms.command} delete tell-a-joke -y
+  okou ${workflowTerms.command} delete <${workflowTerms.command}-id>
+  okou ${workflowTerms.command} delete <${workflowTerms.command}-id> -y
 
 Notes:
-  - Check okou workflow automation list <workflow> before deletion. To pause one trigger without deleting the procedure use okou workflow automation disable <automation>.
+  - Check okou ${workflowTerms.command} automation list <${workflowTerms.command}> before deletion. To pause one trigger without deleting the procedure use okou ${workflowTerms.command} automation disable <automation>.
   - Verify the target ${workflowTerms.noun} and affected automations after deletion.
   - Use -y to skip confirmation in non-interactive mode`,
   )
