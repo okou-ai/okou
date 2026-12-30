@@ -68,6 +68,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.TerminalColorThemes]: {
+    maintainer: "ethan@okou.ai",
+    description: "Match Terminal and Agent colors to your workspace theme.",
+    enabled: true,
+  },
   [FeatureSwitchKey.LocalCodingAgents]: {
     maintainer: "ethan@okou.ai",
     description: "Show Agent sessions above the home composer.",
