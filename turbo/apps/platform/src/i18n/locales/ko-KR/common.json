@@ -70,7 +70,6 @@
     "total": "총 토큰 수"
   },
   "appShell": {
-    "keepPanelOpen": "채팅이나 페이지를 전환할 때 패널 열어 두기",
     "panelStart": {
       "allArtifacts": "모든 아티팩트",
       "gitChanges": "Git 변경 사항",
@@ -80,6 +79,7 @@
       "sidebarTitle": "사이드바에서 열기",
       "title": "오른쪽 패널에서 열기"
     },
+    "pinPanel": "패널 고정",
     "pwaNavigation": {
       "back": "뒤로",
       "backToChats": "채팅 목록으로 돌아가기",
@@ -113,6 +113,7 @@
         "setIcon": "아이콘 설정 (Ctrl+Shift+1-9)",
         "showShortcuts": "단축키 표시",
         "togglePanel": "오른쪽 패널 표시 전환",
+        "togglePanelPin": "패널 고정 / 고정 해제",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
       },
@@ -162,7 +163,8 @@
         "organizationFallback": "조직",
         "switch": "워크스페이스 전환"
       }
-    }
+    },
+    "unpinPanel": "패널 고정 해제"
   },
   "artifacts": {
     "access": {

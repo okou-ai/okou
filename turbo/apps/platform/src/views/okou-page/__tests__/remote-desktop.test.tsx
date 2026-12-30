@@ -2740,12 +2740,7 @@ test.each([
       click(await findFastControl("button", "Enter fullscreen"));
       const exit = await findFastControl("button", "More options");
       fireEvent.keyDown(exit, { key: "Escape" });
-      click(
-        await findFastControl(
-          "button",
-          "Keep panel open when switching chats or pages",
-        ),
-      );
+      click(await findFastControl("button", "Pin panel"));
       click(await findFastControl("button", "Toggle right panel"));
       expect(location.search).toContain("pnl_pinned=1");
       expect(location.search).toContain("pnl_collapsed=1");
@@ -4057,8 +4052,10 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   });
   click(await findFastControl("link", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
-  const label = "Keep panel open when switching chats or pages";
+  const label = "Pin panel";
   const pin = await findFastControl("button", label);
+  input.focus();
+  await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
   expect(pin).toHaveAttribute("aria-pressed", "true");
   await waitFor(() => {
     expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
