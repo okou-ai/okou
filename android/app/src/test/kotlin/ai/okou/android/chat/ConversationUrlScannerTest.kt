@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
+import ai.okou.android.settings.CodexResetRequest
 import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -49,6 +51,45 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         assertNull(mailReviewLink("https://example.com$shortLink"))
         assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId"))
         assertEquals(MailReviewLink.Single(actionId), mailReviewLink("/mail/drafts/$actionId/"))
+    }
+
+    @Test
+    fun browserActionsKeepTheirTrustedDestinationAndRejectCrossChatCallbacks() {
+        val token = "vm0_browser_authorization_request_${"A".repeat(43)}"
+        val inputToken = "vm0_browser_user_action_${"B".repeat(43)}"
+        val authorization = "/browser/authorize/$token"
+        val input = "/browser/actions/$inputToken"
+        val callback = "?threadId=$threadId&callbackPrompt=Check+A+%2B+B"
+        val target = BrowserAuthorizationTarget(token, threadId, null)
+        assertEquals(
+            ExternalBlock.BrowserAuthorization(authorization, target),
+            action(authorization),
+        )
+        val url = "https://app.okou.ai$authorization$callback"
+        assertEquals(
+            ExternalBlock.BrowserAuthorization(url, target.copy(prompt = "Check A + B")),
+            action(url),
+        )
+        val request = BrowserUserActionRequest(inputToken, threadId, "Check A + B")
+        assertEquals(
+            ExternalBlock.BrowserUserAction(input + callback, request),
+            action(input + callback),
+        )
+        for (path in listOf(authorization, input)) {
+            assertUnavailable(path + callback.replace(threadId, otherThreadId))
+            assertNull(action("https://other.example$path$callback"))
+            assertNull(action("https://app.okou.ai/other/..$path$callback"))
+        }
+    }
+
+    @Test
+    fun resetLinksForwardTheOriginalKeyOnlyInTrustedConversationContext() {
+        val reset = "/subscriptions/$accountId/reset?idempotencyKey=$requestId"
+        val request = CodexResetRequest(accountId, requestId)
+        assertEquals(ExternalBlock.WorkspaceAction(reset, request), action(reset))
+        assertUnavailable("/subscriptions/$accountId/reset")
+        assertNull(action("https://other.example$reset"))
+        assertNull(classifyConversationActionUrl(reset, null))
     }
 
     @Test

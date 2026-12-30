@@ -176,7 +176,7 @@ export function RemoteTerminal(props: TerminalProps) {
       )}
       <div
         className={cn(
-          "min-h-0 flex-1 overflow-auto bg-[#000000]",
+          "min-h-0 flex-1 overflow-auto",
           // The old grid can overflow while the controller measures the new
           // one. A temporary scrollbar would cost a row or column until the
           // next input. Viewers still need scrollbars for the host's grid.

@@ -206,6 +206,8 @@ describe("/api/user-preferences", () => {
       colorTheme: null,
       presentationFormat: null,
       forYouCoverId: null,
+      threadRecentsCollapsed: true,
+      threadRecentsExpandedRows: 3,
       debugRunUntil: null,
       memoryInitialized: true,
     });
@@ -263,6 +265,44 @@ describe("/api/user-preferences", () => {
       forYouCoverId: null,
       theme: "dark",
     });
+  });
+
+  it("keeps the Recents height when a workspace member folds the panel", async () => {
+    const actor = { orgId: newOrg(), userId: newUser() };
+    signIn(actor.userId, actor.orgId);
+    await initialize({ locale: "en-US" });
+    await expect(
+      rejectSave({ threadRecentsCollapsed: false }),
+    ).resolves.toContain("Thread Recents");
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ThreadRecents]: true,
+    });
+    const expanded = {
+      threadRecentsCollapsed: false,
+      threadRecentsExpandedRows: 6,
+    };
+    await expect(save(expanded)).resolves.toMatchObject(expanded);
+    await expect(read()).resolves.toMatchObject(expanded);
+    await save({ threadRecentsCollapsed: true });
+    await save({ theme: "dark" });
+    await expect(read()).resolves.toMatchObject({
+      threadRecentsCollapsed: true,
+      threadRecentsExpandedRows: 6,
+    });
+
+    signIn(actor.userId, newOrg());
+    await expect(initialize({ locale: "en-US" })).resolves.toMatchObject({
+      threadRecentsCollapsed: true,
+      threadRecentsExpandedRows: 3,
+    });
+    signIn(newUser(), actor.orgId);
+    await expect(initialize({ locale: "en-US" })).resolves.toMatchObject({
+      threadRecentsCollapsed: true,
+      threadRecentsExpandedRows: 3,
+    });
+    signIn(actor.userId, actor.orgId);
+    await save({ threadRecentsCollapsed: false });
+    await expect(read()).resolves.toMatchObject(expanded);
   });
 
   it("user-preferences-011 lets an ordinary member save HTML then PPTX presentations by default", async () => {

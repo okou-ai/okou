@@ -645,13 +645,328 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
             service.detail = service.detail.copy(automations = emptyList())
             throw networkError()
         }
-        act { model.deleteAutomation(workflowId, rule.id) }
+        act { model.deleteAutomation(WorkflowAutomationDeleteTarget(workflowId, rule)) }
         assertEquals(1, attempts)
         assertTrue(checkNotNull(automations).isEmpty())
         assertNull(rulesFor())
         assertNull(ui.issue)
         assertEquals(workflowId, ui.detail?.id)
     }
+
+    @Test
+    fun staleAutomationDeleteTargetRejectsScheduleAndTimezoneChangesUntilReconfirmed() =
+        workflowTest {
+            val weekly = service.boundRule()
+            val sibling = weekly.copy(id = "sibling", schedule = cronSchedule("0 11 * * 5"))
+            val otherWorkflow =
+                service.summary.copy(
+                    id = "b2222222-2222-4222-8222-222222222222",
+                    name = "other-workflow",
+                    displayName = "Other workflow",
+                )
+            val otherChatRule =
+                weekly.copy(
+                    id = "other-chat-rule",
+                    chatThreadId = "two",
+                    workflow =
+                        ChatWorkflow(
+                            otherWorkflow.id,
+                            otherWorkflow.name,
+                            otherWorkflow.displayName,
+                            otherWorkflow.description,
+                        ),
+                )
+            val deleted = mutableListOf<String>()
+            service.deleteRule = { deleted += it }
+            service.catalogRead = { listOf(service.summary, otherWorkflow) }
+
+            val weeklyRule = weekly.copy(workflow = null)
+            val siblingRule = sibling.copy(workflow = null)
+            fun installRules(vararg rules: WorkflowAutomation) {
+                val list = rules.toList()
+                service.detail = service.detail.copy(automations = list)
+                service.rulesRead = {
+                    list.map { service.automationItem(it) } +
+                        service.automationItem(otherChatRule.copy(workflow = null), otherWorkflow)
+                }
+            }
+            installRules(weeklyRule, siblingRule)
+            openWorkflow(tab = Tab.Automations)
+
+            val staleWeekly = WorkflowAutomationDeleteTarget(workflowId, weeklyRule)
+            val daily =
+                weeklyRule.copy(
+                    schedule = cronSchedule("0 18 * * *"),
+                    scheduleSummary = "Daily at 18:00",
+                )
+            installRules(daily, siblingRule)
+            act { model.realtimeChanged(resync = true) }
+            assertEquals(listOf(daily, siblingRule), automations)
+            assertFalse(model.deleteAutomation(staleWeekly))
+            runCurrent()
+            assertTrue(deleted.isEmpty())
+            assertFalse(ui.writing)
+            assertNull(ui.issue)
+
+            val staleUtcDaily = WorkflowAutomationDeleteTarget(workflowId, daily)
+            val nyDaily =
+                daily.copy(
+                    schedule =
+                        WorkflowAutomationVariant1ScheduleVariant1(
+                            WorkflowAutomationVariant1ScheduleVariant1Type.CRON,
+                            "0 18 * * *",
+                            "America/New_York",
+                        ),
+                )
+            installRules(nyDaily, siblingRule)
+            act { model.realtimeChanged(resync = true) }
+            assertEquals(listOf(nyDaily, siblingRule), automations)
+            assertFalse(model.deleteAutomation(staleUtcDaily))
+            runCurrent()
+            assertTrue(deleted.isEmpty())
+            assertNull(ui.issue)
+
+            showDirectory(false)
+            service.chatRead = { threadId ->
+                when (threadId) {
+                    "one" -> listOf(nyDaily.copy(workflow = weekly.workflow), sibling)
+                    "two" -> listOf(otherChatRule)
+                    else -> emptyList()
+                }
+            }
+            showChat("one")
+            showChat("two")
+            model.showChatAutomations(null)
+            openWorkflow(tab = Tab.Automations)
+
+            assertTrue(model.deleteAutomation(WorkflowAutomationDeleteTarget(workflowId, nyDaily)))
+            runCurrent()
+            assertEquals(listOf(weekly.id), deleted)
+            assertEquals(listOf(siblingRule), automations)
+            assertEquals(listOf(siblingRule), rulesFor())
+
+            showDirectory(false)
+            service.chatRead = { throw networkError() }
+            model.showChatAutomations("one")
+            assertEquals(listOf(siblingRule), chatState.rules)
+            model.showChatAutomations("two")
+            assertEquals(listOf(otherChatRule.copy(workflow = null)), chatState.rules)
+        }
+
+    @Test
+    fun staleAutomationDeleteTargetRejectsEventSourceAndConditionChanges() = workflowTest {
+        val deleted = mutableListOf<String>()
+        service.deleteRule = { deleted += it }
+        fun mailFrom(sender: String) =
+            service
+                .gmailRule(
+                    WorkflowAutomationVariant3EventConfigMatch(
+                        from = WorkflowAutomationVariant3EventConfigMatchFrom(contains = sender),
+                    ),
+                )
+                .copy(id = "rule-1")
+        fun labelRule(name: String, resolvedId: String? = null) =
+            WorkflowAutomationVariant4(
+                id = "rule-1",
+                ownerUserId = service.summary.ownerUserId,
+                enabled = true,
+                chatThreadId = null,
+                nextRunAt = null,
+                lastRunAt = null,
+                official = null,
+                kind = WorkflowAutomationVariant4Kind.EVENT,
+                eventType = WorkflowAutomationVariant4EventType.GMAIL_LABEL_APPLIED,
+                eventConfig =
+                    WorkflowAutomationVariant4EventConfig(
+                        provider = WorkflowAutomationVariant4EventConfigProvider.GMAIL,
+                        event = WorkflowAutomationVariant4EventConfigEvent.LABEL_APPLIED,
+                        labelName = name,
+                        resolvedLabelId = resolvedId,
+                    ),
+                schedule = JsonNull,
+                scheduleSummary = JsonNull,
+            )
+        fun calendarCreated(calendarId: String) =
+            WorkflowAutomationVariant11(
+                id = "rule-1",
+                ownerUserId = service.summary.ownerUserId,
+                enabled = true,
+                chatThreadId = null,
+                nextRunAt = null,
+                lastRunAt = null,
+                official = null,
+                kind = WorkflowAutomationVariant11Kind.EVENT,
+                eventType = WorkflowAutomationVariant11EventType.GOOGLE_CALENDAR_EVENT_CREATED,
+                eventConfig =
+                    WorkflowAutomationVariant11EventConfig(
+                        provider = WorkflowAutomationVariant11EventConfigProvider.GOOGLE_CALENDAR,
+                        event = WorkflowAutomationVariant11EventConfigEvent.EVENT_CREATED,
+                        calendarId = calendarId,
+                    ),
+                schedule = JsonNull,
+                scheduleSummary = JsonNull,
+            )
+        fun calendarUpdated(calendarId: String) =
+            WorkflowAutomationVariant12(
+                id = "rule-1",
+                ownerUserId = service.summary.ownerUserId,
+                enabled = true,
+                chatThreadId = null,
+                nextRunAt = null,
+                lastRunAt = null,
+                official = null,
+                kind = WorkflowAutomationVariant12Kind.EVENT,
+                eventType = WorkflowAutomationVariant12EventType.GOOGLE_CALENDAR_EVENT_UPDATED,
+                eventConfig =
+                    WorkflowAutomationVariant12EventConfig(
+                        provider = WorkflowAutomationVariant12EventConfigProvider.GOOGLE_CALENDAR,
+                        event = WorkflowAutomationVariant12EventConfigEvent.EVENT_UPDATED,
+                        calendarId = calendarId,
+                    ),
+                schedule = JsonNull,
+                scheduleSummary = JsonNull,
+            )
+
+        val alice = mailFrom("alice@example.com")
+        service.setSingleRule(alice)
+        openWorkflow(tab = Tab.Automations)
+        val staleGmail = WorkflowAutomationDeleteTarget(workflowId, alice)
+
+        val bob = mailFrom("bob@example.com")
+        service.setSingleRule(bob)
+        act { model.realtimeChanged(resync = true) }
+        assertFalse(model.deleteAutomation(staleGmail))
+        runCurrent()
+
+        val support = labelRule("Support")
+        service.setSingleRule(support)
+        act { model.realtimeChanged(resync = true) }
+        val supportTarget = WorkflowAutomationDeleteTarget(workflowId, support)
+        val resolvedSupport =
+            labelRule("Support", resolvedId = "Label_123").copy(lastRunAt = WORKFLOW_TEST_DATE)
+        assertEquals(supportTarget, WorkflowAutomationDeleteTarget(workflowId, resolvedSupport))
+
+        val urgent = labelRule("Urgent", resolvedId = "Label_456")
+        service.setSingleRule(urgent)
+        act { model.realtimeChanged(resync = true) }
+        assertFalse(model.deleteAutomation(supportTarget))
+        runCurrent()
+
+        val primaryCreated = calendarCreated("primary")
+        service.setSingleRule(primaryCreated)
+        act { model.realtimeChanged(resync = true) }
+        val createdTarget = WorkflowAutomationDeleteTarget(workflowId, primaryCreated)
+
+        val teamCreated = calendarCreated("team@group.calendar.google.com")
+        service.setSingleRule(teamCreated)
+        act { model.realtimeChanged(resync = true) }
+        assertFalse(model.deleteAutomation(createdTarget))
+        runCurrent()
+
+        val primaryUpdated = calendarUpdated("primary")
+        service.setSingleRule(primaryUpdated)
+        act { model.realtimeChanged(resync = true) }
+        assertFalse(model.deleteAutomation(createdTarget))
+        runCurrent()
+        assertTrue(deleted.isEmpty())
+        assertNull(ui.issue)
+
+        assertTrue(
+            model.deleteAutomation(WorkflowAutomationDeleteTarget(workflowId, primaryUpdated)),
+        )
+        runCurrent()
+        assertEquals(listOf("rule-1"), deleted)
+        assertTrue(checkNotNull(automations).isEmpty())
+    }
+
+    @Test
+    fun metadataOnlyUpdatesKeepDeleteUsableWhileExistingGuardsStillBlock() =
+        workflowTestWithAuth { auth ->
+            val weekly = service.weeklyRule()
+            val sibling = weekly.copy(id = "sibling", schedule = cronSchedule("0 11 * * 5"))
+            val deleted = mutableListOf<String>()
+            val deleteGate = CompletableDeferred<Unit>()
+            service.deleteRule = { id ->
+                deleted += id
+                if (id == weekly.id) deleteGate.await()
+            }
+            service.detail = service.detail.copy(automations = listOf(weekly, sibling))
+            service.rulesRead = {
+                listOf(service.automationItem(weekly), service.automationItem(sibling))
+            }
+            openWorkflow(tab = Tab.Automations)
+
+            val weeklyTarget = WorkflowAutomationDeleteTarget(workflowId, weekly)
+            val siblingTarget = WorkflowAutomationDeleteTarget(workflowId, sibling)
+            val refreshedWeekly =
+                weekly.copy(
+                    lastRunAt = "2026-04-06T09:00:00.000Z",
+                    nextRunAt = "2026-04-13T09:00:00.000Z",
+                    scheduleSummary = "Every Monday at 09:00",
+                    lastOccurrence =
+                        WorkflowAutomationVariant1LastOccurrence(
+                            "2026-04-06T09:00:00.000Z",
+                            started = true,
+                            WorkflowAutomationVariant1LastOccurrenceStatus.COMPLETED,
+                        ),
+                    lastRunTimeUnknown = false,
+                )
+            service.detail = service.detail.copy(automations = listOf(refreshedWeekly, sibling))
+            service.rulesRead = {
+                listOf(service.automationItem(refreshedWeekly), service.automationItem(sibling))
+            }
+            act { model.realtimeChanged(resync = true) }
+
+            assertTrue(model.deleteAutomation(weeklyTarget))
+            runCurrent()
+            assertTrue(ui.writing)
+            assertFalse(model.deleteAutomation(weeklyTarget))
+            assertFalse(model.deleteAutomation(siblingTarget))
+            release(deleteGate)
+            assertEquals(listOf(weekly.id), deleted)
+            assertEquals(listOf(sibling), automations)
+
+            // Removed rule must issue zero deletes.
+            assertFalse(model.deleteAutomation(weeklyTarget))
+            runCurrent()
+            assertEquals(listOf(weekly.id), deleted)
+            assertNull(ui.issue)
+
+            // Pending toggle readback keeps deletion blocked until settled.
+            service.toggle = { _, _ -> throw networkError("Lost toggle") }
+            val readback = service.holdDetail()
+            toggleAndRun(sibling)
+            assertDisablingToggle(sibling.id, WorkflowTogglePhase.Checking)
+            assertFalse(model.deleteAutomation(siblingTarget))
+            runCurrent()
+            val pausedSibling = sibling.paused()
+            completeAndRun(readback, service.detail.copy(automations = listOf(pausedSibling)))
+
+            // Permission loss (system-managed rule or lost session) keeps deletion blocked.
+            val managedSibling =
+                pausedSibling.copy(
+                    official =
+                        WorkflowAutomationRuleOrigin(
+                            "managed",
+                            "0".repeat(64),
+                            WorkflowAutomationRuleOriginReconciliationStatus.CURRENT,
+                            true,
+                            emptyList(),
+                        ),
+                )
+            service.setSingleRule(managedSibling)
+            service.detailRead = { service.detail }
+            act { model.realtimeChanged(resync = true) }
+            assertFalse(model.deleteAutomation(siblingTarget))
+            runCurrent()
+
+            service.setSingleRule(pausedSibling)
+            act { model.realtimeChanged(resync = true) }
+            auth.authorized = false
+            assertFalse(model.deleteAutomation(siblingTarget))
+            runCurrent()
+            assertEquals(listOf(weekly.id), deleted)
+        }
 
     @Test
     fun aPendingDirectoryKeepsNewerRulesBeyondTheDetailCacheCapacity() = workflowTest {

@@ -13,16 +13,21 @@ internal fun OkouApplication.createAppUpdates() =
 internal fun OkouApplication.observeUpdateChecks(lifecycle: Lifecycle) = Unit
 
 internal class AppUpdateHost(private val activity: MainActivity) {
+    private val updates
+        get() = (activity.application as OkouApplication).updates
+
     @Composable
     fun Content(
         updateState: PlayUpdateState,
         updateRequired: Boolean,
         content: @Composable (AppUpdateControls) -> Unit,
     ) {
-        PlayUpdateHost(activity.packageName, updateState.installedVersion, updateRequired) {
-            settings,
-            available,
-            dismiss ->
+        PlayUpdateHost(
+            activity.packageName,
+            updateState.installedVersion,
+            updateRequired,
+            updates,
+        ) { settings, available, dismiss ->
             content(AppUpdateControls(settings, available, dismiss))
         }
     }

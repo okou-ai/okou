@@ -1190,6 +1190,8 @@ data class UserPreferences(
     val `colorTheme`: UserPreferencesColorTheme?,
     val `presentationFormat`: UserPreferencesPresentationFormat?,
     val `forYouCoverId`: String?,
+    val `threadRecentsCollapsed`: Boolean,
+    val `threadRecentsExpandedRows`: Long,
     val `debugRunUntil`: String?,
     val `memoryInitialized`: Boolean,
 )
@@ -1282,6 +1284,8 @@ data class UpdatePreferencesRequest(
     val `colorTheme`: UpdatePreferencesRequestColorTheme? = null,
     val `presentationFormat`: UpdatePreferencesRequestPresentationFormat? = null,
     val `forYouCoverId`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `threadRecentsCollapsed`: Boolean? = null,
+    val `threadRecentsExpandedRows`: Long? = null,
     val `debugRunDuration`: UpdatePreferencesRequestDebugRunDuration? = null,
 )
 

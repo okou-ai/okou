@@ -88,7 +88,8 @@ class OptionsActionModel(
         InputStatusReads<OptionsReceiptKey, ConversationInputObservation>(
             scope = scope,
             history = history,
-            canRead = ::canReadStatus,
+            isVisible = jobs::isVisible,
+            isEligible = ::canReadStatus,
             read = { key -> continuation.observeInput(key.threadId, key.requestId) },
             onSuccess = { key, observed ->
                 updateEntry(key) { entry ->
@@ -160,7 +161,7 @@ class OptionsActionModel(
         if (retired) return
         val key = request.receiptKey
         if (jobs.deactivate(key)) {
-            statusReads.cancel(key)
+            statusReads.cancel(key, keepScheduledRetry = true)
             prune(key)
         }
     }
@@ -261,7 +262,7 @@ class OptionsActionModel(
     }
 
     private fun canReadStatus(key: OptionsReceiptKey): Boolean =
-        !retired && jobs.isVisible(key) && effectiveFollowup(key, currentEntry(key)).canSend
+        !retired && effectiveFollowup(key, currentEntry(key)).canSend
 
     private fun refreshStatus(key: OptionsReceiptKey) {
         statusReads.refresh(key)

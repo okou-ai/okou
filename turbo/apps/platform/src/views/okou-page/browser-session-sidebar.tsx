@@ -1,7 +1,4 @@
-import {
-  WorkspacePanelPin,
-  WorkspacePanelToggle,
-} from "./workspace-panel-toggle.tsx";
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
@@ -10,7 +7,6 @@ import type { ReactNode } from "react";
 import {
   FullscreenPanel,
   PanelOpenWindow,
-  PanelClose,
   PanelControls,
   PanelBody,
 } from "@okouai/ui";
@@ -66,25 +62,21 @@ function BrowserSessionActions({
         />
       }
       close={
-        <>
-          <WorkspacePanelPin />
-          <PanelClose
-            onClick={() => {
-              if (viewSignal.aborted) {
-                return;
-              }
-              detach(
-                closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
-                Reason.DomCallback,
-                "close thread browser sidebar",
-              );
-            }}
-            aria-label={t(($) => {
-              return $.browserSession.close;
-            })}
-          />
-          <WorkspacePanelToggle pressed />
-        </>
+        <WorkspacePanelClose
+          onClick={() => {
+            if (viewSignal.aborted) {
+              return;
+            }
+            detach(
+              closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
+              Reason.DomCallback,
+              "close thread browser sidebar",
+            );
+          }}
+          aria-label={t(($) => {
+            return $.browserSession.close;
+          })}
+        />
       }
     />
   );

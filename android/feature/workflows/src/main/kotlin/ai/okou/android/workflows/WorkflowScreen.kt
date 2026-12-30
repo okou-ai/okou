@@ -1299,6 +1299,7 @@ private fun WorkflowDetailPane(
                                     OkouInsetDivider(startInset = OkouListDefaults.DividerInset)
                                 Box(Modifier.padding(horizontal = OkouListDefaults.RowEdge)) {
                                     WorkflowRuleRow(
+                                        workflowId = detail.id,
                                         rule = rule,
                                         namedSource = namedSources[rule.id],
                                         state = state,
@@ -1309,7 +1310,7 @@ private fun WorkflowDetailPane(
                                             ruleRevealed && targetRuleId == rule.id,
                                         onEditorFocusRestored = onEditorFocusRestored,
                                         onToggle = onToggle,
-                                        onDelete = { model.deleteAutomation(detail.id, rule.id) },
+                                        onDelete = model::deleteAutomation,
                                         onViewConnection = onViewConnection,
                                         restoreConnectionFocus =
                                             connectionReturn?.ruleId == rule.id,

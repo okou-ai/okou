@@ -33,6 +33,10 @@ export const orgMembersMetadata = pgTable(
         sql`${table.serviceTier} IS NULL OR ${table.serviceTier} = 'priority'`,
       ),
       check(
+        "chk_org_members_metadata_thread_recents_expanded_rows",
+        sql`${table.threadRecentsExpandedRows} BETWEEN 1 AND 6`,
+      ),
+      check(
         "chk_org_members_metadata_presentation_format",
         sql`${table.presentationFormat} IS NULL OR ${table.presentationFormat} IN ('html', 'pptx')`,
       ),

@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.settings.CodexResetLink
 import ai.okou.android.settings.CodexResetRequest
+import ai.okou.android.settings.classifyCodexResetLink
 import java.util.Locale
 import okhttp3.HttpUrl
 import org.commonmark.node.AbstractVisitor
@@ -64,15 +66,9 @@ internal sealed interface ExternalConversationActionBlock : ConversationActionBl
     }
 }
 
-private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
-private val browserAuthorizationPath =
-    Regex("^/browser/authorize/(vm0_browser_authorization_request_[A-Za-z0-9_-]{43})$")
 private val gmailAttachmentPath = Regex("^/chats/([^/]+)$")
-private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
-private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 
 private const val MaxReasonLength = 500
-private const val MaxBrowserCallbackPromptLength = 200
 
 internal fun mailReviewLink(value: String): MailReviewLink? =
     mailReviewLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
@@ -203,11 +199,8 @@ internal fun classifyExternalConversationActionUrl(
     }
 
     val searchUrl = url.withFormQuerySpaces()
-    if (path.startsWith("/browsers/")) {
-        val id = path.removePrefix("/browsers/").removeSuffix("/")
-        return if (chatActionIdMatches(id, context.threadId)) {
-            ExternalConversationActionBlock.BrowserSession(value, id.lowercase(Locale.ROOT))
-        } else null
+    browserSessionThreadId(url, context.threadId)?.let { threadId ->
+        return ExternalConversationActionBlock.BrowserSession(value, threadId)
     }
     gmailAttachmentPath.matchEntire(path)?.let { match ->
         if (url.encodedFragment == GmailAttachmentFragment && url.encodedQuery == null) {
@@ -224,45 +217,19 @@ internal fun classifyExternalConversationActionUrl(
             searchUrl.queryParameterValues("presentationPaywallRun"),
         )
     }
-    val invalid = ConversationActionBlock.Unavailable(value)
-    subscriptionResetPath.matchEntire(path)?.let { match ->
-        val accountId = match.groupValues[1]
-        val keys = searchUrl.queryParameterValues("idempotencyKey")
-        if (
-            url.fragment != null ||
-                !isStrictUuid(accountId) ||
-                searchUrl.querySize != 1 ||
-                keys.size != 1 ||
-                !isStrictUuid(keys[0])
-        )
-            return invalid
-        return ExternalConversationActionBlock.WorkspaceAction(
-            value,
-            CodexResetRequest(
-                accountId.lowercase(Locale.ROOT),
-                checkNotNull(keys[0]).lowercase(Locale.ROOT),
-            ),
-        )
+    classifyCodexResetLink(searchUrl)?.let { link ->
+        return when (link) {
+            is CodexResetRequest -> ExternalConversationActionBlock.WorkspaceAction(value, link)
+            CodexResetLink.Unavailable -> ConversationActionBlock.Unavailable(value)
+        }
     }
 
-    if (path.startsWith("/browser/authorize/")) {
-        val token =
-            browserAuthorizationPath.matchEntire(path)?.groupValues?.get(1) ?: return invalid
-        if (
-            url.fragment != null ||
-                searchUrl.querySize != searchUrl.queryParameterNames.size ||
-                searchUrl.queryParameterNames.any { it != "threadId" && it != "callbackPrompt" } ||
-                !isValidOptionalCallback(searchUrl, context.threadId)
-        )
-            return invalid
-        return ExternalConversationActionBlock.BrowserAuthorization(
-            value,
-            BrowserAuthorizationTarget(
-                token,
-                context.threadId,
-                searchUrl.queryParameter("callbackPrompt"),
-            ),
-        )
+    classifyBrowserAuthorizationLink(searchUrl, context.threadId)?.let { link ->
+        return when (link) {
+            is BrowserAuthorizationTarget ->
+                ExternalConversationActionBlock.BrowserAuthorization(value, link)
+            BrowserAuthorizationLink.Unavailable -> ConversationActionBlock.Unavailable(value)
+        }
     }
 
     if (path == BankingAccessPath) {
@@ -276,7 +243,7 @@ internal fun classifyExternalConversationActionUrl(
                 searchUrl.queryParameterValues("callbackPrompt").size == 1 &&
                 reason.length in 1..MaxReasonLength &&
                 isValidRequiredCallback(searchUrl, context.threadId)
-        if (!valid) return invalid
+        if (!valid) return ConversationActionBlock.Unavailable(value)
         return financialActions?.banking(
             value,
             context.threadId.lowercase(Locale.ROOT),
@@ -285,28 +252,12 @@ internal fun classifyExternalConversationActionUrl(
         )
     }
 
-    if (path.startsWith("/browser/actions/")) {
-        val token = browserUserActionPath.matchEntire(path)?.groupValues?.get(1) ?: return invalid
-        val queryNames = searchUrl.queryParameterNames
-        val threadIds = searchUrl.queryParameterValues("threadId")
-        val prompts = searchUrl.queryParameterValues("callbackPrompt")
-        val prompt = prompts.singleOrNull().orEmpty()
-        val valid =
-            url.fragment == null &&
-                hasValidPercentEncoding(value) &&
-                browserUserActionTokenPattern.matches(token) &&
-                queryNames == setOf("threadId", "callbackPrompt") &&
-                threadIds.size == 1 &&
-                prompts.size == 1 &&
-                chatActionIdMatches(threadIds[0], context.threadId) &&
-                prompt.isNotBlank() &&
-                prompt.length <= MaxBrowserCallbackPromptLength
-        return if (valid) {
-            ExternalConversationActionBlock.BrowserUserAction(
-                value,
-                BrowserUserActionRequest(token, context.threadId.lowercase(Locale.ROOT), prompt),
-            )
-        } else invalid
+    classifyBrowserUserActionLink(value, searchUrl, context.threadId)?.let { link ->
+        return when (link) {
+            is BrowserUserActionRequest ->
+                ExternalConversationActionBlock.BrowserUserAction(value, link)
+            BrowserUserActionLink.Unavailable -> ConversationActionBlock.Unavailable(value)
+        }
     }
 
     return null

@@ -6,8 +6,11 @@ import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole as
 import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem as FileContents
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileItem
 import ai.okou.android.api.httpError
+import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.*
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +26,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 internal fun testWorkflowDetail(
@@ -364,5 +368,175 @@ class WorkflowHostUiTest {
         compose.runOnIdle { current.value = detail("two", "two") }
         dialog.assertDoesNotExist()
         compose.onNodeWithText(path).assertIsEnabled()
+    }
+
+    @Test
+    fun automationDeleteDialogInvalidatesOnScheduleOrEventChangeAndSurvivesMetadataUpdates() {
+        val service = WorkflowModelTestFixture.Service()
+        val weekly = service.weeklyRule()
+        val sibling =
+            weekly.copy(
+                id = "sibling",
+                schedule =
+                    WorkflowAutomationVariant1ScheduleVariant1(
+                        WorkflowAutomationVariant1ScheduleVariant1Type.CRON,
+                        "0 11 * * 5",
+                        "UTC",
+                    ),
+            )
+        val deleted = mutableListOf<String>()
+        service.deleteRule = { id ->
+            deleted += id
+            val remaining = service.detail.automations.filterNot { it.id == id }
+            service.detail = service.detail.copy(automations = remaining)
+        }
+        fun installRules(vararg rules: WorkflowAutomation) {
+            val list = rules.toList()
+            service.detail = service.detail.copy(automations = list)
+            service.rulesRead = { list.map { service.automationItem(it) } }
+        }
+        installRules(weekly, sibling)
+
+        withModel(service) { model ->
+            fun deliverRules(vararg rules: WorkflowAutomation) {
+                val expected = rules.toList()
+                installRules(*rules)
+                compose.runOnIdle { model.realtimeChanged(resync = true) }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { model.state.value.detail?.automations == expected }
+                }
+            }
+
+            compose.setContent {
+                OkouTheme {
+                    val ui by model.state.collectAsStateWithLifecycle()
+                    ui.detail?.let { detail ->
+                        Column {
+                            for (rule in detail.automations) {
+                                key(rule.id) {
+                                    WorkflowRuleRow(
+                                        workflowId = detail.id,
+                                        rule = rule,
+                                        namedSource = null,
+                                        state = ui,
+                                        actionsEnabled = true,
+                                        timezone = "UTC",
+                                        onEdit = {},
+                                        restoreEditorFocus = false,
+                                        onEditorFocusRestored = {},
+                                        onToggle = {},
+                                        onDelete = model::deleteAutomation,
+                                        onViewConnection = null,
+                                        restoreConnectionFocus = false,
+                                        onConnectionFocusRestored = {},
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle {
+                model.foregroundChanged(true)
+                model.visibilityChanged(true)
+                model.select(service.detail.id, WorkflowTab.Automations)
+            }
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    model.state.value.detail?.automations == listOf(weekly, sibling)
+                }
+            }
+
+            compose
+                .onNodeWithContentDescription("Actions for Weekly on Mon at 09:00")
+                .performClick()
+            compose.onNodeWithText("Delete automation").performClick()
+            val dialog = compose.onNodeWithText("Delete automation")
+            dialog.assertExists()
+
+            // Metadata-only resync keeps the confirmation dialog open and usable.
+            val weeklyMetadata =
+                weekly.copy(
+                    lastRunAt = "2026-04-06T09:00:00.000Z",
+                    nextRunAt = "2026-04-13T09:00:00.000Z",
+                )
+            deliverRules(weeklyMetadata, sibling)
+            dialog.assertExists()
+
+            // Retain the confirmation callback before recomposition, then change the schedule.
+            val staleDelete =
+                checkNotNull(
+                    compose
+                        .onNodeWithText("Delete")
+                        .fetchSemanticsNode()
+                        .config[SemanticsActions.OnClick]
+                        .action,
+                )
+            val daily =
+                weekly.copy(
+                    schedule =
+                        WorkflowAutomationVariant1ScheduleVariant1(
+                            WorkflowAutomationVariant1ScheduleVariant1Type.CRON,
+                            "0 18 * * *",
+                            "UTC",
+                        ),
+                    scheduleSummary = "Daily at 18:00",
+                )
+            compose.mainClock.autoAdvance = false
+            try {
+                installRules(daily, sibling)
+                compose.runOnUiThread { model.realtimeChanged(resync = true) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.state.value.detail?.automations == listOf(daily, sibling)
+                }
+                compose.runOnUiThread { assertTrue(staleDelete()) }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            dialog.assertDoesNotExist()
+            assertTrue(deleted.isEmpty())
+            assertFalse(model.state.value.writing)
+            assertNull(model.state.value.issue)
+            compose.onNodeWithText("Daily at 18:00").assertExists()
+
+            // Event condition changes under the same rule ID also invalidate an open dialog.
+            fun gmailRule(sender: String): WorkflowAutomationVariant3 {
+                val from = WorkflowAutomationVariant3EventConfigMatchFrom(contains = sender)
+                val match = WorkflowAutomationVariant3EventConfigMatch(from = from)
+                return service.gmailRule(match).copy(id = weekly.id)
+            }
+            val alice = gmailRule("alice@example.com")
+            deliverRules(alice, sibling)
+            compose
+                .onNodeWithContentDescription("Actions for Gmail message received")
+                .performClick()
+            compose.onNodeWithText("Delete automation").performClick()
+            dialog.assertExists()
+
+            val bob = gmailRule("bob@example.com")
+            deliverRules(bob, sibling)
+            dialog.assertDoesNotExist()
+
+            // Fresh confirmation survives a metadata-only update and deletes only the target once.
+            compose
+                .onNodeWithContentDescription("Actions for Gmail message received")
+                .performClick()
+            compose.onNodeWithText("Delete automation").performClick()
+            dialog.assertExists()
+            deliverRules(bob.copy(lastRunAt = "2026-04-06T12:00:00.000Z"), sibling)
+            dialog.assertExists()
+
+            compose.onNodeWithText("Delete").performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    val ui = model.state.value
+                    !ui.writing && ui.detail?.automations == listOf(sibling)
+                }
+            }
+            assertEquals(listOf(weekly.id), deleted)
+            dialog.assertDoesNotExist()
+            compose.onNodeWithText("Weekly on Fri at 11:00").assertExists()
+        }
     }
 }

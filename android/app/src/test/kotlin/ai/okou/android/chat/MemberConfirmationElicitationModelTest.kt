@@ -702,4 +702,138 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             assertTrue(composer.writes.isEmpty())
         }
     }
+
+    @Test
+    fun memberFormPauseAndResumeKeepRetryAfterAndRetireOnHiddenExpiryOrReceipt() {
+        runWithModel {
+            val times = mutableListOf<Long>()
+            onRead {
+                times += scope.testScheduler.currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            activate()
+            advanceTimeBy(1_000L)
+            deactivate()
+            advanceTimeBy(500L)
+            runStep {
+                history.value =
+                    historyWithInput(request.threadId, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+            }
+            advanceTimeBy(500L)
+            activate()
+            scope.advanceUntilIdle()
+
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(LoadFailed, card().memberConfirmation)
+        }
+        runWithModel {
+            val times = mutableListOf<Long>()
+            onRead {
+                times += scope.testScheduler.currentTime
+                if (times.size == 1) throw httpError(429, retryAfter = 9)
+                pendingMemberForm()
+            }
+            activate()
+            advanceTimeBy(1_000L)
+            deactivate()
+            scope.advanceAndRun(9_000L)
+            assertEquals(listOf(0L), times)
+            assertEquals(Unloaded, card().memberConfirmation)
+
+            activate()
+            assertEquals(listOf(0L, 10_000L), times)
+            assertTrue(card().memberConfirmation is Pending)
+        }
+        runWithModel {
+            val times = mutableListOf<Long>()
+            onRead {
+                times += scope.testScheduler.currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            activate()
+            advanceTimeBy(1_000L)
+            deactivate()
+            runStep { history.value = historyWithInput(request.threadId, request.requestId) }
+            scope.advanceAndRun(9_000L)
+
+            assertEquals(listOf(0L), times)
+            assertEquals(Sent, card().entry)
+        }
+    }
+
+    @Test
+    fun memberFormResyncDuringLastAttemptSettlesOrFollowsSuccess() {
+        for (succeeds in listOf(false, true)) runWithModel {
+            val times = mutableListOf<Long>()
+            val last = SuspendGate()
+            onRead {
+                times += scope.testScheduler.currentTime
+                if (times.size == 3) last.hold()
+                if (times.size < 3 || times.size == 3 && !succeeds) {
+                    throw httpError(429, retryAfter = 9)
+                }
+                pendingMemberForm()
+            }
+            completeOnExit(last.release) {
+                activate()
+                scope.advanceAndRun(18_000L)
+                assertTrue(last.started.isCompleted)
+                assertEquals(listOf(0L, 9_000L, 18_000L), times)
+                resync()
+                last.release.complete(Unit)
+                scope.advanceUntilIdle()
+            }
+            if (succeeds) {
+                assertEquals(listOf(0L, 9_000L, 18_000L, 18_000L), times)
+                assertTrue(card().memberConfirmation is Pending)
+            } else {
+                assertEquals(listOf(0L, 9_000L, 18_000L), times)
+                assertEquals(LoadFailed, card().memberConfirmation)
+            }
+        }
+    }
+
+    @Test
+    fun answeredMemberReceiptCheckBoundsPauseAndLastAttemptResync() {
+        runWithModel {
+            val times = mutableListOf<Long>()
+            onRead { answeredMemberForm(Confirmation("Saved elsewhere", refused = false)) }
+            composer.observe = { _, _ ->
+                times += scope.testScheduler.currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            activate()
+            advanceTimeBy(1_000L)
+            deactivate()
+            advanceTimeBy(1_000L)
+            activate()
+            scope.advanceUntilIdle()
+
+            assertEquals(1, backend.reads.size)
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(LoadFailed, card().memberConfirmation)
+        }
+        runWithModel {
+            val times = mutableListOf<Long>()
+            val last = SuspendGate()
+            onRead { answeredMemberForm(Confirmation("Saved elsewhere", refused = false)) }
+            composer.observe = { _, _ ->
+                times += scope.testScheduler.currentTime
+                if (times.size == 3) last.hold()
+                throw httpError(429, retryAfter = 9)
+            }
+            completeOnExit(last.release) {
+                activate()
+                scope.advanceAndRun(18_000L)
+                assertTrue(last.started.isCompleted)
+                assertEquals(listOf(0L, 9_000L, 18_000L), times)
+                resync()
+                last.release.complete(Unit)
+                scope.advanceUntilIdle()
+            }
+            assertEquals(1, backend.reads.size)
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(LoadFailed, card().memberConfirmation)
+        }
+    }
 }

@@ -63,6 +63,11 @@ export function userPreferences({
         theme: orgMembersMetadata.theme,
         colorTheme: orgMembersMetadata.colorTheme,
         forYouCoverId: orgMembersMetadata.forYouCoverId,
+        recents: {
+          threadRecentsCollapsed: orgMembersMetadata.threadRecentsCollapsed,
+          threadRecentsExpandedRows:
+            orgMembersMetadata.threadRecentsExpandedRows,
+        },
         presentationFormat: orgMembersMetadata.presentationFormat,
         headVersionId: memberMemories.headVersionId,
       })
@@ -88,6 +93,10 @@ export function userPreferences({
       theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
       forYouCoverId: joined?.forYouCoverId ?? null,
+      ...(joined?.recents ?? {
+        threadRecentsCollapsed: true,
+        threadRecentsExpandedRows: 3,
+      }),
       memoryInitialized: (joined?.headVersionId ?? null) !== null,
       presentationFormat: presentationOutputFormatSchema
         .nullable()
@@ -172,6 +181,12 @@ function userPreferenceColumns(preferences: UpdateUserPreferencesRequest) {
     }),
     ...(preferences.forYouCoverId !== undefined && {
       forYouCoverId: preferences.forYouCoverId,
+    }),
+    ...(preferences.threadRecentsCollapsed !== undefined && {
+      threadRecentsCollapsed: preferences.threadRecentsCollapsed,
+    }),
+    ...(preferences.threadRecentsExpandedRows !== undefined && {
+      threadRecentsExpandedRows: preferences.threadRecentsExpandedRows,
     }),
     ...(preferences.presentationFormat !== undefined && {
       presentationFormat: preferences.presentationFormat,

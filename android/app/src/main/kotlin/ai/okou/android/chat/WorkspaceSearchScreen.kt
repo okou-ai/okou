@@ -136,6 +136,17 @@ private data class SearchSources(
     val recentlyOpened: List<String>,
 )
 
+private class ResolvedMessageChatIds {
+    private val ids = mutableSetOf<String>()
+
+    fun record(resolved: Set<String>) {
+        if (resolved.isNotEmpty()) ids += resolved
+    }
+
+    fun filterMissing(messages: SearchMessageGroups): SearchMessageGroups =
+        messages.withoutResolvedMissing(ids)
+}
+
 internal class WorkspaceSearchInputFocus {
     val requester = FocusRequester()
     var isFocused by mutableStateOf(false)
@@ -276,6 +287,11 @@ internal fun WorkspaceSearchScreen(
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
+    // Deleted or newly hidden chats must disappear immediately from held title and message results.
+    val resultThreads =
+        remember(resultList.threadsByRecency, state.threadsByRecency) {
+            resultList.threadsByRecency.visibleSearchChats(state.threadsByRecency)
+        }
     // A revoked artifact must also disappear from the held count and preview sequence.
     val resultRemote =
         remember(displayedRemote, remote?.artifacts) {
@@ -414,6 +430,7 @@ internal fun WorkspaceSearchScreen(
                         }
                         SearchResults(
                             resultList,
+                            resultThreads,
                             search,
                             resultRemote,
                             workflowResults,
@@ -478,6 +495,7 @@ private fun SearchTypes(
 @Composable
 private fun SearchResults(
     list: ChatListUiState,
+    threadsByRecency: List<ConfirmedChat>,
     search: ChatSearchState,
     remote: WorkspaceSearchResults?,
     workflowResults: SearchRead<SearchWorkflowHit>?,
@@ -522,20 +540,27 @@ private fun SearchResults(
         if (keyword.isEmpty() && projection.showChats) recentlyOpened else emptyList()
     val chats =
         remember(
-            list.threadsByRecency,
+            threadsByRecency,
             activeRecents,
             keyword,
             untitled,
             projection.showChats,
             projection.grouped,
         ) {
-            projection.chats(list.threadsByRecency, activeRecents, untitled)
+            projection.chats(threadsByRecency, activeRecents, untitled)
         }
     val messageHits = projection.messageHits
-    val messages =
-        remember(list.threadsByRecency, messageHits) {
-            groupSearchMessages(list.threadsByRecency, messageHits)
+    val messageScopeHits = (projection.currentRemote?.messages as? SearchRead.Ready)?.rows
+    val resolvedMessageChats = remember(keyword, messageScopeHits) { ResolvedMessageChatIds() }
+    val groupedMessages =
+        remember(threadsByRecency, messageHits) {
+            groupSearchMessages(threadsByRecency, messageHits)
         }
+    val messages =
+        remember(groupedMessages, resolvedMessageChats) {
+            resolvedMessageChats.filterMissing(groupedMessages)
+        }
+    SideEffect { resolvedMessageChats.record(groupedMessages.resolvedChatIds) }
     val missingMessageChats = messages.missingChatIds
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     if (missingMessageChats.isNotEmpty()) {

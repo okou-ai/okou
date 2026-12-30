@@ -62,7 +62,7 @@ export function WorkspacePanelToggle({
   );
 }
 
-export function WorkspacePanelPin() {
+function WorkspacePanelPin() {
   const { t } = useTranslation();
   const enabled = useGet(panelPinEnabled$);
   const pinned = useGet(panelPinned$);
