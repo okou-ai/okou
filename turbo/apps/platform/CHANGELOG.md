@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.1.1](https://github.com/okou-ai/okou/compare/app-v1.1.0...app-v1.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **app:** align workspace sidebar rows and stabilize section switching ([#61466](https://github.com/okou-ai/okou/issues/61466)) ([649e47d](https://github.com/okou-ai/okou/commit/649e47d933590b8e63e3229ec23c83cefea385ca))
+* **app:** keep the me page available across viewport changes ([#61498](https://github.com/okou-ai/okou/issues/61498)) ([3f60078](https://github.com/okou-ai/okou/commit/3f60078953431d81c78ee51c6b1587c1a01d1124))
+* **platform:** classify failures while opening live run diagnostics ([#61413](https://github.com/okou-ai/okou/issues/61413)) ([244242b](https://github.com/okou-ai/okou/commit/244242b834c937f133a4f908bf728e09a658b8f4))
+
+
+### Refactoring
+
+* **app:** remove redundant settle calls from platform failure paths ([#61496](https://github.com/okou-ai/okou/issues/61496)) ([4ef3c18](https://github.com/okou-ai/okou/commit/4ef3c1846b6daa79f071c75a7a8eec75c7782a41))
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1068.1
+    * @okouai/ui bumped to 1.40.2
+
 ## [1.1.0](https://github.com/okou-ai/okou/compare/app-v1.0.0...app-v1.1.0) (2026-12-30)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.147.1](https://github.com/okou-ai/okou/compare/ios-v0.147.0...ios-v0.147.1) (2026-12-30)
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
 ## [0.147.0](https://github.com/okou-ai/okou/compare/ios-v0.146.0...ios-v0.147.0) (2026-12-30)
 
 
