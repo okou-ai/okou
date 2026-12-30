@@ -17,7 +17,6 @@ import argparse
 import json
 from pathlib import Path
 import re
-import sys
 import tomllib
 
 STABLE_CI_VERSION = "999.0.0"
