@@ -6653,6 +6653,12 @@
           "title": "Modèle par défaut"
         },
         "description": "Choisissez les paramètres par défaut des nouvelles discussions et le mode d’envoi des messages.",
+        "imagePreview": {
+          "description": "Changer de vue dans la barre d’outils de l’image met aussi à jour ce réglage.",
+          "dialog": "Boîte de dialogue",
+          "sidebar": "Barre latérale",
+          "title": "Aperçu des images"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

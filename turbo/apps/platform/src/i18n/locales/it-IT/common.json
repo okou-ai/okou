@@ -6653,6 +6653,12 @@
           "title": "Modello predefinito"
         },
         "description": "Scegli le impostazioni predefinite per le nuove chat e come inviare i messaggi.",
+        "imagePreview": {
+          "description": "Se cambi la vista nella barra degli strumenti dell’immagine, si aggiorna anche questa impostazione.",
+          "dialog": "Finestra di dialogo",
+          "sidebar": "Barra laterale",
+          "title": "Anteprima immagini"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

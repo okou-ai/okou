@@ -6595,6 +6595,12 @@
           "title": "Standardmodell"
         },
         "description": "Lege Standardeinstellungen für neue Chats und die Art des Nachrichtenversands fest.",
+        "imagePreview": {
+          "description": "Wenn du die Ansicht in der Bildsymbolleiste änderst, wird diese Einstellung ebenfalls aktualisiert.",
+          "dialog": "Dialogfenster",
+          "sidebar": "Seitenleiste",
+          "title": "Bildvorschau"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
