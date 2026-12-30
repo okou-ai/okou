@@ -58,7 +58,7 @@ import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
 import {
-  ArtifactPendingHeader,
+  PendingArtifactPanel,
   ArtifactSidebar,
   ArtifactSidebarContent,
 } from "./artifact-sidebar.tsx";
@@ -232,7 +232,6 @@ function ThreadSharedArtifactDetail({
 }
 
 function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
-  const { t } = useTranslation();
   const sidebar = thread.panel;
   const fullscreen = useGet(sidebar.fullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
@@ -249,16 +248,15 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   };
   if (detailLoadable.state === "loading") {
     return (
-      <Panel
-        aria-label={t(($) => {
-          return $.artifacts.sidebar.singularTitle;
-        })}
+      <PendingArtifactPanel
+        onBack={backToArtifacts}
+        onClose={close}
+        fullscreenState={fullscreenState}
       >
-        <ArtifactPendingHeader onBack={backToArtifacts} onClose={close} />
         <PanelBody scrollable={false} className="px-4 py-4">
           <Skeleton className="h-full w-full" />
         </PanelBody>
-      </Panel>
+      </PendingArtifactPanel>
     );
   }
 
@@ -489,15 +487,15 @@ function AttachmentPanel({ thread }: { thread: ToolPanel }) {
   }
   if (attachment.state !== "hasData" || !attachment.data) {
     return (
-      <Panel aria-busy>
-        <ArtifactPendingHeader
-          attachmentId={thread.panel.attachment?.id}
-          onClose={close}
-        />
+      <PendingArtifactPanel
+        fullscreenState={{ active, toggle }}
+        attachmentId={thread.panel.attachment?.id}
+        onClose={close}
+      >
         <PanelBody scrollable={false} className="p-4">
           <Skeleton className="h-full w-full" />
         </PanelBody>
-      </Panel>
+      </PendingArtifactPanel>
     );
   }
   return (

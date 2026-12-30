@@ -18,8 +18,10 @@ import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 import { useLoadable, useSet } from "ccstate-react";
 import {
   PanelHeader,
-  PanelAction,
-  PanelOpenWindow,
+  Button,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
   PanelHeading,
   PanelTitle,
   PanelSubtitle,
@@ -34,7 +36,10 @@ import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { ArtifactWindowAction } from "./artifact-window-action.tsx";
+import {
+  ArtifactWindowAction,
+  PendingWindowAction,
+} from "./artifact-window-action.tsx";
 import {
   artifactSupportsFullscreen,
   type ArtifactTitleLink,
@@ -47,6 +52,8 @@ import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-ca
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   ArtifactDownloadMenu,
+  ArtifactMenuLoading,
+  useArtifactPanelMenu,
   ArtifactShareButton,
   artifactSidebarSyncTarget,
   type ArtifactDownloadSyncTarget,
@@ -249,7 +256,7 @@ export function ArtifactSidebarContent({
         onBack={onBack}
         onClose={onClose}
         fullscreen={
-          artifactSupportsFullscreen(kind) && (
+          artifactSupportsFullscreen(kind, fullscreen) && (
             <SidebarFullscreenAction
               testId="artifact-sidebar-fullscreen-toggle"
               fullscreen={fullscreen}
@@ -310,59 +317,77 @@ export function ArtifactSidebarContent({
   );
 }
 
-/** Before selection resolves, only navigation and panel controls have a target. */
-export function ArtifactPendingHeader({
+export function PendingArtifactPanel({
   image,
   attachmentId,
   onBack,
   onClose,
+  fullscreenState,
+  children,
 }: {
   readonly image?: boolean;
   readonly attachmentId?: string;
   readonly onBack?: () => void;
   readonly onClose: () => void;
+  readonly fullscreenState: ArtifactSidebarFullscreenState;
+  readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
-  // A file ID can name a published artifact or a private upload. Only an
-  // inline diagram is known to lack publication actions before lookup.
+  const title = t(($) => {
+    return $.artifacts.sidebar.singularTitle;
+  });
   const diagram = attachmentId?.startsWith("diagram:");
+  const download = useArtifactPanelMenu("download");
+  const more = useArtifactPanelMenu("more");
   return (
-    <ArtifactSidebarHeader
-      title={t(($) => {
-        return $.artifacts.sidebar.singularTitle;
-      })}
-      image={image}
-      onBack={onBack}
-      onClose={onClose}
-      fullscreen={<SidebarFullscreenAction fullscreen={false} />}
-      openWindow={
-        !diagram && (
-          <PanelOpenWindow
-            disabled
-            aria-label={t(($) => {
-              return $.artifacts.actions.openNewWindow;
+    <FullscreenPanel
+      as="aside"
+      aria-label={title}
+      aria-busy
+      fullscreen={fullscreenState.active}
+      onExitFullscreen={fullscreenState.toggle}
+    >
+      <ArtifactSidebarHeader
+        title={title}
+        image={image}
+        onBack={onBack}
+        onClose={onClose}
+        fullscreen={
+          <SidebarFullscreenAction
+            fullscreen={fullscreenState.active}
+            onToggleFullscreen={fullscreenState.toggle}
+          />
+        }
+        openWindow={!diagram && <PendingWindowAction />}
+      >
+        {!diagram && (
+          <ShareIconButton
+            ariaLabel={t(($) => {
+              return $.artifacts.actions.shareArtifact;
             })}
           />
-        )
-      }
-    >
-      {!diagram && (
-        <ShareIconButton
-          ariaLabel={t(($) => {
-            return $.artifacts.actions.shareArtifact;
-          })}
-        />
-      )}
-      <PanelAction
-        disabled
-        aria-label={t(($) => {
-          return $.artifacts.actions.downloadArtifact;
-        })}
-      >
-        <Download />
-      </PanelAction>
-      {!diagram && <ArtifactMoreMenu disabled />}
-    </ArtifactSidebarHeader>
+        )}
+        <DropdownMenu {...download}>
+          <DropdownMenuTrigger
+            aria-label={t(($) => {
+              return $.artifacts.actions.downloadArtifact;
+            })}
+            render={<Button variant="quiet" size="icon-sm" highlightWhenOpen />}
+          >
+            <Download />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={6} className="w-56">
+            <ArtifactMenuLoading />
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {!diagram && (
+          <ArtifactMoreMenu {...more}>
+            <ArtifactMenuLoading />
+          </ArtifactMoreMenu>
+        )}
+      </ArtifactSidebarHeader>
+      {children}
+    </FullscreenPanel>
   );
 }
 
@@ -443,6 +468,7 @@ function ArtifactSidebarPreviewActions({
   url: string;
 }) {
   const { t } = useTranslation();
+  const download = useArtifactPanelMenu("download");
   return (
     <>
       {shareAvailable && (
@@ -456,6 +482,7 @@ function ArtifactSidebarPreviewActions({
         />
       )}
       <ArtifactDownloadMenu
+        {...download}
         key={`${url}:${filename}`}
         ariaLabel={t(($) => {
           return $.artifacts.actions.downloadArtifact;

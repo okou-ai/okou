@@ -14,7 +14,7 @@ import { fromArtifactsPanel$ } from "../../signals/artifacts-page/artifact-locat
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import {
-  ArtifactPendingHeader,
+  PendingArtifactPanel,
   ArtifactSidebarContent,
 } from "../okou-page/artifact-sidebar.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
@@ -54,6 +54,24 @@ export function ArtifactCatalogSidebar() {
   if (!open) {
     return null;
   }
+  if (detail.state === "loading") {
+    return (
+      <ArtifactCatalogSidebarEntry>
+        <PendingArtifactPanel
+          onBack={onBack}
+          onClose={close}
+          fullscreenState={{ active: fullscreen, toggle: toggleFullscreen }}
+        >
+          <PanelBody
+            scrollable={false}
+            className="flex items-center justify-center p-6 text-sm text-muted-foreground"
+          >
+            <Loader2 size={20} className="animate-spin" />
+          </PanelBody>
+        </PendingArtifactPanel>
+      </ArtifactCatalogSidebarEntry>
+    );
+  }
   if (
     detail.state !== "hasData" ||
     !detail.data ||
@@ -66,31 +84,23 @@ export function ArtifactCatalogSidebar() {
             return $.artifacts.sidebar.singularTitle;
           })}
         >
-          {detail.state === "loading" ? (
-            <ArtifactPendingHeader onBack={onBack} onClose={close} />
-          ) : (
-            <ThreadPanelHeader
-              title={t(($) => {
-                return $.artifacts.sidebar.singularTitle;
-              })}
-              closeLabel={t(($) => {
-                return $.artifacts.actions.closeArtifact;
-              })}
-              onClose={close}
-              onBack={onBack}
-            />
-          )}
+          <ThreadPanelHeader
+            title={t(($) => {
+              return $.artifacts.sidebar.singularTitle;
+            })}
+            closeLabel={t(($) => {
+              return $.artifacts.actions.closeArtifact;
+            })}
+            onClose={close}
+            onBack={onBack}
+          />
           <PanelBody
             scrollable={false}
             className="flex items-center justify-center p-6 text-sm text-muted-foreground"
           >
-            {detail.state === "loading" ? (
-              <Loader2 size={20} className="animate-spin" />
-            ) : (
-              t(($) => {
-                return $.artifacts.sidebar.unavailable;
-              })
-            )}
+            {t(($) => {
+              return $.artifacts.sidebar.unavailable;
+            })}
           </PanelBody>
         </Panel>
       </ArtifactCatalogSidebarEntry>

@@ -17,6 +17,7 @@ import {
   chatEventRowsResponse,
 } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  RESOURCE_ARTIFACT_ID,
   setupResources,
   resourceButton,
   openResources,
@@ -209,7 +210,12 @@ test("Back returns to the gallery while the artifact details are still pending",
   click((await loadedReport()).closest("button")!);
   const back = await findFastControl("button", "Back to all artifacts");
   expect(getButtonByName("Share artifact")).toBeDisabled();
-  expect(getButtonByName("Open in a new window")).toBeDisabled();
+  const popout = await findFastControl("link", "Open in a new window");
+  const target = new URL(popout.getAttribute("href")!, location.origin);
+  expect(target.searchParams.get("pnl_threadId")).toBe(thread);
+  expect(target.searchParams.get("pnl_artifactId")).toBe(RESOURCE_ARTIFACT_ID);
+  click(getButtonByName("Enter fullscreen"));
+  expect(getButtonByName("Exit fullscreen")).toBeVisible();
   click(back);
   const gallery = await screen.findByTestId("thread-sidebar-artifacts");
   release.resolve();

@@ -252,8 +252,13 @@ test("a late attachment failure cannot replace a newer preview in the same chat"
   expect(share).toBeVisible();
   expect(share).toBeDisabled();
   await expect(
-    findAction("button", "Open in a new window"),
-  ).resolves.toBeDisabled();
+    findAction("link", "Open in a new window"),
+  ).resolves.toHaveAttribute(
+    "href",
+    "/artifacts/" + slow.id.replaceAll("-", ""),
+  );
+  click(await findAction("button", "Enter fullscreen"));
+  await expect(findAction("button", "Exit fullscreen")).resolves.toBeVisible();
   click(later);
   const preview = await screen.findByTestId("artifact-sidebar");
   await within(preview).findByText("Latest notes");

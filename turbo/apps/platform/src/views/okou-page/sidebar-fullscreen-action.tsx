@@ -11,7 +11,7 @@ export function SidebarFullscreenAction({
   alwaysVisible?: boolean;
   testId?: string;
   fullscreen: boolean;
-  onToggleFullscreen?: () => void;
+  onToggleFullscreen: () => void;
 }) {
   const { t } = useTranslation();
   const label = fullscreen
@@ -24,7 +24,6 @@ export function SidebarFullscreenAction({
   return (
     <PanelFullscreen
       fullscreen={fullscreen}
-      disabled={!onToggleFullscreen}
       onClick={onToggleFullscreen}
       aria-label={label}
       data-testid={testId}

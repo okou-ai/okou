@@ -288,7 +288,7 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
     "href",
     next.file.path,
   );
-  expect(getAction("button", "More artifact actions", side)).toBeDisabled();
+  expect(getAction("button", "More artifact actions", side)).toBeEnabled();
   hold.resolve();
   await ready(side);
   await waitFor(() => {
@@ -373,7 +373,7 @@ test("chat-artifact-action-group-008 reopening after a pending ownership read re
     },
   });
   availableTools(panel);
-  expect(getAction("button", "More artifact actions", panel)).toBeDisabled();
+  expect(getAction("button", "More artifact actions", panel)).toBeEnabled();
   click(await findAction("button", "Close artifact", panel));
   await waitFor(() => {
     return expect(panel).not.toBeInTheDocument();

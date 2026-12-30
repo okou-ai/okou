@@ -1,4 +1,4 @@
-import { currentCatalogTarget$ } from "../../signals/agent-catalog.ts";
+import { panelRouteParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import {
@@ -251,18 +251,12 @@ function useNode(connectionId: string) {
   };
 }
 function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
-  const target = useGet(currentCatalogTarget$);
-  const requested = useGet(nodePanel.terminal.sessionId$);
-  const session = useGet(nodePanel.terminal.terminalView$).id;
-  const agent = useGet(nodePanel.agent.view$);
+  // The destination must follow the selection, even before the host attaches.
+  const params = useGet(panelRouteParams$);
+  const session = useGet(nodePanel.terminal.sessionId$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
   const openAgent = useSet(openMacAgent$);
-  const nativeAgent = selectNativeAgent(target, mac);
-  // While the host confirms a switch, a generic pop-out could pick another shell.
-  if (tab === "terminal" && requested && requested !== session) {
-    return null;
-  }
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     if (tab === "terminal" && session && !mac?.supportsTerminalSession) {
       return undefined;
@@ -272,21 +266,27 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
     };
   }
   if (tab === "agent") {
-    if (nativeAgent) {
-      const name = agent.name;
-      if (!nativeAgent.computersAvailable) {
+    const instance = params.get("pnl_agentRef");
+    const name = params.get("pnl_agentSession");
+    if (instance === null && name && mac?.supportsAgentViewer) {
+      if (!mac.computersAvailable) {
         return undefined;
-      }
-      if (!name) {
-        return null;
       }
       return () => {
         openAgent(connectionId, name);
-        // The native Agent takes over the named session from the panel.
         onClose();
       };
     }
-    return browserAgentLink(connectionId, agent.name, target);
+    const destination = new URLSearchParams({
+      scope: "remote-control",
+      localAgent: connectionId,
+    });
+    if (instance !== null) {
+      destination.set("agentRef", instance);
+    } else if (name) {
+      destination.set("session", name);
+    }
+    return "/connectors?" + destination.toString();
   }
   return tab === "desktop"
     ? desktopHref(connectionId)
@@ -449,7 +449,7 @@ function WindowMenuItems({ fullscreen, popout, onClose }: WindowActions) {
   const view = useViewSignal();
   return (
     <>
-      {(fullscreen || popout !== undefined) && <DropdownMenuSeparator />}
+      {(fullscreen || popout) && <DropdownMenuSeparator />}
       {fullscreen && (
         <DropdownMenuItem
           onClick={() => {
@@ -462,9 +462,8 @@ function WindowMenuItems({ fullscreen, popout, onClose }: WindowActions) {
           })}
         </DropdownMenuItem>
       )}
-      {popout !== undefined && (
+      {popout && (
         <DropdownMenuItem
-          disabled={popout === null}
           render={
             typeof popout === "string" ? (
               <a href={popout} target="_blank" rel="noopener noreferrer" />
@@ -640,7 +639,7 @@ function NodeControls({
           controlling={controlling}
         />
       )}
-      {(fullscreen || others.length > 0 || popout !== undefined) && (
+      {(fullscreen || others.length > 0 || popout) && (
         <NodeOverflow
           {...navigation}
           fullscreen={fullscreen}
@@ -746,39 +745,4 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
       </Tabs>
     </RemoteViewport>
   );
-}
-
-function browserAgentLink(
-  connectionId: string,
-  name: string | undefined,
-  target: { name: string; instanceId: string } | null | undefined,
-) {
-  if (target !== undefined) {
-    if (!target || target.name !== name) {
-      return null;
-    }
-    return (
-      "/connectors?" +
-      new URLSearchParams({
-        scope: "remote-control",
-        localAgent: connectionId,
-        agentRef: target.instanceId,
-      }).toString()
-    );
-  }
-  const params = new URLSearchParams({
-    scope: "remote-control",
-    localAgent: connectionId,
-  });
-  if (name) {
-    params.set("session", name);
-  }
-  return "/connectors?" + params.toString();
-}
-
-function selectNativeAgent<T extends { supportsAgentViewer?: boolean }>(
-  target: unknown,
-  mac: T | null | undefined,
-) {
-  return target === undefined && mac?.supportsAgentViewer ? mac : undefined;
 }

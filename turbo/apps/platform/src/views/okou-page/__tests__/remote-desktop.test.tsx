@@ -1852,7 +1852,7 @@ test("switching away from the desktop shortcut releases control without discardi
   );
 });
 
-test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {
+test("Mac pop-out opens the requested shell even before its snapshot arrives", async () => {
   const connectionId = crypto.randomUUID();
   const { open, update } = macComputer();
   mockDevice(connectionId);
@@ -1879,16 +1879,20 @@ test("Mac pop-out keeps the selected terminal mounted and sends only its confirm
   click(await findFastControl("tab", "Build"));
   click(await findFastControl("menuitem", "Logs"));
   await switching.promise;
-  const popout = await findFastControl("button", "Open in a new window");
-  expect(popout).toBeVisible();
-  expect(popout).toBeDisabled();
-  expect(open).not.toHaveBeenCalled();
+  // Older Macs cannot target a specific shell. Do not open a generic one.
+  expect(queryFastControl("button", "Open in a new window")).toBeNull();
+  update({ supportsTerminalSession: true });
+  click(await findFastControl("button", "Open in a new window"));
+  expect(open).toHaveBeenCalledExactlyOnceWith(
+    "terminal",
+    connectionId,
+    ids[1],
+  );
   release.resolve();
   await waitFor(() => {
     expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
   });
-  expect(queryFastControl("button", "Open in a new window")).toBeNull();
-  update({ supportsTerminalSession: true });
+  open.mockClear();
   const input = await screen.findByLabelText("Terminal input");
   const before = location.href;
   click(await findFastControl("button", "Enter fullscreen"));
@@ -2585,6 +2589,13 @@ test("an Agent instance link opens once its computer supplies the directory", as
   );
   await connected;
   const viewer = await peer.subscribe();
+  await expect(
+    findFastControl("link", "Open in a new window"),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&agentRef=${instanceId}`,
+  );
+  expect(requests).toStrictEqual([]);
   await viewer.update(1, {
     kind: "snapshot",
     sessions: [
