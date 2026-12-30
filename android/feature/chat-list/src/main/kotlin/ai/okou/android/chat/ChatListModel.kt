@@ -1618,7 +1618,7 @@ class ChatListModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
             }
         }
     }
@@ -1782,7 +1782,7 @@ class ChatListModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
             }
         }
     }
@@ -2116,7 +2116,7 @@ class ChatListModel(
 
     private fun fail(error: Exception, update: (ChatListUiState) -> ChatListUiState) {
         if (!current()) return
-        onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
         if (current()) mutable.value = update(mutable.value)
     }
 

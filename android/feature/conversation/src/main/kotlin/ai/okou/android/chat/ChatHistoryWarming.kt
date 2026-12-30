@@ -98,7 +98,7 @@ class ChatHistoryWarming(
                                     mutable.value.revision + 1,
                                     error,
                                 )
-                            onFailure(error)
+                            if (error.isWorkspaceSessionFailure()) onFailure(error)
                         }
                     }
                 }

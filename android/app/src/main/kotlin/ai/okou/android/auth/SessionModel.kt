@@ -322,6 +322,7 @@ class SessionModel(
     private var membershipLoad: Job? = null
     private var membershipLoadIncludesInvitations = false
     private var membershipsComplete = false
+    private var unauthorizedVerification: Job? = null
     private var workspace: WorkspaceSession? = null
     internal var workspaceCache: ChatCacheStore.Lease? = null
         private set
@@ -418,6 +419,8 @@ class SessionModel(
         organizationRefreshRequests = null
         cancelMembershipLoad()
         membershipsComplete = false
+        unauthorizedVerification?.cancel()
+        unauthorizedVerification = null
         val retiredWorkspace = workspace
         val retiredPresentation = presentation
         workspace = null
@@ -770,7 +773,7 @@ class SessionModel(
             authentication.cachedWorkspaceMembership(session)
         }
         private val authorized = { current(ticket, snapshot) }
-        private val onFailure: (Exception) -> Unit = { workspaceFailure(ticket, snapshot, it) }
+        private val onFailure: (Exception) -> Unit = { businessFailure(ticket, snapshot, it) }
         private val responses = CompletableDeferred<ForYouResponses>()
         private val preparation = workspacePreparation(ticket, snapshot)
 
@@ -1542,7 +1545,14 @@ class SessionModel(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        if (workspaceFailure(ticket, snapshot, error)) break
+                        when {
+                            error is ApiFailure.Http && error.status == 401 ->
+                                verifySessionAfterUnauthorized(ticket, snapshot)
+                            error is ApiFailure.Http &&
+                                error.status in setOf(403, 404) &&
+                                error.code == null -> Unit
+                            workspaceFailure(ticket, snapshot, error) -> break
+                        }
                     }
                 }
             } finally {
@@ -1576,7 +1586,7 @@ class SessionModel(
                 )
             } ?: return
         val authorized = { current(ticket, snapshot) }
-        val onFailure: (Exception) -> Unit = { workspaceFailure(ticket, snapshot, it) }
+        val onFailure: (Exception) -> Unit = { businessFailure(ticket, snapshot, it) }
         val realtime = opened.entries.realtime
         val updates =
             realtime.attach(
@@ -1725,6 +1735,99 @@ class SessionModel(
         }
     }
 
+    private fun Exception.isConfirmedApiAccessDenial(): Boolean =
+        this is ApiFailure.Http && status in setOf(403, 404) && code != null
+
+    private fun businessFailure(
+        ticket: Long,
+        snapshot: AuthenticationState,
+        error: Exception,
+    ) {
+        if (!current(ticket, snapshot)) return
+        when {
+            error is ApiFailure.UpdateRequired -> enterRequiredUpdate()
+            error is ApiFailure.Unauthenticated -> workspaceFailure(ticket, snapshot, error)
+            error is ApiFailure.Http && error.status == 401 ->
+                verifySessionAfterUnauthorized(ticket, snapshot)
+        }
+    }
+
+    private fun verifySessionAfterUnauthorized(ticket: Long, snapshot: AuthenticationState) {
+        if (!current(ticket, snapshot)) return
+        if (unauthorizedVerification?.isActive == true) return
+        val session = snapshot.session ?: return
+        val request =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val refreshed =
+                        try {
+                            authentication.refresh(session)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            currentCoroutineContext().ensureActive()
+                            if (error is ApiFailure.Unauthenticated) {
+                                workspaceFailure(ticket, snapshot, error)
+                            }
+                            return@launch
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (!current(ticket, snapshot)) return@launch
+                    if (refreshed?.workspaceId != session.workspaceId) {
+                        val memberships =
+                            try {
+                                authentication.memberships(session)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                currentCoroutineContext().ensureActive()
+                                if (error is ApiFailure.Unauthenticated) {
+                                    workspaceFailure(ticket, snapshot, error)
+                                }
+                                return@launch
+                            }
+                        currentCoroutineContext().ensureActive()
+                        if (!current(ticket, snapshot)) return@launch
+                        if (memberships.none { it.id == session.workspaceId }) {
+                            returnToPickerAfterRemoval(snapshot, memberships)
+                            return@launch
+                        }
+                    }
+                    val owner = workspace ?: return@launch
+                    val updated =
+                        try {
+                            owner.organization()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            currentCoroutineContext().ensureActive()
+                            if (
+                                error is ApiFailure.UpdateRequired ||
+                                    error is ApiFailure.Unauthenticated ||
+                                    error.isConfirmedApiAccessDenial()
+                            ) {
+                                workspaceFailure(ticket, snapshot, error)
+                            }
+                            return@launch
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (!current(ticket, snapshot)) return@launch
+                    val state = mutable.value
+                    val ready = state.ready ?: return@launch
+                    if (ready.organization != updated) {
+                        authenticatedWebProfileStore?.observeRole(updated.role)
+                        setUiState(state.copy(ready = ready.copy(organization = updated)))
+                    }
+                } finally {
+                    if (unauthorizedVerification == currentCoroutineContext()[Job]) {
+                        unauthorizedVerification = null
+                    }
+                }
+            }
+        unauthorizedVerification = request
+        request.start()
+    }
+
     private fun workspaceFailure(
         ticket: Long,
         snapshot: AuthenticationState,
@@ -1735,30 +1838,24 @@ class SessionModel(
             enterRequiredUpdate()
             return true
         }
-        val stage =
-            when {
-                error is ApiFailure.Http && error.status == 401 -> SessionStage.Unavailable
-                error is ApiFailure.Unauthenticated ||
-                    error is ApiFailure.Http && error.status in setOf(403, 404) ->
-                    SessionStage.AccessRemoved
-                else -> return false
-            }
+        val accessRemoved =
+            error is ApiFailure.Unauthenticated ||
+                error is ApiFailure.Http && error.status in setOf(403, 404)
+        if (!accessRemoved) return false
         val identity = snapshot.session?.workspaceIdentity()
         identity?.let(::discardFirstInputsAndInstructions)
-        if (stage == SessionStage.AccessRemoved) {
-            authenticatedWebProfileStore?.clearAllAsync()
-            val session = snapshot.session
-            if (error is ApiFailure.Unauthenticated) {
-                if (session == null) clearWorkspaceMemory()
-                else evictUserWorkspaceMemory(session.userId)
-                externalSwitches.discardRevoked(null)
-            } else {
-                identity?.let(::evictWorkspaceMemory)
-                externalSwitches.discardRevoked(identity)
-            }
+        authenticatedWebProfileStore?.clearAllAsync()
+        val session = snapshot.session
+        if (error is ApiFailure.Unauthenticated) {
+            if (session == null) clearWorkspaceMemory()
+            else evictUserWorkspaceMemory(session.userId)
+            externalSwitches.discardRevoked(null)
+        } else {
+            identity?.let(::evictWorkspaceMemory)
+            externalSwitches.discardRevoked(identity)
         }
-        retire(retainWorkspaceMemory = stage == SessionStage.Unavailable)
-        publishSessionState(SessionUiState(generation, stage))
+        retire(retainWorkspaceMemory = false)
+        publishSessionState(SessionUiState(generation, SessionStage.AccessRemoved))
         return true
     }
 

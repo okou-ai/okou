@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterDeadline
 import ai.okou.android.api.retryAfterSeconds
@@ -76,7 +77,7 @@ class ChatUpdatesModel(
                     if (!current(ticket)) return@observeRealtime
                     if (next.phase == RealtimePhase.Connected) retryIndex = 0
                     publishPhase(next.phase)
-                    next.failure?.let(onFailure)
+                    next.failure?.takeIf(Throwable::isWorkspaceSessionFailure)?.let(onFailure)
                     if (current(ticket) && next.changes != ChatChanges()) invalidate(next.changes)
                 }
             } catch (cancelled: CancellationException) {
@@ -89,7 +90,7 @@ class ChatUpdatesModel(
                 serverRetryAt = clock.retryAfterDeadline(retryAfter)
                 if (!current(ticket)) return
                 publishPhase(RealtimePhase.Unavailable)
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
                 if (retryDelay == null) return
                 if (serverRetryAt == null) delay(retryDelay)
                 retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)

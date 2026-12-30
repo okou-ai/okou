@@ -54,6 +54,7 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
         val code: String?,
         val serverMessage: String?,
         val retryAfterSeconds: Long?,
+        val sessionTokenExpired: Boolean = false,
     ) : ApiFailure("API request failed with HTTP $status")
 
     class Network(cause: IOException) : ApiFailure("API transport failed", cause) {
@@ -233,7 +234,8 @@ class ApiTransport(
                 try {
                     requestWithToken(token, request)
                 } catch (error: ApiFailure.Http) {
-                    if (!renewOnUnauthorized || error.status != 401) throw error
+                    val canRenew = renewOnUnauthorized || error.sessionTokenExpired
+                    if (!canRenew || error.status != 401) throw error
                     checkAccess()
                     val replacement =
                         try {
@@ -283,6 +285,7 @@ class ApiTransport(
             parsed?.first,
             parsed?.second,
             retryAfter(error.retryAfter),
+            error.sessionTokenExpired,
         )
     }
 
