@@ -108,10 +108,9 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
             val chatQuery = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
             val opened = mutableListOf<ConversationLink>()
             var loadRelated: suspend (ConfirmedRelatedChats?) -> ConfirmedRelatedChats? = { it }
-            val cache =
-                RelatedResourcesTestCache { id, stored ->
-                    if (id == CHAT_PERSONAL) loadRelated(stored) else stored
-                }
+            val cache = RelatedResourcesTestCache { id, stored ->
+                if (id == CHAT_PERSONAL) loadRelated(stored) else stored
+            }
             val model = createModel(api, cache)
             fun setRelations(children: () -> MockResponse, communications: () -> MockResponse) {
                 api.commandResponse = { request ->

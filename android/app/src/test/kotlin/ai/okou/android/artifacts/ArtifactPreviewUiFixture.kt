@@ -132,15 +132,14 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
     protected fun createModel(
         api: ChatListApiFixture,
         cache: ArtifactCatalogCache? = null,
-    ): ArtifactCatalogModel =
-        compose.runOnUiThread {
-            ViewModelProvider(
-                compose.activity,
-                viewModelFactory {
-                    initializer { ArtifactCatalogModel(api.service.artifacts, cache) {} }
-                },
-            )[ArtifactCatalogModel::class.java]
-        }
+    ): ArtifactCatalogModel = compose.runOnUiThread {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer { ArtifactCatalogModel(api.service.artifacts, cache) {} }
+            },
+        )[ArtifactCatalogModel::class.java]
+    }
 
     protected fun awaitViewIntent(
         expectedType: String? = null,

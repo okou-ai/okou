@@ -520,7 +520,7 @@ class ChatResourcesWorkflowInvalidationTest {
             assertFalse(initial.relatedChats.unavailable(eligibleId))
             assertEquals(listOf(eligibleId), initial.relatedChats.rows().map { it.threadId })
             runCurrent()
-            val saved = checkNotNull(cache.peekRelated(TEST_CHAT_PERSONAL))
+            assertEquals(initial.relatedChats.confirmed, cache.peekRelated(TEST_CHAT_PERSONAL))
 
             model.visitOtherChats()
             assertNull(catalog.value.relatedChats.confirmed)
@@ -544,7 +544,11 @@ class ChatResourcesWorkflowInvalidationTest {
                 }
                 assertTrue(restored.relatedChats.unavailable(originId))
                 assertEquals(listOf(eligibleId), restored.relatedChats.rows().map { it.threadId })
+                runCurrent()
+                val persisted = cache.peekRelated(TEST_CHAT_PERSONAL)
+                assertEquals(restored.relatedChats.confirmed, persisted)
             }
+            val saved = checkNotNull(cache.peekRelated(TEST_CHAT_PERSONAL))
 
             loadHandler = { it }
             model.visitOtherChats()
