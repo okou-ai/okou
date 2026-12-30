@@ -163,7 +163,14 @@ class CreditBalanceSettings(
     private var billingRevision = 0L
     private var workspaceAccessRevision: Long? = null
     private var workspaceMembersRequested = false
-    private var orgMembersSkipAdminCheck = false
+    private var directoryAccessRevision: Long? = null
+    private var directoryRequest = DirectoryRequest.Members
+
+    private enum class DirectoryRequest {
+        Members,
+        MembersWithConfirmedAccess,
+        AccessOnly,
+    }
 
     private val usagePackRead =
         CoalescedRead(
@@ -253,7 +260,10 @@ class CreditBalanceSettings(
                     workspaceAccessRevision = billingRevision
                     if (workspaceMembersRequested) {
                         workspaceMembersRequested = false
-                        refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)
+                        refreshOrgMembers(
+                            dismissedAtStart,
+                            DirectoryRequest.MembersWithConfirmedAccess,
+                        )
                     }
                 }
                 service.recoveryBilling()
@@ -289,7 +299,7 @@ class CreditBalanceSettings(
                         workspaceAccessRevision != null &&
                         !error.isAuthorizationLostFailure()
                 ) {
-                    refreshOrgMembers(current.dismissedOrder, skipAdminCheck = false)
+                    refreshOrgMembers(current.dismissedOrder)
                 }
             },
             onFinish = {
@@ -306,6 +316,7 @@ class CreditBalanceSettings(
             scope = scope,
             canRead = ::canReadOrgMembers,
             onStart = {
+                if (directoryRequest == DirectoryRequest.AccessOnly) return@CoalescedRead
                 orgMembersDismissed.promoteOnStart()
                 val fresh = orgMembersSnapshots.getFresh(Unit)
                 mutable.update { current ->
@@ -326,11 +337,14 @@ class CreditBalanceSettings(
                 orgMembersDismissed.promoteOnStart()
                 // A retry can consume a new invalidation. Only the first attempt can
                 // share the workspace balance's role check.
-                if (orgMembersSkipAdminCheck) {
-                    orgMembersSkipAdminCheck = false
+                directoryAccessRevision = null
+                if (directoryRequest == DirectoryRequest.MembersWithConfirmedAccess) {
+                    directoryRequest = DirectoryRequest.Members
                 } else if (!confirmWorkspaceCreditAccess(orgMembersDismissed.active)) {
                     return@CoalescedRead null
                 }
+                if (directoryRequest == DirectoryRequest.AccessOnly) return@CoalescedRead null
+                directoryAccessRevision = billingRevision
                 service.orgMembers()
             },
             onSuccess = { members ->
@@ -349,6 +363,16 @@ class CreditBalanceSettings(
                             current.memberNotice(dismissedAtStart)
                         }
                     mutable.update { it.copy(orgMembers = failed) }
+                    // A resync after dispatch invalidates the grant even if the directory has
+                    // exhausted its own retries. Only the role check is still outstanding.
+                    if (
+                        directoryAccessRevision != null &&
+                            directoryAccessRevision != billingRevision &&
+                            workspaceAccessRevision != billingRevision &&
+                            !error.isAuthorizationLostFailure()
+                    ) {
+                        refreshOrgMembers(current.dismissedOrder, DirectoryRequest.AccessOnly)
+                    }
                 }
             },
             onFinish = {
@@ -406,7 +430,7 @@ class CreditBalanceSettings(
             if (visible == SettingsDestination.CreditBalance && !orgMembersRead.running) {
                 workspaceMembersRequested = true
             } else {
-                refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
+                refreshOrgMembers(dismissedAtStart)
             }
         }
         if (canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)) {
@@ -508,6 +532,9 @@ class CreditBalanceSettings(
     }
 
     private fun refresh() {
+        // Page entry can use an in-flight role check to load a fresh directory.
+        if (directoryRequest == DirectoryRequest.AccessOnly)
+            directoryRequest = DirectoryRequest.Members
         val dismissedAtStart = mutable.value.dismissedOrder
         refreshUsagePack(dismissedAtStart)
         refreshWorkspaceCredits(dismissedAtStart)
@@ -516,7 +543,7 @@ class CreditBalanceSettings(
                 (visible == SettingsDestination.MemberCreditBalances ||
                     visible == SettingsDestination.CreditUsage)
         ) {
-            refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
+            refreshOrgMembers(dismissedAtStart)
         }
     }
 
@@ -580,9 +607,12 @@ class CreditBalanceSettings(
         workspaceCreditsRead.join()
     }
 
-    private fun refreshOrgMembers(dismissedAtStart: Long?, skipAdminCheck: Boolean) {
+    private fun refreshOrgMembers(
+        dismissedAtStart: Long?,
+        request: DirectoryRequest = DirectoryRequest.Members,
+    ) {
         if (!canReadOrgMembers()) return
-        orgMembersSkipAdminCheck = skipAdminCheck
+        directoryRequest = request
         orgMembersDismissed.record(dismissedAtStart, orgMembersRead.running)
         orgMembersRead.refresh()
     }

@@ -6,6 +6,7 @@ import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -41,10 +42,12 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         var billingReads = 0
         var directoryReads = 0
         var accountReads = 0
+        var awaitPack: suspend () -> Unit = {}
         var awaitDirectory: suspend () -> Unit = {}
         var awaitBilling: suspend () -> Unit = {}
 
         override suspend fun usagePackCredits(): UsagePackCreditsResponse {
+            awaitPack()
             val remaining = 100L - ++packReads
             return UsagePackCreditsResponse(
                 UsagePackCredits(remaining, remaining, 0),
@@ -264,6 +267,86 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         assertEquals(4, roleChecks)
         assertEquals(1, service.directoryReads)
         assertTrue(model.creditBalance.state.value.workspaceCredits.unavailable)
+    }
+
+    @Test
+    fun demotionDuringTheLastDirectoryCallClearsCachedMemberData() =
+        finishDirectoryAfterResync(keepAccess = false)
+
+    @Test
+    fun retainingAdminAccessDoesNotRestartAnExhaustedDirectory() =
+        finishDirectoryAfterResync(keepAccess = true)
+
+    private fun finishDirectoryAfterResync(keepAccess: Boolean) = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var admin = true
+        var roleChecks = 0
+        val model =
+            creditModel(api, service) {
+                roleChecks++
+                admin
+            }
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.MemberCreditBalances)
+        assertTrue(balance.value.showMemberCreditBalances)
+        resyncDuringLastDirectoryRead(service) {
+            admin = keepAccess
+            service.awaitPack = { throw httpError(503) }
+        }
+        advanceUntilIdle()
+
+        // One initial load and three directory attempts. Only the role check can follow.
+        assertEquals(4, service.directoryReads)
+        assertEquals(5, roleChecks)
+        assertEquals(keepAccess, balance.value.showMemberCreditBalances)
+        if (keepAccess) {
+            assertTrue(balance.value.orgMembers.unavailable)
+            assertEquals(member, balance.value.orgMembers.value?.first())
+        } else {
+            assertAllNull(balance.value.orgMembers.value, balance.value.memberCredits.value)
+        }
+    }
+
+    @Test
+    fun returningToBalanceDuringTheRoleCheckRefreshesMembers() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val role = SuspendGate()
+        var awaitRole: suspend () -> Unit = {}
+        val model =
+            creditModel(api, service) {
+                awaitRole()
+                true
+            }
+        showAndRun(model, Dest.MemberCreditBalances)
+        completeOnExit(role.release) {
+            resyncDuringLastDirectoryRead(service) { awaitRole = { role.hold() } }
+            assertTrue(role.started.isCompleted)
+            awaitRole = {}
+            service.profile = member.copy(firstName = "Alexandra")
+            service.awaitDirectory = {}
+            showAndRun(model, Dest.CreditBalance)
+        }
+        advanceUntilIdle()
+        assertEquals(5, service.directoryReads)
+        assertEquals(service.profile, model.creditBalance.state.value.orgMembers.value?.first())
+    }
+
+    private suspend fun TestScope.resyncDuringLastDirectoryRead(
+        service: CreditService,
+        beforeResync: () -> Unit,
+    ) {
+        val last = SuspendGate()
+        service.awaitDirectory = {
+            if (service.directoryReads == 4) last.hold()
+            throw httpError(503)
+        }
+        completeOnExit(last.release) {
+            invalidate(billing)
+            last.started.await()
+            beforeResync()
+            invalidate(resync)
+            runStep { last.release.complete(Unit) }
+        }
     }
 
     @Test
