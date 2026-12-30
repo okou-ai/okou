@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.1.0](https://github.com/okou-ai/okou/compare/app-v1.0.0...app-v1.1.0) (2026-12-30)
+
+
+### Features
+
+* **app:** reuse workspace directories across desktop and mobile ([#61453](https://github.com/okou-ai/okou/issues/61453)) ([274f9f6](https://github.com/okou-ai/okou/commit/274f9f6eaa4078386b3937d987cfd4b353ca5e3b))
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.129.0
+    * @okouai/core bumped to 8.1068.0
+    * @okouai/ui bumped to 1.40.1
+
 ## [1.0.0](https://github.com/okou-ai/okou/compare/app-v0.1399.0...app-v1.0.0) (2026-12-30)
 
 
