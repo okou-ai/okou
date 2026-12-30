@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.145.0](https://github.com/okou-ai/okou/compare/ios-v0.144.1...ios-v0.145.0) (2026-12-30)
+
+
+### Features
+
+* **ios:** choose templates for slides, websites and images in a new chat ([#61254](https://github.com/okou-ai/okou/issues/61254)) ([9312fc8](https://github.com/okou-ai/okou/commit/9312fc8f812232a7ba09dae7db65510f7507c486))
+
 ## [0.144.1](https://github.com/okou-ai/okou/compare/ios-v0.144.0...ios-v0.144.1) (2026-12-29)
 
 

@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1060.0](https://github.com/okou-ai/okou/compare/core-v8.1059.0...core-v8.1060.0) (2026-12-30)
+
+
+### Features
+
+* **desktop:** welcome users before opening their verified workspace ([#61185](https://github.com/okou-ai/okou/issues/61185)) ([b9f4bc7](https://github.com/okou-ai/okou/commit/b9f4bc792db08d891013d10676c31d691b04f748))
+* **ios:** choose templates for slides, websites and images in a new chat ([#61254](https://github.com/okou-ai/okou/issues/61254)) ([9312fc8](https://github.com/okou-ai/okou/commit/9312fc8f812232a7ba09dae7db65510f7507c486))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.124.0
+
 ## [8.1059.0](https://github.com/okou-ai/okou/compare/core-v8.1058.0...core-v8.1059.0) (2026-12-29)
 
 

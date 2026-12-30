@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.1](https://github.com/okou-ai/okou/compare/okou-node-v1.56.0...okou-node-v1.56.1) (2026-12-30)
+
+
+### Refactoring
+
+* **node:** require endpoint registration for device hosts ([#61197](https://github.com/okou-ai/okou/issues/61197)) ([707a651](https://github.com/okou-ai/okou/commit/707a6511cbe4a1032c5220d7a9fe38b73e7fa6b5))
+
 ## [1.56.0](https://github.com/okou-ai/okou/compare/okou-node-v1.55.0...okou-node-v1.56.0) (2026-12-29)
 
 

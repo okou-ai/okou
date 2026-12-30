@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.67.0](https://github.com/okou-ai/okou/compare/desktop-v1.66.1...desktop-v1.67.0) (2026-12-30)
+
+
+### Features
+
+* **desktop:** welcome users before opening their verified workspace ([#61185](https://github.com/okou-ai/okou/issues/61185)) ([b9f4bc7](https://github.com/okou-ai/okou/commit/b9f4bc792db08d891013d10676c31d691b04f748))
+
+
+### Refactoring
+
+* **node:** require endpoint registration for device hosts ([#61197](https://github.com/okou-ai/okou/issues/61197)) ([707a651](https://github.com/okou-ai/okou/commit/707a6511cbe4a1032c5220d7a9fe38b73e7fa6b5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.66.1](https://github.com/okou-ai/okou/compare/desktop-v1.66.0...desktop-v1.66.1) (2026-12-30)
 
 ### Release Dependencies
