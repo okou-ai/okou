@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.chat.AttachmentFailure as Failure
 import ai.okou.android.chat.EditableComposerDraft as Draft
+import ai.okou.android.feature.composer.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -58,14 +59,13 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
                     object : ChatComposerService by service {
                         override val voiceService: VoiceService =
                             object : VoiceService by checkNotNull(service.voiceService) {
-                                override suspend fun readClip(file: File?, fileId: String?) =
-                                    encodeVoiceWav(ShortArray(3200), 3200)
-
                                 override suspend fun dictate(
-                                    wav: ByteArray,
+                                    file: File?,
+                                    fileId: String?,
                                     text: String,
                                     start: Int,
                                     end: Int,
+                                    onSegment: (Int, Int) -> Unit,
                                 ) = transcript.await()
                             }
                     }
@@ -118,7 +118,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val clips = List(2) { restoredVoiceClip().copy(size = MaxVoiceBytes / 2 + 1) }
         withDraft(Draft(dirty = true, attachments = clips), CompletableDeferred()) { model ->
             val target = openField(model)
-            val limit = "Voice messages can include up to 32 clips and 25 MB of audio."
+            val limit = compose.activity.getString(R.string.voice_limit)
             awaitLabel(limit).assertIsDisplayed()
             desc("Send").assertIsNotEnabled()
             compose.onAllNodesWithContentDescription("Remove voice draft")[0].performClick()

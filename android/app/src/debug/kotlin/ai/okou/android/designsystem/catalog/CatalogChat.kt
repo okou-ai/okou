@@ -264,7 +264,7 @@ private fun DictationSample() {
     val recording = VoiceTray.Recording(waveform, canSend = true, live = false)
     VoiceTraySample(recording)
     CatalogSampleLabel("Becoming text")
-    VoiceTraySample(VoiceTray.Converting)
+    VoiceTraySample(VoiceTray.Converting())
     CatalogSampleLabel("Voice only · Send recording")
     VoiceTraySample(recording.copy(canTranscribe = false))
     CatalogSampleLabel("Voice only · Save draft")

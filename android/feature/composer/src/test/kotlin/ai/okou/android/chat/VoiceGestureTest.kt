@@ -80,7 +80,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
-            if (accepted) recording = VoiceCapture(hold, mode) { voiceOnly }
+            if (accepted) recording = VoiceCapture(hold, mode, MaxVoiceSeconds) { voiceOnly }
         }
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -101,6 +101,96 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         advance(1000)
         assertHoldState(expectedRequests = listOf(true), expectedHides = if (accepted) 1 else 0)
         return mic
+    }
+
+    @Composable
+    private fun RecordingTray(seconds: Int, modifier: Modifier = Modifier) {
+        ComposerVoiceTray(
+            VoiceTray.Recording(
+                remember { VoiceWaveform() },
+                canSend = true,
+                live = false,
+                seconds = seconds,
+                limitSeconds = 130,
+            ),
+            onDiscard = {},
+            onSend = {},
+            onText = {},
+            onSaveDraft = {},
+            modifier = modifier,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h568dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowLargeTextTrayKeepsTargetsInPlaceAndAnnouncesOnlyCountdownThresholds() {
+        var seconds by mutableIntStateOf(68)
+        var open by mutableStateOf(false)
+        compose.setOkouContent {
+            OkouComposerSurfaceLayout(
+                expansion = { if (open) 1f else 0f },
+                open = open,
+                modifier = Modifier.width(236.dp).testTag("voice-surface"),
+                leading = {},
+                trailing = {},
+                bottomBarProgress = { 1f },
+                hidesContent = !open,
+                bottomBar = { RecordingTray(seconds) },
+            ) {
+                Spacer(Modifier.height(if (open) 80.dp else 48.dp).testTag("voice-editor"))
+            }
+        }
+        fun targets() =
+            listOf(R.string.voice_discard, R.string.voice_send_recording, R.string.voice_transcribe)
+                .map { descRes(it).assertIsDisplayed().bounds() }
+        val initial = targets()
+        val timer = tag("voice-timer")
+        val timerBounds = timer.bounds()
+        assertTrue("Expected the two-line timer, got $timerBounds", timerBounds.height > 48.dp)
+        assertTrue(timerBounds.top >= tag("voice-surface").bounds().top)
+        timer.assertContentDescriptionEquals("1:08 recorded, 1:02 left")
+        assertTrue(initial.first().right <= timerBounds.left)
+        assertTrue(timerBounds.right <= initial[1].left)
+        for (time in listOf(70, 71, 120, 121)) {
+            onIdle { seconds = time }
+            assertEquals(initial, targets())
+            assertEquals(timerBounds, timer.bounds())
+            val semantics = timer.fetchSemanticsNode().config
+            assertEquals(time == 70 || time == 120, SemanticsProperties.LiveRegion in semantics)
+        }
+        timer.assertContentDescriptionEquals("2:01 recorded, 0:09 left")
+        onIdle { open = true }
+        assertTrue(timer.bounds().top >= tag("voice-editor").bounds().bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "it-rIT-w320dp-h568dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongCountdownLabelGetsRoomAboveTheControlsBeforeTheCountdownStarts() {
+        var seconds by mutableIntStateOf(68)
+        compose.setOkouContent { RecordingTray(seconds, Modifier.width(236.dp)) }
+        val timer = tag("voice-timer")
+        val send = descRes(R.string.voice_send_recording)
+        val before = timer.assertIsDisplayed().bounds()
+        val target = send.assertIsDisplayed().bounds()
+        assertTrue(before.bottom <= target.top)
+        onIdle { seconds = 120 }
+        timer.assertContentDescriptionEquals("Registrati 2:00, Restano 0:10")
+        // Both frames use the same error color. The visible digits must change as well.
+        val ten = timer.captureToImage().asAndroidBitmap()
+        onIdle { seconds = 121 }
+        assertFalse(ten.sameAs(timer.captureToImage().asAndroidBitmap()))
+        assertEquals(before, timer.bounds())
+        assertEquals(target, send.bounds())
+    }
+
+    @Test
+    fun holdShowsTheFinalTenSecondsOfALongRecording() {
+        val mic = holdMic()
+        onIdle { checkNotNull(recording).seconds = 809 }
+        tag("voice-timer").assertContentDescriptionEquals("13:29 recorded, 0:10 left")
+        mic.touchUp()
     }
 
     @Test
