@@ -141,8 +141,7 @@ final class DesktopModel: ObservableObject {
     guard !compatibility.required else { return false }
     switch destination {
     case .signIn, .connecting, .retry: return true
-    case .chat: return windowMode == .status && chatPane == .opening
-    case .workspace, .status: return false
+    case .workspace, .status, .chat: return false
     }
   }
   private var localConnectionKey: String? {
@@ -574,10 +573,12 @@ final class DesktopModel: ObservableObject {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, session: sessionCoordinator,
-      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      preferences: preferences, settings: settings, onRequest: onRequest,
+      onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
+    try? preferences.setChatSession(nil)
     computers.reset()
     perform {
       self.showWorkspaces = false

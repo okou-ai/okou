@@ -50,8 +50,7 @@ const blockedLinks = [
   "not a URL",
 ];
 
-function chatPage(t) {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+function chatPage() {
   const contents = new EventEmitter();
   const start = () =>
     contents.emit("did-start-navigation", { isMainFrame: true });
@@ -74,62 +73,51 @@ function chatPage(t) {
   return { contents, page, start, commit, first, failures };
 }
 
-test("every full navigation gets its own verification deadline", (t) => {
-  const { contents, page, start, commit, first, failures } = chatPage(t);
+test("only the current main document can verify a reload or report failure", () => {
+  const { contents, page, start, commit, first, failures } = chatPage();
   contents.emit("did-start-navigation", { isMainFrame: false });
   contents.emit("did-start-navigation", {
     isMainFrame: true,
     isSameDocument: true,
   });
-  t.mock.timers.tick(61_000);
   assert.ok(page.ready());
   start();
   assert.equal(page.ready(), false);
   assert.equal(page.verify(first, "user", "org"), false);
-  page.authFailed(first);
-  t.mock.timers.tick(59_999);
+  page.failed(first);
   start();
   contents.emit("did-fail-load", {}, -3, "", origin, true);
   contents.emit("did-fail-load", {}, -2, "", origin, false);
   const current = commit();
-  contents.emit("did-finish-load");
   assert.equal(page.verify(first, "user", "org"), false);
-  page.authFailed(first);
-  t.mock.timers.tick(59_999);
-  assert.deepEqual(failures, []);
-  t.mock.timers.tick(1);
-  assert.equal(page.verify(current, "user", "org"), false);
-  page.authFailed(current);
-  start();
-  assert.equal(page.verify(commit(), "user", "org"), false);
-  assert.deepEqual(failures, ["failed"]);
-});
-
-test("verified reloads cancel the deadline and preserve auth recovery", (t) => {
-  const { page, start, commit, failures } = chatPage(t);
-  start();
-  const current = commit();
+  page.failed(first, "load");
   assert.ok(page.verify(current, "user", "org"));
-  t.mock.timers.tick(60_000);
   assert.ok(page.ready());
-  page.authFailed(current);
+  page.failed(current);
   assert.equal(page.ready(), false);
   assert.deepEqual(failures, ["auth-failed"]);
 });
 
-for (const [status, user, org] of [
-  [503, "user", "org"],
-  [200, "other", "org"],
-  [200, "user", "other"],
+test("a script failure offers manual retry without requesting sign-in", () => {
+  const { page, start, commit, failures } = chatPage();
+  start();
+  const current = commit();
+  page.failed(current, "load");
+  assert.deepEqual(failures, ["failed"]);
+  assert.equal(page.verify(current, "user", "org"), false);
+});
+
+for (const [status, user, org, reason] of [
+  [503, "user", "org", "failed"],
+  [200, "other", "org", "auth-failed"],
+  [200, "user", "other", "auth-failed"],
 ]) {
-  test(`reject reload with HTTP ${status}, ${user} and ${org}`, (t) => {
-    const { page, start, commit, failures } = chatPage(t);
+  test(`reject reload with HTTP ${status}, ${user} and ${org}`, () => {
+    const { page, start, commit, failures } = chatPage();
     start();
     assert.equal(page.verify(commit(status), user, org), false);
     assert.equal(page.ready(), false);
-    assert.deepEqual(failures, ["failed"]);
-    t.mock.timers.tick(60_000);
-    assert.deepEqual(failures, ["failed"]);
+    assert.deepEqual(failures, [reason]);
   });
 }
 

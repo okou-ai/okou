@@ -133,13 +133,13 @@ function installWindowState(win, trusted, origin, connector, ready) {
 async function openChat(config, lines) {
   if (
     !secure(config.destination) ||
-    !secure(config.transfer) ||
+    (config.transfer !== undefined && !secure(config.transfer)) ||
     !config.userId ||
     !config.orgId
   )
     return fail();
   const origin = new URL(config.destination).origin;
-  let signInOrigin = new URL(config.transfer).origin;
+  let signInOrigin = new URL(config.transfer ?? config.destination).origin;
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -348,8 +348,8 @@ async function openChat(config, lines) {
   ipcMain.on("chat:cancel-connector", (event, attemptId) => {
     if (trusted(event)) connector.cancel(attemptId);
   });
-  ipcMain.on("chat:failed", (event) => {
-    if (!exiting) page.authFailed(event);
+  ipcMain.on("chat:failed", (event, reason) => {
+    if (!exiting) page.failed(event, reason);
   });
   ipcMain.on("chat:workspace-titlebar", (event, enabled) => {
     if (isReady() && trusted(event) && typeof enabled === "boolean")
@@ -372,10 +372,11 @@ async function openChat(config, lines) {
   });
   const transfer = config.transfer;
   delete config.transfer;
-  // Another user's Clerk cookies can block the native sign-in transfer.
-  await contents.session.clearStorageData({ storages: ["cookies"] });
+  // Only a fresh sign-in replaces cookies. A restart reuses the verified session.
+  if (transfer)
+    await contents.session.clearStorageData({ storages: ["cookies"] });
   try {
-    await win.loadURL(transfer);
+    await win.loadURL(transfer ?? config.destination);
   } catch (error) {
     // The first document can verify and be replaced before its last asset
     // loads. Only the current navigation owns recovery after the handoff.

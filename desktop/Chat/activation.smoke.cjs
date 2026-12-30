@@ -18,15 +18,19 @@ async function checkActivation(bundle, waitingFor) {
     return checkChat(bundle, profile, scenario, exitCode, expected);
   };
   try {
-    const events = ["reopened", "native-menu", "quit-okou"];
+    const events = ["ready", "reopened", "native-menu", "quit-okou"];
     await check("activation", 0, events);
     await check("restart", 0, events);
-    await check("dock-quit", 0, ["quit-okou"]);
-    await check("host-stop", 0, []);
-    await check("auth", 0, ["auth-failed"]);
-    await check("renderer", 1, ["failed"]);
-    await check("load", 1, ["failed"]);
+    await check("switch", 0, events);
+    await check("script", 1, ["failed"]);
+    await check("entry", 1, ["failed"]);
+    await check("dock-quit", 0, ["ready", "quit-okou"]);
+    await check("host-stop", 0, ["ready"]);
+    await check("auth", 0, ["ready", "auth-failed"]);
+    await check("renderer", 1, ["ready", "failed"]);
+    await check("load", 1, ["ready", "failed"]);
     await check("reload", 1, [
+      "ready",
       "cancelled",
       "resumed",
       "open-thread",
@@ -51,9 +55,9 @@ async function checkChat(bundle, profile, scenario, exitCode, expected) {
     if (line === "prepare") {
       const config = {
         destination: origin,
-        transfer: origin,
+        transfer: scenario === "restart" ? undefined : origin,
         userId: "user",
-        orgId: "org",
+        orgId: scenario === "switch" ? "other" : "org",
       };
       chat.stdin.write(JSON.stringify(config) + "\n");
     } else if (line === "ready") {
@@ -77,7 +81,7 @@ async function checkChat(bundle, profile, scenario, exitCode, expected) {
   }
   app.setActivationPolicy("regular");
   assert.equal((await finished)[0], exitCode, scenario);
-  assert.deepEqual(events, ["prepare", "ready", ...expected], scenario);
+  assert.deepEqual(events, ["prepare", ...expected], scenario);
   console.log("Chat", scenario, events);
 }
 
@@ -162,8 +166,16 @@ function runChat(scenario) {
           headers: { "Content-Type": "text/html" },
         });
       assert.equal(app.dock.isVisible(), false);
+      const startup =
+        {
+          entry: '<script type="module" src="/missing.js"></script>',
+          script: '<script>window.okouDesktop.failed("load")</script>',
+          switch: '<script>window.okouDesktop.verify("user","other")</script>',
+        }[scenario] ??
+        '<script>window.okouDesktop.verify("user","org")</script>';
       return new Response(
-        '<!doctype html><script>window.okouDesktop.verify("user","org")</script>' +
+        "<!doctype html>" +
+          startup +
           (scenario === "host-stop" ? '<img src="/pending">' : ""),
         { headers: { "Content-Type": "text/html" } },
       );
@@ -217,7 +229,7 @@ function runChat(scenario) {
         `);
         await contents.session.cookies.flushStore();
         contents.session.flushStorageData();
-      } else if (scenario === "restart") {
+      } else if (scenario === "restart" || scenario === "switch") {
         const stored = await contents.executeJavaScript(`
           indexedDB.databases().then(dbs => ({
             chat: dbs.some(db => db.name === "chat"),
@@ -225,7 +237,11 @@ function runChat(scenario) {
             theme: localStorage.getItem("theme")
           }))
         `);
-        assert.deepEqual(stored, { chat: true, cookies: "", theme: "dark" });
+        assert.deepEqual(stored, {
+          chat: true,
+          cookies: scenario === "restart" ? "session=old" : "",
+          theme: "dark",
+        });
       }
       win.close();
       assert.equal(win.isVisible(), false);

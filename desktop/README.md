@@ -23,8 +23,10 @@ Closing chat leaves the host running. Sign-in, required updates and startup
 recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
-If the chat session ends, Desktop checks the native account and workspace
-before trying one fresh transfer. An expired native session returns to the
+On a normal restart, the first visible window is chat. Desktop reuses the
+Web session for the same native session and workspace. If that Web session
+expires, Desktop checks the native account and workspace before trying one
+fresh transfer. An expired native session returns to the
 welcome window. Choose **Sign in or sign up** to authenticate again.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
@@ -74,10 +76,12 @@ Only a trusted click can change the keep-awake preference. Chat receives
 display state over the private pipe. It never receives native session credentials.
 
 The helper keeps the Web app's per-user, per-workspace IndexedDB across launches.
-It clears only cookies before redeeming a single-use Clerk transfer over a
-private pipe. Never log the transfer URL. Command-R refreshes the Web app.
-A hidden, idle window can reload a new Web version after ten minutes.
-Each full page load has 60 seconds to verify the account and workspace.
+A new session or workspace replaces the chat cookies using a single-use
+Clerk transfer over a private pipe. Never log the transfer URL.
+Each document must verify the account and workspace before it can control
+this Mac. A Clerk script load failure goes directly to **Try again**.
+Command-R refreshes the Web app. A hidden, idle window can reload a new
+Web version after ten minutes.
 If a reload fails while chat is hidden, the window stays hidden. Open Okou
 again and choose **Try again** to start a fresh chat window. A failure while
 chat is visible or opening shows the retry prompt immediately.

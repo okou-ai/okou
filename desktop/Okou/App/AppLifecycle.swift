@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var window: NSWindow!
   private var model: DesktopModel!
   private var chatOwner: DesktopSessionIdentity?
+  private var openWhenReady = false
   private var switchingChatWorkspace = false
   private var chromeSetup: ChromeSetupPanel?
   private let chatViewer = ChatViewerWindow()
@@ -153,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       let backgroundUpdateVersion = UserDefaults.standard.string(
         forKey: Self.backgroundUpdateVersionKey)
       UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
-      if backgroundUpdateVersion != model.version { showWindow() }
+      openWhenReady = backgroundUpdateVersion != model.version
       statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
       if let url = Bundle.main.url(forResource: "trayTemplate", withExtension: "png"),
         let image = NSImage(contentsOf: url)
@@ -966,19 +967,15 @@ extension AppDelegate {
       model.chat.stop()
       model.setWindowMode(.status)
       model.chatPane = .opening
-      if !switchingChatWorkspace {
-        if owner != nil {
-          if window.isVisible { showWindow() }
-        } else if wasChat {
-          showNativeWindow()
-        }
-      }
+      if wasChat || window.isVisible { openWhenReady = true }
     }
     // A switch briefly has no verified owner. Only present the final destination.
-    if switchingChatWorkspace, !model.busy {
+    if switchingChatWorkspace {
+      guard !model.busy else { return }
       switchingChatWorkspace = false
-      showWindow()
+      openWhenReady = true
     }
+    if openWhenReady { showWindow() }
     guard owner != nil else { return }
     if !model.computersAvailable { chatViewer.reset() }
     if let chromeSetup {
@@ -998,11 +995,18 @@ extension AppDelegate {
 
   private func openChatWindow(settings: Bool) {
     guard !terminating else { return }
+    // Foreground launch and Dock reopen wait for the actual destination.
+    openWhenReady = model.destination == .connecting && model.connectionNotice == nil
+      && !model.compatibility.required
+    guard !openWhenReady else { return }
     guard let owner = model.chatIdentity else {
       showNativeWindow()
       return
     }
     if model.chatPane == .failure { model.chatPane = .opening }
+    if window.isVisible, model.windowMode == .status, model.chatPane == .opening {
+      window.orderOut(nil)
+    }
     model.openChat(
       settings: settings,
       onRequest: { [weak self] request in
@@ -1012,7 +1016,6 @@ extension AppDelegate {
       onOpened: { [weak self] in
         guard let self, model.chatIdentity == owner else { return }
         model.chat.update(model.chatComputer)
-        if model.windowMode == .status && model.chatPane == .opening { window.orderOut(nil) }
       },
       onFailure: { [weak self] in
         guard let self, !terminating, model.chatIdentity == owner else { return }

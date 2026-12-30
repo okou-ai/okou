@@ -81,7 +81,7 @@ declare global {
       readonly contextMenu?: DesktopMenu;
       readonly applicationMenu?: DesktopApplicationMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
-      readonly failed: () => void;
+      readonly failed: (reason?: "load") => void;
       readonly manageAccount: (
         ...request:
           | []

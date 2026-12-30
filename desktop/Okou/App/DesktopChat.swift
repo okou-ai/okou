@@ -19,7 +19,6 @@ final class DesktopChat {
   private var child: Process?
   private var input: FileHandle?
   private var reader: Task<Void, Never>?
-  private var timeout: Task<Void, Never>?
   private var owner: DesktopSessionIdentity?
   private var ready = false
 
@@ -117,7 +116,7 @@ final class DesktopChat {
     let previewCredential: String?
     let usePreviewGateway: Bool
     let destination: URL
-    let transfer: URL
+    let transfer: URL?
     let userId: String
     let orgId: String
   }
@@ -159,7 +158,7 @@ final class DesktopChat {
 
   func open(
     identity: DesktopSessionIdentity, destination: URL, session: DesktopSessionCoordinator,
-    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
+    preferences: Preferences, settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void,
     allowSessionRetry: Bool = true
   ) {
@@ -168,19 +167,19 @@ final class DesktopChat {
       if session.validateChatSession(identity) { onFailure() }
     }
 
-    @MainActor func recoverSession() {
+    @MainActor func recoverSession(allowTransfer: Bool) {
       let pendingSettings = wantsSettings
       // Retire the old pipe first. Opening another window or signing out cancels recovery.
       stop()
       reader = Task {
-        switch await session.recoverChatSession(for: identity, allowRetry: allowSessionRetry) {
+        switch await session.recoverChatSession(for: identity, allowRetry: allowTransfer) {
         case .ignore: return
         case .showFailure: onFailure()
         case .reopen:
           open(
             identity: identity, destination: destination, session: session,
-            settings: pendingSettings, onRequest: onRequest, onOpened: onOpened,
-            onFailure: onFailure, allowSessionRetry: false)
+            preferences: preferences, settings: pendingSettings, onRequest: onRequest,
+            onOpened: onOpened, onFailure: onFailure, allowSessionRetry: false)
         }
       }
     }
@@ -228,11 +227,7 @@ final class DesktopChat {
     child = process
     input = writer
     owner = identity
-    timeout = Task {
-      do { try await Task.sleep(for: .seconds(60)) } catch { return }
-      guard child === process, !ready else { return }
-      fail()
-    }
+    let resume = allowSessionRetry && preferences.canResumeChat(for: identity)
     reader = Task {
       do {
         var sent = false
@@ -250,22 +245,25 @@ final class DesktopChat {
           guard session.validateChatSession(identity) else { break }
           switch line {
           case "prepare" where !sent:
-            let transfer: SessionTransfer
-            do {
-              transfer = try await Clerk.shared.auth.prepareSessionTransfer(
-                destination: destination, presentation: .webView)
-            } catch {
-              if child === process { recoverSession() }
-              return
+            var transfer: URL?
+            if !resume {
+              do {
+                let link = try await Clerk.shared.auth.prepareSessionTransfer(
+                  destination: destination, presentation: .webView)
+                transfer = link.url
+              } catch {
+                if child === process { recoverSession(allowTransfer: false) }
+                return
+              }
+              guard child === process, session.validateChatSession(identity) else { break readEvents }
             }
-            guard child === process, session.validateChatSession(identity) else { break readEvents }
             let message = Handoff(
               previewCredential: previewCredential, usePreviewGateway: usePreviewGateway,
-              destination: destination, transfer: transfer.url, userId: identity.userId, orgId: orgId)
+              destination: destination, transfer: transfer, userId: identity.userId, orgId: orgId)
             try writer.write(contentsOf: JSONEncoder().encode(message) + Data([10]))
             sent = true
           case "ready" where sent && !ready:
-            timeout?.cancel()
+            if !resume { try? preferences.setChatSession(identity) }
             ready = true
             onOpened()
             try giveMenuToChat(writer)
@@ -276,7 +274,8 @@ final class DesktopChat {
           case "native-menu" where ready && !chatMenu:
             NSApp.setActivationPolicy(.regular)
           case "auth-failed":
-            recoverSession()
+            try? preferences.setChatSession(nil)
+            recoverSession(allowTransfer: allowSessionRetry && (resume || ready))
             return
           case "failed":
             fail()
@@ -302,8 +301,6 @@ final class DesktopChat {
     lastComputer = nil
     owner = nil
     ready = false
-    timeout?.cancel()
-    timeout = nil
     reader?.cancel()
     reader = nil
     try? input?.close()

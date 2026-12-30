@@ -190,23 +190,19 @@ function acceptsIdentity(config, userId, orgId) {
   );
 }
 
-// Swift bounds the initial handoff. Every subsequent document has to prove
-// the same identity, even when navigation succeeded or the window is hidden.
+// Only the current main document can confirm the native workspace.
 function watchChatPage(contents, origin, config, reset, onFailure) {
   let state = "loading";
-  let timeout;
   function fail(reason = "failed") {
     if (state === "failed") return;
-    clearTimeout(timeout);
     state = "failed";
     reset();
     onFailure(reason);
   }
   contents.on("did-start-navigation", (event) => {
-    if (!event.isMainFrame || event.isSameDocument || state === "failed") return;
+    if (!event.isMainFrame || event.isSameDocument || state === "failed")
+      return;
     state = "loading";
-    clearTimeout(timeout);
-    timeout = setTimeout(fail, 60_000);
     reset();
   });
   contents.on("did-navigate", (_, _url, status) => {
@@ -228,15 +224,14 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
     verify(event, userId, orgId) {
       if (!current(event)) return false;
       if (!acceptsIdentity(config, userId, orgId)) {
-        fail();
+        fail("auth-failed");
         return false;
       }
-      clearTimeout(timeout);
       state = "ready";
       return true;
     },
-    authFailed(event) {
-      if (current(event)) fail("auth-failed");
+    failed(event, reason) {
+      if (current(event)) fail(reason === "load" ? "failed" : "auth-failed");
     },
   };
 }

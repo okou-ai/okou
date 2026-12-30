@@ -610,11 +610,15 @@
           resolveRuntime = resolve;
           rejectRuntime = reject;
         });
-        // Own a rejection that can occur before the app module is evaluated.
-        runtime.catch(function (error) {
-          if (window.okouDesktop) window.okouDesktop.failed();
-          console.error("Clerk core bootstrap failed", error);
-        });
+        // Script and SDK load failures cannot be fixed by transferring the session.
+        runtime
+          .then(function (identity) {
+            return identity.loaded;
+          })
+          .catch(function (error) {
+            if (window.okouDesktop) window.okouDesktop.failed("load");
+            console.error("Clerk core bootstrap failed", error);
+          });
 
         var bootstrap = {
           resolveClerkUI: resolveClerkUI,
@@ -685,41 +689,19 @@
           document.head.appendChild(uiScript);
         }
 
-        function bindCoreScript(script, fallbackUrl) {
-          script.dataset.clerkJsScript = "";
-          script.dataset.clerkPublishableKey = publishableKey;
-          script.onerror = function () {
-            script.onload = null;
-            script.onerror = null;
-            if (!fallbackUrl) {
-              script.remove();
-              rejectRuntime(new Error("Clerk core resource is unavailable"));
-              return;
-            }
-            // A fresh Desktop session cannot rely on the browser's CDN cache.
-            // Use the same pinned script from this Clerk instance once.
-            var alternate = document.createElement("script");
-            alternate.id = script.id;
-            alternate.crossOrigin = "anonymous";
-            alternate.src = fallbackUrl;
-            bindCoreScript(alternate, null);
-            script.replaceWith(alternate);
-          };
-          script.onload = function () {
-            script.onload = null;
-            script.onerror = null;
-            Promise.resolve()
-              .then(createClerkRuntime)
-              .then(resolveRuntime, rejectRuntime);
-          };
-        }
-
         var script = document.getElementById("okou-clerk-core-script");
         if (!script) throw new Error("Clerk core script is unavailable");
-        var instanceScript = production
-          ? "__OKOU_CLERK_INSTANCE_PROD__"
-          : "__OKOU_CLERK_INSTANCE_PREVIEW__";
-        bindCoreScript(script, window.okouDesktop && instanceScript);
+        script.dataset.clerkJsScript = "";
+        script.dataset.clerkPublishableKey = publishableKey;
+        script.onerror = function () {
+          script.remove();
+          rejectRuntime(new Error("Clerk core resource is unavailable"));
+        };
+        script.onload = function () {
+          Promise.resolve()
+            .then(createClerkRuntime)
+            .then(resolveRuntime, rejectRuntime);
+        };
         startClerkUI();
       })();
     </script>
