@@ -152,6 +152,141 @@ class ConnectorServiceTest {
     }
 
     @Test
+    fun serverSupportedGoogleConnectorsRequestNativeConsentWithServerMetadata() = runBlocking {
+        val connectors =
+            listOf(
+                "chrome-extension" to
+                    listOf(
+                        "https://www.googleapis.com/auth/chromewebstore",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-drive-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/drive",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-slides-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/presentations",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-docs-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/documents",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-sheets-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/spreadsheets",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+            )
+        val method =
+            ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
+        withMockApiTransport { server, transport ->
+            val service = ConnectorService(transport) {}
+            for ((slug, scopes) in connectors) {
+                val clientId = "client-$slug.apps.googleusercontent.com"
+                val state = "android-https-v1:state-$slug"
+                val scopesJson = scopes.joinToString(",") { "\"$it\"" }
+                server.enqueueJson(
+                    """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                        "nativeAppAuthorization":{"provider":"google","serverClientId":"$clientId",
+                        "scopes":[$scopesJson],"state":"$state"}}""",
+                )
+                val step =
+                    service.start(
+                        ConnectorAccountTarget(Target.Builtin(slug), null),
+                        method,
+                        emptyMap(),
+                        ConnectorOAuthProof(),
+                    )
+                val request = server.requireRequest("POST", "/api/connectors/$slug/oauth/start")
+                assertEquals("android", request.jsonBody().str("nativeAppAuthorization"))
+                val native = step as ConnectorAuthorization.GoogleNative
+                assertEquals("oauth", native.methodId)
+                assertEquals(CONNECTOR_OAUTH_ATTEMPT, native.attemptId)
+                assertEquals(clientId, native.serverClientId)
+                assertEquals(scopes, native.scopes)
+                assertEquals(state, native.state)
+            }
+        }
+    }
+
+    @Test
+    fun nativeNegotiationHonorsAvailabilityMethodIdAndUnrelatedBrowserResponses() = runBlocking {
+        val oauth =
+            ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
+        val altOauth =
+            ConnectorAuthMethod("oauth-alt", "Alt", grantKind = ConnectorAuthGrantKind.AuthCode)
+        val browserJson =
+            """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT"}"""
+        val googleJson =
+            """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                "nativeAppAuthorization":{"provider":"google","serverClientId":"$CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID",
+                "scopes":["https://www.googleapis.com/auth/drive"],"state":"$CONNECTOR_GOOGLE_NATIVE_STATE"}}"""
+        withMockApiTransport { server, transport ->
+            val service = ConnectorService(transport) {}
+
+            suspend fun start(
+                slug: String,
+                method: ConnectorAuthMethod = oauth,
+                allowNativeApp: Boolean = true,
+            ) =
+                service.start(
+                    ConnectorAccountTarget(Target.Builtin(slug), null),
+                    method,
+                    emptyMap(),
+                    ConnectorOAuthProof(),
+                    allowNativeApp = allowNativeApp,
+                )
+
+            // Disabled native authorization omits nativeAppAuthorization and uses browser consent.
+            server.enqueueJson(browserJson)
+            val disabledStep = start("chrome-extension", allowNativeApp = false)
+            val disabledRequest =
+                server.requireRequest("POST", "/api/connectors/chrome-extension/oauth/start")
+            assertNull(disabledRequest.jsonBody()["nativeAppAuthorization"])
+            assertTrue(disabledStep is ConnectorAuthorization.Browser)
+
+            // Unexpected Google native payload when native negotiation was disabled fails closed.
+            server.enqueueJson(googleJson)
+            val disabledResult = runCatching { start("chrome-extension", allowNativeApp = false) }
+            server.requireRequest("POST", "/api/connectors/chrome-extension/oauth/start")
+            assertTrue(disabledResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+
+            // Non-"oauth" auth-code methods omit nativeAppAuthorization and reject Google payloads.
+            server.enqueueJson(browserJson)
+            val altStep = start("google-workspace-drive-mcp", method = altOauth)
+            val altRequest =
+                server.requireRequest(
+                    "POST",
+                    "/api/connectors/google-workspace-drive-mcp/oauth/start",
+                )
+            assertNull(altRequest.jsonBody()["nativeAppAuthorization"])
+            assertTrue(altStep is ConnectorAuthorization.Browser)
+
+            server.enqueueJson(googleJson)
+            val altResult = runCatching { start("google-workspace-drive-mcp", method = altOauth) }
+            server.requireRequest("POST", "/api/connectors/google-workspace-drive-mcp/oauth/start")
+            assertTrue(altResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+
+            // Unrelated OAuth providers stay on browser consent when the server omits native data.
+            server.enqueueJson(browserJson)
+            val slackStep = start("slack")
+            val slackRequest = server.requireRequest("POST", "/api/connectors/slack/oauth/start")
+            assertEquals("android", slackRequest.jsonBody().str("nativeAppAuthorization"))
+            assertTrue(slackStep is ConnectorAuthorization.Browser)
+
+            // Strava rejects a Google native payload even when allowNativeApp is true.
+            server.enqueueJson(googleJson)
+            val stravaResult = runCatching { start("strava") }
+            server.requireRequest("POST", "/api/connectors/strava/oauth/start")
+            assertTrue(stravaResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        }
+    }
+
+    @Test
     fun externalLaunchAcceptsOnlyHttpsWithoutUserInfo() =
         listOf("myapp://secret", "http://provider.example/path", "https://user@provider.example")
             .forEach {

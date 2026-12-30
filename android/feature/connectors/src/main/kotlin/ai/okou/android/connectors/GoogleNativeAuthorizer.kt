@@ -16,28 +16,6 @@ import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
-private val GOOGLE_NATIVE_CONNECTOR_SLUGS: Set<String> =
-    setOf(
-        "gmail",
-        "google-ads",
-        "google-analytics",
-        "google-calendar",
-        "google-cloud",
-        "google-contacts",
-        "google-docs",
-        "google-drive",
-        "google-forms",
-        "google-maps",
-        "google-meet",
-        "google-play",
-        "google-postmaster",
-        "google-search-console",
-        "google-sheets",
-        "youtube",
-    )
-
-internal fun isGoogleNativeConnector(slug: String): Boolean = slug in GOOGLE_NATIVE_CONNECTOR_SLUGS
-
 sealed interface GoogleNativeAuthOutcome {
     data class Authorized(val serverAuthCode: String) : GoogleNativeAuthOutcome
 
