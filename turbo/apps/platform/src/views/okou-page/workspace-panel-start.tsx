@@ -23,6 +23,7 @@ import {
   openThreadComputers$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { currentLocalProjectId$ } from "../../signals/projects/project-git-workspace.ts";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 
@@ -54,6 +55,7 @@ function GuideAction({
 
 function GuideActions() {
   const { t } = useTranslation();
+  const unified = useGet(workspaceSidebar$);
   const threadId = useGet(currentChatThreadId$);
   const projectId = useGet(currentLocalProjectId$);
   const openArtifacts = useSet(openThreadArtifacts$);
@@ -61,22 +63,24 @@ function GuideActions() {
   const openGit = useSet(openProjectGit$);
   const openDevices = useSet(openThreadComputers$);
   return (
-    <div className="mt-4 flex w-full max-w-sm justify-center gap-1">
-      <GuideAction
-        icon={Package}
-        label={
-          threadId
-            ? t(($) => {
-                return $.artifacts.sidebar.panelTitle;
-              })
-            : t(($) => {
-                return $.appShell.panelStart.allArtifacts;
-              })
-        }
-        onClick={() => {
-          openArtifacts(threadId);
-        }}
-      />
+    <div className="mt-4 flex w-full max-w-sm justify-center gap-1 empty:hidden">
+      {(threadId || !unified) && (
+        <GuideAction
+          icon={Package}
+          label={
+            threadId
+              ? t(($) => {
+                  return $.artifacts.sidebar.panelTitle;
+                })
+              : t(($) => {
+                  return $.appShell.panelStart.allArtifacts;
+                })
+          }
+          onClick={() => {
+            openArtifacts(threadId);
+          }}
+        />
+      )}
       {threadId && (
         <GuideAction
           icon={Globe}
@@ -99,15 +103,17 @@ function GuideActions() {
           }}
         />
       )}
-      <GuideAction
-        icon={Monitor}
-        label={t(($) => {
-          return $.remoteDevices.title;
-        })}
-        onClick={() => {
-          openDevices(threadId);
-        }}
-      />
+      {!unified && (
+        <GuideAction
+          icon={Monitor}
+          label={t(($) => {
+            return $.remoteDevices.title;
+          })}
+          onClick={() => {
+            openDevices(threadId);
+          }}
+        />
+      )}
     </div>
   );
 }
