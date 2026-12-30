@@ -1,15 +1,19 @@
 //! Exactly the offered byte count, followed by permission to publish. A clean
 //! EOF alone cannot distinguish cancellation from a complete, stable source.
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
+use rustix::fs::Stat;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 use super::{
-    Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, block, frame, verify,
-    verify_version,
+    Destination, FileAttributes, FileVersion, LocalFile, Outcome, TransferError, Upload, block,
+    delta, frame, verify, verify_version,
 };
 use crate::node::files::{Error, native::HostUpload};
 
@@ -177,6 +181,28 @@ pub(super) async fn send(
     let (reader, mut writer) = tokio::io::split(io);
     commit(reader, async {
         copy(source.file, size, &mut writer).await?;
+        confirm_source(&mut writer, path, &source.meta).await?;
+        Ok(writer)
+    })
+    .await?;
+    Ok(Outcome::Transferred(size))
+}
+
+pub(super) async fn send_delta(
+    mut io: impl AsyncRead + AsyncWrite + Unpin,
+    source: LocalFile,
+    path: &Path,
+) -> Result<Outcome, TransferError> {
+    let size = source.meta.len();
+    let raw_sig = delta::read_signature_frame(&mut io).await?;
+    let mut sig_slice = raw_sig.as_slice();
+    let sig = delta::Signature::decode_from(&mut sig_slice)?;
+    if !sig_slice.is_empty() {
+        return Err(Error::BadRequest("Trailing bytes in block signature").into());
+    }
+    let (reader, mut writer) = tokio::io::split(io);
+    commit(reader, async {
+        delta::send_stream(source.file.into_std().await, size, sig, &mut writer).await?;
         confirm_source(&mut writer, path, &source.meta).await?;
         Ok(writer)
     })
@@ -395,4 +421,70 @@ pub(super) async fn receive(
         final_receipt(&mut io).await;
     }
     Ok(result?)
+}
+
+pub(super) async fn receive_delta(
+    mut io: impl AsyncRead + AsyncWrite + Unpin,
+    path: PathBuf,
+    old: Stat,
+    mut stage: Upload,
+    size: u64,
+    attributes: FileAttributes,
+) -> Result<Outcome, TransferError> {
+    let prepared = scan_while_connected(&mut io, async {
+        let result = async {
+            match super::open_basis(&path, &old).await? {
+                Some(file) => {
+                    let (basis, sig, raw) = delta::compute_signature_blocking(
+                        file.into_std().await,
+                        old.st_size as u64,
+                        Some(FileVersion::from(&old)),
+                    )
+                    .await?;
+                    Ok::<_, Error>((Some(basis), sig, raw))
+                }
+                None => {
+                    let sig = delta::Signature::empty();
+                    let mut raw = Vec::new();
+                    sig.encode_into(&mut raw);
+                    Ok((None, sig, raw))
+                }
+            }
+        }
+        .await;
+        Ok(result)
+    })
+    .await?;
+    let (basis, sig, raw_sig) = match prepared {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            let _ = delta::write_signature_failure(&mut io, err.details().1.into()).await;
+            return Err(err.into());
+        }
+    };
+    delta::write_signature_frame(&mut io, &raw_sig).await?;
+
+    let result = async {
+        let (_, basis) = delta::apply_stream(&mut io, &mut stage, &sig, basis, size).await?;
+        if let Some(basis_file) = basis {
+            let meta = tokio::fs::File::from_std(basis_file).metadata().await?;
+            verify_version(&old, &meta)?;
+        }
+        match frame::read_json::<String>(&mut io).await?.as_str() {
+            COMMIT => stage.finish(Some(attributes)).await.map(|_| ()),
+            SOURCE_CHANGED => Err(Error::BadRequest("Source changed during transfer")),
+            _ => Err(Error::BadRequest("Invalid transfer completion")),
+        }
+    }
+    .await;
+    if let Err(err) = &result {
+        let failure = Receipt::Failure {
+            failed: err.details().1.into(),
+        };
+        let _ = frame::write_json(&mut io, &failure).await;
+    } else {
+        final_receipt(&mut io).await;
+    }
+    result?;
+    Ok(Outcome::Transferred(size))
 }

@@ -1125,7 +1125,16 @@ it as unsupported before offering or skipping the file.
   On `false`, continue with the full payload, including when the receiver
   has write access but lacks read permission. Reject an unsupported check
   or malformed reply. Without the header, proceed directly to the payload.
-- The sender streams exactly `size` logical bytes. Send files up to 8 MiB
+- If both peers include `Okou-Reuse: sha256` (client on the upgrade request
+  and host on the `101` response), the receiver supports random basis reads,
+  the destination is a writable existing regular file, and both files satisfy
+  the [adaptive block reuse](#adaptive-block-reuse) cost gate, the stream uses
+  block reuse instead of a full copy. `Okou-Reuse` and `Okou-Compare` are
+  mutually exclusive. Older peers and sequential-only storage omit
+  `Okou-Reuse` and proceed with full streaming without scanning existing
+  contents.
+- The sender streams exactly `size` logical bytes (or, under `Okou-Reuse`,
+  the streamed delta described below). Send unnegotiated files up to 8 MiB
   as raw bytes and larger files in [chunks](#large-file-compression).
   The sender rechecks the source and sends the JSON string `"commit"` or
   `"sourceChanged"`.
@@ -1163,6 +1172,54 @@ Reject zero or oversized lengths. Bound decoding by the logical length
 and require that many output bytes. Write each chunk to the unpublished
 stage before reading the next. A bad or incomplete chunk aborts the stage.
 The sender verifies the source and commits once per file or tree batch.
+
+#### Adaptive block reuse
+
+Both `okou-transfer/1` and `okou-tree/1` negotiate block reuse with the
+`Okou-Reuse: sha256` HTTP upgrade header. Reuse applies only when the receiver
+has random-access basis storage, the destination is a writable, readable
+regular file, both source and basis are at least 4 KiB, and the raw basis
+signature is strictly smaller than one quarter of the offered source size.
+Sequential-only receivers never advertise `Okou-Reuse` and never scan existing
+destination files.
+
+Derive a deterministic power-of-two block size from the basis length: start at
+1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
+to 4 MiB if needed so every basis has at most 65,536 blocks. A file signature
+encodes `[basis_size: u64][block_size: u32][block_count: u32]` (big-endian)
+followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
+`weak` is a 32-bit Adler-like rolling checksum and `strong` is the first 8
+bytes of SHA-256. The final block may be shorter than `block_size`. If opening
+the verified basis fails with permission denied, the receiver sends an empty
+zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
+the sender falls back to literal ops.
+
+Before each delta payload, the receiver sends one tagged signature frame:
+tag `0x00` followed by `[raw_len: u32][wire_len: u32][wire]` (up to 2 MiB raw,
+Zstd-compressed when smaller), or tag `0x01` followed by a framed JSON failure
+receipt if basis verification failed. Closing the stream during signature
+computation cancels the scan.
+
+Delta instructions use two opcodes:
+- `0x01` (`CopyBlocks`): `[start_block: u32][block_count: u32]` (`count > 0`,
+  `start + count <= block_count`).
+- `0x02` (`Literal`): `[len: u32][bytes]` (`1 <= len <= 1 MiB`).
+
+For single-file transfers and tree files larger than 8 MiB, the sender streams
+delta chunks framed as `[raw_len: u32][wire_len: u32][wire]` (each chunk up to
+1 MiB + 64 KiB raw, Zstd-compressed when smaller), terminated by `raw_len == 0`
+and a 32-byte end-to-end SHA-256 digest of the complete target file. For packed
+tree batches up to 8 MiB that include at least one reuse file, the receiver
+sends the concatenated signatures for all reuse files in batch order (opening
+at most one basis descriptor at a time), and the sender sends one packed frame
+`[raw_len: u32][wire_len: u32][wire]` (up to 9 MiB raw, Zstd-compressed when
+smaller) containing each `copy` file's raw bytes and each `reuse` file's
+`[op_len: u32][ops][digest: 32]` in traversal order.
+
+The receiver verifies every block reference against the basis signature, checks
+the exact reconstructed byte length and 32-byte end-to-end SHA-256 over the
+actual written bytes, rechecks the basis `FileVersion`, and publishes only
+after receiving `"commit"` with the usual destination `IfVersion` checks.
 
 #### Native tree transfer
 
@@ -1256,32 +1313,43 @@ original destinations at commit. Earlier batches and directories created
 during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
-indices of regular files it needs, for example `{"copy":[0,3],"compare":[2]}`.
+indices of regular files it needs, for example
+`{"copy":[0,3],"compare":[2]}` or, when `Okou-Reuse: sha256` was negotiated,
+`{"copy":[0],"compare":[2],"reuse":[3]}`.
 Number only regular files in traversal order, starting over at each window.
-Both lists must be strictly increasing, disjoint and in range. Omitted files
+All lists must be strictly increasing, disjoint and in range. Omit `reuse`
+when empty; reject non-empty `reuse` if `Okou-Reuse: sha256` was not
+negotiated or for files below 4 KiB. Omitted files
 are skips. Apply the single-file metadata rule. Matching whole-second stamps
 require comparison even for small files. The sender provides one raw 32-byte
 SHA-256 digest per comparison in order. If any digests were requested the
-receiver replies again with an empty `compare` list and only adds copies for
-mismatches or unreadable files. An all-skip window uses
-`{"copy":[],"compare":[]}`.
+receiver replies again with an empty `compare` list and only adds `copy` or
+eligible `reuse` entries for mismatches or unreadable files. An all-skip window
+uses `{"copy":[],"compare":[]}`.
 
-Both endpoints partition only the final `copy` list, in order. Start a new
+Both endpoints partition the combined final `copy` and `reuse` indices in
+traversal order. Start a new
 data batch before adding a file that would exceed 8 MiB.
 Stream a larger file alone. An empty list still requires one commit.
-The peers know the batch size from the requested file sizes. For batches
-from 4 KiB through 8 MiB concatenate the file contents in order. Send a
+The peers know the batch size from the requested file sizes. For pure-`copy`
+batches from 4 KiB through 8 MiB concatenate the file contents in order. Send a
 four-byte big-endian encoded length followed by the block. If compression
 reduces its size, send a Zstandard frame. Otherwise send the original block.
 A length equal to the expected size means raw bytes. A smaller length means
 Zstandard. Reject zero, larger lengths and decoded sizes that do not match
-exactly. Limit decoding to the expected size. Batches below 4 KiB use raw
-bytes without a length prefix. A file over 8 MiB follows the
-[large-file rules](#large-file-compression).
+exactly. Limit decoding to the expected size. Pure-`copy` batches below 4 KiB
+use raw bytes without a length prefix. A pure-`copy` file over 8 MiB follows
+the [large-file rules](#large-file-compression). Batches containing any `reuse`
+file exchange a signature frame first and follow the
+[adaptive block reuse](#adaptive-block-reuse) rules (streaming for a single
+file over 8 MiB, packed for batches up to 8 MiB), opening at most one basis
+file descriptor at a time.
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed block. The receiver can decode that block while publishing the
+sender can start writing one more length-prefixed pure-`copy` block (never
+writing ahead into a batch that requires a signature frame). The receiver can
+decode that block while publishing the
 previous one. Neither endpoint may discard the earlier outcome because the
 next block failed. At the last commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.

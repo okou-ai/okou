@@ -1,6 +1,7 @@
 //! Streaming transfers over an authenticated svc:fs upgrade.
 
 mod block;
+mod delta;
 mod stream;
 pub mod tree;
 
@@ -35,7 +36,22 @@ use crate::node::{
 const PROTOCOL: &str = "okou-transfer/1";
 const ROUTE: &str = "/v1/fs/transfer";
 const COMPARE: HeaderName = HeaderName::from_static("okou-compare");
-const SHA256: HeaderValue = HeaderValue::from_static("sha256");
+pub(super) const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
+pub(super) const SHA256: HeaderValue = HeaderValue::from_static("sha256");
+
+/// Reuse an existing local file as a random-access delta basis only when both
+/// endpoints negotiated `Okou-Reuse: sha256`, the destination is writable and
+/// readable, and the adaptive cost gate passes. Sequential-only storage
+/// backends (such as Android SAF) omit `Okou-Reuse` and stream full files
+/// without scanning existing contents.
+pub(super) fn can_reuse_basis(source_size: u64, existing: Option<&Stat>) -> bool {
+    let Some(old) = existing else {
+        return false;
+    };
+    old.st_mode & 0o222 != 0
+        && old.st_mode & 0o444 != 0
+        && delta::eligible(source_size, old.st_size as u64)
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "direction", rename_all = "lowercase", deny_unknown_fields)]
@@ -176,6 +192,7 @@ impl Destination {
 enum Plan {
     Copy,
     Compare,
+    Reuse,
     Skip,
 }
 
@@ -185,8 +202,16 @@ impl Plan {
             Self::Skip => http::empty_response(StatusCode::NO_CONTENT),
             Self::Copy => http::upgrade_response(PROTOCOL, &[]),
             Self::Compare => http::upgrade_response(PROTOCOL, &[(COMPARE, SHA256)]),
+            Self::Reuse => http::upgrade_response(PROTOCOL, &[(REUSE, SHA256)]),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TransferMode {
+    Copy,
+    Compare,
+    Reuse,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -226,20 +251,21 @@ pub(in crate::node) async fn handle(
         return Error::BadRequest("Expected a transfer upgrade without query or conditions")
             .response();
     }
+    let peer_reuse = req.headers().get(REUSE) == Some(&SHA256);
     let on_upgrade = hyper::upgrade::on(&mut req);
     let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
         Ok(bytes) => bytes,
         Err(error) => return http::body_error_response(error),
     };
     if tree {
-        return tree::accept(host, &bytes, upgrade, on_upgrade)
+        return tree::accept(host, &bytes, peer_reuse, upgrade, on_upgrade)
             .await
             .unwrap_or_else(Error::response);
     }
     let Ok(open) = serde_json::from_slice(&bytes) else {
         return Error::BadRequest("Invalid transfer request").response();
     };
-    accept(host, open, upgrade, on_upgrade)
+    accept(host, open, peer_reuse, upgrade, on_upgrade)
         .await
         .unwrap_or_else(Error::response)
 }
@@ -247,6 +273,7 @@ pub(in crate::node) async fn handle(
 async fn accept(
     host: Native<'_>,
     open: Open,
+    peer_reuse: bool,
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> super::Result<Response> {
@@ -255,7 +282,13 @@ async fn accept(
         Open::Upload { path, file } => {
             let attributes = file.attributes()?;
             let dest = Destination::inspect(resolve(path)?).await?;
-            let plan = file.stamp.plan(dest.comparison_stamp());
+            let mut plan = file.stamp.plan(dest.comparison_stamp());
+            if plan == Plan::Copy
+                && peer_reuse
+                && can_reuse_basis(file.stamp.size, dest.existing.as_ref())
+            {
+                plan = Plan::Reuse;
+            }
             match plan {
                 Plan::Skip => {}
                 Plan::Copy => {
@@ -264,6 +297,26 @@ async fn accept(
                         stream::receive(io, stage, file.stamp.size, attributes)
                             .await
                             .map_err(io::Error::other)
+                    });
+                }
+                Plan::Reuse => {
+                    let old = dest
+                        .existing
+                        .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                    let dest_path = dest.path.clone();
+                    let stage = dest.stage(Some(host.into())).await?;
+                    upgrade.arm(on_upgrade, move |io| async move {
+                        stream::receive_delta(
+                            io,
+                            dest_path,
+                            old,
+                            stage,
+                            file.stamp.size,
+                            attributes,
+                        )
+                        .await
+                        .map(|_| ())
+                        .map_err(io::Error::other)
                     });
                 }
                 Plan::Compare => {
@@ -285,14 +338,24 @@ async fn accept(
             let path = resolve(path)?;
             let source = LocalFile::open(&path).await?;
             let file = Offer::from(&source.meta);
-            let plan = file.stamp.plan(existing);
+            let mut plan = file.stamp.plan(existing);
+            if plan == Plan::Copy
+                && peer_reuse
+                && existing.is_some_and(|e| delta::eligible(file.stamp.size, e.size))
+            {
+                plan = Plan::Reuse;
+            }
             if plan != Plan::Skip {
                 upgrade.arm(on_upgrade, move |mut io| async move {
                     frame::write_json(&mut io, &file).await?;
-                    stream::send(io, source, &path, plan == Plan::Compare)
-                        .await
-                        .map(|_| ())
-                        .map_err(io::Error::other)
+                    match plan {
+                        Plan::Reuse => stream::send_delta(io, source, &path).await,
+                        Plan::Compare => stream::send(io, source, &path, true).await,
+                        Plan::Copy => stream::send(io, source, &path, false).await,
+                        Plan::Skip => Ok(Outcome::Skipped),
+                    }
+                    .map(|_| ())
+                    .map_err(io::Error::other)
                 });
             }
             Ok(plan.response())
@@ -304,15 +367,20 @@ impl IrohSession {
     async fn open_transfer(
         &self,
         open: Open,
-    ) -> Result<Option<(http::UpgradedIo, bool)>, TransferError> {
+        offer_reuse: bool,
+    ) -> Result<Option<(http::UpgradedIo, TransferMode)>, TransferError> {
         let body = serde_json::to_vec(&open).map_err(io::Error::other)?;
-        let request = hyper::Request::builder()
+        let mut builder = hyper::Request::builder()
             .method(Method::POST)
             .uri(ROUTE)
             .header("Host", "node")
             .header("Connection", "Upgrade")
             .header("Upgrade", PROTOCOL)
-            .header("Content-Type", "application/json")
+            .header("Content-Type", "application/json");
+        if offer_reuse {
+            builder = builder.header(REUSE, SHA256);
+        }
+        let request = builder
             .body(Full::new(Bytes::from(body)))
             .map_err(io::Error::other)?;
         let response = self
@@ -336,10 +404,29 @@ impl IrohSession {
                         ));
                     }
                 };
+                let reuse = match response.headers().get(REUSE) {
+                    None => false,
+                    Some(value) if value == SHA256 && offer_reuse => true,
+                    _ => {
+                        return Err(TransferError::Rejected("Invalid transfer reuse".into()));
+                    }
+                };
+                if compare && reuse {
+                    return Err(TransferError::Rejected(
+                        "Conflicting transfer comparison and reuse".into(),
+                    ));
+                }
+                let mode = if compare {
+                    TransferMode::Compare
+                } else if reuse {
+                    TransferMode::Reuse
+                } else {
+                    TransferMode::Copy
+                };
                 let io = hyper::upgrade::on(response)
                     .await
                     .map_err(io::Error::other)?;
-                Ok(Some((TokioIo::new(io), compare)))
+                Ok(Some((TokioIo::new(io), mode)))
             }
             status => {
                 let body = Limited::new(response.into_body(), MAX_HEADER_BYTES)
@@ -358,15 +445,20 @@ impl IrohSession {
     /// Copy one local file to an exact remote destination under the session's file grant.
     pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
         let source = LocalFile::open(local).await?;
+        let offer_reuse = source.meta.len() >= delta::MIN_DELTA_BYTES;
         let open = Open::Upload {
             path: remote.to_owned(),
             file: Offer::from(&source.meta),
         };
-        let Some((io, compare)) = self.open_transfer(open).await? else {
+        let Some((io, mode)) = self.open_transfer(open, offer_reuse).await? else {
             verify(local, &source.meta).await?;
             return Ok(Outcome::Skipped);
         };
-        stream::send(io, source, local, compare).await
+        match mode {
+            TransferMode::Copy => stream::send(io, source, local, false).await,
+            TransferMode::Compare => stream::send(io, source, local, true).await,
+            TransferMode::Reuse => stream::send_delta(io, source, local).await,
+        }
     }
 
     /// Download to a local file using the same publication rules as the host.
@@ -383,11 +475,16 @@ impl IrohSession {
         }
         let dest = Destination::inspect(std::path::absolute(local)?).await?;
         let existing = dest.comparison_stamp();
+        let offer_reuse = dest.existing.as_ref().is_some_and(|old| {
+            old.st_mode & 0o222 != 0
+                && old.st_mode & 0o444 != 0
+                && old.st_size as u64 >= delta::MIN_DELTA_BYTES
+        });
         let open = Open::Download {
             path: remote.to_owned(),
             existing,
         };
-        let Some((mut io, compare)) = self.open_transfer(open).await? else {
+        let Some((mut io, mode)) = self.open_transfer(open, offer_reuse).await? else {
             let old = dest
                 .existing
                 .ok_or(Error::BadRequest("Cannot skip a missing destination"))?;
@@ -396,15 +493,39 @@ impl IrohSession {
         };
         let file: Offer = frame::read_json(&mut io).await?;
         let attributes = file.attributes()?;
-        if compare {
-            if file.stamp.plan(existing) != Plan::Compare {
-                return Err(Error::BadRequest("Mismatched comparison metadata").into());
+        match mode {
+            TransferMode::Compare => {
+                if file.stamp.plan(existing) != Plan::Compare {
+                    return Err(Error::BadRequest("Mismatched comparison metadata").into());
+                }
+                stream::receive_checked(io, dest, None, file.stamp.size, attributes).await
             }
-            return stream::receive_checked(io, dest, None, file.stamp.size, attributes).await;
+            TransferMode::Reuse => {
+                if file.stamp.plan(existing) != Plan::Copy
+                    || !can_reuse_basis(file.stamp.size, dest.existing.as_ref())
+                {
+                    return Err(Error::BadRequest("Mismatched reuse metadata").into());
+                }
+                let old = dest
+                    .existing
+                    .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                let dest_path = dest.path.clone();
+                let stage = match dest.stage(None).await {
+                    Ok(stage) => stage,
+                    Err(err) => {
+                        let _ =
+                            delta::write_signature_failure(&mut io, err.details().1.into()).await;
+                        return Err(err.into());
+                    }
+                };
+                stream::receive_delta(io, dest_path, old, stage, file.stamp.size, attributes).await
+            }
+            TransferMode::Copy => {
+                let stage = dest.stage(None).await?;
+                stream::receive(io, stage, file.stamp.size, attributes).await?;
+                Ok(Outcome::Transferred(file.stamp.size))
+            }
         }
-        let stage = dest.stage(None).await?;
-        stream::receive(io, stage, file.stamp.size, attributes).await?;
-        Ok(Outcome::Transferred(file.stamp.size))
     }
 }
 

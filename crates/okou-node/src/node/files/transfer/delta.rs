@@ -1,0 +1,1513 @@
+//! Bounded-memory streaming rolling block matching for adaptive file reuse.
+use std::{
+    fs,
+    io::{self, Read, Seek, SeekFrom},
+};
+
+use aws_lc_rs::digest::{Context, SHA256, digest as sha256_digest};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+use super::{FileVersion, TransferError, Upload, block, frame, stream::Receipt, verify_version};
+use crate::node::files::{self, Error};
+
+/// Files smaller than 4 KiB are already cheaper to stream directly in a packed
+/// batch than to hash, exchange signatures, and reconstruct from a local basis.
+pub(super) const MIN_DELTA_BYTES: u64 = 4096;
+const MIN_BLOCK_SIZE: usize = 1024;
+const MAX_NORMAL_BLOCK_SIZE: usize = 128 * 1024;
+const MAX_BLOCK_SIZE: usize = 4 * 1024 * 1024;
+const MAX_BLOCKS: usize = 65_536;
+const ENTRY_BYTES: usize = 12; // u32 weak + [u8; 8] truncated SHA-256
+const SIG_HEADER_BYTES: usize = 16; // u64 basis_size + u32 block_size + u32 block_count
+/// Upper bound for a single signature frame (one file <= 768 KiB + 16 B, or one
+/// <= 8 MiB packed tree batch whose eligible signatures sum to < 8 MiB / 4 = 2 MiB).
+pub(super) const MAX_SIG_FRAME: usize = 2 * 1024 * 1024;
+/// Upper bound for the uncompressed payload of a packed `<= 8 MiB` reuse batch.
+pub(super) const MAX_PACKED_REUSE_RAW: usize = (block::MAX_BYTES as usize) + 1024 * 1024;
+const TARGET_DELTA_CHUNK: usize = 1024 * 1024;
+const MAX_DELTA_RAW_CHUNK: usize = TARGET_DELTA_CHUNK + 64 * 1024;
+const MAX_LITERAL_OP: usize = TARGET_DELTA_CHUNK;
+const COPY_BUFFER: usize = 256 * 1024;
+const STRONG_LEN: usize = 8;
+pub(super) const DIGEST_LEN: usize = 32;
+
+const SIG_TAG_DATA: u8 = 0x00;
+const SIG_TAG_FAILURE: u8 = 0x01;
+
+const OP_COPY_BLOCKS: u8 = 0x01;
+const OP_LITERAL: u8 = 0x02;
+
+/// Deterministic power-of-two block size (~sqrt(basis_size)) bounded so every
+/// file's signature stays within `MAX_BLOCKS` entries (`<= 768 KiB` raw).
+pub(super) fn block_size(basis_size: u64) -> Option<usize> {
+    if basis_size == 0 {
+        return Some(0);
+    }
+    let root = basis_size.isqrt();
+    let mut bs = MIN_BLOCK_SIZE as u64;
+    while bs < root && bs < MAX_NORMAL_BLOCK_SIZE as u64 {
+        bs <<= 1;
+    }
+    while basis_size.div_ceil(bs) > MAX_BLOCKS as u64 {
+        bs = bs.checked_shl(1)?;
+    }
+    let bs = usize::try_from(bs).ok()?;
+    (bs <= MAX_BLOCK_SIZE).then_some(bs)
+}
+
+fn sig_raw_size(basis_size: u64) -> Option<u64> {
+    let bs = block_size(basis_size)? as u64;
+    if bs == 0 {
+        return Some(SIG_HEADER_BYTES as u64);
+    }
+    let count = basis_size.div_ceil(bs);
+    SIG_HEADER_BYTES
+        .checked_add(usize::try_from(count).ok()?.checked_mul(ENTRY_BYTES)?)
+        .map(|n| n as u64)
+}
+
+/// Adaptive cost gate: choose block reuse only when both files are at least
+/// `MIN_DELTA_BYTES` and signature overhead stays below 25% of the offered file.
+pub(super) fn eligible(source_size: u64, basis_size: u64) -> bool {
+    source_size >= MIN_DELTA_BYTES
+        && basis_size >= MIN_DELTA_BYTES
+        && sig_raw_size(basis_size).is_some_and(|sig| sig.saturating_mul(4) < source_size)
+}
+
+#[derive(Clone, Copy)]
+struct RollingHash {
+    s1: u32,
+    s2: u32,
+    len: u32,
+}
+
+impl RollingHash {
+    fn compute(block: &[u8]) -> Self {
+        let mut s1: u32 = 0;
+        let mut s2: u32 = 0;
+        for &b in block {
+            s1 = s1.wrapping_add(u32::from(b));
+            s2 = s2.wrapping_add(s1);
+        }
+        Self {
+            s1: s1 & 0xffff,
+            s2: s2 & 0xffff,
+            len: block.len() as u32,
+        }
+    }
+
+    #[inline(always)]
+    fn roll(&mut self, out_byte: u8, in_byte: u8) {
+        let out_b = u32::from(out_byte);
+        let in_b = u32::from(in_byte);
+        self.s1 = self.s1.wrapping_sub(out_b).wrapping_add(in_b) & 0xffff;
+        self.s2 = self
+            .s2
+            .wrapping_sub(self.len.wrapping_mul(out_b))
+            .wrapping_add(self.s1)
+            & 0xffff;
+    }
+
+    #[inline(always)]
+    fn value(self) -> u32 {
+        (self.s2 << 16) | self.s1
+    }
+}
+
+#[inline(always)]
+fn mix_weak(weak: u32) -> usize {
+    (weak.wrapping_mul(0x9E37_79B1) >> 12) as usize
+}
+
+fn strong_hash(block: &[u8]) -> [u8; STRONG_LEN] {
+    let digest = sha256_digest(&SHA256, block);
+    let mut out = [0u8; STRONG_LEN];
+    if let Some(prefix) = digest.as_ref().get(..STRONG_LEN) {
+        out.copy_from_slice(prefix);
+    }
+    out
+}
+
+fn finish_digest(ctx: Context) -> [u8; DIGEST_LEN] {
+    let digest = ctx.finish();
+    let mut out = [0u8; DIGEST_LEN];
+    if let Some(bytes) = digest.as_ref().get(..DIGEST_LEN) {
+        out.copy_from_slice(bytes);
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+struct BlockSig {
+    weak: u32,
+    strong: [u8; STRONG_LEN],
+}
+
+#[derive(Clone)]
+pub(super) struct Signature {
+    basis_size: u64,
+    block_size: usize,
+    full_blocks: usize,
+    tail_len: usize,
+    blocks: Vec<BlockSig>,
+}
+
+impl Signature {
+    pub(super) fn empty() -> Self {
+        Self {
+            basis_size: 0,
+            block_size: 0,
+            full_blocks: 0,
+            tail_len: 0,
+            blocks: Vec::new(),
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    pub(super) fn from_reader(reader: &mut impl Read, basis_size: u64) -> files::Result<Self> {
+        if basis_size == 0 {
+            return Ok(Self::empty());
+        }
+        let bs = block_size(basis_size)
+            .ok_or(Error::BadRequest("Basis file too large for block reuse"))?;
+        let full_blocks = usize::try_from(basis_size / bs as u64)
+            .map_err(|_| Error::BadRequest("Basis block count overflow"))?;
+        let tail_len = (basis_size % bs as u64) as usize;
+        let total = full_blocks + usize::from(tail_len > 0);
+        let mut blocks = Vec::with_capacity(total);
+        let mut buf = vec![0u8; bs];
+        for _ in 0..full_blocks {
+            reader.read_exact(&mut buf)?;
+            blocks.push(BlockSig {
+                weak: RollingHash::compute(&buf).value(),
+                strong: strong_hash(&buf),
+            });
+        }
+        if tail_len > 0 {
+            let tail = buf
+                .get_mut(..tail_len)
+                .ok_or_else(|| Error::Internal("Tail signature buffer unavailable".into()))?;
+            reader.read_exact(tail)?;
+            blocks.push(BlockSig {
+                weak: RollingHash::compute(tail).value(),
+                strong: strong_hash(tail),
+            });
+        }
+        Ok(Self {
+            basis_size,
+            block_size: bs,
+            full_blocks,
+            tail_len,
+            blocks,
+        })
+    }
+
+    pub(super) fn encode_into(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.basis_size.to_be_bytes());
+        out.extend_from_slice(&(self.block_size as u32).to_be_bytes());
+        out.extend_from_slice(&(self.blocks.len() as u32).to_be_bytes());
+        for sig in &self.blocks {
+            out.extend_from_slice(&sig.weak.to_be_bytes());
+            out.extend_from_slice(&sig.strong);
+        }
+    }
+
+    pub(super) fn decode_from(input: &mut &[u8]) -> files::Result<Self> {
+        let header = take_bytes(input, SIG_HEADER_BYTES)?;
+        let basis_size = read_u64_be(header, 0)?;
+        let bs = read_u32_be(header, 8)? as usize;
+        let count = read_u32_be(header, 12)? as usize;
+        if basis_size == 0 {
+            if bs != 0 || count != 0 {
+                return Err(Error::BadRequest("Invalid empty block signature"));
+            }
+            return Ok(Self::empty());
+        }
+        let expected_bs =
+            block_size(basis_size).ok_or(Error::BadRequest("Unsupported basis size"))?;
+        let expected_count = basis_size.div_ceil(expected_bs as u64);
+        if bs != expected_bs || count > MAX_BLOCKS || count as u64 != expected_count {
+            return Err(Error::BadRequest("Invalid block signature geometry"));
+        }
+        let full_blocks = usize::try_from(basis_size / bs as u64)
+            .map_err(|_| Error::BadRequest("Invalid block signature geometry"))?;
+        let tail_len = (basis_size % bs as u64) as usize;
+        let body = take_bytes(input, count * ENTRY_BYTES)?;
+        let mut blocks = Vec::with_capacity(count);
+        for chunk in body.as_chunks::<ENTRY_BYTES>().0 {
+            let weak = read_u32_be(chunk, 0)?;
+            let mut strong = [0u8; STRONG_LEN];
+            let strong_slice = chunk
+                .get(4..ENTRY_BYTES)
+                .ok_or(Error::BadRequest("Truncated block signature"))?;
+            strong.copy_from_slice(strong_slice);
+            blocks.push(BlockSig { weak, strong });
+        }
+        Ok(Self {
+            basis_size,
+            block_size: bs,
+            full_blocks,
+            tail_len,
+            blocks,
+        })
+    }
+
+    fn block_range(&self, start: u32, count: u32) -> files::Result<(u64, u64)> {
+        if count == 0 || self.block_size == 0 {
+            return Err(Error::BadRequest("Invalid delta block reference"));
+        }
+        let end = start
+            .checked_add(count)
+            .ok_or(Error::BadRequest("Delta block reference overflow"))?;
+        if (end as usize) > self.blocks.len() {
+            return Err(Error::BadRequest("Delta block reference out of bounds"));
+        }
+        let bs = self.block_size as u64;
+        let offset = u64::from(start)
+            .checked_mul(bs)
+            .ok_or(Error::BadRequest("Delta block offset overflow"))?;
+        let len = if (end as usize) == self.blocks.len() && self.tail_len > 0 {
+            u64::from(count - 1)
+                .checked_mul(bs)
+                .and_then(|n| n.checked_add(self.tail_len as u64))
+                .ok_or(Error::BadRequest("Delta block length overflow"))?
+        } else {
+            u64::from(count)
+                .checked_mul(bs)
+                .ok_or(Error::BadRequest("Delta block length overflow"))?
+        };
+        Ok((offset, len))
+    }
+}
+
+pub(super) fn take_bytes<'a>(input: &mut &'a [u8], len: usize) -> files::Result<&'a [u8]> {
+    let (head, rest) = input
+        .split_at_checked(len)
+        .ok_or(Error::BadRequest("Truncated delta frame"))?;
+    *input = rest;
+    Ok(head)
+}
+
+pub(super) fn read_u32_be(slice: &[u8], offset: usize) -> files::Result<u32> {
+    let bytes = slice
+        .get(offset..offset + 4)
+        .ok_or(Error::BadRequest("Truncated u32 in delta frame"))?;
+    let arr: [u8; 4] = bytes
+        .try_into()
+        .map_err(|_| Error::BadRequest("Truncated u32 in delta frame"))?;
+    Ok(u32::from_be_bytes(arr))
+}
+
+fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
+    let bytes = slice
+        .get(offset..offset + 8)
+        .ok_or(Error::BadRequest("Truncated u64 in delta frame"))?;
+    let arr: [u8; 8] = bytes
+        .try_into()
+        .map_err(|_| Error::BadRequest("Truncated u64 in delta frame"))?;
+    Ok(u64::from_be_bytes(arr))
+}
+
+pub(super) async fn write_signature_frame(
+    writer: &mut (impl AsyncWrite + Unpin),
+    raw: &[u8],
+) -> files::Result<()> {
+    if raw.len() > MAX_SIG_FRAME {
+        return Err(Error::BadRequest("Delta signature exceeds limit"));
+    }
+    let compressed = if raw.len() >= 1024 {
+        let owned = raw.to_vec();
+        tokio::task::spawn_blocking(move || {
+            let mut encoder = zstd::bulk::Compressor::new(-1)?;
+            block::compress(&mut encoder, &owned)
+        })
+        .await
+        .map_err(io::Error::other)??
+    } else {
+        None
+    };
+    let wire = compressed.as_deref().unwrap_or(raw);
+    writer.write_u8(SIG_TAG_DATA).await?;
+    writer.write_u32(raw.len() as u32).await?;
+    writer.write_u32(wire.len() as u32).await?;
+    writer.write_all(wire).await?;
+    writer.flush().await?;
+    Ok(())
+}
+
+pub(super) async fn write_signature_failure(
+    writer: &mut (impl AsyncWrite + Unpin),
+    failed: serde_json::Value,
+) -> io::Result<()> {
+    writer.write_u8(SIG_TAG_FAILURE).await?;
+    frame::write_json(writer, &Receipt::Failure { failed }).await
+}
+
+pub(super) async fn read_signature_frame(
+    reader: &mut (impl AsyncRead + Unpin),
+) -> Result<Vec<u8>, TransferError> {
+    match reader.read_u8().await? {
+        SIG_TAG_DATA => {
+            let raw_len = reader.read_u32().await? as usize;
+            let wire_len = reader.read_u32().await? as usize;
+            if raw_len > MAX_SIG_FRAME || wire_len > raw_len || (wire_len == 0 && raw_len != 0) {
+                return Err(Error::BadRequest("Invalid delta signature frame length").into());
+            }
+            let mut wire = vec![0u8; wire_len];
+            reader.read_exact(&mut wire).await?;
+            if wire_len == raw_len {
+                return Ok(wire);
+            }
+            let decoded =
+                tokio::task::spawn_blocking(move || zstd::bulk::decompress(&wire, raw_len))
+                    .await
+                    .map_err(io::Error::other)??;
+            if decoded.len() != raw_len {
+                return Err(Error::BadRequest("Incorrect delta signature length").into());
+            }
+            Ok(decoded)
+        }
+        SIG_TAG_FAILURE => match frame::read_json::<Receipt>(reader).await? {
+            Receipt::Failure { failed } => Err(TransferError::Rejected(failed.to_string())),
+            Receipt::Status(_) => Err(Error::BadRequest("Invalid delta failure frame").into()),
+        },
+        _ => Err(Error::BadRequest("Invalid delta signature frame tag").into()),
+    }
+}
+
+struct DeltaIndex {
+    sig: Signature,
+    bitset: Vec<u64>,
+    bit_mask: usize,
+    buckets: Vec<u32>,
+    bucket_mask: usize,
+    next: Vec<u32>,
+}
+
+impl DeltaIndex {
+    fn new(sig: Signature) -> Self {
+        let full = sig.full_blocks;
+        if full == 0 {
+            return Self {
+                sig,
+                bitset: Vec::new(),
+                bit_mask: 0,
+                buckets: Vec::new(),
+                bucket_mask: 0,
+                next: Vec::new(),
+            };
+        }
+        let bits = (full.next_power_of_two().saturating_mul(32)).clamp(2048, 1 << 20);
+        let bit_mask = bits - 1;
+        let mut bitset = vec![0u64; bits / 64];
+        let bucket_count = (full.saturating_mul(2)).next_power_of_two().max(16);
+        let bucket_mask = bucket_count - 1;
+        let mut buckets = vec![u32::MAX; bucket_count];
+        let mut next = vec![u32::MAX; full];
+
+        for i in 0..full {
+            let Some(&entry) = sig.blocks.get(i) else {
+                break;
+            };
+            let h = mix_weak(entry.weak);
+            let b_idx = h & bucket_mask;
+            // Deduplicate identical (weak, strong) blocks so repeated zero or
+            // patterned blocks never cause quadratic chain scans.
+            let mut cursor = buckets.get(b_idx).copied().unwrap_or(u32::MAX);
+            let mut duplicate = false;
+            while cursor != u32::MAX {
+                if let Some(prev) = sig.blocks.get(cursor as usize)
+                    && prev.weak == entry.weak
+                    && prev.strong == entry.strong
+                {
+                    duplicate = true;
+                    break;
+                }
+                cursor = next.get(cursor as usize).copied().unwrap_or(u32::MAX);
+            }
+            if duplicate {
+                continue;
+            }
+            if let (Some(head), Some(link)) = (buckets.get_mut(b_idx), next.get_mut(i)) {
+                *link = *head;
+                *head = i as u32;
+            }
+            let bit = h & bit_mask;
+            if let Some(word) = bitset.get_mut(bit >> 6) {
+                *word |= 1u64 << (bit & 63);
+            }
+        }
+        Self {
+            sig,
+            bitset,
+            bit_mask,
+            buckets,
+            bucket_mask,
+            next,
+        }
+    }
+
+    #[inline]
+    fn scan_bitset(&self, r: &mut RollingHash, out_bytes: &[u8], in_bytes: &[u8]) -> Option<usize> {
+        if self.bitset.is_empty() {
+            return None;
+        }
+        let bitset = self.bitset.as_slice();
+        let mask = self.bit_mask;
+        let mut cur = *r;
+        for (step, (&out_b, &in_b)) in out_bytes.iter().zip(in_bytes).enumerate() {
+            cur.roll(out_b, in_b);
+            let bit = mix_weak(cur.value()) & mask;
+            if let Some(&word) = bitset.get(bit >> 6)
+                && (word & (1u64 << (bit & 63))) != 0
+            {
+                *r = cur;
+                return Some(step + 1);
+            }
+        }
+        *r = cur;
+        None
+    }
+
+    #[inline]
+    fn find_full(&self, weak: u32, block: &[u8], expected_next: Option<u32>) -> Option<u32> {
+        let mut computed_strong: Option<[u8; STRONG_LEN]> = None;
+        if let Some(idx) = expected_next
+            && let Some(entry) = self.sig.blocks.get(idx as usize)
+            && entry.weak == weak
+        {
+            let strong = *computed_strong.get_or_insert_with(|| strong_hash(block));
+            if entry.strong == strong {
+                return Some(idx);
+            }
+        }
+        if self.bitset.is_empty() {
+            return None;
+        }
+        let h = mix_weak(weak);
+        let bit = h & self.bit_mask;
+        let present = self
+            .bitset
+            .get(bit >> 6)
+            .is_some_and(|word| (*word & (1u64 << (bit & 63))) != 0);
+        if !present {
+            return None;
+        }
+        let mut cursor = self
+            .buckets
+            .get(h & self.bucket_mask)
+            .copied()
+            .unwrap_or(u32::MAX);
+        while cursor != u32::MAX {
+            if let Some(entry) = self.sig.blocks.get(cursor as usize)
+                && entry.weak == weak
+            {
+                let strong = *computed_strong.get_or_insert_with(|| strong_hash(block));
+                if entry.strong == strong {
+                    return Some(cursor);
+                }
+            }
+            cursor = self.next.get(cursor as usize).copied().unwrap_or(u32::MAX);
+        }
+        None
+    }
+
+    fn find_tail(&self, tail: &[u8]) -> Option<u32> {
+        if self.sig.tail_len == 0 || tail.len() != self.sig.tail_len {
+            return None;
+        }
+        let entry = self.sig.blocks.get(self.sig.full_blocks)?;
+        if entry.weak == RollingHash::compute(tail).value() && entry.strong == strong_hash(tail) {
+            return Some(self.sig.full_blocks as u32);
+        }
+        None
+    }
+}
+
+struct OpWriter {
+    buf: Vec<u8>,
+    pending_copy: Option<(u32, u32)>,
+}
+
+impl OpWriter {
+    fn new(capacity: usize) -> Self {
+        Self {
+            buf: Vec::with_capacity(capacity),
+            pending_copy: None,
+        }
+    }
+
+    fn flush_copy(&mut self) {
+        if let Some((start, count)) = self.pending_copy.take() {
+            self.buf.push(OP_COPY_BLOCKS);
+            self.buf.extend_from_slice(&start.to_be_bytes());
+            self.buf.extend_from_slice(&count.to_be_bytes());
+        }
+    }
+
+    fn push_copy(&mut self, block_idx: u32) {
+        if let Some((start, count)) = self.pending_copy
+            && start.checked_add(count) == Some(block_idx)
+            && count < u32::MAX
+        {
+            self.pending_copy = Some((start, count + 1));
+            return;
+        }
+        self.flush_copy();
+        self.pending_copy = Some((block_idx, 1));
+    }
+
+    fn push_literal(&mut self, mut bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        self.flush_copy();
+        while !bytes.is_empty() {
+            let take = bytes.len().min(MAX_LITERAL_OP);
+            if let Some((head, rest)) = bytes.split_at_checked(take) {
+                self.buf.push(OP_LITERAL);
+                self.buf
+                    .extend_from_slice(&(head.len() as u32).to_be_bytes());
+                self.buf.extend_from_slice(head);
+                bytes = rest;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn should_flush_chunk(&self) -> bool {
+        self.buf.len() >= TARGET_DELTA_CHUNK
+    }
+
+    fn take_chunk(&mut self) -> Vec<u8> {
+        self.flush_copy();
+        std::mem::take(&mut self.buf)
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        self.flush_copy();
+        self.buf
+    }
+}
+
+/// Encode delta ops and the 32-byte end-to-end SHA-256 of an in-memory source
+/// slice (used for `<= 8 MiB` packed tree batches).
+pub(super) fn encode_slice(source: &[u8], sig: Signature) -> (Vec<u8>, [u8; DIGEST_LEN]) {
+    let mut digest = Context::new(&SHA256);
+    digest.update(source);
+    let final_digest = finish_digest(digest);
+
+    let mut ops = OpWriter::new(256);
+    if sig.is_empty() {
+        ops.push_literal(source);
+        return (ops.finish(), final_digest);
+    }
+
+    let index = DeltaIndex::new(sig);
+    let bs = index.sig.block_size;
+    let mut pos = 0usize;
+    let mut lit_start = 0usize;
+    let mut rolling: Option<RollingHash> = None;
+    let mut expected_next: Option<u32> = None;
+
+    while let Some(window) = source.get(pos..pos + bs) {
+        let r = rolling.get_or_insert_with(|| RollingHash::compute(window));
+        if let Some(blk) = index.find_full(r.value(), window, expected_next) {
+            if let Some(lit) = source.get(lit_start..pos) {
+                ops.push_literal(lit);
+            }
+            ops.push_copy(blk);
+            pos += bs;
+            lit_start = pos;
+            rolling = None;
+            expected_next = blk
+                .checked_add(1)
+                .filter(|&n| (n as usize) < index.sig.full_blocks);
+            continue;
+        }
+        expected_next = None;
+        let max_steps = source.len().saturating_sub(pos + bs);
+        if max_steps > 0
+            && let (Some(out_bytes), Some(in_bytes)) = (
+                source.get(pos..pos + max_steps),
+                source.get(pos + bs..pos + bs + max_steps),
+            )
+        {
+            if let Some(step) = index.scan_bitset(r, out_bytes, in_bytes) {
+                pos += step;
+            } else {
+                pos += max_steps + 1;
+                rolling = None;
+            }
+        } else {
+            pos += 1;
+            rolling = None;
+        }
+    }
+
+    if let Some(tail) = source.get(pos..) {
+        if let Some(tail_blk) = index.find_tail(tail) {
+            if let Some(lit) = source.get(lit_start..pos) {
+                ops.push_literal(lit);
+            }
+            ops.push_copy(tail_blk);
+            lit_start = source.len();
+        }
+        if let Some(lit) = source.get(lit_start..) {
+            ops.push_literal(lit);
+        }
+    }
+    (ops.finish(), final_digest)
+}
+
+/// Stream a chunked Zstd-if-smaller delta stream followed by `raw_len == 0` and
+/// the 32-byte end-to-end SHA-256 digest (bounded memory for arbitrarily large files).
+pub(super) async fn send_stream(
+    file: fs::File,
+    source_size: u64,
+    sig: Signature,
+    writer: &mut (impl AsyncWrite + Unpin),
+) -> Result<u64, TransferError> {
+    struct State {
+        file: fs::File,
+        remaining: u64,
+        index: DeltaIndex,
+        digest: Context,
+        encoder: zstd::bulk::Compressor<'static>,
+        buf: Vec<u8>,
+        valid: usize,
+        pos: usize,
+        lit_start: usize,
+        rolling: Option<RollingHash>,
+        expected_next: Option<u32>,
+        ops: OpWriter,
+        eof_tail: bool,
+        done: bool,
+    }
+
+    impl State {
+        fn flush_chunk(&mut self) -> io::Result<(Vec<u8>, usize)> {
+            let raw = self.ops.take_chunk();
+            let raw_len = raw.len();
+            let wire = compress_delta_chunk(&mut self.encoder, &raw)?;
+            Ok((wire.unwrap_or(raw), raw_len))
+        }
+
+        fn refill(&mut self) -> io::Result<()> {
+            if self.pos > self.lit_start
+                && let Some(lit) = self.buf.get(self.lit_start..self.pos)
+            {
+                self.ops.push_literal(lit);
+            }
+            if self.pos > 0 && self.pos < self.valid {
+                self.buf.copy_within(self.pos..self.valid, 0);
+                self.valid -= self.pos;
+            } else if self.pos >= self.valid {
+                self.valid = 0;
+            }
+            self.pos = 0;
+            self.lit_start = 0;
+            let free = self.buf.len().saturating_sub(self.valid);
+            let to_read = (free as u64).min(self.remaining) as usize;
+            if to_read > 0
+                && let Some(dst) = self.buf.get_mut(self.valid..self.valid + to_read)
+            {
+                self.file.read_exact(dst)?;
+                self.digest.update(dst);
+                self.valid += to_read;
+                self.remaining -= to_read as u64;
+            }
+            Ok(())
+        }
+
+        fn next_chunk(&mut self) -> io::Result<Option<(Vec<u8>, usize)>> {
+            if self.done {
+                return Ok(None);
+            }
+            if self.index.sig.is_empty() {
+                if self.remaining == 0 {
+                    self.done = true;
+                    return Ok(None);
+                }
+                let take = (self.remaining).min(TARGET_DELTA_CHUNK as u64) as usize;
+                let mut raw_lit = vec![0u8; take];
+                self.file.read_exact(&mut raw_lit)?;
+                self.digest.update(&raw_lit);
+                self.remaining -= take as u64;
+                let mut ops = OpWriter::new(take + 8);
+                ops.push_literal(&raw_lit);
+                let raw = ops.finish();
+                let raw_len = raw.len();
+                let wire = compress_delta_chunk(&mut self.encoder, &raw)?;
+                if self.remaining == 0 {
+                    self.done = true;
+                }
+                return Ok(Some((wire.unwrap_or(raw), raw_len)));
+            }
+
+            let bs = self.index.sig.block_size;
+            loop {
+                if self.eof_tail {
+                    if self.lit_start < self.valid {
+                        let budget = TARGET_DELTA_CHUNK.saturating_sub(self.ops.buf.len()).max(1);
+                        let take = (self.valid - self.lit_start).min(budget);
+                        if let Some(lit) = self.buf.get(self.lit_start..self.lit_start + take) {
+                            self.ops.push_literal(lit);
+                        }
+                        self.lit_start += take;
+                        if self.lit_start < self.valid {
+                            return Ok(Some(self.flush_chunk()?));
+                        }
+                    }
+                    self.done = true;
+                    let raw = self.ops.take_chunk();
+                    if raw.is_empty() {
+                        return Ok(None);
+                    }
+                    let raw_len = raw.len();
+                    let wire = compress_delta_chunk(&mut self.encoder, &raw)?;
+                    return Ok(Some((wire.unwrap_or(raw), raw_len)));
+                }
+
+                if self.ops.should_flush_chunk() {
+                    return Ok(Some(self.flush_chunk()?));
+                }
+                if self.valid - self.pos < bs && self.remaining > 0 {
+                    self.refill()?;
+                    if self.ops.should_flush_chunk() {
+                        return Ok(Some(self.flush_chunk()?));
+                    }
+                }
+                let valid_buf = self.buf.get(..self.valid).unwrap_or(&[]);
+                if let Some(window) = valid_buf.get(self.pos..self.pos + bs) {
+                    let r = self
+                        .rolling
+                        .get_or_insert_with(|| RollingHash::compute(window));
+                    if let Some(blk) = self.index.find_full(r.value(), window, self.expected_next) {
+                        if self.pos > self.lit_start
+                            && let Some(lit) = valid_buf.get(self.lit_start..self.pos)
+                        {
+                            self.ops.push_literal(lit);
+                        }
+                        self.ops.push_copy(blk);
+                        self.pos += bs;
+                        self.lit_start = self.pos;
+                        self.rolling = None;
+                        self.expected_next = blk
+                            .checked_add(1)
+                            .filter(|&n| (n as usize) < self.index.sig.full_blocks);
+                        if self.ops.should_flush_chunk() {
+                            return Ok(Some(self.flush_chunk()?));
+                        }
+                    } else {
+                        self.expected_next = None;
+                        let lit_budget = TARGET_DELTA_CHUNK
+                            .saturating_sub(self.ops.buf.len() + (self.pos - self.lit_start))
+                            .max(1);
+                        let avail_steps = self.valid.saturating_sub(self.pos + bs);
+                        let max_steps = avail_steps.min(lit_budget);
+                        if max_steps > 0
+                            && let (Some(out_bytes), Some(in_bytes)) = (
+                                valid_buf.get(self.pos..self.pos + max_steps),
+                                valid_buf.get(self.pos + bs..self.pos + bs + max_steps),
+                            )
+                        {
+                            if let Some(step) = self.index.scan_bitset(r, out_bytes, in_bytes) {
+                                self.pos += step;
+                            } else {
+                                self.pos += max_steps;
+                                if max_steps == avail_steps {
+                                    self.pos += 1;
+                                    self.rolling = None;
+                                }
+                            }
+                        } else {
+                            self.pos += 1;
+                            self.rolling = None;
+                        }
+                        if self.ops.buf.len() + (self.pos - self.lit_start) >= TARGET_DELTA_CHUNK {
+                            if let Some(lit) = self.buf.get(self.lit_start..self.pos) {
+                                self.ops.push_literal(lit);
+                            }
+                            self.lit_start = self.pos;
+                            return Ok(Some(self.flush_chunk()?));
+                        }
+                    }
+                    continue;
+                }
+                // EOF: check optional final partial tail block, then emit any
+                // remaining literal bytes in bounded <= TARGET_DELTA_CHUNK pieces.
+                if self.remaining == 0 {
+                    if let Some(tail) = valid_buf.get(self.pos..self.valid)
+                        && let Some(tail_blk) = self.index.find_tail(tail)
+                    {
+                        if self.pos > self.lit_start
+                            && let Some(lit) = valid_buf.get(self.lit_start..self.pos)
+                        {
+                            self.ops.push_literal(lit);
+                        }
+                        self.ops.push_copy(tail_blk);
+                        self.pos = self.valid;
+                        self.lit_start = self.valid;
+                    }
+                    self.eof_tail = true;
+                }
+            }
+        }
+    }
+
+    let bs = sig.block_size;
+    let buf_cap = if sig.is_empty() {
+        0
+    } else {
+        bs.saturating_mul(4).max(COPY_BUFFER)
+    };
+    let mut state = State {
+        file,
+        remaining: source_size,
+        index: DeltaIndex::new(sig),
+        digest: Context::new(&SHA256),
+        encoder: zstd::bulk::Compressor::new(1)?,
+        buf: vec![0u8; buf_cap],
+        valid: 0,
+        pos: 0,
+        lit_start: 0,
+        rolling: None,
+        expected_next: None,
+        ops: OpWriter::new(256),
+        eof_tail: false,
+        done: false,
+    };
+
+    let mut payload_bytes = 0u64;
+    loop {
+        let chunk;
+        (state, chunk) = tokio::task::spawn_blocking(move || {
+            let chunk = state.next_chunk()?;
+            Ok::<_, io::Error>((state, chunk))
+        })
+        .await
+        .map_err(io::Error::other)??;
+        let Some((wire, raw_len)) = chunk else {
+            break;
+        };
+        writer.write_u32(raw_len as u32).await?;
+        writer.write_u32(wire.len() as u32).await?;
+        writer.write_all(&wire).await?;
+        payload_bytes += wire.len() as u64;
+    }
+    let final_digest = finish_digest(state.digest);
+    writer.write_u32(0).await?;
+    writer.write_all(&final_digest).await?;
+    Ok(payload_bytes)
+}
+
+fn compress_delta_chunk(
+    encoder: &mut zstd::bulk::Compressor<'_>,
+    raw: &[u8],
+) -> io::Result<Option<Vec<u8>>> {
+    if raw.len() < 128 {
+        return Ok(None);
+    }
+    // Skip compressing incompressible literal runs quickly.
+    if let Some(sample) = raw.get(..16 * 1024)
+        && block::compress(encoder, sample)?.is_none()
+    {
+        return Ok(None);
+    }
+    block::compress(encoder, raw)
+}
+
+/// Returns true if `ops` contains at least one `OP_COPY_BLOCKS` instruction.
+pub(super) fn ops_reference_basis(mut ops: &[u8]) -> bool {
+    while let Ok(tag_slice) = take_bytes(&mut ops, 1) {
+        let Some(&tag) = tag_slice.first() else {
+            return false;
+        };
+        match tag {
+            OP_COPY_BLOCKS => return true,
+            OP_LITERAL => {
+                let Ok(len_bytes) = take_bytes(&mut ops, 4) else {
+                    return true;
+                };
+                let Ok(len) = read_u32_be(len_bytes, 0) else {
+                    return true;
+                };
+                if take_bytes(&mut ops, len as usize).is_err() {
+                    return true;
+                }
+            }
+            _ => return true,
+        }
+    }
+    false
+}
+
+/// Apply delta ops in memory against an optional open basis file (used for
+/// `<= 8 MiB` packed tree batches). Verifies bounds, length, and SHA-256.
+pub(super) fn apply_buffered(
+    mut ops: &[u8],
+    sig: &Signature,
+    mut basis: Option<&mut fs::File>,
+    expected_size: u64,
+    expected_digest: &[u8; DIGEST_LEN],
+) -> files::Result<Vec<u8>> {
+    let target_len = usize::try_from(expected_size)
+        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+    let mut out = Vec::with_capacity(target_len);
+    let mut digest = Context::new(&SHA256);
+    let mut basis_pos: Option<u64> = None;
+
+    while !ops.is_empty() {
+        let tag = take_bytes(&mut ops, 1)?
+            .first()
+            .copied()
+            .ok_or(Error::BadRequest("Truncated delta opcode"))?;
+        match tag {
+            OP_COPY_BLOCKS => {
+                let args = take_bytes(&mut ops, 8)?;
+                let start = read_u32_be(args, 0)?;
+                let count = read_u32_be(args, 4)?;
+                let (offset, len) = sig.block_range(start, count)?;
+                let new_len = (out.len() as u64)
+                    .checked_add(len)
+                    .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
+                if new_len > expected_size {
+                    return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
+                }
+                let basis_file = basis
+                    .as_deref_mut()
+                    .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
+                if basis_pos != Some(offset) {
+                    basis_file.seek(SeekFrom::Start(offset))?;
+                }
+                let start_pos = out.len();
+                out.resize(start_pos + len as usize, 0);
+                let dst = out
+                    .get_mut(start_pos..)
+                    .ok_or_else(|| Error::Internal("Delta output buffer unavailable".into()))?;
+                basis_file.read_exact(dst)?;
+                digest.update(dst);
+                basis_pos = Some(offset + len);
+            }
+            OP_LITERAL => {
+                let len = read_u32_be(take_bytes(&mut ops, 4)?, 0)? as usize;
+                if len == 0 || len > MAX_LITERAL_OP {
+                    return Err(Error::BadRequest("Invalid delta literal length"));
+                }
+                let new_len = (out.len() as u64)
+                    .checked_add(len as u64)
+                    .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
+                if new_len > expected_size {
+                    return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
+                }
+                let lit = take_bytes(&mut ops, len)?;
+                out.extend_from_slice(lit);
+                digest.update(lit);
+            }
+            _ => return Err(Error::BadRequest("Unknown delta opcode")),
+        }
+    }
+
+    if out.len() as u64 != expected_size {
+        return Err(Error::BadRequest("Reconstructed file length mismatch"));
+    }
+    if &finish_digest(digest) != expected_digest {
+        return Err(Error::BadRequest("Reconstructed file digest mismatch"));
+    }
+    Ok(out)
+}
+
+/// Stream-apply chunked delta frames from `io` directly into `stage`, verifying
+/// block bounds, exact output length, and streaming 32-byte SHA-256.
+pub(super) async fn apply_stream(
+    io: &mut (impl AsyncRead + Unpin),
+    stage: &mut Upload,
+    sig: &Signature,
+    mut basis: Option<fs::File>,
+    expected_size: u64,
+) -> files::Result<(u64, Option<fs::File>)> {
+    let mut decompressor: Option<zstd::bulk::Decompressor<'static>> = None;
+    let mut copy_buf: Vec<u8> = Vec::new();
+    let mut digest = Context::new(&SHA256);
+    let mut written = 0u64;
+    let mut payload_bytes = 0u64;
+    let mut basis_pos: Option<u64> = None;
+
+    loop {
+        let raw_len = io.read_u32().await? as usize;
+        if raw_len == 0 {
+            break;
+        }
+        if raw_len > MAX_DELTA_RAW_CHUNK {
+            return Err(Error::BadRequest("Delta chunk exceeds maximum size"));
+        }
+        let wire_len = io.read_u32().await? as usize;
+        if wire_len == 0 || wire_len > raw_len {
+            return Err(Error::BadRequest("Invalid delta chunk wire length"));
+        }
+        let mut wire = vec![0u8; wire_len];
+        io.read_exact(&mut wire).await?;
+        payload_bytes += wire_len as u64;
+
+        let decoded = if wire_len == raw_len {
+            wire
+        } else {
+            let mut dec = decompressor.take();
+            let (out, returned) = tokio::task::spawn_blocking(move || {
+                let d = match &mut dec {
+                    Some(d) => d,
+                    None => dec.insert(zstd::bulk::Decompressor::new()?),
+                };
+                let bytes = d.decompress(&wire, raw_len)?;
+                Ok::<_, io::Error>((bytes, dec))
+            })
+            .await
+            .map_err(io::Error::other)??;
+            decompressor = returned;
+            if out.len() != raw_len {
+                return Err(Error::BadRequest("Incorrect delta chunk decoded length"));
+            }
+            out
+        };
+
+        let mut ops = decoded.as_slice();
+        while !ops.is_empty() {
+            let tag = take_bytes(&mut ops, 1)?
+                .first()
+                .copied()
+                .ok_or(Error::BadRequest("Truncated delta opcode"))?;
+            match tag {
+                OP_COPY_BLOCKS => {
+                    let args = take_bytes(&mut ops, 8)?;
+                    let start = read_u32_be(args, 0)?;
+                    let count = read_u32_be(args, 4)?;
+                    let (offset, mut left) = sig.block_range(start, count)?;
+                    let new_written = written
+                        .checked_add(left)
+                        .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
+                    if new_written > expected_size {
+                        return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
+                    }
+                    let mut basis_file = basis
+                        .take()
+                        .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
+                    let mut cur_off = offset;
+                    let mut cur_pos = basis_pos;
+                    while left > 0 {
+                        let step = left.min(TARGET_DELTA_CHUNK as u64) as usize;
+                        let mut buf = std::mem::take(&mut copy_buf);
+                        let (returned_file, returned_buf, returned_digest) =
+                            tokio::task::spawn_blocking(move || {
+                                if cur_pos != Some(cur_off) {
+                                    basis_file.seek(SeekFrom::Start(cur_off))?;
+                                }
+                                if buf.len() < step {
+                                    buf.resize(step, 0);
+                                }
+                                let dst = buf.get_mut(..step).ok_or_else(|| {
+                                    io::Error::other("Delta copy buffer unavailable")
+                                })?;
+                                basis_file.read_exact(dst)?;
+                                digest.update(dst);
+                                Ok::<_, io::Error>((basis_file, buf, digest))
+                            })
+                            .await
+                            .map_err(io::Error::other)??;
+                        basis_file = returned_file;
+                        copy_buf = returned_buf;
+                        digest = returned_digest;
+                        let chunk = copy_buf.get(..step).ok_or_else(|| {
+                            Error::Internal("Delta copy buffer unavailable".into())
+                        })?;
+                        stage.write(chunk).await?;
+                        cur_off += step as u64;
+                        cur_pos = Some(cur_off);
+                        written += step as u64;
+                        left -= step as u64;
+                    }
+                    basis = Some(basis_file);
+                    basis_pos = cur_pos;
+                }
+                OP_LITERAL => {
+                    let len = read_u32_be(take_bytes(&mut ops, 4)?, 0)? as usize;
+                    if len == 0 || len > MAX_LITERAL_OP {
+                        return Err(Error::BadRequest("Invalid delta literal length"));
+                    }
+                    let new_written = written
+                        .checked_add(len as u64)
+                        .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
+                    if new_written > expected_size {
+                        return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
+                    }
+                    let lit = take_bytes(&mut ops, len)?;
+                    digest.update(lit);
+                    stage.write(lit).await?;
+                    written += len as u64;
+                }
+                _ => return Err(Error::BadRequest("Unknown delta opcode")),
+            }
+        }
+    }
+
+    let mut expected_digest = [0u8; DIGEST_LEN];
+    io.read_exact(&mut expected_digest).await?;
+    if written != expected_size {
+        return Err(Error::BadRequest("Reconstructed file length mismatch"));
+    }
+    if finish_digest(digest) != expected_digest {
+        return Err(Error::BadRequest("Reconstructed file digest mismatch"));
+    }
+    Ok((payload_bytes, basis))
+}
+
+/// Convenience helper for computing a basis signature on a blocking worker.
+pub(super) async fn compute_signature_blocking(
+    mut basis: fs::File,
+    basis_size: u64,
+    expected_version: Option<FileVersion>,
+) -> files::Result<(fs::File, Signature, Vec<u8>)> {
+    tokio::task::spawn_blocking(move || {
+        basis.seek(SeekFrom::Start(0))?;
+        let sig = Signature::from_reader(&mut basis, basis_size)?;
+        if let Some(version) = expected_version {
+            verify_version(version, &basis.metadata()?)?;
+        }
+        let mut raw = Vec::with_capacity(SIG_HEADER_BYTES + sig.blocks.len() * ENTRY_BYTES);
+        sig.encode_into(&mut raw);
+        Ok::<_, Error>((basis, sig, raw))
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn rolling_hash_matches_direct_compute_across_block_sizes() {
+        let mut data = vec![0u8; 200_000];
+        for (i, b) in data.iter_mut().enumerate() {
+            *b = ((i.wrapping_mul(131) ^ (i >> 3)) & 0xff) as u8;
+        }
+        for bs in [1024usize, 4096, 8192, 65536] {
+            let mut r = RollingHash::compute(&data[..bs]);
+            for pos in 0..4096 {
+                let direct = RollingHash::compute(&data[pos..pos + bs]);
+                assert_eq!(r.value(), direct.value(), "mismatch at bs={bs} pos={pos}");
+                r.roll(data[pos], data[pos + bs]);
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_eligibility_and_block_sizing_stay_bounded() {
+        assert!(!eligible(0, 4096));
+        assert!(!eligible(4096, 0));
+        assert!(!eligible(4095, 4095));
+        assert!(eligible(4096, 4096));
+        // Huge basis with tiny target rejects reuse (signature exceeds cost gate).
+        assert!(!eligible(16 * 1024, 100 * 1024 * 1024));
+        // Multi-GiB files stay strictly capped at MAX_BLOCKS entries (<= 768 KiB).
+        for size in [
+            4096u64,
+            1024 * 1024,
+            32 * 1024 * 1024,
+            1024 * 1024 * 1024,
+            32 * 1024 * 1024 * 1024,
+        ] {
+            let bs = block_size(size).unwrap() as u64;
+            assert!(size.div_ceil(bs) <= MAX_BLOCKS as u64);
+            assert!(sig_raw_size(size).unwrap() as usize <= MAX_SIG_FRAME);
+        }
+    }
+
+    fn deterministic_bytes(len: usize, seed: u8) -> Vec<u8> {
+        let mut out = vec![0u8; len];
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15 ^ u64::from(seed);
+        for b in &mut out {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            *b = (state >> 56) as u8;
+        }
+        out
+    }
+
+    #[test]
+    fn slice_round_trip_covers_edits_prepend_append_scattered_touch_and_replace() {
+        let dir = tempfile::tempdir().unwrap();
+        let basis_path = dir.path().join("basis");
+        // Non-power-of-two size exercises partial tail block matching too.
+        let base = deterministic_bytes(512 * 1024 + 333, 1);
+        fs::write(&basis_path, &base).unwrap();
+
+        let mut edit_mid = base.clone();
+        for b in &mut edit_mid[256 * 1024..256 * 1024 + 4096] {
+            *b ^= 0x5A;
+        }
+        let mut prepend = Vec::with_capacity(base.len() + 1);
+        prepend.push(0x42);
+        prepend.extend_from_slice(&base);
+
+        let mut append = base.clone();
+        append.extend_from_slice(&deterministic_bytes(4096, 2));
+
+        let mut scattered = base.clone();
+        for i in 1..9 {
+            let off = i * (base.len() / 10);
+            for b in &mut scattered[off..off + 512] {
+                *b ^= 0xA5;
+            }
+        }
+
+        let replace = deterministic_bytes(base.len(), 9);
+        let zeros = vec![0u8; 256 * 1024 + 77];
+
+        for (label, basis_data, target_data, expect_small) in [
+            ("touch_mtime", &base, &base, true),
+            ("edit_mid", &base, &edit_mid, true),
+            ("prepend_1b", &base, &prepend, true),
+            ("append_4k", &base, &append, true),
+            ("scattered", &base, &scattered, true),
+            ("full_replace", &base, &replace, false),
+            ("all_zeros", &zeros, &zeros, true),
+        ] {
+            fs::write(&basis_path, basis_data).unwrap();
+            let mut cursor = Cursor::new(basis_data.as_slice());
+            let sig = Signature::from_reader(&mut cursor, basis_data.len() as u64).unwrap();
+            let mut raw_sig = Vec::new();
+            sig.encode_into(&mut raw_sig);
+            let mut raw_slice = raw_sig.as_slice();
+            let decoded_sig = Signature::decode_from(&mut raw_slice).unwrap();
+            assert!(raw_slice.is_empty());
+
+            let (ops, digest) = encode_slice(target_data, decoded_sig.clone());
+            if expect_small {
+                assert!(
+                    ops.len() < target_data.len() / 4,
+                    "{label}: expected compact delta, got {} vs {} bytes",
+                    ops.len(),
+                    target_data.len()
+                );
+            }
+            let mut basis_file = fs::File::open(&basis_path).unwrap();
+            let rebuilt = apply_buffered(
+                &ops,
+                &decoded_sig,
+                Some(&mut basis_file),
+                target_data.len() as u64,
+                &digest,
+            )
+            .unwrap();
+            assert_eq!(rebuilt, *target_data, "mismatch on {label}");
+        }
+    }
+
+    #[test]
+    fn empty_signature_falls_back_to_literals_and_rejects_copy_ops() {
+        let target = deterministic_bytes(16 * 1024, 3);
+        let (ops, digest) = encode_slice(&target, Signature::empty());
+        let rebuilt = apply_buffered(
+            &ops,
+            &Signature::empty(),
+            None,
+            target.len() as u64,
+            &digest,
+        )
+        .unwrap();
+        assert_eq!(rebuilt, target);
+
+        // Forged CopyBlocks against an empty signature must fail closed.
+        let mut forged = vec![OP_COPY_BLOCKS];
+        forged.extend_from_slice(&0u32.to_be_bytes());
+        forged.extend_from_slice(&1u32.to_be_bytes());
+        assert!(
+            apply_buffered(
+                &forged,
+                &Signature::empty(),
+                None,
+                target.len() as u64,
+                &digest
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn apply_buffered_rejects_oob_refs_bad_opcodes_length_and_digest_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let basis_path = dir.path().join("basis");
+        let base = deterministic_bytes(16 * 1024, 4);
+        fs::write(&basis_path, &base).unwrap();
+        let sig =
+            Signature::from_reader(&mut Cursor::new(base.as_slice()), base.len() as u64).unwrap();
+        let (ops, mut digest) = encode_slice(&base, sig.clone());
+
+        // 1. Corrupt digest
+        digest[0] ^= 0xff;
+        let mut bf = fs::File::open(&basis_path).unwrap();
+        assert!(apply_buffered(&ops, &sig, Some(&mut bf), base.len() as u64, &digest).is_err());
+        digest[0] ^= 0xff;
+
+        // 2. Wrong expected length
+        assert!(apply_buffered(&ops, &sig, Some(&mut bf), base.len() as u64 + 1, &digest).is_err());
+
+        // 3. Out-of-bounds block index
+        let mut oob = vec![OP_COPY_BLOCKS];
+        oob.extend_from_slice(&(sig.blocks.len() as u32).to_be_bytes());
+        oob.extend_from_slice(&1u32.to_be_bytes());
+        assert!(apply_buffered(&oob, &sig, Some(&mut bf), base.len() as u64, &digest).is_err());
+
+        // 4. Zero block count
+        let mut zero_cnt = vec![OP_COPY_BLOCKS];
+        zero_cnt.extend_from_slice(&0u32.to_be_bytes());
+        zero_cnt.extend_from_slice(&0u32.to_be_bytes());
+        assert!(
+            apply_buffered(&zero_cnt, &sig, Some(&mut bf), base.len() as u64, &digest).is_err()
+        );
+
+        // 5. Unknown opcode
+        assert!(apply_buffered(&[0x99], &sig, Some(&mut bf), base.len() as u64, &digest).is_err());
+    }
+
+    #[tokio::test]
+    async fn streaming_round_trip_matches_across_multi_chunk_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let basis_path = dir.path().join("basis");
+        let source_path = dir.path().join("source");
+        let dest_path = dir.path().join("dest");
+
+        let base = deterministic_bytes(2 * 1024 * 1024 + 513, 7);
+        let mut edited = Vec::with_capacity(base.len() + 1);
+        edited.push(0x7f);
+        edited.extend_from_slice(&base);
+        edited[1024 * 1024..1024 * 1024 + 4096].fill(0x33);
+
+        fs::write(&basis_path, &base).unwrap();
+        fs::write(&source_path, &edited).unwrap();
+        fs::write(&dest_path, &base).unwrap();
+
+        let (basis_file, sig, raw_sig) = compute_signature_blocking(
+            fs::File::open(&basis_path).unwrap(),
+            base.len() as u64,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut slice = raw_sig.as_slice();
+        let peer_sig = Signature::decode_from(&mut slice).unwrap();
+
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let target_len = edited.len() as u64;
+        let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
+            .await
+            .unwrap();
+        let mut stage = dest.stage(None).await.unwrap();
+
+        let (sent_bytes, applied) = tokio::join!(
+            send_stream(src_file, target_len, peer_sig, &mut sender_io),
+            apply_stream(
+                &mut receiver_io,
+                &mut stage,
+                &sig,
+                Some(basis_file),
+                target_len
+            ),
+        );
+        let sent_bytes = sent_bytes.unwrap();
+        let (recv_bytes, _) = applied.unwrap();
+        assert_eq!(sent_bytes, recv_bytes);
+        assert!(
+            sent_bytes < 64 * 1024,
+            "expected compact streaming delta, sent {sent_bytes} bytes"
+        );
+        stage.finish(None).await.unwrap();
+        assert_eq!(fs::read(&dest_path).unwrap(), edited);
+    }
+
+    #[tokio::test]
+    async fn streaming_round_trip_handles_full_replace_incompressible_multi_chunk() {
+        let dir = tempfile::tempdir().unwrap();
+        let basis_path = dir.path().join("basis");
+        let source_path = dir.path().join("source");
+        let dest_path = dir.path().join("dest");
+
+        let base = deterministic_bytes(3 * 1024 * 1024 + 777, 11);
+        let replacement = deterministic_bytes(3 * 1024 * 1024 + 999, 29);
+
+        fs::write(&basis_path, &base).unwrap();
+        fs::write(&source_path, &replacement).unwrap();
+        fs::write(&dest_path, &base).unwrap();
+
+        let (basis_file, sig, raw_sig) = compute_signature_blocking(
+            fs::File::open(&basis_path).unwrap(),
+            base.len() as u64,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut slice = raw_sig.as_slice();
+        let peer_sig = Signature::decode_from(&mut slice).unwrap();
+
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let target_len = replacement.len() as u64;
+        let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
+            .await
+            .unwrap();
+        let mut stage = dest.stage(None).await.unwrap();
+
+        let (sent_bytes, applied) = tokio::join!(
+            send_stream(src_file, target_len, peer_sig, &mut sender_io),
+            apply_stream(
+                &mut receiver_io,
+                &mut stage,
+                &sig,
+                Some(basis_file),
+                target_len
+            ),
+        );
+        let sent_bytes = sent_bytes.unwrap();
+        let (recv_bytes, _) = applied.unwrap();
+        assert_eq!(sent_bytes, recv_bytes);
+        stage.finish(None).await.unwrap();
+        assert_eq!(fs::read(&dest_path).unwrap(), replacement);
+    }
+
+    #[tokio::test]
+    async fn signature_frame_round_trip_and_failure_propagation() {
+        let data = deterministic_bytes(256 * 1024, 5);
+        let sig =
+            Signature::from_reader(&mut Cursor::new(data.as_slice()), data.len() as u64).unwrap();
+        let mut raw = Vec::new();
+        sig.encode_into(&mut raw);
+
+        let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let (w_res, r_res) = tokio::join!(
+            write_signature_frame(&mut writer, &raw),
+            read_signature_frame(&mut reader),
+        );
+        w_res.unwrap();
+        assert_eq!(r_res.unwrap(), raw);
+
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let err = Error::PreconditionFailed(crate::node::files::Conflict::VersionMismatch);
+        let (w_res, r_res) = tokio::join!(
+            write_signature_failure(&mut writer, err.details().1.into()),
+            read_signature_frame(&mut reader),
+        );
+        w_res.unwrap();
+        assert!(matches!(
+            r_res,
+            Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")
+        ));
+    }
+}

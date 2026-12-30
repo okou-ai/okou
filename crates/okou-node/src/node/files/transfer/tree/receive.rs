@@ -1,11 +1,13 @@
 use super::{
     Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats, TransferError,
-    block, check_location, check_name, data_batches, files, frame, more_frames, native, stream,
+    block, check_location, check_name, data_batches, delta, files, frame, more_frames, native,
+    stream,
 };
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
-    Destination, FileAttributes, Offer, Plan, Stamp, Upload, verify_version,
+    Destination, FileAttributes, Offer, Plan, Stamp, Upload, can_reuse_basis, open_basis,
+    verify_version,
 };
 use bytes::Bytes;
 use futures_util::future::join_all;
@@ -608,9 +610,14 @@ impl Target {
         Ok(Self { entry, directory })
     }
 
-    fn file_in(dest: Destination, parent: FileParent, offer: Offer) -> files::Result<PreparedFile> {
+    fn file_in(
+        dest: Destination,
+        parent: FileParent,
+        offer: Offer,
+        allow_reuse: bool,
+    ) -> files::Result<PreparedFile> {
         let dest = dest.regular_file()?;
-        let decision = offer.stamp.plan(dest.existing.as_ref().map(Stamp::from));
+        let mut decision = offer.stamp.plan(dest.existing.as_ref().map(Stamp::from));
         let attrs = offer.attributes()?;
         if decision == Plan::Skip {
             let existing = dest
@@ -620,6 +627,12 @@ impl Target {
                 path: dest.path,
                 existing: FileVersion::from(&existing),
             });
+        }
+        if decision == Plan::Copy
+            && allow_reuse
+            && can_reuse_basis(offer.stamp.size, dest.existing.as_ref())
+        {
+            decision = Plan::Reuse;
         }
         Ok(PreparedFile::Active {
             path: dest.path,
@@ -682,6 +695,73 @@ struct CopyFile {
     existing: Option<Stat>,
     attrs: FileAttributes,
     size: u64,
+    reuse: bool,
+}
+
+fn open_basis_sync(path: &Path, old: &Stat) -> files::Result<Option<fs::File>> {
+    use rustix::fs::{CWD, Mode, OFlags, openat};
+    match openat(
+        CWD,
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => {
+            let file = fs::File::from(fd);
+            verify_version(old, &file.metadata()?)?;
+            Ok(Some(file))
+        }
+        Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM) => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+async fn stage_single_file(
+    file: &CopyFile,
+    fits_single: bool,
+    open_dirs: &Arc<AtomicUsize>,
+) -> files::Result<(Upload, Option<Arc<DeferredDir>>, bool)> {
+    let (dest, deferred_parent, deferred_target) = match &file.parent {
+        FileParent::RootParent(directory) => (
+            Destination {
+                path: file.path.clone(),
+                existing: file.existing,
+                directory: directory.clone(),
+            },
+            None,
+            false,
+        ),
+        FileParent::Dir(parent) => {
+            let open = open_dirs.clone();
+            let dir = parent.clone();
+            let (directory, deferred_target) = if fits_single {
+                let directory =
+                    native::run_change(move |cancelled| dir.materialize(cancelled, &open)).await?;
+                (directory, false)
+            } else if parent.is_existing() {
+                let directory =
+                    native::run_change(move |cancelled| dir.open_leaf_existing(cancelled, &open))
+                        .await?;
+                (directory, false)
+            } else {
+                let directory =
+                    native::run_change(move |cancelled| dir.staging_anchor(cancelled, &open))
+                        .await?;
+                (directory, true)
+            };
+            (
+                Destination {
+                    path: file.path.clone(),
+                    existing: file.existing,
+                    directory,
+                },
+                Some(parent.clone()),
+                deferred_target,
+            )
+        }
+    };
+    let stage = dest.stage(None).await?;
+    Ok((stage, deferred_parent, deferred_target))
 }
 
 struct SkippedLink {
@@ -862,6 +942,7 @@ impl Tree {
         batch: &mut Prepared,
         open_dirs: &AtomicUsize,
         directory_limit: usize,
+        allow_reuse: bool,
         cancelled: &CancellationToken,
     ) -> files::Result<()> {
         let mut frame = frame.into_iter().peekable();
@@ -1010,7 +1091,7 @@ impl Tree {
                         let parent = FileParent::RootParent(root.entry.directory.clone());
                         batch
                             .files
-                            .push(Target::file_in(root.entry, parent, offer)?);
+                            .push(Target::file_in(root.entry, parent, offer, allow_reuse)?);
                         continue;
                     }
                     let path = self.child_path(name)?;
@@ -1023,8 +1104,12 @@ impl Tree {
                     let file = if let Some(pinned) = parent_dir.initial() {
                         let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
                         let dest = Destination::inspect_in(path, parent_wd)?;
-                        let file =
-                            Target::file_in(dest, FileParent::Dir(parent_dir.clone()), offer)?;
+                        let file = Target::file_in(
+                            dest,
+                            FileParent::Dir(parent_dir.clone()),
+                            offer,
+                            allow_reuse,
+                        )?;
                         // Consecutive skips inspect the same pinned directory. Check its
                         // location before leaving this run or making any active request.
                         if !matches!(file, PreparedFile::Skip { .. })
@@ -1038,7 +1123,7 @@ impl Tree {
                         if matches!(
                             file,
                             PreparedFile::Active {
-                                decision: Plan::Copy,
+                                decision: Plan::Copy | Plan::Reuse,
                                 ..
                             }
                         ) {
@@ -1078,6 +1163,7 @@ struct ReceiveContext<'a> {
     caches: Option<&'a super::Caches>,
     directory_limit: usize,
     open_dirs: &'a Arc<AtomicUsize>,
+    allow_reuse: bool,
 }
 
 impl Prepared {
@@ -1091,8 +1177,8 @@ impl Prepared {
             else {
                 continue;
             };
-            // A comparison may still turn into a skip. Check only confirmed copies.
-            if *decision == Plan::Copy
+            // A comparison may still turn into a skip. Check only confirmed copies/reuses.
+            if matches!(*decision, Plan::Copy | Plan::Reuse)
                 && let Some(old) = existing
             {
                 if old.st_mode & 0o222 == 0 {
@@ -1107,6 +1193,7 @@ impl Prepared {
             match decision {
                 Plan::Copy => requests.copy.push(index),
                 Plan::Compare => requests.compare.push(index),
+                Plan::Reuse => requests.reuse.push(index),
                 Plan::Skip => {}
             }
         }
@@ -1141,6 +1228,7 @@ impl Prepared {
                             existing,
                             attrs,
                             size,
+                            reuse: decision == Plan::Reuse,
                         });
                     }
                 }
@@ -1273,6 +1361,7 @@ impl Prepared {
             if let PreparedFile::Active {
                 path,
                 existing,
+                size,
                 decision,
                 ..
             } = file
@@ -1280,18 +1369,20 @@ impl Prepared {
             {
                 let mut hash = [0; 32];
                 io.read_exact(&mut hash).await?;
-                comparisons.push((path.as_path(), existing.as_ref(), decision, hash));
+                comparisons.push((path.as_path(), existing.as_ref(), *size, decision, hash));
             }
         }
         if !comparisons.is_empty() {
             stats.comparison_batches += 1;
-            for (path, existing, decision, hash) in comparisons {
+            for (path, existing, size, decision, hash) in comparisons {
                 let local =
                     stream::scan_while_connected(io, stream::destination_digest(path, existing))
                         .await?;
                 // A missing or unreadable basis requires a staged copy.
                 *decision = if local == Some(hash) {
                     Plan::Skip
+                } else if local.is_some() && ctx.allow_reuse && can_reuse_basis(size, existing) {
+                    Plan::Reuse
                 } else {
                     Plan::Copy
                 };
@@ -1307,6 +1398,7 @@ impl Prepared {
         while let Some(batch) = batches.next() {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
+            let has_reuse = batch.iter().any(|file| file.reuse);
             let fits_single = match batch.first() {
                 Some(file) if count == 1 && !block::packed(size) => {
                     let unopened = match &file.parent {
@@ -1317,78 +1409,207 @@ impl Prepared {
                 }
                 _ => false,
             };
-            let pending =
-                if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES) {
-                    let file = batch
-                        .into_iter()
-                        .next()
-                        .ok_or(Error::BadRequest("Missing tree file"))?;
-                    let (dest, deferred_parent, deferred_target) = match file.parent {
-                        FileParent::RootParent(directory) => (
-                            Destination {
-                                path: file.path,
-                                existing: file.existing,
-                                directory,
-                            },
-                            None,
-                            false,
-                        ),
-                        FileParent::Dir(parent) => {
-                            let open = open_dirs.clone();
-                            let dir = parent.clone();
-                            let (directory, deferred_target) = if fits_single {
-                                let directory = native::run_change(move |cancelled| {
-                                    dir.materialize(cancelled, &open)
-                                })
+            let pending = if has_reuse && size > super::MAX_BYTES {
+                let file = batch
+                    .into_iter()
+                    .next()
+                    .ok_or(Error::BadRequest("Missing tree file"))?;
+                let old = file
+                    .existing
+                    .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                let sig_path = file.path.clone();
+                let prepared = stream::scan_while_connected(io, async {
+                    let result = async {
+                        match open_basis(&sig_path, &old).await? {
+                            Some(basis_file) => {
+                                let (basis, sig, raw) = delta::compute_signature_blocking(
+                                    basis_file.into_std().await,
+                                    old.st_size as u64,
+                                    Some(FileVersion::from(&old)),
+                                )
                                 .await?;
-                                (directory, false)
-                            } else if parent.is_existing() {
-                                let directory = native::run_change(move |cancelled| {
-                                    dir.open_leaf_existing(cancelled, &open)
-                                })
-                                .await?;
-                                (directory, false)
-                            } else {
-                                let directory = native::run_change(move |cancelled| {
-                                    dir.staging_anchor(cancelled, &open)
-                                })
-                                .await?;
-                                (directory, true)
-                            };
-                            (
-                                Destination {
-                                    path: file.path,
-                                    existing: file.existing,
-                                    directory,
-                                },
-                                Some(parent),
-                                deferred_target,
-                            )
+                                Ok::<_, Error>((Some(basis), sig, raw))
+                            }
+                            None => {
+                                let sig = delta::Signature::empty();
+                                let mut raw = Vec::new();
+                                sig.encode_into(&mut raw);
+                                Ok((None, sig, raw))
+                            }
                         }
-                    };
-                    let mut stage = dest.stage(None).await?;
-                    stats.payload_bytes += stream::read_data(io, &mut stage, file.size).await?;
-                    Pending::Single(
-                        Box::new(stage),
-                        file.attrs,
-                        deferred_parent,
-                        deferred_target,
-                    )
-                } else {
-                    let (mut data, encoded_len) = match prefetched.take() {
-                        Some(block) => block,
-                        None => decoder.read(io, size as usize).await?,
-                    };
-                    stats.payload_bytes += encoded_len;
-                    let files = batch
-                        .into_iter()
-                        .map(|file| {
-                            let bytes = data.split_to(file.size as usize);
-                            (file, bytes)
-                        })
-                        .collect();
-                    Pending::Buffered(files)
+                    }
+                    .await;
+                    Ok(result)
+                })
+                .await?;
+                let (basis, sig, raw_sig) = match prepared {
+                    Ok(prepared) => prepared,
+                    Err(err) => {
+                        let _ = delta::write_signature_failure(io, err.details().1.into()).await;
+                        return Err(err.into());
+                    }
                 };
+                delta::write_signature_frame(io, &raw_sig).await?;
+                let (mut stage, deferred_parent, deferred_target) =
+                    stage_single_file(&file, fits_single, open_dirs).await?;
+                let (payload, basis) =
+                    delta::apply_stream(io, &mut stage, &sig, basis, file.size).await?;
+                stats.payload_bytes += payload;
+                if let Some(basis_file) = basis {
+                    let meta = tokio::fs::File::from_std(basis_file).metadata().await?;
+                    verify_version(&old, &meta)?;
+                }
+                Pending::Single(
+                    Box::new(stage),
+                    file.attrs,
+                    deferred_parent,
+                    deferred_target,
+                )
+            } else if has_reuse {
+                let mut basis_specs = Vec::new();
+                for file in &batch {
+                    if file.reuse {
+                        let old = file
+                            .existing
+                            .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                        basis_specs.push((file.path.clone(), old));
+                    }
+                }
+                let prepared = stream::scan_while_connected(io, async {
+                    let result = native::run_change(move |cancelled| {
+                        let mut sigs = Vec::with_capacity(basis_specs.len());
+                        let mut raw_sigs = Vec::new();
+                        for (path, old) in basis_specs {
+                            native::check_active(cancelled)?;
+                            let sig = match open_basis_sync(&path, &old)? {
+                                Some(mut basis) => {
+                                    let sig = delta::Signature::from_reader(
+                                        &mut basis,
+                                        old.st_size as u64,
+                                    )?;
+                                    verify_version(&old, &basis.metadata()?)?;
+                                    sig
+                                }
+                                None => delta::Signature::empty(),
+                            };
+                            sig.encode_into(&mut raw_sigs);
+                            sigs.push(sig);
+                        }
+                        Ok((sigs, raw_sigs))
+                    })
+                    .await;
+                    Ok(result)
+                })
+                .await?;
+                let (sigs, raw_sigs) = match prepared {
+                    Ok(prepared) => prepared,
+                    Err(err) => {
+                        let _ = delta::write_signature_failure(io, err.details().1.into()).await;
+                        return Err(err.into());
+                    }
+                };
+                delta::write_signature_frame(io, &raw_sigs).await?;
+
+                let raw_len = io.read_u32().await? as usize;
+                let wire_len = io.read_u32().await? as usize;
+                if raw_len > delta::MAX_PACKED_REUSE_RAW
+                    || wire_len > raw_len
+                    || (wire_len == 0 && raw_len != 0)
+                {
+                    return Err(Error::BadRequest("Invalid packed reuse batch length").into());
+                }
+                let mut wire = vec![0u8; wire_len];
+                io.read_exact(&mut wire).await?;
+                stats.payload_bytes += wire_len as u64;
+
+                let files = native::run_change(move |cancelled| {
+                    let decoded = if wire_len == raw_len {
+                        wire
+                    } else {
+                        let bytes = zstd::bulk::decompress(&wire, raw_len)?;
+                        if bytes.len() != raw_len {
+                            return Err(Error::BadRequest("Incorrect packed reuse batch length"));
+                        }
+                        bytes
+                    };
+                    let mut cursor = decoded.as_slice();
+                    let mut sigs_iter = sigs.into_iter();
+                    let mut files = Vec::with_capacity(batch.len());
+                    for file in batch {
+                        native::check_active(cancelled)?;
+                        if file.reuse {
+                            let sig = sigs_iter
+                                .next()
+                                .ok_or_else(|| Error::Internal("Missing batch signature".into()))?;
+                            let op_len =
+                                delta::read_u32_be(delta::take_bytes(&mut cursor, 4)?, 0)? as usize;
+                            let ops = delta::take_bytes(&mut cursor, op_len)?;
+                            let digest_slice = delta::take_bytes(&mut cursor, delta::DIGEST_LEN)?;
+                            let expected_digest: [u8; delta::DIGEST_LEN] = digest_slice
+                                .try_into()
+                                .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
+                            let rebuilt = if sig.is_empty() || !delta::ops_reference_basis(ops) {
+                                delta::apply_buffered(ops, &sig, None, file.size, &expected_digest)?
+                            } else {
+                                let old = file
+                                    .existing
+                                    .as_ref()
+                                    .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                                let mut basis = open_basis_sync(&file.path, old)?
+                                    .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
+                                let bytes = delta::apply_buffered(
+                                    ops,
+                                    &sig,
+                                    Some(&mut basis),
+                                    file.size,
+                                    &expected_digest,
+                                )?;
+                                verify_version(old, &basis.metadata()?)?;
+                                bytes
+                            };
+                            files.push((file, Bytes::from(rebuilt)));
+                        } else {
+                            let raw = delta::take_bytes(&mut cursor, file.size as usize)?;
+                            files.push((file, Bytes::copy_from_slice(raw)));
+                        }
+                    }
+                    if !cursor.is_empty() {
+                        return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
+                    }
+                    Ok(files)
+                })
+                .await?;
+                Pending::Buffered(files)
+            } else if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES)
+            {
+                let file = batch
+                    .into_iter()
+                    .next()
+                    .ok_or(Error::BadRequest("Missing tree file"))?;
+                let (mut stage, deferred_parent, deferred_target) =
+                    stage_single_file(&file, fits_single, open_dirs).await?;
+                stats.payload_bytes += stream::read_data(io, &mut stage, file.size).await?;
+                Pending::Single(
+                    Box::new(stage),
+                    file.attrs,
+                    deferred_parent,
+                    deferred_target,
+                )
+            } else {
+                let (mut data, encoded_len) = match prefetched.take() {
+                    Some(block) => block,
+                    None => decoder.read(io, size as usize).await?,
+                };
+                stats.payload_bytes += encoded_len;
+                let files = batch
+                    .into_iter()
+                    .map(|file| {
+                        let bytes = data.split_to(file.size as usize);
+                        (file, bytes)
+                    })
+                    .collect();
+                Pending::Buffered(files)
+            };
             if frame::read_json::<String>(io).await? != stream::COMMIT {
                 return Err(
                     Error::BadRequest("Expected tree commit after source verification").into(),
@@ -1426,6 +1647,7 @@ impl Prepared {
             stats.bytes += size;
             if let Some(following) = batches.peek() {
                 let next_size = following.iter().map(|file| file.size).sum();
+                let next_has_reuse = following.iter().any(|file| file.reuse);
                 let (mut reader, mut writer) = tokio::io::split(&mut *io);
                 // Receiving a block never authorizes its publication. Finish
                 // and acknowledge this commit even if reading ahead fails.
@@ -1436,7 +1658,7 @@ impl Prepared {
                         Ok::<_, TransferError>(())
                     },
                     async {
-                        Ok::<_, TransferError>(if block::packed(next_size) {
+                        Ok::<_, TransferError>(if !next_has_reuse && block::packed(next_size) {
                             Some(decoder.read(&mut reader, next_size as usize).await)
                         } else {
                             None
@@ -1754,6 +1976,7 @@ async fn receive(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
+    allow_reuse: bool,
 ) -> Result<Stats, TransferError> {
     let _shared = if directory_limit == super::MIN_DIRECTORIES {
         Some(SECOND_RECEIVER.read().await)
@@ -1770,6 +1993,7 @@ async fn receive(
         caches,
         directory_limit,
         open_dirs: &open_dirs,
+        allow_reuse,
     };
     let mut stats = Stats::default();
     let mut decoder = block::Decoder::default();
@@ -1789,7 +2013,14 @@ async fn receive(
             let next_total = total + len;
             let more;
             (tree, prepared, more) = native::run_change(move |cancelled| {
-                tree.prepare(frame, &mut prepared, &open, directory_limit, cancelled)?;
+                tree.prepare(
+                    frame,
+                    &mut prepared,
+                    &open,
+                    directory_limit,
+                    allow_reuse,
+                    cancelled,
+                )?;
                 let more = more_frames(len, next_total, !tree.stack.is_empty());
                 if !more {
                     tree.release_scan_handles();
@@ -1822,8 +2053,9 @@ pub(super) async fn tree(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
+    reuse_enabled: bool,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches, directory_limit).await;
+    let result = receive(&mut io, root, caches, directory_limit, reuse_enabled).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())

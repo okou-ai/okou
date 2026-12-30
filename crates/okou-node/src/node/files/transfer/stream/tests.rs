@@ -550,3 +550,277 @@ fn quick_check_avoids_ambiguous_times_and_rejects_invalid_metadata() {
         .is_err()
     );
 }
+
+fn deterministic_test_bytes(len: usize, seed: u8) -> Vec<u8> {
+    let mut out = vec![0u8; len];
+    let mut state: u64 = 0x517C_C1B7_2722_0A95 ^ u64::from(seed);
+    for b in &mut out {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        *b = (state >> 56) as u8;
+    }
+    out
+}
+
+#[tokio::test]
+async fn delta_round_trip_transfers_edited_file_and_preserves_attributes() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source");
+    let dst_path = dir.path().join("dest");
+
+    let base = deterministic_test_bytes(512 * 1024 + 123, 1);
+    let mut edited = base.clone();
+    for b in &mut edited[128 * 1024..128 * 1024 + 4096] {
+        *b ^= 0x5a;
+    }
+    fs::write(&dst_path, &base).unwrap();
+    fs::write(&src_path, &edited).unwrap();
+
+    let source = LocalFile::open(&src_path).await.unwrap();
+    let dest = Destination::inspect(dst_path.clone()).await.unwrap();
+    let old = dest.existing.unwrap();
+    let stage = dest.stage(None).await.unwrap();
+
+    let (sender_io, receiver_io) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        send_delta(sender_io, source, &src_path),
+        receive_delta(
+            receiver_io,
+            dst_path.clone(),
+            old,
+            stage,
+            edited.len() as u64,
+            ATTRIBUTES
+        ),
+    );
+    assert_eq!(sent.unwrap(), Outcome::Transferred(edited.len() as u64));
+    assert_eq!(received.unwrap(), Outcome::Transferred(edited.len() as u64));
+    assert_eq!(fs::read(&dst_path).unwrap(), edited);
+    assert_eq!(
+        fs::metadata(&dst_path).unwrap().modified().unwrap(),
+        ATTRIBUTES.modified
+    );
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[tokio::test]
+async fn delta_rejects_stale_basis_without_publishing_or_leaking_stage() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source");
+    let dst_path = dir.path().join("dest");
+
+    let base = deterministic_test_bytes(64 * 1024, 2);
+    let mut edited = base.clone();
+    edited[0] ^= 0xff;
+    let concurrent = deterministic_test_bytes(64 * 1024, 9);
+
+    fs::write(&dst_path, &base).unwrap();
+    fs::write(&src_path, &edited).unwrap();
+
+    let source = LocalFile::open(&src_path).await.unwrap();
+    let dest = Destination::inspect(dst_path.clone()).await.unwrap();
+    let old = dest.existing.unwrap();
+    let stage = dest.stage(None).await.unwrap();
+
+    // Replace the destination before receive_delta opens its basis.
+    let tmp_swap = dir.path().join("swap");
+    fs::write(&tmp_swap, &concurrent).unwrap();
+    fs::rename(&tmp_swap, &dst_path).unwrap();
+
+    let (sender_io, receiver_io) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        send_delta(sender_io, source, &src_path),
+        receive_delta(
+            receiver_io,
+            dst_path.clone(),
+            old,
+            stage,
+            edited.len() as u64,
+            ATTRIBUTES
+        ),
+    );
+    assert!(
+        matches!(sent, Err(TransferError::Rejected(ref msg)) if msg.contains("version_mismatch")),
+        "{sent:?}"
+    );
+    assert!(matches!(received, Err(TransferError::Rejected(_))));
+    assert_eq!(fs::read(&dst_path).unwrap(), concurrent);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[tokio::test]
+async fn delta_rejects_corrupt_ops_and_digest_mismatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let dst_path = dir.path().join("dest");
+    let base = deterministic_test_bytes(32 * 1024, 3);
+    fs::write(&dst_path, &base).unwrap();
+
+    for mode in ["bad_opcode", "oob_block", "bad_digest"] {
+        let dest = Destination::inspect(dst_path.clone()).await.unwrap();
+        let old = dest.existing.unwrap();
+        let stage = dest.stage(None).await.unwrap();
+        let (mut peer, receiver_io) = duplex(64 * 1024);
+
+        let fake_sender = async {
+            let raw_sig = delta::read_signature_frame(&mut peer).await.unwrap();
+            let mut slice = raw_sig.as_slice();
+            let sig = delta::Signature::decode_from(&mut slice).unwrap();
+            assert!(slice.is_empty());
+            match mode {
+                "bad_opcode" => {
+                    let bad = [0x99u8];
+                    peer.write_u32(bad.len() as u32).await.unwrap();
+                    peer.write_u32(bad.len() as u32).await.unwrap();
+                    peer.write_all(&bad).await.unwrap();
+                    peer.write_u32(0).await.unwrap();
+                    peer.write_all(&[0u8; 32]).await.unwrap();
+                }
+                "oob_block" => {
+                    let mut bad = vec![0x01u8];
+                    bad.extend_from_slice(&999_999u32.to_be_bytes());
+                    bad.extend_from_slice(&1u32.to_be_bytes());
+                    peer.write_u32(bad.len() as u32).await.unwrap();
+                    peer.write_u32(bad.len() as u32).await.unwrap();
+                    peer.write_all(&bad).await.unwrap();
+                    peer.write_u32(0).await.unwrap();
+                    peer.write_all(&[0u8; 32]).await.unwrap();
+                }
+                _ => {
+                    let (ops, mut digest) = delta::encode_slice(&base, sig);
+                    digest[0] ^= 0xff;
+                    peer.write_u32(ops.len() as u32).await.unwrap();
+                    peer.write_u32(ops.len() as u32).await.unwrap();
+                    peer.write_all(&ops).await.unwrap();
+                    peer.write_u32(0).await.unwrap();
+                    peer.write_all(&digest).await.unwrap();
+                }
+            }
+            let _ = frame::write_json(&mut peer, &COMMIT).await;
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert!(
+                reply.pointer("/failed/code").is_some_and(Value::is_string),
+                "{mode}: {reply}"
+            );
+        };
+
+        let (result, ()) = tokio::join!(
+            receive_delta(
+                receiver_io,
+                dst_path.clone(),
+                old,
+                stage,
+                base.len() as u64,
+                ATTRIBUTES
+            ),
+            fake_sender
+        );
+        assert!(result.is_err(), "{mode} should fail");
+        assert_eq!(fs::read(&dst_path).unwrap(), base);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn delta_cancellation_during_signature_or_payload_cleans_stage() {
+    let dir = tempfile::tempdir().unwrap();
+    let dst_path = dir.path().join("dest");
+    let base = deterministic_test_bytes(64 * 1024, 4);
+    fs::write(&dst_path, &base).unwrap();
+
+    // Case 1: peer closes before receiving signature.
+    let dest = Destination::inspect(dst_path.clone()).await.unwrap();
+    let old = dest.existing.unwrap();
+    let stage = dest.stage(None).await.unwrap();
+    let (peer, receiver_io) = duplex(16);
+    drop(peer);
+    assert!(
+        receive_delta(
+            receiver_io,
+            dst_path.clone(),
+            old,
+            stage,
+            base.len() as u64,
+            ATTRIBUTES
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(fs::read(&dst_path).unwrap(), base);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+    // Case 2: peer reads signature then disconnects mid-delta.
+    let dest = Destination::inspect(dst_path.clone()).await.unwrap();
+    let old = dest.existing.unwrap();
+    let stage = dest.stage(None).await.unwrap();
+    let (mut peer, receiver_io) = duplex(64 * 1024);
+    let drop_mid = async {
+        let _ = delta::read_signature_frame(&mut peer).await.unwrap();
+        peer.write_u32(1024).await.unwrap();
+        peer.write_u32(1024).await.unwrap();
+        peer.write_all(&[0u8; 16]).await.unwrap();
+        peer.shutdown().await.unwrap();
+    };
+    let (res, ()) = tokio::join!(
+        receive_delta(
+            receiver_io,
+            dst_path.clone(),
+            old,
+            stage,
+            base.len() as u64,
+            ATTRIBUTES
+        ),
+        drop_mid
+    );
+    assert!(res.is_err());
+    assert_eq!(fs::read(&dst_path).unwrap(), base);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn delta_replaces_unreadable_write_only_basis_via_empty_signature() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source");
+    let dst_path = dir.path().join("dest");
+
+    let base = deterministic_test_bytes(16 * 1024, 5);
+    let replacement = deterministic_test_bytes(16 * 1024, 6);
+    fs::write(&dst_path, &base).unwrap();
+    fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o200)).unwrap();
+    fs::write(&src_path, &replacement).unwrap();
+
+    let source = LocalFile::open(&src_path).await.unwrap();
+    let dest = Destination::inspect(dst_path.clone()).await.unwrap();
+    let old = dest.existing.unwrap();
+    let stage = dest.stage(None).await.unwrap();
+
+    let (sender_io, receiver_io) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        send_delta(sender_io, source, &src_path),
+        receive_delta(
+            receiver_io,
+            dst_path.clone(),
+            old,
+            stage,
+            replacement.len() as u64,
+            ATTRIBUTES
+        ),
+    );
+    assert_eq!(
+        sent.unwrap(),
+        Outcome::Transferred(replacement.len() as u64)
+    );
+    assert_eq!(
+        received.unwrap(),
+        Outcome::Transferred(replacement.len() as u64)
+    );
+    assert_eq!(
+        fs::metadata(&dst_path).unwrap().permissions().mode() & 0o777,
+        0o200
+    );
+    fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&dst_path).unwrap(), replacement);
+}

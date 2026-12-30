@@ -438,3 +438,197 @@ async fn large_single_files() -> TestResult {
     relay.shutdown().await;
     Ok(())
 }
+
+fn deterministic_incompressible(len: usize, seed: u8) -> Vec<u8> {
+    let mut out = vec![0u8; len];
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15 ^ u64::from(seed);
+    for b in &mut out {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        *b = (state >> 56) as u8;
+    }
+    out
+}
+
+async fn check_single_file_reuse(session: &IrohSession, home: &Path) -> TestResult {
+    let size = 2 * 1024 * 1024 + 333;
+    let base = deterministic_incompressible(size, 1);
+    let source = home.join("source.bin");
+    let remote = "~/uploaded.bin";
+    let uploaded = home.join("uploaded.bin");
+    let downloaded = home.join("downloaded.bin");
+    let t0 = UNIX_EPOCH + Duration::new(1_728_000_000, 100);
+
+    fs::write(&source, &base)?;
+    fs::File::open(&source)?.set_modified(t0)?;
+    assert_eq!(
+        session.upload_file(&source, remote).await?,
+        Outcome::Transferred(size as u64)
+    );
+    assert_eq!(
+        session.download_file(remote, &downloaded).await?,
+        Outcome::Transferred(size as u64)
+    );
+
+    let mut edit_4k = base.clone();
+    for b in edit_4k
+        .get_mut(1024 * 1024..1024 * 1024 + 4096)
+        .ok_or("missing edit slice")?
+    {
+        *b ^= 0x5a;
+    }
+    let mut prepend_1b = Vec::with_capacity(base.len() + 1);
+    prepend_1b.push(0x42);
+    prepend_1b.extend_from_slice(&base);
+    let mut append_4k = base.clone();
+    append_4k.extend_from_slice(&deterministic_incompressible(4096, 2));
+    let full_replace = deterministic_incompressible(size, 9);
+
+    for (idx, (label, data, expect_small)) in [
+        ("edit_4k", &edit_4k, true),
+        ("prepend_1b", &prepend_1b, true),
+        ("append_4k", &append_4k, true),
+        ("touch_mtime", &append_4k, true),
+        ("full_replace", &full_replace, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ts = UNIX_EPOCH + Duration::new(1_728_000_100 + idx as u64, 500 + idx as u32);
+        fs::write(&source, data)?;
+        fs::File::open(&source)?.set_modified(ts)?;
+
+        let before = session.connection().stats();
+        assert_eq!(
+            session.upload_file(&source, remote).await?,
+            Outcome::Transferred(data.len() as u64)
+        );
+        let after_up = session.connection().stats();
+        let up_wire = (after_up.udp_tx.bytes - before.udp_tx.bytes)
+            + (after_up.udp_rx.bytes - before.udp_rx.bytes);
+        if expect_small {
+            assert!(
+                up_wire < 256 * 1024,
+                "{label} upload expected compact delta, sent {up_wire} transport bytes"
+            );
+        }
+        assert_eq!(fs::read(&uploaded)?, *data);
+
+        let before_dn = session.connection().stats();
+        assert_eq!(
+            session.download_file(remote, &downloaded).await?,
+            Outcome::Transferred(data.len() as u64)
+        );
+        let after_dn = session.connection().stats();
+        let dn_wire = (after_dn.udp_tx.bytes - before_dn.udp_tx.bytes)
+            + (after_dn.udp_rx.bytes - before_dn.udp_rx.bytes);
+        if expect_small {
+            assert!(
+                dn_wire < 256 * 1024,
+                "{label} download expected compact delta, sent {dn_wire} transport bytes"
+            );
+        }
+        assert_eq!(fs::read(&downloaded)?, *data);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn single_file_adaptive_block_reuse_reduces_wire_bytes_bidirectionally() -> TestResult {
+    with_file_grant(vec![], check_single_file_reuse).await
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn relayed_single_file_adaptive_block_reuse() -> TestResult {
+    let relay =
+        LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some(Vec::new())).await?;
+    with_file_grant(vec![relay.url()], async |session, home| {
+        let size = 2 * 1024 * 1024;
+        let base = deterministic_incompressible(size, 3);
+        let mut edited = base.clone();
+        for b in edited
+            .get_mut(512 * 1024..512 * 1024 + 4096)
+            .ok_or("missing edit slice")?
+        {
+            *b ^= 0xa5;
+        }
+        let source = home.join("source.bin");
+        let uploaded = home.join("uploaded.bin");
+        let downloaded = home.join("downloaded.bin");
+        let t0 = UNIX_EPOCH + Duration::new(1_728_000_000, 100);
+        let t1 = UNIX_EPOCH + Duration::new(1_728_000_010, 200);
+        // Seed destinations locally so relayed bytes measure only the modified transfers.
+        for path in [&uploaded, &downloaded] {
+            fs::write(path, &base)?;
+            fs::File::open(path)?.set_modified(t0)?;
+        }
+        fs::write(&source, &edited)?;
+        fs::File::open(&source)?.set_modified(t1)?;
+
+        assert_eq!(
+            session.upload_file(&source, "~/uploaded.bin").await?,
+            Outcome::Transferred(size as u64)
+        );
+        assert_eq!(
+            session.download_file("~/uploaded.bin", &downloaded).await?,
+            Outcome::Transferred(size as u64)
+        );
+        assert_eq!(fs::read(&uploaded)?, edited);
+        assert_eq!(fs::read(&downloaded)?, edited);
+        Ok(())
+    })
+    .await?;
+    let bytes = relay
+        .shutdown()
+        .await
+        .ok_or("missing relay counters")?
+        .relayed_bytes;
+    assert!(
+        bytes < 512 * 1024,
+        "expected compact relayed delta for two 2 MiB modified transfers, got {bytes} bytes"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn single_file_without_reuse_header_falls_back_to_full_copy() -> TestResult {
+    use okou_node::node::frame::{read_json, write_json};
+    use tokio::io::AsyncWriteExt;
+
+    with_file_grant(vec![], async |session, home| {
+        let target = home.join("existing.bin");
+        let old = deterministic_incompressible(64 * 1024, 5);
+        let new = deterministic_incompressible(64 * 1024, 6);
+        fs::write(&target, &old)?;
+        let body = serde_json::json!({
+            "direction": "upload",
+            "path": "~/existing.bin",
+            "file": {
+                "stamp": { "size": new.len(), "mtime": 1_728_000_500, "mtimeNs": 123 },
+                "mode": 420
+            }
+        });
+        // Omit Okou-Reuse to simulate a legacy peer or sequential-only client.
+        let request = hyper::Request::post("/v1/fs/transfer")
+            .header("Host", "node")
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "okou-transfer/1")
+            .header("Content-Type", "application/json")
+            .body(http_body_util::Full::new(bytes::Bytes::from(
+                serde_json::to_vec(&body)?,
+            )))?;
+        let response = session.request(SCOPE_FS, request).await?;
+        assert_eq!(response.status(), 101);
+        assert!(response.headers().get("okou-reuse").is_none());
+        let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(response).await?);
+        io.write_all(&new).await?;
+        write_json(&mut io, &"commit").await?;
+        let receipt: String = read_json(&mut io).await?;
+        assert_eq!(receipt, "committed");
+        assert_eq!(fs::read(&target)?, new);
+        Ok(())
+    })
+    .await
+}
