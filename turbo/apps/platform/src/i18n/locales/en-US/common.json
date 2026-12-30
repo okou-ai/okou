@@ -1794,8 +1794,7 @@
         "unpin": "Unpin chat"
       },
       "slashPanel": {
-        "hint": "Search actions and workflows…",
-        "useTemplate": "Use template {{title}}"
+        "hint": "Search actions and workflows…"
       },
       "temporarilySwitchTo": "Temporarily switch to",
       "thisChatOnly": "This chat only",
@@ -3512,7 +3511,6 @@
           "title": "Key product benefits"
         }
       },
-      "reset": "Show all examples",
       "search": "Search examples",
       "title": "Website examples",
       "use": "Use this example"

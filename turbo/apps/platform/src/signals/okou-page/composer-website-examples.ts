@@ -84,7 +84,7 @@ export function hasWebsiteExampleCopy(
 export function createWebsiteExampleSignals(
   editor: WorkflowComposerSignals["editor"],
   insertTemplate$: WorkflowComposerSignals["insertTemplate$"],
-  usePrompt$: Command<Promise<void>, [string, boolean, AbortSignal]>,
+  usePrompt$: Command<Promise<void>, [string, AbortSignal]>,
 ) {
   const lastChip$ = state<ProseMirrorNode | null>(null);
   const choose$ = command(
@@ -95,7 +95,6 @@ export function createWebsiteExampleSignals(
         readonly attachment: ComposerTemplateAttachment;
       } | null,
       prompt: string,
-      keepOpen: boolean,
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
@@ -128,29 +127,17 @@ export function createWebsiteExampleSignals(
         set(insertTemplate$, selection.template, selection.attachment);
         set(lastChip$, editor.state.doc.nodeAt(position));
       }
-      await set(usePrompt$, prompt, keepOpen, signal);
+      await set(usePrompt$, prompt, signal);
     },
   );
-  const query$ = state("");
   const category$ = state<WebsiteExampleCategory>("all");
-  const resetFilters$ = command(({ set }) => {
-    set(category$, "all");
-    set(query$, "");
-  });
   return {
-    query$: computed((get) => {
-      return get(query$);
-    }),
-    search$: command(({ set }, query: string) => {
-      set(query$, query);
-    }),
     category$: computed((get) => {
       return get(category$);
     }),
     selectCategory$: command(({ set }, category: WebsiteExampleCategory) => {
       set(category$, category);
     }),
-    resetFilters$,
     choose$,
   };
 }

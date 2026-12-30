@@ -220,7 +220,6 @@ test("A failed built-in catalog can be retried in the same session without losin
     context,
     host: "app.okou.ai",
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
   });
   await fill(await screen.findByLabelText("Message"), "Keep this brief.");
   await clickComposerAddMenuItem("Create");

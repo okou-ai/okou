@@ -39,7 +39,6 @@ async function openHome() {
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
   });
   return screen.findByLabelText("Message");
 }
@@ -352,7 +351,6 @@ test("a document can be found by its catalog name and used under its localized n
     path: "/",
     host: "app.okou.ai",
     locale: "es-ES",
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
   });
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Document"));
@@ -442,7 +440,6 @@ async function openImageWithPendingCatalog() {
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
       [FeatureSwitchKey.ComposerImageCategories]: true,
     },
   });
@@ -520,7 +517,6 @@ test("slash Create in a thread previews a website and returns to the same draft"
     context,
     path: "/chats/" + RUN_THREAD_ID,
     featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
       [FeatureSwitchKey.SlashActions]: true,
       [FeatureSwitchKey.ComposerWebsiteCategories]: false,
     },
@@ -549,7 +545,6 @@ test("website purpose and search narrow the gallery before using an example", as
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
     },
   });
@@ -599,7 +594,6 @@ async function openOngoingConversation() {
     context,
     path: "/chats/" + RUN_THREAD_ID,
     featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
       [FeatureSwitchKey.SlashActions]: true,
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
     },

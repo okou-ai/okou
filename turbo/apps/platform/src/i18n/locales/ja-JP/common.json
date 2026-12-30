@@ -1789,8 +1789,7 @@
         "unpin": "ピン留めを解除"
       },
       "slashPanel": {
-        "hint": "操作やワークフローを検索…",
-        "useTemplate": "テンプレート {{title}} を使う"
+        "hint": "操作やワークフローを検索…"
       },
       "temporarilySwitchTo": "一時的な切り替え先",
       "thisChatOnly": "このチャットのみ",
@@ -3492,7 +3491,6 @@
           "title": "ひと目で分かる製品の利点"
         }
       },
-      "reset": "すべての作例を表示",
       "search": "作例を検索",
       "title": "ウェブサイトの作例",
       "use": "この作例を使う"

@@ -243,9 +243,7 @@ test("capability-home-page-006 Leaving Presentation for Find people sends the ed
 });
 test("capability-home-page-008 Switching type within an open tray keeps the draft and only card-to-tray changes start a home transition", async () => {
   const transitions = context.mocks.browser.viewTransition();
-  const editor = await home({
-    [FeatureSwitchKey.PresentationTemplatePage]: false,
-  });
+  const editor = await home();
   await fill(editor, "Keep my launch brief.");
   const prior = transitions.startedTypes.length;
   transitions.rejectNextReady(
@@ -254,13 +252,13 @@ test("capability-home-page-008 Switching type within an open tray keeps the draf
       "InvalidStateError",
     ),
   );
-  await cover("Create");
-  await screen.findByRole("group", { name: "Presentation templates" });
+  await cover("Workflow");
+  await screen.findByRole("region", { name: "Schedule a task" });
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);
-  click(await findFastControl("tab", "Image"));
-  await screen.findByRole("group", { name: "Image styles" });
+  click(await findFastControl("tab", "Triggers"));
+  await screen.findByRole("tabpanel", { name: "Triggers" });
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);
@@ -366,31 +364,27 @@ test("capability-home-page-012 An advanced workflow recommendation adds Morning 
     screen.findByText("Email replies", { exact: true }),
   ).resolves.toBeVisible();
 });
-async function applyPresentation(useAction = true) {
+async function applyPresentation() {
   await cover("Create");
   const tray = await screen.findByRole("tabpanel", { name: "Presentation" });
   const select = await findFastControl(
     "button",
-    useAction
-      ? "Use template Sunburst playroom"
-      : /^(?:Select template )?Sunburst playroom$/,
+    "Use template Sunburst playroom",
     tray,
   );
   click(select);
 }
-test("capability-home-page-011 Discovery and Presentation alternate while the greeting, selected template and draft persist", async () => {
-  const editor = await home({
-    [FeatureSwitchKey.PresentationTemplatePage]: false,
-  });
+test("capability-home-page-011 Discovery and Presentation alternate while the greeting returns and the selected template and draft persist", async () => {
+  const editor = await home();
   await fill(editor, "Keep my launch brief.");
   await screen.findByTestId("chat-greeting");
-  await applyPresentation(false);
+  await applyPresentation();
   await waitFor(() => {
     expect(
       editor.querySelector("[data-composer-inline-template]"),
     ).toHaveTextContent("Sunburst playroom");
   });
-  expect(screen.getByTestId("chat-greeting")).toBeVisible();
+  expect(screen.queryByTestId("chat-greeting")).toBeNull();
   expect(screen.queryByRole("region", { name: "Find people" })).toBeNull();
   await closeTray();
   expect(screen.queryByRole("tabpanel")).toBeNull();
@@ -401,7 +395,6 @@ test("capability-home-page-011 Discovery and Presentation alternate while the gr
   expect(
     editor.querySelector("[data-composer-inline-template]"),
   ).toHaveTextContent("Sunburst playroom");
-  expect(screen.getByTestId("chat-greeting")).toBeVisible();
 });
 test("capability-home-page-001 The empty conversation sends its chosen template and message in its existing thread", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "html" });

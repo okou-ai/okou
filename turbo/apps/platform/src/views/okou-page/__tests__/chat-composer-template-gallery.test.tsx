@@ -25,7 +25,6 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
 import { HttpResponse } from "msw";
 import {
@@ -233,15 +232,11 @@ test("the active slide changes theme during a thumbnail reload and the thumbnail
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(
-  text: string,
-  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
-) {
+async function draft(text: string) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
-    ...(featureSwitches ? { featureSwitches } : {}),
   });
   const editor = await findComposerEditor();
   await fill(editor, text);
@@ -308,10 +303,8 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
   });
 });
 
-test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
-  await draft("Keep this draft", {
-    [FeatureSwitchKey.PresentationTemplatePage]: false,
-  });
+test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card opens its own titled page", async () => {
+  await draft("Keep this draft");
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("tablist", { name: "Create" });
   click(await findAction("tab", "Document", types));
@@ -330,15 +323,13 @@ test("chat-composer-document-templates-006 Create opened as a whole offers its t
   expect(screen.queryByLabelText("Remove Document")).toBeNull();
   click(getNamedButton("Document", create));
   await screen.findByRole("tablist", { name: "Filter by category" });
-  // The card has given way to the tray, which keeps Create's name and
-  // titles its panel with the kind it opened on.
-  const tray = screen.getByRole("region", { name: "Create" });
-  expect(getNamedButton("All capabilities", tray)).toBeInTheDocument();
+  const page = screen.getByRole("region", { name: "Document" });
+  expect(getNamedButton("All capabilities", page)).toBeInTheDocument();
   expect(
     screen.queryByRole("tablist", { name: "Create" }),
   ).not.toBeInTheDocument();
   expect(
-    within(tray).getByRole("heading", { name: "Document" }),
+    within(page).getByRole("heading", { name: "Document" }),
   ).toBeInTheDocument();
 });
 

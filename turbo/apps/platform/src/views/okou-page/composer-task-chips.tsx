@@ -22,10 +22,7 @@ import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/u
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerImagePreview } from "../../signals/okou-page/chat-composer.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import type {
-  ComposerTask,
-  ComposerTemplateTask,
-} from "../../signals/okou-page/composer-task-chips.ts";
+import type { ComposerTemplateTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { TemplateImportCard } from "./chat-composer.tsx";
@@ -45,7 +42,6 @@ import {
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
-import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
 import { TemplateCoverImage } from "./website-motion-preview.tsx";
 import {
   ComposerTemplateSuggestion,
@@ -95,36 +91,32 @@ function BrandGuideCaption({ title }: { readonly title: string }) {
 }
 
 function ComposerTemplateCover({
-  page,
   title,
   coverUrl,
   ratio,
   documentPage,
   brandGuide,
-  previewFirst,
   onSelect,
   onPreview,
 }: {
   readonly title: string;
-  readonly page: boolean;
   readonly coverUrl: string | null;
   readonly ratio: string;
   readonly brandGuide?: boolean;
-  readonly previewFirst?: boolean;
   /**
    * A document's first page sits on the tile's ground, cropped at the bottom.
    */
   readonly documentPage?: { readonly hasMorePages: boolean };
   readonly onSelect: () => void;
-  readonly onPreview?: () => void;
+  readonly onPreview: () => void;
 }) {
   const { t } = useTranslation();
-  if (previewFirst && onPreview) {
+  if (brandGuide) {
     return (
       <ComposerTemplateSuggestion title={title} onUse={onSelect}>
         <TemplateCard
           title={title}
-          caption={brandGuide ? <BrandGuideCaption title={title} /> : undefined}
+          caption={<BrandGuideCaption title={title} />}
           label={t(
             ($) => {
               return $.chat.templates.previewTemplate;
@@ -146,15 +138,8 @@ function ComposerTemplateCover({
   }
   return (
     <TemplateSuggestionCard
-      page={page}
       onPreview={onPreview}
       title={title}
-      label={t(
-        ($) => {
-          return $.chat.composer.slashPanel.useTemplate;
-        },
-        { title },
-      )}
       ratio={ratio}
       onSelect={onSelect}
     >
@@ -173,7 +158,6 @@ function ComposerTemplateCover({
 }
 
 interface TemplateShelfProps {
-  readonly page?: TemplatePage;
   readonly signals: ComposerSignals;
 }
 
@@ -188,7 +172,6 @@ function ComposerImageShelf(props: TemplateShelfProps) {
 }
 
 function ComposerTemplateShelf({
-  page,
   signals,
   task,
   templates = [],
@@ -211,32 +194,23 @@ function ComposerTemplateShelf({
     }),
   };
   const label = labels[task];
-  const rail = (
-    <ComposerTemplateRail
-      page={!!page}
-      signals={signals}
-      task={task}
-      templates={templates}
-      previews={previews}
-      isLoading={builtinLoading}
-    />
-  );
   return (
     <div
-      className={cn(
-        "flex min-w-0 flex-col",
-        page ? TEMPLATE_PAGE_FILL : "gap-3",
-      )}
+      className={TEMPLATE_PAGE_FILL}
       role="group"
       aria-label={label}
       aria-busy={builtinLoading || undefined}
     >
       <BuiltinTemplateError />
-      {page ? (
-        <TemplateCategoryBody page={page}>{rail}</TemplateCategoryBody>
-      ) : (
-        rail
-      )}
+      <TemplateCategoryBody>
+        <ComposerTemplateRail
+          signals={signals}
+          task={task}
+          templates={templates}
+          previews={previews}
+          isLoading={builtinLoading}
+        />
+      </TemplateCategoryBody>
     </div>
   );
 }
@@ -278,7 +252,6 @@ function customImagePreview(
 }
 
 export function ComposerTemplateRail({
-  page,
   signals,
   task,
   category,
@@ -289,7 +262,6 @@ export function ComposerTemplateRail({
 }: {
   readonly signals: ComposerSignals;
   readonly task: ComposerTemplateTask;
-  readonly page: boolean;
   readonly category?: ImageCategory;
   readonly templates: readonly UserTemplateCatalogEntry[];
   readonly previews: readonly ComposerTemplatePreview[];
@@ -305,7 +277,6 @@ export function ComposerTemplateRail({
   // Importing answers no search, so a search sets it aside.
   const showImport =
     task === "image" && (!category || category === "all") && !searching;
-  const previewFirst = category !== undefined && !page;
   const leadingCount =
     templates.length + previews.length + (showImport ? 1 : 0);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
@@ -313,7 +284,7 @@ export function ComposerTemplateRail({
   const viewSignal = useViewSignal();
   return (
     <ComposerRail
-      page={page}
+      page
       rail={`templates:${task}`}
       itemWidth={width}
       items={[
@@ -330,19 +301,13 @@ export function ComposerTemplateRail({
           const item = customImagePreview(template);
           return (
             <ComposerTemplateCover
-              page={page}
               key={template.id}
-              previewFirst={previewFirst}
               title={template.title}
               coverUrl={item.url}
               ratio={ratio}
-              onPreview={
-                page || previewFirst
-                  ? () => {
-                      previewRecommendation({ type: "image", item });
-                    }
-                  : undefined
-              }
+              onPreview={() => {
+                previewRecommendation({ type: "image", item });
+              }}
               onSelect={() => {
                 detach(insertTemplate(item, viewSignal), Reason.DomCallback);
               }}
@@ -353,35 +318,29 @@ export function ComposerTemplateRail({
           const { websiteItem } = preview;
           return (
             <ComposerTemplateCover
-              page={page}
               key={preview.slug}
               brandGuide={!!preview.pages}
-              previewFirst={previewFirst || !!preview.pages}
               title={preview.title}
               coverUrl={preview.coverUrl}
               ratio={ratio}
-              onPreview={
-                websiteItem || page || previewFirst
-                  ? () => {
-                      if (websiteItem) {
-                        previewRecommendation({
-                          type: "website",
-                          item: { ...websiteItem, fromPage: page },
-                        });
-                      } else {
-                        previewRecommendation({
-                          type: "image",
-                          item: {
-                            url: preview.imageUrl,
-                            pages: preview.pages,
-                            template: preview.template,
-                            attachment: preview.attachment,
-                          },
-                        });
-                      }
-                    }
-                  : undefined
-              }
+              onPreview={() => {
+                if (websiteItem) {
+                  previewRecommendation({
+                    type: "website",
+                    item: websiteItem,
+                  });
+                } else {
+                  previewRecommendation({
+                    type: "image",
+                    item: {
+                      url: preview.imageUrl,
+                      pages: preview.pages,
+                      template: preview.template,
+                      attachment: preview.attachment,
+                    },
+                  });
+                }
+              }}
               onSelect={() => {
                 detach(insertTemplate(preview, viewSignal), Reason.DomCallback);
               }}
@@ -547,7 +506,7 @@ export function ComposerImageTemplateCategories({
   page,
   signals,
 }: {
-  readonly page?: TemplatePage;
+  readonly page: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -591,11 +550,10 @@ export function ComposerImageTemplateCategories({
         return $.chat.taskChips.shelf.image;
       })}
       aria-busy={isLoading || undefined}
-      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
+      className={TEMPLATE_PAGE_FILL}
     >
       <BuiltinTemplateError />
       <TemplateCategoryFilter
-        page={page}
         value={shownActive.category}
         onValueChange={selectCategory}
         label={t(($) => {
@@ -607,9 +565,9 @@ export function ComposerImageTemplateCategories({
       >
         <TabsContent
           value={shownActive.category}
-          className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
+          className={TEMPLATE_PAGE_FILL}
         >
-          <TemplateCategoryBody page={page}>
+          <TemplateCategoryBody>
             <TemplateSearchResults
               page={page}
               catalogReady={catalogReady}
@@ -627,7 +585,6 @@ export function ComposerImageTemplateCategories({
                   return (
                     <ComposerTemplateRail
                       key={shelf.category}
-                      page={!!page}
                       signals={signals}
                       task="image"
                       searching={query !== ""}
@@ -655,7 +612,6 @@ interface DocumentTemplateRailProps {
 }
 
 function ComposerDocumentTemplateRail({
-  page,
   signals,
   category = "all",
   templates,
@@ -663,7 +619,6 @@ function ComposerDocumentTemplateRail({
   isLoading = false,
   searching = false,
 }: DocumentTemplateRailProps & {
-  readonly page: boolean;
   readonly category?: DocumentCategory;
   readonly searching?: boolean;
 }) {
@@ -672,7 +627,7 @@ function ComposerDocumentTemplateRail({
   const viewSignal = useViewSignal();
   return (
     <ComposerRail
-      page={page}
+      page
       rail={`templates:document:${category}`}
       itemWidth={200}
       items={[
@@ -689,7 +644,6 @@ function ComposerDocumentTemplateRail({
         ...templates.map((template) => {
           return (
             <ComposerTemplateCover
-              page={page}
               key={template.id}
               title={template.title}
               coverUrl={template.coverUrl}
@@ -736,7 +690,6 @@ function ComposerDocumentTemplateRail({
           : items.map((item) => {
               return (
                 <ComposerTemplateCover
-                  page={page}
                   key={item.id}
                   title={item.title}
                   coverUrl={r2ImageTransformUrl(
@@ -784,7 +737,7 @@ export function ComposerDocumentTemplateCategories({
   page,
   signals,
 }: {
-  readonly page?: TemplatePage;
+  readonly page: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -854,11 +807,10 @@ export function ComposerDocumentTemplateCategories({
         return $.chat.taskChips.shelf.document;
       })}
       aria-busy={isLoading || undefined}
-      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
+      className={TEMPLATE_PAGE_FILL}
     >
       <BuiltinTemplateError />
       <TemplateCategoryFilter
-        page={page}
         value={shownPanel.category}
         onValueChange={selectCategory}
         label={t(($) => {
@@ -871,18 +823,17 @@ export function ComposerDocumentTemplateCategories({
         <TabsContent
           value={shownPanel.category}
           className={cn(
-            "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
-            page && TEMPLATE_PAGE_FILL,
+            "@max-sm:[&_[data-rail-track]]:grid-cols-2",
+            TEMPLATE_PAGE_FILL,
           )}
         >
-          <TemplateCategoryBody page={page}>
+          <TemplateCategoryBody>
             <TemplateSearchResults
               page={page}
               catalogReady={catalog !== null}
               count={shownPanel.templates.length + shownPanel.items.length}
             >
               <ComposerDocumentTemplateRail
-                page={!!page}
                 signals={signals}
                 searching={query !== ""}
                 {...shownPanel}
@@ -895,26 +846,16 @@ export function ComposerDocumentTemplateCategories({
   );
 }
 
-/** The tray owns the title and "View all"; shelves retain accessible labels. */
+/** Plain template shelves for image and website when categories are off. */
 export function ComposerTaskTemplates({
-  page,
   signals,
   selected,
 }: {
-  readonly page?: TemplatePage;
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<
-    ComposerTask,
-    "workflow" | "presentation" | "document"
-  >;
+  readonly selected: ComposerTemplateTask;
 }) {
-  if (selected === "visualization") {
-    return <ComposerVisualizationOptions page={!!page} signals={signals} />;
-  }
   if (selected === "image") {
-    return <ComposerImageShelf page={page} signals={signals} />;
+    return <ComposerImageShelf signals={signals} />;
   }
-  return (
-    <ComposerTemplateShelf page={page} signals={signals} task={selected} />
-  );
+  return <ComposerTemplateShelf signals={signals} task={selected} />;
 }

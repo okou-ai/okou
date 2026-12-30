@@ -5,7 +5,6 @@ import { cn, Tabs, TabsContent, TabsList, TabsTrigger } from "@okouai/ui";
 import {
   composerImageCategories$,
   composerWebsiteCategories$,
-  presentationTemplatePage$,
 } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -34,10 +33,6 @@ export function isCreateTask(selected: string | null): selected is CreateTask {
   return CREATE_TASKS.some(({ task }) => {
     return task === selected;
   });
-}
-
-export function useTemplatePages() {
-  return useGet(presentationTemplatePage$);
 }
 
 /**
@@ -101,11 +96,7 @@ export function CreateTemplatePage({
     ) : selected === "visualization" ? (
       <ComposerVisualizationPage signals={signals} page={page} />
     ) : (
-      <ComposerTaskTemplates
-        page={page}
-        signals={signals}
-        selected={selected}
-      />
+      <ComposerTaskTemplates signals={signals} selected={selected} />
     );
   // Only the catalogs that read the query offer a search; the uncategorised
   // image and website shelves do not.

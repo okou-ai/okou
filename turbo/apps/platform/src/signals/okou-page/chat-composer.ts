@@ -41,13 +41,11 @@ export interface ComposerHolidayWebsitePreview {
   readonly examplePrompt: string;
   readonly referencePrompt: string;
   readonly iframeAllow?: string;
-  readonly fromPage?: boolean;
 }
 
 export type ComposerWebsitePreview =
   | (BuiltinWebsiteTemplateItem & {
       readonly examplePrompt?: string;
-      readonly fromPage?: boolean;
     })
   | ComposerHolidayWebsitePreview;
 

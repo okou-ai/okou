@@ -1808,8 +1808,7 @@
         "unpin": "Desafixar conversa"
       },
       "slashPanel": {
-        "hint": "Buscar ações e fluxos…",
-        "useTemplate": "Usar o modelo {{title}}"
+        "hint": "Buscar ações e fluxos…"
       },
       "temporarilySwitchTo": "Mudar temporariamente para",
       "thisChatOnly": "Só neste chat",
@@ -3552,7 +3551,6 @@
           "title": "Vantagens do produto"
         }
       },
-      "reset": "Ver todos os exemplos",
       "search": "Buscar exemplos",
       "title": "Exemplos de sites",
       "use": "Usar este exemplo"

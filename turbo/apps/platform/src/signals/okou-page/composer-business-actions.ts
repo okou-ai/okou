@@ -150,7 +150,6 @@ export function createComposerTemplatePreviewConfirmation({
               readonly attachment: ComposerTemplateAttachment;
             } | null;
             readonly prompt: string;
-            readonly fromPage: boolean;
           },
       signal: AbortSignal,
     ) => {
@@ -167,7 +166,6 @@ export function createComposerTemplatePreviewConfirmation({
           taskChips.websiteExamples.choose$,
           confirmation.selection,
           confirmation.prompt,
-          confirmation.fromPage,
           signal,
         );
       }

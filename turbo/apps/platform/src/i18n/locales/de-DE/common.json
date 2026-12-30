@@ -1794,8 +1794,7 @@
         "unpin": "Chat lösen"
       },
       "slashPanel": {
-        "hint": "Aktionen und Workflows suchen…",
-        "useTemplate": "Vorlage {{title}} verwenden"
+        "hint": "Aktionen und Workflows suchen…"
       },
       "temporarilySwitchTo": "Vorübergehend wechseln zu",
       "thisChatOnly": "Nur dieser Chat",
@@ -3512,7 +3511,6 @@
           "title": "Produktvorteile"
         }
       },
-      "reset": "Alle Beispiele anzeigen",
       "search": "Beispiele suchen",
       "title": "Website-Beispiele",
       "use": "Dieses Beispiel verwenden"
