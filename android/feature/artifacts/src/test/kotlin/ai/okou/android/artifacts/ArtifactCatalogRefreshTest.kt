@@ -67,6 +67,30 @@ class ArtifactCatalogRefreshTest {
     }
 
     @Test
+    fun fullyOverlappingPageAdvancesTheCursorWithoutReplacingConfirmedRows() =
+        withConfirmedCatalog(chat) { api, model, _ ->
+            val catalog = model.observeCatalog(chat)
+            val first = checkNotNull(catalog.value.page)
+            api.onPath("/api/artifacts/catalog") { request ->
+                when (request.requestUrl?.queryParameter("cursor")) {
+                    "second" ->
+                        singleArtifactCatalogJson("confirmed", "Changed", nextCursor = "third")
+                            .toJsonResponse()
+                    "third" -> singleArtifactCatalogJson("last").toJsonResponse()
+                    else -> MockResponse().setResponseCode(400)
+                }
+            }
+            model.loadNext()
+            val second = catalog.first { it.reading == null }
+            assertEquals(first.copy(nextCursor = "third"), second.page)
+
+            model.loadNext()
+            val page = checkNotNull(catalog.first { it.reading == null }.page)
+            assertEquals(listOf("confirmed", "last"), page.items.map { it.id })
+            assertNull(page.nextCursor)
+        }
+
+    @Test
     fun failedAppendKeepsTheCursorAndDoesNotReportARefreshFailure() =
         withConfirmedCatalog(chat) { api, model, _ ->
             val attempts = AtomicInteger()
@@ -83,11 +107,6 @@ class ArtifactCatalogRefreshTest {
             assertEquals(3, attempts.get())
         }
 
-    private fun firstPage(cursor: String) =
-        singleArtifactCatalogJson("confirmed")
-            .replace(""""nextCursor":null""", """"nextCursor":"$cursor"""")
-            .toJsonResponse()
-
     private fun withConfirmedCatalog(
         query: ArtifactQuery,
         sessionFailure: (Exception) -> Unit = { throw it },
@@ -103,7 +122,9 @@ class ArtifactCatalogRefreshTest {
             api,
             model,
             _ ->
-            api.onPath("/api/artifacts/catalog") { firstPage("second") }
+            api.onPath("/api/artifacts/catalog") {
+                singleArtifactCatalogJson("confirmed", nextCursor = "second").toJsonResponse()
+            }
             model.setActive(true, query)
             model.observeCatalog(query).first {
                 it.page != null &&

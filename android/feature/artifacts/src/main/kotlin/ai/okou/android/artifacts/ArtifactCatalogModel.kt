@@ -109,6 +109,20 @@ enum class ArtifactCatalogFailure {
 
 data class ConfirmedArtifactCatalog(val page: ArtifactPage, val confirmedAt: Long)
 
+private fun ArtifactPage.append(fresh: ArtifactPage): ArtifactPage {
+    // Both pages already have unique IDs. Only index the incoming rows to find overlaps.
+    val newIds = fresh.items.mapTo(HashSet(fresh.items.size)) { it.id }
+    for (item in items) newIds.remove(item.id)
+    if (newIds.isEmpty()) return copy(nextCursor = fresh.nextCursor)
+
+    val merged =
+        buildList(items.size + newIds.size) {
+            addAll(items)
+            fresh.items.filterTo(this) { it.id in newIds }
+        }
+    return ArtifactPage(merged, fresh.nextCursor)
+}
+
 class ArtifactRefreshFailure(val order: Long = nextPaneFeedbackOrder())
 
 class ArtifactCatalogReadRound(val startedAt: TimeMark)
@@ -1210,14 +1224,9 @@ private constructor(
                 val fresh = loadPages(query, cursor, targetSize, stopBefore = failedCursor)
                 val snapshot =
                     if (append) {
+                        // Reading Favorites can redact a row in the confirmed prefix.
                         val confirmed = checkNotNull(activeCatalogState.catalog)
-                        confirmed.copy(
-                            page =
-                                ArtifactPage(
-                                    (confirmed.page.items + fresh.items).distinctBy { it.id },
-                                    fresh.nextCursor,
-                                ),
-                        )
+                        confirmed.copy(page = confirmed.page.append(fresh))
                     } else ConfirmedArtifactCatalog(fresh, wallMillis())
                 currentCoroutineContext().ensureActive()
                 if (!isAuthorized()) return@launch

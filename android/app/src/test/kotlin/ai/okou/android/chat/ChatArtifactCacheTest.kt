@@ -79,7 +79,15 @@ class ChatArtifactCacheTest : ChatCacheStoreFixture() {
             "CREATE TRIGGER keep_prefix BEFORE INSERT ON chat_artifact_items " +
                 "WHEN NEW.position = 0 BEGIN SELECT RAISE(ABORT, 'rewrote prefix'); END",
         )
-        withArtifactCache(root) { it.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix) }
+        val advanced = prefix.copy(page = prefix.page.copy(nextCursor = "page-3"))
+        withArtifactCache(root) {
+            it.saveArtifactCatalog(CHAT_PERSONAL, advanced, appendedTo = prefix)
+        }
+        withArtifactCache(root) {
+            val restored = it.loadArtifactCatalog(CHAT_PERSONAL)
+            assertEquals(advanced, restored)
+            it.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = restored)
+        }
         withArtifactCache(root) { assertEquals(all, it.loadArtifactCatalog(CHAT_PERSONAL)) }
     }
 

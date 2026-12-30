@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.ByteString
@@ -44,8 +45,12 @@ private const val TEST_WEB_ORIGIN = "https://app.okou.ai"
 internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
     newFile(name).apply { writeText(content) }
 
-internal fun singleArtifactCatalogJson(id: String): String =
-    """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+internal fun singleArtifactCatalogJson(
+    id: String,
+    title: String = "Artifact $id",
+    nextCursor: String? = null,
+): String =
+    """{"artifacts":[{"id":${JsonPrimitive(id)},"title":${JsonPrimitive(title)},"kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":${JsonPrimitive(nextCursor)}}"""
 
 internal class ArtifactCatalogOwners {
     private val store = ViewModelStore()
