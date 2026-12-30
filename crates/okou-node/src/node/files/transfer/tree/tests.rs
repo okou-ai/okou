@@ -1130,6 +1130,74 @@ async fn carried_over_open_branch_closes_before_deep_sibling_branch_within_budge
 }
 
 #[tokio::test]
+async fn source_link_changed_between_data_batches_rejects_final_commit() {
+    use std::os::unix::fs::symlink;
+    use tokio::io::AsyncReadExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir(&src).unwrap();
+    symlink("first", src.join("alias")).unwrap();
+    fs::File::create(src.join("big"))
+        .unwrap()
+        .set_len(MAX_BYTES + 1)
+        .unwrap();
+    fs::write(src.join("small"), b"tail").unwrap();
+
+    let (mut peer, io) = duplex(64 * 1024);
+    let receive = async {
+        let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        let mut sizes = Vec::new();
+        for entry in &entries {
+            if let Entry::File(_, offer) = entry {
+                sizes.push(offer.stamp.size);
+            } else if let Entry::SameAttrs(_, size) = entry {
+                sizes.push(*size);
+            }
+        }
+        assert_eq!(sizes.len(), 2);
+        frame::write_json(
+            &mut peer,
+            &Requests {
+                copy: vec![0, 1],
+                compare: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        let drain = async |peer: &mut tokio::io::DuplexStream, mut remaining: u64| {
+            let mut buf = [0u8; 8192];
+            while remaining > 0 {
+                let n = (remaining as usize).min(buf.len());
+                peer.read_exact(&mut buf[..n]).await?;
+                remaining -= n as u64;
+            }
+            io::Result::Ok(())
+        };
+        // Drain batch 0 (first file), receive its commit, then mutate the
+        // enclosing directory's symlink before batch 1 commits.
+        drain(&mut peer, sizes[0]).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMIT
+        );
+        fs::remove_file(src.join("alias")).unwrap();
+        symlink("mutated", src.join("alias")).unwrap();
+        frame::write_json(&mut peer, &stream::COMMITTED)
+            .await
+            .unwrap();
+        let _ = drain(&mut peer, sizes[1]).await;
+        // Sender must fail source verification before authorizing batch 1.
+        assert!(frame::read_json::<String>(&mut peer).await.is_err());
+    };
+    let (result, ()) = tokio::join!(send::tree(io, src.clone()), receive);
+    assert!(
+        matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+        "got {result:?}"
+    );
+}
+
+#[tokio::test]
 async fn long_link_targets_split_an_offer_at_the_frame_limit() {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("src");

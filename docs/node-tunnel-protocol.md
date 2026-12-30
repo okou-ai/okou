@@ -1150,8 +1150,9 @@ in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
 than 2,048 entries and the root directory is still open. A short array ends
 the window, including when the next entry would exceed the frame size.
-Reject frames exceeding these limits or violating depth or attribute rules
-before preparing entries.
+Reject frames exceeding the frame or window entry limits before preparing
+them, and reject depth, name, or attribute errors during manifest preparation
+before requesting file data or mutating the destination.
 Never send an empty array. Offered file sizes do not limit the manifest.
 
 Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
@@ -1191,7 +1192,7 @@ two names for the same destination inode in one window. Replacing either
 name can change the other name's version. Check these rules again after
 digest comparison, counting only copies. Skips are allowed. Recheck the
 original destinations at commit. Earlier batches and directories created
-during inspection can remain after a rejection.
+during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
 indices of regular files it needs, for example `{"copy":[0,3],"compare":[2]}`.
@@ -1220,7 +1221,7 @@ Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
 sender can start writing one more length-prefixed block. The receiver can decode that block while publishing the
 previous one. Neither endpoint may discard the earlier outcome because the
-next block failed. At the last commit of a window's final chunk the sender can instead stream
+next block failed. At the last commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
@@ -1232,8 +1233,9 @@ can wait for local writeback to finish before opening directories.
 Keep the single-file sync and
 replacement guarantees. Where available on Linux, create new buffered files
 as unnamed inodes in the destination directory and link them exclusively
-after sync. Other files use private named stages. Recheck source link and
-directory versions and finish links and directory times at the last commit,
+after sync. Other files use private named stages. Recheck each directory and
+its links on the sender before the commit that publishes or closes it, and
+finish any remaining open-ancestor links and directory times at the last commit,
 after the files. Keep existing directory modes and apply ordinary creation
 permissions to new directories. Invalidate host caches before each receipt.
 The final receipt covers the root file, link or closing directory entry.

@@ -357,6 +357,11 @@ async fn offer(
     }
 }
 
+struct OpenMeta {
+    items: Vec<Item>,
+    has_copy: bool,
+}
+
 async fn send_window(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     manifest: Window,
@@ -367,19 +372,62 @@ async fn send_window(
     let decisions = compare(io, &manifest.items, requests, stats).await?;
     let mut copies = Vec::new();
     let mut skipped = Vec::new();
-    let mut metadata = VecDeque::new();
+    let mut meta_stack = vec![OpenMeta {
+        items: Vec::new(),
+        has_copy: false,
+    }];
+    let mut closed_meta = VecDeque::new();
     let mut plans = decisions.into_iter();
     for (pos, item) in manifest.items.into_iter().enumerate() {
-        if !item.meta.is_file() {
-            metadata.push_back((pos, item));
+        if item.meta.is_file() {
+            stats.files += 1;
+            match plans.next() {
+                Some(Plan::Copy) => {
+                    copies.push((pos, item));
+                    for open in &mut meta_stack {
+                        open.has_copy = true;
+                    }
+                }
+                Some(Plan::Skip) => skipped.push(item),
+                _ => return Err(Error::BadRequest("Invalid tree decision").into()),
+            }
             continue;
         }
-        stats.files += 1;
-        match plans.next() {
-            Some(Plan::Copy) => copies.push((pos, item)),
-            Some(Plan::Skip) => skipped.push(item),
-            _ => return Err(Error::BadRequest("Invalid tree decision").into()),
+        match &item.entry {
+            Entry::Directory(..) => {
+                meta_stack.push(OpenMeta {
+                    items: vec![item],
+                    has_copy: false,
+                });
+            }
+            Entry::Link(..) => {
+                if let Some(open) = meta_stack.last_mut() {
+                    open.items.push(item);
+                }
+            }
+            Entry::Leave => {
+                if meta_stack.len() > 1 {
+                    if let Some(mut frame) = meta_stack.pop() {
+                        frame.items.push(item);
+                        if frame.has_copy {
+                            closed_meta.push_back((pos, frame.items));
+                        } else if let Some(parent) = meta_stack.last_mut() {
+                            parent.items.extend(frame.items);
+                        }
+                    }
+                } else if let Some(root) = meta_stack.first_mut() {
+                    let mut items = std::mem::take(&mut root.items);
+                    items.push(item);
+                    root.has_copy = false;
+                    closed_meta.push_back((pos, items));
+                }
+            }
+            Entry::File(..) | Entry::SameAttrs(..) => {}
         }
+    }
+    let mut tail_meta = Vec::new();
+    for open in meta_stack {
+        tail_meta.extend(open.items);
     }
     stats.skipped += skipped.len() as u64;
     let mut batches = data_batches(copies, |(_, item)| item.meta.len()).into_iter();
@@ -395,19 +443,23 @@ async fn send_window(
         let (reader, mut writer) = tokio::io::split(&mut *io);
         stats.batches += 1;
         let mut verified_meta = Vec::new();
-        while metadata
+        while closed_meta
             .front()
             .is_some_and(|(pos, _)| cutoff.is_none_or(|limit| *pos < limit))
         {
-            if let Some((_, item)) = metadata.pop_front() {
-                verified_meta.push(item);
+            if let Some((_, items)) = closed_meta.pop_front() {
+                verified_meta.extend(items);
             }
+        }
+        if cutoff.is_none() {
+            verified_meta.append(&mut tail_meta);
         }
         let payload = async {
             let mut batch = block.send(&mut writer, stats).await?;
             writer.flush().await?;
             // Skips are checked before the first publication. Each directory
-            // or link is verified before the commit that can publish or close it.
+            // and its deferred links/subtrees are verified right before the
+            // commit that can publish or close them.
             batch.append(&mut skipped);
             batch.append(&mut verified_meta);
             tokio::task::spawn_blocking(move || {

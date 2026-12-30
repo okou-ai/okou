@@ -71,6 +71,24 @@ fn verify_unchanged_dir(path: &Path, initial: &fs::Metadata) -> files::Result<()
     verify_existing_dir(initial, &current)
 }
 
+fn open_existing_child(
+    parent_wd: &WriteDirectory,
+    path: &Path,
+    initial: &fs::Metadata,
+) -> files::Result<Arc<WriteDirectory>> {
+    let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
+    let wd = match parent_wd.open_child(leaf, None) {
+        Ok(wd) => Arc::new(wd),
+        Err(err) => {
+            verify_unchanged_dir(path, initial)?;
+            return Err(err);
+        }
+    };
+    check_location(path, &wd.handle)?;
+    verify_existing_dir(initial, &wd.handle.metadata()?)?;
+    Ok(wd)
+}
+
 // New directories stay uncreated and existing mutated directories stay unopened
 // until a publication wave writes inside them or commit finishes empty/link-only
 // subtrees. Each directory stays pinned through all mutations and closes as soon
@@ -262,24 +280,15 @@ impl DeferredDir {
             }
         };
         native::check_active(cancelled)?;
-        let leaf = self.path.file_name().ok_or(Error::PermissionDenied)?;
         let opened = match &self.kind {
             DirKind::New { mode } => {
+                let leaf = self.path.file_name().ok_or(Error::PermissionDenied)?;
                 let created = Arc::new(parent_wd.create_child(leaf, *mode)?);
                 check_location(&self.path, &created.handle)?;
                 created
             }
             DirKind::Existing { initial, .. } => {
-                let wd = match parent_wd.open_child(leaf, None) {
-                    Ok(wd) => Arc::new(wd),
-                    Err(err) => {
-                        verify_unchanged_dir(&self.path, initial)?;
-                        return Err(err);
-                    }
-                };
-                check_location(&self.path, &wd.handle)?;
-                verify_existing_dir(initial, &wd.handle.metadata()?)?;
-                wd
+                open_existing_child(&parent_wd, &self.path, initial)?
             }
         };
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -537,6 +546,7 @@ impl TailLink {
 
 #[derive(Default)]
 struct Prepared {
+    prev_stack: Vec<Arc<DeferredDir>>,
     files: Vec<PreparedFile>,
     skipped_links: Vec<SkippedLink>,
     root_links: Vec<TailLink>,
@@ -648,19 +658,10 @@ impl Tree {
             let initial = dir.initial().ok_or_else(|| {
                 Error::Internal("Expected existing directory on scan stack".into())
             })?;
-            let leaf = dir.path.file_name().ok_or(Error::PermissionDenied)?;
-            let wd = match parent_wd.open_child(leaf, None) {
-                Ok(wd) => Arc::new(wd),
-                Err(err) => {
-                    verify_unchanged_dir(&dir.path, initial)?;
-                    return Err(err);
-                }
-            };
-            check_location(&dir.path, &wd.handle)?;
-            verify_existing_dir(initial, &wd.handle.metadata()?)?;
             if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count() >= directory_limit {
-                self.evict_scan_handle(idx);
+                self.evict_scan_handle(idx - 1);
             }
+            let wd = open_existing_child(&parent_wd, &dir.path, initial)?;
             if let Some(entry) = self.stack.get_mut(idx) {
                 entry.scan_handle = Some(wd.clone());
             }
@@ -746,6 +747,11 @@ impl Tree {
                     let (dir, scan_handle) = if parent_dir.is_existing() {
                         let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
                         check_location(&parent_dir.path, &parent_wd.handle)?;
+                        if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count()
+                            >= directory_limit
+                        {
+                            self.evict_scan_handle(self.stack.len() - 1);
+                        }
                         let target = Target::inspect(path, parent_wd)?;
                         match target.directory {
                             Some(wd) => {
@@ -759,11 +765,6 @@ impl Tree {
                                     None,
                                     open_dirs,
                                 )?;
-                                if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count()
-                                    >= directory_limit
-                                {
-                                    self.evict_scan_handle(self.stack.len());
-                                }
                                 (dir, Some(Arc::new(wd)))
                             }
                             None if target.entry.existing.is_none() => {
@@ -963,6 +964,8 @@ impl Prepared {
             }
         }
 
+        let prev_stack: HashSet<*const DeferredDir> =
+            self.prev_stack.iter().map(Arc::as_ptr).collect();
         let on_stack: HashSet<*const DeferredDir> = stack_dirs.iter().map(Arc::as_ptr).collect();
         let mut file_bearing: HashSet<*const DeferredDir> = HashSet::new();
         for copy in &copies {
@@ -1012,10 +1015,12 @@ impl Prepared {
                 }
                 continue;
             }
-            // Any directory that stayed open across a prior window boundary and
-            // has no files in this window necessarily received Leave before this
-            // window's first Copy file. Finish and close it before opening a new branch.
-            if open && !copies.is_empty() {
+            // Any directory that stayed on the stack across a prior window
+            // boundary and has no files in this window necessarily received
+            // Leave before this window's first Copy file. Finish and close it
+            // in the first commit before opening a new branch (matching the
+            // sender's Leave verification boundary).
+            if (open || prev_stack.contains(&Arc::as_ptr(&dir))) && !copies.is_empty() {
                 early_finish_dirs.push(dir);
                 continue;
             }
@@ -1492,7 +1497,10 @@ async fn receive(
     let mut stats = Stats::default();
     loop {
         let mut total = 0;
-        let mut prepared = Prepared::default();
+        let mut prepared = Prepared {
+            prev_stack: tree.stack.iter().map(|entry| entry.dir.clone()).collect(),
+            ..Default::default()
+        };
         loop {
             let frame = match frame::read_json(io).await? {
                 Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
