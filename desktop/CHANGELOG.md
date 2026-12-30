@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.67.2](https://github.com/okou-ai/okou/compare/desktop-v1.67.1...desktop-v1.67.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** connect automatically and remove manual offline controls ([#61328](https://github.com/okou-ai/okou/issues/61328)) ([0e36b98](https://github.com/okou-ai/okou/commit/0e36b9890a03a7abe93a5c4a97127800f7edac4b))
+* **desktop:** keep chat open when reopening during menu handoff ([#61326](https://github.com/okou-ai/okou/issues/61326)) ([1024b98](https://github.com/okou-ai/okou/commit/1024b98cdc566a1a734a89ed9eed901f19a40ca8))
+* **desktop:** open supported app links on trusted clicks ([#61330](https://github.com/okou-ai/okou/issues/61330)) ([a025d16](https://github.com/okou-ai/okou/commit/a025d16bd2525385a0953c461ac279a85cf4ca69))
+* ignore hidden dialogs for chat shortcuts and desktop refresh ([#61324](https://github.com/okou-ai/okou/issues/61324)) ([af64ba9](https://github.com/okou-ai/okou/commit/af64ba911910b12591a141a359e4d9084f3b6285))
+
 ## [1.67.1](https://github.com/okou-ai/okou/compare/desktop-v1.67.0...desktop-v1.67.1) (2026-12-30)
 
 

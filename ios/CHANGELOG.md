@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.145.2](https://github.com/okou-ai/okou/compare/ios-v0.145.1...ios-v0.145.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ios:** prevent late for you refreshes from overriding suggestions ([#61305](https://github.com/okou-ai/okou/issues/61305)) ([cac8f8b](https://github.com/okou-ai/okou/commit/cac8f8b2a855edd8ed76cceabee960c7e762a8b4))
+
 ## [0.145.1](https://github.com/okou-ai/okou/compare/ios-v0.145.0...ios-v0.145.1) (2026-12-30)
 
 

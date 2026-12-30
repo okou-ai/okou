@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.230.1](https://github.com/okou-ai/okou/compare/android-v0.230.0...android-v0.230.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** keep unavailable related chat peers hidden after cache eviction ([#61308](https://github.com/okou-ai/okou/issues/61308)) ([95e1142](https://github.com/okou-ai/okou/commit/95e1142a805bcbb54263c87f132ce12fda3e1640))
+* **android:** preserve retry deadlines and attempt limits for workflow reads ([#61300](https://github.com/okou-ai/okou/issues/61300)) ([a8df49b](https://github.com/okou-ai/okou/commit/a8df49bcd5360871a391891d6136aa1d1831388a))
+* **android:** renew token-expired write 401s and verify auth before retiring workspace ([#61315](https://github.com/okou-ai/okou/issues/61315)) ([cf8f688](https://github.com/okou-ai/okou/commit/cf8f68802fb4123b9638aa090fa3fa33250c039c))
+
 ## [0.230.0](https://github.com/okou-ai/okou/compare/android-v0.229.4...android-v0.230.0) (2026-12-30)
 
 
