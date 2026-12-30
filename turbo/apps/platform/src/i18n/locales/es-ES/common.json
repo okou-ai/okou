@@ -6368,7 +6368,6 @@
           "openApproval": "Continuar con Google",
           "pasteSubmit": "Pegar y conectar Gemini",
           "phoneShortcut": "En el móvil, toca la barra de direcciones → Seleccionar todo → Copiar",
-          "preparing": "Preparando el inicio de sesión de Google…",
           "privacy": "La URL es privada. Pégala solo aquí.",
           "reconnectAction": "Volver a iniciar sesión",
           "reconnectHint": "Autoriza el acceso con la misma cuenta de Google que usaste la última vez.",
@@ -6390,7 +6389,6 @@
           "expired": "La sesión de conexión con Claude ha caducado. Empieza de nuevo para reintentarlo.",
           "instructions": "Primero, haz clic en Abrir la página de aprobación de Claude. Después, aprueba {{brandName}} en Claude y copia el código de autorización que aparecerá. Por último, pega el código aquí y haz clic en Conectar.",
           "openApproval": "Abrir la página de aprobación de Claude",
-          "preparing": "Preparando...",
           "reconnectAction": "Volver a conectar Claude",
           "reconnectTitle": "Volver a conectar Claude",
           "signIn": "Inicia sesión con Claude",
@@ -6406,13 +6404,13 @@
           "instructions": "Primero copia el código del dispositivo con el botón de copiar y abre la página de aprobación. Luego pega el código del dispositivo en OpenAI cuando te lo pidan. Finalmente, aprueba el acceso y mantén este diálogo abierto mientras {{brandName}} termina la conexión.",
           "invalidTokenFormat": "Codex generó un formato de token de inicio de sesión que {{brandName}} no reconoce. Actualiza Codex e inténtalo de nuevo.",
           "openApproval": "Abrir la página de aprobación",
-          "preparing": "Preparando...",
           "reconnectAction": "Volver a conectar ChatGPT",
           "reconnectTitle": "Volver a conectar Codex",
           "regionUnavailable": "Esta suscripción no está disponible en tu región actual.",
           "signIn": "Iniciar sesión con ChatGPT"
         },
         "planUsageNotice": "Las tareas que ejecutes con este plan cuentan para su límite de uso y no consumen créditos de Okou.",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

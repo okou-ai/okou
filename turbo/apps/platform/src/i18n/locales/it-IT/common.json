@@ -6368,7 +6368,6 @@
           "openApproval": "Continua con Google",
           "pasteSubmit": "Incolla e collega Gemini",
           "phoneShortcut": "Sul telefono, tocca la barra degli indirizzi → Seleziona tutto → Copia",
-          "preparing": "Preparazione dell'accesso a Google…",
           "privacy": "L’URL è privato. Incollalo solo qui.",
           "reconnectAction": "Accedi di nuovo",
           "reconnectHint": "Autorizza l’accesso con lo stesso account Google usato l’ultima volta.",
@@ -6390,7 +6389,6 @@
           "expired": "La sessione di connessione a Claude è scaduta. Ricomincia per riprovare.",
           "instructions": "Per prima cosa fai clic su Apri la pagina di approvazione Claude. Quindi approva {{brandName}} in Claude e copia il codice di autorizzazione mostrato dopo l'approvazione. Infine incolla il codice qui e fai clic su Connetti.",
           "openApproval": "Apri la pagina di approvazione Claude",
-          "preparing": "Preparazione...",
           "reconnectAction": "Riconnetti Claude",
           "reconnectTitle": "Riconnetti Claude",
           "signIn": "Accedi con Claude",
@@ -6406,13 +6404,13 @@
           "instructions": "Per prima cosa copia il codice del dispositivo con il pulsante di copia, quindi apri la pagina di approvazione. Quindi incolla il codice del dispositivo in OpenAI quando richiesto. Infine, approva l'accesso e mantieni aperta questa finestra di dialogo mentre {{brandName}} termina la connessione.",
           "invalidTokenFormat": "Codex ha prodotto un formato di token di accesso che {{brandName}} non riconosce. Aggiorna Codex e riprova.",
           "openApproval": "Apri la pagina di approvazione",
-          "preparing": "Preparazione...",
           "reconnectAction": "Riconnetti ChatGPT",
           "reconnectTitle": "Riconnetti Codex",
           "regionUnavailable": "Questo abbonamento non è disponibile nella tua area geografica attuale.",
           "signIn": "Accedi con ChatGPT"
         },
         "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou.",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

@@ -6286,7 +6286,6 @@
           "openApproval": "前往 Google 授權",
           "pasteSubmit": "貼上並連接 Gemini",
           "phoneShortcut": "在手機上點選網址列 → 全選 → 複製",
-          "preparing": "正在準備 Google 登入…",
           "privacy": "網址包含授權資訊，請只貼在這個視窗。",
           "reconnectAction": "重新登入",
           "reconnectHint": "選擇上次連接的 Google 帳戶，重新授權。",
@@ -6308,7 +6307,6 @@
           "expired": "Claude 連線會話已過期。請重新開始並重試。",
           "instructions": "先點選「開啟 Claude 授權頁面」。然後在 Claude 中為 {{brandName}} 授權，並複製授權後顯示的授權碼。最後把授權碼貼上到這裡，點選「連線」。",
           "openApproval": "開啟 Claude 授權頁面",
-          "preparing": "準備中…",
           "reconnectAction": "重新連線 Claude",
           "reconnectTitle": "重新連線 Claude",
           "signIn": "使用 Claude 登入",
@@ -6324,13 +6322,13 @@
           "instructions": "先使用複製按鈕複製裝置碼，再開啟授權頁面。然後按 OpenAI 的提示貼上裝置碼。最後確認授權，並在 {{brandName}} 完成連線前保持這個對話方塊開啟。",
           "invalidTokenFormat": "Codex 返回的登入令牌格式 {{brandName}} 無法識別。請更新 Codex 後重試。",
           "openApproval": "開啟授權頁面",
-          "preparing": "準備中…",
           "reconnectAction": "重新連線 ChatGPT",
           "reconnectTitle": "重新連線 Codex",
           "regionUnavailable": "你所在的地區無法使用此訂閱。",
           "signIn": "使用 ChatGPT 登入"
         },
         "planUsageNotice": "使用此訂閱執行任務會占用訂閱額度，不會消耗 Okou 點數。",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

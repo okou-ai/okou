@@ -1,6 +1,11 @@
 import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
-import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
+import {
+  setupPage,
+  click,
+  fill,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -156,7 +161,9 @@ test("subscription-linking-002 completing Codex returns to Auto without replacin
   expect(within(await accountMenu()).queryByText("Use more models")).toBeNull();
 });
 test("subscription-linking-009 explains a Codex region restriction inside the sign-in dialog", async () => {
-  context.mocks.api(codexDeviceAuthContract.start, ({ respond }) => {
+  const start = context.mocks.deferred<void>();
+  context.mocks.api(codexDeviceAuthContract.start, async ({ respond }) => {
+    await start.promise;
     return respond(400, {
       error: {
         code: "CODEX_UNSUPPORTED_REGION",
@@ -171,9 +178,16 @@ test("subscription-linking-009 explains a Codex region restriction inside the si
     }),
   );
   const dialog = await screen.findByRole("dialog", { name: "Connect Codex" });
+  await expect(
+    within(dialog).findByText("starting cloud sandbox"),
+  ).resolves.toBeVisible();
+  expect(within(dialog).getByText("codex login --device-auth")).toBeVisible();
+  expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
+  start.resolve();
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "This subscription is unavailable in your current region.",
   );
+  expect(within(dialog).queryByText("starting cloud sandbox")).toBeNull();
 });
 test("subscription-linking-003 linked and unlinked plan groups stay visible before authorizing the other plan", async () => {
   linked();

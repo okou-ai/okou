@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -9,8 +9,10 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import { Button } from "@okouai/ui/components/ui/button";
-import { Loader2, Terminal } from "lucide-react";
+import { Terminal } from "lucide-react";
+import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 
+import { terminalRuntime$ } from "../../../../signals/terminal-stream.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { signInCommands } from "../../../../lib/device-auth-terminal.ts";
@@ -76,51 +78,84 @@ export function DeviceAuthDialogShell({
   );
 }
 
-export function DeviceAuthTerminal({
-  cli,
-  children,
-}: {
-  readonly cli: keyof typeof signInCommands;
-  readonly children?: ReactNode;
-}) {
-  const mount = useSet(signInTerminals[cli]);
+function StartingSandbox() {
+  const { t } = useTranslation();
   return (
-    <div
-      dir="ltr"
-      data-theme="dark"
-      className="min-w-0 overflow-hidden rounded-xl border border-border bg-brand-charcoal font-mono text-foreground"
-    >
-      <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 text-xs">
-        <Terminal size={14} aria-hidden="true" />
-        <code>{signInCommands[cli]}</code>
-      </div>
-      <div className="px-4 py-3">
-        <div
-          ref={mount}
+    <div role="status" className="space-y-3 text-sm text-on-filled">
+      <div className="flex items-center gap-2">
+        {t(($) => {
+          return $.settings.models.deviceAuth.terminalStarting;
+        })}
+        <span
           aria-hidden="true"
-          className="relative min-w-0 overflow-hidden"
+          className="h-4 w-2 bg-current motion-safe:animate-pulse"
         />
-        {children}
       </div>
+      <Skeleton className="h-2 w-2/3 bg-on-filled/10" />
+      <Skeleton className="h-2 w-2/5 bg-on-filled/10" />
     </div>
   );
 }
 
-export function DeviceAuthLoadingContent({
-  testId,
-  label,
+export function DeviceAuthTerminal({
+  cli,
+  loading,
+  fallback,
+  input,
+  children,
 }: {
-  readonly testId: string;
-  readonly label: ReactNode;
+  readonly cli: keyof typeof signInCommands;
+  readonly loading: boolean;
+  readonly fallback: ReactNode;
+  readonly input?: ReactNode;
+  readonly children: ReactNode;
 }) {
+  const mount = useSet(signInTerminals[cli]);
+  const runtime = useLoadable(terminalRuntime$);
+  const starting = loading || runtime.state === "loading";
   return (
-    <div
-      className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
-      role="status"
-      data-testid={testId}
-    >
-      <Loader2 size={16} className="animate-spin" />
-      <span>{label}</span>
+    <div className="min-w-0 space-y-3">
+      <div
+        dir="ltr"
+        data-theme="dark"
+        className="flex h-[26rem] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-brand-charcoal font-mono text-foreground sm:h-80"
+      >
+        <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 text-xs">
+          <Terminal size={14} aria-hidden="true" />
+          <code>{signInCommands[cli]}</code>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
+          {starting ? (
+            <StartingSandbox />
+          ) : (
+            <>
+              <div
+                className="group/transcript min-h-0 flex-1 overflow-y-auto"
+                onWheelCapture={(event) => {
+                  // Let the browser scroll the transcript before Ghostty consumes the wheel.
+                  event.stopPropagation();
+                }}
+              >
+                {runtime.state === "hasData" && (
+                  <div
+                    ref={mount}
+                    aria-hidden="true"
+                    className="relative min-w-0 overflow-hidden"
+                  />
+                )}
+                <div className="space-y-2 text-sm text-on-filled group-has-[canvas]/transcript:sr-only">
+                  {fallback}
+                </div>
+              </div>
+              {input}
+            </>
+          )}
+        </div>
+      </div>
+      {/* Reserve the real footer's height, including wrapped labels in narrow dialogs. */}
+      <div className={starting ? "invisible" : undefined} inert={starting}>
+        {children}
+      </div>
     </div>
   );
 }

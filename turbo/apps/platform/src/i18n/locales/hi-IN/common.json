@@ -6314,7 +6314,6 @@
           "openApproval": "Google के साथ जारी रखें",
           "pasteSubmit": "पेस्ट करके Gemini कनेक्ट करें",
           "phoneShortcut": "फ़ोन पर पता बार पर टैप करें → सभी चुनें → कॉपी करें",
-          "preparing": "Google साइन-इन तैयार किया जा रहा है…",
           "privacy": "यह URL निजी है। इसे सिर्फ़ यहीं पेस्ट करें।",
           "reconnectAction": "फिर से साइन इन करें",
           "reconnectHint": "पिछली बार इस्तेमाल किए गए Google खाते से ही अनुमति दें।",
@@ -6336,7 +6335,6 @@
           "expired": "Claude कनेक्शन सत्र समाप्त हो गया। पुनः प्रयास करने के लिए पुनः प्रारंभ करें.",
           "instructions": "सबसे पहले Claude अनुमोदन पृष्ठ खोलें पर क्लिक करें। फिर {{brandName}} को Claude में स्वीकृत करें और अनुमोदन के बाद दिखाए गए प्राधिकरण कोड को कॉपी करें। अंत में उस कोड को यहां पेस्ट करें और कनेक्ट पर क्लिक करें।",
           "openApproval": "Claude अनुमोदन पृष्ठ खोलें",
-          "preparing": "तैयारी...",
           "reconnectAction": "Claude को पुनः कनेक्ट करें",
           "reconnectTitle": "Claude को पुनः कनेक्ट करें",
           "signIn": "Claude के साथ साइन इन करें",
@@ -6352,13 +6350,13 @@
           "instructions": "सबसे पहले कॉपी बटन से डिवाइस कोड कॉपी करें, फिर अनुमोदन पृष्ठ खोलें। फिर संकेत मिलने पर डिवाइस कोड को OpenAI में पेस्ट करें। अंत में पहुंच स्वीकृत करें और {{brandName}} कनेक्शन पूरा होने तक इस संवाद को खुला रखें।",
           "invalidTokenFormat": "Codex ने एक लॉगिन टोकन प्रारूप तैयार किया जिसे {{brandName}} नहीं पहचानता। Codex को अपडेट करें और पुनः प्रयास करें।",
           "openApproval": "अनुमोदन पृष्ठ खोलें",
-          "preparing": "तैयारी...",
           "reconnectAction": "ChatGPT को पुनः कनेक्ट करें",
           "reconnectTitle": "Codex को पुनः कनेक्ट करें",
           "regionUnavailable": "आपके मौजूदा क्षेत्र में यह सदस्यता उपलब्ध नहीं है।",
           "signIn": "ChatGPT के साथ साइन इन करें"
         },
         "planUsageNotice": "इस प्लान से चलाए गए काम इसकी उपयोग सीमा में गिने जाते हैं और Okou क्रेडिट खर्च नहीं करते।",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

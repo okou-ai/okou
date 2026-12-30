@@ -6286,7 +6286,6 @@
           "openApproval": "Lanjutkan dengan Google",
           "pasteSubmit": "Tempel dan hubungkan Gemini",
           "phoneShortcut": "Di ponsel, ketuk kolom alamat → Pilih semua → Salin",
-          "preparing": "Menyiapkan login Google…",
           "privacy": "URL ini bersifat pribadi. Tempel hanya di sini.",
           "reconnectAction": "Masuk lagi",
           "reconnectHint": "Izinkan akses dengan akun Google yang sama seperti sebelumnya.",
@@ -6308,7 +6307,6 @@
           "expired": "Sesi koneksi Claude kedaluwarsa. Mulai lagi untuk mencoba ulang.",
           "instructions": "Pertama klik Buka halaman persetujuan Claude. Lalu setujui {{brandName}} di Claude dan salin kode otorisasi yang ditampilkan setelah persetujuan. Terakhir, tempel kode itu di sini dan klik Hubungkan.",
           "openApproval": "Buka halaman persetujuan Claude",
-          "preparing": "Menyiapkan...",
           "reconnectAction": "Hubungkan ulang Claude",
           "reconnectTitle": "Hubungkan ulang Claude",
           "signIn": "Masuk dengan Claude",
@@ -6324,13 +6322,13 @@
           "instructions": "Salin dulu kode perangkat dengan tombol salin, lalu buka halaman persetujuan. Lalu tempel kode perangkat ke OpenAI saat diminta. Terakhir, setujui akses dan biarkan dialog ini tetap terbuka sampai {{brandName}} selesai menyambungkan.",
           "invalidTokenFormat": "Codex menghasilkan format token masuk yang tidak dikenali {{brandName}}. Perbarui Codex lalu coba lagi.",
           "openApproval": "Buka halaman persetujuan",
-          "preparing": "Menyiapkan...",
           "reconnectAction": "Sambungkan ulang ChatGPT",
           "reconnectTitle": "Sambungkan ulang Codex",
           "regionUnavailable": "Langganan ini tidak tersedia di wilayah Anda saat ini.",
           "signIn": "Masuk dengan ChatGPT"
         },
         "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

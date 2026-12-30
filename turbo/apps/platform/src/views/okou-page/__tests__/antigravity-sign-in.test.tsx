@@ -740,7 +740,11 @@ test("closing the dialog while session start is in flight cancels the newly crea
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
-  await within(dialog).findByTestId("antigravity-sign-in-loading");
+  await expect(within(dialog).findByRole("status")).resolves.toHaveTextContent(
+    "starting cloud sandbox",
+  );
+  expect(within(dialog).getByText("agy login --no-browser")).toBeVisible();
+  expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
   await startStarted.promise;
 
   click(getAction("button", "Close", dialog));

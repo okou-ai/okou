@@ -20,7 +20,6 @@ import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
   DeviceAuthDialogShell,
-  DeviceAuthLoadingContent,
   DeviceAuthStartContent,
   DeviceAuthTerminal,
 } from "./device-auth-dialog-shell.tsx";
@@ -142,17 +141,10 @@ function ClaudeCodeDeviceAuthBody({
   submitting: boolean;
 }) {
   const { t } = useTranslation();
-  if (startLoadable.state === "loading") {
-    return (
-      <DeviceAuthLoadingContent
-        testId="claude-code-device-auth-loading"
-        label={t(($) => {
-          return $.settings.models.deviceAuth.claude.preparing;
-        })}
-      />
-    );
-  }
-  if (startLoadable.state === "hasError" || flow.status !== "pending") {
+  if (
+    startLoadable.state !== "loading" &&
+    (startLoadable.state === "hasError" || flow.status !== "pending")
+  ) {
     return (
       <DeviceAuthStartContent
         message={flow.status === "expired" ? flow.message : undefined}
@@ -172,7 +164,7 @@ function ClaudeCodeDeviceAuthBody({
   }
   return (
     <ClaudeCodeDeviceAuthPendingForm
-      flow={flow}
+      flow={flow.status === "pending" ? flow : null}
       onSubmit={onSubmit}
       setAuthorizationCode={setAuthorizationCode}
       submitting={submitting}
@@ -186,7 +178,7 @@ function ClaudeCodeDeviceAuthPendingForm({
   setAuthorizationCode,
   submitting,
 }: {
-  flow: Extract<ClaudeCodeDeviceAuthFlowState, { status: "pending" }>;
+  flow: Extract<ClaudeCodeDeviceAuthFlowState, { status: "pending" }> | null;
   onSubmit: () => void;
   setAuthorizationCode: (value: string) => void;
   submitting: boolean;
@@ -195,81 +187,88 @@ function ClaudeCodeDeviceAuthPendingForm({
   const { t } = useTranslation();
   return (
     <form
-      className="group/claude min-w-0 space-y-3"
+      className="min-w-0"
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
     >
-      <DeviceAuthTerminal cli="claude">
-        <Input
-          id="claude-code-device-auth-code"
-          aria-label={t(($) => {
-            return $.settings.models.deviceAuth.claude.authorizationCode;
-          })}
-          value={flow.authorizationCode}
-          placeholder={t(($) => {
-            return $.settings.models.deviceAuth.claude.codePlaceholder;
-          })}
-          readOnly={submitting}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          className="mt-2 select-text font-mono"
-          onChange={(event) => {
-            setAuthorizationCode(event.target.value);
-          }}
-          data-testid="claude-code-device-auth-code"
-        />
-      </DeviceAuthTerminal>
-      <div className="space-y-1 text-xs leading-5 text-muted-foreground mac-window:select-text">
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.claude.usageNotice;
-          })}
-        </p>
-        <p className="group-has-[canvas]/claude:sr-only">
-          {t(
-            ($) => {
-              return $.settings.models.deviceAuth.claude.instructions;
-            },
-            { brandName },
+      <DeviceAuthTerminal
+        cli="claude"
+        loading={!flow}
+        fallback={
+          <p>
+            {t(
+              ($) => {
+                return $.settings.models.deviceAuth.claude.instructions;
+              },
+              { brandName },
+            )}
+          </p>
+        }
+        input={
+          <Input
+            id="claude-code-device-auth-code"
+            aria-label={t(($) => {
+              return $.settings.models.deviceAuth.claude.authorizationCode;
+            })}
+            value={flow?.authorizationCode ?? ""}
+            placeholder={t(($) => {
+              return $.settings.models.deviceAuth.claude.codePlaceholder;
+            })}
+            readOnly={submitting}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            className="shrink-0 select-text font-mono"
+            onChange={(event) => {
+              setAuthorizationCode(event.target.value);
+            }}
+            data-testid="claude-code-device-auth-code"
+          />
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
+            {t(($) => {
+              return $.settings.models.deviceAuth.claude.usageNotice;
+            })}
+          </p>
+          {flow?.errorMessage && (
+            <p className="text-xs text-destructive" role="alert">
+              {flow.errorMessage}
+            </p>
           )}
-        </p>
-      </div>
-      {flow.errorMessage && (
-        <p className="text-xs text-destructive" role="alert">
-          {flow.errorMessage}
-        </p>
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <a
-          href={flow.browserUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants({ variant: "outline" })}
-          data-testid="claude-code-device-auth-open"
-        >
-          {t(($) => {
-            return $.settings.models.deviceAuth.claude.openApproval;
-          })}
-        </a>
-        <Button
-          type="submit"
-          className="gap-2"
-          disabled={submitting}
-          data-testid="claude-code-device-auth-submit"
-        >
-          {submitting && <Loader2 size={14} className="animate-spin" />}
-          {submitting
-            ? t(($) => {
-                return $.settings.shared.connecting;
-              })
-            : t(($) => {
-                return $.settings.models.deviceAuth.claude.submit;
+          <div className="flex flex-wrap justify-end gap-2">
+            <a
+              href={flow?.browserUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: "outline" })}
+              data-testid="claude-code-device-auth-open"
+            >
+              {t(($) => {
+                return $.settings.models.deviceAuth.claude.openApproval;
               })}
-        </Button>
-      </div>
+            </a>
+            <Button
+              type="submit"
+              className="gap-2"
+              disabled={submitting}
+              data-testid="claude-code-device-auth-submit"
+            >
+              {submitting && <Loader2 size={14} className="animate-spin" />}
+              {submitting
+                ? t(($) => {
+                    return $.settings.shared.connecting;
+                  })
+                : t(($) => {
+                    return $.settings.models.deviceAuth.claude.submit;
+                  })}
+            </Button>
+          </div>
+        </div>
+      </DeviceAuthTerminal>
     </form>
   );
 }

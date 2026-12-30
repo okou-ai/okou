@@ -6286,7 +6286,6 @@
           "openApproval": "前往 Google 授权",
           "pasteSubmit": "粘贴并连接 Gemini",
           "phoneShortcut": "手机上点地址栏 → 全选 → 复制",
-          "preparing": "正在准备 Google 登录…",
           "privacy": "网址含授权信息，只粘贴到这个窗口。",
           "reconnectAction": "重新登录",
           "reconnectHint": "选择上次连接的 Google 账号，重新授权。",
@@ -6308,7 +6307,6 @@
           "expired": "Claude 连接会话已过期。请重新开始并重试。",
           "instructions": "先点击「打开 Claude 授权页面」。然后在 Claude 中为 {{brandName}} 授权，并复制授权后显示的授权码。最后把授权码粘贴到这里，点击「连接」。",
           "openApproval": "打开 Claude 授权页面",
-          "preparing": "准备中…",
           "reconnectAction": "重新连接 Claude",
           "reconnectTitle": "重新连接 Claude",
           "signIn": "使用 Claude 登录",
@@ -6324,13 +6322,13 @@
           "instructions": "先使用复制按钮复制设备码，再打开授权页面。然后按 OpenAI 的提示粘贴设备码。最后确认授权，并在 {{brandName}} 完成连接前保持这个对话框打开。",
           "invalidTokenFormat": "Codex 返回的登录令牌格式 {{brandName}} 无法识别。请更新 Codex 后重试。",
           "openApproval": "打开授权页面",
-          "preparing": "准备中…",
           "reconnectAction": "重新连接 ChatGPT",
           "reconnectTitle": "重新连接 Codex",
           "regionUnavailable": "你所在的地区无法使用此订阅。",
           "signIn": "使用 ChatGPT 登录"
         },
         "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

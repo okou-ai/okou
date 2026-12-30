@@ -6368,7 +6368,6 @@
           "openApproval": "Continuer avec Google",
           "pasteSubmit": "Coller et connecter Gemini",
           "phoneShortcut": "Sur mobile, touchez la barre d’adresse → Tout sélectionner → Copier",
-          "preparing": "Préparation de la connexion Google…",
           "privacy": "Cette URL est privée. Collez-la uniquement ici.",
           "reconnectAction": "Se reconnecter",
           "reconnectHint": "Autorisez l’accès avec le même compte Google que la dernière fois.",
@@ -6390,7 +6389,6 @@
           "expired": "Session de connexion Claude expirée. Recommencez pour réessayer.",
           "instructions": "Cliquez d'abord sur Ouvrir la page d'approbation Claude. Ensuite, approuvez {{brandName}} dans Claude et copiez le code d'autorisation affiché après l'approbation. Enfin, collez ce code ici et cliquez sur Connecter.",
           "openApproval": "Ouvrir la page d'approbation Claude",
-          "preparing": "Préparation...",
           "reconnectAction": "Reconnecter Claude",
           "reconnectTitle": "Reconnecter Claude",
           "signIn": "Se connecter avec Claude",
@@ -6406,13 +6404,13 @@
           "instructions": "Copiez d'abord le code de l'appareil avec le bouton de copie, puis ouvrez la page d'approbation. Ensuite, collez le code de l'appareil dans OpenAI lorsqu'il est demandé. Enfin, approuvez l'accès et gardez cette fenêtre ouverte pendant que {{brandName}} termine la connexion.",
           "invalidTokenFormat": "Codex a produit un jeton de connexion dans un format que {{brandName}} ne reconnaît pas. Mettez à jour Codex et réessayez.",
           "openApproval": "Ouvrir la page d'approbation",
-          "preparing": "Préparation...",
           "reconnectAction": "Reconnecter ChatGPT",
           "reconnectTitle": "Reconnecter Codex",
           "regionUnavailable": "Cet abonnement n’est pas disponible dans votre région actuelle.",
           "signIn": "Se connecter avec ChatGPT"
         },
         "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou.",
+        "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {

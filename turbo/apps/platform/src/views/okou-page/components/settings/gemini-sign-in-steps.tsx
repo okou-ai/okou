@@ -101,22 +101,91 @@ interface AddressProps {
   readonly busy: boolean;
   readonly onPaste: () => void;
 }
-function AddressField({
-  started,
+function AddressActions({
   address,
-  onAddressChange,
   message,
   manual,
   busy,
   onPaste,
-}: AddressProps & { readonly started: boolean }) {
+}: Pick<AddressProps, "address" | "message" | "manual" | "busy" | "onPaste">) {
   const { t } = useTranslation();
   const filled = Boolean(address.trim());
   const paste = !manual && !filled;
   return (
     <>
-      <DeviceAuthTerminal cli="agy">
-        {started && (
+      {message ? (
+        <p
+          id="gemini-address-hint"
+          className="text-xs leading-5 text-destructive"
+          role="alert"
+        >
+          {message}
+        </p>
+      ) : (
+        <p
+          id="gemini-address-hint"
+          className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground"
+        >
+          <LockKeyhole className="mt-0.5 size-3 shrink-0" />
+          {t(($) => {
+            return $.settings.models.deviceAuth.antigravity.privacy;
+          })}
+        </p>
+      )}
+      <Button
+        type={paste ? "button" : "submit"}
+        className="h-auto min-h-9 whitespace-normal py-2"
+        disabled={busy || (!paste && !filled)}
+        pending={busy}
+        onClick={paste ? onPaste : undefined}
+      >
+        {paste ? (
+          <>
+            <ClipboardPaste />
+            {t(($) => {
+              return $.settings.models.deviceAuth.antigravity.pasteSubmit;
+            })}
+          </>
+        ) : (
+          t(($) => {
+            return $.settings.models.deviceAuth.antigravity.submit;
+          })
+        )}
+      </Button>
+    </>
+  );
+}
+
+export function GeminiSignInSteps({
+  browserUrl,
+  accountHint,
+  notice,
+  started,
+  onStart,
+  onAddressChange,
+  ...field
+}: AddressProps & {
+  readonly browserUrl: string | undefined;
+  readonly accountHint: string;
+  readonly notice: string;
+  readonly started: boolean;
+  readonly onStart: () => void;
+}) {
+  const { t } = useTranslation();
+  const { address, busy } = field;
+  return (
+    <DeviceAuthTerminal
+      cli="agy"
+      loading={!browserUrl}
+      fallback={
+        <p>
+          {t(($) => {
+            return $.settings.models.deviceAuth.antigravity.copyHint;
+          })}
+        </p>
+      }
+      input={
+        started && (
           <Input
             aria-label={t(($) => {
               return $.settings.models.deviceAuth.antigravity.address;
@@ -131,124 +200,78 @@ function AddressField({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            className="min-w-0 select-text hover:border-ring"
+            className="min-w-0 shrink-0 select-text hover:border-ring"
             onChange={(event) => {
               onAddressChange(event.target.value);
             }}
           />
-        )}
-      </DeviceAuthTerminal>
-      {started && (
-        <>
-          {message ? (
-            <p
-              id="gemini-address-hint"
-              className="mt-1.5 text-xs leading-4 text-destructive"
-              role="alert"
-            >
-              {message}
-            </p>
+        )
+      }
+    >
+      <div className="space-y-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between max-sm:[&>p]:min-h-10">
+          {started ? (
+            <AddressActions {...field} />
           ) : (
-            <p
-              id="gemini-address-hint"
-              className="mt-1.5 flex items-start gap-1.5 text-xs leading-4 text-muted-foreground"
-            >
-              <LockKeyhole className="mt-0.5 size-3 shrink-0" />
-              {t(($) => {
-                return $.settings.models.deviceAuth.antigravity.privacy;
-              })}
-            </p>
-          )}
-          <Button
-            type={paste ? "button" : "submit"}
-            className="mt-3 h-auto min-h-9 w-full whitespace-normal py-2"
-            disabled={busy || (!paste && !filled)}
-            pending={busy}
-            onClick={paste ? onPaste : undefined}
-          >
-            {paste ? (
-              <>
-                <ClipboardPaste />
+            <>
+              <p>{accountHint}</p>
+              <a
+                href={browserUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onStart}
+                className={buttonVariants()}
+              >
                 {t(($) => {
-                  return $.settings.models.deviceAuth.antigravity.pasteSubmit;
+                  return $.settings.models.deviceAuth.antigravity.openApproval;
                 })}
-              </>
-            ) : (
-              t(($) => {
-                return $.settings.models.deviceAuth.antigravity.submit;
-              })
-            )}
-          </Button>
-        </>
-      )}
-    </>
-  );
-}
-
-export function GeminiSignInSteps({
-  browserUrl,
-  accountHint,
-  notice,
-  started,
-  onStart,
-  ...field
-}: AddressProps & {
-  readonly browserUrl: string;
-  readonly accountHint: string;
-  readonly notice: string;
-  readonly started: boolean;
-  readonly onStart: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="min-w-0 space-y-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
-      <AddressField {...field} started={started} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p>{accountHint}</p>
-        <a
-          href={browserUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={onStart}
-          className={buttonVariants({
-            variant: started ? "outline" : "default",
+                <ArrowUpRight />
+              </a>
+            </>
+          )}
+        </div>
+        <p>
+          {t(($) => {
+            return $.settings.models.deviceAuth.antigravity.copyHint;
           })}
-        >
-          {started
-            ? t(($) => {
-                return $.settings.models.deviceAuth.antigravity.reopen;
-              })
-            : t(($) => {
-                return $.settings.models.deviceAuth.antigravity.openApproval;
+        </p>
+        <div className="flex flex-col items-start justify-between gap-2 sm:flex-row">
+          <CopyHelp />
+          {started ? (
+            <a
+              href={browserUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({
+                variant: "link",
+                size: "sm",
+                className: "h-auto px-0 py-1",
               })}
-          <ArrowUpRight />
-        </a>
+            >
+              {t(($) => {
+                return $.settings.models.deviceAuth.antigravity.reopen;
+              })}
+              <ArrowUpRight />
+            </a>
+          ) : (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto whitespace-normal px-0 py-1"
+              onClick={onStart}
+            >
+              {t(($) => {
+                return $.settings.models.deviceAuth.antigravity.jumpToPaste;
+              })}
+            </Button>
+          )}
+        </div>
+        <p className="flex items-start gap-2 border-t pt-3 leading-4">
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          {notice}
+        </p>
       </div>
-      <p>
-        {t(($) => {
-          return $.settings.models.deviceAuth.antigravity.copyHint;
-        })}
-      </p>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <CopyHelp />
-        {!started && (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto whitespace-normal px-0 py-1"
-            onClick={onStart}
-          >
-            {t(($) => {
-              return $.settings.models.deviceAuth.antigravity.jumpToPaste;
-            })}
-          </Button>
-        )}
-      </div>
-      <p className="flex items-start gap-2 border-t pt-3 leading-4">
-        <Info className="mt-0.5 size-3.5 shrink-0" />
-        {notice}
-      </p>
-    </div>
+    </DeviceAuthTerminal>
   );
 }
