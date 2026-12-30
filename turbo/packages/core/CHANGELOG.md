@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1062.0](https://github.com/okou-ai/okou/compare/core-v8.1061.0...core-v8.1062.0) (2026-12-30)
+
+
+### Features
+
+* **app:** pin the right panel across chats and pages ([#61257](https://github.com/okou-ai/okou/issues/61257)) ([6f2f393](https://github.com/okou-ai/okou/commit/6f2f393ca3a5b3c8d3236c9d2a660beae381f91e))
+
 ## [8.1061.0](https://github.com/okou-ai/okou/compare/core-v8.1060.0...core-v8.1061.0) (2026-12-30)
 
 
