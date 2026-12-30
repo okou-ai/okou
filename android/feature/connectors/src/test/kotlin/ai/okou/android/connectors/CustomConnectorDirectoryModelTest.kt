@@ -46,6 +46,20 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
             exercise(fixture, model)
         }
 
+    protected suspend fun ConnectorApiFixture.whileAwaitingCredentials(
+        submit: () -> Boolean,
+        refresh: suspend () -> Unit,
+    ) {
+        val token = SuspendGate()
+        onToken = token::hold
+        completeOnExit(token.release) {
+            assertTrue(submit())
+            withTimeout(10.seconds) { token.started.await() }
+            onToken = null
+            refresh()
+        }
+    }
+
     protected fun ConnectorApiFixture.addHttpAccount(
         name: String = "Prod Billing",
         email: String = "custom@example.com",
@@ -379,6 +393,32 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
         }
 
     @Test
+    fun renameWhileWaitingForCredentialsStopsTheUnsentDelete() =
+        withCustomModel(
+            httpConnector(),
+            configure = ConnectorApiFixture::clearAccounts,
+            loadBrowse = false,
+        ) { fixture, model ->
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            fixture.whileAwaitingCredentials({
+                model.deleteCustomConnector(CUSTOM_HTTP_ID, "Billing API")
+            }) {
+                fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
+                    it.copy(displayName = "Payroll API")
+                }
+                model.invalidateTarget(target)
+                model.awaitOwner(target, owner = true) {
+                    it.detail.data?.customDefinition?.displayName == "Payroll API"
+                }
+            }
+            model.await { it.action?.busy != true }
+            assertTrue(fixture.customDeleteRequests.isEmpty())
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID, "Payroll API"))
+            model.await { it.action?.result == ConnectorResult.CustomDeleted }
+            assertEquals(listOf(CUSTOM_HTTP_ID), fixture.customDeleteRequests)
+        }
+
+    @Test
     fun deleteHandles403ByPreservingAnd404ByConvergingToDeleted() =
         withCustomModel(httpConnector(accessMode = "viewer")) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
@@ -535,20 +575,6 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             loadBrowse = false,
             exercise = exercise,
         )
-
-    private suspend fun ConnectorApiFixture.whileAwaitingCredentials(
-        submit: () -> Boolean,
-        refresh: suspend () -> Unit,
-    ) {
-        val token = SuspendGate()
-        onToken = token::hold
-        completeOnExit(token.release) {
-            assertTrue(submit())
-            withTimeout(10.seconds) { token.started.await() }
-            onToken = null
-            refresh()
-        }
-    }
 
     @Test
     fun updateCustomConnectorHandlesIconOptionalityEditorPermissionsAndOAuthDisconnectConfirmation() =

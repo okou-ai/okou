@@ -83,6 +83,19 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun leavingTheWorkflowBeforeDispatchCancelsThePendingDelete() = workflowTest {
+        val deleted = mutableListOf<String>()
+        service.deleteFlow = { deleted += it }
+        openWorkflow()
+        assertTrue(model.deleteWorkflow(workflowId, "Release review"))
+        assertTrue(ui.writing)
+        selectAndRun(null)
+        assertTrue(deleted.isEmpty())
+        assertFalse(ui.writing)
+        assertNull(ui.deletedId)
+    }
+
+    @Test
     fun losingOwnershipInvalidatesDeletionEvenWhenTheEditorCanStillChangeContent() = workflowTest {
         service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
         service.catalogRead = {

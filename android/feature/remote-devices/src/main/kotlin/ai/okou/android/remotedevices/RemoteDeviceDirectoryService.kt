@@ -79,7 +79,7 @@ interface RemoteDeviceDirectoryService {
 
     suspend fun renameDevice(deviceId: String, displayName: String): String
 
-    suspend fun deleteDevice(deviceId: String)
+    suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit)
 
     suspend fun updateDevice(deviceId: String, currentVersion: String)
 }
@@ -205,8 +205,11 @@ class CanonicalRemoteDeviceDirectoryService(
             }
             .displayName
 
-    override suspend fun deleteDevice(deviceId: String) {
-        transport.writeNoContent(service) { deleteRemoteDevice(it, deviceId) }
+    override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(service) {
+            beforeWrite()
+            deleteRemoteDevice(it, deviceId)
+        }
     }
 
     override suspend fun updateDevice(deviceId: String, currentVersion: String) {

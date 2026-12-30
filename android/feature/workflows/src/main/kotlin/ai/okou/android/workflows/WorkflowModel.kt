@@ -1557,12 +1557,19 @@ class WorkflowModel(
     }
 
     internal fun deleteWorkflow(id: String, reviewedTitle: String): Boolean {
-        val state = mutable.value
-        val detail = state.detail ?: return false
-        if (selected != id || state.editing != null) return false
-        if (workflowDisplayTitle(detail.name, detail.displayName) != reviewedTitle) return false
+        fun canDelete(): Boolean {
+            val state = mutable.value
+            val detail = state.detail ?: return false
+            return detail.id == id &&
+                detail.canManage &&
+                state.editing == null &&
+                workflowDisplayTitle(detail.name, detail.displayName) == reviewedTitle
+        }
+        if (!canDelete()) return false
         return mutate(reviewedDeleteTitle = reviewedTitle) {
-            operations.deleteWorkflow(id)
+            operations.deleteWorkflow(id) {
+                if (!canDelete()) throw CancellationException("Workflow changed before deletion")
+            }
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
             publishUnavailableWorkflow(id, deleted = true)

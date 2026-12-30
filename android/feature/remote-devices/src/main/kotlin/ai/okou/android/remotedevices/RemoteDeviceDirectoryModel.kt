@@ -225,7 +225,8 @@ class RemoteDeviceDirectoryModel(
     private val foreground: Boolean
         get() = foregroundFlow.value
 
-    private var selectedRoute: String? = null
+    // The authenticated delete checks the selection on IO after token lookup or renewal.
+    @Volatile private var selectedRoute: String? = null
     private val selectedDeviceId: String?
         get() = if (selectedRoute == ThisPhoneId) phone?.link?.value?.linkedId else selectedRoute
 
@@ -958,7 +959,7 @@ class RemoteDeviceDirectoryModel(
                 }
             },
         ) {
-            writeDevice(::canDelete) { service.deleteDevice(deviceId) }
+            writeDevice(::canDelete) { beforeWrite -> service.deleteDevice(deviceId, beforeWrite) }
             removeConfirmedDevice(deviceId)
         }
     }
@@ -1532,7 +1533,7 @@ class RemoteDeviceDirectoryModel(
     private suspend fun <T> writeDevice(
         isCurrent: () -> Boolean,
         reverify: Boolean = false,
-        write: suspend () -> T,
+        write: suspend (beforeWrite: () -> Unit) -> T,
     ): T {
         fun requireCurrentChoice() {
             if (!isCurrent()) throw CancellationException("Computer action no longer available")
@@ -1544,7 +1545,7 @@ class RemoteDeviceDirectoryModel(
         // The retry owner check also runs after failures. Only check the choice before dispatch.
         return retryUnexecutedWrite(canWrite = authorized) {
             requireCurrentChoice()
-            write()
+            write(::requireCurrentChoice)
         }
     }
 
