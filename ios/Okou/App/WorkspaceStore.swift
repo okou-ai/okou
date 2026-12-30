@@ -140,6 +140,10 @@ final class WorkspaceStore {
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
     client: client, didFail: { [weak self] in self?.handle($0) })
+  lazy var composerTemplates = ComposerTemplateSource(
+    commands: commands, store: resources.store,
+    switches: resources.featureSnapshot.confirmedValue,
+    didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
@@ -480,7 +484,7 @@ extension WorkspaceStore {
         id: messageID,
         text: sourceComposer.text.trimmingCharacters(in: .whitespacesAndNewlines),
         createdAt: .now, attachments: sourceComposer.attachments.uploaded,
-        document: sourceComposer.value.draftUserMessage?.trimmingWhitespace()),
+        document: sourceComposer.submissionDocument),
       composer: ComposerDraftStore(
         target: .unassigned, commands: commands, graph: resources.store, didFail: { _ in }),
       viewer: MessageAttachmentStore(

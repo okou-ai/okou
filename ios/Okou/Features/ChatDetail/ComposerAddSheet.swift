@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// What the composer opens once "Add to chat" has closed: a sheet cannot present the camera or
 /// a picker while it is still on screen.
 enum ComposerAddAction {
-  case camera, photos, scan, files, connectors, computers
+  case camera, photos, scan, files, connectors, computers, templates
 }
 
 /// Camera and recent media share a strip above the other attachment sources. Pick several
@@ -16,6 +16,7 @@ struct ComposerAddSheet: View {
   let attachments: AttachmentDraftStore
   let connectorSelection: ComposerConnectorStore?
   let canOpenComputers: Bool
+  let offersTemplates: Bool
   let clearDraft: (() -> Void)?
   let choose: (ComposerAddAction) -> Void
   /// Whether a connector write still needs confirmation, kept in the session Store.
@@ -28,7 +29,7 @@ struct ComposerAddSheet: View {
 
   // Leave room for Clear draft below the additional action on a compact sheet.
   private var compactDetent: PresentationDetent {
-    canOpenComputers && clearDraft != nil ? .fraction(0.6) : .medium
+    clearDraft != nil && (canOpenComputers || offersTemplates) ? .fraction(0.65) : .medium
   }
 
   var body: some View {
@@ -43,6 +44,12 @@ struct ComposerAddSheet: View {
               OkouActionRow("Scan Document", icon: "scan-text") { choose(.scan) }
             }
             OkouActionRow("Choose Files", icon: "folder") { choose(.files) }
+            if offersTemplates {
+              OkouActionRow(
+                LocalizedStringResource("Templates", table: "Templates"), icon: "layout-grid"
+              ) { choose(.templates) }
+              .accessibilityIdentifier("composer-templates")
+            }
             if let connectorSelection {
               Divider().padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.xs)
               connectorsRow(connectorSelection)
@@ -130,11 +137,13 @@ struct ComposerAddSheet: View {
 
   init(
     attachments: AttachmentDraftStore, connectorSelection: ComposerConnectorStore?,
-    canOpenComputers: Bool, clearDraft: (() -> Void)?, choose: @escaping (ComposerAddAction) -> Void
+    canOpenComputers: Bool, offersTemplates: Bool, clearDraft: (() -> Void)?,
+    choose: @escaping (ComposerAddAction) -> Void
   ) {
     self.attachments = attachments
     self.connectorSelection = connectorSelection
     self.canOpenComputers = canOpenComputers
+    self.offersTemplates = offersTemplates
     self.clearDraft = clearDraft
     self.choose = choose
     _connectorStatus = ResolvedValue(ComposerConnectorStore.status(of: connectorSelection))

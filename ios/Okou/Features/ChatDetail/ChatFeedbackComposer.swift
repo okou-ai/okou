@@ -27,7 +27,7 @@ struct ChatFeedbackComposer: View {
         VStack(alignment: .leading, spacing: OkouSpace.md) {
           ForEach(Array(blocks.enumerated()), id: \.element.id) { order, block in
             if block.isFeedback || !block.content.text.isEmpty
-              || !block.content.parts.isEmpty
+              || block.content.parts.contains(where: { !ChatDraftDocument.isTemplate($0) })
               || (block.id == blocks.last?.id
                 && (showsTrailingParagraph || !presentation.draft.document.hasFeedback))
               || focusedBlock == block.id

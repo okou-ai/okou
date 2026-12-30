@@ -22,13 +22,15 @@ Reach workflows by typing [`/`](#slash-workflow-suggestions).
   `88pt` strip with `Camera`. With full or limited access, include up to `24`
   recent photos and videos with duration badges. Pin `Add N` for multiple
   selections. Follow with `All photos` (`images`), `Scan Document` (`scan-text`)
-  when available and `Choose Files` (`folder`). Where supported, add
-  `Connectors` (`plug`) and `Computers` (`monitor`). Show `Confirm settings`
-  with a warning for unconfirmed connector changes. Use `trash-2` for Clear.
+  when available, `Choose Files` (`folder`) and [Templates](#templates-on-ios)
+  (`layout-grid`). Where supported, add `Connectors` (`plug`) and `Computers`
+  (`monitor`). Show `Confirm settings` with a warning for unconfirmed connector
+  changes. Use `trash-2` for Clear.
 
 ### Templates
 
-In new chats, replies and forks, show a grouped list with `Search templates`.
+iOS follows [Templates on iOS](#templates-on-ios). On Android, in new chats,
+replies and forks, show a grouped list with `Search templates`.
 Identify each template by name, kind and source, including workspace owner
 when known. Put accessible workspace items above built-ins. Keep confirmed
 items usable if one source fails. Offer posters, technical images and product
@@ -58,6 +60,44 @@ insert on tap.
   Keep a fitting title together even with spaces and wrap longer titles at
   word boundaries. Leave Visualization and other content untouched. A template
   alone enables Send. Choosing it never sends, starts generation or grants access.
+
+### Templates on iOS
+
+A message follows at most one template, shown as a card instead of inline text.
+Choosing one never sends it.
+
+- **New chat:** while the draft is untouched, offer `Slides`, `Website` and
+  `Image` as gray pills above the composer. A pill becomes the task chip beside
+  `+` and changes the placeholder. Above the composer show two rows of covers
+  with `See all N`, or one row when the keyboard leaves too little room. Hide
+  the offer once the draft has content. Existing chats never show it.
+- **Choosing:** a cover in the tray selects at once and folds the tray. A cover
+  in the full list opens its preview with `Use this template`. Keep the keyboard
+  as it was.
+- **Selected card:** show cover, name and kind above the composer. Tap to
+  preview, change the theme or `Change template`; `circle-x` removes it. The
+  task stays in a new chat and leaves with its template elsewhere.
+- **Full list:** `See all` and Templates in `+` open one sheet. Under
+  `Search templates`, choose the kind with the Search page's filter chips.
+  Put `Your templates` first and mark the chosen cover with an amber frame and
+  check. Show two covers per row on a phone for every kind. Without a match offer
+  `Describe it instead`.
+- **Preview:** open the template full screen, out of its cover. Run slides, pages
+  and pictures edge to edge under one another; run a website live, start it
+  below the controls at the top and let it run on under the panel to the bottom
+  of the screen. Never fill in behind the panel. Float one small panel over them:
+  name, page counter, color themes and `Use this template`. Never offer other
+  kinds here. Show every slide, also when the catalog has only a cover, and
+  recolor every slide with the theme. When they cannot be drawn, keep the cover
+  and offer `Try again`.
+- **Task chip:** its `x` removes the task and its template at once and keeps the
+  text. Its name opens Template, `Slide count` and `Output format` for slides,
+  output size for images, and `Switch task`, which drops the template. A web-only
+  template locks the format and says why.
+- **States:** a failed catalog keeps Send available with `Try again` in the
+  tray. A template that is no longer available turns its card red and blocks
+  Send until it is replaced or removed.
+- **Sent:** show the card above the message bubble. It has no settings.
 
 ### Visualization
 
@@ -206,6 +246,8 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 - Select `PPTX`, then restore the picker after the template becomes HTML-only.
   Check that it shows and inserts `HTML`. Verify that a template with both
   formats or no listed restrictions still allows `PPTX`.
+- On iOS pick a template with the keyboard open and closed, switch task, remove
+  it, then send. Repeat with a failed catalog and an unavailable template.
 - Check chart-only choices, clearing and retry with large text.
 - Compare the speed after changing effort and after switching models. Check
   dismissal and failed saves against the saved settings.

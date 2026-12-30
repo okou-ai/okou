@@ -124,7 +124,7 @@ extension WorkspaceStore {
       newChatSubmission?.isReadyForConversation = true
     }
     // A hydrated workspace or a newer edit can coexist with the original submission.
-    let matches = composer.value.draftUserMessage?.trimmingWhitespace() == message.document
+    let matches = composer.submissionDocument == message.document
     if matches { composer.clear() }
     await composer.finishDraftSubmission(accepted: matches)
     guard !isClosed, !Task.isCancelled else { return }
