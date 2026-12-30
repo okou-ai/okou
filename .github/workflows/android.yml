@@ -162,6 +162,7 @@ jobs:
             /rust-toolchain.toml
             /.cargo/**
             /.github/scripts/r2_cache_core.py
+            /.github/scripts/runner/runner-binary-build/stabilize-ci-versions.py
             /android/ndk-version.txt
             /android/scripts/build-node.py
             /android/scripts/node-r2-cache.py
@@ -181,6 +182,9 @@ jobs:
       - name: Validate Gradle Wrapper
         if: steps.android-inputs.outcome == 'success'
         uses: ./.github/actions/validate-android-wrapper
+      - name: Set stable Rust CI versions
+        if: steps.android-inputs.outcome == 'success'
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
       - name: Probe prebuilt native libraries in R2
         id: node-r2
         if: >-
@@ -505,6 +509,7 @@ jobs:
     uses: ./.github/workflows/android-node.yml
     with:
       source_sha: ${{ github.sha }}
+      ci_stable_version: true
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -2,11 +2,13 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import resource
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -37,11 +39,27 @@ def reachable_packages(packages, root):
     return locked
 
 
+def _load_stabilizer():
+    stabilizer_path = BUILD / "stabilize-ci-versions.py"
+    spec = importlib.util.spec_from_file_location("stabilize_ci_versions", stabilizer_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"unable to load stabilizer module: {stabilizer_path}")
+    module = importlib.util.module_from_spec(spec)
+    prev_dont_write = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = prev_dont_write
+    return module
+
+
 def guest_keys(target):
-    # Use the same committed inventory as build.sh, including modes and paths.
+    # Use the same version-stabilized inventory as digest.sh, including modes and paths.
     revision = os.environ["RUNNER_BINARY_GIT_REVISION"]
+    stabilizer = _load_stabilizer()
     inventory = subprocess.check_output(
-        [BUILD / "context.sh", "inventory", ROOT, revision]
+        [BUILD / "context.sh", "normalized-inventory", ROOT, revision]
     )
     files = {}
     for record in inventory.rstrip(b"\0").split(b"\0"):
@@ -49,11 +67,15 @@ def guest_keys(target):
         files[os.fsdecode(path)] = identity.decode()
 
     def blob(path):
-        oid = files[path].split()[2]
-        return subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT)
+        if path not in files:
+            raise ValueError(f"missing inventory path {path}")
+        return subprocess.check_output(
+            ["git", "cat-file", "blob", f"{revision}:{path}"], cwd=ROOT
+        )
 
+    normalized_lock = stabilizer.normalize_cargo_lock_bytes(blob("crates/Cargo.lock"))
     packages = defaultdict(list)
-    for package in tomllib.loads(blob("crates/Cargo.lock").decode())["package"]:
+    for package in tomllib.loads(normalized_lock.decode())["package"]:
         packages[package["name"]].append(package)
         versioned = f"{package['name']} {package['version']}"
         packages[versioned].append(package)

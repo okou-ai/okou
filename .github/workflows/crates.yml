@@ -341,6 +341,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
@@ -404,6 +407,9 @@ jobs:
     if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -536,6 +542,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
@@ -636,6 +645,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
@@ -685,6 +697,9 @@ jobs:
     if: needs.detect.outputs.coverage-needed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -771,6 +786,9 @@ jobs:
       needs.detect.outputs.runner-firewall-contract-inputs-changed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -912,6 +930,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
       - name: Setup R2 sccache
         id: sccache
         if: >-
@@ -968,6 +988,9 @@ jobs:
       TARGET_TRIPLE: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -1062,6 +1085,9 @@ jobs:
       TARGET_TRIPLE: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -1374,6 +1400,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Resolve compiler cache architecture
         id: cache-target
         run: |
@@ -1503,6 +1532,9 @@ jobs:
       PRODUCER_ATTEMPT: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
