@@ -57,7 +57,7 @@ its bounded observation window expires.
 
 A non-local Runner with `AXIOM_TOKEN_TELEMETRY` and `AXIOM_DATASET_SUFFIX`
 (`prod` or `dev`) shares one set of ingest clients across
-[Guest RPC](runner-rpc-transport.md#receipt-confirmed-guest-telemetry) and
+[Guest RPC](runner-rpc-transport.md#guest-telemetry) and
 host telemetry. Only the host holds the credential. Run-scoped uploads use
 the user and framework published with the assignment. Host operations without
 a current Run retain the official Runner attribution.

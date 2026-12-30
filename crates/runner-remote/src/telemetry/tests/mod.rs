@@ -40,7 +40,7 @@ const LOG: &str = concat!(
 async fn only_a_debug_assignment_uploads_network_and_provider_requests() {
     let server = RawHttpTestServer::spawn(vec![accepted(5), accepted(2)]).await;
     let mut context = context();
-    let sink = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
+    let (sink, _guard) = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
     // Use the same populated file for both assignments. Only the opted-in
     // one can send the raw batch and its two derived provider operations.
     context.debug_run = false;
@@ -110,10 +110,8 @@ async fn incomplete_network_receipt_cannot_confirm_a_batch() {
     let server = RawHttpTestServer::spawn(vec![accepted(4)]).await;
     let mut context = context();
     context.debug_run = true;
-    let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
-        .unwrap()
-        .for_job(&context, "v1")
-        .unwrap();
+    let (sink, _guard) = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
+    let direct = sink.for_job(&context, "v1").unwrap();
     assert_eq!(
         upload_network_logs(&direct, context.run_id, Path::new(LOG)).await,
         NetworkLogUploadSessionOutcome::Excluded
@@ -129,7 +127,7 @@ async fn incomplete_network_receipt_cannot_confirm_a_batch() {
 async fn attributed_and_runless_host_operations_preserve_their_dimensions() {
     let server = RawHttpTestServer::spawn(vec![accepted(1), accepted(1)]).await;
     let mut context = context();
-    let sink = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
+    let (sink, _guard) = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
     let direct = sink.for_job(&context, "v1").unwrap();
     context.subscription_usage_identity = None;
     assert!(sink.for_job(&context, "v1").is_none());
@@ -167,10 +165,8 @@ async fn attributed_and_runless_host_operations_preserve_their_dimensions() {
 #[tokio::test]
 async fn host_memory_evidence_requires_a_complete_receipt() {
     let server = RawHttpTestServer::spawn(vec![accepted(1), accepted(2)]).await;
-    let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
-        .unwrap()
-        .for_job(&context(), "v1")
-        .unwrap();
+    let (sink, _guard) = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
+    let direct = sink.for_job(&context(), "v1").unwrap();
     let evidence = guest_contracts::oom_evidence::decode_evidence(include_bytes!(
         "../../../../guest-contracts/tests/fixtures/oom-evidence-v1.json"
     ))
