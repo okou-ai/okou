@@ -85,7 +85,6 @@ data class ConversationSwitches(
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
     val chatMediaGallery: Boolean = false,
-    val composerVoiceOnly: Boolean = false,
     val workflowAsSkills: Boolean = false,
     val qwenImage35: Boolean = false,
     val hideChatReplyAvatar: Boolean = false,
@@ -98,7 +97,6 @@ private val conversationSwitchKeys =
         "geminiAntigravity",
         "chatForms",
         "chatMediaGallery",
-        "composerVoiceOnly",
         "workflowAsSkills",
         "qwenImage35",
         "hideChatReplyAvatar",
@@ -111,7 +109,6 @@ private fun conversationSwitches(enabled: Set<String>) =
         googleAi = "geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
-        composerVoiceOnly = "composerVoiceOnly" in enabled,
         workflowAsSkills = "workflowAsSkills" in enabled,
         qwenImage35 = "qwenImage35" in enabled,
         hideChatReplyAvatar = "hideChatReplyAvatar" in enabled,
@@ -515,8 +512,6 @@ class WorkspaceSettingsModel(
                                 qwenImage35 = switches["qwenImage35"] ?: base.qwenImage35,
                                 chatMediaGallery =
                                     switches["chatMediaGallery"] ?: base.chatMediaGallery,
-                                composerVoiceOnly =
-                                    switches["composerVoiceOnly"] ?: base.composerVoiceOnly,
                                 workflowAsSkills =
                                     switches["workflowAsSkills"] ?: base.workflowAsSkills,
                                 hideChatReplyAvatar =

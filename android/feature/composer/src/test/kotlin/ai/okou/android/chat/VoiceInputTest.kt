@@ -10,7 +10,6 @@ import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.feature.composer.R
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.ui.text.TextRange
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -37,24 +36,13 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
     protected val project = ComposerTarget(projectId = CHAT_PROJECT)
     protected val existingRemote = ServerDraftTarget(CHAT_PERSONAL)
 
-    protected class Speech(
-        private val transcript: suspend () -> String? = { null },
-    ) : VoiceService {
+    protected class PlaybackService : VoiceService {
         override suspend fun resolve(fileId: String): VoicePlaybackSource =
             error("Unexpected playback")
-
-        override suspend fun dictate(
-            file: File?,
-            fileId: String?,
-            text: String,
-            start: Int,
-            end: Int,
-            onSegment: (Int, Int) -> Unit,
-        ) = transcript()
     }
 
     protected fun waveRecord(
-        action: VoiceAction = VoiceAction.Text,
+        action: VoiceAction,
     ): suspend (VoiceCapture, File) -> VoiceResult = { _, file -> recorded(file, action) }
 
     protected fun recorded(
@@ -98,20 +86,17 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         model: ChatComposerModel,
         target: ComposerTarget = existing,
         editor: JournalEditor = JournalEditor(TextFieldState()),
-        speech: VoiceService = Speech(),
         playback: VoicePlayback? = null,
         record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
-        voiceOnly: () -> Boolean = { false },
         blockId: String? = null,
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
             TextController(editor, model, target, blockId),
             model.uiState.value.draftKey(target),
-            speech,
+            PlaybackService(),
             playback,
             record = record,
-            voiceOnly = voiceOnly,
             send = onSend,
         )
 
@@ -137,59 +122,6 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
-    @Test
-    fun dictationReplacesOnlyTheSelectionAndNeverUploadsOrSends() = check { service, _, create ->
-        val model = openModel(create)
-        val text = "before old after"
-        model.edit(existing, text)
-        val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
-        val speech = Speech(transcript = { "new" })
-        val voice = voiceInput(model, editor = editor, speech = speech, record = waveRecord())
-        startVoice(voice, idle = true)
-        assertEquals("before new after", editor.text)
-        assertFalse(editor.keyboardRequested)
-        assertEquals(TextRange(10), editor.selection)
-        assertEquals(editor.text, model.entry().text)
-        assertTrue(model.attachments().isEmpty())
-        assertTrue(service.requests.isEmpty())
-    }
-
-    @Test
-    fun switchingToVoiceOnlyAfterTheFirstSegmentKeepsTheAudioAndStopsTranscription() =
-        check { service, _, create ->
-            service.enableAttachments()
-            val model = openIdle(create, text = "Notes")
-            val editor = JournalEditor(TextFieldState("Notes"))
-            withMockApiTransport { server, transport ->
-                server.enqueueJson(
-                    """{"allowed":true,"count":0,"limit":null}""",
-                    """{"transcript":"Partial","language":"en"}""",
-                )
-                server.enqueue(httpStatusResponse(429))
-                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                    val audio = ShortArray(76 * VoiceSampleRate)
-                    val wav = encodeVoiceWav(audio, audio.size)
-                    val voice =
-                        voiceInput(
-                            model,
-                            editor = editor,
-                            speech = CanonicalVoiceService(ApiClient(transport), transfers),
-                            voiceOnly = { server.requestCount >= 2 },
-                            record = { _, file -> recorded(file, VoiceAction.Text, audio = wav) },
-                        )
-                    startVoice(voice)
-                    val clip = model.awaitUploaded().attachments(existing).single()
-                    assertArrayEquals(wav, model.attachmentFile(clip.key).readBytes())
-                    assertEquals("Notes", editor.text)
-                    assertFalse(voice.busy)
-                    assertEquals(0, voice.error)
-                    assertEquals(2, server.requestCount)
-                    server.requireRequest("GET", "/api/voice-io/quota")
-                    server.requireRequest("POST", "/api/voice-io/transcribe/segment")
-                }
-            }
-        }
-
     @Test
     fun timeoutStagesOneDraftAndTheNextRecordingUsesTheRemainingSpace() =
         check { service, _, create ->
@@ -224,38 +156,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             startVoice(voice)
             assertEquals(listOf(819, 818), limits)
             assertNull(voice.noticeFor(listOf(clip)))
-            assertTrue(service.requests.isEmpty())
-        }
-
-    @Test
-    fun discardingOrCompletingForYouDictationDeletesTheTemporaryRecording() =
-        check { service, _, create ->
-            val card = ComposerTarget(suggestionId = "card")
-            for (target in listOf(existing, card)) {
-                val model = openModel(create, target)
-                val editor = JournalEditor(TextFieldState())
-                val job = CompletableDeferred<Job>()
-                lateinit var output: File
-                val voice =
-                    voiceInput(
-                        model,
-                        target,
-                        editor,
-                        speech = Speech { "Dictated" },
-                        record = { session, file ->
-                            output = file
-                            job.complete(currentCoroutineContext().job)
-                            assertEquals(819, session.limitSeconds)
-                            if (target == existing) session.discard()
-                            recorded(file, VoiceAction.Text, VoiceEnd.Limit)
-                        },
-                    )
-                startVoice(voice)
-                job.await().join()
-                assertFalse(output.exists())
-                assertTrue(model.attachments(target).isEmpty())
-                assertEquals(if (target == card) "Dictated" else "", editor.text)
-            }
             assertTrue(service.requests.isEmpty())
         }
 
@@ -431,101 +331,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         settleAfter { model.send(existing, null, skip) }
         assertTrue(service.requests.isEmpty())
     }
-
-    @Test
-    fun dictationSessionFailuresReportToModelPreserveFreshClipAndSkipLocalError() {
-        var authorized = true
-        val failures = mutableListOf<Exception>()
-        check(
-            authorized = { authorized },
-            onFailure = {
-                authorized = false
-                failures += it
-            },
-        ) { service, _, create ->
-            service.enableAttachments()
-            val cases =
-                listOf(
-                    httpError(401),
-                    ApiFailure.Unauthenticated(),
-                    ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")),
-                )
-            for ((index, failure) in cases.withIndex()) {
-                val label = "failure=$failure"
-                authorized = true
-                val model = openModel(create, replace = index > 0)
-                val beforeKeys = model.attachments().map { it.key }.toSet()
-                assertEquals(label, index, beforeKeys.size)
-                val speech = Speech(transcript = { throw failure })
-                val voice = voiceInput(model, speech = speech, record = waveRecord())
-                voice.start(holding = false)
-                val state =
-                    model.uiState.first { current ->
-                        current.attachments(existing).any { it.key !in beforeKeys && it.staged }
-                    }
-                advanceUntilIdle()
-                assertFalse(label, voice.converting)
-                assertEquals(label, 0, voice.error)
-                assertEquals(label, listOf(failure), failures.takeLast(1))
-                val added = state.attachments(existing).single { it.key !in beforeKeys }
-                assertTrue(label, added.voice)
-                assertTrue(label, model.attachmentFile(added.key).readBytes().contentEquals(wave))
-            }
-            assertEquals(cases, failures)
-        }
-    }
-
-    @Test
-    fun dictationKeepsQuotaAndSignedDownloadFailuresLocalWithoutReportingSessionFailure() {
-        val failures = mutableListOf<Exception>()
-        check(onFailure = { failures += it }) { service, _, create ->
-            service.drafts[existingRemote] = plainDraftDocument("", listOf(sampleClip))
-            val model = openIdle(create)
-            val recording = model.attachments().single { it.voice }
-
-            for ((failure, expectedError) in
-                listOf(
-                    VoiceQuotaExceeded() to R.string.voice_quota,
-                    httpError(402) to R.string.voice_quota,
-                    httpError(429) to R.string.voice_quota,
-                )) {
-                val label = "failure=$failure"
-                val voice = voiceInput(model, speech = Speech { throw failure })
-                settleAfter { voice.convert(recording) }
-                assertFalse(label, voice.converting)
-                assertEquals(label, expectedError, voice.error)
-                assertTrue(label, failures.isEmpty())
-            }
-
-            val speech = Speech { throw SignedTransferHttpException(401, null) }
-            val voice = voiceInput(model, speech = speech)
-            settleAfter { voice.convert(recording) }
-            assertFalse(voice.converting)
-            assertEquals(R.string.voice_dictation_failed, voice.error)
-            assertTrue(failures.isEmpty())
-        }
-    }
-
-    @Test
-    fun staleDictationAuthFailureAfterRetirementDoesNotReportSaveOrShowError() {
-        var authorized = true
-        val failures = mutableListOf<Exception>()
-        check(authorized = { authorized }, onFailure = { failures += it }) { service, _, create ->
-            service.enableAttachments()
-            val model = openModel(create)
-            val transcript = CompletableDeferred<String>()
-            val voice = voiceInput(model, speech = Speech(transcript::await), record = waveRecord())
-            startVoice(voice)
-            assertTrue(voice.converting)
-
-            authorized = false
-            settleAfter { transcript.completeExceptionally(httpError(401)) }
-            assertFalse(voice.converting)
-            assertEquals(0, voice.error)
-            assertTrue(failures.isEmpty())
-            assertTrue(model.attachments().isEmpty())
-        }
-    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -560,14 +365,13 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     }
 
     @Test
-    fun aHoldStartedBeforeTheChatIsListedCanOnlyDraftOrTranscribe() = check { service, _, create ->
+    fun aHoldStartedBeforeTheChatIsListedCanOnlyDraft() = check { service, _, create ->
         service.enableAttachments()
         val model = openModel(create)
         val voice =
             voiceInput(
                 model,
                 record = { session, file ->
-                    assertEquals(VoiceAction.Text, session.releaseAction(VoiceAction.Text))
                     recorded(file, session.releaseAction(VoiceAction.Send))
                 },
             )

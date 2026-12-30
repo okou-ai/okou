@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
@@ -268,9 +267,8 @@ test.each([
 );
 
 test.each([
-  ["a returning MCP user", mcpPath, false, true],
-  ["a new user with developer setup disabled", mcpPath, true, false],
-  ["a new user authorizing a different app", CONSENT_PATH, true, true],
+  ["a returning MCP user", mcpPath, false],
+  ["a new user authorizing a different app", CONSENT_PATH, true],
   [
     "a user requesting a different resource",
     consentPath({
@@ -278,25 +276,20 @@ test.each([
       scope: "openid okou:chat:read okou:connector:request",
     }),
     true,
-    true,
   ],
-] as const)(
-  "%s goes straight to consent",
-  async (_, path, needsOnboarding, enabled) => {
-    context.mocks.data.onboardingStatus({
-      needsOnboarding,
-      onboardingComplete: !needsOnboarding,
-    });
-    await setupPage({
-      context,
-      host: "app.okou.ai",
-      path,
-      featureSwitches: { [FeatureSwitchKey.DeveloperOnboarding]: enabled },
-    });
-    await expect(
-      screen.findByTestId("clerk-oauth-consent"),
-    ).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(location.pathname + location.search).toBe(path);
-  },
-);
+] as const)("%s goes straight to consent", async (_, path, needsOnboarding) => {
+  context.mocks.data.onboardingStatus({
+    needsOnboarding,
+    onboardingComplete: !needsOnboarding,
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path,
+  });
+  await expect(
+    screen.findByTestId("clerk-oauth-consent"),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(location.pathname + location.search).toBe(path);
+});

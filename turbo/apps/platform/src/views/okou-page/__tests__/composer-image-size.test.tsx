@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -66,7 +65,6 @@ test("Changing the image model and clearing a side chat's size keeps the main dr
     context,
     ...workspace.pageOptions,
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
-    featureSwitches: { [FeatureSwitchKey.ComposerImageCategories]: true },
   });
   const left = await chatWithDraft("Launch banner");
   const right = await chatWithDraft("Profile photo");
@@ -122,9 +120,6 @@ test("Cancelling an image fork keeps the original draft and the next fork starts
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageCategories]: true,
-    },
   });
   const original = await findComposerEditor();
   await fill(original, "Design a banner");

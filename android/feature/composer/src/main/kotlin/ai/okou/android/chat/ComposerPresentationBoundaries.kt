@@ -4,7 +4,6 @@ import ai.okou.android.artifacts.LocalFileState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 
@@ -157,5 +156,3 @@ interface ComposerConversationHost {
 
     fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?)
 }
-
-val LocalComposerVoiceOnly = staticCompositionLocalOf { false }

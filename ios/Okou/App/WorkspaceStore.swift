@@ -142,7 +142,6 @@ final class WorkspaceStore {
     client: client, didFail: { [weak self] in self?.handle($0) })
   lazy var composerTemplates = ComposerTemplateSource(
     commands: commands, store: resources.store,
-    switches: resources.featureSnapshot.confirmedValue,
     didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
@@ -339,7 +338,6 @@ final class WorkspaceStore {
     let composer = ComposerDraftStore(
       target: .workspace, commands: commands, graph: resources.store,
       repository: draftRepository, storage: draftStorage, localDraft: localDraft,
-      featureSwitches: resources.featureSnapshot.confirmedValue,
       didFail: { [weak self] in self?.handle($0) }, voiceCapture: voiceCapture?(.workspace),
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     // Preserve input entered before the workspace composer was prepared.

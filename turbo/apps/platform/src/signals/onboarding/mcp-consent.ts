@@ -1,8 +1,6 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { computed } from "ccstate";
 import { resolveApiBase } from "../api-base.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { searchParams$ } from "../route.ts";
 
@@ -38,11 +36,7 @@ export const mcpConsentRequest$ = computed(async (get) => {
   ) {
     return null;
   }
-  const switches = await get(featureSwitches$);
-  if (
-    !switches[FeatureSwitchKey.DeveloperOnboarding] ||
-    !(await get(onboardingStatus$)).needsOnboarding
-  ) {
+  if (!(await get(onboardingStatus$)).needsOnboarding) {
     return null;
   }
   return {

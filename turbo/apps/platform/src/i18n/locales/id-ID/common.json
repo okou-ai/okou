@@ -2134,7 +2134,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
@@ -2144,7 +2143,6 @@
         "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
         "title": "Cermin tinsel"
       },
-      "title": "Studio Natal",
       "together": {
         "description": "Tulis di salju dan nyalakan pohon bersama teman.",
         "sample": "Buat taman salju untukku dan adikku. Saat kami berdua menahan tombol, nyalakan lampu rumah masa kecil kami.",
@@ -3299,14 +3297,7 @@
       "discardRecordingFailed": "Draf suara tidak dapat dibuang.",
       "finishRecordingFailed": "Perekaman tidak dapat diakhiri.",
       "input": "Input suara",
-      "inputLimitReached": "Batas input suara tercapai. Upgrade ke Pro atau Team untuk batas yang lebih tinggi.",
-      "inputLimitReachedMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade agar mendapatkan batas yang lebih tinggi.",
-      "inputLimitReachedPro": "Batas input suara tercapai. Upgrade ke Team untuk batas yang lebih tinggi.",
-      "inputLimitReachedProMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade ke Team agar mendapatkan batas yang lebih tinggi.",
-      "inputLimitReachedReset": "Batas input suara tercapai. Tunggu hingga batas Anda direset.",
-      "insertVoiceRecording": "Lampirkan ke pesan Anda sebagai audio",
       "microphoneAccessDenied": "Akses mikrofon ditolak. Izinkan akses mikrofon dan coba lagi.",
-      "noSpeechDetected": "Tidak ada ucapan yang terdeteksi. Silakan rekam lagi.",
       "openingMicrophone": "Membuka mikrofon...",
       "recordingSaved": "Rekaman Anda telah disimpan.",
       "removeDraft": "Hapus draf suara",
@@ -3316,12 +3307,7 @@
       "starting": "Memulai input suara",
       "startRecordingFailed": "Perekaman tidak dapat dimulai.",
       "storageFailed": "Audio tidak dapat disimpan. Hanya audio yang sudah tersimpan di perangkat ini yang tersedia.",
-      "textOption": "Transkripsikan",
-      "timeLeft": "Sisa {{time}}",
-      "transcribeToText": "Ubah menjadi teks yang dapat diedit",
-      "transcribing": "Mentranskripsi",
-      "uploadingRecording": "Mengunggah rekaman…",
-      "voiceOption": "Lampirkan audio"
+      "timeLeft": "Sisa {{time}}"
     },
     "walletAction": {
       "approvalApproved": "Disetujui; menunggu untuk melanjutkan",

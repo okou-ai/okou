@@ -2134,7 +2134,6 @@
           "title": "午夜彈珠台 2027"
         }
       },
-      "newYearTitle": "新年創作工廠",
       "open": "開啟網站",
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",
@@ -2144,7 +2143,6 @@
         "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
         "title": "彩帶魔鏡"
       },
-      "title": "聖誕創作工廠",
       "together": {
         "description": "在雪地留言，和朋友一起點亮聖誕樹。",
         "sample": "做一個我和妹妹的雪地樂園。兩人一起長按時，點亮我們小時候住過的小屋。",
@@ -3299,14 +3297,7 @@
       "discardRecordingFailed": "無法捨棄語音草稿。",
       "finishRecordingFailed": "無法結束錄音。",
       "input": "語音輸入",
-      "inputLimitReached": "語音輸入額度已用完。升級到 Pro 或 Team 可獲得更高額度。",
-      "inputLimitReachedMember": "語音輸入額度已用完。請讓工作區管理員升級以獲得更高額度。",
-      "inputLimitReachedPro": "語音輸入額度已用完。升級到 Team 可獲得更高額度。",
-      "inputLimitReachedProMember": "語音輸入額度已用完。請讓工作區管理員升級到 Team 以獲得更高額度。",
-      "inputLimitReachedReset": "語音輸入額度已用完。請等待額度重置。",
-      "insertVoiceRecording": "以語音形式附在訊息中",
       "microphoneAccessDenied": "麥克風權限被拒絕。請允許使用麥克風後重試。",
-      "noSpeechDetected": "未偵測到語音，請重新錄音。",
       "openingMicrophone": "正在開啟麥克風…",
       "recordingSaved": "錄音已儲存。",
       "removeDraft": "刪除語音草稿",
@@ -3316,12 +3307,7 @@
       "starting": "正在啟動語音輸入",
       "startRecordingFailed": "無法開始錄音。",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
-      "textOption": "轉成文字",
-      "timeLeft": "剩餘 {{time}}",
-      "transcribeToText": "轉成可編輯的文字",
-      "transcribing": "正在轉寫",
-      "uploadingRecording": "正在上傳錄音…",
-      "voiceOption": "附上語音"
+      "timeLeft": "剩餘 {{time}}"
     },
     "walletAction": {
       "approvalApproved": "審批已通過，等待接續",

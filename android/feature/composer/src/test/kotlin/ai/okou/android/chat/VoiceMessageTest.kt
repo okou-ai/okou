@@ -13,10 +13,8 @@ import okhttp3.HttpUrl
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.rules.TemporaryFolder
 
 class VoiceMessageTest {
-    @get:Rule val folder = TemporaryFolder()
     private val first = "12345678-1234-4234-8234-123456789abc"
     private val second = "22222222-2222-4222-8222-222222222222"
 
@@ -40,13 +38,12 @@ class VoiceMessageTest {
     }
 
     @Test
-    fun limitedRoomBelowMicKeepsBothTargetsAboveNavigation() {
+    fun limitedRoomBelowMicKeepsSendAboveNavigation() {
         val origin = Offset(288f, 345f)
         val tall = voiceTargets(origin, IntSize(320, 568), 1f)
         val short = voiceTargets(origin, IntSize(320, 400), 1f)
-        assertTrue(short.text.y + short.radius <= 400f)
-        assertTrue(short.text.y < tall.text.y && short.send.y < tall.send.y)
-        assertTrue((short.text - short.send).getDistance() > 2 * short.radius)
+        assertTrue(short.send.y + short.radius <= 400f)
+        assertTrue(short.send.y < tall.send.y)
         assertEquals(VoiceAction.Draft, short.hit(origin))
     }
 
@@ -57,14 +54,12 @@ class VoiceMessageTest {
             val origin = Offset(edge, 40f)
             val local = voiceTargets(origin, IntSize(640, 100), 1f)
             val targets = local.translated(inset)
-            assertTrue((targets.text - targets.send).getDistance() > 2 * targets.radius)
             for (dx in listOf(-24f, 0f, 24f)) {
                 for (dy in listOf(-24f, 0f, 24f)) {
                     assertEquals(VoiceAction.Draft, targets.hit(inset + origin + Offset(dx, dy)))
                 }
             }
             assertEquals(VoiceAction.Send, targets.hit(inset + local.send))
-            assertEquals(VoiceAction.Text, targets.hit(inset + local.text))
             assertEquals(VoiceAction.Draft, targets.hit(local.send - Offset(0f, 30f)))
         }
     }
@@ -108,68 +103,17 @@ class VoiceMessageTest {
     }
 
     @Test
-    fun aClipAtTheServiceLimitUsesOneTranscriptionSegment() = withService { service ->
-        val samples = ShortArray(75 * VoiceSampleRate)
-        val file = folder.newFile("synced.wav")
-        file.writeBytes(encodeVoiceWav(samples, samples.size))
-        enqueueQuotaSpeech("Complete", httpStatusResponse(503))
-        assertEquals(
-            "Complete",
-            service.dictate(file, null, "", 0, 0) { _, _ -> fail("Single segment") },
-        )
-        assertEquals(3, requestCount)
-    }
-
-    @Test
-    fun aLaterSegmentFailureNeverReturnsAPartialTranscript() = withService { service ->
-        val samples = ShortArray(76 * VoiceSampleRate)
-        val file = folder.newFile("capture.wav")
-        file.writeBytes(encodeVoiceWav(samples, samples.size))
-        val progress = mutableListOf<Pair<Int, Int>>()
-        enqueueQuotaSpeech("Partial", httpStatusResponse(429))
-        val failure =
-            expectFailure<ApiFailure.Http> {
-                service.dictate(file, null, "", 0, 0) { index, count -> progress += index to count }
-            }
-        assertEquals(listOf(1 to 2, 2 to 2), progress)
-        assertEquals(429, failure.status)
-        assertEquals(3, requestCount)
-    }
-
-    @Test
     fun resolvedPlaybackKeepsTheRecordedDuration() = withService { service ->
         val signed = enqueueFileUrl(durationSeconds = 308.544)
         assertEquals(VoicePlaybackSource(signed, 308.544), service.resolve(first))
     }
 
     @Test
-    fun signedClip401IsNotASessionFailureWhileApi401Is() = withService { service ->
-        enqueueFileUrl()
-        enqueue(httpStatusResponse(401))
-        val downloadFailure =
-            expectFailure<SignedTransferHttpException> { service.dictate(null, first, "", 0, 0) }
-        assertEquals(401, downloadFailure.status)
-        assertFalse(downloadFailure.isWorkspaceSessionFailure())
-
+    fun unauthorizedPlaybackResolutionReportsSessionFailure() = withService { service ->
         enqueue(httpStatusResponse(401))
         val resolveUnauthorized = expectFailure<ApiFailure.Http> { service.resolve(first) }
         assertEquals(401, resolveUnauthorized.status)
         assertTrue(resolveUnauthorized.isWorkspaceSessionFailure())
-
-        enqueueQuotaSpeech("Raw", httpStatusResponse(401))
-        val polishFailure =
-            expectFailure<ApiFailure.Http> {
-                service.dictate(
-                    folder.newFile().apply { writeBytes(oneSecondWav()) },
-                    null,
-                    "",
-                    0,
-                    0,
-                )
-            }
-        assertEquals(401, polishFailure.status)
-        assertTrue(polishFailure.isWorkspaceSessionFailure())
-        assertEquals(6, requestCount)
     }
 
     private fun withService(
@@ -184,25 +128,10 @@ class VoiceMessageTest {
                     allowLoopbackCleartext = true,
                 )
                 .use { api ->
-                    SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                        server.test(
-                            CanonicalVoiceService(
-                                api,
-                                transfers,
-                                canRead,
-                                allowLoopbackCleartext = true,
-                            ),
-                        )
-                    }
+                    server.test(CanonicalVoiceService(api, canRead, allowLoopbackCleartext = true))
                 }
         }
     }
-
-    private fun quota() = """{"allowed":true,"count":0,"limit":null}""".toJsonResponse()
-
-    private fun speech(text: String) = """{"transcript":"$text","language":"en"}""".toJsonResponse()
-
-    private fun oneSecondWav() = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
 
     private fun MockWebServer.enqueueFileUrl(durationSeconds: Double? = null): HttpUrl =
         url("/audio").also {
@@ -212,10 +141,4 @@ class VoiceMessageTest {
                     .toJsonResponse(),
             )
         }
-
-    private fun MockWebServer.enqueueAll(vararg responses: MockResponse) =
-        responses.forEach(::enqueue)
-
-    private fun MockWebServer.enqueueQuotaSpeech(text: String, vararg after: MockResponse) =
-        enqueueAll(quota(), speech(text), *after)
 }

@@ -12,15 +12,10 @@ import XCTest
 
 @MainActor
 final class VoiceCaptureFixture: VoiceAudioCapture {
-  var finalSeconds = 0
-  var startGate: VoiceResponseGate?
   var startFailure: Error?
-  var permissionGranted: XCTestExpectation?
   private var continuation: AsyncThrowingStream<VoiceAudioChunk, Error>.Continuation?
   func requestPermission() async throws {
-    if let startGate { await startGate.wait() }
     if let startFailure { throw startFailure }
-    permissionGranted?.fulfill()
   }
 
   func start() async throws -> AsyncThrowingStream<VoiceAudioChunk, Error> {
@@ -28,7 +23,7 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
     self.continuation = continuation
     return stream
   }
-  func speak(seconds: Int, attenuation: Int16 = 1, sampleLimit: Int? = nil) {
+  func speak(seconds: Int) {
     guard
       let url = Bundle(for: VoiceCaptureFixture.self)
         .url(forResource: "voice-speech", withExtension: "wav"),
@@ -37,24 +32,12 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
       XCTFail("The recorded speech fixture is missing")
       return
     }
-    var pcm = Data(wav.dropFirst(44))
-    pcm.withUnsafeMutableBytes { bytes in
-      for offset in stride(from: 0, to: bytes.count, by: 2) {
-        let sample = Int16(
-          littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self))
-        bytes.storeBytes(
-          of: (sample / attenuation).littleEndian, toByteOffset: offset, as: Int16.self)
-      }
-    }
+    let pcm = wav.dropFirst(44)
     var audio = Data()
     for _ in 0..<seconds { audio.append(pcm) }
-    record(sampleLimit.map { Data(audio.prefix($0 * 2)) } ?? audio)
-  }
-  func record(_ pcm: Data) {
-    continuation?.yield(VoiceAudioChunk(pcm: pcm, level: 0.3))
+    continuation?.yield(VoiceAudioChunk(pcm: audio, level: 0.3))
   }
   func stop() {
-    if finalSeconds > 0 { speak(seconds: finalSeconds) }
     continuation?.finish()
     continuation = nil
   }
@@ -62,23 +45,10 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
 
 final class VoiceComposerState: Sendable {
   struct State: Sendable {
-    var remote = ComposerDraft()
-    var quotaError: URLError?
-    var quotaGate: VoiceResponseGate?
-    var quotaAllowed = true
-    var quotaApproved = false
-    var audioUploads = 0
     var staged: XCTestExpectation?
     var discardGate: VoiceResponseGate?
     var packetOffsets: [Int] = []
     var samples: Int?
-    var uploadedAudioBytes: [Int] = []
-    var uploadedBeforeQuota = false
-    var transcriptionRequested: XCTestExpectation?
-    var sentMessages = 0
-    var failPolish = false
-    var polishRequests = 0
-    var gate: VoiceResponseGate?
   }
   let value = Mutex(State())
 
@@ -108,10 +78,6 @@ final class VoiceComposerState: Sendable {
 
 final class VoiceComposerFixture: Sendable {
   static let voiceClipID = "73000000-0000-4000-8000-000000000002"
-  @MainActor private static let voiceOnlySwitches = Computed { _ in
-    WorkspaceFeatureSwitches.Confirmed(
-      switches: SidebarFeatureSwitches(enabled: ["composerVoiceOnly"]), revision: 1)
-  }
   let state: VoiceComposerState
   let http: ChatHTTPFixture
   init(clipRead: XCTestExpectation? = nil) {
@@ -122,13 +88,6 @@ final class VoiceComposerFixture: Sendable {
       forResource: "voice-speech", withExtension: "wav")
     http = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path, request.url?.query) {
-      case ("PATCH", "/api/chat-drafts/composer", nil):
-        let remote = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
-        state.value.withLock { $0.remote = remote }
-        return ChatHTTPResponse(status: 204, body: "")
-      case ("GET", "/api/chat-drafts/composer", nil):
-        let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
-        return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
       case ("PATCH", "/api/uploads/voice", nil):
         return try await state.uploadVoice(request)
       case ("POST", "/api/uploads/prepare/private", nil):
@@ -170,38 +129,6 @@ final class VoiceComposerFixture: Sendable {
           file["voiceDurationSeconds"] = .number(Decimal(samples) / 16_000)
         }
         return try ChatHTTPResponse(didDeliver: delivered, json: file)
-      case ("GET", "/api/voice-io/quota", nil):
-        let quota = state.value.withLock { value in
-          value.quotaApproved = false
-          return (value.quotaGate, value.quotaError, value.quotaAllowed)
-        }
-        if let gate = quota.0 { await gate.wait() }
-        if let failure = quota.1 { throw failure }
-        state.value.withLock { $0.quotaApproved = quota.2 }
-        return ChatHTTPResponse(body: "{\"allowed\":\(quota.2),\"count\":0,\"limit\":60}")
-      case ("POST", "/api/voice-io/transcribe/segment", nil):
-        let byteCount = try FixtureVoiceSegment(request).audioByteCount
-        let requested = state.value.withLock { value in
-          value.audioUploads += 1
-          value.uploadedAudioBytes.append(byteCount)
-          if !value.quotaApproved { value.uploadedBeforeQuota = true }
-          let requested = value.transcriptionRequested
-          value.transcriptionRequested = nil
-          return requested
-        }
-        requested?.fulfill()
-        return ChatHTTPResponse(body: #"{"transcript":"spoken words","language":"en"}"#)
-      case ("POST", "/api/voice-io/polish/segments", nil):
-        state.value.withLock { $0.polishRequests += 1 }
-        if let gate = state.value.withLock({ $0.gate }) { await gate.wait() }
-        if state.value.withLock({ $0.failPolish }) {
-          return ChatHTTPResponse(
-            status: 503, body: #"{"error":{"code":"PROVIDER_UNAVAILABLE","message":"Busy"}}"#)
-        }
-        return ChatHTTPResponse(body: #"{"text":"spoken words"}"#)
-      case ("POST", "/api/chat/events", nil):
-        state.value.withLock { $0.sentMessages += 1 }
-        return ChatHTTPResponse(status: 500, body: #"{"error":{"message":"No send requested"}}"#)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -209,7 +136,6 @@ final class VoiceComposerFixture: Sendable {
 
   @MainActor func composer(
     root: URL, capture: VoiceCaptureFixture, target: ChatDraftTarget = .workspace,
-    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false, voiceOnly: Bool = false,
     didFail: @escaping @MainActor (Error) -> Void = { XCTFail($0.localizedDescription) }
   )
     -> ComposerDraftStore
@@ -223,9 +149,7 @@ final class VoiceComposerFixture: Sendable {
       target: target,
       commands: ChatCommands(client: client, sync: ChatSync(client: client)),
       graph: makeTestWorkspaceGraph(),
-      repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
-      storage: storage, allowsVoiceMessages: allowsVoiceMessages,
-      featureSwitches: voiceOnly ? Self.voiceOnlySwitches : nil,
+      storage: storage,
       didFail: didFail, voiceCapture: capture)
   }
 }

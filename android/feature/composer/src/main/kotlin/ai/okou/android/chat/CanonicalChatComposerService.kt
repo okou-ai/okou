@@ -31,7 +31,7 @@ class CanonicalChatComposerService(
         )
 
     override val voiceService: VoiceService =
-        CanonicalVoiceService(api, transfers, allowLoopbackCleartext = allowLoopbackCleartext)
+        CanonicalVoiceService(api, allowLoopbackCleartext = allowLoopbackCleartext)
 
     override suspend fun newChatReady(): Boolean = api.onboardingStatus().hasOrg
 

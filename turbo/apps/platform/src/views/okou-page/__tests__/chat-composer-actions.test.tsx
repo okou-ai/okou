@@ -7,7 +7,7 @@ import {
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import {
   act,
@@ -25,7 +25,6 @@ import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
-import { withDictation } from "./chat-capability-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import {
   composerModelTrigger,
@@ -265,17 +264,16 @@ test("A workspace switch hides the saved recording and ignores the previous work
     return respond(200, models);
   });
   context.mocks.browser.voiceInput({ rms: 0.25 });
-  const unavailable = "Transcription unavailable. Your recording is kept.";
-  context.mocks.api(voiceIoTranscribeContract.segment, ({ respond }) => {
-    return respond(503, {
-      error: { code: "PROVIDER_UNAVAILABLE", message: unavailable },
+  context.mocks.api(uploadsContract.preparePrivate, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Upload failed." },
     });
   });
-  await setupPage({ context, path: RUN_PATH, featureSwitches: withDictation });
+  await setupPage({ context, path: RUN_PATH });
   await started.promise;
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Transcribe"));
-  await screen.findByText(unavailable);
+  click(await findEnabledButton("Send recording"));
+  await screen.findByText("Your recording is saved.");
 
   switched = true;
   accountModels(context, ["claude-sonnet-5"], null);
@@ -294,7 +292,7 @@ test("A workspace switch hides the saved recording and ignores the previous work
   const panel = await openModelPanel("Okou");
   await findModelOption("Claude Sonnet 5", panel);
   expect(queryModelOption("Claude Opus 5", panel)).toBeNull();
-  expect(screen.queryByText(unavailable)).toBeNull();
+  expect(screen.queryByText("Your recording is saved.")).toBeNull();
 });
 
 test("Opening Side Chat preserves the main composer and its send lock until the pending request settles", async () => {

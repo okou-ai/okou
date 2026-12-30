@@ -2134,7 +2134,6 @@
           "title": "미드나잇 핀볼 2027"
         }
       },
-      "newYearTitle": "새해 공방",
       "open": "웹사이트 열기",
       "reference": "{{title}}({{url}})을 참고해 웹사이트를 만들어 주세요.",
       "request": "요청 사항",
@@ -2144,7 +2143,6 @@
         "sample": "어린이용 거울 퍼즐을 만들어 줘. 등불을 하나씩 켤 때마다 다른 동물이 나타나게 해 줘.",
         "title": "틴셀 거울"
       },
-      "title": "크리스마스 공방",
       "together": {
         "description": "눈 위에 글을 쓰고 친구와 함께 트리를 밝혀 보세요.",
         "sample": "동생과 함께 놀 눈밭을 만들어 줘. 두 사람이 동시에 버튼을 길게 누르면 어린 시절 살던 집에 불이 켜지게 해 줘.",
@@ -3299,14 +3297,7 @@
       "discardRecordingFailed": "음성 초안을 삭제할 수 없습니다.",
       "finishRecordingFailed": "녹음을 종료할 수 없습니다.",
       "input": "음성 입력",
-      "inputLimitReached": "음성 입력 한도에 도달했습니다. 더 높은 한도를 원하시면 Pro 또는 Team으로 업그레이드하세요.",
-      "inputLimitReachedMember": "음성 입력 한도에 도달했습니다. 더 높은 한도를 위해 워크스페이스 관리자에게 업그레이드를 요청하세요.",
-      "inputLimitReachedPro": "음성 입력 한도에 도달했습니다. 더 높은 한도를 원하시면 Team으로 업그레이드하세요.",
-      "inputLimitReachedProMember": "음성 입력 한도에 도달했습니다. 더 높은 한도를 위해 워크스페이스 관리자에게 Team으로 업그레이드를 요청하세요.",
-      "inputLimitReachedReset": "음성 입력 한도에 도달했습니다. 한도가 재설정될 때까지 기다려 주세요.",
-      "insertVoiceRecording": "메시지에 음성으로 첨부",
       "microphoneAccessDenied": "마이크 접근이 거부되었습니다. 마이크 접근을 허용하고 다시 시도하세요.",
-      "noSpeechDetected": "음성이 감지되지 않았습니다. 다시 녹음해 주세요.",
       "openingMicrophone": "마이크 열기 중...",
       "recordingSaved": "녹음이 저장되었습니다.",
       "removeDraft": "음성 초안 삭제",
@@ -3316,12 +3307,7 @@
       "starting": "음성 입력 시작",
       "startRecordingFailed": "녹음을 시작할 수 없습니다.",
       "storageFailed": "오디오를 저장하지 못했습니다. 이 기기에 저장된 오디오만 사용할 수 있습니다.",
-      "textOption": "텍스트로 변환",
-      "timeLeft": "{{time}} 남음",
-      "transcribeToText": "편집 가능한 텍스트로 변환",
-      "transcribing": "전사 중",
-      "uploadingRecording": "녹음 업로드 중…",
-      "voiceOption": "음성 첨부"
+      "timeLeft": "{{time}} 남음"
     },
     "walletAction": {
       "approvalApproved": "승인됨, 계속 진행 대기 중",

@@ -2156,7 +2156,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Laboratorio di Capodanno",
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",
@@ -2166,7 +2165,6 @@
         "sample": "Crea un rompicapo con specchi per bambini. Mostra un animale diverso ogni volta che si accende una lanterna.",
         "title": "Specchi scintillanti"
       },
-      "title": "Laboratorio di Natale",
       "together": {
         "description": "Scrivete sulla neve e illuminate l’albero insieme.",
         "sample": "Crea un parco innevato per me e mia sorella. Quando teniamo premuto il pulsante insieme, illumina la casa della nostra infanzia.",
@@ -3359,14 +3357,7 @@
       "discardRecordingFailed": "Impossibile eliminare la bozza vocale.",
       "finishRecordingFailed": "Impossibile terminare la registrazione.",
       "input": "Ingresso vocale",
-      "inputLimitReached": "Limite di input vocale raggiunto. Passa a Pro o Team per limiti più alti.",
-      "inputLimitReachedMember": "Limite di input vocale raggiunto. Chiedi a un amministratore dell'area di lavoro di effettuare l'upgrade per ottenere limiti più alti.",
-      "inputLimitReachedPro": "Limite di input vocale raggiunto. Passa a Team per limiti più alti.",
-      "inputLimitReachedProMember": "Limite di input vocale raggiunto. Chiedi a un amministratore dell'area di lavoro di passare a Team per ottenere limiti più alti.",
-      "inputLimitReachedReset": "Limite di input vocale raggiunto. Attendi che il limite venga reimpostato.",
-      "insertVoiceRecording": "Allega al messaggio come audio",
       "microphoneAccessDenied": "L'accesso al microfono è stato negato. Consenti l'accesso al microfono e riprova.",
-      "noSpeechDetected": "Nessuna voce rilevata. Registra di nuovo.",
       "openingMicrophone": "Apertura del microfono...",
       "recordingSaved": "La registrazione è stata salvata.",
       "removeDraft": "Rimuovi bozza vocale",
@@ -3376,12 +3367,7 @@
       "starting": "Avvio dell'input vocale",
       "startRecordingFailed": "Impossibile avviare la registrazione.",
       "storageFailed": "Impossibile salvare l’audio. È disponibile solo l’audio già salvato su questo dispositivo.",
-      "textOption": "Trascrivi",
-      "timeLeft": "Ancora {{time}}",
-      "transcribeToText": "Converti in testo modificabile",
-      "transcribing": "Trascrizione",
-      "uploadingRecording": "Caricamento della registrazione…",
-      "voiceOption": "Allega audio"
+      "timeLeft": "Ancora {{time}}"
     },
     "walletAction": {
       "approvalApproved": "Approvato; in attesa di continuare",

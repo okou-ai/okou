@@ -16,7 +16,6 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ConversationVisualizationFormatter
-import ai.okou.android.chat.LocalComposerVoiceOnly
 import ai.okou.android.chat.LocalConversationFinancialAdvice
 import ai.okou.android.chat.LocalConversationVisualizationSummary
 import ai.okou.android.chat.LocalVoicePlayback
@@ -109,7 +108,6 @@ internal data class OkouAppConfig(
     val feedbackInOverlay: Boolean = false,
     val debugRunLinksEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
-    val composerVoiceOnly: Boolean = false,
     val mediaGalleryEnabled: Boolean = false,
     val showReplyAvatars: Boolean = true,
     val actionOrgId: String? = null,
@@ -256,7 +254,6 @@ internal fun OkouApp(
         }
     CompositionLocalProvider(
         LocalVoicePlayback provides voicePlayback,
-        LocalComposerVoiceOnly provides config.composerVoiceOnly,
         LocalConversationVisualizationSummary provides AppConversationVisualizationFormatter,
         LocalConversationFinancialAdvice provides (financialActions != null),
         LocalSystemTimeFormatRevision provides timeFormatRevision,

@@ -1,6 +1,5 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -273,15 +272,12 @@ test("Christmas Studio keeps local designs available while retrying the catalog"
   await setupPage({
     context: app,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.HolidayTemplates]: true,
-      [FeatureSwitchKey.NewYear]: false,
-    },
   });
-  click(await findAction("button", "Christmas Studio"));
+  click(await findAction("button", "Holiday Studio"));
   const studio = await screen.findByRole("region", {
-    name: "Christmas Studio",
+    name: "Holiday Studio",
   });
+  click(await findAction("radio", "Christmas", studio));
   const retry = await findAction("button", "Retry", studio);
   await expect(
     findAction("button", "Starlit tree", studio),

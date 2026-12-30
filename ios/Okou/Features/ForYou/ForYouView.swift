@@ -100,8 +100,6 @@ struct ForYouView: View {
       // A card settling, a confirmation arriving or the dock coming and going moves the page as one
       // spring instead of jumping it.
       .animation(dockMotion, value: layoutKey)
-      .modifier(
-        ComposerVoiceAnimation(voice: visit.direction?.composer.voice, animation: dockMotion))
     }
     .composerSuggestionOverlay()
   }
@@ -431,9 +429,7 @@ struct ForYouView: View {
           ForYouDirectionComposer(
             direction: direction, card: card, suggestion: suggestion, workspace: workspace
           ) {
-            guard store.direction === direction, !direction.composer.hasContent,
-              (direction.composer.voice?.phase ?? .idle) == .idle
-            else { return }
+            guard store.direction === direction, !direction.composer.hasContent else { return }
             closeDirection()
           }
           .transition(reduceMotion ? .opacity : .forYouInputGrowth)
@@ -509,7 +505,7 @@ struct ForYouView: View {
 
   private func collapseDirection() {
     guard let direction = store.direction else { return }
-    if direction.composer.hasContent || (direction.composer.voice?.phase ?? .idle) != .idle {
+    if direction.composer.hasContent {
       direction.composer.editor.dismissKeyboard()
     } else {
       closeDirection()

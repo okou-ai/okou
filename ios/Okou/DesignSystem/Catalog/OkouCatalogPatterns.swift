@@ -120,7 +120,7 @@
             }
           )
         }
-        OkouCatalogSection("Dictation") {
+        OkouCatalogSection("Voice message") {
           // A frozen sample of the live strip: dots before audio, then speech.
           HStack(spacing: OkouSpace.xs) {
             OkouToolbarIcon("x").frame(width: OkouControl.minimumTarget)
@@ -129,7 +129,7 @@
               interval: OkouMotion.waveformSample, isLive: false
             )
             .frame(height: OkouControl.waveformHeight)
-            OkouIcon("square", size: OkouIconSize.inline).frame(width: OkouControl.minimumTarget)
+            OkouIcon("arrow-up", size: OkouIconSize.inline).frame(width: OkouControl.minimumTarget)
           }
           .padding(OkouSpace.six)
           .glassEffect(.regular, in: Capsule())

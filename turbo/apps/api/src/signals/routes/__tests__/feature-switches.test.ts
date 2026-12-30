@@ -125,6 +125,14 @@ describe("/api/feature-switches", () => {
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
       "composerWebsiteCategories",
+      "developerOnboarding",
+      "holidayTemplates",
+      "newyear",
+      "smoothMailDraftExpansion",
+      "terminalColorThemes",
+      "composerImageCategories",
+      "composerVoiceOnly",
+      "presentationColorThemes",
       "markdownHtmlPreview",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);
@@ -151,6 +159,9 @@ describe("/api/feature-switches", () => {
     );
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "composerImageCategories",
+      "composerVoiceOnly",
+      "presentationColorThemes",
       "markdownHtmlPreview",
       "mailBatchSend",
       "mailBounceStatus",
@@ -166,6 +177,9 @@ describe("/api/feature-switches", () => {
       mailBounceStatus: true,
       markdownHtmlPreview: true,
       computers: true,
+      composerImageCategories: true,
+      composerVoiceOnly: true,
+      presentationColorThemes: true,
       remoteBatchApproval: true,
     });
     const rawRequest = setupRawAppRequest({

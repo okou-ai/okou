@@ -2156,7 +2156,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Taller de Año Nuevo",
       "open": "Abrir sitio web",
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",
@@ -2166,7 +2165,6 @@
         "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
         "title": "Espejos de espumillón"
       },
-      "title": "Taller de Navidad",
       "together": {
         "description": "Escribid en la nieve y encended el árbol juntos.",
         "sample": "Crea un paisaje nevado para mi hermana y para mí. Cuando las dos mantengamos pulsado el botón, que se ilumine la casa de nuestra infancia.",
@@ -3359,14 +3357,7 @@
       "discardRecordingFailed": "No se pudo descartar el borrador de voz.",
       "finishRecordingFailed": "No se pudo finalizar la grabación.",
       "input": "Entrada de voz",
-      "inputLimitReached": "Límite de entrada de voz alcanzado. Actualiza a Pro o Team para límites más altos.",
-      "inputLimitReachedMember": "Límite de entrada de voz alcanzado. Pide a un administrador del espacio de trabajo que actualice el plan para obtener límites más altos.",
-      "inputLimitReachedPro": "Límite de entrada de voz alcanzado. Actualiza a Team para obtener límites más altos.",
-      "inputLimitReachedProMember": "Límite de entrada de voz alcanzado. Pide a un administrador del espacio de trabajo que actualice a Team para obtener límites más altos.",
-      "inputLimitReachedReset": "Límite de entrada de voz alcanzado. Espera a que se restablezca tu límite.",
-      "insertVoiceRecording": "Adjuntar a tu mensaje como audio",
       "microphoneAccessDenied": "Se ha denegado el acceso al micrófono. Permite el acceso al micrófono e inténtalo de nuevo.",
-      "noSpeechDetected": "No se detectó voz. Vuelve a grabar.",
       "openingMicrophone": "Abriendo el micrófono...",
       "recordingSaved": "Tu grabación está guardada.",
       "removeDraft": "Eliminar borrador de voz",
@@ -3376,12 +3367,7 @@
       "starting": "Iniciando entrada de voz",
       "startRecordingFailed": "No se pudo iniciar la grabación.",
       "storageFailed": "No se pudo guardar el audio. Solo está disponible el audio ya guardado en este dispositivo.",
-      "textOption": "Transcribir",
-      "timeLeft": "Quedan {{time}}",
-      "transcribeToText": "Convertir en texto editable",
-      "transcribing": "Transcribiendo",
-      "uploadingRecording": "Subiendo la grabación…",
-      "voiceOption": "Adjuntar audio"
+      "timeLeft": "Quedan {{time}}"
     },
     "walletAction": {
       "approvalApproved": "Aprobado; esperando para continuar",

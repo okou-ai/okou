@@ -1,5 +1,4 @@
 import { computed } from "ccstate";
-import { terminalColorThemes$ } from "./external/feature-switch.ts";
 import { type ColorTheme, colorTheme$, theme$ } from "./theme.ts";
 import type { ITheme } from "ghostty-web";
 
@@ -307,52 +306,7 @@ export const terminalThemes = {
   },
 } satisfies Record<ColorTheme, Record<"light" | "dark", Required<ITheme>>>;
 
-// Ghostty's iTerm2 Solarized palettes share the accent colors.
-const solarized = {
-  black: "#073642",
-  red: "#dc322f",
-  green: "#859900",
-  yellow: "#b58900",
-  blue: "#268bd2",
-  magenta: "#d33682",
-  cyan: "#2aa198",
-  brightRed: "#cb4b16",
-  brightGreen: "#586e75",
-  brightYellow: "#657b83",
-  brightBlue: "#839496",
-  brightMagenta: "#6c71c4",
-  brightCyan: "#93a1a1",
-  brightWhite: "#fdf6e3",
-} satisfies ITheme;
-
-const solarizedLight = {
-  ...solarized,
-  white: "#bbb5a2",
-  brightBlack: "#002b36",
-  foreground: "#657b83",
-  background: "#fdf6e3",
-  cursor: "#657b83",
-  cursorAccent: "#eee8d5",
-  selectionForeground: "#586e75",
-  selectionBackground: "#eee8d5",
-} satisfies ITheme;
-
-const solarizedDark = {
-  ...solarized,
-  white: "#eee8d5",
-  brightBlack: "#335e69",
-  foreground: "#839496",
-  background: "#002b36",
-  cursor: "#839496",
-  cursorAccent: "#073642",
-  selectionForeground: "#93a1a1",
-  selectionBackground: "#073642",
-} satisfies ITheme;
-
 export const terminalTheme$ = computed((get) => {
   const mode = get(theme$);
-  if (!get(terminalColorThemes$)) {
-    return mode === "dark" ? solarizedDark : solarizedLight;
-  }
   return terminalThemes[get(colorTheme$)][mode];
 });

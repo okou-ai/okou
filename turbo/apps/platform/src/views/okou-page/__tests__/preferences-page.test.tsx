@@ -75,7 +75,6 @@ test("preferences-page-004 a workspace without a custom palette saves Golden hou
   await setupPage({
     context,
     path: "/preferences",
-    featureSwitches: { [FeatureSwitchKey.TerminalColorThemes]: false },
   });
   const initial = await findAction("button", "Default");
   expect(initial).toHaveAttribute("aria-pressed", "true");
@@ -93,9 +92,6 @@ test("preferences-page-004 a workspace without a custom palette saves Golden hou
   expect(root).toHaveAttribute("data-color-theme", "golden-hour");
   expect(choice).toHaveAttribute("aria-pressed", "true");
   expect(initial).toHaveAttribute("aria-pressed", "false");
-  expect(
-    screen.queryByRole("img", { name: /Terminal/ }),
-  ).not.toBeInTheDocument();
 });
 
 test("selecting a color theme previews both terminal appearances without changing the app appearance", async () => {
@@ -103,7 +99,6 @@ test("selecting a color theme previews both terminal appearances without changin
   await setupPage({
     context,
     path: "/preferences",
-    featureSwitches: { [FeatureSwitchKey.TerminalColorThemes]: true },
   });
   const light = { name: "Terminal · Light" };
   const dark = { name: "Terminal · Dark" };

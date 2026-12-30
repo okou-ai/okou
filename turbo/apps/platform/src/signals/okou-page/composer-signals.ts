@@ -37,7 +37,6 @@ import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { detach, onRef, Reason } from "../utils.ts";
-import { composerVoiceOnly$ } from "../external/feature-switch.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import {
   prepareRecentWorkflowUse$,
@@ -563,17 +562,8 @@ function composerDraftSignals(
 
 function createComposerVoiceInput(
   options: Pick<CreateComposerSignalsOptions, "draft" | "voiceDraftTarget">,
-  workflowComposer: WorkflowComposerSignals,
 ) {
-  const deliverText$ = command(
-    async ({ set }, text: string, signal: AbortSignal) => {
-      await set(options.draft.load$, signal);
-      signal.throwIfAborted();
-      set(workflowComposer.insertText$, text);
-    },
-  );
   return createComposerVoiceInputSignals(
-    deliverText$,
     command(async ({ set }, fileId: string, signal: AbortSignal) => {
       await set(options.draft.load$, signal);
       signal.throwIfAborted();
@@ -584,7 +574,6 @@ function createComposerVoiceInput(
         "save draft after voice clip",
       );
     }),
-    workflowComposer.readVoiceContext$,
     options.voiceDraftTarget,
   );
 }
@@ -655,7 +644,7 @@ export function createComposerSignals(
         ? "project"
         : "home",
   );
-  const voice = createComposerVoiceInput(options, workflowComposer);
+  const voice = createComposerVoiceInput(options);
   const submission = createComposerSubmissionSignals(
     options,
     eventSignals,
@@ -1153,7 +1142,7 @@ function createComposerSubmissionSignals(
   const sendRecording$ = command(
     async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
       const owner = get(owner$);
-      if (!owner || !get(composerVoiceOnly$)) {
+      if (!owner) {
         return;
       }
       // An empty recording must never send the text already in the editor.
@@ -1169,7 +1158,6 @@ function createComposerSubmissionSignals(
       viewSignal.throwIfAborted();
       if (
         get(owner$) !== owner ||
-        !get(composerVoiceOnly$) ||
         !modelAvailable ||
         !get(options.draft.signals.voiceClipIds$).includes(clipId) ||
         (action !== "send" && action !== "queue")

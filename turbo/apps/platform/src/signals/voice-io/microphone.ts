@@ -1,53 +1,15 @@
 import { now as currentTimeMs } from "../../lib/time.ts";
-import { command, computed, state } from "ccstate";
-import { voiceIoQuotaContract } from "@okouai/api-contracts/client/voice-io-quota";
-import type { AudioInputQuotaResponse } from "@okouai/api-contracts/contracts/voice-io-quota";
-import { isOrgAdmin$ } from "../org.ts";
-import { apiClient$ } from "../api-client.ts";
-import {
-  apiTierToBillingTier,
-  billingStatusAsync$,
-  type BillingTier,
-} from "../okou-page/billing.ts";
-import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
+import { computed } from "ccstate";
 import { bestEffort, onDomEventFn } from "../utils.ts";
-import { toast } from "@okouai/ui/components/ui/sonner";
-import { accept } from "../../lib/accept.ts";
 import { resolveAudioConfig } from "../../lib/voice-io/audio-config.ts";
-import { i18n } from "../../i18n/index.ts";
 
 const VOICE_LEVEL_SAMPLE_INTERVAL_MS = 100;
-
-const audioInputQuotaReload$ = state(0);
-
-// ---------------------------------------------------------------------------
-// Public computed
-// ---------------------------------------------------------------------------
 
 export const audioInputAvailable$ = computed(() => {
   const hasMic =
     typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
   return hasMic;
 });
-
-/**
- * Async-loaded audio input quota for the current user/org.
- * Re-fetches whenever `refreshAudioInputQuota$` is invoked (e.g., after a
- * successful STT call or a 402 response).
- */
-export const audioInputQuota$ = computed(
-  async (get): Promise<AudioInputQuotaResponse> => {
-    get(audioInputQuotaReload$);
-    const createClient = get(apiClient$);
-    const client = createClient(voiceIoQuotaContract);
-    const result = await accept(client.get(), [200]);
-    return result.body;
-  },
-);
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function stopAllTracks(stream: MediaStream) {
   for (const track of stream.getTracks()) {
@@ -56,34 +18,6 @@ function stopAllTracks(stream: MediaStream) {
 }
 
 const VOICE_ACTIVITY_RMS_THRESHOLD = 0.025;
-const AUDIO_INPUT_QUOTA_TOAST_ID = "voice-input-quota-limit";
-
-function audioInputQuotaLimitMessage(
-  tier: BillingTier,
-  isAdmin: boolean,
-): string {
-  if (tier === "team") {
-    return i18n.t(($) => {
-      return $.chat.voice.inputLimitReachedReset;
-    });
-  }
-  if (tier === "pro") {
-    return isAdmin
-      ? i18n.t(($) => {
-          return $.chat.voice.inputLimitReachedPro;
-        })
-      : i18n.t(($) => {
-          return $.chat.voice.inputLimitReachedProMember;
-        });
-  }
-  return isAdmin
-    ? i18n.t(($) => {
-        return $.chat.voice.inputLimitReached;
-      })
-    : i18n.t(($) => {
-        return $.chat.voice.inputLimitReachedMember;
-      });
-}
 
 interface AudioActivityMonitor {
   readonly audioContext: AudioContext;
@@ -210,53 +144,6 @@ export async function stopAudioActivityMonitorAndWait(
     await monitor.closePromise;
   }
 }
-
-export const refreshAudioInputQuota$ = command(({ set }) => {
-  set(audioInputQuotaReload$, (x) => {
-    return x + 1;
-  });
-});
-
-const showQuotaPlans$ = state<(() => Promise<void>) | null>(null);
-
-export const installVoiceQuotaPlans$ = command(
-  ({ set }, show: () => Promise<void>) => {
-    set(showQuotaPlans$, () => {
-      return show;
-    });
-  },
-);
-
-export const openVoiceQuotaPlans$ = command(
-  async ({ set }, pageSignal: AbortSignal) => {
-    pageSignal.throwIfAborted();
-    await set(openSettingsBillingPlansDialog$, "voice_quota", pageSignal);
-  },
-);
-
-export const openAudioInputQuotaRecovery$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const isAdmin = await get(isOrgAdmin$);
-    signal.throwIfAborted();
-    const billingStatus = await get(billingStatusAsync$);
-    signal.throwIfAborted();
-    const tier = apiTierToBillingTier(billingStatus.tier);
-    const waitsForReset = tier === "team";
-    toast.error(audioInputQuotaLimitMessage(tier, isAdmin), {
-      id: AUDIO_INPUT_QUOTA_TOAST_ID,
-    });
-    set(refreshAudioInputQuota$);
-    if (!isAdmin || waitsForReset) {
-      return;
-    }
-    const showPlans = get(showQuotaPlans$);
-    if (!showPlans) {
-      throw new Error("Voice quota recovery requires application setup");
-    }
-    await showPlans();
-  },
-);
 
 export async function openMedia(signal: AbortSignal) {
   const audioConfig = await resolveAudioConfig();

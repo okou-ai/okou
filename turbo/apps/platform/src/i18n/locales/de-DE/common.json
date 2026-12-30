@@ -2139,7 +2139,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Neujahrswerkstatt",
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",
@@ -2149,7 +2148,6 @@
         "sample": "Erstelle ein Spiegelrätsel für Kinder. Mit jeder leuchtenden Laterne soll ein anderes Tier erscheinen.",
         "title": "Lamettaspiegel"
       },
-      "title": "Weihnachtswerkstatt",
       "together": {
         "description": "Schreibt in den Schnee und lasst den Baum leuchten.",
         "sample": "Gestalte eine Schneelandschaft für meine Schwester und mich. Wenn wir beide gedrückt halten, soll unser Elternhaus aufleuchten.",
@@ -3319,14 +3317,7 @@
       "discardRecordingFailed": "Der Sprachentwurf konnte nicht verworfen werden.",
       "finishRecordingFailed": "Die Aufnahme konnte nicht beendet werden.",
       "input": "Spracheingabe",
-      "inputLimitReached": "Das Limit für die Spracheingabe wurde erreicht. Für höhere Limits upgraden Sie auf Pro oder Team.",
-      "inputLimitReachedMember": "Das Limit für die Spracheingabe wurde erreicht. Bitten Sie einen Arbeitsbereichsadministrator um ein Upgrade für höhere Limits.",
-      "inputLimitReachedPro": "Das Limit für die Spracheingabe wurde erreicht. Für höhere Limits upgraden Sie auf Team.",
-      "inputLimitReachedProMember": "Das Limit für die Spracheingabe wurde erreicht. Bitten Sie einen Arbeitsbereichsadministrator um ein Upgrade auf Team, um höhere Limits zu erhalten.",
-      "inputLimitReachedReset": "Das Limit für die Spracheingabe wurde erreicht. Bitte warten Sie, bis Ihr Limit zurückgesetzt wird.",
-      "insertVoiceRecording": "Als Audio an deine Nachricht anhängen",
       "microphoneAccessDenied": "Der Zugriff auf das Mikrofon wurde verweigert. Erlauben Sie den Mikrofonzugriff und versuchen Sie es erneut.",
-      "noSpeechDetected": "Keine Sprache erkannt. Bitte nimm erneut auf.",
       "openingMicrophone": "Mikrofon öffnen...",
       "recordingSaved": "Deine Aufnahme wurde gespeichert.",
       "removeDraft": "Sprachentwurf entfernen",
@@ -3336,12 +3327,7 @@
       "starting": "Spracheingabe starten",
       "startRecordingFailed": "Die Aufnahme konnte nicht gestartet werden.",
       "storageFailed": "Audio konnte nicht gespeichert werden. Nur bereits auf diesem Gerät gespeichertes Audio ist verfügbar.",
-      "textOption": "Transkribieren",
-      "timeLeft": "Noch {{time}}",
-      "transcribeToText": "In bearbeitbaren Text umwandeln",
-      "transcribing": "Transkribieren",
-      "uploadingRecording": "Aufnahme wird hochgeladen…",
-      "voiceOption": "Audio anhängen"
+      "timeLeft": "Noch {{time}}"
     },
     "walletAction": {
       "approvalApproved": "Genehmigt; wartet auf Fortsetzung",
