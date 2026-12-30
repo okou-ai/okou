@@ -928,6 +928,7 @@ class RemoteDeviceDirectoryModel(
         onResult: (RemoteDeviceMutationResult) -> Unit = {},
     ) {
         fun canDelete(): Boolean {
+            if (selectedRoute != deviceId) return false
             val device = mutableState.value.deviceById(deviceId) ?: return false
             return device.displayName == reviewedName &&
                 device.canManage &&

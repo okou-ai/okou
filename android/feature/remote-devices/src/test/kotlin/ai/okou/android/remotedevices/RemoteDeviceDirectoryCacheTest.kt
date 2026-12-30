@@ -133,6 +133,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             // must coalesce a post-delete replacement read and ignore the superseded read.
             val (secondTrailingRead, replacementRead) = startInvalidatedRead(firstCall = 5)
 
+            h.model.select(owned.id)
             val deleteResult = deleteAndRun(h, owned)
             assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
             assertEquals(listOf(shared), h.ui.devices)
