@@ -1,4 +1,4 @@
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { AgentSessionMenu } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
@@ -1753,7 +1753,7 @@ function ConnectFirstDevice() {
 }
 
 export function RemoteDeviceDirectory() {
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.5](https://github.com/okou-ai/okou/compare/okou-node-v1.56.4...okou-node-v1.56.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
 ## [1.56.4](https://github.com/okou-ai/okou/compare/okou-node-v1.56.3...okou-node-v1.56.4) (2026-12-30)
 
 

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
 import {
   threadNodeContract,
-  type IrohHostTransport,
+  type ThreadNodeTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 const binary = fileURLToPath(
@@ -27,7 +27,7 @@ export async function startGuest(runId: string, onDemandRelayUrl?: string) {
     nodeAssignment: { runnerId: randomUUID(), heartbeatGeneration: 1 },
   };
   const payload = Buffer.from(JSON.stringify(assignment)).toString("base64url");
-  let state: IrohHostTransport | undefined;
+  let state: ThreadNodeTransport | undefined;
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const channel = "thread-node:" + runId;
   const endpoints = new Set<string>();

@@ -6,7 +6,7 @@ import { apiClient$ } from "../api-client.ts";
 import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { workspaceSidebarEnabled$ } from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { activeRoute$ } from "../active-route.ts";
 import {
@@ -44,7 +44,7 @@ import {
   setCustomConnectorCreateField$,
 } from "./settings/custom-connectors.ts";
 import {
-  workspaceSidebar$,
+  desktopWorkspaceMode$,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
@@ -151,7 +151,7 @@ export const searchDirectory$ = command(
 // visible. Full directory pages already own their corresponding subscription.
 export const setupWorkspaceSidebar$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    if (!get(workspaceSidebarEnabled$)) {
+    if (!get(workspaceModeEnabled$)) {
       return;
     }
     // Dismiss the modal and release focus if its trigger is no longer available.
@@ -236,7 +236,7 @@ type Resource =
 
 export const openDirectoryResource$ = command(
   ({ get, set }, resource: Resource) => {
-    if (!get(workspaceSidebar$)) {
+    if (!get(desktopWorkspaceMode$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
@@ -258,7 +258,7 @@ export const createSidebarConnector$ = command(({ set }, name: string) => {
 });
 
 export const directoryPanel$ = computed((get) => {
-  if (!get(workspaceSidebar$)) {
+  if (!get(desktopWorkspaceMode$)) {
     return null;
   }
   const params = get(panelSearchParams$);

@@ -177,9 +177,7 @@ function workspacePage(path: string, enabled = true) {
     ...pageOptions,
     path,
     featureSwitches: {
-      [FeatureSwitchKey.WorkspaceSidebar]: enabled,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspaceMode]: enabled,
     },
   };
 }

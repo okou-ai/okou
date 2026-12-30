@@ -129,7 +129,12 @@ internal fun WorkflowOwnerActions(
                 else Audience.Viewers
         }
     var sharing by remember(detail.id) { mutableStateOf(false) }
-    var deleting by remember(detail.id) { mutableStateOf(false) }
+    val deleteTarget = state.deleteTarget
+    var deleting by remember(deleteTarget) { mutableStateOf(false) }
+    fun showDeleteDialog(show: Boolean) {
+        state.issue?.failedDeletion?.let(model::dismissDeleteFailure)
+        deleting = show
+    }
     WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, name)) { dismiss ->
         listOf(
             WorkspaceMenuItem(
@@ -144,7 +149,7 @@ internal fun WorkflowOwnerActions(
                 destructive = true,
             ) {
                 dismiss()
-                deleting = true
+                showDeleteDialog(true)
             },
         )
     }
@@ -193,14 +198,14 @@ internal fun WorkflowOwnerActions(
                 WorkflowNotice(R.string.workflow_refresh_failed)
         }
     }
-    if (deleting)
+    if (deleting && deleteTarget != null)
         WorkflowChangeDialog(
             state,
             stringResource(R.string.workflow_delete_workflow),
-            { deleting = false },
-            { model.deleteWorkflow(detail.id) },
+            { showDeleteDialog(false) },
+            { model.deleteWorkflow(deleteTarget) },
             enabled = enabled,
         ) {
-            Text(stringResource(R.string.workflow_delete_impact, name))
+            Text(stringResource(R.string.workflow_delete_impact, deleteTarget.title))
         }
 }

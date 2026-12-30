@@ -6537,10 +6537,16 @@
       }
     },
     "paidTools": {
-      "description": "Estas herramientas consumen créditos integrados y Okou las usa automáticamente mientras trabaja en tus tareas. Si desactivas una herramienta, Okou no la usará.",
-      "descriptionWithNativeFallback": "Estas herramientas consumen créditos integrados automáticamente cuando hace falta. Desactiva una para dejar de usar la herramienta de Okou; las suscripciones compatibles pueden seguir usando la suya.",
+      "catalogError": "No se pudieron cargar algunas herramientas.",
+      "covers": "Incluye {{platforms}}",
+      "description": "Okou usa estas herramientas automáticamente cuando una tarea las necesita. Consumen tus créditos.",
       "disabledForCreation": "{{tool}} está desactivado para ti",
-      "imageGenerationDescription": "Genera imágenes con créditos de Okou. Al desactivarlo, las suscripciones compatibles usan su propia herramienta de imágenes.",
+      "groups": {
+        "customers": "Clientes y mercados",
+        "everyday": "Día a día",
+        "growth": "Crecimiento y competencia",
+        "more": "Más herramientas"
+      },
       "imageModel": {
         "flux": "Fotos de producto y texturas detalladas",
         "gptImage": "Diseños complejos e instrucciones precisas",
@@ -6558,19 +6564,23 @@
       "loadError": "No se pudieron cargar tus ajustes.",
       "loading": "Cargando tus ajustes…",
       "openSettings": "Abrir ajustes",
+      "retry": "Reintentar",
       "saveError": "No se ha guardado tu cambio.",
       "saving": "Guardando…",
       "title": "Herramientas integradas",
       "tools": {
         "image-generation": {
           "description": "Crea imágenes con modelos integrados.",
-          "name": "Generación de imágenes"
+          "name": "Generación de imágenes",
+          "offDescription": "Las suscripciones compatibles siguen usando su propia herramienta de imágenes."
         },
         "web-search": {
           "description": "Encuentra información actual en la web.",
-          "name": "Búsqueda web"
+          "name": "Búsqueda web",
+          "offDescription": "Las suscripciones compatibles siguen usando su propia búsqueda web."
         }
-      }
+      },
+      "viewUsage": "Ver consumo"
     },
     "preferences": {
       "appearance": {

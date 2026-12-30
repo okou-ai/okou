@@ -9,13 +9,13 @@ use iroh::{Endpoint, Watcher};
 use tokio_util::sync::CancellationToken;
 
 use super::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-    normalized_relay_urls, ordered_host_relay_urls, validate_relay_url, wait_relay_auth_failure,
-    wait_relay_online,
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, connected_relay_index,
+    endpoint_direct_addrs, normalized_relay_urls, ordered_host_relay_urls, validate_relay_url,
+    wait_relay_auth_failure, wait_relay_online,
 };
-use super::identity::{IrohIdentity, IrohTransportRegistration};
+use super::identity::{IrohIdentity, IrohTransportRegistration, RelayStatus};
 use super::server::{IrohServerHandle, spawn_server};
-use crate::node::context::NodeContext;
+use crate::node::context::{NodeContext, NodeKind};
 
 pub(crate) enum HostEvent {
     AddressChanged,
@@ -113,8 +113,12 @@ impl IrohHost {
     ) -> IrohTransportRegistration {
         let endpoint = self.server.endpoint();
         let direct_addrs = endpoint_direct_addrs(&endpoint).await;
+        let relay_urls = ordered_host_relay_urls(&endpoint, &self.config.relay_urls);
         IrohTransportRegistration {
-            relay_urls: ordered_host_relay_urls(&endpoint, &self.config.relay_urls),
+            relay_status: (self.node.kind == NodeKind::Sandbox).then(|| RelayStatus {
+                connected_index: connected_relay_index(&endpoint, &relay_urls),
+            }),
+            relay_urls,
             direct_addrs,
             ..self.identity.registration(installation_id)
         }

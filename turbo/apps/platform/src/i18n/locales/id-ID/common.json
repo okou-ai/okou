@@ -6452,10 +6452,16 @@
       }
     },
     "paidTools": {
-      "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
-      "descriptionWithNativeFallback": "Alat-alat ini menggunakan kredit bawaan secara otomatis saat diperlukan. Matikan salah satunya untuk berhenti menggunakan alat Okou; langganan yang didukung tetap dapat menggunakan alatnya sendiri.",
+      "catalogError": "Beberapa alat tidak dapat dimuat.",
+      "covers": "Mencakup {{platforms}}",
+      "description": "Okou otomatis menggunakan alat-alat ini saat tugas membutuhkannya. Alat ini memakai kredit Anda.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
-      "imageGenerationDescription": "Buat gambar dengan kredit Okou. Saat nonaktif, langganan yang didukung menggunakan alat gambarnya sendiri.",
+      "groups": {
+        "customers": "Pelanggan dan pasar",
+        "everyday": "Sehari-hari",
+        "growth": "Pemasaran dan pesaing",
+        "more": "Alat lainnya"
+      },
       "imageModel": {
         "flux": "Foto produk dan detail tekstur",
         "gptImage": "Tata letak rumit dan instruksi terperinci",
@@ -6473,19 +6479,23 @@
       "loadError": "Pengaturan alat tidak dapat dimuat.",
       "loading": "Memuat pengaturan alat…",
       "openSettings": "Buka pengaturan",
+      "retry": "Coba lagi",
       "saveError": "Perubahan Anda tidak tersimpan.",
       "saving": "Menyimpan…",
       "title": "Alat bawaan",
       "tools": {
         "image-generation": {
           "description": "Buat gambar dengan model bawaan.",
-          "name": "Pembuatan gambar"
+          "name": "Pembuatan gambar",
+          "offDescription": "Langganan yang didukung tetap menggunakan alat gambarnya sendiri."
         },
         "web-search": {
           "description": "Temukan informasi terkini di web.",
-          "name": "Pencarian web"
+          "name": "Pencarian web",
+          "offDescription": "Langganan yang didukung tetap menggunakan pencarian webnya sendiri."
         }
-      }
+      },
+      "viewUsage": "Lihat penggunaan"
     },
     "preferences": {
       "appearance": {

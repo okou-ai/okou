@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1398.0](https://github.com/okou-ai/okou/compare/app-v0.1397.0...app-v0.1398.0) (2026-12-30)
+
+
+### Features
+
+* **app:** animate workspace sidebar switches ([#61427](https://github.com/okou-ai/okou/issues/61427)) ([3aaf024](https://github.com/okou-ai/okou/commit/3aaf0241dd19a7eacd8e02ed6fe3ffdccad8c526))
+* **app:** keep workspace context on new chat and add desktop and pwa shortcuts ([#61429](https://github.com/okou-ai/okou/issues/61429)) ([a0d1aa8](https://github.com/okou-ai/okou/commit/a0d1aa87a98449d8d0bb690ddf15094633eabd16))
+* **desktop:** move Mac window buttons into the workspace sidebar ([#61405](https://github.com/okou-ai/okou/issues/61405)) ([fc5ecf4](https://github.com/okou-ai/okou/commit/fc5ecf4d867f028c4bee40df423401149a553dbe))
+* render subscription sign-in with ghostty and release google ai ([#61400](https://github.com/okou-ai/okou/issues/61400)) ([17c4182](https://github.com/okou-ai/okou/commit/17c41824e801514dede69be069af40104d004720))
+
+
+### Bug Fixes
+
+* **app:** label the quote action on chat images and site cards ([#61436](https://github.com/okou-ai/okou/issues/61436)) ([49c0d34](https://github.com/okou-ai/okou/commit/49c0d34f60a55f5a1fb39652ca92305056cc47b0))
+* **app:** stop reporting live run diagnostics peer refusals to sentry ([#61409](https://github.com/okou-ai/okou/issues/61409)) ([80b9990](https://github.com/okou-ai/okou/commit/80b9990b3327a7d2d27bc870560164479847a6c0))
+* **app:** use cmd+k or ctrl+k for search in the workspace sidebar ([#61423](https://github.com/okou-ai/okou/issues/61423)) ([c7ceb79](https://github.com/okou-ai/okou/commit/c7ceb79539130570f9fd601417ed3a1989d70c3d))
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.127.0
+    * @okouai/core bumped to 8.1065.0
+    * @okouai/ui bumped to 1.39.3
+
 ## [0.1397.0](https://github.com/okou-ai/okou/compare/app-v0.1396.0...app-v0.1397.0) (2026-12-30)
 
 

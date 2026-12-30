@@ -34,6 +34,7 @@ impl IrohIdentity {
             endpoint_proof: self.sign_endpoint_proof(installation_id, proof_timestamp),
             proof_timestamp,
             relay_urls: Vec::new(),
+            relay_status: None,
             direct_addrs: Vec::new(),
         }
     }
@@ -79,8 +80,17 @@ pub struct IrohTransportRegistration {
     pub proof_timestamp: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relay_urls: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_status: Option<RelayStatus>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub direct_addrs: Vec<String>,
+}
+
+/// A sandbox snapshot. A null index means no advertised relay was connected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayStatus {
+    pub connected_index: Option<usize>,
 }
 
 /// Canonical message for host endpoint proof-of-possession.

@@ -11,11 +11,13 @@ import {
   currentRightThread$,
 } from "./chat-thread-pane-state.ts";
 
-import { workspaceSidebar$ } from "../okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 
 // The new sheet leaves 18px for its border and margins outside the panes.
 export const threadPanelSplitQuery$ = computed((get) => {
-  return get(workspaceSidebar$) ? "(min-width: 838px)" : "(min-width: 80rem)";
+  return get(desktopWorkspaceMode$)
+    ? "(min-width: 838px)"
+    : "(min-width: 80rem)";
 });
 const resetHiddenLayoutRestore$ = resetSignal();
 

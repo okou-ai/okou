@@ -1,3 +1,4 @@
+import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
 import {
   act,
   waitFor,
@@ -1463,7 +1464,7 @@ async function transcribeInSplitChat(title: string) {
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}&pnl_pinned=1`,
     featureSwitches: {
       ...withDictation,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
     },
   });
   const chat = await findVoiceChat(title);
@@ -1474,15 +1475,15 @@ async function transcribeInSplitChat(title: string) {
   return limit;
 }
 
-test.each([nextChat, "Workflows"])(
+test.each([nextChat, "Skills"])(
   "Back dismisses the side chat's voice upgrade after navigating to %s",
   async (destination) => {
     const limit = await transcribeInSplitChat(sideChat);
-    click(await findFastControl("link", destination));
     if (destination === nextChat) {
+      click(await findFastControl("link", destination));
       await findEnabledButton("Voice input", await findVoiceChat(nextChat));
     } else {
-      await screen.findByRole("heading", { name: "Workflows" });
+      await openWorkspaceSkills("Chat list user");
     }
     expect(location.pathname).toBe(
       destination === nextChat ? "/chats/" + nextThread.id : "/workflows",
@@ -1538,9 +1539,7 @@ test("a late voice limit from the previous main chat does not interrupt the new 
 
 test("closing the side chat prevents its late voice limit from interrupting the main chat", async () => {
   const limit = await transcribeInSplitChat(sideChat);
-  click(
-    await findFastControl("button", "Close", await findVoiceChat(sideChat)),
-  );
+  fireEvent.click(await findFastControl("link", sideChat), { altKey: true });
   const remaining = await screen.findByRole("region", { name: "Chat thread" });
   expect(within(remaining).getByText(mainChat)).toBeInTheDocument();
   limit.respond();

@@ -62,11 +62,9 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
-    FeatureSwitchKey.KeepPanelOnNavigation,
-    FeatureSwitchKey.WorkspacePanelToggle,
+    FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
@@ -104,6 +102,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
     [FeatureSwitchKey.ComposerVoiceOnly, "released"],
     [FeatureSwitchKey.AppStoreConnect, "released"],
+    [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -125,6 +124,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.ChallengeTemplates,
     FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {

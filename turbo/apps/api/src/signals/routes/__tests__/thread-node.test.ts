@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import {
   threadNodeContract,
   type ThreadNodeConnectRequest,
+  type ThreadNodeTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -85,7 +86,7 @@ describe("Thread node admission", () => {
       register(irohTransport = transport) {
         return api.register({ headers, body: { irohTransport } });
       },
-      state(irohTransport = transport) {
+      state(irohTransport: ThreadNodeTransport = transport) {
         return api.state({ headers, body: { irohTransport } });
       },
       withdraw() {
@@ -291,17 +292,42 @@ describe("Thread node admission", () => {
     expect(context.mocks.ably.channelGet).toHaveBeenLastCalledWith(
       registered.body.v3Channel,
     );
-    expect(first.body.target.endpointId).toBe(node.endpointId);
-    expect(first.body.target.relayUrls.length).toBeGreaterThan(0);
-    expect(first.body.target.directAddrs).toStrictEqual([]);
+    expect(first.body.target).toMatchObject({
+      endpointId: node.endpointId,
+      relayWakeRequested: true,
+      directAddrs: [],
+    });
+    expect(first.body.target.relayUrls.length).toBeGreaterThan(1);
 
-    await accept(node.state(), [200]);
+    await accept(
+      node.state({
+        ...node.transport,
+        relayUrls: first.body.target.relayUrls,
+        relayStatus: { connectedIndex: null },
+      }),
+      [200],
+    );
     publish.mockClear();
     const active = await accept(node.dial(), [200]);
-    expect(active.body.target.directAddrs).toStrictEqual(
-      node.transport.directAddrs,
-    );
+    expect(active.body.target).toMatchObject({
+      relayWakeRequested: false,
+      directAddrs: node.transport.directAddrs,
+    });
     expect(publish).not.toHaveBeenCalledWith("relayRequested", null);
+
+    // A connected relay observation cannot promote a different route.
+    await accept(
+      node.state({
+        ...node.transport,
+        relayUrls: first.body.target.relayUrls,
+        relayStatus: { connectedIndex: 1 },
+      }),
+      [200],
+    );
+    const next = await accept(node.dial(), [200]);
+    expect(next.body.target.relayUrls).toStrictEqual(
+      first.body.target.relayUrls,
+    );
   });
 
   it("isolates two endpoints and successive Runs on one Thread", async () => {
@@ -359,6 +385,7 @@ describe("Thread node admission", () => {
     });
     for (const target of ["svc:agent", "svc:network"] as const) {
       const grant = await accept(node.dial(peer.headers, target), [200]);
+      expect(grant.body.target.relayWakeRequested).toBeUndefined();
       const claims: unknown = JSON.parse(
         Buffer.from(
           grant.body.ticket.split(".")[1] ?? "",

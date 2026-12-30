@@ -1,6 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { activeRoute$ } from "../active-route.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelRouteParams$, panelSearchParams$, sideChatId } from "../route.ts";
 
@@ -76,7 +76,7 @@ export function panelParams(
 export const panelGuideAvailable$ = computed((get) => {
   const route = get(activeRoute$);
   return (
-    get(workspacePanelToggleEnabled$) &&
+    get(workspaceModeEnabled$) &&
     (route === "home" || route === "project" || route === "chat")
   );
 });

@@ -56,6 +56,9 @@ internal sealed interface WorkflowSharing {
     data class Shared(val access: WorkflowAccess) : WorkflowSharing
 }
 
+// One identity per uninterrupted period of ownership with the same displayed title.
+internal class WorkflowDeleteTarget(val id: String, val title: String)
+
 class WorkflowState
 private constructor(
     internal val membership: WorkflowMembership,
@@ -63,6 +66,7 @@ private constructor(
     internal val rules: Map<String, List<WorkflowAutomation>>?,
     val connections: Set<String>?,
     internal val detail: WorkflowDetail?,
+    internal val deleteTarget: WorkflowDeleteTarget?,
     private val fileCompleteness: Lazy<Boolean>,
     internal val detailReadStart: WorkflowReadStart?,
     val catalogFailure: WorkflowReadFailure?,
@@ -85,6 +89,14 @@ private constructor(
 
     internal val filesComplete by fileCompleteness
 
+    private fun deleteTargetFor(updated: WorkflowDetail?): WorkflowDeleteTarget? {
+        if (updated === detail) return deleteTarget
+        if (updated == null || !updated.canManage) return null
+        val title = workflowDisplayTitle(updated.name, updated.displayName)
+        return deleteTarget?.takeIf { it.id == updated.id && it.title == title }
+            ?: WorkflowDeleteTarget(updated.id, title)
+    }
+
     // Role and rule updates can replace the detail while retaining both immutable file lists.
     private fun fileCompletenessFor(updated: WorkflowDetail?): Lazy<Boolean> {
         val files = updated?.files
@@ -106,6 +118,7 @@ private constructor(
         rules = null,
         connections = null,
         detail = null,
+        deleteTarget = null,
         fileCompleteness = lazyOf(false),
         detailReadStart = null,
         catalogFailure = catalogFailure,
@@ -166,6 +179,7 @@ private constructor(
             rules = rules,
             connections = connections,
             detail = detail,
+            deleteTarget = deleteTargetFor(detail),
             fileCompleteness = fileCompletenessFor(detail),
             detailReadStart = detailReadStart,
             catalogFailure = catalogFailure,
@@ -189,6 +203,7 @@ private constructor(
             rules == other.rules &&
             connections == other.connections &&
             detail == other.detail &&
+            deleteTarget === other.deleteTarget &&
             detailReadStart == other.detailReadStart &&
             catalogFailure == other.catalogFailure &&
             rulesFailure == other.rulesFailure &&
@@ -209,6 +224,7 @@ private constructor(
         result = 31 * result + (rules?.hashCode() ?: 0)
         result = 31 * result + (connections?.hashCode() ?: 0)
         result = 31 * result + (detail?.hashCode() ?: 0)
+        result = 31 * result + (deleteTarget?.hashCode() ?: 0)
         result = 31 * result + (detailReadStart?.hashCode() ?: 0)
         result = 31 * result + (catalogFailure?.hashCode() ?: 0)
         result = 31 * result + (rulesFailure?.hashCode() ?: 0)
@@ -291,6 +307,7 @@ internal data class WorkflowWriteIssue(
     val ruleId: String? = null,
     val rejectedDraft: WorkflowEdit? = null,
     val confirmedFailure: Boolean = false,
+    val failedDeletion: FeedbackReceipt<WorkflowDeleteTarget>? = null,
 )
 
 internal typealias ChatRuleGroups = Map<ChatWorkflow, List<WorkflowAutomation>>
@@ -1575,15 +1592,26 @@ class WorkflowModel(
         }
     }
 
-    internal fun deleteWorkflow(id: String): Boolean {
-        if (selected != id || mutable.value.editing != null) return false
-        return mutate {
-            operations.deleteWorkflow(id)
+    internal fun deleteWorkflow(reviewed: WorkflowDeleteTarget): Boolean {
+        fun canDelete(): Boolean {
+            val state = mutable.value
+            return state.deleteTarget === reviewed && state.editing == null
+        }
+        if (!canDelete()) return false
+        return mutate(reviewedDeletion = reviewed) {
+            operations.deleteWorkflow(reviewed.id) {
+                if (!canDelete()) throw CancellationException("Workflow changed before deletion")
+            }
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
-            publishUnavailableWorkflow(id, deleted = true)
+            publishUnavailableWorkflow(reviewed.id, deleted = true)
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
+    }
+
+    internal fun dismissDeleteFailure(receipt: FeedbackReceipt<WorkflowDeleteTarget>) {
+        val state = mutable.value
+        if (state.issue?.failedDeletion === receipt) mutable.value = state.copy(issue = null)
     }
 
     internal fun share(
@@ -1680,6 +1708,7 @@ class WorkflowModel(
         contentWrite: ContentWrite? = null,
         ruleId: String? = null,
         toggleTo: Boolean? = null,
+        reviewedDeletion: WorkflowDeleteTarget? = null,
         action: suspend (WorkflowDetail) -> Unit,
     ): Boolean {
         val state = mutable.value
@@ -1798,6 +1827,8 @@ class WorkflowModel(
                                                 ruleId,
                                                 rejectedDraft,
                                                 confirmedFailure = !checkingFiles && rejected,
+                                                failedDeletion =
+                                                    reviewedDeletion?.let(::FeedbackReceipt),
                                             ),
                                     )
                             }

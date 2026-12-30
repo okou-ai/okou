@@ -9,9 +9,17 @@ import { inferArtifactFormat } from "../../lib/mimetype";
 import type { AuthContext } from "../../types/auth";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
+export type SandboxRelayState =
+  | { readonly relay_state: "unreported" | "none_connected" | "unmapped" }
+  | { readonly relay_state: "connected"; readonly relay_region: string };
+
+type SandboxRelayEvent =
+  { readonly relay_wake_published: boolean } | SandboxRelayState;
+
 declare module "hono" {
   interface ContextVariableMap {
     mcpToolAuth?: Extract<AuthContext, { tokenType: "oauth" }>;
+    sandboxRelay?: { readonly run_id: string } & SandboxRelayEvent;
     artifactUpload?: {
       readonly user_id: string;
       readonly org_id: string;
@@ -31,6 +39,12 @@ const innerRequestBodyPolicy$ = state<RequestBodyPolicy | undefined>(undefined);
 const innerHonoContext$ = state<Context>({} as Context);
 const innerRoute$ = state<AppRoute | null>(null);
 const innerApiStartTime$ = state<number | null>(null);
+
+export const setSandboxRelayLog$ = command(
+  ({ get }, runId: string, event: SandboxRelayEvent) => {
+    get(innerHonoContext$).set("sandboxRelay", { run_id: runId, ...event });
+  },
+);
 
 export const setArtifactUploadLog$ = command(
   async (

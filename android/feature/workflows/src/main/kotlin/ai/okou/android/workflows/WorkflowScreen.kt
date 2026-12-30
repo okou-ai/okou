@@ -17,6 +17,7 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
@@ -250,10 +251,26 @@ fun WorkflowDetailHost(
         }
         val notices =
             if (connectionNotice == null) detailNotices else detailNotices + connectionNotice
-        detailPaneFeedback(
-            workflowReadErrors(notices, detailReadAnnouncements, detailSnackbar),
-            detailSnackbar,
-        )
+        val readErrors = workflowReadErrors(notices, detailReadAnnouncements, detailSnackbar)
+        // A refresh after a failed delete can retire the dialog that showed its error.
+        val failedDelete =
+            state.issue?.failedDeletion?.takeIf {
+                detail != null && state.deleteTarget !== it.value
+            }
+        val errors =
+            if (failedDelete == null || model == null) readErrors
+            else
+                readErrors +
+                    PaneFeedbackError(failedDelete.order) {
+                        PaneFeedbackFailure(
+                            detailSnackbar,
+                            failedDelete,
+                            stringResource(R.string.workflow_change_failed),
+                        ) {
+                            model.dismissDeleteFailure(failedDelete)
+                        }
+                    }
+        detailPaneFeedback(errors, detailSnackbar)
         WorkspaceFeedbackTimeout(detailSnackbar)
     }
     val detailFeedback: @Composable () -> Unit = {

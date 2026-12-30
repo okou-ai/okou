@@ -108,7 +108,7 @@ test("the Mac workspace sidebar keeps the window buttons in place and switches w
     () => {
       return Promise.resolve();
     },
-    { workspaceSidebar: true },
+    { workspaceMode: true },
   );
   click(await findFastControl("button", "Hide sidebar"));
   click(await findFastControl("button", "Show sidebar"));

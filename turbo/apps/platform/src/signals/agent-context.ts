@@ -14,6 +14,7 @@ import { command, computed, state, type Computed, type State } from "ccstate";
 import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
 import { sentryLogContext } from "../lib/sentry-log-context.ts";
+import { monotonicNow } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { logger } from "./log.ts";
 import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
@@ -92,6 +93,7 @@ function createContextDial(
     if (publication === get(rejected$)) {
       return;
     }
+    const started = monotonicNow();
     const result = await tryConnectBrowserSession({
       connect: response.body,
       client: { kind: "web", version: __OKOU_APP_VERSION__ },
@@ -110,6 +112,14 @@ function createContextDial(
           "QUIC connection timed out while opening live Run diagnostics",
           sentryLogContext({
             tags: { "tunnel.phase": "quic_connect", "tunnel.service": SERVICE },
+            contexts: {
+              tunnel: {
+                run_id: runId,
+                dial_ms: Math.round(monotonicNow() - started),
+                relay_candidate_count: target.relayUrls.length,
+                relay_wake_requested: target.relayWakeRequested ?? null,
+              },
+            },
           }),
         );
       }

@@ -19,10 +19,10 @@ export async function directory(
   accept: () => Promise<void>,
   {
     hasImage = true,
-    workspaceSidebar = false,
+    workspaceMode = false,
   }: {
     hasImage?: boolean;
-    workspaceSidebar?: boolean;
+    workspaceMode?: boolean;
   } = {},
 ) {
   const memberships = [acme, design].map((org) => {
@@ -67,7 +67,7 @@ export async function directory(
       context: runtime,
       path,
       featureSwitches: {
-        [FeatureSwitchKey.WorkspaceSidebar]: workspaceSidebar,
+        [FeatureSwitchKey.WorkspaceMode]: workspaceMode,
       },
       auth: {
         user: {
