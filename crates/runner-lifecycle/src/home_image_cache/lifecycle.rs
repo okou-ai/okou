@@ -1468,10 +1468,16 @@ impl HomeImageCache {
                             Ok(runner_host::lock::ExistingTryLock::Acquired(lock)) => {
                                 // Re-read under the shared lock so a promotion between pre-read
                                 // and lock acquisition cannot advertise a stale generation.
+                                let mut recheck = MetadataReader::Recheck;
+                                let active_reader = if preread.is_none() {
+                                    &mut reader
+                                } else {
+                                    &mut recheck
+                                };
                                 if let Some(state) = cache.publishable_held_home_state_blocking(
                                     cache_key,
                                     profile_image_sizes_bytes.as_ref(),
-                                    &mut MetadataReader::Recheck,
+                                    active_reader,
                                 ) && groups
                                     .as_ref()
                                     .is_none_or(|groups| groups.contains(&state.reuse_key))

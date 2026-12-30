@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use nix::fcntl::Flock;
 use runner_host::home_observation::HomeObservationOutcome;
 use runner_host::lock::{
     ExistingTryLock, TryLock, try_acquire_existing_or_missing,
@@ -28,6 +29,11 @@ pub(super) enum GcTarget {
     FreeBytes(u64),
     /// A foreground allocation must preserve the reserve plus its own peak.
     Urgent(u64),
+}
+
+enum ReclaimEntryLock {
+    Live(Flock<std::fs::File>),
+    DryRun(Option<Flock<std::fs::File>>),
 }
 
 /// Why an observed reclaim turn stopped. Deleted allocation is not free space.
@@ -296,8 +302,8 @@ impl HomeImageCache {
             let entry_lock_path = self.entry_lock_path(&candidate.cache_key);
             let entry = if dry_run {
                 match try_acquire_existing_or_missing(entry_lock_path.clone()).await {
-                    Ok(ExistingTryLock::Acquired(lock)) => Some(lock),
-                    Ok(ExistingTryLock::Missing) => None,
+                    Ok(ExistingTryLock::Acquired(lock)) => ReclaimEntryLock::DryRun(Some(lock)),
+                    Ok(ExistingTryLock::Missing) => ReclaimEntryLock::DryRun(None),
                     Ok(ExistingTryLock::Busy) | Err(_) => continue,
                 }
             } else {
@@ -306,7 +312,7 @@ impl HomeImageCache {
                 else {
                     continue;
                 };
-                Some(lock)
+                ReclaimEntryLock::Live(lock)
             };
             let Some(metadata) = self.gc_candidate_metadata(&candidate).await else {
                 authority_changed = true;
@@ -365,28 +371,29 @@ impl HomeImageCache {
             } else {
                 0
             });
-            if dry_run {
-                continuation.prospective_released_bytes = continuation
-                    .prospective_released_bytes
-                    .saturating_add(victim_bytes);
-            } else {
-                let removal = tokio::fs::remove_dir_all(
-                    self.home_image_cache_entry_dir(&candidate.cache_key),
-                )
-                .await;
-                if let Err(error) = removal {
-                    drop(entry);
-                    tracing::warn!(cache_key = candidate.cache_key, %error, "home cache victim removal failed");
-                    self.observe_removal(
-                        &candidate.cache_key,
-                        Some(&candidate.image_generation),
-                        allocated_bytes,
-                        HomeObservationOutcome::Failed,
-                        reason,
-                    );
-                    continue;
+            match entry {
+                ReclaimEntryLock::DryRun(_lock) => {
+                    continuation.prospective_released_bytes = continuation
+                        .prospective_released_bytes
+                        .saturating_add(victim_bytes);
                 }
-                if let Some(entry) = entry {
+                ReclaimEntryLock::Live(entry) => {
+                    let removal = tokio::fs::remove_dir_all(
+                        self.home_image_cache_entry_dir(&candidate.cache_key),
+                    )
+                    .await;
+                    if let Err(error) = removal {
+                        drop(entry);
+                        tracing::warn!(cache_key = candidate.cache_key, %error, "home cache victim removal failed");
+                        self.observe_removal(
+                            &candidate.cache_key,
+                            Some(&candidate.image_generation),
+                            allocated_bytes,
+                            HomeObservationOutcome::Failed,
+                            reason,
+                        );
+                        continue;
+                    }
                     let lock_name = entry_lock_path.to_string_lossy();
                     runner_host::gc::remove_unused_lock_after_probe(
                         &entry_lock_path,
@@ -395,29 +402,29 @@ impl HomeImageCache {
                         false,
                     )
                     .await;
-                }
-                if let Some((job, Ok(staged))) = completed {
-                    job.publish(self, staged);
-                } else if unprotected {
-                    tracing::error!(
-                        cache_key = candidate.cache_key,
+                    if let Some((job, Ok(staged))) = completed {
+                        job.publish(self, staged);
+                    } else if unprotected {
+                        tracing::error!(
+                            cache_key = candidate.cache_key,
+                            reason,
+                            available_bytes = final_available,
+                            reserve_bytes = reserve,
+                            "home cache pressure eviction without a confirmed session backup"
+                        );
+                    }
+                    self.observe_removal(
+                        &candidate.cache_key,
+                        Some(&candidate.image_generation),
+                        allocated_bytes,
+                        HomeObservationOutcome::Deleted,
                         reason,
-                        available_bytes = final_available,
-                        reserve_bytes = reserve,
-                        "home cache pressure eviction without a confirmed session backup"
                     );
+                    // Unlink can leave an open image allocated. Never credit its
+                    // old st_blocks toward a live free-space target.
+                    available_after = self.fs_stats().await?.available_bytes;
+                    outcome.available_after = Some(available_after);
                 }
-                self.observe_removal(
-                    &candidate.cache_key,
-                    Some(&candidate.image_generation),
-                    allocated_bytes,
-                    HomeObservationOutcome::Deleted,
-                    reason,
-                );
-                // Unlink can leave an open image allocated. Never credit its
-                // old st_blocks toward a live free-space target.
-                available_after = self.fs_stats().await?.available_bytes;
-                outcome.available_after = Some(available_after);
             }
             if matches!(live_target, GcTarget::CountOnly) {
                 continuation.entry_count = continuation.entry_count.saturating_sub(1);

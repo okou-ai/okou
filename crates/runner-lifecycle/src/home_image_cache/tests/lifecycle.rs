@@ -992,6 +992,8 @@ async fn inventory_and_revalidation_do_not_create_locks_and_skip_foreign_scopes(
         "foreign-runner-scope",
     );
     f.commit("mine", b"mine", "2026-10-19T10:00:00Z").await;
+    f.commit("mine-with-lock", b"locked", "2026-10-19T10:00:30Z")
+        .await;
 
     // Commit an entry under a different cache scope in the same shared cache dir.
     let foreign_run = RunId::new_v4();
@@ -1028,20 +1030,32 @@ async fn inventory_and_revalidation_do_not_create_locks_and_skip_foreign_scopes(
     );
 
     let mine_key = f.key("mine");
+    let mine_with_lock_key = f.key("mine-with-lock");
     let foreign_key = foreign_cache.scoped_cache_key(PROFILE, "theirs", SIZE);
     let deleted_key = f.key("deleted");
     for key in [&mine_key, &foreign_key, &deleted_key] {
         let _ = std::fs::remove_file(f.cache.entry_lock_path(key));
     }
+    assert!(
+        f.cache.entry_lock_path(&mine_with_lock_key).exists(),
+        "test setup keeps one existing lock to exercise ExistingTryLock::Acquired"
+    );
 
     let profiles = BTreeMap::from([(PROFILE, SIZE)]);
     f.cache.reset_inventory_key_probe_count();
     let inventory = f.cache.home_cache_inventory_for_profiles(&profiles).await;
-    assert_eq!(inventory.states().len(), 1);
-    assert_eq!(inventory.states()[0].reuse_key, "mine");
+    let discovered: BTreeSet<String> = inventory
+        .states()
+        .into_iter()
+        .map(|state| state.reuse_key)
+        .collect();
+    assert_eq!(
+        discovered,
+        BTreeSet::from(["mine".to_owned(), "mine-with-lock".to_owned()])
+    );
     assert_eq!(
         f.cache.inventory_key_probe_count(),
-        1,
+        2,
         "foreign-scope entry must be skipped without probing its lock"
     );
     for key in [&mine_key, &foreign_key, &deleted_key] {
@@ -1072,18 +1086,42 @@ async fn inventory_and_revalidation_do_not_create_locks_and_skip_foreign_scopes(
 async fn whole_entry_removal_retires_lock_while_active_lease_invalidation_preserves_it() {
     let f = Fixture::new().await;
 
-    // 1. Whole-entry GC (stale entry missing metadata) retires its lock file.
+    // 1. Whole-entry GC dry-run neither creates nor deletes locks; live GC retires the lock.
     f.commit("stale", b"stale", "2026-10-19T10:00:00Z").await;
+    f.commit("stale-nolock", b"stale", "2026-10-19T10:00:10Z")
+        .await;
     let stale_key = f.key("stale");
+    let stale_nolock_key = f.key("stale-nolock");
     tokio::fs::remove_file(f.cache.entry_paths(&stale_key).metadata())
         .await
         .unwrap();
+    tokio::fs::remove_file(f.cache.entry_paths(&stale_nolock_key).metadata())
+        .await
+        .unwrap();
+    tokio::fs::remove_file(f.cache.entry_lock_path(&stale_nolock_key))
+        .await
+        .unwrap();
     assert!(f.cache.entry_lock_path(&stale_key).exists());
+    assert!(!f.cache.entry_lock_path(&stale_nolock_key).exists());
+    assert!(f.cache.gc(true).await.unwrap() > 0);
+    assert!(
+        f.cache.entry_lock_path(&stale_key).exists(),
+        "dry-run GC must not remove an existing entry lock"
+    );
+    assert!(
+        !f.cache.entry_lock_path(&stale_nolock_key).exists(),
+        "dry-run GC must not create a missing entry lock"
+    );
     assert!(f.cache.gc(false).await.unwrap() > 0);
     assert!(!f.cache.entry_paths(&stale_key).entry_dir().exists());
+    assert!(!f.cache.entry_paths(&stale_nolock_key).entry_dir().exists());
     assert!(
         !f.cache.entry_lock_path(&stale_key).exists(),
         "gc_whole_cache_entry must retire the entry lock"
+    );
+    assert!(
+        !f.cache.entry_lock_path(&stale_nolock_key).exists(),
+        "gc_whole_cache_entry must retire any lock acquired during removal"
     );
 
     // 2. Consuming promotion abandon retires the lock file.

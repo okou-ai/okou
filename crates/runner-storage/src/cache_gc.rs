@@ -4,6 +4,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use nix::fcntl::Flock;
 use tracing::{info, warn};
 
 use crate::StorageResult;
@@ -57,6 +58,36 @@ struct StorageCandidate {
     size: u64,
     mtime: SystemTime,
     identity: Option<StorageDirectoryIdentity>,
+}
+
+enum StorageGcLock {
+    Live(Flock<std::fs::File>),
+    DryRun(Option<Flock<std::fs::File>>),
+}
+
+enum StorageGcLockProbe {
+    Acquired(StorageGcLock),
+    Held,
+    Error(String),
+}
+
+fn probe_storage_gc_lock(lock_path: &Path, dry_run: bool) -> StorageGcLockProbe {
+    if dry_run {
+        match probe_existing_lock(lock_path) {
+            ExistingLockProbe::Free(lock) => {
+                StorageGcLockProbe::Acquired(StorageGcLock::DryRun(Some(lock)))
+            }
+            ExistingLockProbe::Missing => StorageGcLockProbe::Acquired(StorageGcLock::DryRun(None)),
+            ExistingLockProbe::Held => StorageGcLockProbe::Held,
+            ExistingLockProbe::Error(error) => StorageGcLockProbe::Error(error),
+        }
+    } else {
+        match probe_lock(lock_path) {
+            LockProbe::Free(lock) => StorageGcLockProbe::Acquired(StorageGcLock::Live(lock)),
+            LockProbe::Held => StorageGcLockProbe::Held,
+            LockProbe::Error(error) => StorageGcLockProbe::Error(error),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -305,36 +336,23 @@ async fn evict_storage_candidate_with_age(
     min_age: Duration,
 ) -> StorageEvictionOutcome {
     let lock_path = home.storage_lock_for_cache_key(&candidate.name, &candidate.version);
-    let lock = if dry_run {
-        match probe_existing_lock(&lock_path) {
-            ExistingLockProbe::Free(lock) => Some(lock),
-            ExistingLockProbe::Missing => None,
-            ExistingLockProbe::Held => {
+    let lock = match probe_storage_gc_lock(&lock_path, dry_run) {
+        StorageGcLockProbe::Acquired(lock) => lock,
+        StorageGcLockProbe::Held => {
+            if dry_run {
                 info!(
                     "storages/{}/{}: in use, skipping",
                     candidate.name, candidate.version
                 );
-                return StorageEvictionOutcome::Unmeasured;
             }
-            ExistingLockProbe::Error(e) => {
-                warn!(
-                    "storages/{}/{}: lock probe failed ({e}), skipping",
-                    candidate.name, candidate.version
-                );
-                return StorageEvictionOutcome::Unmeasured;
-            }
+            return StorageEvictionOutcome::Unmeasured;
         }
-    } else {
-        match probe_lock(&lock_path) {
-            LockProbe::Free(lock) => Some(lock),
-            LockProbe::Held => return StorageEvictionOutcome::Unmeasured,
-            LockProbe::Error(e) => {
-                warn!(
-                    "storages/{}/{}: lock probe failed ({e}), skipping",
-                    candidate.name, candidate.version
-                );
-                return StorageEvictionOutcome::Unmeasured;
-            }
+        StorageGcLockProbe::Error(e) => {
+            warn!(
+                "storages/{}/{}: lock probe failed ({e}), skipping",
+                candidate.name, candidate.version
+            );
+            return StorageEvictionOutcome::Unmeasured;
         }
     };
 
@@ -384,12 +402,11 @@ async fn evict_storage_candidate_with_age(
         };
     }
 
-    if dry_run {
-        return StorageEvictionOutcome::Evicted { freed_bytes: size };
-    }
-
-    let Some(lock) = lock else {
-        return StorageEvictionOutcome::Unmeasured;
+    let lock = match lock {
+        StorageGcLock::DryRun(_lock) => {
+            return StorageEvictionOutcome::Evicted { freed_bytes: size };
+        }
+        StorageGcLock::Live(lock) => lock,
     };
     let (lock, result) = remove_dir_all_with_lock(&candidate.path, lock).await;
     match result {
@@ -443,27 +460,17 @@ async fn gc_storage_staging_dir(
     min_age: Duration,
 ) -> Option<u64> {
     let lock_path = home.storage_lock_for_cache_key(name_hash, version_hash);
-    let lock = if dry_run {
-        match probe_existing_lock(&lock_path) {
-            ExistingLockProbe::Free(l) => Some(l),
-            ExistingLockProbe::Missing => None,
-            ExistingLockProbe::Held => {
+    let lock = match probe_storage_gc_lock(&lock_path, dry_run) {
+        StorageGcLockProbe::Acquired(lock) => lock,
+        StorageGcLockProbe::Held => {
+            if dry_run {
                 info!("storages/{name_hash}/{version_hash}.tmp: in use, skipping");
-                return None;
             }
-            ExistingLockProbe::Error(e) => {
-                warn!("storages/{name_hash}/{version_hash}.tmp: lock probe failed ({e}), skipping");
-                return None;
-            }
+            return None;
         }
-    } else {
-        match probe_lock(&lock_path) {
-            LockProbe::Free(l) => Some(l),
-            LockProbe::Held => return None,
-            LockProbe::Error(e) => {
-                warn!("storages/{name_hash}/{version_hash}.tmp: lock probe failed ({e}), skipping");
-                return None;
-            }
+        StorageGcLockProbe::Error(e) => {
+            warn!("storages/{name_hash}/{version_hash}.tmp: lock probe failed ({e}), skipping");
+            return None;
         }
     };
 
@@ -488,22 +495,24 @@ async fn gc_storage_staging_dir(
         return None;
     }
 
-    if dry_run {
-        info!(
-            "[dry-run] would remove stale storage staging storages/{name_hash}/{version_hash}.tmp ({})",
-            human_bytes(size)
-        );
-    } else {
-        let lock = lock?;
-        let (lock, result) = remove_dir_all_with_lock(path, lock).await;
-        if let Err(e) = result {
-            warn!(
-                "failed to remove stale storage staging storages/{name_hash}/{version_hash}.tmp: {e}"
+    match lock {
+        StorageGcLock::DryRun(_lock) => {
+            info!(
+                "[dry-run] would remove stale storage staging storages/{name_hash}/{version_hash}.tmp ({})",
+                human_bytes(size)
             );
-            return None;
         }
-        let lock_name = lock_path.to_string_lossy();
-        remove_unused_lock_after_probe(&lock_path, lock, &lock_name, false).await;
+        StorageGcLock::Live(lock) => {
+            let (lock, result) = remove_dir_all_with_lock(path, lock).await;
+            if let Err(e) = result {
+                warn!(
+                    "failed to remove stale storage staging storages/{name_hash}/{version_hash}.tmp: {e}"
+                );
+                return None;
+            }
+            let lock_name = lock_path.to_string_lossy();
+            remove_unused_lock_after_probe(&lock_path, lock, &lock_name, false).await;
+        }
     }
 
     Some(size)

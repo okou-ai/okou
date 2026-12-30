@@ -116,6 +116,11 @@ enum GcWholeEntryReason {
     Unusable(String),
 }
 
+enum GcEntryLock {
+    Live(Flock<File>),
+    DryRun(Option<Flock<File>>),
+}
+
 #[cfg(test)]
 #[derive(Clone)]
 pub(super) struct GcInventoryTestGate {
@@ -545,7 +550,7 @@ impl HomeImageCache {
             };
             let entry_inventory = if !clean
                 && active()
-                && let Some(lock) = self.try_lock_gc_cache_entry(&entry).await?
+                && let Some(lock) = self.try_lock_gc_cache_entry(&entry, dry_run).await?
             {
                 if !active() {
                     break;
@@ -579,7 +584,7 @@ impl HomeImageCache {
         &self,
         entry: &GcCacheEntry,
         dry_run: bool,
-        lock: Flock<File>,
+        lock: GcEntryLock,
     ) -> LifecycleResult<GcEntryInventory> {
         let path = entry.paths.metadata();
         let read = tokio::task::spawn_blocking(move || read_gc_metadata_file(&path))
@@ -589,18 +594,12 @@ impl HomeImageCache {
             Ok((metadata, _)) => metadata,
             Err(LifecycleError::Internal(error)) => {
                 return self
-                    .gc_whole_cache_entry(
-                        entry,
-                        dry_run,
-                        GcWholeEntryReason::Unusable(error),
-                        None,
-                        lock,
-                    )
+                    .gc_whole_cache_entry(entry, GcWholeEntryReason::Unusable(error), None, lock)
                     .await;
             }
             Err(LifecycleError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
                 return self
-                    .gc_whole_cache_entry(entry, dry_run, GcWholeEntryReason::Stale, None, lock)
+                    .gc_whole_cache_entry(entry, GcWholeEntryReason::Stale, None, lock)
                     .await;
             }
             Err(error) => return Err(error),
@@ -609,7 +608,6 @@ impl HomeImageCache {
             return self
                 .gc_whole_cache_entry(
                     entry,
-                    dry_run,
                     GcWholeEntryReason::Stale,
                     Some(&metadata.image_generation),
                     lock,
@@ -622,7 +620,6 @@ impl HomeImageCache {
                 return self
                     .gc_whole_cache_entry(
                         entry,
-                        dry_run,
                         GcWholeEntryReason::Stale,
                         Some(&metadata.image_generation),
                         lock,
@@ -635,7 +632,6 @@ impl HomeImageCache {
             return self
                 .gc_whole_cache_entry(
                     entry,
-                    dry_run,
                     GcWholeEntryReason::Unusable(error.to_string()),
                     Some(&metadata.image_generation),
                     lock,
@@ -662,32 +658,33 @@ impl HomeImageCache {
     async fn gc_whole_cache_entry(
         &self,
         entry: &GcCacheEntry,
-        dry_run: bool,
         reason: GcWholeEntryReason,
         image_generation: Option<&str>,
-        lock: Flock<File>,
+        lock: GcEntryLock,
     ) -> LifecycleResult<GcEntryInventory> {
         let allocated = super::fs::measured_entry_bytes(entry.paths.entry_dir()).await?;
-        if dry_run {
-            match &reason {
-                GcWholeEntryReason::Stale => info!(
-                    cache_key = entry.cache_key,
-                    allocated_bytes = allocated,
-                    "[dry-run] would delete stale home image cache entry"
-                ),
-                GcWholeEntryReason::Unusable(reason) => info!(
-                    cache_key = entry.cache_key,
-                    reason,
-                    allocated_bytes = allocated,
-                    "[dry-run] would delete unusable home image cache entry"
-                ),
+        let lock = match lock {
+            GcEntryLock::DryRun(_lock) => {
+                match &reason {
+                    GcWholeEntryReason::Stale => info!(
+                        cache_key = entry.cache_key,
+                        allocated_bytes = allocated,
+                        "[dry-run] would delete stale home image cache entry"
+                    ),
+                    GcWholeEntryReason::Unusable(reason) => info!(
+                        cache_key = entry.cache_key,
+                        reason,
+                        allocated_bytes = allocated,
+                        "[dry-run] would delete unusable home image cache entry"
+                    ),
+                }
+                return Ok(GcEntryInventory {
+                    pre_cleanup_freed_bytes: allocated,
+                    candidate: None,
+                });
             }
-            drop(lock);
-            return Ok(GcEntryInventory {
-                pre_cleanup_freed_bytes: allocated,
-                candidate: None,
-            });
-        }
+            GcEntryLock::Live(lock) => lock,
+        };
 
         match fs::remove_dir_all(entry.paths.entry_dir()).await {
             Ok(()) => {
@@ -814,8 +811,20 @@ impl HomeImageCache {
     async fn try_lock_gc_cache_entry(
         &self,
         entry: &GcCacheEntry,
-    ) -> LifecycleResult<Option<Flock<File>>> {
+        dry_run: bool,
+    ) -> LifecycleResult<Option<GcEntryLock>> {
         let lock_path = self.entry_lock_path(&entry.cache_key);
+        if dry_run {
+            let lock = match runner_host::lock::try_acquire_existing_or_missing(lock_path).await {
+                Ok(runner_host::lock::ExistingTryLock::Acquired(lock)) => Some(lock),
+                Ok(runner_host::lock::ExistingTryLock::Missing) => None,
+                Ok(runner_host::lock::ExistingTryLock::Busy) | Err(_) => return Ok(None),
+            };
+            if !cache_entry_dir_is_dir(entry.paths.entry_dir()).await? {
+                return Ok(None);
+            }
+            return Ok(Some(GcEntryLock::DryRun(lock)));
+        }
         let Ok(lock) = runner_host::lock::try_acquire(lock_path.clone()).await else {
             return Ok(None);
         };
@@ -825,7 +834,7 @@ impl HomeImageCache {
                 .await;
             return Ok(None);
         }
-        Ok(Some(lock))
+        Ok(Some(GcEntryLock::Live(lock)))
     }
 
     async fn gc_temporary_paths(
