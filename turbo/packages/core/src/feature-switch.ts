@@ -49,6 +49,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show workflows as Skills in the app. Existing workflows and automations keep working.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
