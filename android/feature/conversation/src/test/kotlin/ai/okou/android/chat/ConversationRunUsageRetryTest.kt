@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -139,6 +140,36 @@ class ConversationRunUsageRetryTest {
         advanceUntilIdle()
         assertEquals(listOf(0L, 5_000L, 10_000L), reads)
         assertEquals(RunUsageResult(1L, null), store.state.value.results["run"])
+        store.close()
+    }
+
+    @Test
+    fun retriesCancelledInFlightStillCountTowardTheAttemptLimit() = runTest {
+        val reads = mutableListOf<Long>()
+        val store = showRun { _, _ ->
+            reads += currentTime
+            when (reads.size) {
+                1 -> throw httpError(429, retryAfter = 5)
+                2,
+                3 -> awaitCancellation()
+                else -> mapOf("run" to amount)
+            }
+        }
+
+        advanceTimeBy(6_000)
+        store.hide(viewport)
+        val resumed = Any()
+        store.show("chat", resumed, listOf("run"))
+        runCurrent()
+        store.hide(resumed)
+        store.show("chat", Any(), listOf("run"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 5_000L, 6_000L), reads)
+        assertEquals(RunUsageResult(0L, null), store.state.value.results["run"])
+        store.invalidate("chat")
+        runCurrent()
+        assertEquals(RunUsageResult(1L, amount), store.state.value.results["run"])
         store.close()
     }
 
