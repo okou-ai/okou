@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.KeyboardInput
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.settings.CodexResetModel
 import ai.okou.android.settings.CodexResetModel.Phase
@@ -7,10 +8,13 @@ import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.toJsonResponse
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
@@ -28,6 +32,36 @@ import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
+    @Test
+    @KeyboardInput
+    fun changingIdentityDisablesConfirmationAndCancelReturnsFocusToTheCard() =
+        withResetFixture { fixture ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val response = AtomicReference(subscriptionResponse(credits = 1))
+            fixture.stubResetApi(onRead = { response.get() })
+            renderResetCard(fixture, invalidations = changes)
+            val card = hasTestTag("conversation_codex_reset") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(card, 10_000)
+            node(card).focusAndClick()
+            tapInReset("Reset usage")
+            val confirm = hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog())
+            compose.waitForCardText("This uses one reset credit for $resetIdentity.")
+            node(confirm).assertIsEnabled()
+
+            val updated = "different@example.test"
+            onIdle {
+                response.set(subscriptionResponse(credits = 1, email = updated))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilAtLeastOneExists(hasText(updated, substring = true), 10_000)
+            node(confirm).assertIsNotEnabled()
+            compose.tapCardAction("Cancel", fromDialog = true)
+            node(card).assertIsFocused()
+            tapInReset("Reset usage")
+            compose.waitForCardText("This uses one reset credit for $updated.")
+            node(confirm).assertIsEnabled()
+        }
+
     @Test
     fun ordinary403ClosesDialogClearsModelAndCardAndRecoversOnResync() =
         withResetFixture { fixture ->

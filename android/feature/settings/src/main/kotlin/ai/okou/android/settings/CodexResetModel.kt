@@ -49,11 +49,21 @@ class CodexResetModel(
         val retryingApply: Boolean = false,
         val removed: Boolean = false,
     ) {
-        val eligibleAccount: ModelAccountSubscription?
-            get() = account?.takeIf { it.isCodex && it.availableResetCredits() != null }
+        internal val eligibility: ResetEligibility
+            get() =
+                if (account?.isCodex == true) account.resetEligibility
+                else ResetEligibility.Unsupported
+
+        val busy: Boolean
+            get() = phase == Phase.Reading || phase == Phase.Applying
+
+        val reviewableAccount: ModelAccountSubscription?
+            get() = account?.takeIf {
+                phase == Phase.Ready && eligibility == ResetEligibility.Eligible
+            }
 
         fun canConfirm(reviewed: ModelAccountSubscription): Boolean =
-            phase == Phase.Ready && eligibleAccount?.matchesReviewedAccount(reviewed) == true
+            reviewableAccount?.matchesReviewedAccount(reviewed) == true
     }
 
     private val mutable = MutableStateFlow<Map<CodexResetRequest, Entry>>(emptyMap())
@@ -276,7 +286,7 @@ class CodexResetModel(
     }
 }
 
-val ModelAccountSubscription.isCodex: Boolean
+internal val ModelAccountSubscription.isCodex: Boolean
     get() = type == ModelAccountType.CODEX_OAUTH_TOKEN
 
 private fun ApiFailure.isConfirmedRemoval(): Boolean =

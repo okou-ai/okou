@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">Codex の使用量をリセット</string>
-    <string name="conversation_reset_reconnect">使用量をリセットするには、この Codex アカウントを再接続してください。</string>
-    <string name="conversation_reset_unsupported">このアカウントの使用量はリセットできません。</string>
-    <string name="conversation_reset_credits_unknown">リセットクレジットの残高を取得できません。</string>
-    <string name="conversation_reset_no_credit">利用できるリセットクレジットがありません。</string>
-    <string name="conversation_reset_applying">Codex の使用量をリセットしています…</string>
-    <string name="conversation_reset_done">Codex の使用量をリセットしました</string>
-    <string name="conversation_reset_nothing">リセットする使用量がありませんでした。</string>
-    <string name="conversation_reset_already_redeemed">このリセット要求はすでに使用されています。</string>
     <string name="gmail_attachment_title">Gmail の添付ファイルを追加</string>
     <string name="gmail_attachment_hint">保存したファイルを選び、チャットで確認してから送信します。</string>
     <string name="gmail_run_attachment_approve">今回のみ許可して続行</string>
