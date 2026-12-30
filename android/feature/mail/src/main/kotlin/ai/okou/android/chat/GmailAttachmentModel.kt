@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostOrNotFound
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -151,7 +150,6 @@ class GmailAttachmentModel(
                             onSessionFailure(error)
                         },
                         isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
-                        rerunPendingOnFailure = ::rerunWhileRetriesRemain,
                         onFinish = { reads.remove(card, created) },
                     )
                 created

@@ -222,6 +222,7 @@ import {
 } from "./chat-conversation-locator.tsx";
 import {
   chatReplyLayout$,
+  workflowAsSkills$,
   featureSwitches$,
   workspaceModeEnabled$,
 } from "../../signals/external/feature-switch.ts";
@@ -2299,7 +2300,7 @@ function useRunStatusRow(
     useLastResolved(
       thread?.thinkingIndicatorsShown$ ?? idleThinkingIndicatorsShown$,
     ) ?? true;
-  const runFinished = useLastResolved(thread?.runFinished$ ?? idleRunFinished$);
+  const runFinished = useGet(thread?.runFinished$ ?? idleRunFinished$);
   if (!thread) {
     return undefined;
   }
@@ -2365,9 +2366,7 @@ function ChatThreadRenderedEventGroups({
 
 function ChatThreadEmptyState({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const initialEventsReady = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  if (!initialEventsReady || hasEvents !== false) {
+  if (!useEmptyThreadReady(thread)) {
     return null;
   }
   return (
@@ -2416,9 +2415,7 @@ function ChatThreadNextRunModelNotice({
 }: {
   thread: ChatPanelSignals;
 }) {
-  const runningSelection = useLastResolved(
-    thread.composer.model.runningModelSelection$,
-  );
+  const runningSelection = useGet(thread.composer.model.runningModelSelection$);
   return runningSelection ? (
     <ActiveRunModelNotice thread={thread} runningSelection={runningSelection} />
   ) : null;
@@ -3027,8 +3024,8 @@ function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
 
 function useEmptyThreadReady(thread: ChatPanelSignals) {
   const ready = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  return ready && hasEvents === false;
+  const hasEvents = useGet(thread.hasEvents$);
+  return ready && !hasEvents;
 }
 
 function ChatThreadMainContent({
@@ -6592,6 +6589,26 @@ function UserMessageTextActions({
   );
 }
 
+// These two fixed summaries are emitted by workflow-automation-context.service.
+// Only translate them on the automation card. Never rewrite chat text or briefs.
+function automationDisplayText(t: TFunction<"common">, text: string | null) {
+  switch (text) {
+    case "This workflow started on schedule.": {
+      return t(($) => {
+        return $.chat.automations.scheduledStart;
+      });
+    }
+    case "A manual run of this workflow was requested.": {
+      return t(($) => {
+        return $.chat.automations.manualStart;
+      });
+    }
+    default: {
+      return text;
+    }
+  }
+}
+
 function WorkflowUserMessage({
   event,
   thread,
@@ -6601,6 +6618,8 @@ function WorkflowUserMessage({
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
   const { avatarColumn } = useGet(chatReplyLayout$);
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
@@ -6609,8 +6628,9 @@ function WorkflowUserMessage({
     return null;
   }
   const { part } = renderPart;
+  const text = messageDocumentToDisplayText(event.userMessage);
   const workflowBody =
-    messageDocumentToDisplayText(event.userMessage)?.trim() ||
+    (asSkills ? automationDisplayText(t, text) : text)?.trim() ||
     part.automationBrief?.trim();
   const body = workflowBody ? (
     <ChatUserMessageBubble className="whitespace-pre-wrap transition-colors duration-150">

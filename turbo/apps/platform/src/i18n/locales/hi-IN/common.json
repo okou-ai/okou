@@ -70,16 +70,16 @@
     "total": "कुल टोकन"
   },
   "appShell": {
-    "keepPanelOpen": "चैट या पेज बदलते समय पैनल खुला रखें",
     "panelStart": {
       "allArtifacts": "सभी आर्टिफ़ैक्ट",
       "gitChanges": "Git के बदलाव",
       "openChat": "किसी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर साइडबार में उस चैट पर क्लिक करें।",
-      "sidebarDescription": "किसी कनेक्टर, डिवाइस या आर्टिफ़ैक्ट को यहाँ देखने के लिए उस पर क्लिक करें।",
+      "sidebarDescription": "किसी डिवाइस या आर्टिफ़ैक्ट को यहाँ देखने के लिए उस पर क्लिक करें।",
       "sidebarOpenChat": "चैट पर क्लिक करते समय {{modifier}} दबाए रखें।",
       "sidebarTitle": "साइडबार से खोलें",
       "title": "दाएँ पैनल में खोलें"
     },
+    "pinPanel": "पैनल पिन करें",
     "pwaNavigation": {
       "back": "पीछे",
       "backToChats": "चैट पर वापस जाएँ",
@@ -113,6 +113,7 @@
         "setIcon": "आइकन सेट करें (Ctrl+Shift+1-9)",
         "showShortcuts": "शॉर्टकट दिखाएँ",
         "togglePanel": "दायाँ पैनल दिखाएँ या छिपाएँ",
+        "togglePanelPin": "पैनल पिन / अनपिन करें",
         "togglePin": "चैट पिन / अनपिन करें",
         "toggleSidebar": "साइडबार टॉगल करें"
       },
@@ -143,16 +144,19 @@
       "searchWorkspace": "वर्कस्पेस खोजें",
       "showChatList": "चैट सूची दिखाएं",
       "workspace": {
+        "addConnector": "कनेक्टर जोड़ें",
         "attention": "ध्यान देना ज़रूरी है",
         "earlier": "इससे पहले",
         "hide": "साइडबार छिपाएँ",
-        "notConnected": "कनेक्ट नहीं है",
+        "more": "{{name}} के लिए और विकल्प",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
-        "unavailable": "उपलब्ध नहीं है"
+        "unavailable": "उपलब्ध नहीं है",
+        "unpaired": "पेयर नहीं किया गया",
+        "updates": "अपडेट"
       },
       "workspaceSwitcher": {
         "create": "वर्कस्पेस बनाएं",
@@ -162,7 +166,8 @@
         "organizationFallback": "संगठन",
         "switch": "वर्कस्पेस बदलें"
       }
-    }
+    },
+    "unpinPanel": "पैनल अनपिन करें"
   },
   "artifacts": {
     "access": {
@@ -761,6 +766,43 @@
     },
     "homeLink": "{{brandName}} होम पर जाएं",
     "loading": "प्रमाणीकरण लोड हो रहा है",
+    "mcp": {
+      "agents": {
+        "prompt": "Okou से मेरा Mac mini कनेक्ट करो और देखो कि मेरे स्टोर प्रोजेक्ट का कोडिंग एजेंट क्या काम कर रहा है।",
+        "tab": "एजेंट",
+        "target": "रिमोट एजेंट",
+        "title": "रिमोट एजेंट की प्रगति देखें"
+      },
+      "approveApp": "Vercel के लिए अलग से अनुमति देनी होगी।",
+      "approveComputer": "आपको अपने Mac mini पर कनेक्शन की पुष्टि करनी होगी।",
+      "apps": {
+        "prompt": "Okou से Vercel कनेक्ट करके देखो कि मेरा पिछला प्रोडक्शन डिप्लॉयमेंट सफल हुआ या नहीं।",
+        "tab": "6,000+ ऐप",
+        "target": "आपके ऐप",
+        "title": "6,000 से ज़्यादा ऐप के साथ काम करें"
+      },
+      "client": "अपने MCP क्लाइंट",
+      "computer": {
+        "prompt": "Okou से मेरा Mac mini कनेक्ट करो और सबसे ज़्यादा CPU इस्तेमाल करने वाली तीन प्रोसेस दिखाओ।",
+        "tab": "कंप्यूटर",
+        "target": "Mac mini",
+        "title": "अपना दूसरा कंप्यूटर कंट्रोल करें"
+      },
+      "examples": "काम के उदाहरण",
+      "files": {
+        "prompt": "Okou से मेरा Mac mini कनेक्ट करो और उसके डेस्कटॉप के तीन सबसे नए स्क्रीनशॉट की सूची दिखाओ।",
+        "tab": "फ़ाइलें",
+        "target": "रिमोट फ़ाइलें",
+        "title": "दूसरे कंप्यूटर पर फ़ाइलें खोजें"
+      },
+      "leave": "वेब पर जारी रखें",
+      "leaveDescription": "कनेक्शन का अनुरोध खत्म हो जाएगा। आप ऐप को ऐक्सेस दिए बिना वेब पर Okou सेट अप कर सकते हैं।",
+      "leaveTitle": "वेब पर जारी रखें?",
+      "paste": "अनुमति देने के बाद {{client}} में पेस्ट करें",
+      "service": "{{brandName}} MCP",
+      "stay": "यहीं रहें",
+      "web": "वेब पर Okou इस्तेमाल करें"
+    },
     "theme": {
       "darkEnabled": "डार्क थीम चालू है",
       "lightEnabled": "लाइट थीम चालू है"
@@ -1475,6 +1517,7 @@
       },
       "lastRun": "अंतिम रन",
       "loadFailed": "ऑटोमेशन लोड नहीं हो सके",
+      "manualStart": "इस स्किल को मैन्युअल रूप से चलाने का अनुरोध किया गया।",
       "match": "मिलान",
       "matchSummary": {
         "allInboundMessages": "सभी आने वाले संदेश",
@@ -1508,6 +1551,7 @@
       "runsIn": "{{timezone}} में रन करता है",
       "save": "ऑटोमेशन सहेजें",
       "schedule": "अनुसूची",
+      "scheduledStart": "यह स्किल तय समय पर शुरू हुई।",
       "starting": "प्रारंभ...",
       "status": "स्थिति",
       "title": "ऑटोमेशन",
@@ -1808,8 +1852,11 @@
         "loading": "वर्कफ़्लो लोड हो रहा है...",
         "manage": "वर्कफ़्लो प्रबंधित करें",
         "newWorkflow": "नया वर्कफ़्लो",
+        "okouSkill": "Okou स्किल",
+        "personalSkill": "निजी स्किल",
         "showMore": "{{total}} और दिखाएँ",
-        "title": "वर्कफ़्लो"
+        "title": "वर्कफ़्लो",
+        "workspaceSkill": "वर्कस्पेस स्किल"
       }
     },
     "computerUse": {
@@ -2816,6 +2863,8 @@
       },
       "workflows": {
         "browse": "वर्कफ़्लो देखें",
+        "inboxSkillPrompt": "Gmail में आने वाले ईमेल को इस हिसाब से क्रम में लगाएँ कि किस पर कितनी जल्दी कार्रवाई करनी है। जिनका जवाब देना है उनके ड्राफ़्ट तैयार करें। जवाबों की समीक्षा और उन्हें भेजने का काम मेरा है। शुरू करने से पहले मुझसे तय करें कि कौन से ईमेल शामिल करने हैं और उन्हें कैसे छाँटना है।",
+        "invoicesSkillPrompt": "जब मैं Gmail में किसी ईमेल पर इनवॉइस का लेबल लगाऊँ, तो इनवॉइस Google Drive में सेव करें। मुझसे पूछें कि क्या Google Sheets में भी रिकॉर्ड रखना है। शुरू करने से पहले मुझसे लेबल, फ़ोल्डर और फ़ाइलों के नाम के नियम तय कर लें।",
         "items": {
           "competitors": {
             "description": "स्रोत के लिंक के साथ कीमतों, सुविधाओं और प्रचार में बदलाव देखें।",
@@ -7117,6 +7166,240 @@
     "title": "टर्मिनल",
     "unavailable": "दूसरा टर्मिनल चुनें या अप्रयुक्त सत्र बंद करें।"
   },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "स्किल्स"
+        },
+        "rail": {
+          "workflows": "स्किल्स"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "टीम स्किल्स और Webhook ट्रिगर"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "यह ऑटोमेशन बदलें।"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "उन्नत स्किल्स"
+          },
+          "summary": "काम दोहराएँ या ऑटोमेट करें",
+          "triggers": {
+            "eventPrompt": "{{source}} के साथ {{task}} सेट करने में मदद करें। क्रम: {{event}} → {{action}} → {{result}}। स्रोत, फ़िल्टर और परिणाम का स्थान पूछें। स्किल का मसौदा तैयार करें और चालू करने से पहले सेटिंग की पुष्टि करें।"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "कार्रवाइयाँ और स्किल्स खोजें…"
+        },
+        "workflows": {
+          "loading": "स्किल्स लोड हो रही हैं...",
+          "manage": "स्किल्स प्रबंधित करें",
+          "newWorkflow": "नई स्किल",
+          "title": "स्किल्स"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "स्किल"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "स्किल"
+        },
+        "removeWorkflow": "स्किल टेम्पलेट {{title}} हटाएँ"
+      },
+      "workflows": {
+        "named": "स्किल {{title}}",
+        "open": "स्किल {{title}} खोलें"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "अन्य सदस्य ऐक्सेस खो देंगे। उनके स्किल्स रुक सकते हैं।"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "स्किल्स पर वापस जाएँ"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "स्किल्स पर वापस जाएँ"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily से वेब रिसर्च की प्रक्रिया"
+            }
+          }
+        }
+      },
+      "description": "बातचीत शुरू करने के लिए किसी भी कार्ड पर क्लिक करें। यह एक ऑन-डिमांड कार्य, एक आवर्ती स्किल, या एक सबएजेंट बन सकता है।"
+    },
+    "onboarding": {
+      "sourcesFirst": {
+        "skills": {
+          "importedCopy": "निजी स्किल के रूप में इंपोर्ट की गई।"
+        }
+      }
+    },
+    "settings": {
+      "export": {
+        "description": "{{assistantName}} में अपनी चैट, मेमोरी, निर्देश और पहुँच योग्य स्किल्स निर्देश डाउनलोड करें।",
+        "scope": {
+          "filesExcluded": "आर्टिफ़ैक्ट, अटैचमेंट और स्किल्स की सहायक फ़ाइलें शामिल नहीं हैं।",
+          "workflowInstructions": "आपकी पहुँच वाले स्किल्स के निर्देश"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "स्किल्स ब्राउज़ करें"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Google Calendar ईवेंट रद्द होने पर इस स्किल को चलाएँ।",
+          "addDescriptionCreated": "नया Google Calendar इवेंट बनने पर इस स्किल को चलाएँ।",
+          "addDescriptionUpdated": "Google Calendar इवेंट अपडेट होने पर इस स्किल को चलाएँ।"
+        },
+        "chat": {
+          "addDescription": "जब देखे गए चैट थ्रेड में रन समाप्त हो जाए तो इस स्किल को चलाएँ।",
+          "runFinishedDescription": "जब आपके किसी चैट थ्रेड में रन समाप्त हो जाए तो चलाएं।"
+        },
+        "common": {
+          "chooseAutomation": "इस स्किल को शुरू करने के लिए एक ऑटोमेशन चुनें।",
+          "noAutomationsDescription": "इस स्किल को तय समय पर या किसी इवेंट के होने पर चलाने के लिए ऑटोमेशन जोड़ें।"
+        },
+        "forms": {
+          "addDescription": "चुने गए Google Form को नया जवाब मिलने पर यह स्किल चलाएँ।"
+        },
+        "github": {
+          "addWebhookDescription": "मेल खाने वाला GitHub वेबहुक इवेंट आने पर इस स्किल को चलाएँ।",
+          "addWorkflowDescription": "मिलान करने वाला GitHub Actions वर्कफ़्लो पूरा होने पर यह स्किल चलाएँ।"
+        },
+        "gmail": {
+          "addLabelDescription": "नामित Gmail लेबल लागू होने पर इस स्किल को चलाएँ।",
+          "addMessageDescription": "मेल खाते संदेश आने पर इस स्किल को रन करें।",
+          "newMessageDescription": "इस स्किल को मेल खाते ईमेल से चलाएँ।"
+        },
+        "meet": {
+          "addDescription": "इस स्किल को तब चलाएँ जब Google मीट कनेक्टेड Google मीट खाते द्वारा आयोजित मीटिंग के लिए एक ट्रांसक्रिप्ट तैयार करना समाप्त कर ले।"
+        },
+        "notion": {
+          "childPageDialogDescription": "जब Notion पेज के अंतर्गत डायरेक्ट चाइल्ड पेज बनाया जाता है तो इस स्किल को चलाएँ।",
+          "contentUpdatedDialogDescription": "जब Notion पृष्ठ सामग्री अद्यतन व्यवस्थित हो जाए तो इस स्किल को चलाएँ।",
+          "databaseItemDialogDescription": "जब कोई पृष्ठ Notion डेटाबेस में जोड़ा जाता है तो इस स्किल को चलाएँ।"
+        },
+        "schedule": {
+          "addIntervalDescription": "चुनें कि यह स्किल कितनी बार चलना चाहिए.",
+          "addOnceDescription": "इस स्किल को एक बार चलाने के लिए दिनांक और समय चुनें।",
+          "addScheduleDescription": "चुनें कि यह स्किल कब चलना चाहिए.",
+          "frequencyIntervalDescription": "इस स्किल को एक निश्चित अंतराल पर चलाएँ।",
+          "frequencyOnceDescription": "इस स्किल को दिनांक और समय पर एक बार चलाएँ।",
+          "frequencyScheduleDescription": "इस स्किल को एक समय नियम से चलाएँ।"
+        },
+        "webhook": {
+          "addDescription": "इस स्किल के लिए एक हस्ताक्षरित समापन बिंदु बनाएँ।",
+          "createDescription": "इस स्किल को हस्ताक्षरित POST से चलाएँ।",
+          "upgrade": {
+            "benefitDescription": "हस्ताक्षरित समापन बिंदु बनाएं जो बाहरी सिस्टम से स्किल्स प्रारंभ करें।",
+            "benefitTitle": "सुरक्षित इनबाउंड स्किल ऑटोमेशन"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "स्किल हटाएँ",
+        "workflow": "स्किल",
+        "workflows": "स्किल्स"
+      },
+      "detail": {
+        "access": {
+          "help": "चुनें कि इस स्किल का उपयोग और संपादन कौन कर सकता है।",
+          "ownerHelp": "केवल आप पहुँच बदल सकते हैं या इस स्किल को हटा सकते हैं।",
+          "sharedHelp": "केवल स्वामी पहुँच बदल सकता है या इस स्किल को हटा सकता है।"
+        },
+        "delete": {
+          "dangerDescription": "इस स्किल और इसके ऑटोमेशन को हटाएँ। इस एक्शन को वापस नहीं किया जा सकता।",
+          "description": "यह एक खतरनाक ऑपरेशन है. इस स्किल को हटाने से इससे जुड़ा हर ऑटोमेशन भी हट जाता है, जिसमें अन्य उपयोगकर्ताओं द्वारा बनाए गए ऑटोमेशन भी शामिल हैं।",
+          "title": "स्किल हटाएँ"
+        },
+        "files": {
+          "aria": "स्किल फ़ाइलें",
+          "fileContent": "स्किल फ़ाइल सामग्री",
+          "instruction": "स्किल अनुदेश",
+          "instructionPlaceholder": "स्किल निर्देश लिखें...",
+          "uploadAria": "स्किल फ़ाइलें अपलोड करें"
+        },
+        "metadata": {
+          "aria": "स्किल मेटाडेटा",
+          "nameHelp": "स्किल सूचियों में और स्किल चुनते समय दिखाया जाता है।",
+          "namePlaceholder": "स्किल नाम",
+          "saved": "स्किल सेव की गई",
+          "slugHelp": "छोटे अक्षर, संख्याएँ, और - केवल। इस स्किल का उपयोग करने के लिए चैट में {{command}} का उपयोग करें।",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "स्किल नहीं मिली।",
+        "sectionNavigation": "स्किल विवरण अनुभाग",
+        "visibility": {
+          "confirmDescription": "यह एक खतरनाक ऑपरेशन है. हालाँकि यह स्किल निजी है, इस पर बने अन्य सदस्यों के ऑटोमेशन चलना बंद कर देते हैं।",
+          "confirmTitle": "इस स्किल को निजी बनाएं?"
+        }
+      },
+      "editor": {
+        "footer": "इस स्किल के निर्देश संपादित करें।",
+        "placeholder": "इस स्किल के लिए निर्देश लिखें…"
+      },
+      "list": {
+        "directoryDescription": "स्किल से Okou को पता चलता है कि कोई काम कैसे करना है। इसे ज़रूरत के समय चलाएँ या ऑटोमेशन से तय करें कि यह कब चलेगी।",
+        "empty": {
+          "all": "चैट में काम बताएँ या Okou से सफल तरीके को स्किल के रूप में सेव करने को कहें।"
+        },
+        "filter": "स्किल्स फ़िल्टर करें",
+        "noResults": "कोई मेल खाता स्किल्स नहीं",
+        "noWorkflows": "कोई स्किल्स नहीं",
+        "search": "स्किल्स खोजें…",
+        "sort": {
+          "label": "स्किल्स क्रमबद्ध करें"
+        },
+        "title": "स्किल्स"
+      },
+      "skillImport": {
+        "description": "जिस ऐप में आपकी स्किल्स सेव हैं, वहाँ यह प्रॉम्प्ट चलाएँ। इंपोर्ट की गई स्किल्स डिफ़ॉल्ट रूप से निजी होती हैं।",
+        "viewWorkflows": "स्किल्स देखें"
+      },
+      "workspace": {
+        "copyDescription": "इस वर्कस्पेस में अपनी निजी स्किल बनाएँ। केवल आपके ऑटोमेशन कॉपी किए जाते हैं।",
+        "copyExists": "इस नाम की आपकी निजी स्किल पहले से मौजूद है। काम जारी रखने के लिए इसे खोलें।",
+        "descriptionHelp": "Okou को बताएँ कि इस स्किल का उपयोग कब करना है।"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "पुल रिक्वेस्ट खुलने पर ऐसा स्किल चलाएँ जो समीक्षा के लिए चेकलिस्ट बनाए।"
+      }
+    }
+  },
   "workflows": {
     "automations": {
       "calendar": {
@@ -7681,6 +7964,7 @@
       "ownerLoading": "लेखक लोड हो रहा है…",
       "ownerUnavailable": "लेखक उपलब्ध नहीं है",
       "search": "वर्कफ़्लो खोजें…",
+      "skillsIntroduction": "वर्कफ़्लो का नाम अब स्किल है। आपके निर्देश और ऑटोमेशन पहले जैसे ही हैं। स्किल कभी भी चलाएँ या उसे शेड्यूल या इवेंट के आधार पर चलाने के लिए ऑटोमेशन जोड़ें।",
       "sort": {
         "alphabetical": "वर्णमाला",
         "created": "हाल में बनाए गए",

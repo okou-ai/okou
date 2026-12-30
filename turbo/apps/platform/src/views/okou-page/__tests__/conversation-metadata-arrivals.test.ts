@@ -478,7 +478,7 @@ test("chat-metadata-009 The primary and side composers become usable when their 
     await world.page.content;
     await usable(left.id);
     expect(pane(right.id)).toBeUndefined();
-    const pin = "Keep panel open when switching chats or pages";
+    const pin = "Pin panel";
     const toggle = "Toggle right panel";
     click(await findFastControl("button", pin));
     click(await findFastControl("button", toggle));

@@ -29,4 +29,5 @@
         <item quantity="one">%d परिणाम</item>
         <item quantity="other">%d परिणाम</item>
     </plurals>
+    <string name="chat_search_skills">स्किल्स</string>
 </resources>

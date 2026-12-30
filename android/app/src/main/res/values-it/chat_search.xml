@@ -30,4 +30,5 @@
         <item quantity="many">%d risultati</item>
         <item quantity="other">%d risultati</item>
     </plurals>
+    <string name="chat_search_skills">Skill</string>
 </resources>

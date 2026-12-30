@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -210,7 +209,6 @@ class BrowserAuthorizationModel(
         CoalescedRead(
             scope = scope,
             canRead = { canRead(request) },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = { startReading(request) },
             read = {
                 val previous = currentEntry(request)

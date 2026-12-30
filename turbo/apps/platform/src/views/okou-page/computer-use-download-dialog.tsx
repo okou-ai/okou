@@ -112,28 +112,32 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
 
 export function AddNodeDialog({
   trigger,
+  children,
 }: {
   readonly trigger?: React.ReactElement;
+  readonly children?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   return (
     <Dialog>
-      <DialogTrigger
-        render={
-          trigger ?? (
-            <Button
-              id="remote-directory-add"
-              variant="neutral"
-              className="ml-auto max-[360px]:gap-1 max-[360px]:px-2 max-[360px]:text-xs"
-            />
-          )
-        }
-      >
-        <Plus size={16} aria-hidden />
-        {t(($) => {
-          return $.computers.connect;
-        })}
-      </DialogTrigger>
+      {children ?? (
+        <DialogTrigger
+          render={
+            trigger ?? (
+              <Button
+                id="remote-directory-add"
+                variant="neutral"
+                className="ml-auto max-[360px]:gap-1 max-[360px]:px-2 max-[360px]:text-xs"
+              />
+            )
+          }
+        >
+          <Plus size={16} aria-hidden />
+          {t(($) => {
+            return $.computers.connect;
+          })}
+        </DialogTrigger>
+      )}
       <DialogContent maxWidth={560}>
         <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
       </DialogContent>

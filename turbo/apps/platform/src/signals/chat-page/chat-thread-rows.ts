@@ -71,8 +71,8 @@ export const idleThinkingIndicatorsShown$ = computed((): Promise<boolean> => {
   return Promise.resolve(false);
 });
 
-export const idleRunFinished$ = computed((): Promise<boolean> => {
-  return Promise.resolve(false);
+export const idleRunFinished$ = computed(() => {
+  return false;
 });
 
 function buildChatThreadRowDrafts(

@@ -192,4 +192,6 @@
     <string name="artifact_details_kind">प्रकार</string>
     <string name="artifact_details_created">बनाया गया</string>
     <string name="artifact_details_source">मूल बातचीत</string>
+    <string name="chat_resources_skills">पहले ट्रिगर हुईं स्किल</string>
+    <string name="chat_resources_skills_load_failed">फ़िलहाल संबंधित स्किल लोड नहीं हो सकीं</string>
 </resources>

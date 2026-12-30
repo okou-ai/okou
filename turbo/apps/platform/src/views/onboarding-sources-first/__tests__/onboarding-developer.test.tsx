@@ -311,7 +311,10 @@ test("returning developers go straight to Home", async () => {
   await setupPage({ context, path });
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
-  expect(screen.queryByText("Connect device")).not.toBeInTheDocument();
+  const build = await screen.findByRole("region", { name: "Build" });
+  await expect(
+    findAction("button", "Connect device", build),
+  ).resolves.toBeVisible();
   expect(events).not.toContainEqual(
     expect.objectContaining({ name: "Onboarding: Completed" }),
   );

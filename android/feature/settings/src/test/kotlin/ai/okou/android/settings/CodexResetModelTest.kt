@@ -187,6 +187,35 @@ class CodexResetModelTest {
     }
 
     @Test
+    fun syncDuringLastSubscriptionAttemptSettlesUntilANewRefresh() = runTest {
+        val request = CodexResetRequest("account", "reset")
+        val times = mutableListOf<Long>()
+        val last = SuspendGate()
+        val service =
+            fakeService(
+                onSubscription = { accountId ->
+                    times += testScheduler.currentTime
+                    if (times.size == 3) last.hold()
+                    if (times.size <= 3) throw httpError(429, retryAfter = 9)
+                    resettableCodexSubscription(accountId, "recovered@example.test")
+                },
+            )
+        withModel(service) { model ->
+            completeOnExit(last.release) {
+                model.activate(request)
+                last.started.await()
+                model.refreshVisible()
+            }
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(Phase.ReadFailed, model.state.value[request]?.phase)
+
+            runStep { model.refreshVisible() }
+            assertEquals(Phase.Ready, model.state.value[request]?.phase)
+        }
+    }
+
+    @Test
     fun ordinarySessionFailureClearsAccountCancelsQueuedReadAndReportsFailure() = runTest {
         val failures =
             listOf(

@@ -37,10 +37,11 @@ export function SidebarSubscriptionUsage({
   if (!usage || usage.rows.length === 0) {
     return onOpenSettings ? (
       <Button
-        className="order-last text-muted-foreground"
+        className="shrink-0"
         variant="quiet"
         type="button"
-        size="icon"
+        size="icon-sm"
+        iconSize="md"
         showTooltip
         aria-label={t(($) => {
           return $.settings.accountMenu.settings;
@@ -74,7 +75,6 @@ export function SidebarSubscriptionUsage({
             variant="quiet"
             size="icon"
             className={cn(
-              onOpenSettings && "order-last",
               "relative size-11 shrink-0 p-1 text-muted-foreground",
               open && "bg-state-hover",
             )}

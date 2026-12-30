@@ -5,19 +5,22 @@ import { useTranslation } from "react-i18next";
 
 export function SearchFieldIcon({
   loading = false,
+  className,
 }: {
+  readonly className?: string;
   readonly loading?: boolean;
 }) {
   const Icon = loading ? Loader2 : Search;
   return (
-    <Icon
-      size={16}
+    <span
       className={cn(
-        "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground",
-        loading && "animate-spin",
+        "pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-muted-foreground",
+        className,
       )}
       aria-hidden
-    />
+    >
+      <Icon size={16} className={loading ? "animate-spin" : undefined} />
+    </span>
   );
 }
 
@@ -37,6 +40,7 @@ export function SearchField({
   value,
   onChange,
   inputProps,
+  iconSlotClassName,
   className,
 }: {
   readonly id?: string;
@@ -48,6 +52,7 @@ export function SearchField({
   readonly showTooltip?: boolean;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly iconSlotClassName?: string;
   readonly inputProps?: Pick<
     ComponentProps<"input">,
     "aria-keyshortcuts" | "autoComplete" | "className" | "onKeyDown"
@@ -57,7 +62,7 @@ export function SearchField({
   const { t } = useTranslation();
   return (
     <div className={cn("relative min-w-0", className)}>
-      <SearchFieldIcon loading={loading} />
+      <SearchFieldIcon loading={loading} className={iconSlotClassName} />
       <Input
         {...inputProps}
         id={id}

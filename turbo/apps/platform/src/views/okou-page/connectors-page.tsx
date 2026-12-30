@@ -28,7 +28,6 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Filter } from "lucide-react";
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { connectorDirectoryPageSignals } from "../../signals/okou-page/settings/connector-directory-page.ts";
@@ -56,7 +55,6 @@ import {
   connectorsCategoryFilter$,
   setConnectorsCategoryFilter$,
   setConnectorsSearch$,
-  relatedCatalogItems$,
 } from "../../signals/okou-page/settings/connectors.ts";
 import {
   buildConnectorShelves,
@@ -84,14 +82,9 @@ import {
   ConnectorShelfChips,
   ConnectorShelfSection,
 } from "./components/settings/connector-shelf.tsx";
-import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 
 import { openBuiltinAccountManager$ } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import {
-  managedConnectorAccessSlug$,
-  panelPermissions$,
-  setConnectorAccessManagement$,
-} from "../../signals/okou-page/settings/connector-access-management.ts";
+import { setConnectorAccessManagement$ } from "../../signals/okou-page/settings/connector-access-management.ts";
 import {
   ConnectorCardSkeletons,
   ConnectorsConnectedPanel,
@@ -217,7 +210,7 @@ function ConnectorsDirectoryToolbar() {
   );
 }
 
-function DirectoryCategoryFilterMenu({
+export function DirectoryCategoryFilterMenu({
   categories,
   categoryCounts,
   categoryFilter,
@@ -332,6 +325,21 @@ function DirectoryCategoryFilterMenu({
   );
 }
 
+export function useDirectoryCategories(
+  catalog: Loadable<PublicConnectorCatalogDiscoveryResponse>,
+  categoryFilter: string | null,
+) {
+  const categoryCounts = discoveryCategoryCounts(catalog);
+  const categories = categoryFilterSections(
+    connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
+    categoryCounts,
+  );
+  const active = categories.find((section) => {
+    return section.category === categoryFilter;
+  });
+  return { categories, categoryCounts, active };
+}
+
 function DirectoryControls() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
@@ -342,14 +350,10 @@ function DirectoryControls() {
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
-  const categoryCounts = discoveryCategoryCounts(catalog);
-  const categories = categoryFilterSections(
-    connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
-    categoryCounts,
+  const { categories, categoryCounts, active } = useDirectoryCategories(
+    catalog,
+    categoryFilter,
   );
-  const active = categories.find((section) => {
-    return section.category === categoryFilter;
-  });
   const breadcrumb = customScope ? undefined : active?.label;
   return (
     <>
@@ -706,11 +710,9 @@ function ConnectorCatalogHeader() {
   );
 }
 
-export function SettingsConnectorCard({
+function SettingsConnectorCard({
   connector,
-  inPanel = false,
 }: {
-  readonly inPanel?: boolean;
   readonly connector: PlatformConnectorCatalogStatusItem;
 }) {
   const { t } = useTranslation();
@@ -734,7 +736,7 @@ export function SettingsConnectorCard({
         size="xs"
         className="px-2 text-xs font-normal"
         onClick={() => {
-          manageAccess(connector.slug, inPanel);
+          manageAccess(connector.slug);
         }}
       >
         {t(($) => {
@@ -745,7 +747,6 @@ export function SettingsConnectorCard({
   return (
     <ConnectorCard
       variant="accounts"
-      inPanel={inPanel}
       connector={connector}
       hasAccounts={hasAccounts}
       inventoryStatus={inventoryStatus}
@@ -755,35 +756,6 @@ export function SettingsConnectorCard({
         openAccountManager(connector, pageSignal);
       }}
       manageAccess={accessButton}
-    />
-  );
-}
-
-function ManagedConnectorAccessDialog() {
-  const connectorSlug = useGet(managedConnectorAccessSlug$);
-  const panel = useGet(panelPermissions$);
-  return connectorSlug && !panel ? (
-    <ManagedConnectorAccessDialogBody connectorSlug={connectorSlug} />
-  ) : null;
-}
-
-function ManagedConnectorAccessDialogBody({
-  connectorSlug,
-}: {
-  readonly connectorSlug: ConnectorSlug;
-}) {
-  const catalogItemsLoadable = useLastLoadable(relatedCatalogItems$);
-  if (catalogItemsLoadable.state !== "hasData") {
-    return null;
-  }
-  const connectorLabel =
-    catalogItemsLoadable.data.find((connector) => {
-      return connector.slug === connectorSlug;
-    })?.label ?? connectorSlug;
-  return (
-    <ConnectorAccessManagementDialog
-      connectorSlug={connectorSlug}
-      connectorLabel={connectorLabel}
     />
   );
 }
@@ -985,7 +957,6 @@ function ConnectorsDirectoryPage() {
       </main>
 
       <CustomConnectorDirectoryDialogs />
-      <ManagedConnectorAccessDialog />
     </div>
   );
 }

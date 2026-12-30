@@ -829,10 +829,8 @@ function createEventSemanticSignals(
   const thinkingIndicatorsShown$ = computed(async (get): Promise<boolean> => {
     return (await get(thinkingIndicators$)) !== null;
   });
-  const runFinished$ = computed((get): Promise<boolean> => {
-    return Promise.resolve(
-      !get(runActive$) && runFinishedFromGroups(get(semanticGroups$)),
-    );
+  const runFinished$ = computed((get) => {
+    return !get(runActive$) && runFinishedFromGroups(get(semanticGroups$));
   });
   const donePhrase$ = computed((get): Promise<string> => {
     get(locale$);
