@@ -137,7 +137,7 @@ export function ComputerUpdatesDialog({
             variant="ghost"
             size="xs"
             disabled={request.state === "loading"}
-            className="shrink-0 gap-1 px-2 text-xs"
+            className="shrink-0 gap-1 px-2 text-xs focus-visible:ring-inset focus-visible:ring-offset-0"
           />
         }
       >
