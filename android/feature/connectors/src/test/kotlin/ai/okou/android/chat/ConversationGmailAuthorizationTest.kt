@@ -122,18 +122,23 @@ internal class ConversationGmailAuthorizationTest : ConnectorModelTestFixture() 
     fun cancellingDuringReceiptVerificationCannotAuthorizeTheNextOwner() =
         withNativeAttempt { api, id, result ->
             val receipt = SuspendGate()
+            // Keep the receipt's account list read in flight while the next owner loads.
+            val policyRead = "/api/connector-account-access/policies" to "gmail"
+            api.chatConnectorReads.clear()
             api.onToken = {
-                if (connector.uiState.value.action?.reconciling == true) receipt.hold()
+                if (policyRead in api.chatConnectorReads)
+                    withContext(NonCancellable) { receipt.hold() }
             }
             val mail = ConversationAuthorizationOwner.MailDraft
             completeOnExit(receipt.release) {
                 connector.completeGoogleNativeAuthorization(id, CONNECTOR_GOOGLE_NATIVE_CODE)
                 receipt.started.await()
+                api.onToken = null
                 result.cancelAndJoin()
                 assertTrue(tryAcquire(mail, "gmail"))
                 assertTrue(canDismiss)
+                connector.await { it.accounts.data != null }
             }
-            connector.await { it.accounts.data != null }
             assertNull(connector.uiState.value.action)
             assertTrue(isOwnedBy(mail))
             release(mail)
