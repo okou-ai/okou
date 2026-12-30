@@ -71,7 +71,7 @@ function installApplicationMenu(
         { role: "hideOthers" },
         { role: "unhide" },
         separator,
-        { label: "Quit Chat", accelerator: "Command+Q", click: quit },
+        { label: "Quit Okou", accelerator: "Command+Q", click: quit },
       ],
     },
     {
