@@ -72,6 +72,8 @@ final class DesktopModel: ObservableObject {
     didSet { if oldValue != showWorkspaces { didChange?() } }
   }
   @Published var signingIn = false
+  @Published var showSignInSheet = false
+  private var signInDismissal: CheckedContinuation<Void, Never>?
   @Published var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
@@ -418,6 +420,7 @@ final class DesktopModel: ObservableObject {
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
     showWorkspaces = false
+    dismissSignInSheet()
     requestRequiredUpdate?()
     didChange?()
   }
@@ -524,13 +527,26 @@ final class DesktopModel: ObservableObject {
       await self.sessionCoordinator.synchronize(refreshSource: !self.clerkSession.snapshot.loaded)
     }
   }
-  func signIn() {
+  func signIn(appleInBrowser: Bool = false) {
+    guard destination == .signIn, !compatibility.required else { return }
     perform {
       self.signingIn = true
       defer { self.signingIn = false }
       try await self.sessionCoordinator.transition {
-        _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
+        guard self.startupComplete, !self.compatibility.required else { return }
+        if appleInBrowser {
+          // Developer ID builds lack the entitlement for Clerk's native Apple button.
+          _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
+        } else {
+          // Clerk may publish an active session before its post-auth steps finish.
+          // Wait for the sheet to close before verifying or presenting a workspace.
+          await withCheckedContinuation { continuation in
+            self.signInDismissal = continuation
+            self.showSignInSheet = true
+          }
+        }
       }
+      guard self.startupComplete, !self.compatibility.required else { return }
       if self.organizationID == nil && self.signedIn {
         self.loadWorkspaces()
         if self.organizations.count == 1, let only = self.organizations.first {
@@ -538,6 +554,11 @@ final class DesktopModel: ObservableObject {
         } else { self.showWorkspaces = true }
       }
     }
+  }
+  func dismissSignInSheet() {
+    showSignInSheet = false
+    signInDismissal?.resume()
+    signInDismissal = nil
   }
   func openOkou(onOpened: () -> Void) {
     if NSWorkspace.shared.open(configuration.platformUrl) {
@@ -797,6 +818,7 @@ final class DesktopModel: ObservableObject {
     authTask?.cancel()
     chromeConnectionTask?.cancel()
     startupComplete = false
+    dismissSignInSheet()
     permissionRevision += 1
     permissionEvents?.stop()
     permissionEvents = nil

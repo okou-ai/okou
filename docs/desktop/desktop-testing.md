@@ -48,12 +48,17 @@ Use the actual packaged app for these cases:
   both macOS permissions are granted. Check
   **App → General** has no Account section. Use **Sign out** in the avatar
   menu and verify that the desktop login screen replaces chat.
-- With Safari and Chrome each set as the default browser, sign in to the Web
-  app in a normal window first. Start Desktop sign-in from a signed-out profile
-  and verify that the browser prompts for a separate sign-in. With
-  `desktopWebChat` enabled, confirm that chat opens for the same account
-  without another prompt. Reload the original tab after Desktop sign-in and
-  again after Desktop sign-out. The Web account must remain signed in both times.
+- With Safari and Chrome each set as the default browser, sign in to Google
+  and the Web app in the same regular browser profile. From a signed-out
+  Desktop profile, choose **Sign in**, dismiss the native sheet, then reopen
+  it from the menu bar. Select Google and verify the browser recognizes the
+  existing Google account. Cancel the browser prompt and retry. Complete
+  authentication and check workspace selection. With `desktopWebChat` enabled,
+  chat should open for the selected account without a second prompt. Reload
+  the original Web tab after Desktop sign-in and again after Desktop sign-out.
+  The original Web account must remain signed in both times.
+- For **Sign in with Apple in your browser**, check that the hosted sign-in
+  window opens separately and preserves the original Web session.
 - Electron upgrade users start signed out and retain their installation ID.
 - Subsequent native launches and updates retain the new native session.
 - Accessibility, Screen Recording, and browser Automation display their actual

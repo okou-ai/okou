@@ -6,8 +6,12 @@ uses Clerk's native macOS SDK.
 
 ## Open Okou
 
-A signed-out Mac shows a native welcome window. Choose **Sign in** to start
-Clerk authentication. A returning session skips sign-in. Desktop verifies the
+A signed-out Mac shows a native welcome window. Choose **Sign in** to open
+Clerk’s native sign-in sheet. Google uses the system browser’s authentication
+session and can reuse an account signed in to that browser profile. Desktop
+creates its own session and leaves the Web app signed in. For Apple, choose
+**Sign in with Apple in your browser** on the welcome screen and select Apple
+in the private sign-in window. A returning session skips sign-in. Desktop verifies the
 account and workspace before selecting a window. If workspace settings cannot
 be loaded on first use, choose **Try again**. A temporary connection failure
 keeps the last window choice for the same verified session and workspace.
@@ -20,7 +24,7 @@ its native Status page and opens the configured Web app in the default browser.
 
 If the chat session ends, Desktop checks the native account and workspace
 before trying one fresh transfer. An expired native session returns to the
-welcome window. Choose **Sign in** to continue in the browser.
+welcome window. Choose **Sign in** to authenticate again.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
