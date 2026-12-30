@@ -293,11 +293,16 @@ fun MarkdownBlocks(
 private const val BlocksPerColumn = 3
 
 private fun List<MarkdownBlock>.columnStart(last: Int): Int {
-    // A table can contain hundreds of cells. Measure the blocks below it before deciding
-    // whether the viewport needs the table.
+    // A single container can lay out hundreds of children. Measure the blocks below it
+    // before deciding whether the viewport needs those children.
     var start = last
-    while (start > 0 && start % BlocksPerColumn != 0 && this[start - 1] !is MarkdownBlock.Table) {
-        start--
+    while (start > 0 && start % BlocksPerColumn != 0) {
+        when (this[start - 1]) {
+            is MarkdownBlock.Table,
+            is MarkdownBlock.ListItems,
+            is MarkdownBlock.Quote -> break
+            else -> start--
+        }
     }
     return start
 }

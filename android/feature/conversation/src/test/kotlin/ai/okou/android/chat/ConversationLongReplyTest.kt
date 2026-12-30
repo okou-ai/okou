@@ -79,21 +79,30 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
-    fun addingAPrefaceDoesNotBringADistantTableIntoTheFirstLayout() {
-        val body = mixedReply(1) + "\n\n" + (1..40).joinToString("  \n") { "Line $it" }
-        var preface by mutableStateOf("")
+    fun distantTablesListsAndQuotesStayDeferredUntilScrolledIntoView() {
+        val section = mixedReply(1)
+        val lines = (1..40).joinToString("  \n") { "Line $it" }
+        var earlier by mutableStateOf(section)
         compose.setOkouContent {
-            key(preface) {
-                Timeline(ConversationMessage(testReply(preface + body)), rememberLazyListState())
+            key(earlier) {
+                Timeline(
+                    ConversationMessage(testReply("$earlier\n\n$lines")),
+                    rememberLazyListState(),
+                )
             }
         }
 
         val tail = text("Line 40", substring = true)
         val bounds = tail.assertIsDisplayed().getUnclippedBoundsInRoot()
-        text("Item 1.0").assertDoesNotExist()
-        onIdle { preface = "Preface\n\n" }
-        assertEquals(bounds, tail.assertIsDisplayed().getUnclippedBoundsInRoot())
-        text("Item 1.0").assertDoesNotExist()
+        val list = (0..7).joinToString("\n") { "- Item 1.$it" }
+        for (prefix in listOf(section, "Preface\n\n$section", section.prependIndent("> "), list)) {
+            onIdle { earlier = prefix }
+            assertEquals(bounds, tail.assertIsDisplayed().getUnclippedBoundsInRoot())
+            text("Item 1.0").assertDoesNotExist()
+
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+            text("Item 1.0").assertExists()
+        }
     }
 
     @Test
