@@ -182,7 +182,25 @@ fun WorkspaceSettingsContent(
         )
         return
     }
-    SettingsPage(scroll, progress) { viewportHeight ->
+    val modelUsage =
+        if (destination == SettingsDestination.ModelUsage && !readFailure && redirect == null) {
+            settings?.modelUsage?.takeIf { pages.showModelUsage }
+        } else null
+    val modelUsageState =
+        if (destination == SettingsDestination.ModelUsage) {
+            modelUsage?.state?.collectAsStateWithLifecycle()?.value
+                ?: remember { ModelUsageState() }
+        } else null
+    // Measuring a short placeholder or empty redirecting body against the saved ScrollState would
+    // clamp its restored offset before access and content return.
+    val holdSavedScroll =
+        when (destination) {
+            SettingsDestination.DeveloperOptions -> !pages.showDeveloperOptions
+            SettingsDestination.ModelUsage -> modelUsageState?.data?.value == null
+            else -> false
+        }
+    val pageScroll = if (holdSavedScroll) remember { ScrollState(0) } else scroll
+    SettingsPage(pageScroll, progress) { viewportHeight ->
         if (readFailure) {
             ContentReadFailure(
                 UiR.string.chat_list_first_load_failed,
@@ -216,9 +234,10 @@ fun WorkspaceSettingsContent(
                 if (redirect == null) {
                     ModelUsagePage(
                         workspaceName = workspaceName,
-                        model = settings?.modelUsage?.takeIf { pages.showModelUsage },
+                        model = modelUsage,
                         timezone = confirmedTimezone,
                         startupReadFailed = startupReadFailed,
+                        state = checkNotNull(modelUsageState),
                     )
                 }
             }
