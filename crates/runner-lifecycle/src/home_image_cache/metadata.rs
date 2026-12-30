@@ -81,6 +81,21 @@ impl HomeImageFileIdentity {
 }
 
 impl HomeImageCache {
+    pub(super) fn classify_loaded_metadata_scope(
+        &self,
+        key: &str,
+        metadata: &HomeCacheMetadata,
+    ) -> HomeCacheScopeClassification {
+        if !self.metadata_matches_cache_key(key, metadata) {
+            return HomeCacheScopeClassification::Unclassified;
+        }
+        if metadata.cache_scope == self.inner.cache_scope {
+            HomeCacheScopeClassification::Relevant
+        } else {
+            HomeCacheScopeClassification::Foreign
+        }
+    }
+
     pub(super) async fn classify_metadata_scope(
         &self,
         key: &str,
@@ -90,14 +105,19 @@ impl HomeImageCache {
         let Ok(metadata) = reader.read(path).await else {
             return HomeCacheScopeClassification::Unclassified;
         };
-        if !self.metadata_matches_cache_key(key, &metadata) {
+        self.classify_loaded_metadata_scope(key, &metadata)
+    }
+
+    pub(super) fn classify_metadata_scope_blocking(
+        &self,
+        key: &str,
+        path: &Path,
+        reader: &mut MetadataReader,
+    ) -> HomeCacheScopeClassification {
+        let Ok(metadata) = reader.read_blocking(path) else {
             return HomeCacheScopeClassification::Unclassified;
-        }
-        if metadata.cache_scope == self.inner.cache_scope {
-            HomeCacheScopeClassification::Relevant
-        } else {
-            HomeCacheScopeClassification::Foreign
-        }
+        };
+        self.classify_loaded_metadata_scope(key, &metadata)
     }
 
     pub(super) async fn read_valid_metadata(
@@ -136,7 +156,7 @@ impl HomeImageCache {
         Ok(Some(metadata))
     }
 
-    pub(super) async fn metadata_matches_current_image(
+    pub(super) fn metadata_matches_current_image_blocking(
         &self,
         key: &str,
         metadata: &HomeCacheMetadata,
@@ -144,8 +164,7 @@ impl HomeImageCache {
         let Some(path) = self.entry_paths(key).image(&metadata.image_generation) else {
             return false;
         };
-        fs::symlink_metadata(path)
-            .await
+        std::fs::symlink_metadata(path)
             .is_ok_and(|m| validate_current_image_identity(metadata, &m).is_ok())
     }
 
@@ -280,6 +299,15 @@ impl MetadataReader {
             runner_host::state_file::OwnerCheck::None,
         )
         .await?;
+        self.parse(&bytes, path)
+    }
+
+    pub(super) fn read_blocking(&mut self, path: &Path) -> LifecycleResult<HomeCacheMetadata> {
+        let bytes = runner_host::state_file::read_to_bytes_required_blocking(
+            path,
+            runner_host::state_file::HOME_METADATA_MAX_BYTES,
+            runner_host::state_file::OwnerCheck::None,
+        )?;
         self.parse(&bytes, path)
     }
 
