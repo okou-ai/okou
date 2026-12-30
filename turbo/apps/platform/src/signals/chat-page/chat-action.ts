@@ -42,24 +42,28 @@ export function actionDescriptor(
   return { actionId: id, originalUrl: value, threadId };
 }
 
+function validateAction(
+  { actionId, threadId }: ActionDescriptor,
+  value: unknown,
+) {
+  const view = chatActionViewSchema.parse(value);
+  if (
+    view.actionId !== actionId ||
+    (threadId && view.threadId && view.threadId !== threadId)
+  ) {
+    throw new Error("Mismatched approval");
+  }
+  return view;
+}
+
 export function createChatActionSignals(descriptor: ActionDescriptor) {
-  const { actionId, threadId } = descriptor;
+  const { actionId } = descriptor;
   const params = { actionId };
   const saved$ = state<ChatActionView | null>(null);
   const selected$ = state<ComputerAccessDuration | undefined>(undefined);
   const details$ = state(false);
   const changed$ = state(false);
   const reload$ = state(0);
-  const validate = (value: unknown) => {
-    const view = chatActionViewSchema.parse(value);
-    if (
-      view.actionId !== actionId ||
-      (threadId && view.threadId && view.threadId !== threadId)
-    ) {
-      throw new Error("Mismatched approval");
-    }
-    return view;
-  };
   const view$ = computed(async (get) => {
     const saved = get(saved$);
     if (saved) {
@@ -70,7 +74,9 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       get(apiClient$)(chatActionsContract).get({ params }),
       [200, 404],
     );
-    return response.status === 200 ? validate(response.body) : null;
+    return response.status === 200
+      ? validateAction(descriptor, response.body)
+      : null;
   });
   const submit$ = command(
     async ({ get, set }, decision: ChatActionDecision, signal: AbortSignal) => {
@@ -152,12 +158,31 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
         set(details$, true);
         return;
       }
-      set(saved$, validate(response.body));
+      set(saved$, validateAction(descriptor, response.body));
       set(changed$, false);
       set(details$, false);
     },
   );
-  return { ...descriptor, view$, details$, selected$, changed$, submit$ };
+  return {
+    ...descriptor,
+    view$,
+    submit$,
+    details$: computed((get) => {
+      return get(details$);
+    }),
+    selected$: computed((get) => {
+      return get(selected$);
+    }),
+    changed$: computed((get) => {
+      return get(changed$);
+    }),
+    setDetails$: command(({ set }, open: boolean) => {
+      set(details$, open);
+    }),
+    selectDuration$: command(({ set }, duration: ComputerAccessDuration) => {
+      set(selected$, duration);
+    }),
+  };
 }
 export type ChatActionSignals = ReturnType<typeof createChatActionSignals>;
 export function createChatActionRegistry() {

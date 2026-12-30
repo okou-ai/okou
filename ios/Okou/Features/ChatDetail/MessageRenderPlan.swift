@@ -109,9 +109,10 @@ struct MessageRenderPlan: Sendable {
   init(content parsed: AttributedString, source: String, context: Context) {
     let streaming = context.action?.isStreaming == true
     let content = streaming ? Self.streamingPrefix(parsed) : parsed
-    resources = context.artifacts.map { artifacts in
-      MessageArtifactBody.resources(content, resolve: artifacts.resource)
-    } ?? []
+    resources =
+      context.artifacts.map { artifacts in
+        MessageArtifactBody.resources(content, resolve: artifacts.resource)
+      } ?? []
     if let action = context.action {
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,

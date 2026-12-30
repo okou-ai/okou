@@ -1,7 +1,6 @@
 <resources>
     <string name="chat_approval_title">Demande d’autorisation</string>
     <string name="chat_approval_loading">Chargement…</string>
-    <string name="chat_approval_details">Détails</string>
     <string name="chat_approval_review">Vérifier</string>
     <string name="chat_approval_allow">Autoriser</string>
     <string name="chat_approval_deny">Refuser</string>

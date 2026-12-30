@@ -1,7 +1,6 @@
 <resources>
     <string name="chat_approval_title">Richiesta di approvazione</string>
     <string name="chat_approval_loading">Caricamento…</string>
-    <string name="chat_approval_details">Dettagli</string>
     <string name="chat_approval_review">Verifica</string>
     <string name="chat_approval_allow">Consenti</string>
     <string name="chat_approval_deny">Nega</string>

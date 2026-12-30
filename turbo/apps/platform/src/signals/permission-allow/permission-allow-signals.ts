@@ -9,19 +9,6 @@ import { readFirewallPermissionMetadata } from "../firewall-permission-metadata.
 import { setAblyLoop$ } from "../realtime.ts";
 import type { PlatformUserPermissionGrant } from "../connector-domain.ts";
 
-// ---------------------------------------------------------------------------
-// Permissions list (derived from firewall metadata)
-// ---------------------------------------------------------------------------
-
-export interface Permission {
-  name: string;
-  description?: string;
-}
-
-// ---------------------------------------------------------------------------
-// Current-user permission grants
-// ---------------------------------------------------------------------------
-
 const internalUserPermissionGrantsReload$ = state(0);
 
 /** Newly approved tools can add names to the member’s catalog. */

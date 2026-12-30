@@ -1,7 +1,6 @@
 <resources>
     <string name="chat_approval_title">Permintaan persetujuan</string>
     <string name="chat_approval_loading">Memuat…</string>
-    <string name="chat_approval_details">Detail</string>
     <string name="chat_approval_review">Tinjau</string>
     <string name="chat_approval_allow">Izinkan</string>
     <string name="chat_approval_deny">Tolak</string>

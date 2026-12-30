@@ -55,19 +55,6 @@ export type ConnectorActionDescriptor =
   | CustomReconnectConnectorActionDescriptor
   | CustomConnectorActionDescriptor;
 
-interface ConnectorSignalState {
-  readonly connected$: Computed<Promise<boolean>>;
-  readonly complete$: Computed<Promise<boolean>>;
-  readonly activate$: Command<Promise<void>, [AbortSignal]>;
-}
-
-export type CatalogConnectorSignals = CatalogConnectorActionDescriptor &
-  ConnectorSignalState & {
-    readonly catalogItem$: Computed<
-      Promise<PlatformConnectorCatalogStatusItem | null>
-    >;
-  };
-
 export type ReconnectConnectorStatus<
   Definition = PlatformConnectorCatalogStatusItem | CustomConnectorResponse,
 > =
@@ -78,14 +65,6 @@ export type ReconnectConnectorStatus<
       readonly connector: Definition;
     };
 
-export type ExactReconnectConnectorSignals =
-  ExactReconnectConnectorActionDescriptor & {
-    readonly status$: Computed<
-      Promise<ReconnectConnectorStatus<PlatformConnectorCatalogStatusItem>>
-    >;
-    readonly activate$: Command<Promise<void>, [AbortSignal]>;
-  };
-
 export type CustomReconnectConnectorSignals =
   CustomReconnectConnectorActionDescriptor & {
     readonly status$: Computed<
@@ -93,23 +72,6 @@ export type CustomReconnectConnectorSignals =
     >;
     readonly activate$: Command<Promise<void>, [AbortSignal]>;
   };
-
-export type CustomConnectorSignals = CustomConnectorActionDescriptor &
-  ConnectorSignalState & {
-    readonly status$: Computed<
-      Promise<{
-        readonly connector: CustomConnectorResponse;
-        readonly account: ConnectorAccountConnection | null;
-        readonly connected: boolean;
-      } | null>
-    >;
-  };
-
-export type ConnectorSignals =
-  | CatalogConnectorSignals
-  | ExactReconnectConnectorSignals
-  | CustomReconnectConnectorSignals
-  | CustomConnectorSignals;
 
 type ActiveExactReconnectConnectorAction =
   ExactReconnectConnectorActionDescriptor & {

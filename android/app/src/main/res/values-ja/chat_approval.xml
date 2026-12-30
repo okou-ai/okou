@@ -1,7 +1,6 @@
 <resources>
     <string name="chat_approval_title">承認リクエスト</string>
     <string name="chat_approval_loading">読み込み中…</string>
-    <string name="chat_approval_details">詳細</string>
     <string name="chat_approval_review">確認</string>
     <string name="chat_approval_allow">許可</string>
     <string name="chat_approval_deny">拒否</string>

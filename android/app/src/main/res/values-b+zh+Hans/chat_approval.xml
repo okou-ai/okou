@@ -1,7 +1,6 @@
 <resources>
     <string name="chat_approval_title">审批请求</string>
     <string name="chat_approval_loading">正在加载…</string>
-    <string name="chat_approval_details">详情</string>
     <string name="chat_approval_review">核对</string>
     <string name="chat_approval_allow">允许</string>
     <string name="chat_approval_deny">拒绝</string>

@@ -38,7 +38,7 @@ export function ApprovalCard({
 }) {
   const { t } = useTranslation();
   const open = useGet(signals.details$);
-  const show = useSet(signals.details$);
+  const show = useSet(signals.setDetails$);
   const {
     pending,
     dialog,
@@ -164,7 +164,7 @@ function useApproval(signals: ChatActionSignals) {
   const { t } = useTranslation();
   const load = useLoadable(signals.view$);
   const selected = useGet(signals.selected$);
-  const select = useSet(signals.selected$);
+  const select = useSet(signals.selectDuration$);
   const changed = useGet(signals.changed$);
   const [operation, submit] = useLoadableSet(signals.submit$);
   const signal = useViewSignal();
