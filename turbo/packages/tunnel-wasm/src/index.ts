@@ -339,8 +339,8 @@ function wrapBiStream(
     readable,
     writable,
     readAhead: {
-      get failure() {
-        return resetCause;
+      get end() {
+        return resetCause ?? (readFinished ? null : undefined);
       },
       finish(error) {
         if (closed) return;

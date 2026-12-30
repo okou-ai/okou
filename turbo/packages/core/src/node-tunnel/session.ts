@@ -1,4 +1,5 @@
 import { MAX_STREAMS, IROH_CONTROL_VERSION } from "./protocol";
+import { underReadBytes } from "./v3/mux";
 import { wasmCause, wasmStreamCause, type WasmCause } from "./wasm-error";
 
 export type NodeKind = "desktop" | "standalone" | "android" | "sandbox";
@@ -291,7 +292,8 @@ function controlOpenError(error: unknown) {
 export interface StreamChannel {
   /** Stop prefetching without discarding a control frame already received. */
   readonly readAhead?: {
-    readonly failure?: unknown;
+    /** Undefined while open, null on FIN, otherwise the terminal error. */
+    readonly end: unknown;
     finish(error: Error): void;
   };
   readControl(): Promise<Record<string, unknown> | null>;
@@ -376,7 +378,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
       } else {
         this.close("handshake failed", "abort", error);
       }
-      this.control.abort(error);
       return;
     }
     if (this.pending && cause === "node_shutdown") {
@@ -419,7 +420,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private controlFailure(reason: unknown) {
     if (
       reason instanceof NodeTunnelError &&
-      reason === this.control.readAhead?.failure
+      reason === this.control.readAhead?.end
     )
       return reason;
     return this.helloFailure(wasmStreamCause(reason), {
@@ -440,16 +441,32 @@ class TunnelSessionImpl implements NodeTunnelSession {
   handoff(signal: AbortSignal): NodeTunnelSession {
     this.throwIfClosed();
     signal.throwIfAborted();
-    const failure = this.control.readAhead?.failure;
-    if (failure !== undefined) throw this.controlFailure(failure);
+    const end = this.control.readAhead?.end;
+    if (end !== undefined) throw this.controlFailure(end);
     this.phase = "ready";
     return this;
+  }
+
+  private onControlEnd(reason: unknown) {
+    if (this.phase !== "hello") {
+      this.transportClosed(wasmStreamCause(reason), {
+        control: "Control stream closed",
+      });
+      return;
+    }
+    // A link close can arrive after FIN while the decoder is still reading
+    // the final frame. Only an incomplete or absent reply needs that cause.
+    const cause =
+      reason === null || underReadBytes(reason) !== undefined
+        ? this.control.readAhead?.end
+        : reason;
+    this.close("Control stream closed", "abort", this.controlFailure(cause));
   }
 
   private async receiveControl(): Promise<void> {
     while (!this.shutdown) {
       const message = await this.control.readControl();
-      if (!message) return this.close("Control stream closed", "abort");
+      if (!message) return this.onControlEnd(null);
       if (message.type === "goaway") this.draining = true;
       else if (message.type === "homeRelay" && this.networkStats) {
         // Notifications never consume a pending handshake or reauth response.
@@ -479,7 +496,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         this.phase === "hello" &&
         (reason instanceof NodeTunnelError ||
           wasmCause("stream read error", reason)) &&
-        this.control.readAhead?.failure === reason
+        this.control.readAhead?.end === reason
       )
         return;
       this.transportClosed(wasmStreamCause(reason), {
@@ -523,17 +540,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     signal.throwIfAborted();
     this.phase = "hello";
     void this.receiveControl().catch((reason: unknown) => {
-      if (this.phase === "hello") {
-        this.close(
-          "Control stream closed",
-          "abort",
-          this.controlFailure(reason),
-        );
-        return;
-      }
-      this.transportClosed(wasmStreamCause(reason), {
-        control: "Control stream closed",
-      });
+      this.onControlEnd(reason);
     });
     const message = await this.request({
       type: "hello",
@@ -638,6 +645,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
     // The owner can close during reauth. A pending reply alone does not
     // mean the session failed and interrupted the other streams.
     this.link.close(reason, mode);
+    // A FIN only releases the receive half. No caller owns a failed hello.
+    if (this.phase === "hello") this.control.abort(error ?? new Error(reason));
   }
 
   private nextControl(): Promise<Record<string, unknown>> {

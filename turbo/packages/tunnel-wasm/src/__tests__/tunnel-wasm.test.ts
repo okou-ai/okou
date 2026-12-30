@@ -194,15 +194,17 @@ describe("createIrohWasmDialer", () => {
   }
 
   it.each(
-    ["node_shutdown", "publication_withdrawn"].flatMap((cause) =>
-      [
+    ["node_shutdown", "publication_withdrawn"].flatMap((cause) => {
+      return [
         "connection",
         "read",
         "write",
         "read before write",
         "read during write",
-      ].map((via) => ({ cause, via })),
-    ),
+      ].map((via) => {
+        return { cause, via };
+      });
+    }),
   )(
     "releases the control stream on $cause during hello ($via)",
     async ({ cause, via }) => {
@@ -298,6 +300,48 @@ describe("createIrohWasmDialer", () => {
       expect(conn.close).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("does not hand out a session when FIN follows welcome", async () => {
+    const bi = makeMockBiStream([welcome("sandbox")]);
+    const conn = connection(bi.stream);
+    await expect(connectBrowser(conn)).rejects.toMatchObject({
+      code: "internal",
+      message: "Control stream closed",
+    });
+    expect(bi.resetCodes).toEqual([0]);
+    expect(conn.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps withdrawal when FIN interrupts the welcome prefix", async () => {
+    let send!: (bytes: Uint8Array) => void;
+    const prefix = new Promise<Uint8Array>((resolve) => {
+      send = resolve;
+    });
+    let finish!: () => void;
+    const fin = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const bi = makeMockBiStream([prefix]);
+    const conn = connection({
+      ...bi.stream,
+      async writeBytes(chunk) {
+        await bi.stream.writeBytes(chunk);
+        send(welcome("sandbox").slice(0, 2));
+      },
+      async readChunk(maxBytes) {
+        const bytes = await bi.stream.readChunk(maxBytes);
+        if (!bytes) finish();
+        return bytes;
+      },
+    });
+    conn.waitClosed = async () => {
+      await fin;
+      return "iroh-wasm connection closed: publication_withdrawn";
+    };
+    await expect(connectBrowser(conn)).resolves.toBe("publication_withdrawn");
+    expect(bi.resetCodes).toEqual([0]);
+    expect(conn.close).toHaveBeenCalledTimes(1);
+  });
 
   it.each([
     {
