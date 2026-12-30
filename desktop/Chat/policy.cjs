@@ -190,6 +190,57 @@ function acceptsIdentity(config, userId, orgId) {
   );
 }
 
+// Swift bounds the initial handoff. Every subsequent document has to prove
+// the same identity, even when navigation succeeded or the window is hidden.
+function watchChatPage(contents, origin, config, reset, onFailure) {
+  let state = "loading";
+  let timeout;
+  function fail(reason = "failed") {
+    if (state === "failed") return;
+    clearTimeout(timeout);
+    state = "failed";
+    reset();
+    onFailure(reason);
+  }
+  contents.on("did-start-navigation", (event) => {
+    if (!event.isMainFrame || event.isSameDocument || state === "failed") return;
+    state = "loading";
+    clearTimeout(timeout);
+    timeout = setTimeout(fail, 60_000);
+    reset();
+  });
+  contents.on("did-navigate", (_, _url, status) => {
+    if (state !== "loading") return;
+    if (status >= 400) return fail();
+    state = "committed";
+  });
+  contents.on("did-fail-load", (_, code, _description, _url, mainFrame) => {
+    // Chromium also aborts loads superseded by a new navigation.
+    if (mainFrame && code !== -3) fail();
+  });
+  contents.on("render-process-gone", () => fail());
+  // Before commit, the previous document can still be the trusted main frame.
+  const current = (event) =>
+    (state === "committed" || state === "ready") &&
+    trustedFrame(event, contents, origin);
+  return {
+    ready: () => state === "ready",
+    verify(event, userId, orgId) {
+      if (!current(event)) return false;
+      if (!acceptsIdentity(config, userId, orgId)) {
+        fail();
+        return false;
+      }
+      clearTimeout(timeout);
+      state = "ready";
+      return true;
+    },
+    authFailed(event) {
+      if (current(event)) fail("auth-failed");
+    },
+  };
+}
+
 // Clerk can redirect through its own origin until the first verified load.
 function canNavigate(url, origin, signInOrigin) {
   return (
@@ -433,6 +484,7 @@ module.exports = {
   trustedFrame,
   permissionRequestHandler,
   acceptsIdentity,
+  watchChatPage,
   previewAPI,
   canNavigate,
   chatCloseAction,
