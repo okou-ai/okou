@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.229.2](https://github.com/okou-ai/okou/compare/android-v0.229.1...android-v0.229.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** preserve composer picker retry limits on resume and resync ([#61244](https://github.com/okou-ai/okou/issues/61244)) ([3386e42](https://github.com/okou-ai/okou/commit/3386e42196fd3d3bf96792a8baf01fd267bf9818))
+* **android:** preserve connector retry waits and settle exhausted reads ([#61239](https://github.com/okou-ai/okou/issues/61239)) ([7b15163](https://github.com/okou-ai/okou/commit/7b15163c311233b8ef007dbbe355e4df0703556d))
+* **android:** respect chromium step tolerance for cloud browser number inputs ([#61230](https://github.com/okou-ai/okou/issues/61230)) ([ae34881](https://github.com/okou-ai/okou/commit/ae34881db9b0c037c19be445afc72b7ff80f99bb))
+
+
+### Performance Improvements
+
+* **android:** coalesce workspace resyncs during the initial ably handshake ([#61238](https://github.com/okou-ai/okou/issues/61238)) ([4cbf612](https://github.com/okou-ai/okou/commit/4cbf6126f769c66569a775528a95df5c66818ac8))
+* **android:** compose credit usage rows on demand ([#61245](https://github.com/okou-ai/okou/issues/61245)) ([033a4b6](https://github.com/okou-ai/okou/commit/033a4b66760be88047070758a64b1940f93c4033))
+* **android:** limit artifact catalog append deduplication to incoming ids ([#61235](https://github.com/okou-ai/okou/issues/61235)) ([d219562](https://github.com/okou-ai/okou/commit/d219562723222a9d38c776ce39520c7bd1c505e8))
+
 ## [0.229.1](https://github.com/okou-ai/okou/compare/android-v0.229.0...android-v0.229.1) (2026-12-30)
 
 
