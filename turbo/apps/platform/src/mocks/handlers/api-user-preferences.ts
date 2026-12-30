@@ -11,6 +11,7 @@ export function defaultPreferences(): UserPreferences {
     locale: null,
     supportedLocales: [...SUPPORTED_USER_LOCALES],
     sendMode: "enter",
+    imagePreviewMode: "dialog",
     cloudBrowserEnabledByDefault: true,
     forYouCoverId: null,
     threadRecentsCollapsed: true,

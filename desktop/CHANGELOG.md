@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.70.2](https://github.com/okou-ai/okou/compare/desktop-v1.70.1...desktop-v1.70.2) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** extract native services into a swift library ([#61454](https://github.com/okou-ai/okou/issues/61454)) ([0312b85](https://github.com/okou-ai/okou/commit/0312b8587e5bb6862862b692e746807a7772befa))
+
 ## [1.70.1](https://github.com/okou-ai/okou/compare/desktop-v1.70.0...desktop-v1.70.1) (2026-12-30)
 
 ### Release Dependencies

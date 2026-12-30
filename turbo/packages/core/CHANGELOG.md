@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1069.0](https://github.com/okou-ai/okou/compare/core-v8.1068.1...core-v8.1069.0) (2026-12-30)
+
+
+### Features
+
+* **core:** enable skill terminology for staff workspaces ([#61516](https://github.com/okou-ai/okou/issues/61516)) ([4cbaa6a](https://github.com/okou-ai/okou/commit/4cbaa6a836fc3456facef7bc9f7dfee4c88cce27))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.130.0
+
 ## [8.1068.1](https://github.com/okou-ai/okou/compare/core-v8.1068.0...core-v8.1068.1) (2026-12-30)
 
 

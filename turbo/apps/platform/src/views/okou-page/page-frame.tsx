@@ -296,27 +296,43 @@ interface FrameProps {
 // CSS owns layout, including the first paint. Keep the two breakpoints
 // aligned with threadPanelSplitQuery$ for scroll restoration and selection.
 function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
+  // macOS clips the window. A second set of corners would expose the
+  // workspace background at the edges, especially in full screen.
+  const framed = !titlebar;
+  const narrowCorners =
+    framed && unified && open && "md:max-workspace-wide:rounded-l-2xl";
+  const canvas = cn(framed && SHEET_PANE_CORNERS, narrowCorners);
+  const panelCorners =
+    framed &&
+    (unified
+      ? "md:rounded-r-2xl md:max-[838px]:rounded-l-2xl"
+      : "md:rounded-2xl xl:rounded-l-none");
   if (!open) {
     return {
-      chat: "md:rounded-r-2xl",
-      panel: "pointer-events-none w-0 flex-none basis-0",
+      canvas,
+      chat: canvas,
+      panel: cn(panelCorners, "pointer-events-none w-0 flex-none basis-0"),
     };
   }
-  return unified
-    ? {
-        chat: "hidden min-[838px]:flex min-[838px]:basis-0 md:max-workspace-wide:rounded-l-2xl",
-        panel: cn(
-          "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border",
-          // When the panel replaces the chat, keep its toolbar below the
-          // window buttons. Otherwise only the leading chat needs the inset.
-          titlebar && "[--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
-        ),
-      }
-    : {
-        chat: "hidden xl:flex xl:basis-0",
-        panel:
-          "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border",
-      };
+  return {
+    canvas,
+    chat: cn(
+      framed && SHEET_PANE_LEADING_CORNERS,
+      narrowCorners,
+      unified
+        ? "hidden min-[838px]:flex min-[838px]:basis-0"
+        : "hidden xl:flex xl:basis-0",
+    ),
+    panel: cn(
+      panelCorners,
+      unified
+        ? "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border"
+        : "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border",
+      // When the panel replaces the chat, keep its toolbar below the
+      // window buttons. Otherwise only the leading chat needs the inset.
+      titlebar && "[--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
+    ),
+  };
 }
 
 function SplitPane({
@@ -349,7 +365,7 @@ function SplitPane({
   return (
     <div
       // Keep both canvas paints outside cn() so neither displaces the other.
-      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS} ${unified && open ? "md:max-workspace-wide:rounded-l-2xl" : ""}`}
+      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${panes.canvas}`}
       style={style}
     >
       {header}
@@ -359,10 +375,7 @@ function SplitPane({
           !pwaNavigation && Boolean(sidebar) && LEFT_RESIZE_EDGE,
         )}
       >
-        <WorkspaceInset
-          surface="transparent"
-          className={cn(SHEET_PANE_LEADING_CORNERS, panes.chat)}
-        >
+        <WorkspaceInset surface="transparent" className={panes.chat}>
           {children}
         </WorkspaceInset>
         <div
@@ -372,9 +385,6 @@ function SplitPane({
           className={cn(
             // Stretch every panel across the slot, even when its contents are short.
             "min-h-0 min-w-0 flex-col overflow-hidden",
-            unified
-              ? "md:rounded-r-2xl md:max-[838px]:rounded-l-2xl"
-              : "md:rounded-2xl xl:rounded-l-none",
             collapsed ? "hidden" : "flex",
             pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
             transition,
@@ -422,7 +432,10 @@ export function PageFrame(props: FrameProps) {
       data-directory={directory || undefined}
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className={cn(
-        unified && "md:ml-2",
+        !titlebar && [
+          unified && "md:ml-2",
+          "md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border",
+        ],
         // The leading toolbar takes over from the sidebar when it folds or
         // becomes a drawer. Electron clears this inset in macOS fullscreen.
         titlebar &&
@@ -431,7 +444,7 @@ export function PageFrame(props: FrameProps) {
         titlebar &&
           split &&
           "max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
-        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
+        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
       )}
     >
       {pwaNavigation && header}

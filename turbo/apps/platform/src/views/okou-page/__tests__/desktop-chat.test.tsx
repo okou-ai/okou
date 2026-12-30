@@ -110,8 +110,12 @@ test("the Mac workspace sidebar keeps the window buttons in place and switches w
     },
     { workspaceMode: true },
   );
-  click(await findFastControl("button", "Hide sidebar"));
-  click(await findFastControl("button", "Show sidebar"));
+  const toggle = await findFastControl("button", "Hide sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(toggle);
+  const reveal = await findFastControl("button", "Show sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(reveal);
   const account = await findFastControl("button", "Taylor");
   expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   expect(screen.queryByLabelText("Switch workspace")).toBeNull();
