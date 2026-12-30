@@ -1,6 +1,7 @@
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import type { Handler } from "hono";
+import { parseAccept } from "hono/utils/accept";
 import { httpError, providerUnavailable } from "../../lib/error";
 import { env } from "../../lib/env";
 import {
@@ -16,6 +17,28 @@ const challengeScopes = MCP_DEFAULT_SCOPES.filter((scope) => {
   return scope !== "offline_access";
 });
 
+function isBrowserNavigation({ method, headers }: Request): boolean {
+  if (
+    method !== "GET" ||
+    headers.get("sec-fetch-dest") !== "document" ||
+    headers.has("authorization") ||
+    headers.has("mcp-protocol-version") ||
+    headers.has("mcp-session-id") ||
+    headers.has("last-event-id")
+  ) {
+    return false;
+  }
+  const accepted = parseAccept(headers.get("accept")?.toLowerCase() ?? "");
+  return (
+    accepted.some(({ type, q }) => {
+      return type === "text/html" && q > 0;
+    }) &&
+    !accepted.some(({ type, q }) => {
+      return type === "text/event-stream" && q > 0;
+    })
+  );
+}
+
 // Wrap only the registered MCP route handlers. In particular native OAuth,
 // browser sessions and ordinary API requests never enter this adapter.
 export function withClerkMcp(path: string, handler: Handler): Handler {
@@ -24,6 +47,11 @@ export function withClerkMcp(path: string, handler: Handler): Handler {
     return handler;
   }
   return async (context, next) => {
+    // Keep the setup page public across both OAuth modes. The site picks the locale.
+    if (!debug && isBrowserNavigation(context.req.raw)) {
+      context.header("Cache-Control", "no-store");
+      return context.redirect("https://www.okou.ai/mcp", 302);
+    }
     if (!clerkMcpEnabled()) {
       return await handler(context, next);
     }

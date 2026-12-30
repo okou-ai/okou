@@ -30,6 +30,7 @@ export const mcpServerContract: ClientDescriptor<
     statuses: {
       200: true,
       202: true,
+      302: true,
       400: true,
       401: true,
       403: true,

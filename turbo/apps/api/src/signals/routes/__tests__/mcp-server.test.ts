@@ -454,6 +454,66 @@ function enableClerkMcp() {
   return reports;
 }
 
+describe("MCP browser navigation", () => {
+  const navigation = {
+    "sec-fetch-dest": "document",
+    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  };
+
+  it.each(["true", "false"] as const)(
+    "redirects a document GET to the locale-neutral setup page (Clerk=%s)",
+    async (enabled) => {
+      mockEnv("MCP_CLERK_ENABLED", enabled);
+      configureMcp();
+      const response = await accept(
+        client.get({ extraHeaders: navigation }),
+        [302],
+      );
+      expect(response.headers.get("location")).toBe("https://www.okou.ai/mcp");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    },
+  );
+
+  it.each([
+    { accept: "text/html" },
+    { accept: "text/event-stream" },
+    { ...navigation, accept: "text/html;q=0, */*" },
+    { ...navigation, accept: "text/html, text/event-stream" },
+    { ...navigation, "mcp-protocol-version": LEGACY_VERSION },
+    { ...navigation, "mcp-session-id": "session" },
+    { ...navigation, "last-event-id": "resume" },
+    { ...navigation, authorization: "Bearer invalid" },
+  ])(
+    "preserves the OAuth challenge for client GETs with %j",
+    async (extraHeaders) => {
+      enableClerkMcp();
+      configureMcp();
+      const response = await accept(client.get({ extraHeaders }), [401]);
+      expect(response.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${METADATA_URL}"`,
+      );
+    },
+  );
+
+  it("keeps POST and DELETE behind OAuth even with document headers", async () => {
+    enableClerkMcp();
+    configureMcp();
+    const post = await accept(
+      client.request({ extraHeaders: navigation, body: {} }),
+      [401],
+    );
+    const remove = await accept(
+      client.delete({ extraHeaders: navigation }),
+      [401],
+    );
+    for (const response of [post, remove]) {
+      expect(response.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${METADATA_URL}"`,
+      );
+    }
+  });
+});
+
 describe("Clerk MCP migration", () => {
   it("prepares login on the configured host API without installing before approval", async () => {
     enableClerkMcp();

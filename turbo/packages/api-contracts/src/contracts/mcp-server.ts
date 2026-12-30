@@ -26,7 +26,11 @@ export const mcpServerContract = c.router({
     body: zUnknown(),
     responses,
   },
-  get: { method: "GET", path: "/mcp", responses },
+  get: {
+    method: "GET",
+    path: "/mcp",
+    responses: { ...responses, 302: c.noBody() },
+  },
   delete: { method: "DELETE", path: "/mcp", responses },
   metadata: {
     method: "GET",
