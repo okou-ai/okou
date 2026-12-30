@@ -241,7 +241,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopChromeProfile"}"#))
     let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
     XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
-    for action in ["goOnline", "goOffline", "stopAllChrome", "revealChrome"] {
+    for action in ["goOnline", "stopAllChrome", "revealChrome"] {
       XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
       XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))
     }
@@ -877,7 +877,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   }
 
   @MainActor
-  func testManualOfflineAndConnectionRejectionSurviveLaterSynchronizations() async throws {
+  func testRejectedHostRequiresReconnectEvenAfterAccountRefresh() async {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary()
     let (api, session) = sessionTestAPI()
@@ -885,21 +885,20 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api, stopHost: {}, onChange: { _ in })
     await coordinator.start()
-    coordinator.setOnlineIntent(false)
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    XCTAssertFalse(coordinator.requiresReconnect)
+    coordinator.authorityRejected(.connectionInvalid)
     source.change(signedInSnapshot(name: "Renamed workspace"))
     await coordinator.synchronize()
-    XCTAssertTrue(coordinator.state.signedIn)
-    XCTAssertFalse(coordinator.wantsOnline)
-    coordinator.setOnlineIntent(true)
-    coordinator.authorityRejected(.connectionInvalid)
-    await coordinator.synchronize()
-    XCTAssertTrue(coordinator.state.signedIn)
-    XCTAssertFalse(coordinator.wantsOnline)
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    XCTAssertTrue(coordinator.requiresReconnect)
+    await coordinator.prepareForReconnect()
+    XCTAssertFalse(coordinator.requiresReconnect)
     await coordinator.stop()
   }
 
   @MainActor
-  func testFailedWorkspaceMutationKeepsThePreviousAccountOffline() async throws {
+  func testFailedSwitchKeepsTheOldHostStoppedAndTheNewWorkspaceConnectsAutomatically() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary()
     let (api, session) = sessionTestAPI()
@@ -916,7 +915,11 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual((error as? DesktopFailure)?.code, "network_error")
     }
     XCTAssertEqual(coordinator.state.identity?.organizationId, "org_a")
-    XCTAssertFalse(coordinator.wantsOnline)
+    XCTAssertTrue(coordinator.requiresReconnect)
+    try await coordinator.transition { source.change(signedInSnapshot(org: "org_b", name: "Workspace B")) }
+    XCTAssertEqual(coordinator.state.identity?.organizationId, "org_b")
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    XCTAssertFalse(coordinator.requiresReconnect)
     await coordinator.stop()
   }
 
@@ -995,7 +998,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     XCTAssertTrue(coordinator.state.signedIn)
     XCTAssertFalse(coordinator.state.canAuthenticateHost)
-    XCTAssertFalse(coordinator.wantsOnline)
+    XCTAssertTrue(coordinator.requiresReconnect)
     do {
       _ = try await coordinator.token(forceRefresh: false)
       XCTFail("The displayed SDK account does not grant host access")

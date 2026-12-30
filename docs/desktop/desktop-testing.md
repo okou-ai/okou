@@ -44,7 +44,8 @@ Use the actual packaged app for these cases:
 - Signed-out users complete native sign-in and workspace selection.
 - With chat enabled in two workspaces, switch in both directions from the chat
   workspace menu. Verify the selected workspace opens without a second picker
-  or native settings, and that a manually offline Mac stays offline. Check
+  or native settings, and that the host connects to the new workspace when
+  both macOS permissions are granted. Check
   **App → General** has no Account section. Use **Sign out** in the avatar
   menu and verify that the desktop login screen replaces chat.
 - With Safari and Chrome each set as the default browser, sign in to the Web
@@ -57,7 +58,11 @@ Use the actual packaged app for these cases:
 - Subsequent native launches and updates retain the new native session.
 - Accessibility, Screen Recording, and browser Automation display their actual
   state and expose request/settings actions.
-- Online, offline, recovery, disabled, and error states show the expected controls.
+- Launch with a verified workspace and both permissions. Check that the Mac
+  connects automatically and that General and the menu bar show its status.
+  Interrupt the connection and verify that **Reconnect** is available only
+  while disconnected or in error. Check that cancelling the native workspace
+  picker keeps the current connection active.
 - In Computers, open a remote desktop and choose Disconnect. Verify that the
   same computer's Dashboard appears immediately. Repeat in full screen and
   verify the window exits full screen. Interrupt the connection during a new
@@ -77,7 +82,7 @@ Use the actual packaged app for these cases:
 - Close the window with the red button and confirm the Dock icon and menu-bar
   host remain. Click the Dock icon to reopen the window. Repeat with Command-W,
   reopen from the menu bar, then use Command-Q to verify the app quits.
-- Stop, workspace changes, sign-out, quit, and updates drain work and report
+- Workspace changes, sign-out, quit, and updates drain work and report
   completion with the current Clerk session before retiring authority.
 
 For distribution changes, test signed ZIP and mounted DMG startup, validate

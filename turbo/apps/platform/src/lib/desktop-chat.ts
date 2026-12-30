@@ -43,7 +43,6 @@ export type MacPanel =
   | "settings"
   | "updates"
   | "online"
-  | "offline"
   | "keepAwake"
   | "allowSleep"
   | "accessMenu"
@@ -56,7 +55,7 @@ export type MacPanel =
 
 export type MacConfirmation =
   | {
-      readonly action: "goOnline" | "goOffline" | "stopAllChrome";
+      readonly action: "goOnline" | "stopAllChrome";
     }
   | { readonly action: "stopChromeProfile"; readonly profileId: string };
 

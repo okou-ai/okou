@@ -538,7 +538,7 @@ public actor HostRuntime {
       state.authorityFailure =
         response.status == 401
         ? .authentication : response.status == 403 ? .permissionDenied : .connectionInvalid
-      state.lastError = "Computer Use authority is no longer valid. Go offline and reconnect."
+      state.lastError = "Computer Use authority is no longer valid. Reconnect to continue."
     }
     await publish()
     return true
@@ -737,7 +737,7 @@ public actor HostRuntime {
     _ option: ServiceAccessOption, reverify: @MainActor @Sendable () async throws -> Void
   ) async throws -> RemoteDeviceAccessState {
     guard let connection, running, acceptingCommands else {
-      throw DesktopFailure("offline", "Go online before changing remote access")
+      throw DesktopFailure("offline", "Reconnect before changing remote access")
     }
     let current = generation
     guard let access = state.accessState else {

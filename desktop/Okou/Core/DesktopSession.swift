@@ -80,7 +80,7 @@ public struct DesktopSessionState: Sendable {
 @MainActor
 public final class DesktopSessionCoordinator {
   public private(set) var state = DesktopSessionState()
-  public private(set) var wantsOnline = true
+  public private(set) var requiresReconnect = false
   private let source: any DesktopSessionSource
   private let api: APIClient
   private let stopHost: @MainActor @Sendable () async -> Void
@@ -342,7 +342,7 @@ public final class DesktopSessionCoordinator {
     let snapshot = source.snapshot
     guard snapshot.active, snapshot.identity == identity else {
       receiveSnapshot()
-      throw DesktopFailure("unauthenticated", "Desktop account changed. Go offline and reconnect.")
+      throw DesktopFailure("unauthenticated", "Desktop account changed. Reconnect to continue.")
     }
     return try await readToken(
       identity: identity, generation: generation, forceRefresh: forceRefresh)
@@ -368,8 +368,9 @@ public final class DesktopSessionCoordinator {
     guard !stopped else { throw CancellationError() }
     do {
       try await action()
+      requiresReconnect = false
     } catch {
-      setOnlineIntent(false)
+      requiresReconnect = true
       await resumeAfterTransition()
       throw error
     }
@@ -389,7 +390,7 @@ public final class DesktopSessionCoordinator {
 
   public func authorityRejected(_ failure: HostAuthorityFailure) {
     guard !paused, !stopped else { return }
-    setOnlineIntent(false)
+    requiresReconnect = true
     if failure == .permissionDenied {
       state.workspaceFeatures = nil
       publish()
@@ -397,10 +398,10 @@ public final class DesktopSessionCoordinator {
     requestRefresh(refreshSource: failure == .authentication)
   }
 
-  public func setOnlineIntent(_ online: Bool) {
-    guard !stopped, wantsOnline != online else { return }
-    wantsOnline = online
-    publish()
+  public func prepareForReconnect() async {
+    guard !paused, !stopped, state.canAuthenticateHost else { return }
+    requiresReconnect = false
+    await stopHost()
   }
 
   private func reject(
@@ -410,7 +411,7 @@ public final class DesktopSessionCoordinator {
       source.snapshot.active, source.snapshot.identity == identity
     else { return true }
     guard [401, 403, 426].contains(response.status) else { return false }
-    setOnlineIntent(false)
+    requiresReconnect = true
     if response.status == 403 {
       verifiedIdentity = nil
       state = DesktopSessionState()
@@ -488,7 +489,6 @@ public final class DesktopSessionCoordinator {
 
   public func stop() async {
     stopped = true
-    wantsOnline = false
     generation += 1
     pendingRefresh = false
     updatesTask?.cancel()
