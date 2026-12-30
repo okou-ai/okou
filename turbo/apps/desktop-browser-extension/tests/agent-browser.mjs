@@ -372,6 +372,59 @@ test(
       },
     );
     await t.test(
+      "continue a form after the user chooses a recovery method",
+      async () => {
+        await page.route("https://shop.test/recovery", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<form>
+              <label><input type="radio" name="method" value="password" checked>Password</label>
+              <label><input type="radio" name="method" value="id">Account ID</label>
+              <label>Email<input name="email" type="email"></label>
+              <button>Send</button>
+            </form>
+            <output></output>
+            <script>
+              document.onsubmit = e => {
+                e.preventDefault();
+                document.querySelector("output").textContent +=
+                  Array.from(new FormData(e.target).values()).join("|");
+              };
+            </script>`,
+          }),
+        );
+        await page.bringToFront();
+        await page.goto("https://shop.test/recovery");
+        await page.getByLabel("Account ID").check();
+        await draft.bringToFront();
+        snapshot = await cli("snapshot", "-i");
+        assert.equal(await cli("is", "checked", ref("Account ID")), "true");
+        await cli("fill", ref("Email"), "reader@example.test");
+        await cli("click", ref("Send"));
+        assert.equal(
+          await page.locator("output").textContent(),
+          "id|reader@example.test",
+        );
+      },
+    );
+    await t.test(
+      "keep the user's receipt choice while filling the rest of the form",
+      async () => {
+        await page.bringToFront();
+        await page.goto("https://shop.test/checkout");
+        await page.getByLabel("Receipt").check();
+        await draft.bringToFront();
+        snapshot = await cli("snapshot", "-i");
+        await assert.rejects(cli("uncheck", ref("Receipt")), /Click blocked/);
+        await cli("fill", ref("Bill"), "25");
+        await cli("click", ref("Save"));
+        assert.equal(
+          await page.locator("output").textContent(),
+          "25|1|x|true|1|0|0|true",
+        );
+      },
+    );
+    await t.test(
       "use the file chooser opened by one click among identical inputs",
       async () => {
         await page.route("https://shop.test/receipts", (route) =>
