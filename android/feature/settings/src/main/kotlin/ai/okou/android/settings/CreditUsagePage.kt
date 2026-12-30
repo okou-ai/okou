@@ -246,7 +246,7 @@ internal fun CreditUsageContent(
                 .coerceAtLeast(1.0)
         }
     val teamTotal = remember(teamMembers) { teamMembers.sumOf { it.creditsCharged } }
-    LazySettingsPage(list, progress = progress) {
+    LazySettingsPage(list, progress) {
         item(key = "controls") {
             SettingsPageColumn(Modifier.padding(bottom = 24.dp)) {
                 SettingsDetailStatus(

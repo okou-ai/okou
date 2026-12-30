@@ -110,9 +110,12 @@ internal fun WorkspaceSettingsScreenHost(
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
     val scroll =
-        if (destination == SettingsDestination.DeveloperOptions)
-            state.chrome.developerOptionsPosition
-        else rememberScrollState()
+        when (destination) {
+            SettingsDestination.Overview,
+            SettingsDestination.Instructions -> state.chrome.settingsPosition
+            SettingsDestination.DeveloperOptions -> state.chrome.developerOptionsPosition
+            else -> rememberScrollState()
+        }
     // Settings is a grouped page, as the iOS settings sheet: white cards on the grouped ground.
     Column(Modifier.fillMaxSize().pageGround(LocalOkouColors.current.groupedBackground)) {
         WorkspaceSettingsTopBar(

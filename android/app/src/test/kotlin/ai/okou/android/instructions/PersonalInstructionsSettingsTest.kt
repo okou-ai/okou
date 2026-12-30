@@ -167,7 +167,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         assertFocusedSelection(input, TextRange(13))
         compose.pressSystemBack()
         discard.clickAndExpect { assertMissing(input) }
-        compose.settingsRow("Appearance")
+        text("Appearance").assertExists()
         clickBackAndExpect { desc("Chats").assertExists() }
     }
 
@@ -187,7 +187,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         compose.pressBackAndExpect {
             assertMissing(tag("personal_instructions"), text("Keep editing"))
         }
-        compose.settingsRow("Appearance")
+        text("Appearance").assertExists()
     }
 
     @After
@@ -213,7 +213,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     }
 
     private fun openInstructionsRow(viaSemantics: Boolean = false) {
-        val row = compose.settingsRow("Personal instructions")
+        val row = text("Personal instructions").performScrollTo()
         if (viaSemantics) row.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         else row.performClick()
     }
@@ -224,7 +224,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     ) {
         desc("Chats").assertExists()
         compose.openChatListSettings()
-        if (verifyDisplayMode) compose.settingsRow("Appearance")
+        if (verifyDisplayMode) text("Appearance").assertExists()
         openInstructionsRow(clickViaSemantics)
     }
 

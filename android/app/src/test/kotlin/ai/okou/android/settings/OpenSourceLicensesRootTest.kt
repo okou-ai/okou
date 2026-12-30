@@ -54,7 +54,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         assertNull(PackagedOpenSourceLicenses.cached)
         compose.openChatListSettings()
         val label = compose.activity.getString(SettingsR.string.settings_open_source_licenses)
-        val entry = compose.settingsRow(label).assertIsEnabled().requestFocus()
+        val entry = text(label).performScrollTo().assertIsEnabled().requestFocus()
         val entryBounds = entry.assertIsFocused().bounds()
         assertNull(PackagedOpenSourceLicenses.cached)
         entry.press(Key.Enter)
