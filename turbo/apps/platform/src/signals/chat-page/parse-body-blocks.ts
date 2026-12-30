@@ -639,8 +639,7 @@ function terminatedActionLinkUrl(
     return null;
   }
   const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
-  // `lexActionInline` uses `createBareUrlExtension` (including wallet trailing
-  // underscore preservation), so bare tokens already end at their URL boundary.
+  // The bare URL tokenizer already stopped at the URL boundary.
   return isBareLink ? token.raw : token.href;
 }
 

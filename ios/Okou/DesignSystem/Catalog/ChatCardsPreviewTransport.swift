@@ -314,7 +314,7 @@
       """
       {"connector":{"slug":"github","label":"GitHub","category":"Development",
       "permissionSummary":{"hasPermissions":false},
-      "icon":{"url":"https://api.okou.ai/api/connector-catalog/github/icon","invertInDarkMode":true},
+      "icon":{"url":"https://static.vm0.io/platform/views/zero-page/components/settings/icons/github-4a739019d805.svg","invertInDarkMode":true},
       "description":"Read repositories, create pull requests, and review CI checks.",
       "authMethods":[
         {"id":"oauth","label":"OAuth","description":"Sign in with your GitHub account.",

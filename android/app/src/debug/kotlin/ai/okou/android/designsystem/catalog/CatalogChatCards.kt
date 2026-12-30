@@ -59,7 +59,8 @@ internal fun CatalogChatCards() {
             val github = remember {
                 ConnectorVisual.Brand(
                     ConnectorBrandIcon(
-                        "https://api.okou.ai/api/connector-catalog/github/icon".toHttpUrl(),
+                        "https://static.vm0.io/platform/views/zero-page/components/settings/icons/github-4a739019d805.svg"
+                            .toHttpUrl(),
                         invertInDarkMode = true,
                         scale = 1f,
                     ),
