@@ -353,7 +353,12 @@ const openMessageLink$ = command(
 );
 
 export const openAttachmentLightbox$ = command(
-  async ({ set }, value: AttachmentOpenInput, signal: AbortSignal) => {
+  async (
+    { set },
+    value: AttachmentOpenInput,
+    rootSignal: AbortSignal,
+    signal: AbortSignal,
+  ) => {
     const input =
       value.kind === "image"
         ? {
@@ -370,9 +375,11 @@ export const openAttachmentLightbox$ = command(
           }
         : value;
     signal.throwIfAborted();
+    // A new image or route can cancel this preview, but the member's
+    // choice must survive navigation and share one owner across views.
     const saveMode =
       input.kind === "image" && input.imagePreviewMode
-        ? set(setImagePreviewMode$, input.imagePreviewMode, signal)
+        ? set(setImagePreviewMode$, input.imagePreviewMode, rootSignal)
         : undefined;
     const current = set(resetLink$, signal);
     if (input.splitViewAvailable === false || ("file" in input && input.file)) {

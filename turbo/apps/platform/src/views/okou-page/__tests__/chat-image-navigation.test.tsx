@@ -1174,17 +1174,60 @@ test("the gallery and library share the dialog choice across page reloads while 
   ).toBeNull();
 });
 
-test("the gallery and library share the sidebar choice across page reloads while enabled", async () => {
+function delaySidebarSave() {
+  const prefs = {
+    ...defaultPreferences(),
+    timezone: "UTC",
+    locale: "en-US" as const,
+  };
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const finished = context.mocks.deferred<void>();
+  const saved = context.mocks.deferred<void>();
+  context.mocks.api(userPreferencesContract.get, ({ respond }) => {
+    return respond(200, prefs);
+  });
+  context.mocks.api(
+    userPreferencesContract.update,
+    async ({ body, respond, withSignal }) => {
+      if (body.imagePreviewMode === "sidebar") {
+        started.resolve();
+        await withSignal(release.promise)
+          .then(() => {
+            Object.assign(prefs, body);
+          })
+          .finally(() => {
+            finished.resolve();
+          });
+      } else {
+        Object.assign(prefs, body);
+        if (body.imagePreviewMode === "dialog") {
+          saved.resolve();
+        }
+      }
+      return respond(200, prefs);
+    },
+  );
+  return { started, release, finished, saved, prefs };
+}
+
+test("a sidebar choice survives leaving chat for the library during the save", async () => {
+  privateArtwork().reply.resolve();
+  const { started, release, finished } = delaySidebarSave();
   await chatWithImageActions();
   click(await findNamedButton("Open in sidebar"));
   await screen.findByRole("group", { name: "first.png preview" });
+  await started.promise;
   click(await findNamedButton("Close artifact"));
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   });
+  click(await findFastControl("link", "Artifacts"));
+  await screen.findByText(title);
+  release.resolve();
+  await finished.promise;
   cleanup();
 
-  privateArtwork().reply.resolve();
   const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
   await setupPage({
     context: createTestRuntime(context),
@@ -1197,31 +1240,7 @@ test("the gallery and library share the sidebar choice across page reloads while
 });
 
 test("a slow sidebar save leaves the latest dialog choice visible and persisted", async () => {
-  const prefs = {
-    ...defaultPreferences(),
-    timezone: "UTC",
-    locale: "en-US" as const,
-  };
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  const saved = context.mocks.deferred<void>();
-  context.mocks.api(userPreferencesContract.get, ({ respond }) => {
-    return respond(200, prefs);
-  });
-  context.mocks.api(
-    userPreferencesContract.update,
-    async ({ body, respond }) => {
-      if (body.imagePreviewMode === "sidebar") {
-        started.resolve();
-        await release.promise;
-      }
-      Object.assign(prefs, body);
-      if (body.imagePreviewMode === "dialog") {
-        saved.resolve();
-      }
-      return respond(200, prefs);
-    },
-  );
+  const { started, release, saved, prefs } = delaySidebarSave();
   await chatWithImageActions();
   click(await findNamedButton("Open in sidebar"));
   await started.promise;

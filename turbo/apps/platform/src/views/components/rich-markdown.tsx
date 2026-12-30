@@ -41,6 +41,7 @@ import { chatExternalLinkCopy$ } from "../../signals/external/feature-switch.ts"
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import {
   openThreadMailBatch$,
@@ -413,6 +414,7 @@ function ArtifactTextLink({
   card: Extract<MarkdownCardRef, { kind: "artifact" }>;
 }) {
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const menu = useDesktopFileMenu();
   const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
@@ -434,6 +436,7 @@ function ArtifactTextLink({
             : () => {
                 return openArtifact(
                   { ...card, imagePreviewMode: "sidebar" },
+                  rootSignal,
                   viewSignal,
                 );
               },
@@ -448,7 +451,10 @@ function ArtifactTextLink({
         }
         if (!shouldUseNativeAnchorNavigation(event)) {
           event.preventDefault();
-          detach(openArtifact(card, viewSignal), Reason.DomCallback);
+          detach(
+            openArtifact(card, rootSignal, viewSignal),
+            Reason.DomCallback,
+          );
         }
       }}
     >
@@ -613,6 +619,7 @@ function ArtifactImage({
 }) {
   const src = useLastResolved(card.signals.thumbnailUrl$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   return (
     <MediaImage
@@ -622,6 +629,7 @@ function ArtifactImage({
       desktopPreview={() => {
         return openArtifact(
           { ...card, imagePreviewMode: "sidebar" },
+          rootSignal,
           viewSignal,
         );
       }}
@@ -630,7 +638,7 @@ function ArtifactImage({
       load={card.signals.previewImageLoad}
       insideLink={insideLink}
       onActivate={() => {
-        detach(openArtifact(card, viewSignal), Reason.DomCallback);
+        detach(openArtifact(card, rootSignal, viewSignal), Reason.DomCallback);
       }}
     />
   );
