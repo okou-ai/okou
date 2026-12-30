@@ -454,6 +454,82 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     }
 
     @Test
+    fun warmBatchReadsScopesOnceAndContinuesPastAnOverlappingPush() =
+        driverLeaseTest { driver, lease ->
+            lease.saveChecked(history(1..1), 100)
+            val push = lease.historyBaselines(listOf(CHAT_PERSONAL))
+            val fresh = history(1..2, CHAT_IN_PROJECT)
+            val events =
+                mapOf(
+                    CHAT_IN_PROJECT to fresh.rows,
+                    "unchanged" to emptyList(),
+                    CHAT_PERSONAL to history(2..3).rows,
+                )
+            val batch = lease.historyBaselines(events.keys.toList())
+
+            driver.resetCounts()
+            lease.appendSingle(history(2..2).rows, 200, baselines = push)
+            assertEquals(1, driver.scopeQueries.get())
+            driver.resetCounts()
+            lease.appendWarmedHistories(batch, events, 300) { null }
+            assertEquals(1, driver.scopeQueries.get())
+            assertEquals(noReads, driver.reads())
+            assertEquals(history(1..3), lease.cp())
+            assertEquals(fresh, lease.cp(CHAT_IN_PROJECT))
+            assertNull(lease.cp("unchanged"))
+        }
+
+    @Test
+    fun emptySelectedAndDeniedTailsNeedNoScopeReads() = driverLeaseTest { driver, lease ->
+        val events =
+            mapOf(
+                "unchanged" to emptyList(),
+                CHAT_PERSONAL to checkpoint().rows,
+                CHAT_IN_PROJECT to checkpoint(CHAT_IN_PROJECT).rows,
+            )
+        val batch = lease.historyBaselines(events.keys.toList())
+        lease.deleteHistory(CHAT_IN_PROJECT)
+        driver.resetCounts()
+        lease.appendWarmedHistories(batch, events, 100) { CHAT_PERSONAL }
+        assertEquals(0, driver.scopeQueries.get())
+        assertNull(lease.cp())
+        assertNull(lease.cp(CHAT_IN_PROJECT))
+    }
+
+    @Test
+    fun selectionAndNewerAccessDuringAnAppendExcludeLaterTails() =
+        driverLeaseTest { driver, lease ->
+            val ids = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, "superseded")
+            val batch = lease.historyBaselines(ids)
+            val events = ids.associateWith { checkpoint(it).rows }
+            val newer = lease.beginHistoryRead("superseded")
+            val selected = AtomicReference<String?>()
+            driver.beforeInsert = {
+                selected.set(CHAT_IN_PROJECT)
+                lease.confirmAccess("superseded", newer)
+            }
+            driver.resetCounts()
+            lease.appendWarmedHistories(batch, events, 100, selected::get)
+            assertEquals(1, driver.scopeQueries.get())
+            assertEquals(checkpoint(), lease.cp())
+            assertNull(lease.cp(CHAT_IN_PROJECT))
+            assertNull(lease.cp("superseded"))
+        }
+
+    @Test
+    fun warmBatchReservesOneBindForTheWorkspace() = driverLeaseTest { driver, lease ->
+        val ids = List(999) { "thread-$it" }
+        val batch = lease.historyBaselines(ids)
+        val events = ids.associateWith { checkpoint(it).rows }
+        driver.resetCounts()
+        lease.appendWarmedHistories(batch, events, 100) { null }
+        assertEquals(2, driver.scopeQueries.get())
+        assertEquals(noReads, driver.reads())
+        assertEquals(checkpoint(ids.first()), lease.cp(ids.first()))
+        assertEquals(checkpoint(ids.last()), lease.cp(ids.last()))
+    }
+
+    @Test
     fun overlappingWarmWritesCannotJoinDifferentEventsAtTheSameSequence() = runTest {
         val lease = openLease()
         val earlier = lease.historyBaselines(listOf(CHAT_PERSONAL))
