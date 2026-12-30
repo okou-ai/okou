@@ -47,30 +47,46 @@ async fn payload_without_sender_confirmation_never_publishes() {
 }
 
 #[tokio::test]
-async fn malformed_or_interrupted_large_files_preserve_the_previous_destination() {
+async fn large_file_commit_requires_an_exact_final_chunk() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
-    fs::write(&path, b"old").unwrap();
     let part = zstd::bulk::compress(&vec![0; CHUNK], 1).unwrap();
-    let short = zstd::bulk::compress(&[0; 4096], 1).unwrap();
-    for (length, bytes) in [
-        (0, &[][..]),
-        (CHUNK + 1, &[][..]),
-        (4, &b"bad!"[..]),
-        (short.len(), short.as_slice()),
-        (CHUNK, &b"truncated"[..]),
+    let short = zstd::bulk::compress(&[7; 4095], 1).unwrap();
+    let tail = zstd::bulk::compress(&[7; 4096], 1).unwrap();
+    for (length, bytes, valid) in [
+        (0, &[][..], false),
+        (4097, &[][..], false),
+        (4, &b"bad!"[..], false),
+        (short.len(), short.as_slice(), false),
+        (4096, &b"truncated"[..], false),
+        (tail.len(), tail.as_slice(), true),
     ] {
+        fs::write(&path, b"old").unwrap();
         let (mut peer, io) = duplex(4096);
-        peer.write_u32(part.len() as u32).await.unwrap();
-        peer.write_all(&part).await.unwrap();
+        for _ in 0..8 {
+            peer.write_u32(part.len() as u32).await.unwrap();
+            peer.write_all(&part).await.unwrap();
+        }
         peer.write_u32(length as u32).await.unwrap();
         peer.write_all(bytes).await.unwrap();
+        // A missing commit would reject even a correctly decoded tail.
+        frame::write_json(&mut peer, &COMMIT).await.unwrap();
         peer.shutdown().await.unwrap();
-        let result = receive(io, stage(&path).await, block::MAX_BYTES + 1, ATTRIBUTES).await;
-        assert!(result.is_err());
+
+        let size = block::MAX_BYTES + 4096;
+        let result = receive(io, stage(&path).await, size, ATTRIBUTES).await;
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
-        assert!(reply.pointer("/failed/code").is_some());
-        assert_eq!(fs::read(&path).unwrap(), b"old");
+        if valid {
+            result.unwrap();
+            assert_eq!(reply, COMMITTED);
+            let data = fs::read(&path).unwrap();
+            assert_eq!(data.len() as u64, size);
+            assert_eq!(&data[block::MAX_BYTES as usize..], &[7; 4096]);
+        } else {
+            assert!(result.is_err());
+            assert!(reply.pointer("/failed/code").is_some());
+            assert_eq!(fs::read(&path).unwrap(), b"old");
+        }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
