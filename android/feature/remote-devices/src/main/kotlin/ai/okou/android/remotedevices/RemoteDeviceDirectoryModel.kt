@@ -922,10 +922,16 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    fun deleteDevice(deviceId: String, onResult: (RemoteDeviceMutationResult) -> Unit = {}) {
+    fun deleteDevice(
+        deviceId: String,
+        reviewedName: String,
+        onResult: (RemoteDeviceMutationResult) -> Unit = {},
+    ) {
         fun canDelete(): Boolean {
             val device = mutableState.value.deviceById(deviceId) ?: return false
-            return device.canManage && phone?.link?.value.canManageRemotely(device)
+            return device.displayName == reviewedName &&
+                device.canManage &&
+                phone?.link?.value.canManageRemotely(device)
         }
         if (
             !authorized() || deviceId in mutableState.value.pendingDeleteDeviceIds || !canDelete()

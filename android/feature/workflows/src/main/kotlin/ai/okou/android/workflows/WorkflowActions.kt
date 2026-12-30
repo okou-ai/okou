@@ -129,7 +129,7 @@ internal fun WorkflowOwnerActions(
                 else Audience.Viewers
         }
     var sharing by remember(detail.id) { mutableStateOf(false) }
-    var deleting by remember(detail.id) { mutableStateOf(false) }
+    var deleting by remember(detail.id, name) { mutableStateOf(false) }
     WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, name)) { dismiss ->
         listOf(
             WorkspaceMenuItem(
@@ -198,7 +198,7 @@ internal fun WorkflowOwnerActions(
             state,
             stringResource(R.string.workflow_delete_workflow),
             { deleting = false },
-            { model.deleteWorkflow(detail.id) },
+            { model.deleteWorkflow(detail.id, name) },
             enabled = enabled,
         ) {
             Text(stringResource(R.string.workflow_delete_impact, name))

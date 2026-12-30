@@ -1164,10 +1164,10 @@ class ConnectorModel(
         }
     }
 
-    fun deleteCustomConnector(id: String): Boolean {
+    fun deleteCustomConnector(id: String, reviewedName: String): Boolean {
         if (!canStartDefinitionAction()) return false
         val definition = selectedCustomDefinition(id) ?: return false
-        if (definition.access?.owner != true) return false
+        if (definition.access?.owner != true || definition.displayName != reviewedName) return false
         val target = ConnectorTarget.Custom(id)
         return authorization.changeDefinition(
             target = target,

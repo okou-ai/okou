@@ -199,8 +199,11 @@ fun ComputerDetailHost(
         val dates = rememberLocalActivityDates()
 
         val editor = model?.editor?.takeIf { it.availableFor(device) }
-        var deleteDialogOpen by remember(device?.id, phone?.link) { mutableStateOf(false) }
-        var deleteError by remember { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
+        val remoteName = device?.displayName.takeIf { phone == null }
+        var deleteDialogOpen by
+            remember(device?.id, phone?.link, remoteName) { mutableStateOf(false) }
+        var deleteError by
+            remember(device?.id, remoteName) { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
         var updateDialogOpen by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf<DetailFocusTarget?>(null) }
         val updateFocus = remember { FocusRequester() }
@@ -677,7 +680,7 @@ fun ComputerDetailHost(
                             },
                             onConfirm = {
                                 deleteError = null
-                                model?.deleteDevice(device.id) { result ->
+                                model?.deleteDevice(device.id, device.displayName) { result ->
                                     when (result) {
                                         RemoteDeviceMutationResult.Succeeded -> {
                                             deleteDialogOpen = false

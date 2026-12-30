@@ -351,13 +351,41 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
     }
 
     @Test
+    fun deleteRequiresTheReviewedConnectorNameAndCurrentOwnership() =
+        withCustomModel(httpConnector(accessMode = "editor")) { fixture, model ->
+            val (target, initial) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
+            val reviewed = checkNotNull(initial.detail.data?.customDefinition)
+            val confirm = { model.deleteCustomConnector(reviewed.id, reviewed.displayName) }
+
+            fixture.updateCustomConnector(reviewed.id) { it.copy(displayName = "Payroll API") }
+            model.invalidateTarget(target)
+            model.awaitOwner(target, owner = true) {
+                it.detail.data?.customDefinition?.displayName == "Payroll API"
+            }
+            assertFalse(confirm())
+
+            fixture.updateCustomConnector(reviewed.id) { it.copy(accessOwner = false) }
+            model.invalidateTarget(target)
+            model.awaitOwner(target, owner = false)
+            assertFalse(model.deleteCustomConnector(reviewed.id, "Payroll API"))
+            assertTrue(fixture.customDeleteRequests.isEmpty())
+
+            fixture.updateCustomConnector(reviewed.id) { it.copy(accessOwner = true) }
+            model.invalidateTarget(target)
+            model.awaitOwner(target, owner = true)
+            assertTrue(model.deleteCustomConnector(reviewed.id, "Payroll API"))
+            model.await { it.action?.result == ConnectorResult.CustomDeleted }
+            assertEquals(listOf(reviewed.id), fixture.customDeleteRequests)
+        }
+
+    @Test
     fun deleteHandles403ByPreservingAnd404ByConvergingToDeleted() =
         withCustomModel(httpConnector(accessMode = "viewer")) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
 
             // 403 keeps local definition intact and refreshes ownership.
             verify403RefreshesOwnership(fixture, model, target) {
-                model.deleteCustomConnector(CUSTOM_HTTP_ID)
+                model.deleteCustomConnector(CUSTOM_HTTP_ID, "Billing API")
             }
 
             // Uncertain 503 after server deletion also reconciles connected overview.
@@ -371,7 +399,7 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
             fixture.customDeleteStatus = 503
-            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID, "Billing API"))
             model.awaitProblem(ConnectorProblem.Failed)
             model.awaitCustomRefresh {
                 it.detail.failure == ConnectorReadFailure.Unavailable &&
@@ -387,7 +415,7 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
             model.awaitOwner(target, owner = true)
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
-            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID, "Billing API"))
             val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
             assertFalse(target in checkNotNull(deleted.userCustomByTarget))
             assertEquals(3, fixture.customDeleteRequests.size)
@@ -742,7 +770,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             assertFalse(
                 model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Viewer, AccessMode.Private),
             )
-            assertFalse(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            assertFalse(model.deleteCustomConnector(CUSTOM_HTTP_ID, "Billing API"))
         }
 
     @Test

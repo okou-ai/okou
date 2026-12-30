@@ -371,6 +371,35 @@ class WorkflowHostUiTest {
     }
 
     @Test
+    fun workflowDeletionTracksTheVisibleTitleAcrossDetailUpdates() = withModel { model ->
+        var detail by mutableStateOf(testWorkflowDetail())
+        compose.setContent {
+            OkouTheme {
+                WorkflowOwnerActions(
+                    model,
+                    WorkflowState().copy(detail = detail),
+                    detail,
+                    enabled = true,
+                )
+            }
+        }
+        fun openDelete(title: String) {
+            compose.onNodeWithContentDescription("Actions for $title").performClick()
+            compose.onNodeWithText("Delete workflow").performClick()
+            compose.onNodeWithText("Deleting “$title”", substring = true).assertExists()
+        }
+        openDelete("Release Check")
+        compose.runOnIdle { detail = detail.copy(name = "weekly-payroll") }
+        val delete = compose.onNodeWithText("Delete")
+        delete.assertIsEnabled()
+        compose.runOnIdle { detail = detail.copy(displayName = " ") }
+        delete.assertDoesNotExist()
+        openDelete("weekly-payroll")
+        compose.runOnIdle { detail = detail.copy(displayName = null, description = "Weekly") }
+        delete.assertIsEnabled()
+    }
+
+    @Test
     fun automationDeleteDialogInvalidatesOnScheduleOrEventChangeAndSurvivesMetadataUpdates() {
         val service = WorkflowModelTestFixture.Service()
         val weekly = service.weeklyRule()

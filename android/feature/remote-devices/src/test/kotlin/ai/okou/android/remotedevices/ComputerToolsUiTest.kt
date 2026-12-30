@@ -153,6 +153,44 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
+    fun computerDeletionRequiresFreshConfirmationAfterRenameOrLostAccess() = withPhoneDetail {
+        var device = RemoteDeviceItem("mac", "Studio")
+        service.listDevicesHandler = { listOf(device) }
+        compose.runOnUiThread {
+            model.setOpen(true, catalogOpen = false)
+            model.select(device.id)
+        }
+        compose.setOkouContent { Detail(device.id) }
+        fun refresh(next: RemoteDeviceItem) = compose.runOnIdle {
+            device = next
+            model.onExternalChange()
+        }
+        fun openDelete() {
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Delete computer").performClick()
+            compose.onNodeWithText("Delete ${device.displayName}?").assertExists()
+        }
+        val confirm = compose.onNodeWithText("Delete")
+        openDelete()
+        refresh(device.copy(connections = listOf(RemoteDeviceConnectionInfo("host", "Mac", null))))
+        confirm.assertIsEnabled()
+        refresh(device.copy(displayName = "Build Mac"))
+        confirm.assertDoesNotExist()
+        openDelete()
+        refresh(device.copy(sharedWithMe = true))
+        confirm.assertDoesNotExist()
+        refresh(device.copy(sharedWithMe = false))
+        confirm.assertDoesNotExist()
+        assertTrue(service.deleteCalls.isEmpty())
+        openDelete()
+        confirm.performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(device.id), service.deleteCalls)
+            assertEquals(device.id, deleted)
+        }
+    }
+
+    @Test
     fun remoteRemovalRequiresConfirmationAndKeepsTheOpenPhoneControlsAfterRegistration() {
         val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "relink")
         val oldId = "removed-phone"

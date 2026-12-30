@@ -45,7 +45,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             assertEquals(workflowId, id)
             service.catalogRead = { emptyList() }
         }
-        act { model.deleteWorkflow(workflowId) }
+        act { model.deleteWorkflow(workflowId, "Release review") }
         assertEquals(workflowId, ui.deletedId)
         assertTrue(ui.catalog.orEmpty().isEmpty())
         assertNull(ui.detail)
@@ -61,10 +61,55 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun deletionChecksTheReviewedTitleIncludingTheBlankDisplayNameFallback() = workflowTest {
+        val deleted = mutableListOf<String>()
+        service.deleteFlow = { deleted += it }
+        openWorkflow()
+        val confirm = { model.deleteWorkflow(workflowId, "Release review") }
+
+        val renamed = service.summary.copy(name = "weekly-payroll", displayName = " ")
+        service.catalogRead = { listOf(renamed) }
+        service.detail = service.detail.copy(name = renamed.name, displayName = renamed.displayName)
+        act { model.realtimeChanged(resync = true) }
+        assertEquals(renamed.name, ui.detail?.name)
+        assertFalse(confirm())
+        assertFalse(ui.writing)
+        assertTrue(deleted.isEmpty())
+
+        service.catalogRead = { emptyList() }
+        assertTrue(model.deleteWorkflow(workflowId, renamed.name))
+        runCurrent()
+        assertEquals(listOf(workflowId), deleted)
+    }
+
+    @Test
+    fun losingOwnershipInvalidatesDeletionEvenWhenTheEditorCanStillChangeContent() = workflowTest {
+        service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        service.catalogRead = {
+            listOf(
+                service.summary.copy(
+                    visibility = Visibility.PUBLIC,
+                    canManage = service.detail.canManage,
+                ),
+            )
+        }
+        service.access = { organizationEditorAccess(canManage = service.detail.canManage) }
+        openWorkflow()
+        assertTrue(checkNotNull(ui.detail).canManage)
+        val confirm = { model.deleteWorkflow(workflowId, "Release review") }
+        service.detail = service.detail.copy(canManage = false)
+        act { model.realtimeChanged(resync = true) }
+        assertTrue(ui.contentEditable)
+        assertFalse(checkNotNull(ui.detail).canManage)
+        assertFalse(confirm())
+        assertFalse(ui.writing)
+    }
+
+    @Test
     fun rejectedDeletionKeepsTheWorkflowRulesAndCommandAvailable() = workflowTest {
         val rule = openRule()
         service.deleteFlow = { throw httpError(409) }
-        act { model.deleteWorkflow(workflowId) }
+        act { model.deleteWorkflow(workflowId, "Release review") }
         assertNull(ui.deletedId)
         assertEquals(workflowId, ui.detail?.id)
         assertEquals(WorkflowWriteFailure.Conflict, ui.issue?.failure)

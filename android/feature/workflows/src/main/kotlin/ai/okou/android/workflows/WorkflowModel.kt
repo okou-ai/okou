@@ -1555,8 +1555,11 @@ class WorkflowModel(
         }
     }
 
-    internal fun deleteWorkflow(id: String): Boolean {
-        if (selected != id || mutable.value.editing != null) return false
+    internal fun deleteWorkflow(id: String, reviewedTitle: String): Boolean {
+        val state = mutable.value
+        val detail = state.detail ?: return false
+        if (selected != id || state.editing != null) return false
+        if (workflowDisplayTitle(detail.name, detail.displayName) != reviewedTitle) return false
         return mutate {
             operations.deleteWorkflow(id)
             currentCoroutineContext().ensureActive()

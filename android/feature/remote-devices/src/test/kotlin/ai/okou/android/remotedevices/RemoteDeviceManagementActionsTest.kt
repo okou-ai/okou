@@ -59,7 +59,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
 
         val (staleRead, replacementRead) = startInvalidatedRead(h)
 
-        val deleteResult = deleteAndRun(h, device.id)
+        val deleteResult = deleteAndRun(h, device)
 
         // Complete the stale pre-delete read after deletion finishes; it must not resurrect dev-1.
         runStep { staleRead.complete(listOf(device)) }
@@ -91,6 +91,44 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
+    fun deleteRequiresTheReviewedComputerNameAndCurrentManagementRights() = runHarness { h ->
+        val reviewed = ownedDevice()
+        openWith(h, reviewed)
+        val renamed = reviewed.copy(displayName = "Build Mac")
+        h.service.listDevicesHandler = { listOf(renamed) }
+        invalidateDevices(h)
+        assertEquals(Cancelled, deleteAndRun(h, reviewed))
+
+        h.service.listDevicesHandler = { listOf(renamed.copy(sharedWithMe = true)) }
+        invalidateDevices(h)
+        assertEquals(Cancelled, deleteAndRun(h, renamed))
+        assertTrue(h.service.deleteCalls.isEmpty())
+
+        h.service.listDevicesHandler = { listOf(renamed.copy(connections = emptyList())) }
+        invalidateDevices(h)
+        assertEquals(Succeeded, deleteAndRun(h, renamed))
+        assertEquals(listOf(reviewed.id), h.service.deleteCalls)
+    }
+
+    @Test
+    fun renameDuringASafeDeleteRetryCancelsTheNextAttempt() = runHarness { h ->
+        val device = ownedDevice()
+        openWith(h, device)
+        h.service.deleteHandler = { throw httpError(429, retryAfter = 9) }
+        var result: RemoteDeviceMutationResult? = null
+        runStep { h.model.deleteDevice(device.id, device.displayName) { result = it } }
+        assertTrue(device.id in h.ui.pendingDeleteDeviceIds)
+        h.service.listDevicesHandler = { listOf(device.copy(displayName = "Build Mac")) }
+        invalidateDevices(h)
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertEquals(Cancelled, result)
+        assertEquals(listOf(device.id), h.service.deleteCalls)
+        assertTrue(h.ui.pendingDeleteDeviceIds.isEmpty())
+        assertEquals("Build Mac", h.ui.deviceById(device.id)?.displayName)
+    }
+
+    @Test
     fun deleteDeviceHandles409RevocationPendingInlineWithoutRemovingDevice() = runHarness { h ->
         val device = ownedDevice()
         h.service.deleteHandler = {
@@ -98,7 +136,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         }
         openWith(h, device)
 
-        assertEquals(Failed(RevocationPending), deleteAndRun(h, device.id))
+        assertEquals(Failed(RevocationPending), deleteAndRun(h, device))
         assertEquals(device, h.ui.deviceById(device.id))
         assertTrue(h.ui.detailFeedback.isEmpty())
     }
@@ -179,7 +217,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         assertEquals(2, h.service.listCalls)
 
         h.service.deleteHandler = { throw httpError(404, message = "Not found") }
-        assertEquals(Failed(DeleteFailed), deleteAndRun(h, device.id))
+        assertEquals(Failed(DeleteFailed), deleteAndRun(h, device))
         assertEquals(3, h.service.listCalls)
 
         h.service.updateHandler = { _, _ -> throw httpError(404, message = "Not found") }
