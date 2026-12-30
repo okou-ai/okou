@@ -1627,30 +1627,81 @@ impl Pending {
                 wave
             };
 
+            struct PreparedWave {
+                files: Vec<native::BufferedFile>,
+                completed_parents: Vec<Arc<DeferredDir>>,
+                creation_mask: Option<Mode>,
+                #[cfg(target_os = "macos")]
+                sync_dirs: Vec<Arc<WriteDirectory>>,
+            }
+
             let open = open_dirs.clone();
-            let (files, completed_parents): (Vec<native::BufferedFile>, Vec<Arc<DeferredDir>>) =
-                native::run_change(move |cancelled| {
-                    let mut prepared = Vec::with_capacity(wave.len());
-                    let mut parents = Vec::new();
-                    for (file, bytes) in wave {
-                        let directory = match file.parent {
-                            FileParent::RootParent(directory) => directory,
-                            FileParent::Dir(parent) => {
-                                let directory = parent.materialize(cancelled, &open)?;
-                                parents.push(parent);
-                                directory
+            let PreparedWave {
+                files,
+                completed_parents,
+                creation_mask,
+                #[cfg(target_os = "macos")]
+                sync_dirs,
+            } = native::run_change(move |cancelled| {
+                let mut files = Vec::with_capacity(wave.len());
+                let mut completed_parents = Vec::new();
+                #[cfg(target_os = "macos")]
+                let mut new_mode_union = Mode::empty();
+                #[cfg(target_os = "macos")]
+                let mut probe_dir: Option<Arc<WriteDirectory>> = None;
+                #[cfg(target_os = "macos")]
+                let mut seen_dirs = HashSet::new();
+                #[cfg(target_os = "macos")]
+                let mut seen_devs = HashSet::new();
+                #[cfg(target_os = "macos")]
+                let mut sync_dirs = Vec::new();
+                for (file, bytes) in wave {
+                    let directory = match file.parent {
+                        FileParent::RootParent(directory) => directory,
+                        FileParent::Dir(parent) => {
+                            let directory = parent.materialize(cancelled, &open)?;
+                            completed_parents.push(parent);
+                            directory
+                        }
+                    };
+                    #[cfg(target_os = "macos")]
+                    {
+                        if file.existing.is_none() {
+                            new_mode_union |= file.attrs.mode;
+                            if probe_dir.is_none() {
+                                probe_dir = Some(directory.clone());
                             }
-                        };
-                        let dest = Destination {
-                            path: file.path,
-                            existing: file.existing,
-                            directory,
-                        };
-                        prepared.push((dest, file.attrs, bytes));
+                        }
+                        if seen_dirs.insert(Arc::as_ptr(&directory)) {
+                            let dev = directory.handle.metadata()?.dev();
+                            if seen_devs.insert(dev) {
+                                sync_dirs.push(directory.clone());
+                            }
+                        }
                     }
-                    Ok((prepared, parents))
+                    let dest = Destination {
+                        path: file.path,
+                        existing: file.existing,
+                        directory,
+                    };
+                    files.push((dest, file.attrs, bytes));
+                }
+                #[cfg(target_os = "macos")]
+                let creation_mask = match probe_dir {
+                    Some(dir) => Some(native::probe_creation_mask(&dir, new_mode_union)?),
+                    None => None,
+                };
+                #[cfg(not(target_os = "macos"))]
+                let creation_mask = None;
+                Ok(PreparedWave {
+                    files,
+                    completed_parents,
+                    creation_mask,
+                    #[cfg(target_os = "macos")]
+                    sync_dirs,
                 })
-                .await?;
+            })
+            .await?;
 
             // Group new Linux files for writeback. Charge the whole group against
             // the open-file budget, even while some of its syncs are still pending.
@@ -1680,7 +1731,9 @@ impl Pending {
                             let count = group_size.min(queue.len());
                             group.extend(queue.drain(..count));
                         }
-                        if let Err(error) = native::publish_group(group.drain(..), cancelled) {
+                        if let Err(error) =
+                            native::publish_group(group.drain(..), creation_mask, cancelled)
+                        {
                             queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
                             return Err(error);
                         }
@@ -1691,6 +1744,14 @@ impl Pending {
                 .await
                 .into_iter()
                 .collect::<files::Result<()>>()?;
+
+            // Flush each destination APFS/macOS volume once per wave before releasing
+            // pinned directory handles or acknowledging the commit.
+            #[cfg(target_os = "macos")]
+            if !sync_dirs.is_empty() {
+                native::run_change(move |cancelled| native::sync_volumes(sync_dirs, cancelled))
+                    .await?;
+            }
 
             if !completed_parents.is_empty() {
                 let open = open_dirs.clone();

@@ -240,6 +240,76 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> 
     Ok(())
 }
 
+enum PublishTarget<'a> {
+    Create,
+    Replace,
+    IfToken(&'a str),
+    #[cfg(not(target_os = "android"))]
+    IfVersion(&'a FileVersion),
+}
+
+fn publish_entry(
+    directory: Option<BorrowedFd<'_>>,
+    source: &Path,
+    file: &fs::File,
+    target: &Path,
+    mode: PublishTarget<'_>,
+) -> Result<()> {
+    let (dir, destination) = match directory {
+        Some(dir) => {
+            let name = target
+                .file_name()
+                .ok_or(Error::BadRequest("Expected a file name"))?;
+            (dir, Path::new(name))
+        }
+        None => (CWD, target),
+    };
+    if matches!(mode, PublishTarget::Create) {
+        rename_exclusive(dir, source, destination)?;
+        return Ok(());
+    }
+    let meta = match fs::symlink_metadata(target) {
+        Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
+        Ok(meta) if !meta.is_file() => {
+            return Err(Error::BadRequest("Destination is not a regular file"));
+        }
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => match mode {
+            PublishTarget::IfToken(_) => {
+                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+            }
+            #[cfg(not(target_os = "android"))]
+            PublishTarget::IfVersion(_) => {
+                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+            }
+            PublishTarget::Replace | PublishTarget::Create => {
+                rename_exclusive(dir, source, destination)?;
+                return Ok(());
+            }
+        },
+        Err(err) => return Err(err.into()),
+    };
+    preserve_access(target, file.as_fd(), &meta)?;
+    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    match mode {
+        PublishTarget::IfToken(expected) => match fs::symlink_metadata(target) {
+            Ok(current) if current.is_file() && FileVersion::from(&current).token() == expected => {
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+        },
+        #[cfg(not(target_os = "android"))]
+        PublishTarget::IfVersion(expected) => match fs::symlink_metadata(target) {
+            Ok(current) if current.is_file() && &FileVersion::from(&current) == expected => {}
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+        },
+        PublishTarget::Replace | PublishTarget::Create => {}
+    }
+    renameat(dir, source, dir, destination)?;
+    Ok(())
+}
+
 /// Both paths must already be resolved under the backend's live grant.
 pub fn publish(source: &Path, target: &Path, mode: WriteMode) -> Result<Option<String>> {
     use rustix::fs::{OFlags, openat};
@@ -257,53 +327,33 @@ pub(super) fn publish_in(
     target: &Path,
     mode: WriteMode,
 ) -> Result<Option<String>> {
-    let (dir, destination) = match directory {
-        Some(dir) => {
-            let name = target
-                .file_name()
-                .ok_or(Error::BadRequest("Expected a file name"))?;
-            (dir, Path::new(name))
-        }
-        None => (CWD, target),
+    let publish_mode = match &mode {
+        WriteMode::Create => PublishTarget::Create,
+        WriteMode::Replace => PublishTarget::Replace,
+        WriteMode::IfVersion(expected) => PublishTarget::IfToken(expected),
     };
+    publish_entry(directory, source, file, target, publish_mode)?;
     // Rename changes ctime. Always sample the published handle afterwards,
     // even if a competing writer has already taken over the destination name.
-    let committed = || {
-        file.metadata()
-            .ok()
-            .map(|meta| FileVersion::from(&meta).token())
+    Ok(file
+        .metadata()
+        .ok()
+        .map(|meta| FileVersion::from(&meta).token()))
+}
+
+/// Tree publication compares the pinned destination's `FileVersion` directly
+/// and skips post-rename version hashing when callers do not return an ETag.
+#[cfg(not(target_os = "android"))]
+pub(super) fn publish_tree(
+    directory: BorrowedFd<'_>,
+    source: &Path,
+    file: &fs::File,
+    target: &Path,
+    existing: Option<&FileVersion>,
+) -> Result<()> {
+    let publish_mode = match existing {
+        None => PublishTarget::Create,
+        Some(expected) => PublishTarget::IfVersion(expected),
     };
-    let create = || {
-        rename_exclusive(dir, source, destination)?;
-        Ok(committed())
-    };
-    if matches!(mode, WriteMode::Create) {
-        return create();
-    }
-    let meta = match fs::symlink_metadata(target) {
-        Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
-        Ok(meta) if !meta.is_file() => {
-            return Err(Error::BadRequest("Destination is not a regular file"));
-        }
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            if matches!(mode, WriteMode::IfVersion(_)) {
-                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-            }
-            return create();
-        }
-        Err(err) => return Err(err.into()),
-    };
-    preserve_access(target, file.as_fd(), &meta)?;
-    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
-    if let WriteMode::IfVersion(expected) = mode {
-        match fs::symlink_metadata(target) {
-            Ok(current) if current.is_file() && FileVersion::from(&current).token() == expected => {
-            }
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-        }
-    }
-    renameat(dir, source, dir, destination)?;
-    Ok(committed())
+    publish_entry(Some(directory), source, file, target, publish_mode)
 }
