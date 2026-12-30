@@ -1420,6 +1420,7 @@ fun ConversationRoute(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
+                        val viewportHeight = constraints.maxHeight
                         val emptyViewport =
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
@@ -1757,6 +1758,12 @@ fun ConversationRoute(
                                                     ) {
                                                         ConversationMessageRow(
                                                             entry,
+                                                            measureFromEnd = {
+                                                                position.replyHeightFromEnd(
+                                                                    index + 1,
+                                                                    viewportHeight,
+                                                                )
+                                                            },
                                                             artifacts = visibleArtifacts,
                                                             retryRejectedSend =
                                                                 if (
@@ -2118,6 +2125,21 @@ private fun LazyListState.restoreSharePosition(
         return
     }
     requestScrollToItem(position.index.coerceAtMost(rows.size), position.offset)
+}
+
+/** Read at measure time so a first-frame scroll request includes the saved offset. */
+internal fun LazyListState.replyHeightFromEnd(
+    itemIndex: Int,
+    viewportHeight: Int,
+): Int {
+    val first = firstVisibleItemIndex
+    // Coming from an older message exposes the top first. A negative offset instead pins
+    // the existing top during a resize (see keepReplyTop), so keep the measured suffix.
+    if (first > itemIndex && firstVisibleItemScrollOffset >= 0) return Int.MAX_VALUE
+    val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
+    // Grow half a screen at a time, keeping at least half a screen ahead.
+    val step = (viewportHeight / 2).coerceAtLeast(1)
+    return viewportHeight * 2 + offset / step * step
 }
 
 private fun LazyListState.keepReplyTop(key: String) {

@@ -1,0 +1,180 @@
+package ai.okou.android.chat
+
+import ai.okou.android.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.*
+import org.junit.Test
+
+internal class ConversationLongReplyTest : ContentComposeFixture() {
+    private val touch = testInputModeManager({ InputMode.Touch })
+
+    @Composable
+    private fun Timeline(
+        entry: ConversationMessage,
+        position: LazyListState,
+        highlight: ConversationFindHighlight? = null,
+        links: ConversationLinkActions? = null,
+    ) {
+        CompositionLocalProvider(LocalInputModeManager provides touch) {
+            BoxWithConstraints(Modifier.width(320.dp).height(280.dp)) {
+                val height = constraints.maxHeight
+                LazyColumn(state = position, reverseLayout = true) {
+                    item { Spacer(Modifier.height(16.dp)) }
+                    item(key = entry.key) {
+                        ConversationMessageRow(
+                            entry,
+                            findHighlight = highlight,
+                            links = links,
+                            measureFromEnd = { position.replyHeightFromEnd(1, height) },
+                        )
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun distantSectionsDoNotIncreaseInitialTablesOrMoveTheTail() {
+        var sections by mutableIntStateOf(4)
+        compose.setOkouContent {
+            key(sections) {
+                Timeline(
+                    ConversationMessage(testReply(mixedReply(sections))),
+                    rememberLazyListState(),
+                )
+            }
+        }
+        fun tables() = compose.onAllNodesWithTag("conversation_table").fetchSemanticsNodes().size
+        val end = text("End of reply")
+        val bounds = end.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val visibleTables = tables()
+        assertTrue(visibleTables in 1 until sections)
+        onIdle { sections = 14 }
+        assertEquals(bounds, end.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertEquals(visibleTables, tables())
+        text("Item 14.0").assertDoesNotExist()
+    }
+
+    @Test
+    fun scrollingRevealsEarlierTablesAndReopeningRestoresTheSameCellAndOffset() {
+        val entry = ConversationMessage(testReply(mixedReply(6)))
+        var position by mutableStateOf(LazyListState())
+        compose.setOkouContent { key(position) { Timeline(entry, position) } }
+        val cell = text("Item 3.5")
+        cell.assertDoesNotExist()
+        for (step in 1..12) {
+            onIdle { position.dispatchRawDelta(position.layoutInfo.viewportSize.height * .65f) }
+            if (cell.isDisplayed()) break
+        }
+        val bounds = cell.assertIsDisplayed().getUnclippedBoundsInRoot()
+        onIdle {
+            position =
+                LazyListState(position.firstVisibleItemIndex, position.firstVisibleItemScrollOffset)
+        }
+        assertEquals(bounds, cell.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun arrivingFromAnOlderMessageExposesTheStartAndKeepsLinksInteractive() {
+        val entry =
+            ConversationMessage(testReply("[Read more](https://example.org)\n\n" + mixedReply(6)))
+        val position = LazyListState(2)
+        var opened = false
+        val links = testLinkActions { _, _ -> opened = true }
+        compose.setOkouContent { Timeline(entry, position, links = links) }
+        val link = text("Read more").assertIsDisplayed()
+        val point = link.textLayoutResult().getBoundingBox(1).center
+        link.performTouchInput { click(point) }
+        onIdle { assertTrue(opened) }
+    }
+
+    @Test
+    fun keepingTheReplyTopDuringResizeDoesNotRevealDistantBlocks() {
+        val entry = ConversationMessage(testReply(mixedReply(6)))
+        val position = LazyListState(1, 32)
+        compose.setOkouContent { Timeline(entry, position) }
+        val cell = text("Item 1.5")
+        val before = cell.assertIsDisplayed().getUnclippedBoundsInRoot()
+        onIdle {
+            val reply = position.layoutInfo.visibleItemsInfo.single { it.key == entry.key }
+            position.requestScrollToItem(reply.index + 1, -(reply.offset + reply.size))
+        }
+        assertEquals(before, cell.assertIsDisplayed().getUnclippedBoundsInRoot())
+        text("Item 6.0").assertDoesNotExist()
+    }
+
+    @Test
+    fun findCanRevealAnInitiallyDistantBlock() {
+        val entry = ConversationMessage(testReply(mixedReply(6)))
+        var highlight by mutableStateOf<ConversationFindHighlight?>(null)
+        var revealed = false
+        compose.setOkouContent { Timeline(entry, rememberLazyListState(), highlight) }
+        val first = text("Section 6.", substring = true)
+        first.assertDoesNotExist()
+        onIdle {
+            highlight =
+                ConversationFindHighlight(
+                    ConversationFindTarget(entry.key, "0"),
+                    { revealed = it.isAttached },
+                )
+        }
+        first.assertExists()
+        waitIdle { revealed }
+    }
+
+    @Test
+    fun appendingBlocksDoesNotResetHorizontalTableScroll() {
+        val wide = "W".repeat(120)
+        var body by mutableStateOf("| $wide | $wide | $wide | Last |\n| --- | --- | --- | --- |")
+        compose.setOkouContent {
+            Timeline(
+                ConversationMessage(testReply(body, streaming = true)),
+                rememberLazyListState(),
+            )
+        }
+        val last = text("Last")
+        last.assertIsNotDisplayed()
+        last.performScrollTo().assertIsDisplayed()
+        onIdle { body += "\n\nFirst\n\nSecond\n\nThird" }
+        waitExists(hasText("Third"))
+        last.assertIsDisplayed()
+    }
+
+    @Test
+    fun followingAStreamingReplyKeepsNewBlocksAtTheEnd() {
+        val initial = mixedReply(4)
+        var body by mutableStateOf(initial)
+        compose.setOkouContent {
+            Timeline(
+                ConversationMessage(testReply(body, streaming = true)),
+                rememberLazyListState(),
+            )
+        }
+        text("End of reply").assertIsDisplayed()
+        onIdle { body += "\n\nNew paragraph" }
+        waitExists(hasText("New paragraph"))
+        text("New paragraph").assertIsDisplayed()
+        text("Item 4.0").assertDoesNotExist()
+    }
+
+    private fun mixedReply(sections: Int): String = buildString {
+        for (section in sections downTo 1) {
+            append("Section $section. A paragraph above code and a table.\n\n")
+            append("```text\nvalue = $section\n```\n\n")
+            append("| Key | Region | Count | Cost |\n| --- | --- | ---: | ---: |\n")
+            repeat(8) { row ->
+                append("| Item $section.$row | North | ${section * row} | $row.50 |\n")
+            }
+            append("\n")
+        }
+        append("End of reply")
+    }
+}

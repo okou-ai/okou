@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -61,6 +64,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -254,24 +259,83 @@ fun MarkdownBlocks(
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
     proseStartInset: Dp = 0.dp,
+    measureFromEnd: (() -> Int)? = null,
 ) {
     val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
     MarkdownFootnoteHost(notes, htmlBlockScope, links != null, embeds.renderImage) {
-        MarkdownBlockColumn(
-            blocks,
-            style,
-            focusPrefix,
-            modifier,
-            embeds,
-            highlights,
-            links,
-            compactReply,
-            path = "",
-            code,
-            parentHighlighted,
-            htmlBlockScope,
-            proseStartInset,
-        )
+        MarkdownLayout(blocks.size, modifier, measureFromEnd) { indices, columnModifier ->
+            MarkdownBlockColumn(
+                blocks,
+                style,
+                focusPrefix,
+                columnModifier,
+                embeds,
+                highlights,
+                links,
+                compactReply,
+                path = "",
+                code,
+                parentHighlighted,
+                htmlBlockScope,
+                proseStartInset,
+                indices,
+            )
+        }
+    }
+}
+
+// Keep short replies on a single Column. Group adjacent blocks to amortize subcomposition
+// for prose while keeping tables, code, and nested lists intact.
+private const val BlocksPerColumn = 3
+
+private class MeasuredColumns {
+    var first = Int.MAX_VALUE
+}
+
+@Composable
+private fun MarkdownLayout(
+    count: Int,
+    modifier: Modifier,
+    measureFromEnd: (() -> Int)?,
+    column: @Composable (IntRange, Modifier) -> Unit,
+) {
+    // Keep a stream on the same layout path as it grows so a visible table retains its scroll.
+    if (measureFromEnd == null || remember { count <= BlocksPerColumn }) {
+        column(0 until count, modifier)
+        return
+    }
+    // The reverse timeline anchors the bottom edge. Only add columns above the measured
+    // suffix while this row is mounted, so scrolling back never drops focus or selection.
+    val measured = remember { MeasuredColumns() }
+    val demand = remember(measureFromEnd) { derivedStateOf(measureFromEnd) }
+    SubcomposeLayout(modifier) { constraints ->
+        val required = demand.value
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val columns = mutableListOf<Placeable>()
+        var height = 0
+        var width = 0
+        for (group in (count - 1) / BlocksPerColumn downTo 0) {
+            if (group < measured.first && height >= required) break
+            val start = group * BlocksPerColumn
+            val placeable =
+                subcompose(group) {
+                        column(start until minOf(count, start + BlocksPerColumn), Modifier)
+                    }
+                    .single()
+                    .measure(childConstraints)
+            columns.add(placeable)
+            measured.first = minOf(measured.first, group)
+            height += placeable.height
+            width = maxOf(width, placeable.width)
+        }
+        layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
+            var top = 0
+            for (index in columns.indices.reversed()) {
+                val child = columns[index]
+                child.placeRelative(0, top)
+                top += child.height
+            }
+        }
     }
 }
 
@@ -354,6 +418,7 @@ private fun MarkdownBlockColumn(
     parentHighlighted: Boolean,
     htmlBlockScope: String,
     proseStartInset: Dp = 0.dp,
+    indices: IntRange = blocks.indices,
 ) {
     val showMedia = embeds.renderMedia != null
     val showCards = embeds.renderCard != null && !compactReply
@@ -363,7 +428,8 @@ private fun MarkdownBlockColumn(
     val okouColors = LocalOkouColors.current
     val density = LocalDensity.current
     Column(modifier) {
-        for ((index, block) in blocks.withIndex()) {
+        for (index in indices) {
+            val block = blocks[index]
             val previous = blocks.getOrNull(index - 1)
             val previousEndsWithCard =
                 previous?.endsWithVisibleCard(showCards) == true &&

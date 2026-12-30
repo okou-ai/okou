@@ -161,6 +161,7 @@ fun ConversationMessageRow(
     avatarInset: Dp = 0.dp,
     optionsText: OptionsText? = null,
     externalActions: ConversationExternalActions? = null,
+    measureFromEnd: (() -> Int)? = null,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -283,6 +284,7 @@ fun ConversationMessageRow(
                                 artifacts = if (last) turnArtifacts else null,
                                 artifactTurnKey = entry.key,
                                 earlier = if (last) entry.work else emptyList(),
+                                measureFromEnd = if (last) measureFromEnd else null,
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
                                 code = codeActions,
@@ -619,6 +621,7 @@ private fun MessageBody(
     artifacts: ConversationArtifactPresentation? = null,
     artifactTurnKey: String = message.id,
     earlier: List<HistoryMessage> = emptyList(),
+    measureFromEnd: (() -> Int)? = null,
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,
@@ -640,6 +643,7 @@ private fun MessageBody(
     val sourceFocus = artifacts?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
     val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
+    val cardRestore = artifactCardFocusTurn(artifacts?.restoreKey) == artifactTurnKey
     val selectionState = remember(message.id) { SelectionState() }
     val userProse = message.role == HistoryRole.User && message.trigger?.singleLine != true
     val userLinks =
@@ -665,6 +669,23 @@ private fun MessageBody(
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    // Select All and quote ranges need every selectable in the message. Likewise a Find
+    // result or returning focus can address any original block, including a nested one.
+    val markdownHeight = measureFromEnd?.let { viewport ->
+        {
+            if (
+                findHighlight != null ||
+                    imageRestore ||
+                    linkRestore ||
+                    cardRestore ||
+                    codeRestore != null ||
+                    keyboardMode ||
+                    selectionState.selectedTexts.isNotEmpty()
+            )
+                Int.MAX_VALUE
+            else viewport()
+        }
+    }
     var restoredReplyFocus by remember { mutableStateOf(false) }
     val restoreCodeReply: () -> Unit = {
         if (code != null && codeRestore != null && (!keyboardMode || replyFocus.requestFocus())) {
@@ -731,7 +752,7 @@ private fun MessageBody(
             layoutCurrent &&
             actions.canOpenPreview &&
             actions.hasInlineImages &&
-            artifactCardFocusTurn(actions.restoreKey) == artifactTurnKey &&
+            cardRestore &&
             group.cards.none {
                 it.turnFocusKey(artifactTurnKey) == actions.restoreKey
             }
@@ -894,6 +915,7 @@ private fun MessageBody(
                                     restoreLinkReply = restoreLinkReply,
                                     proseStartInset = proseStartInset,
                                     externalActions = externalActions,
+                                    measureFromEnd = markdownHeight,
                                 )
                             } else
                                 Text(block.text, proseModifier, style = style, color = foreground)

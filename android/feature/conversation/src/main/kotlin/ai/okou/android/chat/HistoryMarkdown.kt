@@ -302,6 +302,7 @@ class ReplyMarkdown(
         restoreLinkReply: (() -> Unit)?,
         proseStartInset: Dp = 0.dp,
         externalActions: ConversationExternalActions? = null,
+        measureFromEnd: (() -> Int)? = null,
     ) =
         key(messageId) {
             val blocks = parsed[index]
@@ -335,6 +336,7 @@ class ReplyMarkdown(
                 proseStartInset = proseStartInset,
                 wholeHighlight = whole,
                 externalActions = externalActions,
+                measureFromEnd = measureFromEnd,
             )
         }
 }
@@ -743,6 +745,7 @@ fun HistoryMarkdownBlocks(
     proseStartInset: Dp = 0.dp,
     wholeHighlight: ConversationFindHighlight? = null,
     externalActions: ConversationExternalActions? = null,
+    measureFromEnd: (() -> Int)? = null,
 ) {
     val imageLabel = stringResource(MediaR.string.artifact_image)
     val currentExternalActions by rememberUpdatedState(externalActions)
@@ -825,6 +828,7 @@ fun HistoryMarkdownBlocks(
         parentHighlighted = parentHighlighted,
         htmlBlockScope = htmlBlockScope,
         proseStartInset = proseStartInset,
+        measureFromEnd = measureFromEnd,
     )
 }
 
