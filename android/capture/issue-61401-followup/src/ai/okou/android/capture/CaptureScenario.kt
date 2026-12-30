@@ -6,6 +6,8 @@ import ai.okou.android.preferences.MemberLocale
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.os.LocaleList
+import android.view.KeyEvent
+import android.view.ViewTreeObserver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,26 +95,38 @@ class CaptureScenario {
             ScreenCapture.takeScreenshot("narrow.png")
             return
         }
-        val expandedLeft = editor(enabled = true).visibleBounds.left
         close()
         if (typing) {
-            val compactLeft = editor(enabled = true).visibleBounds.left
-            val middle = (compactLeft + expandedLeft) / 2
-            check(expandedLeft < compactLeft)
-            ScreenCapture.recordVideo("typing.mp4", animationDurationScale = 15f) {
-                editor(enabled = true).click()
-                awaitIme(scenario, true)
-                // Inject the first character once the moving editor crosses the midpoint.
-                device.assertEventually("Editor has not started opening") {
-                    val field =
-                        instrumentation.uiAutomation.findFocus(
-                            android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT,
-                        )
-                    val rect = android.graphics.Rect()
-                    field?.getBoundsInScreen(rect)
-                    field?.isEditable == true && !rect.isEmpty && rect.left <= middle
+            val scale = 15f
+            ScreenCapture.recordVideo("typing.mp4", animationDurationScale = scale) {
+                val target = editor(enabled = true)
+                scenario.onActivity { activity ->
+                    val decor = activity.window.decorView
+                    // UI Automator waits for the window to settle. Instead, schedule a hardware
+                    // key halfway through the slowed tween from the editor's first focused draw.
+                    val listener =
+                        object : ViewTreeObserver.OnPreDrawListener {
+                            override fun onPreDraw(): Boolean {
+                                if (decor.findFocus()?.onCheckIsTextEditor() != true) return true
+                                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                                decor.postOnAnimationDelayed(
+                                    {
+                                        activity.dispatchKeyEvent(
+                                            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_7),
+                                        )
+                                        activity.dispatchKeyEvent(
+                                            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_7),
+                                        )
+                                    },
+                                    (110 * scale).toLong(),
+                                )
+                                return true
+                            }
+                        }
+                    decor.viewTreeObserver.addOnPreDrawListener(listener)
                 }
-                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_7)
+                target.click()
+                awaitIme(scenario, true)
                 editor(enabled = true, requireFocus = true, expectedText = "7")
                 device.assertGone(use)
                 check(fixture.inputs.isEmpty())
