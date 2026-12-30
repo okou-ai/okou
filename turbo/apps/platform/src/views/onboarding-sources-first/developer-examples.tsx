@@ -21,13 +21,14 @@ import {
 import { CopyExample } from "./developer-guide-parts.tsx";
 import { ClientMark } from "./developer-guide-visual.tsx";
 
-const examples = {
+const taskExamples = {
   remote: ["agents", "build", "disk"],
   github: ["reviews", "checks"],
   slack: ["mentions", "actions"],
   vercel: ["deploy", "previewBuild"],
 } as const;
-type Example = (typeof examples)[keyof typeof examples][number];
+type DeveloperTaskExample =
+  (typeof taskExamples)[keyof typeof taskExamples][number];
 
 const sources = {
   agents: "Claude Code · pnpm test",
@@ -56,7 +57,7 @@ export function TaskExamples({
   const select = useSet(selectTask$);
   const choose = useSet(chooseDeveloperTarget$);
   const preview = useGet(showingTaskPreview$);
-  const options = examples[app ?? "remote"];
+  const options = taskExamples[app ?? "remote"];
   const active =
     options.find((key) => {
       return key === selected;
@@ -166,7 +167,7 @@ function ExampleResult({
   readonly name: string;
   readonly icon: ReactNode;
   readonly app?: DeveloperApp;
-  readonly active: Example;
+  readonly active: DeveloperTaskExample;
   readonly prompt: string;
 }) {
   const { t } = useTranslation();
