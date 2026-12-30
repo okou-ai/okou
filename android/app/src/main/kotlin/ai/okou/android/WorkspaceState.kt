@@ -194,7 +194,6 @@ internal class WorkspaceChromeState(
     val conversations: ConversationUiState,
     val forYouPages: ForYouPageState,
     val listPositions: List<LazyListState>,
-    val settingsPosition: ScrollState,
     val developerOptionsPosition: ScrollState,
     val workflowPageState: WorkspacePageState,
     val workflowDirectoryPosition: LazyListState,
@@ -764,7 +763,6 @@ internal fun rememberWorkspaceState(
     val savedCodeVisit = rememberConversationCodeVisit()
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
-    val settingsPosition = rememberScrollState()
     val developerOptionsPosition = rememberScrollState()
     val conversations = rememberConversationUiState()
 
@@ -845,7 +843,6 @@ internal fun rememberWorkspaceState(
                 conversations = conversations,
                 forYouPages = forYouPages,
                 listPositions = listPositions,
-                settingsPosition = settingsPosition,
                 developerOptionsPosition = developerOptionsPosition,
                 workflowPageState = workflowPageState,
                 workflowDirectoryPosition = workflowDirectoryPosition,
