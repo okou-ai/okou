@@ -79,7 +79,8 @@ export function createRunCancellationState(
             lte(lastThreadRunMeta.completedAt, new Date(at)),
           ),
         );
-      return terminal?.eventType === "run.completed"
+      return terminal?.eventType === "run.completed" ||
+        terminal?.eventType === "run.failed"
         ? { ...identity, state: "present", mode: null }
         : gone;
     }
