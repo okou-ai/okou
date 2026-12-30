@@ -100,7 +100,7 @@ def _pick_owners(entry):
     return real if real else synthesized
 
 
-def load_mapping(mapping_path):
+def load_mapping(mapping_path, method_classes):
     if mapping_path is None:
         return None
     path = Path(mapping_path)
@@ -175,7 +175,11 @@ def load_mapping(mapping_path):
                 match = MAPPING_CLASS.match(stripped)
                 if match:
                     current_orig, current_obf = match.groups()
+                    # Any class can be a parameter of an overload. Only the selected
+                    # declaring classes need method indexes and inline frame parsing.
                     obf_to_orig[current_obf] = current_orig
+                    if current_obf not in method_classes:
+                        current_obf = None
                 else:
                     current_orig = None
                     current_obf = None
@@ -319,8 +323,8 @@ def _format_owners(candidates, obf_class, method_name, param_count, app_prefix="
     return f"{' | '.join(shown)}{suffix} ({obf_class}.{method_name}, {param_count} params)"
 
 
-def resolve_method(dex, method_idx, mapping, *, app_prefix=""):
-    class_desc, method_name, param_descs, ret_desc = dex.method_info(method_idx)
+def resolve_method(method, mapping, *, app_prefix=""):
+    class_desc, method_name, param_descs, ret_desc = method
     obf_class = descriptor_to_java(class_desc)
     if mapping is None:
         return [f"{obf_class}.{method_name}"], f"{obf_class}.{method_name} ({len(param_descs)} params)"
@@ -354,15 +358,11 @@ def is_app_owned(names, prefix):
 def check_package(package_path, mapping_path=None, *, app_prefix=APP_PACKAGE_PREFIX):
     package = Path(package_path)
     dex_pattern = r"base/dex/classes\d*\.dex" if package.suffix == ".aab" else r"classes\d*\.dex"
-    mapping = load_mapping(mapping_path) if mapping_path else None
-    effective_prefix = app_prefix if mapping is not None else ""
-
     total_methods = 0
     dex_count = 0
     max_insns = None
     max_regs = None
-    failures = []
-    warnings = []
+    candidates = []
 
     with zipfile.ZipFile(package) as archive:
         dex_names = sorted(name for name in archive.namelist() if re.fullmatch(dex_pattern, name))
@@ -374,34 +374,42 @@ def check_package(package_path, mapping_path=None, *, app_prefix=APP_PACKAGE_PRE
             for method_idx, regs, _, outs, insns in dex.iter_code_methods():
                 total_methods += 1
                 if max_insns is None or insns > max_insns[0]:
-                    max_insns = (insns, regs, outs, dex, method_idx)
+                    max_insns = (insns, dex.method_info(method_idx))
                 if max_regs is None or regs > max_regs[0]:
-                    max_regs = (regs, insns, outs, dex, method_idx)
-                if insns <= ART_HUGE_METHOD_INSNS and regs <= DEX_8BIT_REGISTER_LIMIT:
-                    continue
-                resolved, label = resolve_method(dex, method_idx, mapping, app_prefix=effective_prefix)
-                if not is_app_owned(resolved, effective_prefix):
-                    continue
-                if insns >= ART_PATHOLOGICAL_INSNS:
-                    failures.append(
-                        f"{name}: {label} has {insns} code units "
-                        f"(>= ART pathological limit {ART_PATHOLOGICAL_INSNS}, regs={regs}, outs={outs})"
-                    )
-                else:
-                    reasons = []
-                    if insns > ART_HUGE_METHOD_INSNS:
-                        reasons.append(f"insns={insns} > {ART_HUGE_METHOD_INSNS}")
-                    if regs > DEX_8BIT_REGISTER_LIMIT:
-                        reasons.append(f"regs={regs} > {DEX_8BIT_REGISTER_LIMIT}")
-                    warnings.append(
-                        f"{name}: {label} ({', '.join(reasons)}, insns={insns}, regs={regs}, outs={outs})"
-                    )
+                    max_regs = (regs, dex.method_info(method_idx))
+                if insns > ART_HUGE_METHOD_INSNS or regs > DEX_8BIT_REGISTER_LIMIT:
+                    candidates.append((dex.method_info(method_idx), name, insns, regs, outs))
 
     if total_methods == 0:
         raise ValueError(f"No compiled DEX methods found in {package.name}")
 
-    _, max_insns_label = resolve_method(max_insns[3], max_insns[4], mapping, app_prefix=effective_prefix)
-    _, max_regs_label = resolve_method(max_regs[3], max_regs[4], mapping, app_prefix=effective_prefix)
+    method_classes = {descriptor_to_java(method[0]) for method, *_ in candidates}
+    method_classes.update(descriptor_to_java(method[0]) for _, method in (max_insns, max_regs))
+    mapping = load_mapping(mapping_path, method_classes)
+    effective_prefix = app_prefix if mapping is not None else ""
+    failures = []
+    warnings = []
+    for method, name, insns, regs, outs in candidates:
+        resolved, label = resolve_method(method, mapping, app_prefix=effective_prefix)
+        if not is_app_owned(resolved, effective_prefix):
+            continue
+        if insns >= ART_PATHOLOGICAL_INSNS:
+            failures.append(
+                f"{name}: {label} has {insns} code units "
+                f"(>= ART pathological limit {ART_PATHOLOGICAL_INSNS}, regs={regs}, outs={outs})"
+            )
+        else:
+            reasons = []
+            if insns > ART_HUGE_METHOD_INSNS:
+                reasons.append(f"insns={insns} > {ART_HUGE_METHOD_INSNS}")
+            if regs > DEX_8BIT_REGISTER_LIMIT:
+                reasons.append(f"regs={regs} > {DEX_8BIT_REGISTER_LIMIT}")
+            warnings.append(
+                f"{name}: {label} ({', '.join(reasons)}, insns={insns}, regs={regs}, outs={outs})"
+            )
+
+    _, max_insns_label = resolve_method(max_insns[1], mapping, app_prefix=effective_prefix)
+    _, max_regs_label = resolve_method(max_regs[1], mapping, app_prefix=effective_prefix)
     print(
         f"Checked {total_methods} DEX methods across {dex_count} DEX file(s) in {package.name}: "
         f"max insns={max_insns[0]} ({max_insns_label}), "
