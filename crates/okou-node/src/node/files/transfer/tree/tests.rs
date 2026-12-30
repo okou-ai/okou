@@ -83,6 +83,42 @@ async fn a_recreated_root_cannot_receive_children_from_the_original_transfer() {
 }
 
 #[tokio::test]
+async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    fs::create_dir(&root).unwrap();
+    for name in ["a", "b"] {
+        let file = fs::File::create(root.join(name)).unwrap();
+        file.set_len(3).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1710000000, 12))
+            .unwrap();
+    }
+    let dest = Target::pin(root.clone()).await.unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(&mut peer, &[dir()]).await.unwrap();
+        let _: Requests = frame::read_json(&mut peer).await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMITTED
+        );
+
+        // Both child paths still resolve to the same files through the new link.
+        fs::rename(&root, tmp.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink("moved", &root).unwrap();
+        let entries = [file("a"), json!({"sameAttrs":["b",3]}), json!("leave")];
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["code"], "transfer_failed");
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
+    );
+}
+
+#[tokio::test]
 async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old_file() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("target");
@@ -1332,6 +1368,35 @@ async fn long_link_targets_split_an_offer_at_the_frame_limit() {
 }
 
 #[tokio::test]
+async fn a_file_split_at_the_json_byte_limit_starts_with_full_attributes() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&dst).unwrap();
+    // Escaping the quotes pushes the array over 64 KiB before 256 entries.
+    for i in 0..200 {
+        let name = format!("{i}{}", "\"".repeat(180));
+        let file = fs::File::create(src.join(&name)).unwrap();
+        file.set_len(1).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_nanos(123_456_789))
+            .unwrap();
+        fs::hard_link(src.join(&name), dst.join(&name)).unwrap();
+    }
+    let (sender, receiver) = duplex(4096);
+    let dest = Target::pin(dst).await.unwrap();
+    let (sent, received) = tokio::join!(
+        send::tree(sender, src),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
+    );
+    for stats in [sent.unwrap(), received.unwrap()] {
+        assert_eq!((stats.manifest_frames, stats.skipped), (2, 200));
+    }
+}
+
+#[tokio::test]
 async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
     for entries in [
         vec![json!({"file":["",[1,2,3]]})],
@@ -1406,25 +1471,35 @@ async fn macos_rejects_equivalent_names_across_batches() {
 async fn skip_checks_the_destination_again_at_commit() {
     let temp = tempfile::tempdir().unwrap();
     let target = temp.path().join("target");
-    fs::write(&target, b"old").unwrap();
-    fs::File::open(&target)
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1710000000, 12))
-        .unwrap();
-    let (mut peer, io) = duplex(1024);
-    let send = async {
-        frame::write_json(&mut peer, &vec![file("")]).await.unwrap();
-        let decisions: Value = frame::read_json(&mut peer).await.unwrap();
-        assert_eq!(decisions, json!({"copy":[],"compare":[]}));
-        fs::write(&target, b"other").unwrap();
-        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
-        let receipt: Value = frame::read_json(&mut peer).await.unwrap();
-        assert_eq!(receipt["failed"]["partial"], true);
-    };
-    let dest = Target::pin(target.clone()).await.unwrap();
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
-    assert!(matches!(result,Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")));
-    assert_eq!(fs::read(target).unwrap(), b"other");
+    for (root, entries) in [
+        (target.clone(), vec![file("")]),
+        (
+            temp.path().to_owned(),
+            vec![dir(), file("target"), json!("leave")],
+        ),
+    ] {
+        fs::write(&target, b"old").unwrap();
+        fs::File::open(&target)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1710000000, 12))
+            .unwrap();
+        let (mut peer, io) = duplex(1024);
+        let send = async {
+            frame::write_json(&mut peer, &entries).await.unwrap();
+            let decisions: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(decisions, json!({"copy":[],"compare":[]}));
+            fs::write(&target, b"other").unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            let receipt: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(receipt["failed"]["partial"], true);
+        };
+        let dest = Target::pin(root).await.unwrap();
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
+        assert!(
+            matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"other");
+    }
 }
 
 #[tokio::test]
@@ -1584,7 +1659,7 @@ async fn compared_files_copy_from_the_start_for_raw_and_packed_batches() {
 
 #[tokio::test]
 async fn unchanged_large_files_share_a_window_across_frames() {
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::time::{Duration, UNIX_EPOCH};
 
     let temp = tempfile::tempdir().unwrap();
@@ -1603,6 +1678,8 @@ async fn unchanged_large_files_share_a_window_across_frames() {
                 .unwrap();
         }
     }
+    // A precise metadata match needs no read permission on a nonempty source.
+    fs::set_permissions(src.join("big"), fs::Permissions::from_mode(0o200)).unwrap();
     let (sender, receiver) = duplex(128);
     let dest = Target::pin(dst).await.unwrap();
     let (sent, received) = tokio::join!(

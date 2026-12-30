@@ -18,7 +18,7 @@ use std::{
 use tokio_util::io::{InspectReader, InspectWriter};
 
 use super::block::{self, MAX_BYTES};
-use super::{Error, Native, Offer, TransferError, native, stream};
+use super::{Error, FileVersion, Native, Offer, TransferError, native, stream, verify_version};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
     files::{self, Conflict},
@@ -182,8 +182,17 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
-fn check_location(path: &Path, handle: &fs::File) -> files::Result<()> {
-    native::check_location(&fs::symlink_metadata(path)?, handle)
+fn verify_entry(path: &Path, before: impl Into<FileVersion>) -> files::Result<()> {
+    use rustix::fs::{AtFlags, CWD, statat};
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn check_location(path: &Path, handle: &fs::File) -> files::Result<fs::Metadata> {
+    let current = fs::symlink_metadata(path)?;
+    let pinned = handle.metadata()?;
+    native::check_location(&current, &pinned)?;
+    Ok(pinned)
 }
 
 fn root(path: &Path) -> files::Result<PathBuf> {

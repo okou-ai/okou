@@ -1195,10 +1195,12 @@ directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
 and close bottom-up as soon as their last operation finishes.
-The sender only keeps directory cursors for the current traversal and
-opens regular files as needed. Before reading a digest or file data,
-reopen without following a replacement link and verify the open file
-against the offered version.
+The sender keeps directory cursors for the current traversal. A nonempty
+regular file can be skipped by precise metadata even without read access.
+Probe reported zero lengths for EOF before offering the file. For every
+digest or copy, open without following a replacement link and verify the
+open file against the offered version before reading. A denied read fails
+the transfer.
 
 After upgrade the source streams depth-first arrays of up to 256 entries
 in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply

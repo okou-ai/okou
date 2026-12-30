@@ -7,6 +7,12 @@ pub(super) const MAX_HEADER_BYTES: usize = 64 * 1024;
 pub async fn read_json<T: DeserializeOwned>(
     reader: &mut (impl AsyncRead + Unpin),
 ) -> io::Result<T> {
+    Ok(serde_json::from_slice(&read_encoded_json(reader).await?)?)
+}
+
+pub(super) async fn read_encoded_json(
+    reader: &mut (impl AsyncRead + Unpin),
+) -> io::Result<Vec<u8>> {
     let len = reader.read_u32().await? as usize;
     if len > MAX_HEADER_BYTES {
         return Err(io::Error::new(
@@ -16,7 +22,7 @@ pub async fn read_json<T: DeserializeOwned>(
     }
     let mut bytes = vec![0; len];
     reader.read_exact(&mut bytes).await?;
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
 }
 
 pub async fn write_json(
@@ -24,6 +30,13 @@ pub async fn write_json(
     value: &impl Serialize,
 ) -> io::Result<()> {
     let bytes = serde_json::to_vec(value)?;
+    write_encoded_json(writer, &bytes).await
+}
+
+pub(super) async fn write_encoded_json(
+    writer: &mut (impl AsyncWrite + Unpin),
+    bytes: &[u8],
+) -> io::Result<()> {
     if bytes.len() > MAX_HEADER_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -31,7 +44,7 @@ pub async fn write_json(
         ));
     }
     writer.write_u32(bytes.len() as u32).await?;
-    writer.write_all(&bytes).await?;
+    writer.write_all(bytes).await?;
     writer.flush().await
 }
 

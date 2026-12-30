@@ -42,6 +42,21 @@ impl From<&fs::Metadata> for FileVersion {
     }
 }
 
+#[cfg(not(target_os = "android"))]
+impl From<&rustix::fs::Stat> for FileVersion {
+    fn from(meta: &rustix::fs::Stat) -> Self {
+        Self {
+            dev: meta.st_dev as _,
+            ino: meta.st_ino as _,
+            size: meta.st_size as u64,
+            mtime: meta.st_mtime,
+            mtime_ns: meta.st_mtime_nsec as _,
+            ctime: meta.st_ctime,
+            ctime_ns: meta.st_ctime_nsec as _,
+        }
+    }
+}
+
 impl FileVersion {
     pub fn token(&self) -> String {
         let digest = Sha256::new()
