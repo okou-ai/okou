@@ -224,6 +224,7 @@ fun ConversationRoute(
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
+    onRetryLoad: () -> Unit = model::retry,
     debugRunLinksEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     showReplyAvatars: Boolean = true,
@@ -1831,7 +1832,7 @@ fun ConversationRoute(
                                                     )
                                             firstReadFailed ->
                                                 ConversationLoadFailure(
-                                                    model::retry,
+                                                    onRetryLoad,
                                                     Modifier.height(emptyViewport),
                                                 )
                                             transcript != null && queue.isEmpty() ->

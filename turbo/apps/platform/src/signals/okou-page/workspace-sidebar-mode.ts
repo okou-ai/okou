@@ -1,9 +1,9 @@
 import { computed } from "ccstate";
-import { workspaceSidebarEnabled$ } from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 
-export const workspaceSidebar$ = computed((get) => {
-  return get(workspaceSidebarEnabled$) && !get(mobileChatViewport$);
+export const desktopWorkspaceMode$ = computed((get) => {
+  return get(workspaceModeEnabled$) && !get(mobileChatViewport$);
 });
 
 export const sidebarSections = [

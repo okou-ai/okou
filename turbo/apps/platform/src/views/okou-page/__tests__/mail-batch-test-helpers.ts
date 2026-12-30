@@ -28,7 +28,7 @@ export function batchMailPageFixture(
     featureSwitches: {
       [FeatureSwitchKey.GoogleOAuthRemediation]: false,
       // Closing a batch must end its lifetime in the teardown and recovery tests.
-      [FeatureSwitchKey.WorkspacePanelToggle]: false,
+      [FeatureSwitchKey.WorkspaceMode]: false,
     },
     auth: {
       user: { id: userId, fullName: "Test User" },

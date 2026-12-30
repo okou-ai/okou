@@ -147,6 +147,7 @@ internal data class WorkspaceInputs(
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
+    val retryStartup: () -> Unit = {},
 )
 
 @Stable
@@ -407,6 +408,9 @@ internal class WorkspaceState(
     var sessionStage by mutableStateOf(SessionStage.LoadingWorkspace)
     val workspaceReady: Boolean
         get() = sessionStage == SessionStage.Ready
+
+    val cachedStartupFailed: Boolean
+        get() = sessionStage == SessionStage.Unavailable && models.chats == null
 
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)

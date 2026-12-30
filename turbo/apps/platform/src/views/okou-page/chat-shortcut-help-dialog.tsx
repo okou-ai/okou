@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
 import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import type { RouteKey } from "../../signals/route-paths.ts";
 import {
@@ -295,12 +295,12 @@ function localizeShortcutSections(
   bindings: Shortcuts,
   {
     desktopChatList,
-    workspaceSidebar,
+    workspaceMode,
     canTogglePanel,
     hasCurrentChatLink,
   }: {
     desktopChatList: boolean;
-    workspaceSidebar: boolean;
+    workspaceMode: boolean;
     canTogglePanel: boolean;
     hasCurrentChatLink: boolean;
   },
@@ -325,7 +325,7 @@ function localizeShortcutSections(
         })
         .map((shortcut) => {
           const key =
-            shortcut.labelId === "searchWorkspace" && workspaceSidebar
+            shortcut.labelId === "searchWorkspace" && workspaceMode
               ? "searchSidebar"
               : shortcut.key;
           return {
@@ -350,12 +350,12 @@ export function ChatShortcutHelpDialog() {
   const hasCurrentChatLink = useGet(hasCurrentChatLink$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
   const desktopChatList = useGet(desktopChatList$);
-  const workspaceSidebar = useGet(workspaceSidebar$);
+  const workspaceMode = useGet(desktopWorkspaceMode$);
   const shortcutSections = () => {
     return localizeShortcutSections(
       shortcutSectionsForRoute(activeRoute),
       bindings,
-      { desktopChatList, workspaceSidebar, canTogglePanel, hasCurrentChatLink },
+      { desktopChatList, workspaceMode, canTogglePanel, hasCurrentChatLink },
     );
   };
 

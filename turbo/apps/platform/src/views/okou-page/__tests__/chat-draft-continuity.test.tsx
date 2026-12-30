@@ -560,7 +560,7 @@ async function splitWorkspace() {
   await setupPage({
     context,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}&pnl_pinned=1`,
   });
   const sideText = await screen.findByText("Draft for ❓");

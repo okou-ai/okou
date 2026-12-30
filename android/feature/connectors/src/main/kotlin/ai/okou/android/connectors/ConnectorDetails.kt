@@ -128,7 +128,6 @@ fun ConnectorDetails(
     wide: Boolean,
     announcements: PaneReadAnnouncements,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
     permissionsFocus: FocusRequester = remember { FocusRequester() },
     moreFocus: FocusRequester = remember { FocusRequester() },
@@ -149,7 +148,7 @@ fun ConnectorDetails(
     val hasAccountContent = accountContent != null
     val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
     val awaitingAction =
-        if (detail == null) detailFailure == null && startupRecovery == null
+        if (detail == null) detailFailure == null
         else hasMethod && !hasAccountContent && state.accounts.failure == null
     // Keep the initial deadline when the full card gives way to just the account action.
     val showSkeleton =
@@ -172,10 +171,8 @@ fun ConnectorDetails(
                 snackbar = detailSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
-                wide = wide,
                 inset = inset,
                 topPadding = topPadding,
-                startupRecovery = startupRecovery,
                 showSkeleton = entry == null && showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
@@ -440,10 +437,7 @@ fun ConnectorDetails(
         }
     }
     val earlyEmptyBody =
-        entry == null &&
-            panel != ConnectorPanel.Share &&
-            !confirmingDelete &&
-            (detailFailure != null || startupRecovery != null)
+        entry == null && panel != ConnectorPanel.Share && !confirmingDelete && detailFailure != null
     val paneSnackbar = detailSnackbar.takeIf {
         panel == null && renameEditor == null && !confirmingDelete
     }
@@ -495,10 +489,8 @@ fun ConnectorDetails(
                 snackbar = paneSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
-                wide = wide,
                 inset = inset,
                 topPadding = topPadding,
-                startupRecovery = startupRecovery,
                 showSkeleton = showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
@@ -1042,10 +1034,8 @@ private fun ConnectorDetailEmptyBody(
     snackbar: SnackbarHostState?,
     detailFailure: ConnectorReadFailure?,
     detailUnavailable: Boolean,
-    wide: Boolean,
     inset: androidx.compose.ui.unit.Dp,
     topPadding: androidx.compose.ui.unit.Dp,
-    startupRecovery: (@Composable () -> Unit)?,
     showSkeleton: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -1061,7 +1051,6 @@ private fun ConnectorDetailEmptyBody(
                     else pane.fillMaxHeight().padding(horizontal = inset),
                     failureTitle = R.string.connector_load_failed_title,
                 )
-            startupRecovery != null && !wide -> Box(body) { startupRecovery() }
             showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
         }
         if (snackbar != null) {
