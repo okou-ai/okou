@@ -343,6 +343,38 @@ describe("createIrohWasmDialer", () => {
     expect(conn.close).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a stale refusal when the last read settles just before link closure", async () => {
+    const frame = frameJson({
+      type: "error",
+      code: "publication_stale",
+      message: "Stale Thread publication",
+    });
+    let send!: (chunk: Uint8Array) => void;
+    const prefix = new Promise<Uint8Array>((resolve) => {
+      send = resolve;
+    });
+    let disconnect!: (reason: string) => void;
+    const closed = new Promise<string>((resolve) => {
+      disconnect = resolve;
+    });
+    const bi = makeMockBiStream([prefix, frame.slice(4)]);
+    const conn = connection({
+      ...bi.stream,
+      async writeBytes(chunk) {
+        await bi.stream.writeBytes(chunk);
+        // The payload is already available when the reader asks for it.
+        send(frame.slice(0, 4));
+        disconnect("iroh-wasm connection closed: peer_closed");
+      },
+    });
+    conn.waitClosed = () => {
+      return closed;
+    };
+    await expect(connectBrowser(conn)).resolves.toBe("publication_stale");
+    expect(bi.resetCodes).toEqual([0]);
+    expect(conn.close).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     {
       reply: "welcome",

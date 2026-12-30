@@ -290,6 +290,7 @@ function wrapBiStream(
       // A failed write can reset the receive half between fragments of OPEN.
       // Reading the removed half would turn the failure into a clean EOF.
       if (resetCause !== undefined) {
+        readFinished = true;
         controller.error(resetCause);
         return;
       }
@@ -345,10 +346,13 @@ function wrapBiStream(
       finish(error) {
         if (closed) return;
         resetCause = error;
-        if (readFinished) return;
-        readFinished = true;
-        // Closing keeps queued bytes. error() would discard a buffered reply.
-        input.close();
+        // A settled readChunk can still have its enqueue microtask pending.
+        // Drain it before closing the queue, without waiting for a blocked read.
+        queueMicrotask(() => {
+          if (closed || readFinished) return;
+          readFinished = true;
+          input.close();
+        });
       },
     },
     abort() {
