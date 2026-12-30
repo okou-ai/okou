@@ -1,7 +1,11 @@
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { RemoteDeviceSwitcher } from "./remote-device-switcher.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
-import { panelRouteParams$ } from "../../signals/route.ts";
+import {
+  isNodeTab,
+  type NodeTab,
+  panelRouteParams$,
+} from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import {
@@ -59,12 +63,7 @@ import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "../../signals/remote-device-directory.ts";
-import {
-  nodePanel,
-  isNodeTab,
-  remotePanel$,
-  type NodeTab,
-} from "../../signals/remote-node.ts";
+import { nodePanel, remotePanel$ } from "../../signals/remote-node.ts";
 import { ResourceDetails } from "./node-resources.tsx";
 import {
   DesktopMenu,

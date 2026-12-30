@@ -4063,6 +4063,37 @@ test("the standalone Agent requires host capability", async () => {
   expect(requests).toStrictEqual([]);
 });
 
+test.each(["Terminal", "Agent", "Desktop"])(
+  "opening %s in an unpinned device panel keeps it unpinned",
+  async (tab) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, false, true);
+    context.mocks.browser.matchMedia((query) => {
+      return query.includes("min-width");
+    });
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    context.mocks.browser.canvasRendering();
+    arrangeDesktop(
+      tab === "Desktop"
+        ? undefined
+        : { ids: [], requests: [], agent: tab === "Agent" },
+    );
+    await setupPage({
+      context,
+      path: `/?pnl_type=dashboard&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+    });
+    click(await findFastControl("tab", tab));
+    const params = new URLSearchParams(location.search);
+    expect(params.get("pnl_type")).toBe(tab.toLowerCase());
+    expect(params.has("pnl_pinned")).toBeFalsy();
+    await expect(
+      findFastControl("button", "Pin panel"),
+    ).resolves.toHaveAttribute("aria-pressed", "false");
+  },
+);
+
 test("the terminal keeps its selected shell across pages until unpinned", async () => {
   const connectionId = crypto.randomUUID();
   const shell = crypto.randomUUID();
@@ -4079,10 +4110,12 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await findFastControl("button", "Build Mac"));
+  const label = "Pin panel";
+  click(await findFastControl("button", label));
   click(await findFastControl("tab", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
-  const label = "Pin panel";
   const pin = await findFastControl("button", label);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
   input.focus();
   await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
   expect(pin).toHaveAttribute("aria-pressed", "true");

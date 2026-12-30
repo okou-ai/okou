@@ -665,9 +665,14 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
     within(panel()).findByRole("heading", { name: "Spare Mac" }),
   ).resolves.toBeInTheDocument();
   expect(query().get("pnl_type")).toBe("device");
+  click(await button("Pin panel"));
   click(await button("Build Mac"));
   expect(query().get("pnl_connectionId")).toBe(connectionId);
   expect(query().get("pnl_type")).toBe("dashboard");
+  expect(query().get("pnl_pinned")).toBe("1");
+  click(await button("Spare Mac"));
+  expect(query().get("pnl_type")).toBe("device");
+  expect(query().get("pnl_pinned")).toBe("1");
   expect(location.pathname).toBe(threadPath);
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
@@ -683,6 +688,22 @@ function pairedDevice(displayName: string, id: string): RemoteDeviceWireItem {
     connections: [{ id, kind: "desktop", displayName, lastSeenAt: null }],
   };
 }
+
+test("Device tabs keep the latest pin choice in both directions", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Build Mac"));
+  const pin = await button("Pin panel");
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  click(await findFastControl("tab", "Projects"));
+  expect(query().get("pnl_type")).toBe("project");
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+
+  click(pin);
+  click(await findFastControl("tab", "Build Mac · Dashboard"));
+  expect(query().get("pnl_type")).toBe("dashboard");
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  expect(query().get("pnl_pinned")).toBe("1");
+});
 
 test("Searching from a pinned dashboard switches computers without changing the chat or directory search", async () => {
   const user = userEvent.setup();
@@ -722,6 +743,9 @@ test("Searching from a pinned dashboard switches computers without changing the 
   expect(query().get("pnl_pinned")).toBe("1");
   expect(query().get("sb_search")).toBe("Build");
   expect(location.pathname).toBe(threadPath);
+  click(await button("Build Mac"));
+  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().get("pnl_pinned")).toBe("1");
 });
 
 test("The device arrow switches from Projects to a different dashboard and skips offline devices", async () => {
@@ -760,6 +784,7 @@ test("The device arrow switches from Projects to a different dashboard and skips
   ).resolves.toHaveAttribute("aria-selected", "true");
   expect(query().get("pnl_type")).toBe("dashboard");
   expect(query().has("pnl_projectId")).toBeFalsy();
+  expect(query().has("pnl_pinned")).toBeFalsy();
 });
 
 test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {

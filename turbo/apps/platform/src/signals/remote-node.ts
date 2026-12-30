@@ -6,7 +6,8 @@ import {
   panelSession$,
 } from "./chat-page/panel-location.ts";
 import {
-  panelRouteParams$,
+  isNodeTab,
+  type NodeTab,
   panelSearchParams$,
   updatePanelParams$,
   replacePanelParams$,
@@ -27,19 +28,6 @@ export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
   return connectionId && isNodeTab(type) ? { type, connectionId } : null;
 });
-export type NodeTab =
-  "dashboard" | "terminal" | "desktop" | "agent" | "project";
-
-export function isNodeTab(value: unknown): value is NodeTab {
-  return (
-    value === "dashboard" ||
-    value === "terminal" ||
-    value === "desktop" ||
-    value === "agent" ||
-    value === "project"
-  );
-}
-
 interface RemotePanelTarget {
   readonly connectionId: string;
   readonly type: NodeTab;
@@ -91,14 +79,13 @@ const switchDevice$ = command(({ get, set }, connectionId: string) => {
     return;
   }
   // Preserve the panel context, but never carry a project, file or session across hosts.
-  const params = get(panelRouteParams$);
+  const params = get(panelSearchParams$);
   set(
     updatePanelParams$,
     panelParams({
       type: "dashboard",
       connectionId,
       threadId: params.get("pnl_threadId") ?? undefined,
-      pinned: params.get("pnl_pinned") ?? undefined,
     }),
   );
 });
