@@ -235,8 +235,21 @@ The API job rechecks the version ID and triggers before moving traffic.
 ## Production API routing and schedules
 
 The zone route `api.okou.ai/*` points directly to `okou-api-production`.
-The zone route, DNS and independent OpenAI verification route are managed
+Zone routes, DNS and the independent OpenAI verification route are managed
 outside the deployer.
+
+To enable the short MCP URL after deploying the dual-origin API, keep
+`MCP_RESOURCE_URL=https://api.okou.ai/mcp` for existing clients and device
+login. Point `okou.ai/mcp*` and `okou.ai/.well-known/oauth-protected-resource/mcp*`
+at the same Worker. The wildcards allow query strings. Exempt only the exact
+paths `/mcp` and `/.well-known/oauth-protected-resource/mcp` from the apex
+redirect to `www`. Keep the existing mobile association exceptions.
+
+Check that unauthenticated MCP requests on each host return a 401 challenge
+whose metadata identifies that host's resource. Verify OAuth and a read-only
+tool call before advertising the short URL. Browser visits should reach the
+localized setup page. Restore the apex redirect before rolling back to an API
+version that only serves the original resource.
 
 [cron-schedules.json](cron-schedules.json) lists each job's UTC schedule. Only
 production installs Cloudflare Cron Triggers, one per distinct expression.
