@@ -326,7 +326,6 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
                     "mkdirParents",
                     "removeRecursive",
                     "renameOverwrite",
-                    "transfer",
                     "tree",
                 ]
             );
@@ -2002,39 +2001,37 @@ async fn fs_transfer_rejects_invalid_opens_before_staging() {
     let upload = json!({
         "direction": "upload",
         "path": path,
-        "file": {"stamp": {"size": 1, "mtime": 100, "mtimeNs": 0}, "mode": 0o644}
     });
     let mut mixed = upload.clone();
-    mixed["existing"] = Value::Null;
-    let mut invalid = upload.clone();
-    invalid["file"]["stamp"]["mtimeNs"] = json!(1_000_000_000);
-    let invalid_existing = json!({
-        "direction": "download",
+    mixed["extra"] = Value::Null;
+    let invalid_dir = json!({
+        "direction": "mirror",
         "path": path,
-        "existing": invalid["file"]["stamp"]
     });
-    let mut special = upload.clone();
-    special["file"]["mode"] = json!(0o4755);
-    let mut missing = upload.clone();
-    missing["file"] = json!({"stamp": upload["file"]["stamp"]});
+    let missing_path = json!({
+        "direction": "upload",
+    });
+    let trailing_slash = json!({
+        "direction": "upload",
+        "path": format!("{}/", path.display()),
+    });
     for (protocol, query, body) in [
-        ("okou-transfer/2", "", upload.clone()),
-        ("okou-transfer/1", "?overwrite=true", upload),
-        ("okou-transfer/1", "", mixed),
-        ("okou-transfer/1", "", invalid),
-        ("okou-transfer/1", "", invalid_existing),
-        ("okou-transfer/1", "", special),
-        ("okou-transfer/1", "", missing),
+        ("okou-tree/2", "", upload.clone()),
+        ("okou-tree/1", "?overwrite=true", upload),
+        ("okou-tree/1", "", mixed),
+        ("okou-tree/1", "", invalid_dir),
+        ("okou-tree/1", "", missing_path),
+        ("okou-tree/1", "", trailing_slash),
     ] {
         let body = body.to_string();
         let request = format!(
-            "POST /v1/fs/transfer{query} HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: {protocol}\r\nContent-Length: {}\r\n\r\n{body}",
+            "POST /v1/fs/tree{query} HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: {protocol}\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
         let response = service_http(&node, "svc:fs", &request).await;
         assert!(response.starts_with("HTTP/1.1 400"), "{response}");
     }
-    let too_large = "POST /v1/fs/transfer HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: okou-transfer/1\r\nContent-Length: 65537\r\n\r\n";
+    let too_large = "POST /v1/fs/tree HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: okou-tree/1\r\nContent-Length: 65537\r\n\r\n";
     let response = service_http(&node, "svc:fs", too_large).await;
     assert!(response.starts_with("HTTP/1.1 413"), "{response}");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);

@@ -1512,9 +1512,10 @@ impl Prepared {
 
                 let raw_len = io.read_u32().await? as usize;
                 let wire_len = io.read_u32().await? as usize;
-                if raw_len > delta::MAX_PACKED_REUSE_RAW
+                if raw_len == 0
+                    || raw_len > delta::MAX_PACKED_REUSE_RAW
+                    || wire_len == 0
                     || wire_len > raw_len
-                    || (wire_len == 0 && raw_len != 0)
                 {
                     return Err(Error::BadRequest("Invalid packed reuse batch length").into());
                 }

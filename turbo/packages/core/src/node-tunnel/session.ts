@@ -20,7 +20,6 @@ const fsFeatures = new Set([
   "mkdirParents",
   "removeRecursive",
   "renameOverwrite",
-  "transfer",
   "tree",
 ]);
 

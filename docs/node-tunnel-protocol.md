@@ -380,7 +380,6 @@ opening target streams. On failure the node sends `error` and closes the link.
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
-    "transfer",
     "tree"
   ],
   "limits": {
@@ -1061,106 +1060,14 @@ Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
-The public CLI uses rsync over `svc:exec`. Native directory transfers use
-individual file offers on one upgraded stream.
-
-#### Single-file transfer
-
-Require `transfer` in the welcome before opening the file operation. Desktop
-and standalone hosts support this extension. Use one authenticated file
-stream per regular file. Send HTTP/1.1 `POST /v1/fs/transfer` with
-`Connection: Upgrade`, `Upgrade: okou-transfer/1` and a JSON body of at most
-64 KiB. Use one of the following request bodies. The path is the exact remote
-file address under the existing file grant. The local address stays local.
-
-```json
-{
-  "direction": "upload",
-  "path": "~/note",
-  "file": {
-    "stamp": { "size": 42, "mtime": 1728000000, "mtimeNs": 123456789 },
-    "mode": 493
-  }
-}
-```
-
-```json
-{ "direction": "download", "path": "~/note", "existing": null }
-```
-
-For a download, set `existing` to the destination's `stamp` to offer it for
-comparison, or `null` to request a copy. The receiver retains its local
-version check either way. Size is the unsigned byte count. Modification time
-uses signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
-The source must supply `mode` as an integer from 0 to 511 containing only the
-nine ordinary Unix permission bits (493 represents octal `0755`). Never send
-special bits, ownership or access control lists.
-
-No query options or HTTP preconditions apply. Reject directories, unknown
-directions and unsupported versions before staging. The sender needs a
-reliable byte count. If a source reports zero length but yields data, reject
-it as unsupported before offering or skipping the file.
-
-- `204` means skipped. The native quick check requires equal size, seconds
-  and nonzero, equal nanosecond fractions. It assumes accurate timestamps.
-  An edit that preserves both size and timestamp can go undetected. Local
-  version tokens guard against concurrent changes on one endpoint only.
-- `101 Switching Protocols` accepts the stream. Each control record below
-  uses the tunnel's four-byte big-endian length and up to 64 KiB of UTF-8
-  JSON. On download the host first sends one metadata record with the same
-  fields as `file`. On upload the open request already supplied that record.
-- For a writable file of at most 4 KiB with a whole-second timestamp, the
-  native receiver requests a direct copy to save a round trip. A read-only
-  target still participates in comparison so an unchanged repeat can skip
-  without attempting a replacement.
-- If the offered size and whole-second time match and both fractions are
-  zero, the host requests a content check by including
-  `Okou-Compare: sha256` in the `101` response. Both sides hash
-  their own file. After any download metadata, the sender supplies exactly
-  32 raw SHA-256 bytes and waits for a framed JSON boolean. Closing the
-  stream during comparison cancels the scan, even after all 32 bytes arrive.
-  On `true`, the sender rechecks the source and sends the framed JSON string
-  `"unchanged"` or `"sourceChanged"`. Only `"unchanged"` confirms a skip.
-  A missing or invalid confirmation fails the check without staging data.
-  On `false`, continue with the full payload, including when the receiver
-  has write access but lacks read permission. Reject an unsupported check
-  or malformed reply. Without the header, proceed directly to the payload.
-- If both peers include `Okou-Reuse: sha256` (client on the upgrade request
-  and host on the `101` response), the receiver supports random basis reads,
-  the destination is a writable existing regular file, and both files satisfy
-  the [adaptive block reuse](#adaptive-block-reuse) cost gate, the stream uses
-  block reuse instead of a full copy. `Okou-Reuse` and `Okou-Compare` are
-  mutually exclusive. Older peers and sequential-only storage omit
-  `Okou-Reuse` and proceed with full streaming without scanning existing
-  contents.
-- The sender streams exactly `size` logical bytes (or, under `Okou-Reuse`,
-  the streamed delta described below). Send unnegotiated files up to 8 MiB
-  as raw bytes and larger files in [chunks](#large-file-compression).
-  The sender rechecks the source and sends the JSON string `"commit"` or
-  `"sourceChanged"`.
-  The receiver requires the explicit commit even for an empty file. End of
-  stream, incomplete records and source changes discard the unpublished stage.
-- The receiver flushes the stage, sets its modification time, syncs it and
-  checks the pinned parent. Before exclusive creation it applies the source
-  mode subject to the receiver's creation defaults (umask or inherited
-  permissions). A version-checked replacement retains the destination's
-  access rules as in PUT. A skip leaves permissions untouched. A completed
-  publication returns the JSON string `"committed"`.
-  The receiver can send `{"failed":{"code":"…","message":"…"}}` early,
-  including the usual file error reason when available. The sender must
-  read replies while writing to avoid waiting on a full stream. It accepts
-  `"committed"` only after writing the entire `"commit"` record.
-
-After attempting commit, a sender without a valid receipt must report an
-unknown outcome and must not replay the write. The receiver already knows
-its local result if the receipt cannot be delivered. A single-file transfer
-never changes transport on failure.
+The public CLI uses rsync over `svc:exec`. Native file and directory transfers
+use one upgraded stream (`okou-tree/1`).
 
 #### Large-file compression
 
-Both `okou-transfer/1` and `okou-tree/1` split each file larger than 8 MiB
-into consecutive 1 MiB chunks. The last chunk can be shorter. Derive each
-chunk's logical length from the remaining file size.
+`okou-tree/1` splits each pure-`copy` file larger than 8 MiB into consecutive
+1 MiB chunks. The last chunk can be shorter. Derive each chunk's logical length
+from the remaining file size.
 
 Encode each chunk independently. For chunks of at least 4 KiB, send a
 four-byte big-endian payload length followed by the payload. A length equal
@@ -1171,17 +1078,16 @@ Count length prefixes as control bytes.
 Reject zero or oversized lengths. Bound decoding by the logical length
 and require that many output bytes. Write each chunk to the unpublished
 stage before reading the next. A bad or incomplete chunk aborts the stage.
-The sender verifies the source and commits once per file or tree batch.
+The sender verifies the source and commits once per tree batch.
 
 #### Adaptive block reuse
 
-Both `okou-transfer/1` and `okou-tree/1` negotiate block reuse with the
-`Okou-Reuse: sha256` HTTP upgrade header. Reuse applies only when the receiver
-has random-access basis storage, the destination is a writable, readable
-regular file, both source and basis are at least 4 KiB, and the raw basis
-signature is strictly smaller than one quarter of the offered source size.
-Sequential-only receivers never advertise `Okou-Reuse` and never scan existing
-destination files.
+`okou-tree/1` negotiates block reuse with the `Okou-Reuse: sha256` HTTP upgrade
+header. Reuse applies only when the receiver has random-access basis storage,
+the destination is a writable, readable regular file, both source and basis are
+at least 4 KiB, and the raw basis signature is strictly smaller than one
+quarter of the offered source size. Sequential-only receivers never advertise
+`Okou-Reuse` and never scan existing destination files.
 
 Derive a deterministic power-of-two block size from the basis length: start at
 1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
@@ -1197,22 +1103,22 @@ the sender falls back to literal ops.
 Before each delta payload, the receiver sends one tagged signature frame:
 tag `0x00` followed by `[raw_len: u32][wire_len: u32][wire]` (up to 2 MiB raw,
 Zstd-compressed when smaller), or tag `0x01` followed by a framed JSON failure
-receipt if basis verification failed. Closing the stream during signature
-computation cancels the scan.
+receipt (`{"failed":{"code":"…","message":"…"}}`) if basis verification failed.
+Closing the stream during signature computation cancels the scan.
 
 Delta instructions use two opcodes:
 - `0x01` (`CopyBlocks`): `[start_block: u32][block_count: u32]` (`count > 0`,
   `start + count <= block_count`).
 - `0x02` (`Literal`): `[len: u32][bytes]` (`1 <= len <= 1 MiB`).
 
-For single-file transfers and tree files larger than 8 MiB, the sender streams
-delta chunks framed as `[raw_len: u32][wire_len: u32][wire]` (each chunk up to
-1 MiB + 64 KiB raw, Zstd-compressed when smaller), terminated by `raw_len == 0`
-and a 32-byte end-to-end SHA-256 digest of the complete target file. For packed
-tree batches up to 8 MiB that include at least one reuse file, the receiver
-sends the concatenated signatures for all reuse files in batch order (opening
-at most one basis descriptor at a time), and the sender sends one packed frame
-`[raw_len: u32][wire_len: u32][wire]` (up to 9 MiB raw, Zstd-compressed when
+For files larger than 8 MiB, the sender streams delta chunks framed as
+`[raw_len: u32][wire_len: u32][wire]` (each chunk up to 1 MiB + 64 KiB raw,
+Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
+end-to-end SHA-256 digest of the complete target file. For packed batches up to
+8 MiB that include at least one reuse file, the receiver sends the concatenated
+signatures for all reuse files in batch order (opening at most one basis
+descriptor at a time), and the sender sends one packed frame
+`[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
 smaller) containing each `copy` file's raw bytes and each `reuse` file's
 `[op_len: u32][ops][digest: 32]` in traversal order.
 
@@ -1223,19 +1129,22 @@ after receiving `"commit"` with the usual destination `IfVersion` checks.
 
 #### Native tree transfer
 
-Desktop and standalone advertise `tree` independently of `transfer`.
+Desktop and standalone hosts advertise `tree` in `fsFeatures`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`
-and a JSON body such as
-`{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
-direction. Require the feature and a matching 101 response. The same size,
-label, condition and path rules as single-file transfer apply. Each endpoint
-uses an exact path without a trailing slash. The parent must already exist.
-A directory merges its contents into that path and keeps unrelated children.
-Pin the destination parent and record the current root before requesting a
-download or accepting an upload. The first offer must not redirect the copy
-to a different parent, merge into a replaced directory or overwrite an edit
-made during negotiation. Inspect child destinations as their batches arrive.
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, optional
+`Okou-Reuse: sha256`, and a JSON body of at most 64 KiB such as
+`{"direction":"upload","path":"~/project"}` (for a file, symbolic link, or
+directory). Use `download` for the reverse direction. Require the `tree`
+feature and a matching `101 Switching Protocols` response. No query options or
+HTTP preconditions apply. Each control record uses the tunnel's four-byte
+big-endian length and up to 64 KiB of UTF-8 JSON. Each endpoint uses an exact
+path without a trailing slash, and the local path stays local. The parent must
+already exist. A directory merges its contents into that path and keeps
+unrelated children. Pin the destination parent and record the current root
+before requesting a download or accepting an upload. The first offer must not
+redirect the copy to a different parent, merge into a replaced directory or
+overwrite an edit made during negotiation. Inspect child destinations as their
+batches arrive.
 
 The receiver budgets its own open directories, including open ancestors across
 window boundaries and directories active in a local publication wave.
@@ -1254,10 +1163,11 @@ version before writing—stay pinned through their writes and permission cleanup
 and close bottom-up as soon as their last operation finishes.
 The sender keeps directory cursors for the current traversal. A nonempty
 regular file can be skipped by precise metadata even without read access.
-Probe reported zero lengths for EOF before offering the file. For every
-digest or copy, open without following a replacement link and verify the
-open file against the offered version before reading. A denied read fails
-the transfer.
+The sender needs a reliable byte count: probe reported zero lengths for EOF
+before offering the file, rejecting non-empty zero-length sources as
+unsupported. For every digest or copy, open without following a replacement
+link and verify the open file against the offered version before reading. A
+denied read fails the transfer.
 
 After upgrade the source streams the manifest in depth-first order. Each
 manifest frame starts with a four-byte big-endian compressed length followed
@@ -1274,8 +1184,12 @@ them, and reject depth, name, or attribute errors during manifest preparation
 before requesting file data or mutating the destination.
 Offered file sizes do not limit the manifest.
 
-Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
-the same units, numeric ranges and validation as single-file offers.
+Files and directories carry a name and `[size, mtime, mtimeNs, mode]`. Size is
+the unsigned byte count. Modification time uses signed whole Unix seconds and a
+nanosecond fraction from 0 to 999999999. The source must supply `mode` as an
+integer from 0 to 511 containing only the nine ordinary Unix permission bits
+(493 represents octal `0755`); never send special bits, ownership or access
+control lists.
 A link contains a name and literal UTF-8 target. The string `"leave"` closes
 one directory. A decoded manifest for a directory with a file and a link
 looks like this.
@@ -1305,11 +1219,11 @@ indicates interruption.
 
 Reject known destination conflicts before requesting any file data for the
 window. This includes a link offered over a non-link or a different literal
-link target. Reject a copy that would replace a read-only file or replace
-two names for the same destination inode in one window. Replacing either
-name can change the other name's version. Check these rules again after
-digest comparison, counting only copies. Skips are allowed. Recheck the
-original destinations at commit. Earlier batches and directories created
+link target. Reject a copy or reuse that would replace a read-only file or
+replace two names for the same destination inode in one window. Replacing
+either name can change the other name's version. Check these rules again after
+digest comparison, counting only copies and reuses. Skips are allowed. Recheck
+the original destinations at commit. Earlier batches and directories created
 during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
@@ -1319,10 +1233,13 @@ indices of regular files it needs, for example
 Number only regular files in traversal order, starting over at each window.
 All lists must be strictly increasing, disjoint and in range. Omit `reuse`
 when empty; reject non-empty `reuse` if `Okou-Reuse: sha256` was not
-negotiated or for files below 4 KiB. Omitted files
-are skips. Apply the single-file metadata rule. Matching whole-second stamps
-require comparison even for small files. The sender provides one raw 32-byte
-SHA-256 digest per comparison in order. If any digests were requested the
+negotiated or for files below 4 KiB. Omitted files are skips. The quick check
+skips only when size, whole seconds, and nonzero nanosecond fractions all
+match (assuming accurate timestamps; local version tokens guard against
+concurrent changes on one endpoint only). Matching whole-second stamps
+(`mtimeNs == 0`) require digest comparison even for small files. The sender
+provides one raw 32-byte SHA-256 digest per comparison in order. Closing the
+stream during comparison cancels the scan. If any digests were requested the
 receiver replies again with an empty `compare` list and only adds `copy` or
 eligible `reuse` entries for mismatches or unreadable files. An all-skip window
 uses `{"copy":[],"compare":[]}`.
@@ -1360,8 +1277,11 @@ Publish up to 48 files concurrently. With a 68-directory budget, publish
 up to two. A 164-directory receiver can use 48 while no other receiver
 needs the shared slots. Otherwise it also uses two. A second receiver
 can wait for local writeback to finish before opening directories.
-Keep the single-file sync and
-replacement guarantees. Where available on Linux, create new buffered files
+For each published file, flush the stage, set its modification time, sync it,
+and check the pinned parent; apply the source mode subject to creation defaults
+(umask or inherited permissions) before exclusive creation, retain existing
+access rules on version-checked replacement as in PUT, and leave skipped files
+untouched. Where available on Linux, create new buffered files
 as unnamed inodes in the destination directory and link them exclusively
 after sync. Other files use private named stages. Recheck each directory and
 its links on the sender before the commit that publishes or closes it, and

@@ -49,10 +49,12 @@ pub(super) fn block_size(basis_size: u64) -> Option<usize> {
         bs <<= 1;
     }
     while basis_size.div_ceil(bs) > MAX_BLOCKS as u64 {
-        bs = bs.checked_shl(1)?;
+        if bs >= MAX_BLOCK_SIZE as u64 {
+            return None;
+        }
+        bs <<= 1;
     }
-    let bs = usize::try_from(bs).ok()?;
-    (bs <= MAX_BLOCK_SIZE).then_some(bs)
+    usize::try_from(bs).ok()
 }
 
 fn sig_raw_size(basis_size: u64) -> Option<u64> {
@@ -371,8 +373,15 @@ pub(super) async fn read_signature_frame(
             Ok(decoded)
         }
         SIG_TAG_FAILURE => match frame::read_json::<Receipt>(reader).await? {
-            Receipt::Failure { failed } => Err(TransferError::Rejected(failed.to_string())),
-            Receipt::Status(_) => Err(Error::BadRequest("Invalid delta failure frame").into()),
+            Receipt::Failure { failed }
+                if failed.get("code").is_some_and(serde_json::Value::is_string)
+                    && failed
+                        .get("message")
+                        .is_some_and(serde_json::Value::is_string) =>
+            {
+                Err(TransferError::Rejected(failed.to_string()))
+            }
+            _ => Err(Error::BadRequest("Invalid delta failure frame").into()),
         },
         _ => Err(Error::BadRequest("Invalid delta signature frame tag").into()),
     }
@@ -1214,6 +1223,7 @@ mod tests {
         assert!(eligible(4096, 4096));
         // Huge basis with tiny target rejects reuse (signature exceeds cost gate).
         assert!(!eligible(16 * 1024, 100 * 1024 * 1024));
+        assert!(block_size(u64::MAX).is_none());
         // Multi-GiB files stay strictly capped at MAX_BLOCKS entries (<= 768 KiB).
         for size in [
             4096u64,
@@ -1508,6 +1518,18 @@ mod tests {
         assert!(matches!(
             r_res,
             Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")
+        ));
+
+        // Malformed failure payload (missing code/message strings) must be rejected cleanly.
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let (w_res, r_res) = tokio::join!(
+            write_signature_failure(&mut writer, serde_json::json!({"code": "only_code"})),
+            read_signature_frame(&mut reader),
+        );
+        w_res.unwrap();
+        assert!(matches!(
+            r_res,
+            Err(TransferError::Rejected(msg)) if msg.contains("Invalid delta failure frame")
         ));
     }
 }

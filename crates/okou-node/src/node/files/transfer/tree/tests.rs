@@ -2657,3 +2657,134 @@ async fn tree_reuse_respects_low_fd_budget_across_many_modified_files() {
     );
     assert_eq!(fs::read(dst.join("d39/f2.bin")).unwrap(), edited);
 }
+
+#[tokio::test]
+async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&dst).unwrap();
+    let big_size = MAX_BYTES as usize + 4096;
+    let base = pseudo_random(big_size, 51);
+    let concurrent = pseudo_random(big_size, 52);
+    let file_path = dst.join("big.bin");
+    fs::write(&file_path, &base).unwrap();
+
+    // Case 1: peer sends corrupt streaming delta (bad opcode / OOB block / flipped digest).
+    for mode in ["bad_opcode", "oob_block", "bad_digest", "disconnect"] {
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_sender = async {
+            send_entries(
+                &mut peer,
+                &[
+                    dir(),
+                    stamped_file("big.bin", big_size as u64, 1_730_000_000, 99),
+                    json!("leave"),
+                ],
+            )
+            .await;
+            let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reqs.reuse, vec![0]);
+            let raw_sig = delta::read_signature_frame(&mut peer).await.unwrap();
+            let mut slice = raw_sig.as_slice();
+            let sig = delta::Signature::decode_from(&mut slice).unwrap();
+            assert!(slice.is_empty());
+            match mode {
+                "bad_opcode" => {
+                    peer.write_u32(1).await.unwrap();
+                    peer.write_u32(1).await.unwrap();
+                    peer.write_all(&[0x99]).await.unwrap();
+                    peer.write_u32(0).await.unwrap();
+                    peer.write_all(&[0u8; 32]).await.unwrap();
+                }
+                "oob_block" => {
+                    let mut bad = vec![0x01u8];
+                    bad.extend_from_slice(&999_999u32.to_be_bytes());
+                    bad.extend_from_slice(&1u32.to_be_bytes());
+                    peer.write_u32(bad.len() as u32).await.unwrap();
+                    peer.write_u32(bad.len() as u32).await.unwrap();
+                    peer.write_all(&bad).await.unwrap();
+                    peer.write_u32(0).await.unwrap();
+                    peer.write_all(&[0u8; 32]).await.unwrap();
+                }
+                "bad_digest" => {
+                    let (ops, mut digest) = delta::encode_slice(&base, sig);
+                    digest[0] ^= 0xff;
+                    peer.write_u32(ops.len() as u32).await.unwrap();
+                    peer.write_u32(ops.len() as u32).await.unwrap();
+                    peer.write_all(&ops).await.unwrap();
+                    peer.write_u32(0).await.unwrap();
+                    peer.write_all(&digest).await.unwrap();
+                }
+                _ => {
+                    peer.shutdown().await.unwrap();
+                    return;
+                }
+            }
+            let _ = frame::write_json(&mut peer, &stream::COMMIT).await;
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(
+                reply["failed"]["code"], "transfer_failed",
+                "{mode}: {reply}"
+            );
+        };
+        let (res, ()) = tokio::join!(
+            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
+            mock_sender
+        );
+        assert!(res.is_err(), "{mode} should fail");
+        assert_eq!(fs::read(&file_path).unwrap(), base);
+        assert_eq!(fs::read_dir(&dst).unwrap().count(), 1);
+    }
+
+    // Case 2: basis replaced concurrently before receiver completes large-file reuse.
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (mut peer, io) = duplex(64 * 1024);
+    let stale_sender = async {
+        send_entries(
+            &mut peer,
+            &[
+                dir(),
+                stamped_file("big.bin", big_size as u64, 1_730_000_001, 99),
+                json!("leave"),
+            ],
+        )
+        .await;
+        let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reqs.reuse, vec![0]);
+        let swap = tmp.path().join("swap_big");
+        fs::write(&swap, &concurrent).unwrap();
+        fs::rename(&swap, &file_path).unwrap();
+        match delta::read_signature_frame(&mut peer).await {
+            Err(TransferError::Rejected(msg)) => {
+                assert!(msg.contains("version_mismatch"), "{msg}");
+            }
+            Ok(raw_sig) => {
+                let mut slice = raw_sig.as_slice();
+                let sig = delta::Signature::decode_from(&mut slice).unwrap();
+                let (ops, digest) = delta::encode_slice(&base, sig);
+                peer.write_u32(ops.len() as u32).await.unwrap();
+                peer.write_u32(ops.len() as u32).await.unwrap();
+                peer.write_all(&ops).await.unwrap();
+                peer.write_u32(0).await.unwrap();
+                peer.write_all(&digest).await.unwrap();
+                let _ = frame::write_json(&mut peer, &stream::COMMIT).await;
+                let reply: Value = frame::read_json(&mut peer).await.unwrap();
+                assert!(
+                    reply["failed"]["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("version_mismatch")),
+                    "{reply}"
+                );
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+    };
+    let (res, ()) = tokio::join!(
+        receive::tree(io, dest, None, MAX_DIRECTORIES, true),
+        stale_sender
+    );
+    assert!(res.is_err());
+    assert_eq!(fs::read(&file_path).unwrap(), concurrent);
+    assert_eq!(fs::read_dir(&dst).unwrap().count(), 1);
+}

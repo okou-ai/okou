@@ -119,17 +119,21 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
         );
         assert_eq!(fs::read(&copy)?, data);
 
-        // Same whole-second stamp and size force a digest comparison, then a
-        // full replacement over the independent single-file upgrade.
+        // Same whole-second stamp and size force a digest comparison, then
+        // adaptive block reuse over okou-tree/1 in both directions.
         *data.last_mut().unwrap() = 9;
         write_source(&data)?;
-        let before = session.connection().stats();
-        let copied = Outcome::Transferred(size);
-        assert_eq!(session.upload_file(&source, "~/copy").await?, copied);
-        assert_eq!(session.download_file("~/copy", &download).await?, copied);
-        let after = session.connection().stats();
-        assert!(after.udp_tx.bytes - before.udp_tx.bytes < size / 2);
-        assert!(after.udp_rx.bytes - before.udp_rx.bytes < size / 2);
+        let up_cmp = session.transfer_tree(Upload, &source, "~/copy").await?;
+        let down_cmp = session.transfer_tree(Download, &download, "~/copy").await?;
+        for stats in [&up_cmp, &down_cmp] {
+            assert_eq!(stats.comparison_batches, 1);
+            assert_eq!(stats.bytes, size);
+            assert!(
+                stats.payload_bytes < 64 * 1024,
+                "expected compare mismatch reuse, got {} payload bytes",
+                stats.payload_bytes
+            );
+        }
         assert_eq!(fs::read(copy)?, data);
         assert_eq!(fs::read(download)?, data);
         Ok(())
