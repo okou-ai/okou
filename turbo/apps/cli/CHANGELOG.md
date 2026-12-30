@@ -1,5 +1,20 @@
 # Changelog
 
+## [11.74.0](https://github.com/okou-ai/okou/compare/cli-v11.73.0...cli-v11.74.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** accept skill commands before updating agent instructions ([#61558](https://github.com/okou-ai/okou/issues/61558)) ([a55f6ed](https://github.com/okou-ai/okou/commit/a55f6ed4d739780fd98e648b2bc13c89e01f6828))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1070.1
+    * @okouai/pi-agent-runtime bumped to 1.59.111
+
 ## [11.73.0](https://github.com/okou-ai/okou/compare/cli-v11.72.3...cli-v11.73.0) (2026-12-30)
 
 
