@@ -119,7 +119,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
       "Diagnose blocks, then request needed approval directly. Explicit requests only: okou connector custom share --help.",
     ].join(" "),
     args.workflowAsSkills
-      ? "In replies, call saved Okou workflows Skills, even when tools or earlier messages say Workflow. A Skill defines what to do. An Automation defines when to run it. Use the user's language. Keep names, slash commands, URLs and third-party terms such as GitHub Actions workflows unchanged. For saved Okou skills, schedules, monitoring and reminders, read okou workflow guide first (also for legacy workflow-setup). Triggers denote existing executions."
+      ? "Call saved Okou instructions Skills. A Skill defines what to do. An Automation defines when to run it. Use the user's language. Keep names, slash commands, URLs and third-party terms such as GitHub Actions workflows unchanged. For Skills, schedules, monitoring and reminders, read okou skill guide first. Use okou skill for saved instructions and okou skill automation for their triggers. Triggers denote existing executions."
       : "Workflows, schedules, monitoring, reminders: okou workflow guide first (also for legacy workflow-setup). Triggers denote existing executions.",
     "Payments: okou wallet guide. Require separate approval per purchase.",
     args.bankingEnabled &&

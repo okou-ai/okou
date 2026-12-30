@@ -18,6 +18,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { workflowRoute } from "./workflow-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import {
@@ -47,12 +48,6 @@ import {
 } from "../services/workflow-automation.service";
 import { runOwnedWorkflowAutomationNow$ } from "../services/workflow-automation-manual-run.service";
 import type { RouteEntry, SignalRouteHandler } from "../route-entry";
-
-const workflowAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  agentAccess: true,
-} as const;
 
 function memberFromAuth(auth: {
   readonly userId: string;
@@ -596,18 +591,18 @@ const workflowAutomationRouteHandlers: Readonly<
   gmailMailboxes: authRoute(gmailSessionAuth, gmailMailboxes$),
   reviewGmailTrigger: authRoute(gmailSessionAuth, reviewGmailTrigger$),
   confirmGmailTrigger: authRoute(gmailSessionAuth, confirmGmailTrigger$),
-  createForMailbox: authRoute(workflowAuth, automationCreation(true)),
-  listWorkspace: authRoute(workflowAuth, listWorkspaceAutomationsInner$),
-  listForChatThread: authRoute(workflowAuth, listChatThreadAutomationsInner$),
-  list: authRoute(workflowAuth, listAutomationsInner$),
-  create: authRoute(workflowAuth, automationCreation(false)),
-  get: authRoute(workflowAuth, getAutomationInner$),
-  update: authRoute(workflowAuth, updateAutomationInner$),
-  delete: authRoute(workflowAuth, deleteAutomationInner$),
-  enable: authRoute(workflowAuth, enableAutomationInner$),
-  disable: authRoute(workflowAuth, disableAutomationInner$),
-  run: authRoute(workflowAuth, runAutomationInner$),
-  revealWebhookSecret: authRoute(workflowAuth, revealWebhookSecretInner$),
+  createForMailbox: workflowRoute(automationCreation(true)),
+  listWorkspace: workflowRoute(listWorkspaceAutomationsInner$),
+  listForChatThread: workflowRoute(listChatThreadAutomationsInner$),
+  list: workflowRoute(listAutomationsInner$),
+  create: workflowRoute(automationCreation(false)),
+  get: workflowRoute(getAutomationInner$),
+  update: workflowRoute(updateAutomationInner$),
+  delete: workflowRoute(deleteAutomationInner$),
+  enable: workflowRoute(enableAutomationInner$),
+  disable: workflowRoute(disableAutomationInner$),
+  run: workflowRoute(runAutomationInner$),
+  revealWebhookSecret: workflowRoute(revealWebhookSecretInner$),
 };
 
 export const workflowAutomationsRoutes: readonly RouteEntry[] = [

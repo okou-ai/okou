@@ -1,3 +1,4 @@
+import { workflowAsSkills$ } from "./workflow-route";
 import { command } from "ccstate";
 import { and, desc, eq, isNull, isNotNull, sql } from "drizzle-orm";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
@@ -53,7 +54,9 @@ export const ownedSummaries$ = command(async ({ get, set }) => {
     .orderBy(desc(workflows.updatedAt), desc(workflows.id))
     .limit(size + 1);
   if (id && !rows.length) {
-    return notFound("Workflow not found");
+    return notFound(
+      (await get(workflowAsSkills$)) ? "Skill not found" : "Workflow not found",
+    );
   }
   const items = rows.slice(0, size).map((row) => {
     return {

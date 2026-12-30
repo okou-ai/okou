@@ -300,7 +300,12 @@ function buildWorkflowGenerationTemplatePrompt(
     generationTemplate.selection.workflowTemplateId,
   );
   if (!template) {
-    return { status: "invalid", message: "Unknown workflow template" };
+    return {
+      status: "invalid",
+      message: asSkills
+        ? "Unknown skill template"
+        : "Unknown workflow template",
+    };
   }
   return {
     status: "resolved",
@@ -308,14 +313,15 @@ function buildWorkflowGenerationTemplatePrompt(
       if (!asSkills) {
         return template.promptGuidance;
       }
-      // Only the built-in catalog supplies this text. Keep the CLI command
-      // and template ID intact, and never process the member's message.
+      // Only the built-in catalog supplies this text. Template IDs remain
+      // stable for saved chats. Never rewrite the member's own message.
       return template.promptGuidance
         .replace("# Workflow Template Context", "# Skill Template Context")
         .replaceAll(
-          /\bworkflow\b(?!-template:| guide\b| or trigger command\b)/g,
-          "skill",
-        );
+          "workflow or trigger command",
+          "skill or automation command",
+        )
+        .replaceAll(/\bworkflow\b(?!-template:)/g, "skill");
     },
   };
 }
