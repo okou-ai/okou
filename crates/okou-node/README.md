@@ -476,9 +476,9 @@ desired coding CLI separately. The Agent tab passes `--interactive` to
 `kantutani start` and `kantutani resume`. This keeps the CLI's own hooks and
 approval prompts in place without adding any hooks. Reconnecting attaches
 to the running terminal. After a session ends, Resume opens the saved
-conversation by ID when available.
-For Codex sessions without an ID, choose a conversation in the native
-`codex resume` picker for the session's working directory.
+conversation by ID when available. Without a saved ID, choose a conversation
+in the native history picker (`codex resume` for Codex or `/resume` for
+Antigravity) from the session's working directory.
 
 ## Updates
 
