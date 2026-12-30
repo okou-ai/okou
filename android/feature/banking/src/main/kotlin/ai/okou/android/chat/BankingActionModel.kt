@@ -239,7 +239,7 @@ class BankingActionModel(
         if (visible.enter(key)) {
             checkExpiry()
             pruneContinuations()
-            refresh()
+            if (mutable.value.busy) refreshAfterWrite = true else statusRead.join()
         }
     }
 
