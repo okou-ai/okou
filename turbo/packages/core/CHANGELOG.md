@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1070.0](https://github.com/okou-ai/okou/compare/core-v8.1069.0...core-v8.1070.0) (2026-12-30)
+
+
+### Features
+
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Bug Fixes
+
+* **platform:** retire withdrawn run diagnostics through session handoff ([#61479](https://github.com/okou-ai/okou/issues/61479)) ([6c4ed24](https://github.com/okou-ai/okou/commit/6c4ed242f151e7fce9f9304b675a69d212d1b123))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.131.0
+
 ## [8.1069.0](https://github.com/okou-ai/okou/compare/core-v8.1068.1...core-v8.1069.0) (2026-12-30)
 
 
