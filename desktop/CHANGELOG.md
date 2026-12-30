@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.67.4](https://github.com/okou-ai/okou/compare/desktop-v1.67.3...desktop-v1.67.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** retire blocking chat confirmations ([#61343](https://github.com/okou-ai/okou/issues/61343)) ([08fd6d9](https://github.com/okou-ai/okou/commit/08fd6d980d8d08dc37f7f19060cad3b0dfbe3aef))
+* **desktop:** reuse google sign-in from the default browser on mac ([#61345](https://github.com/okou-ai/okou/issues/61345)) ([d7433b8](https://github.com/okou-ai/okou/commit/d7433b8570b67f445aa288be8c30467aced3eee6))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.67.3](https://github.com/okou-ai/okou/compare/desktop-v1.67.2...desktop-v1.67.3) (2026-12-30)
 
 

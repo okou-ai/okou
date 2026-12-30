@@ -17,6 +17,19 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1064.0](https://github.com/okou-ai/okou/compare/core-v8.1063.0...core-v8.1064.0) (2026-12-30)
+
+
+### Features
+
+* **app:** match terminal and agent colors to the workspace theme ([#61370](https://github.com/okou-ai/okou/issues/61370)) ([386347e](https://github.com/okou-ai/okou/commit/386347e71ed13b4d356756d06a4d4a7f540184c1))
+* **chat:** roll out voice-only recording to all workspaces ([#61362](https://github.com/okou-ai/okou/issues/61362)) ([8b87128](https://github.com/okou-ai/okou/commit/8b871287671ede5f8df101dd2f99f6115ec00c96))
+
+
+### Refactoring
+
+* remove imagePanelThumbnails feature switch ([#61385](https://github.com/okou-ai/okou/issues/61385)) ([a350009](https://github.com/okou-ai/okou/commit/a350009a0742b6129ddb9e2dd62e644d2d3d05fe))
+
 ## [8.1063.0](https://github.com/okou-ai/okou/compare/core-v8.1062.2...core-v8.1063.0) (2026-12-30)
 
 

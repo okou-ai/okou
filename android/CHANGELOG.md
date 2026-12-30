@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.230.3](https://github.com/okou-ai/okou/compare/android-v0.230.2...android-v0.230.3) (2026-12-30)
+
+
+### Refactoring
+
+* **android:** move subscription reset cards and quota details into settings ([#61371](https://github.com/okou-ai/okou/issues/61371)) ([e293418](https://github.com/okou-ai/okou/commit/e29341872a5089e19ab6533cb7124f01ed9ffd84))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.230.2](https://github.com/okou-ai/okou/compare/android-v0.230.1...android-v0.230.2) (2026-12-30)
 
 
