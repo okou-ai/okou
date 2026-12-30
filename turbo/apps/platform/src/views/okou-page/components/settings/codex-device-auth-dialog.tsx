@@ -3,6 +3,7 @@ import { CopyButton } from "@okouai/ui/components/ui/copy-button";
 import { useGet, useLoadable, useSet, type Loadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
+import { codexSignInWarning } from "../../../../lib/device-auth-terminal.ts";
 import { brandName$ } from "../../../../signals/branding.ts";
 import {
   closeCodexDeviceAuthDialogPersonal$,
@@ -18,6 +19,7 @@ import {
   DeviceAuthDialogShell,
   DeviceAuthLoadingContent,
   DeviceAuthStartContent,
+  DeviceAuthTerminal,
 } from "./device-auth-dialog-shell.tsx";
 
 type CodexDeviceAuthDialogState = {
@@ -137,58 +139,57 @@ function CodexDeviceAuthBody({
     );
   }
   return (
-    <div className="space-y-3">
-      <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
-        <p>
-          {t(
-            ($) => {
-              return $.settings.models.deviceAuth.codex.instructions;
-            },
-            { brandName },
-          )}
-        </p>
-      </div>
-      <div className="rounded-lg border border-border bg-muted/30 p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.settings.models.deviceAuth.codex.deviceCode;
-              })}
-            </p>
-            <p
-              className="mt-1 font-mono text-2xl font-semibold tracking-normal mac-window:select-all"
-              data-testid="codex-device-auth-code"
-            >
-              {flow.verificationCode}
-            </p>
-          </div>
-          <CopyButton
-            type="button"
-            text={flow.verificationCode}
-            className="-m-1 p-1.5 hover:bg-state-hover"
-          />
-        </div>
-      </div>
+    <div className="group/codex min-w-0 space-y-3">
+      <DeviceAuthTerminal cli="codex" />
+      <span className="sr-only">{codexSignInWarning}</span>
+      <p className="text-xs leading-5 text-muted-foreground group-has-[canvas]/codex:sr-only mac-window:select-text">
+        {t(
+          ($) => {
+            return $.settings.models.deviceAuth.codex.instructions;
+          },
+          { brandName },
+        )}
+      </p>
       {flow.errorMessage && (
         <p className="text-xs text-destructive" role="alert">
           {flow.errorMessage}
         </p>
       )}
-      <a
-        href={flow.browserUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={buttonVariants({
-          variant: "outline",
-          className: "w-full",
-        })}
-        data-testid="codex-device-auth-open"
-      >
-        {t(($) => {
-          return $.settings.models.deviceAuth.codex.openApproval;
-        })}
-      </a>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p
+          role="status"
+          className="mr-auto hidden text-xs text-muted-foreground group-has-[canvas]/codex:block"
+        >
+          {t(($) => {
+            return $.connectors.connectDialog.device.waiting;
+          })}
+        </p>
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">
+            {t(($) => {
+              return $.settings.models.deviceAuth.codex.deviceCode;
+            })}
+          </span>
+          <code
+            className="select-all text-base font-semibold group-has-[canvas]/codex:sr-only"
+            data-testid="codex-device-auth-code"
+          >
+            {flow.verificationCode}
+          </code>
+          <CopyButton type="button" text={flow.verificationCode} />
+        </div>
+        <a
+          href={flow.browserUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants()}
+          data-testid="codex-device-auth-open"
+        >
+          {t(($) => {
+            return $.settings.models.deviceAuth.codex.openApproval;
+          })}
+        </a>
+      </div>
     </div>
   );
 }

@@ -39,7 +39,6 @@ import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-de
 import {
   chooseModelSubscription$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
-  SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
 } from "../../../signals/okou-page/subscription-linking.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -295,7 +294,6 @@ function groupModelsByProvider(
         return isAutoSelectedModel(runModel.id);
       }),
     },
-    // Antigravity models reach only staff members with a connected account.
     ...PERSONAL_SUBSCRIPTION_PROVIDERS.map((providerType) => {
       return {
         providerType,
@@ -380,53 +378,57 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { title, plans } = useConnectProvider("composer_model_panel");
+  const { providers, title, plans } = useConnectProvider(
+    "composer_model_panel",
+  );
   const choose = useSet(chooseModelSubscription$);
   const viewSignal = useViewSignal();
   return (
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
-      {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
-        return !models.some((runModel) => {
+      {providers
+        .filter((providerType) => {
+          return !models.some((runModel) => {
+            return (
+              v2ModelProviderToSubscriptionType(runModel.provider) ===
+              providerType
+            );
+          });
+        })
+        .map((providerType) => {
+          const detailId = `composer-model-panel-${providerType}-plans`;
           return (
-            v2ModelProviderToSubscriptionType(runModel.provider) ===
-            providerType
+            <div key={providerType} className="flex flex-col gap-0.5">
+              <ComposerModelPlanCaption providerType={providerType} />
+              <button
+                type="button"
+                aria-label={title(providerType)}
+                aria-describedby={detailId}
+                className={cn(
+                  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
+                  MENU_ROW_HEIGHT_CLASS,
+                )}
+                onClick={() => {
+                  detach(
+                    choose(model.setModelPickerOpen$, providerType, viewSignal),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                <ProviderIcon type={providerType} size={16} />
+                <SubscriptionPlanRowText
+                  title={title(providerType)}
+                  detail={plans(providerType)}
+                  detailId={detailId}
+                />
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.settings.models.personal.connect;
+                  })}
+                </span>
+              </button>
+            </div>
           );
-        });
-      }).map((providerType) => {
-        const detailId = `composer-model-panel-${providerType}-plans`;
-        return (
-          <div key={providerType} className="flex flex-col gap-0.5">
-            <ComposerModelPlanCaption providerType={providerType} />
-            <button
-              type="button"
-              aria-label={title(providerType)}
-              aria-describedby={detailId}
-              className={cn(
-                "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
-                MENU_ROW_HEIGHT_CLASS,
-              )}
-              onClick={() => {
-                detach(
-                  choose(model.setModelPickerOpen$, providerType, viewSignal),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              <ProviderIcon type={providerType} size={16} />
-              <SubscriptionPlanRowText
-                title={title(providerType)}
-                detail={plans(providerType)}
-                detailId={detailId}
-              />
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.settings.models.personal.connect;
-                })}
-              </span>
-            </button>
-          </div>
-        );
-      })}
+        })}
     </div>
   );
 }

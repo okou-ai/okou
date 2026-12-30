@@ -74,8 +74,8 @@ const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 
 describe("/api/feature-switches", () => {
-  it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
+  it("feature-switches-001 stores the Antigravity opt-out only for the individual member", async () => {
+    const orgId = newOrg();
     const memberId = newUser();
     signIn(memberId, orgId);
 
@@ -86,6 +86,7 @@ describe("/api/feature-switches", () => {
     signIn(newUser(), orgId);
     await expect(effective(antigravity)).resolves.toBeTruthy();
     signIn(memberId, orgId);
+    await update({ [dummy]: true });
     await expect(effective(antigravity)).resolves.toBeFalsy();
     expect(
       (await update({ [antigravity]: true })).effectiveSwitches[antigravity],
@@ -269,6 +270,7 @@ describe("/api/feature-switches", () => {
 
     signIn(memberId, staffOrgId, "org:member");
     const initial = await accept(api().enabled({ headers }), [200]);
+    expect(initial.body.enabled).toContain(antigravity);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
@@ -283,6 +285,13 @@ describe("/api/feature-switches", () => {
     expect(updated.body.enabled).not.toContain(dummy);
 
     const staffLab = await accept(api().lab({ headers }), [200]);
+    expect(staffLab.body.items).toContainEqual(
+      expect.objectContaining({
+        key: antigravity,
+        enabled: true,
+        rolloutStage: "released",
+      }),
+    );
     const bankingItem = staffLab.body.items.find((item) => {
       return item.key === FeatureSwitchKey.Banking;
     });

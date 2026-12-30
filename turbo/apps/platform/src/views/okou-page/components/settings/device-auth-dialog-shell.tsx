@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { useGet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -9,12 +9,12 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import { Button } from "@okouai/ui/components/ui/button";
-import { Loader2 } from "lucide-react";
+import { Loader2, Terminal } from "lucide-react";
 
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
-import { ConnectorIcon } from "./connector-icons.tsx";
-import { settingsIcon } from "./settings-icon-assets.ts";
+import { signInCommands } from "../../../../lib/device-auth-terminal.ts";
+import { signInTerminals } from "../../../../signals/okou-page/settings/device-auth-terminal.ts";
 import { ProviderIcon } from "./provider-icons.tsx";
 
 export function DeviceAuthDialogShell({
@@ -44,27 +44,22 @@ export function DeviceAuthDialogShell({
       }}
     >
       <DialogContent
-        maxWidth="md"
+        maxWidth={820}
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
       >
         <DialogHeader>
-          <div
-            className={
-              iconType === "antigravity"
-                ? "flex items-center gap-3 pr-7 text-left"
-                : "flex items-center gap-3"
-            }
-          >
-            <div className="flex h-5 w-5 shrink-0 items-center justify-center">
-              {iconType === "antigravity" ? (
-                <ConnectorIcon icon={settingsIcon("gemini")} size={20} />
-              ) : (
-                <ProviderIcon type={iconType} size={20} />
-              )}
-            </div>
-            <DialogTitle>{title}</DialogTitle>
+          <div className="flex items-center gap-3 pr-7 text-left">
+            <ProviderIcon type={iconType} size={20} />
+            <DialogTitle>
+              <span aria-hidden="true">
+                {t(($) => {
+                  return $.settings.models.deviceAuth.terminalTitle;
+                })}
+              </span>
+              <span className="sr-only">{title}</span>
+            </DialogTitle>
           </div>
           {showPlanUsageNotice ? (
             <DialogDescription className="text-left mac-window:select-text">
@@ -78,6 +73,36 @@ export function DeviceAuthDialogShell({
         {children}
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function DeviceAuthTerminal({
+  cli,
+  children,
+}: {
+  readonly cli: keyof typeof signInCommands;
+  readonly children?: ReactNode;
+}) {
+  const mount = useSet(signInTerminals[cli]);
+  return (
+    <div
+      dir="ltr"
+      data-theme="dark"
+      className="min-w-0 overflow-hidden rounded-xl border border-border bg-brand-charcoal font-mono text-foreground"
+    >
+      <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 text-xs">
+        <Terminal size={14} aria-hidden="true" />
+        <code>{signInCommands[cli]}</code>
+      </div>
+      <div className="px-4 py-3">
+        <div
+          ref={mount}
+          aria-hidden="true"
+          className="relative min-w-0 overflow-hidden"
+        />
+        {children}
+      </div>
+    </div>
   );
 }
 

@@ -94,6 +94,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    [FeatureSwitchKey.GeminiAntigravity, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.ComposerImageCategories, "released"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
