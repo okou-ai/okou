@@ -143,10 +143,13 @@ class CreditBalanceSettings(
     private var workspaceDismissedOrder: Long? = null
     private var orgMembersDismissedOrder: Long? = null
     private var billingRevision = 0L
-    private var workspaceAccessRevision: Long? = null
-    private var workspaceMembersRequested = false
+    private var workspaceRoleCheck: RoleCheck? = null
+    private var workspaceDirectoryRequest: DirectoryRequest? = null
     private var directoryAccessRevision: Long? = null
     private var directoryRequest = DirectoryRequest.Members
+
+    // A running or exhausted check covers the resync, but only a grant permits billing.
+    private class RoleCheck(val revision: Long, var confirmed: Boolean = false)
 
     private enum class DirectoryRequest {
         Members,
@@ -214,7 +217,7 @@ class CreditBalanceSettings(
             scope = scope,
             canRead = ::canReadWorkspaceCredits,
             onStart = {
-                workspaceAccessRevision = null
+                workspaceRoleCheck = null
                 mutable.update { current ->
                     val credits = current.workspaceCredits
                     current.copy(
@@ -229,13 +232,16 @@ class CreditBalanceSettings(
             },
             read = {
                 // A retry can consume a resync while the directory is still busy.
-                if (workspaceAccessRevision != billingRevision) {
-                    workspaceAccessRevision = null
+                val check = workspaceRoleCheck
+                if (check == null || check.revision != billingRevision || !check.confirmed) {
+                    val next = RoleCheck(billingRevision)
+                    workspaceRoleCheck = next
                     val dismissedAtStart = workspaceDismissedOrder
                     if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@CoalescedRead null
-                    workspaceAccessRevision = billingRevision
-                    if (workspaceMembersRequested) {
-                        workspaceMembersRequested = false
+                    next.confirmed = true
+                    val request = workspaceDirectoryRequest
+                    workspaceDirectoryRequest = null
+                    if (request == DirectoryRequest.Members) {
                         refreshOrgMembers(
                             dismissedAtStart,
                             DirectoryRequest.MembersWithConfirmedAccess,
@@ -270,16 +276,17 @@ class CreditBalanceSettings(
                 mutable.update { it.copy(workspaceCredits = failed) }
                 // Billing exhausted after the role check. A newer directory request still needs
                 // its own access check, without restarting billing.
+                val request = workspaceDirectoryRequest
                 if (
-                    workspaceMembersRequested &&
-                        workspaceAccessRevision != null &&
+                    request != null &&
+                        workspaceRoleCheck?.confirmed == true &&
                         !error.isAuthorizationLostFailure()
                 ) {
-                    refreshOrgMembers(dismissedAtStart)
+                    refreshOrgMembers(dismissedAtStart, request)
                 }
             },
             onFinish = {
-                workspaceMembersRequested = false
+                workspaceDirectoryRequest = null
                 mutable.update {
                     it.copy(workspaceCredits = it.workspaceCredits.withoutActiveRead())
                 }
@@ -342,10 +349,15 @@ class CreditBalanceSettings(
                     if (
                         directoryAccessRevision != null &&
                             directoryAccessRevision != billingRevision &&
-                            workspaceAccessRevision != billingRevision &&
+                            workspaceRoleCheck?.revision != billingRevision &&
                             !error.isAuthorizationLostFailure()
                     ) {
-                        refreshOrgMembers(dismissedAtStart, DirectoryRequest.AccessOnly)
+                        // Let a queued balance refresh check the role with its remaining retries.
+                        if (workspaceCreditsRead.running) {
+                            workspaceDirectoryRequest = DirectoryRequest.AccessOnly
+                        } else {
+                            refreshOrgMembers(dismissedAtStart, DirectoryRequest.AccessOnly)
+                        }
                     }
                 }
             },
@@ -359,7 +371,13 @@ class CreditBalanceSettings(
         if (visible == destination) return
         mutable.update { it.clearNotices(destination) }
         if (destination !in creditBalanceDestinations) usagePackRead.cancel()
-        if (destination != SettingsDestination.CreditBalance) workspaceCreditsRead.cancel()
+        if (destination != SettingsDestination.CreditBalance) {
+            // Only a cancelled lookup needs another owner on the member page.
+            if (workspaceCreditsRead.running && workspaceRoleCheck?.confirmed == false) {
+                workspaceRoleCheck = null
+            }
+            workspaceCreditsRead.cancel()
+        }
         if (destination !in adminMemberDestinations) {
             if (destination != null) inAdminMemberSection = false
             orgMembersRead.cancel()
@@ -402,7 +420,7 @@ class CreditBalanceSettings(
             // A running directory read can outlive the balance page. Queue its own follow-up
             // before a page change can cancel the workspace read.
             if (visible == SettingsDestination.CreditBalance && !orgMembersRead.running) {
-                workspaceMembersRequested = true
+                workspaceDirectoryRequest = DirectoryRequest.Members
             } else {
                 refreshOrgMembers(dismissedAtStart)
             }
@@ -576,7 +594,7 @@ class CreditBalanceSettings(
 
     private fun refreshWorkspaceCredits(dismissedAtStart: Long?) {
         if (!canReadWorkspaceCredits() || workspaceCreditsRead.running) return
-        workspaceMembersRequested = !orgMembersRead.running
+        workspaceDirectoryRequest = if (orgMembersRead.running) null else DirectoryRequest.Members
         workspaceDismissedOrder = dismissedAtStart
         workspaceCreditsRead.join()
     }
