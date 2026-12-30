@@ -7468,6 +7468,7 @@ function RelatedArtifactIcon({ kind }: { readonly kind: ArtifactKind }) {
 function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const viewSignal = useViewSignal();
   const { t } = useTranslation();
+  const rootSignal = useGet(rootSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
@@ -7543,7 +7544,10 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
           aria-label={label}
           data-chat-run-related-artifact-url={card.signals.url}
           onClick={() => {
-            detach(openArtifact(card, viewSignal), Reason.DomCallback);
+            detach(
+              openArtifact(card, rootSignal, viewSignal),
+              Reason.DomCallback,
+            );
           }}
         />
       }

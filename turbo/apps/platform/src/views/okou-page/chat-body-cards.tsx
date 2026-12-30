@@ -27,6 +27,7 @@ import type {
   ReactNode,
 } from "react";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { BrowserSessionCard } from "./browser-session-card.tsx";
 import { BrowserUserActionCard } from "./browser-user-action-card.tsx";
@@ -373,11 +374,13 @@ function ArtifactCardView({
   label?: string;
 }) {
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const openPreview = () => {
     detach(
       openArtifact(
         { kind: "artifact", eventId, threadId, signals },
+        rootSignal,
         viewSignal,
       ),
       Reason.DomCallback,
@@ -393,6 +396,7 @@ function ArtifactCardView({
         signals,
         imagePreviewMode: "sidebar",
       },
+      rootSignal,
       viewSignal,
     );
   };

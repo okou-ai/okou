@@ -1,5 +1,5 @@
 {
-  "id": "335269e5-ec2c-473c-862e-484878f8ffd7",
+  "id": "9ff569d8-f2ce-42f3-b93e-b5ecdfe7f9b6",
   "prevId": "3ca10683-c05b-4cdc-b57f-7afff2d37443",
   "version": "7",
   "dialect": "postgresql",
@@ -5173,259 +5173,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.chat_action_requests": {
-      "name": "chat_action_requests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chat_thread_id": {
-          "name": "chat_thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_input_event_id": {
-          "name": "source_input_event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "action_type": {
-          "name": "action_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "schema_version": {
-          "name": "schema_version",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "arguments": {
-          "name": "arguments",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dialog": {
-          "name": "dialog",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resume_on": {
-          "name": "resume_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resume_prompt": {
-          "name": "resume_prompt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "opened_at": {
-          "name": "opened_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_attempt_id": {
-          "name": "provider_attempt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "continuation_event_id": {
-          "name": "continuation_event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "chat_action_requests_opened_idx": {
-          "name": "chat_action_requests_opened_idx",
-          "columns": [
-            {
-              "expression": "action_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"chat_action_requests\".\"opened_at\" IS NOT NULL AND \"chat_action_requests\".\"outcome\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_action_requests_owner_idx": {
-          "name": "chat_action_requests_owner_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_action_requests_thread_idx": {
-          "name": "chat_action_requests_thread_idx",
-          "columns": [
-            {
-              "expression": "chat_thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_action_requests_chat_thread_id_user_id_chat_threads_id_user_id_fk": {
-          "name": "chat_action_requests_chat_thread_id_user_id_chat_threads_id_user_id_fk",
-          "tableFrom": "chat_action_requests",
-          "tableTo": "chat_threads",
-          "columnsFrom": [
-            "chat_thread_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "id",
-            "user_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "chat_action_requests_provider_attempt_id_unique": {
-          "name": "chat_action_requests_provider_attempt_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "provider_attempt_id"
-          ]
-        },
-        "chat_action_requests_continuation_event_id_unique": {
-          "name": "chat_action_requests_continuation_event_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "continuation_event_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "action_shape": {
-          "name": "action_shape",
-          "value": "\"chat_action_requests\".\"action_type\" <> '' AND \"chat_action_requests\".\"schema_version\" > 0 AND jsonb_typeof(\"chat_action_requests\".\"arguments\")='object' AND jsonb_typeof(\"chat_action_requests\".\"dialog\")='object'"
-        },
-        "action_lifetime": {
-          "name": "action_lifetime",
-          "value": "\"chat_action_requests\".\"expires_at\" > \"chat_action_requests\".\"created_at\" AND (\"chat_action_requests\".\"resolved_at\" IS NULL OR \"chat_action_requests\".\"resolved_at\" >= \"chat_action_requests\".\"created_at\")"
-        },
-        "action_origin": {
-          "name": "action_origin",
-          "value": "(\"chat_action_requests\".\"chat_thread_id\" IS NULL) = (\"chat_action_requests\".\"source_input_event_id\" IS NULL) AND \"chat_action_requests\".\"resume_on\" IN ('approved','decided','explicit','never') AND (\"chat_action_requests\".\"resume_on\"='never' OR \"chat_action_requests\".\"chat_thread_id\" IS NOT NULL) AND (\"chat_action_requests\".\"resume_on\"<>'never' OR \"chat_action_requests\".\"resume_prompt\" IS NULL)"
-        },
-        "action_resolution": {
-          "name": "action_resolution",
-          "value": "(\"chat_action_requests\".\"resolved_at\" IS NULL) = (\"chat_action_requests\".\"outcome\" IS NULL) AND (\"chat_action_requests\".\"result\" IS NULL) = (\"chat_action_requests\".\"outcome\" IS NULL) AND \"chat_action_requests\".\"outcome\" IN ('approved','denied','completed','cancelled') AND jsonb_typeof(\"chat_action_requests\".\"result\")='object'"
-        },
-        "action_continuation": {
-          "name": "action_continuation",
-          "value": "CASE WHEN \"chat_action_requests\".\"outcome\" IS NULL OR \"chat_action_requests\".\"outcome\" = 'cancelled' OR \"chat_action_requests\".\"resume_on\"='never' THEN \"chat_action_requests\".\"continuation_event_id\" IS NULL WHEN \"chat_action_requests\".\"resume_on\"='explicit' THEN \"chat_action_requests\".\"outcome\"='approved' OR \"chat_action_requests\".\"continuation_event_id\" IS NULL WHEN \"chat_action_requests\".\"resume_on\"='decided' OR \"chat_action_requests\".\"outcome\" IN ('approved','completed') THEN \"chat_action_requests\".\"continuation_event_id\" IS NOT NULL ELSE \"chat_action_requests\".\"continuation_event_id\" IS NULL END"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.chat_agentphone_context": {
@@ -24932,6 +24679,13 @@
           "notNull": true,
           "default": "'enter'"
         },
+        "image_preview_mode": {
+          "name": "image_preview_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'dialog'"
+        },
         "theme": {
           "name": "theme",
           "type": "text",
@@ -25067,6 +24821,10 @@
         "chk_org_members_metadata_thread_recents_expanded_rows": {
           "name": "chk_org_members_metadata_thread_recents_expanded_rows",
           "value": "\"org_members_metadata\".\"thread_recents_expanded_rows\" BETWEEN 1 AND 6"
+        },
+        "chk_org_members_metadata_image_preview_mode": {
+          "name": "chk_org_members_metadata_image_preview_mode",
+          "value": "\"org_members_metadata\".\"image_preview_mode\" IN ('dialog', 'sidebar')"
         },
         "chk_org_members_metadata_presentation_format": {
           "name": "chk_org_members_metadata_presentation_format",

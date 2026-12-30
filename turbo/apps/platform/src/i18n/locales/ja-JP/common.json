@@ -5936,9 +5936,14 @@
     "taskHint": "このデバイスで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
+    "updateCount_other": "{{count}} 台を更新可能",
     "updateDesktopManually": "この Mac で Okou を開き、Okou → Check for Updates… を選択してください。",
+    "updateDevices": "デバイスを更新",
+    "updateLimit": "一度に選択できるデバイスは {{limit}} 台までです。",
     "updateNodeManually": "このデバイスで okou-node update を実行してください。コマンドがない場合は最新版を再インストールしてください。",
     "updateOffline": "このデバイスがオンラインになってから更新してください。",
+    "updateSent_other": "{{count}} 台のデバイスに更新コマンドを送信しました",
+    "updatesUnconfirmed": "{{names}} への送信を確認できませんでした。再試行する前にデバイスのバージョンを確認してください。",
     "updateTitle": "「{{name}}」を更新しますか？",
     "updateUnconfirmed": "更新を確認できません。デバイスでバージョンを確認してください。",
     "updateWarning": "アプリが再起動し、リモート接続が一時的に切れる場合があります。",
@@ -6578,7 +6583,7 @@
     "shortcuts": {
       "archive": "チャットをアーカイブまたは復元",
       "conflict": "「{{action}}」で使用中です。別の組み合わせをお試しください。",
-      "description": "ショートカットを選択すると {{system}} の設定を変更できます。Web 版では常に初期設定が使われます。",
+      "description": "メッセージの送信方法を選択します。カスタムショートカットは {{system}} 版アプリでのみ有効です。",
       "invalid": "予約済みまたは非対応のキーです。別の組み合わせをお試しください。",
       "modified": "変更済み",
       "navigation": "ナビゲーション",
@@ -6591,10 +6596,10 @@
       "resetTitle": "{{system}} のショートカットをすべてリセットしますか？",
       "search": "ショートカットを検索",
       "sidebar": "サイドバーを検索",
-      "title": "ショートカット",
+      "title": "キーボード",
       "unassigned": "未設定",
       "unread": "未読チャットのみ表示",
-      "web": "Web 版では常に初期設定が使われます。変更するにはパソコンに Okou をインストールしてください。"
+      "web": "メッセージの送信方法を選択します。他のショートカットを変更するには、パソコンに Okou をインストールしてください。"
     },
     "wallet": {
       "actionError": "操作を完了できませんでした。接続を確認し、ポップアップを許可して再試行してください。",

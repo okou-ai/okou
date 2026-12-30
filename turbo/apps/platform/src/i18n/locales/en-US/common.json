@@ -5953,9 +5953,16 @@
     "taskHint": "What should I do on this device?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
+    "updateCount_one": "{{count}} update",
+    "updateCount_other": "{{count}} updates",
     "updateDesktopManually": "On this Mac, open Okou and choose Okou → Check for Updates…",
+    "updateDevices": "Update devices",
+    "updateLimit": "Select up to {{limit}} devices at a time.",
     "updateNodeManually": "Run okou-node update on this device. If the command is unavailable, reinstall the latest version.",
     "updateOffline": "Reconnect this device before updating.",
+    "updateSent_one": "Update command sent to {{count}} device",
+    "updateSent_other": "Update command sent to {{count}} devices",
+    "updatesUnconfirmed": "Couldn’t confirm delivery to {{names}}. Check the device version before trying again.",
     "updateTitle": "Update {{name}}?",
     "updateUnconfirmed": "Update not confirmed. Check the version on the device.",
     "updateWarning": "The app will restart. Remote sessions may disconnect briefly.",
@@ -6596,7 +6603,7 @@
     "shortcuts": {
       "archive": "Archive or unarchive chat",
       "conflict": "Already used by “{{action}}”. Try another shortcut.",
-      "description": "Select a shortcut to change it for {{system}}. Web always uses defaults.",
+      "description": "Choose how to send messages. Custom shortcuts apply only to the {{system}} app.",
       "invalid": "This shortcut is reserved or unsupported. Try another combination.",
       "modified": "Modified",
       "navigation": "Navigation",
@@ -6609,10 +6616,10 @@
       "resetTitle": "Reset all shortcuts for {{system}}?",
       "search": "Search shortcuts",
       "sidebar": "Search sidebar",
-      "title": "Shortcuts",
+      "title": "Keyboard",
       "unassigned": "Unassigned",
       "unread": "Show only unread chats",
-      "web": "Web always uses default shortcuts. Install Okou on your computer to customize them."
+      "web": "Choose how to send messages. Install Okou on your computer to customize other shortcuts."
     },
     "wallet": {
       "actionError": "Couldn’t complete the action. Check your connection, allow pop-ups, and try again.",

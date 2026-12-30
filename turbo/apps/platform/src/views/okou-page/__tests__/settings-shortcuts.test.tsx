@@ -26,16 +26,57 @@ async function openShortcuts(standalone: boolean, agent: string) {
   });
   await setupPage({ context, path: "/?settings=shortcuts" });
   const settings = await screen.findByRole("dialog");
-  await within(settings).findByRole("heading", { name: "Shortcuts" });
+  await within(settings).findByRole("heading", { name: "Keyboard" });
   return settings;
 }
+
+test("Keyboard and Chat share the send key even on the web", async () => {
+  const settings = await openShortcuts(
+    false,
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  const view = within(settings);
+  const app = view.getByRole("group", { name: "App" });
+  const choices = view.getByRole("radiogroup", { name: "Send message" });
+  await waitFor(() => {
+    expect(getAction("radio", "Enter", choices)).toBeChecked();
+    expect(choices).not.toHaveAttribute("aria-disabled", "true");
+  });
+  click(getAction("radio", "⌘ Enter", choices));
+  await waitFor(() => {
+    expect(getAction("radio", "⌘ Enter", choices)).toBeChecked();
+  });
+
+  click(getAction("button", "Chat", settings));
+  await view.findByRole("heading", { name: "Chat" });
+  const enter = getAction("button", "Enter", settings);
+  await waitFor(() => {
+    expect(getAction("button", "⌘ Enter", settings)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+  click(enter);
+  await waitFor(() => {
+    expect(enter).toHaveAttribute("aria-pressed", "true");
+  });
+
+  click(getAction("button", "Keyboard", app));
+  await view.findByRole("heading", { name: "Keyboard" });
+  await fill(
+    view.getByRole("searchbox", { name: "Search shortcuts" }),
+    "⌘ Enter",
+  );
+  await view.findByRole("heading", { name: "Chats" });
+  expect(getAction("radio", "Enter", settings)).toBeChecked();
+});
 
 test("installed Mac records a binding, rejects duplicates and immediately retires the old key", async () => {
   const settings = await openShortcuts(
     true,
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
   );
-  expect(within(settings).getByText(/change it for macOS/)).toBeInTheDocument();
+  expect(within(settings).getByText(/macOS app/)).toBeInTheDocument();
   expect(within(settings).queryByText(/Windows|Linux/)).toBeNull();
   expect(
     within(settings).getByText("New chat").closest("button"),
@@ -73,6 +114,7 @@ test("installed Windows finds and resets only its modified shortcuts", async () 
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
   );
   const view = within(settings);
+  expect(getAction("radio", "Ctrl Enter", settings)).toBeInTheDocument();
   expect(view.getByText("New chat").closest("button")).toHaveTextContent(
     "CtrlJ",
   );
@@ -145,7 +187,7 @@ test("installing the open Web tab activates the saved Linux profile and leaving 
   await setupPage({ context, path: "/?settings=shortcuts" });
   const settings = await screen.findByRole("dialog");
   const view = within(settings);
-  await view.findByText(/Web always uses default shortcuts/);
+  await view.findByText(/Install Okou on your computer/);
   expect(view.getByText("New chat").parentElement).toHaveTextContent(
     "CtrlShiftO",
   );
@@ -154,7 +196,7 @@ test("installing the open Web tab activates the saved Linux profile and leaving 
       return desktop(query) || query === "(display-mode: standalone)";
     });
   });
-  await view.findByText(/change it for Linux/);
+  await view.findByText(/Linux app/);
   expect(view.getByText("Toggle sidebar").closest("button")).toHaveTextContent(
     "CtrlAltH",
   );
@@ -165,7 +207,7 @@ test("installing the open Web tab activates the saved Linux profile and leaving 
   act(() => {
     media.setMatches(desktop);
   });
-  await view.findByText(/Web always uses default shortcuts/);
+  await view.findByText(/Install Okou on your computer/);
   expect(view.getByText("New chat").parentElement).toHaveTextContent(
     "CtrlShiftO",
   );
@@ -225,7 +267,7 @@ test("disabling shortcut customization protects the direct link and leaves insta
   });
   const settings = await screen.findByRole("dialog");
   await within(settings).findByRole("heading", { name: "Preference" });
-  expect(within(settings).queryByText("Shortcuts")).toBeNull();
+  expect(within(settings).queryByText("Keyboard")).toBeNull();
   click(getAction("button", "Close", settings));
   await waitFor(() => {
     expect(settings).not.toBeVisible();

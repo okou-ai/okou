@@ -159,7 +159,8 @@ final class DesktopChat {
 
   func open(
     identity: DesktopSessionIdentity, destination: URL, session: DesktopSessionCoordinator,
-    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool, onQuit: @escaping @MainActor @Sendable () -> Void,
+    onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void,
     allowSessionRetry: Bool = true
   ) {
@@ -179,7 +180,7 @@ final class DesktopChat {
         case .reopen:
           open(
             identity: identity, destination: destination, session: session,
-            settings: pendingSettings, onRequest: onRequest, onOpened: onOpened,
+            settings: pendingSettings, onQuit: onQuit, onRequest: onRequest, onOpened: onOpened,
             onFailure: onFailure, allowSessionRetry: false)
         }
       }
@@ -243,7 +244,7 @@ final class DesktopChat {
             // the run loop so its termination loop can await the host shutdown.
             stop()
             RunLoop.main.perform(inModes: [.common]) {
-              MainActor.assumeIsolated { NSApp.terminate(nil) }
+              MainActor.assumeIsolated { onQuit() }
             }
             return
           }

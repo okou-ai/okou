@@ -69,7 +69,8 @@ export function userPreferences({
         theme: orgMembersMetadata.theme,
         colorTheme: orgMembersMetadata.colorTheme,
         forYouCoverId: orgMembersMetadata.forYouCoverId,
-        recents: {
+        layout: {
+          imagePreviewMode: orgMembersMetadata.imagePreviewMode,
           threadRecentsCollapsed: orgMembersMetadata.threadRecentsCollapsed,
           threadRecentsExpandedRows:
             orgMembersMetadata.threadRecentsExpandedRows,
@@ -100,7 +101,8 @@ export function userPreferences({
       theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
       forYouCoverId: joined?.forYouCoverId ?? null,
-      ...(joined?.recents ?? {
+      ...(joined?.layout ?? {
+        imagePreviewMode: "dialog",
         threadRecentsCollapsed: true,
         threadRecentsExpandedRows: 3,
       }),
@@ -181,6 +183,9 @@ function userPreferenceColumns(preferences: UpdateUserPreferencesRequest) {
     ...(preferences.locale !== undefined && { locale: preferences.locale }),
     ...(preferences.sendMode !== undefined && {
       sendMode: preferences.sendMode,
+    }),
+    ...(preferences.imagePreviewMode !== undefined && {
+      imagePreviewMode: preferences.imagePreviewMode,
     }),
     ...(preferences.theme !== undefined && { theme: preferences.theme }),
     ...(preferences.colorTheme !== undefined && {

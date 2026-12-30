@@ -5936,9 +5936,14 @@
     "taskHint": "Apa yang perlu saya lakukan di perangkat ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
+    "updateCount_other": "{{count}} pembaruan",
     "updateDesktopManually": "Di Mac ini, buka Okou dan pilih Okou → Check for Updates…",
+    "updateDevices": "Perbarui perangkat",
+    "updateLimit": "Pilih hingga {{limit}} perangkat sekaligus.",
     "updateNodeManually": "Jalankan okou-node update di perangkat ini. Jika perintah tidak tersedia, instal ulang versi terbaru.",
     "updateOffline": "Tunggu hingga perangkat ini online sebelum memperbarui.",
+    "updateSent_other": "Perintah pembaruan dikirim ke {{count}} perangkat",
+    "updatesUnconfirmed": "Pengiriman ke {{names}} belum dikonfirmasi. Periksa versi perangkat sebelum mencoba lagi.",
     "updateTitle": "Perbarui {{name}}?",
     "updateUnconfirmed": "Pembaruan belum dikonfirmasi. Periksa versi di perangkat.",
     "updateWarning": "Aplikasi akan dimulai ulang. Koneksi jarak jauh mungkin terputus sebentar.",
@@ -6578,7 +6583,7 @@
     "shortcuts": {
       "archive": "Arsipkan atau pulihkan obrolan",
       "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
-      "description": "Pilih pintasan untuk mengubahnya di {{system}}. Versi web selalu menggunakan pengaturan default.",
+      "description": "Pilih cara mengirim pesan. Pintasan khusus hanya berlaku di aplikasi untuk {{system}}.",
       "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
       "modified": "Diubah",
       "navigation": "Navigasi",
@@ -6591,10 +6596,10 @@
       "resetTitle": "Atur ulang semua pintasan {{system}}?",
       "search": "Cari pintasan",
       "sidebar": "Cari di bilah sisi",
-      "title": "Pintasan",
+      "title": "Keyboard",
       "unassigned": "Belum diatur",
       "unread": "Hanya tampilkan obrolan yang belum dibaca",
-      "web": "Versi web menggunakan pintasan default. Instal Okou di komputer untuk menyesuaikannya."
+      "web": "Pilih cara mengirim pesan. Instal Okou di komputer untuk menyesuaikan pintasan lainnya."
     },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",

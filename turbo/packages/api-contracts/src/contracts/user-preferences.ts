@@ -40,6 +40,9 @@ const c = initContract();
 export const sendModeSchema = zEnum(["enter", "cmd-enter"]);
 export type SendMode = zInfer<typeof sendModeSchema>;
 
+const imagePreviewModeSchema = zEnum(["dialog", "sidebar"]);
+export type ImagePreviewMode = zInfer<typeof imagePreviewModeSchema>;
+
 export const themePreferenceSchema = zEnum(["light", "dark", "system"]);
 export type ThemePreference = zInfer<typeof themePreferenceSchema>;
 
@@ -55,6 +58,7 @@ export const userPreferencesSchema = object({
   supportedLocales: array(userLocaleSchema),
   shortcuts: shortcutPreferencesSchema.optional(),
   sendMode: sendModeSchema,
+  imagePreviewMode: imagePreviewModeSchema.optional(),
   cloudBrowserEnabledByDefault: boolean(),
   theme: themePreferenceSchema.nullable(),
   colorTheme: colorThemeSchema.nullable(),
@@ -79,6 +83,7 @@ export const updateUserPreferencesRequestSchema = object({
   locale: userLocaleSchema.optional(),
   shortcuts: shortcutUpdateSchema.optional(),
   sendMode: sendModeSchema.optional(),
+  imagePreviewMode: imagePreviewModeSchema.optional(),
   cloudBrowserEnabledByDefault: boolean().optional(),
   theme: themePreferenceSchema.optional(),
   colorTheme: colorThemeSchema.optional(),
