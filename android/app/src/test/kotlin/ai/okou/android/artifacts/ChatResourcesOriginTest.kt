@@ -13,6 +13,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
     private val origin = "Source conversation"
 
     private fun mountResources(model: ArtifactCatalogModel) {
+        val threads = listOf(testConfirmedChat(CHAT_IN_PROJECT, origin, hidden = false))
         val history =
             ChatResourceHistory(
                 ChatResourceHistory.Status.Available,
@@ -31,7 +32,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
                     onClose = { open.value = false },
                     history = history,
                     resourceFocusKey = null,
-                    availableRelatedChats = mapOf(CHAT_IN_PROJECT to origin),
+                    resolveRelatedChats = threads::visibleRelatedChatTitles,
                     onResourceFocusTaken = {},
                     onOpenLink = { _, _ -> },
                     actions = rememberArtifactPreviewActions(),
