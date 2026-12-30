@@ -122,14 +122,20 @@ internal class MainActivityTest : MainActivityComposeFixture {
             node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             text(signingOut).assertIsDisplayed()
             assertMissing(email, "Sign out")
-            compose.activityRule.scenario.recreate()
-            text(signingOut).assertIsDisplayed()
-            response.complete(Unit)
-            awaitLabel(failed, 5_000).scrollAndAssertDisplayed()
-            compose.settingsRow("Account and security")
-            compose.onAllNodesWithText(email)[0].assertExists()
-            text("Sign out of Okou?").assertDoesNotExist()
-            compose.settingsRow("Appearance")
+            // The saved viewport starts several groups above Account in the shorter window.
+            withQualifiers("en-rUS-w411dp-h280dp-land-notnight", recreate = ::recreate) {
+                text(signingOut).assertIsDisplayed()
+                response.complete(Unit)
+                awaitLabel(failed, 5_000).assertIsDisplayed()
+                compose.settingsRow("Account and security")
+                compose.onAllNodesWithText(email)[0].assertExists()
+                text("Sign out of Okou?").assertDoesNotExist()
+
+                val top = compose.settingsRow("Appearance").bounds().top
+                clickBack()
+                compose.openChatListSettings()
+                assertEquals(top, text("Appearance").displayedBounds().top)
+            }
         }
     }
 }

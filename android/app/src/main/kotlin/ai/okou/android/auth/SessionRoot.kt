@@ -95,6 +95,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -103,6 +104,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,6 +128,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -222,6 +225,7 @@ internal fun SessionRoot(
                     models.updates?.let { WorkspaceRealtimeLifecycle(it) }
                     val snackbar = remember { SnackbarHostState() }
                     val overviewPosition = rememberLazyListState()
+                    val signOutReturn = rememberSavedBoolean()
                     val settingsReturn =
                         SettingsReturnFocus(
                             rememberSavedNullableEnum<SettingsDestination>(),
@@ -299,6 +303,7 @@ internal fun SessionRoot(
                                                 destination,
                                                 state,
                                                 overviewPosition,
+                                                signOutReturn,
                                             )
                                         // A link failure should outlive its row while scrolling.
                                         val scope = rememberCoroutineScope()
@@ -359,7 +364,10 @@ internal fun SessionRoot(
                                                         LocalWorkspaceAccount.current?.email,
                                                     account = { rows ->
                                                         SettingsAccountSection(
-                                                            signOut,
+                                                            {
+                                                                signOutReturn.value = true
+                                                                signOut()
+                                                            },
                                                             signOutFailure,
                                                             rows,
                                                         )
@@ -628,12 +636,13 @@ private fun workspaceRowHeight(): Dp {
     return lines + OkouSpace.one + padding.calculateTopPadding() + padding.calculateBottomPadding()
 }
 
-// Reveal once on return. Composing the last group during a later scroll must not move the list.
+// Only the initiating visit should move. The error can outlive several visits to Settings.
 @Composable
 private fun rememberSignOutFailure(
     destination: SettingsDestination,
     state: SessionUiState,
     position: LazyListState,
+    pendingReturn: MutableState<Boolean>,
 ): BringIntoViewRequester? {
     if (
         destination.screen != SettingsDestination.Overview ||
@@ -642,8 +651,13 @@ private fun rememberSignOutFailure(
         return null
     val reveal = remember { BringIntoViewRequester() }
     LaunchedEffect(reveal) {
-        withFrameNanos {}
-        if (position.canScrollBackward) reveal.bringIntoView()
+        if (!pendingReturn.value) return@LaunchedEffect
+        pendingReturn.value = false
+        // A shorter window can restore the list without composing the last group.
+        val layout = snapshotFlow { position.layoutInfo }.first { it.totalItemsCount > 0 }
+        val account = layout.totalItemsCount - 1
+        if (layout.visibleItemsInfo.none { it.index == account }) position.scrollToItem(account)
+        reveal.bringIntoView()
     }
     return reveal
 }
