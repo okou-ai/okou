@@ -120,7 +120,7 @@ function SidebarSwitches() {
             className={cn(
               "gap-0 px-0 transition-none",
               selected
-                ? "min-w-0 bg-state-selected pr-1.5 text-foreground hover:bg-state-selected"
+                ? "min-w-0 bg-state-selected pr-2.5 text-foreground hover:bg-state-selected @max-2xs:not-first:ml-0.5 @max-2xs:not-last:mr-0.5"
                 : "shrink-0",
             )}
             aria-pressed={selected}
@@ -164,7 +164,7 @@ function SidebarSwitches() {
             <span
               className={cn(
                 SIDEBAR_ICON_SLOT_CLASS,
-                index !== 0 && "@max-2xs:w-6",
+                !selected && index !== 0 && "@max-2xs:w-6",
               )}
             >
               <Icon />
