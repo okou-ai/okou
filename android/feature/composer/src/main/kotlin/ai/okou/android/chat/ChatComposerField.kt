@@ -845,6 +845,7 @@ fun ChatComposerField(
         conversationHost?.followup?.takeIf {
             !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
         }
+    var followupFocused by remember(editorKey, suggestion) { mutableStateOf(false) }
     val primaryRole =
         if (runActive && draftEmpty) ComposerPrimaryRole.Stop else ComposerPrimaryRole.Send
     fun finishAttachmentConfirmation(request: AttachmentSendConfirmation, confirmed: Boolean) {
@@ -944,7 +945,7 @@ fun ChatComposerField(
             hasText = hasText,
             hasFeedback = state.hasFeedback,
             anyEditorFocused = anyEditorFocused,
-            keepEditorOpen = keepEditorOpen,
+            keepEditorOpen = keepEditorOpen || followupFocused,
             hasSuggestionTarget = target.suggestionId != null,
             tray = voice?.input?.tray(),
             sendMotion = sendMotion,
@@ -1034,7 +1035,11 @@ fun ChatComposerField(
             primaryRole = primaryRole,
             sendEnabled = sendEnabled,
             suggestion =
-                suggestion?.let { prompt -> ComposerFollowup(prompt) { acceptSuggestion(prompt) } },
+                suggestion?.let { prompt ->
+                    ComposerFollowup(prompt, onFocusChanged = { followupFocused = it }) {
+                        acceptSuggestion(prompt)
+                    }
+                },
             stopping = conversationHost?.stopping == true,
             interactive = interactive,
             imeVisible = imeVisible,

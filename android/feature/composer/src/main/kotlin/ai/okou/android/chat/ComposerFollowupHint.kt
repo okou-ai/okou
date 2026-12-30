@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -43,7 +44,11 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 
-internal class ComposerFollowup(val prompt: String, val onAccept: () -> Unit)
+internal class ComposerFollowup(
+    val prompt: String,
+    val onFocusChanged: (Boolean) -> Unit,
+    val onAccept: () -> Unit,
+)
 
 @Composable
 private fun CompactFollowupHint(
@@ -165,7 +170,8 @@ internal fun ComposerFollowupHint(
                 val shape = RoundedCornerShape(OkouRadius.small)
                 val interaction =
                     if (actionable) {
-                        Modifier.clickable(role = Role.Button, onClick = suggestion.onAccept)
+                        Modifier.onFocusChanged { suggestion.onFocusChanged(it.isFocused) }
+                            .clickable(role = Role.Button, onClick = suggestion.onAccept)
                             .semantics {
                                 contentDescription = action
                                 stateDescription = prompt
