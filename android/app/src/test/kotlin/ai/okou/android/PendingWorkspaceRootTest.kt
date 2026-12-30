@@ -447,6 +447,44 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         tag("chat_list_first_read_status").assertDoesNotExist()
     }
 
+    @Test
+    @Config(application = HeldConversationStartupApplication::class)
+    fun uncachedConversationUnderCachedStartupFailureShowsLoadErrorAndRetryRecovers() {
+        awaitCachedRow()
+        val firstAuth = app.authorizationResponse
+        val retryAuth = CompletableDeferred<Unit>()
+        onIdle {
+            app.authorizationResponse = retryAuth
+            firstAuth.completeExceptionally(httpError(400, "BAD_REQUEST"))
+        }
+        await {
+            sessionState().stage == SessionStage.Unavailable &&
+                sessionState().opening is OpeningWorkspace.Cached
+        }
+        tag("chat_$CHAT_PERSONAL").performClick()
+        waitExists(hasText(str(ConversationR.string.conversation_load_failed)))
+        text(str(ConversationR.string.conversation_load_failed)).assertIsDisplayed()
+        val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
+        complete(auth = true, org = true, prefs = true, list = true)
+        retry.performClick()
+        await { sessionState().stage == SessionStage.Ready }
+        text(str(ConversationR.string.conversation_load_failed)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = CachedConversationStartupApplication::class)
+    fun cachedConversationUnderCachedStartupFailureRemainsReadable() {
+        awaitCachedRow()
+        onIdle { app.authorizationResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
+        await {
+            sessionState().stage == SessionStage.Unavailable &&
+                sessionState().opening is OpeningWorkspace.Cached
+        }
+        tag("chat_$CHAT_PERSONAL").performClick()
+        waitExists(hasText("Native history reply", substring = true))
+        text(str(ConversationR.string.conversation_load_failed)).assertDoesNotExist()
+    }
+
     private fun awaitCachedRow() {
         await { listState()?.source == ChatListSource.Cache }
         tag("chat_list").performScrollToNode(hasText(CACHED_CHAT))

@@ -1423,6 +1423,9 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                         } else null,
                     remoteAccessVerified = frame.workspaceReady,
+                    startupFailed =
+                        state.sessionStage == SessionStage.Unavailable && models.chats == null,
+                    onRetryStartup = inputs.retryStartup,
                     debugRunLinksEnabled = inputs.debugRunLinksEnabled,
                     chatFormsEnabled = inputs.chatFormsEnabled,
                     showReplyAvatars = inputs.showReplyAvatars,
