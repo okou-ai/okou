@@ -1,4 +1,11 @@
-import { boolean, jsonb, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  jsonb,
+  smallint,
+  text,
+  timestamp,
+  varchar,
+} from "drizzle-orm/pg-core";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
 import type { RecentWorkflowIds } from "@okouai/db/jsonb-contracts/workflow";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
@@ -26,6 +33,12 @@ export function orgMembersMetadataColumns() {
     colorTheme: text("color_theme").$type<ColorTheme>(),
     /** Null uses the default For you cover. */
     forYouCoverId: text("for_you_cover_id"),
+    threadRecentsCollapsed: boolean("thread_recents_collapsed")
+      .notNull()
+      .default(true),
+    threadRecentsExpandedRows: smallint("thread_recents_expanded_rows")
+      .notNull()
+      .default(3),
     selectedModel: varchar("selected_model", { length: 255 })
       .default("auto")
       .notNull(),
