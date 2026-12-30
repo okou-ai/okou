@@ -62,8 +62,13 @@ vi.mock("ghostty-web", () => {
       loadAddon() {}
       private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
-      constructor({ theme }: { theme: { background: string } }) {
+      constructor({
+        theme,
+      }: {
+        theme: { background: string; foreground: string };
+      }) {
         this.canvas.style.backgroundColor = theme.background;
+        this.canvas.style.color = theme.foreground;
       }
       open(element: HTMLElement) {
         this.keyboard.setAttribute("aria-label", "Terminal input");
@@ -1756,7 +1761,7 @@ test("folding a desktop releases input and restores the same viewer in view-only
   });
 });
 
-test("the desktop toolbar can fold the panel without closing it and close it after reopening", async () => {
+test("the desktop toolbar folds and restores the panel in view-only mode without a separate close button", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);
   context.mocks.browser.matchMedia((query) => {
@@ -1787,10 +1792,7 @@ test("the desktop toolbar can fold the panel without closing it and close it aft
   expect(within(panel).getByLabelText("Remote input")).toHaveTextContent(
     "View only",
   );
-  click(await findFastControl("button", "Close", panel));
-  await waitFor(() => {
-    expect(panel).not.toBeInTheDocument();
-  });
+  expect(queryFastControl("button", "Close", panel)).toBeNull();
 });
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
@@ -2678,6 +2680,7 @@ test.each([
         "href",
         "/connectors?scope=remote-control&" + key + "=" + id,
       );
+      expect(queryFastControl("button", "Close")).toBeNull();
       click(await findFastControl("button", "Enter fullscreen"));
       const exit = await findFastControl("button", "More options");
       fireEvent.keyDown(exit, { key: "Escape" });
@@ -3574,9 +3577,15 @@ test("the fullscreen computer panel clears the Mac window controls until restore
   }
 });
 
-test.each(["agent", "terminal"])(
-  "the %s panel centers the unscaled canvas on a matching black background",
-  async (tab) => {
+test.each([
+  ["agent", "light", "#fdf6e3", "#657b83"],
+  ["terminal", "light", "#fdf6e3", "#657b83"],
+  ["agent", "dark", "#002b36", "#839496"],
+  ["terminal", "dark", "#002b36", "#839496"],
+] as const)(
+  "the %s panel centers the unscaled Solarized %s canvas on matching margins",
+  async (tab, theme, backgroundColor, color) => {
+    context.mocks.data.userPreferences({ theme });
     const connectionId = crypto.randomUUID();
     const agent = tab === "agent";
     mockDevice(connectionId, false, agent);
@@ -3595,11 +3604,12 @@ test.each(["agent", "terminal"])(
 
     expect(surface).toHaveStyle({
       display: "flex",
-      backgroundColor: "#000000",
+      backgroundColor,
       paddingBlock: "8px",
     });
     expect(canvas).toHaveStyle({
-      backgroundColor: "#000000",
+      backgroundColor,
+      color,
       margin: "auto",
       flex: "none",
     });

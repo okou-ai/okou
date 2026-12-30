@@ -62,10 +62,6 @@ function useInputMode(
             "h-8 shrink-0 justify-center gap-1.5 px-2.5 py-0",
             compact && "max-w-36 px-1.5 text-xs @lg:px-2 @lg:text-[13px]",
             controlling ? "hover:bg-primary/20" : "text-foreground",
-            compact &&
-              (controlling
-                ? "text-[#ffc55b]"
-                : "border-on-filled/15 bg-on-filled/10 text-on-filled hover:text-on-filled"),
           )}
         >
           {compact && !controlling ? (
@@ -114,12 +110,9 @@ export function SidebarDesktopControls({
               variant="quiet"
               size="icon-sm"
               aria-label={info}
-              className={cn(
-                "hover:bg-on-filled/10",
-                covered
-                  ? "text-primary hover:text-primary"
-                  : "text-on-filled/70 hover:text-on-filled",
-              )}
+              className={
+                covered ? "text-primary hover:text-primary" : undefined
+              }
             />
           }
         >

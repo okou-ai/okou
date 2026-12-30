@@ -1,7 +1,4 @@
-import {
-  WorkspacePanelPin,
-  WorkspacePanelToggle,
-} from "./workspace-panel-toggle.tsx";
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -584,14 +581,14 @@ export function RemoteDesktop({
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "absolute inset-0 flex items-center justify-center bg-[#000000] [container-type:size]",
+            "absolute inset-0 flex items-center justify-center [container-type:size]",
             !connected && "invisible",
           )}
         />
         {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-on-filled"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-muted-foreground"
           >
             {t(($) => {
               if (catalog.selected) {
@@ -690,6 +687,7 @@ export function RemotePanelActions({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const Close = sidebar ? WorkspacePanelClose : PanelClose;
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
   const fullscreen = useGet(viewport.active$);
   const toggle = useSet(viewport.toggle$);
@@ -716,16 +714,12 @@ export function RemotePanelActions({
         ) : null
       }
       close={
-        <>
-          {sidebar && <WorkspacePanelPin />}
-          <PanelClose
-            aria-label={t(($) => {
-              return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
-            })}
-            onClick={onClose}
-          />
-          {sidebar && <WorkspacePanelToggle pressed />}
-        </>
+        <Close
+          aria-label={t(($) => {
+            return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
+          })}
+          onClick={onClose}
+        />
       }
     />
   );
