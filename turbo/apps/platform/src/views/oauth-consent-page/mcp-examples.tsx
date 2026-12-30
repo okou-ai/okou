@@ -1,7 +1,6 @@
 import { useOAuthConsent } from "@clerk/react";
 import {
   Button,
-  Card,
   CopyButton,
   Dialog,
   DialogClose,
@@ -11,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  surfaceVariants,
   Tabs,
   TabsContent,
   TabsList,
@@ -18,7 +18,7 @@ import {
 } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { useSet } from "ccstate-react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
@@ -107,6 +107,7 @@ export function McpExamples({
               </div>
               <ExamplePrompt
                 client={client}
+                logo={logo}
                 prompt={t(($) => {
                   return $.auth.mcp[id].prompt;
                 })}
@@ -121,19 +122,44 @@ export function McpExamples({
 
 function ExamplePrompt({
   client,
+  logo,
   prompt,
 }: {
   readonly client: string;
+  readonly logo: string | undefined;
   readonly prompt: string;
 }) {
   const { t } = useTranslation();
   return (
-    <Card className="flex min-w-0 flex-col gap-3 p-4 @sm:px-5 @sm:py-4">
+    <div
+      className={surfaceVariants({
+        className:
+          "flex min-w-0 flex-col gap-3 rounded-2xl p-4 @sm:px-5 @sm:py-4",
+      })}
+    >
       <p className="text-sm leading-relaxed text-foreground select-text @sm:text-[15px]">
         {prompt}
       </p>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs wrap-anywhere text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-xs wrap-anywhere text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className="relative inline-grid size-3.5 shrink-0 place-items-center"
+          >
+            <Terminal className="size-3.5 text-muted-foreground" />
+            {logo?.startsWith("https://") && (
+              <img
+                key={logo}
+                src={logo}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 size-full bg-card object-contain"
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                }}
+              />
+            )}
+          </span>
           {t(
             ($) => {
               return $.auth.mcp.paste;
@@ -169,7 +195,7 @@ function ExamplePrompt({
           }}
         />
       </div>
-    </Card>
+    </div>
   );
 }
 
