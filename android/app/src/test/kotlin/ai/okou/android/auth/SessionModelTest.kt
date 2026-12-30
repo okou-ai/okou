@@ -2000,12 +2000,13 @@ class SessionModelTest : SessionModelTestFixture() {
 class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
     @Test
     fun postBootstrap401KeepsWorkspaceOpenOnNetworkTransientOrUnconfirmedProxyErrors() {
+        val clerkTimeout = ApiFailure.Network(IOException("clerk timeout"))
+        val orgTimeout = ApiFailure.Network(IOException("org timeout"))
         val verificationErrors =
-            listOf<Pair<suspend () -> Unit, suspend () -> Organization>>(
-                { throw ApiFailure.Network(IOException("clerk timeout")) } to
-                    { testOrganization() },
+            listOf<Pair<() -> Unit, () -> Organization>>(
+                { throw clerkTimeout } to { testOrganization() },
                 { throw httpError(503) } to { testOrganization() },
-                {} to { throw ApiFailure.Network(IOException("org timeout")) },
+                {} to { throw orgTimeout },
                 {} to { throw httpError(403) },
                 {} to { throw httpError(404) },
                 {} to { throw httpError(401) },
@@ -2190,6 +2191,44 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
                 assertFalse(resources.single().closed)
                 assertEquals(0, refreshCalls)
             }
+        }
+    }
+
+    @Test
+    fun organizationObserverVerifies401IgnoresProxyDenialsAndRetiresOnConfirmedDenial() {
+        val auth = TestAuthentication()
+        var refreshCalls = 0
+        var org: () -> Organization = { testOrganization() }
+        check(auth, configure = { it.verifyOrganization = { org() } }) { model, resources ->
+            runCurrent()
+            val original = model.readyWorkspace()
+            step {
+                model.foregroundChanged(true)
+                original.updates.foreground(true)
+            }
+            val realtime = resources.single().realtime
+            auth.refreshAction = { refreshCalls++ }
+
+            org = { throw httpError(401) }
+            step { realtime.invalidate(ChatChanges(organization = true)) }
+            assertEquals(1, refreshCalls)
+            assertEquals(Stage.Ready, model.stage)
+            assertSame(original, model.state.ready)
+            assertFalse(resources.single().closed)
+
+            for (proxyError in listOf(httpError(403), httpError(404))) {
+                org = { throw proxyError }
+                step { realtime.invalidate(ChatChanges(organization = true)) }
+                assertEquals(1, refreshCalls)
+                assertEquals(Stage.Ready, model.stage)
+                assertSame(original, model.state.ready)
+                assertFalse(resources.single().closed)
+            }
+
+            org = { throw httpError(403, "FORBIDDEN") }
+            step { realtime.invalidate(ChatChanges(organization = true)) }
+            val _ = model.assertRetired(Stage.AccessRemoved)
+            assertTrue(resources.single().closed)
         }
     }
 }
