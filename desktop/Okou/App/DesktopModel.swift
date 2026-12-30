@@ -166,7 +166,6 @@ final class DesktopModel: ObservableObject {
   }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
-  private var wantsOnline: Bool { sessionCoordinator.wantsOnline }
   private var sessionStarted = false
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
@@ -196,6 +195,12 @@ final class DesktopModel: ObservableObject {
     }
   }
   var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
+  var canReconnect: Bool {
+    startupComplete && !preparing && ready && (runtime.status == "offline" || runtime.status == "error")
+  }
+  private var shouldStartHost: Bool {
+    canReconnect && !busy && !sessionCoordinator.requiresReconnect
+  }
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
   var accessPhase: RemoteDeviceAccessPhase { accessState?.phase(at: accessNow) ?? .off }
   var logEntries: [CommandLogEntry] {
@@ -205,9 +210,10 @@ final class DesktopModel: ObservableObject {
   }
   var statusLabel: String {
     [
-      "offline": "Offline", "online": String(localized: "Online"), "connecting": String(localized: "Connecting…"),
-      "stopping": String(localized: "Disconnecting…"), "disabled": "Disabled",
-      "error": "Error",
+      "offline": String(localized: "Offline"), "online": String(localized: "Online"),
+      "connecting": String(localized: "Connecting…"),
+      "stopping": String(localized: "Disconnecting…"), "disabled": String(localized: "Disabled"),
+      "error": String(localized: "Connection error"),
     ][runtime.status] ?? runtime.status
   }
 
@@ -416,12 +422,12 @@ final class DesktopModel: ObservableObject {
     didChange?()
   }
   func startHostIfSupported() async {
-    guard !preparing, wantsOnline, ready, !online else { return }
+    guard shouldStartHost else { return }
     await checkCompatibility()
-    guard !preparing, wantsOnline, ready, !online else { return }
+    guard shouldStartHost else { return }
     await drainTask?.value
     drainTask = nil
-    guard !preparing, wantsOnline, ready, !online else { return }
+    guard shouldStartHost else { return }
     await host.start()
   }
   func retryRequiredUpgrade() {
@@ -522,7 +528,6 @@ final class DesktopModel: ObservableObject {
     perform {
       self.signingIn = true
       defer { self.signingIn = false }
-      self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
         _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
       }
@@ -556,7 +561,6 @@ final class DesktopModel: ObservableObject {
     perform {
       self.showWorkspaces = false
       self.organizations = []
-      self.sessionCoordinator.setOnlineIntent(false)
       try await self.sessionCoordinator.transition {
         var remoteError: Error?
         do { try await Clerk.shared.auth.signOut() } catch { remoteError = error }
@@ -566,14 +570,12 @@ final class DesktopModel: ObservableObject {
     }
   }
   func switchWorkspace() {
+    guard !busy else { return }
     chat.stop()
     computers.reset()
-    perform {
-      self.sessionCoordinator.setOnlineIntent(false)
-      await self.host.stop()
-      self.loadWorkspaces()
-      self.showWorkspaces = true
-    }
+    error = nil
+    loadWorkspaces()
+    showWorkspaces = true
   }
   private func loadWorkspaces() {
     organizations = (Clerk.shared.user?.organizationMemberships ?? []).map {
@@ -602,8 +604,6 @@ final class DesktopModel: ObservableObject {
     guard let session = Clerk.shared.session?.id else {
       throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
     }
-    // A direct switch must not bring a manually disconnected Mac back online.
-    if owner == nil { sessionCoordinator.setOnlineIntent(true) }
     try await sessionCoordinator.transition {
       if let owner {
         guard self.clerkSession.snapshot.identity == owner, self.isMember(of: id)
@@ -613,22 +613,15 @@ final class DesktopModel: ObservableObject {
     }
     showWorkspaces = false
   }
-  func goOnline() {
+  func reconnect() {
+    guard canReconnect, let identity = lastSessionIdentity else { return }
     perform {
       await self.sessionCoordinator.synchronize()
       await self.refreshPermissions()
-      guard self.ready else {
-        throw DesktopFailure(
-          "permission_denied", "Complete account and permissions setup before going online")
-      }
-      self.sessionCoordinator.setOnlineIntent(true)
-      await self.host.stop()
-      Task { await self.startHostIfSupported() }
+      // The host may have recovered while the session and permissions were checked.
+      guard self.canReconnect, self.lastSessionIdentity == identity else { return }
+      await self.sessionCoordinator.prepareForReconnect()
     }
-  }
-  func goOffline() {
-    sessionCoordinator.setOnlineIntent(false)
-    perform { await self.host.stop() }
   }
   func refreshPermissions() async {
     guard permissionEvents != nil else {
@@ -722,7 +715,7 @@ final class DesktopModel: ObservableObject {
 
   func revealChromeExtension() throws {
     guard chromeAvailable, ready, runtime.status == "online", let registration = chromeRegistration else {
-      throw DesktopFailure("chrome_unavailable", "Go online to connect Chrome.")
+      throw DesktopFailure("chrome_unavailable", "Reconnect this Mac to use Chrome.")
     }
     let directory = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ChromeExtension")
     let manifest = directory.appendingPathComponent("manifest.json")
@@ -800,7 +793,6 @@ final class DesktopModel: ObservableObject {
   func shutdown() async {
     chat.stop()
     computers.reset()
-    sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
     chromeConnectionTask?.cancel()

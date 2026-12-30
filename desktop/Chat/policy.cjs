@@ -275,7 +275,7 @@ function settingRequest(request) {
     return validId(profileId) ? { action, profileId } : null;
   if (
     profileId !== undefined ||
-    !["goOnline", "goOffline", "stopAllChrome", "revealChrome"].includes(action)
+    !["goOnline", "stopAllChrome", "revealChrome"].includes(action)
   )
     return null;
   return { action };
@@ -314,7 +314,6 @@ function computerRequest(action, connectionId, sessionId) {
       "settings",
       "updates",
       "online",
-      "offline",
       "keepAwake",
       "allowSleep",
       "accessMenu",

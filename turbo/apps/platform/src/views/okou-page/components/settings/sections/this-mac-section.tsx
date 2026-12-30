@@ -73,44 +73,16 @@ export function macStatusDot(mac: DesktopComputer) {
       : "bg-muted-foreground";
 }
 
-function MacMenuItems({ mac }: { readonly mac: DesktopComputer }) {
-  const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
-  const online = mac.status === "online";
+export function canReconnectMac(mac: DesktopComputer) {
   return (
-    <>
-      <DropdownMenuItem
-        disabled={
-          mac.busy ||
-          !mac.permissionsReady ||
-          ["disabled", "connecting", "stopping"].includes(mac.status)
-        }
-        onClick={() => {
-          open(online ? "offline" : "online");
-        }}
-      >
-        {t(($) => {
-          return online ? $.thisMac.goOffline : $.thisMac.goOnline;
-        })}
-      </DropdownMenuItem>
-      {mac.canCheckForUpdates && (
-        <DropdownMenuItem
-          onClick={() => {
-            open("updates");
-          }}
-        >
-          {t(($) => {
-            return $.thisMac.updates;
-          })}
-        </DropdownMenuItem>
-      )}
-    </>
+    mac.permissionsReady && (mac.status === "offline" || mac.status === "error")
   );
 }
 
 function MacActions({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
   const open = useSet(openMacPanel$);
+  const reconnect = canReconnectMac(mac);
   return (
     <>
       <Button
@@ -138,24 +110,48 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
       >
         <Settings />
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="icon-sm"
-              aria-label={t(($) => {
-                return $.settings.shared.moreOptions;
-              })}
-            />
-          }
-        >
-          <MoreHorizontal />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <MacMenuItems mac={mac} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {(reconnect || mac.canCheckForUpdates) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="quiet"
+                size="icon-sm"
+                aria-label={t(($) => {
+                  return $.settings.shared.moreOptions;
+                })}
+              />
+            }
+          >
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {reconnect && (
+              <DropdownMenuItem
+                disabled={mac.busy}
+                onClick={() => {
+                  open("online");
+                }}
+              >
+                {t(($) => {
+                  return $.thisMac.reconnect;
+                })}
+              </DropdownMenuItem>
+            )}
+            {mac.canCheckForUpdates && (
+              <DropdownMenuItem
+                onClick={() => {
+                  open("updates");
+                }}
+              >
+                {t(($) => {
+                  return $.thisMac.updates;
+                })}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }

@@ -254,7 +254,7 @@ struct DesktopView: View {
             }
             .opacity(0.62).padding(.bottom, 24)
         }
-        Text(model.online ? model.deviceName : String(localized: "Offline"))
+        Text(model.online ? model.deviceName : model.statusLabel)
           .font(.system(size: 17, weight: .semibold))
           .padding(.top, model.online ? 24 : 0)
           .foregroundStyle(model.online ? Color.primary : Color.secondary)
@@ -274,16 +274,16 @@ struct DesktopView: View {
                 .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.top, 12)
             }
           }
-        } else {
+        } else if model.canReconnect {
           Button {
-            model.goOnline()
+            model.reconnect()
           } label: {
-            Label("Go online", systemImage: "play.fill")
+            Label("Reconnect", systemImage: "arrow.clockwise")
           }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
           .padding(.top, 22)
-          .disabled(model.busy || model.runtime.status == "disabled")
+          .disabled(model.busy)
         }
       }.frame(maxWidth: .infinity, minHeight: height - 52)
       footerBar
@@ -1213,11 +1213,8 @@ struct DesktopView: View {
           isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })
         ).toggleStyle(.switch)
         LabeledContent(model.statusLabel) {
-          if model.online {
-            Button("Go offline") { model.goOffline() }.disabled(model.busy)
-          } else {
-            Button("Go online") { model.goOnline() }
-              .disabled(!model.permissionsReady || model.busy || model.runtime.status == "disabled")
+          if model.canReconnect {
+            Button("Reconnect") { model.reconnect() }.disabled(model.busy)
           }
         }
       }
@@ -1355,7 +1352,7 @@ private struct ChromeSettingsSection: View {
           VStack(alignment: .leading, spacing: 2) {
             Text("Okou extension")
             if !canConnect {
-              Text(model.online ? model.statusLabel : "Go online to connect Chrome.")
+              Text(model.statusLabel)
                 .font(.caption).foregroundStyle(.secondary)
             }
           }
@@ -1364,9 +1361,8 @@ private struct ChromeSettingsSection: View {
             Button("Install…", action: openGuide)
           } else if !model.permissionsReady {
             Button("Set up computer use") { model.chatPane = .permissions }
-          } else if !model.online {
-            Button("Go online") { model.goOnline() }
-              .disabled(!model.permissionsReady || model.busy || model.runtime.status == "disabled")
+          } else if model.canReconnect {
+            Button("Reconnect") { model.reconnect() }.disabled(model.busy)
           }
         }
       }

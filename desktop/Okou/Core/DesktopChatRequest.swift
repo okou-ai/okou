@@ -3,9 +3,9 @@ import Foundation
 /// The renderer may request typed actions, never a URL, file path, shell command or grant.
 public struct DesktopChatRequest: Decodable, Sendable {
   public enum Action: String, Decodable, Sendable {
-    case permissions, chrome, logs, settings, updates, online, offline, desktop, terminal, agent
+    case permissions, chrome, logs, settings, updates, online, desktop, terminal, agent
     case keepAwake, allowSleep, accessMenu, enableAccessibility, enableScreenRecording
-    case saveChromeName, stopChromeProfile, stopAllChrome, revealChrome, goOnline, goOffline
+    case saveChromeName, stopChromeProfile, stopAllChrome, revealChrome, goOnline
     case accessibilitySettings, recordingSettings, installChrome, renameProfile, stopProfile, stopAllProfiles
     case confirmWorkspace, confirmSignOut
     case switchWorkspace, signOut

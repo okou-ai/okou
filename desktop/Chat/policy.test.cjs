@@ -320,7 +320,6 @@ test("computer requests accept panel names or a single typed viewer target", () 
     "settings",
     "updates",
     "online",
-    "offline",
     "accessMenu",
     "installChrome",
     "stopAllProfiles",
@@ -372,12 +371,7 @@ test("only confirmed settings accept bounded names and explicit targets", () => 
   assert.deepEqual(settingRequest(stop), stop);
   assert.equal(settingRequest({ ...stop, profileName: "Work" }), null);
   assert.equal(settingRequest({ action: stop.action }), null);
-  for (const action of [
-    "goOnline",
-    "goOffline",
-    "stopAllChrome",
-    "revealChrome",
-  ]) {
+  for (const action of ["goOnline", "stopAllChrome", "revealChrome"]) {
     assert.deepEqual(settingRequest({ action }), { action });
     assert.equal(settingRequest({ action, profileId }), null);
     assert.equal(computerRequest(action), null);
