@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,11 +17,15 @@ import matching
 import mitm_addon
 import registry
 import registry_control
+import registry_observation
 import runner_control
 from firewall_auth_cache import FIREWALL_AUTH_REGISTRY_GENERATION_ATTRIBUTE
 from tests.auth_state_helpers import auth_cache_key, has_auth_state, set_cached_headers
 from tests.control_helpers import (
+    control_connection,
     exchange,
+    frame,
+    read_reply,
     registry_apply_request,
     registry_status_request,
 )
@@ -719,6 +724,157 @@ async def test_request_path_synchronous_revocation_and_registry_apply_receipts(
             assert fail_closed.response is not None
             assert fail_closed.response.status_code == 503
             assert json.loads(fail_closed.response.content)["error"] == "registry_unavailable"
+    finally:
+        owner.close()
+        server.stop()
+
+
+def test_reused_sandbox_preserves_omitted_intents_and_no_firewall_entries(tmp_path):
+    path = tmp_path / "registry.json"
+    sb1 = {
+        "runId": "run-no-fw",
+        "billableFirewalls": [],
+        "cliAgentType": "claude-code",
+        "firewalls": None,
+        "omittedBuiltinFirewalls": ["removed-builtin"],
+        "omittedCustomConnectorIds": [_CUSTOM_CONNECTOR_ID],
+    }
+    sb2 = inline_sandbox("run-inline")
+    _write_registry_step(path, {"10.200.0.1": sb1}, step=1)
+
+    state1 = registry.load_registry_state(str(path))
+    assert not isinstance(state1, registry.RegistryUnavailable)
+    assert "10.200.0.1" not in state1.compiled_firewalls
+    assert state1.omitted_builtin_firewalls == {"10.200.0.1": frozenset({"removed-builtin"})}
+    assert state1.omitted_custom_connector_ids == {"10.200.0.1": frozenset({_CUSTOM_CONNECTOR_ID})}
+    assert registry_observation.snapshot()["omittedEntries"] == 1
+
+    _write_registry_step(path, {"10.200.0.1": sb1, "10.200.0.2": sb2}, step=2)
+    state2 = registry.load_registry_state(str(path))
+    assert not isinstance(state2, registry.RegistryUnavailable)
+    assert "10.200.0.1" not in state2.compiled_firewalls
+    assert (
+        state2.compiled_network_policies["10.200.0.1"]
+        is state1.compiled_network_policies["10.200.0.1"]
+    )
+    assert state2.omitted_builtin_firewalls == {"10.200.0.1": frozenset({"removed-builtin"})}
+    assert state2.omitted_custom_connector_ids == {"10.200.0.1": frozenset({_CUSTOM_CONNECTOR_ID})}
+    assert registry_observation.snapshot()["omittedEntries"] == 1
+
+
+async def test_tls_admission_revocation_rejects_removed_sandbox_while_sibling_reuses(
+    tmp_path, real_flow, make_tls_data, mitm_ctx
+):
+    path = tmp_path / "registry.json"
+    sb1 = inline_sandbox("run-1")
+    sb1["firewalls"][0]["firewall"]["apis"][0]["auth"] = {}
+    sb1["networkPolicies"] = {"example": {"allow": ["read"], "deny": [], "unknownPolicy": "deny"}}
+    sb2 = inline_sandbox("run-2")
+    sb2["firewalls"][0]["firewall"]["apis"][0]["auth"] = {}
+    sb2["networkPolicies"] = {"example": {"allow": ["read"], "deny": [], "unknownPolicy": "deny"}}
+    _write_registry_step(path, {"10.200.0.1": sb1, "10.200.0.2": sb2}, step=1)
+
+    flow1 = real_flow(
+        with_response=False, client_ip="10.200.0.1", host="api.example.com", path="/items"
+    )
+    flow1.client_conn.id = "client-10.200.0.1"
+    tls_data1 = make_tls_data(
+        client_ip="10.200.0.1", sni="api.example.com", client_id="client-10.200.0.1"
+    )
+    flow2 = real_flow(
+        with_response=False, client_ip="10.200.0.2", host="api.example.com", path="/items"
+    )
+
+    with mitm_ctx(registry_path=str(path)):
+        state1 = registry.load_registry_state(str(path))
+        assert not isinstance(state1, registry.RegistryUnavailable)
+        mitm_addon.tls_clienthello(tls_data1)
+        assert tls_data1.ignore_connection is False
+
+        # Remove 10.200.0.1 while keeping 10.200.0.2 unchanged.
+        _write_registry_step(path, {"10.200.0.2": sb2}, step=2)
+
+        await mitm_addon.request(flow1)
+        assert flow1.response is not None
+        assert flow1.response.status_code == 503
+        assert json.loads(flow1.response.content)["error"] == "stale_tls_admission"
+        assert json.loads(flow1.response.content)["reason"] == "registry_entry_missing"
+
+        await mitm_addon.request(flow2)
+        assert flow2.response is None
+        assert flow2.metadata[metadata_keys.FIREWALL_ACTION] == "ALLOW"
+        state2 = registry.load_registry_state(str(path))
+        assert not isinstance(state2, registry.RegistryUnavailable)
+        assert state2.compiled_firewalls["10.200.0.2"] is state1.compiled_firewalls["10.200.0.2"]
+
+
+async def test_concurrent_registry_apply_returns_busy_and_completes_incremental_reload(
+    tmp_path, mitm_ctx, monkeypatch
+):
+    path = tmp_path / "registry.json"
+    owner = registry_control.RegistryControl(asyncio.get_running_loop(), str(path))
+    server = runner_control.ControlServer(tmp_path, "generation-1", owner)
+    server.start()
+    try:
+        sb1 = inline_sandbox("run-1")
+        sb2 = inline_sandbox("run-2")
+        digest1 = _write_registry_step(path, {"10.200.0.1": sb1}, step=1)
+        with mitm_ctx(registry_path=str(path)):
+            initial = _response_data(
+                await asyncio.to_thread(exchange, tmp_path, registry_apply_request(digest1))
+            )
+            assert initial["state"] == "applied"
+            first_state = registry.load_registry_state(str(path))
+            assert not isinstance(first_state, registry.RegistryUnavailable)
+
+            digest2 = _write_registry_step(path, {"10.200.0.1": sb1, "10.200.0.2": sb2}, step=2)
+            entered = threading.Event()
+            release = threading.Event()
+            real_read = os.read
+            target_inode = path.stat().st_ino
+            paused = False
+
+            def paused_read(fd: int, count: int) -> bytes:
+                nonlocal paused
+                if not paused and os.fstat(fd).st_ino == target_inode:
+                    paused = True
+                    entered.set()
+                    assert release.wait(10), "test peer did not release incremental read"
+                return real_read(fd, count)
+
+            def concurrent_peer() -> None:
+                try:
+                    with control_connection(tmp_path) as connection:
+                        connection.sendall(
+                            frame(json.dumps(registry_apply_request(digest2)).encode())
+                        )
+                        assert entered.wait(5)
+                        busy_reply = exchange(tmp_path, registry_apply_request(digest2))
+                        assert busy_reply["type"] == "error"
+                        assert busy_reply["code"] == "busy"
+                        release.set()
+                        reply = read_reply(connection)
+                        applied = _response_data(reply)
+                        assert applied["state"] == "applied"
+                        assert applied["snapshot"]["digest"] == digest2
+                        assert applied["snapshot"]["validEntries"] == 2
+                finally:
+                    release.set()
+
+            monkeypatch.setattr(os, "read", paused_read)
+            await asyncio.to_thread(concurrent_peer)
+            monkeypatch.setattr(os, "read", real_read)
+
+            second_state = registry.load_registry_state(str(path))
+            assert not isinstance(second_state, registry.RegistryUnavailable)
+            assert (
+                second_state.compiled_firewalls["10.200.0.1"]
+                is first_state.compiled_firewalls["10.200.0.1"]
+            )
+            followup = _response_data(
+                await asyncio.to_thread(exchange, tmp_path, registry_apply_request(digest2))
+            )
+            assert followup["state"] == "applied"
     finally:
         owner.close()
         server.stop()

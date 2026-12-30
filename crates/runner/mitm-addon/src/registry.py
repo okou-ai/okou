@@ -157,8 +157,7 @@ class _CachedValidSandbox:
 class _CachedSandboxEntry:
     raw_fingerprint: bytes
     uses_builtin_catalog: bool
-    valid: _CachedValidSandbox | None = None
-    invalid: InvalidSandboxEntry | None = None
+    outcome: _CachedValidSandbox | InvalidSandboxEntry
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,7 +274,7 @@ def _prune_cache[Key, Value](cache: dict[Key, Value], active_keys: set[Key]) -> 
 
 def _compile_registry(
     new_registry: dict[str, RegistrySandboxInfo],
-    reused_valid_entries: dict[str, _CachedSandboxEntry],
+    reused_valid_entries: dict[str, _CachedValidSandbox],
     pending_sandbox_builds: dict[str, _PendingSandboxBuild],
     next_cached_sandboxes: dict[str, _CachedSandboxEntry],
     builtin_firewall_core_cache: dict[
@@ -297,10 +296,7 @@ def _compile_registry(
     active_core_keys: set[registry_firewalls.BuiltinFirewallCoreCacheKey] = set()
     active_resolved_keys: set[registry_firewalls.BuiltinFirewallResolvedCacheKey] = set()
 
-    for client_ip, reused_entry in reused_valid_entries.items():
-        cached_valid = reused_entry.valid
-        if cached_valid is None:
-            continue
+    for client_ip, cached_valid in reused_valid_entries.items():
         if cached_valid.compiled_firewalls is not None:
             compiled_firewall_registry[client_ip] = cached_valid.compiled_firewalls
         if cached_valid.compiled_custom_firewalls is not None:
@@ -308,7 +304,6 @@ def _compile_registry(
         compiled_policy_registry[client_ip] = cached_valid.compiled_network_policies
         active_core_keys.update(cached_valid.builtin_core_cache_keys)
         active_resolved_keys.update(cached_valid.builtin_resolved_cache_keys)
-        next_cached_sandboxes[client_ip] = reused_entry
 
     for client_ip, pending in pending_sandbox_builds.items():
         sandbox = new_registry[client_ip]
@@ -352,7 +347,7 @@ def _compile_registry(
             next_cached_sandboxes[client_ip] = _CachedSandboxEntry(
                 raw_fingerprint=pending.raw_fingerprint,
                 uses_builtin_catalog=pending.uses_builtin_catalog,
-                valid=_CachedValidSandbox(
+                outcome=_CachedValidSandbox(
                     sandbox_template=pending.sandbox_template,
                     compiled_firewalls=compiled_firewalls,
                     compiled_custom_firewalls=compiled_custom_firewalls,
@@ -504,7 +499,7 @@ def _classify_registry_sandboxes(
 ) -> tuple[
     dict[str, RegistrySandboxInfo],
     dict[str, InvalidSandboxEntry],
-    dict[str, _CachedSandboxEntry],
+    dict[str, _CachedValidSandbox],
     dict[str, _PendingSandboxBuild],
     dict[str, _CachedSandboxEntry],
     dict[str, frozenset[str]],
@@ -513,7 +508,7 @@ def _classify_registry_sandboxes(
 ]:
     new_registry: dict[str, RegistrySandboxInfo] = {}
     invalid_sandboxes: dict[str, InvalidSandboxEntry] = {}
-    reused_valid_entries: dict[str, _CachedSandboxEntry] = {}
+    reused_valid_entries: dict[str, _CachedValidSandbox] = {}
     pending_sandbox_builds: dict[str, _PendingSandboxBuild] = {}
     next_cached_sandboxes: dict[str, _CachedSandboxEntry] = {}
     omitted_builtin_firewalls: dict[str, frozenset[str]] = {}
@@ -550,25 +545,22 @@ def _classify_registry_sandboxes(
             if prev_entry.uses_builtin_catalog:
                 _, can_reuse = ensure_catalog_snapshot()
             if can_reuse:
-                if prev_entry.invalid is not None:
-                    invalid_sandboxes[client_ip] = prev_entry.invalid
-                    next_cached_sandboxes[client_ip] = prev_entry
+                next_cached_sandboxes[client_ip] = prev_entry
+                if isinstance(prev_entry.outcome, InvalidSandboxEntry):
+                    invalid_sandboxes[client_ip] = prev_entry.outcome
                     continue
-                if prev_entry.valid is not None:
-                    cached_valid = prev_entry.valid
-                    # Fresh top-level shell isolates per-snapshot generation and
-                    # request-local auth identity caches from prior snapshots.
-                    new_registry[client_ip] = RegistrySandboxInfo(cached_valid.sandbox_template)
-                    if cached_valid.omitted_builtin_firewalls:
-                        omitted_builtin_firewalls[client_ip] = (
-                            cached_valid.omitted_builtin_firewalls
-                        )
-                    if cached_valid.omitted_custom_connector_ids:
-                        omitted_custom_connector_ids[client_ip] = (
-                            cached_valid.omitted_custom_connector_ids
-                        )
-                    reused_valid_entries[client_ip] = prev_entry
-                    continue
+                cached_valid = prev_entry.outcome
+                # Fresh top-level shell isolates per-snapshot generation and
+                # request-local auth identity caches from prior snapshots.
+                new_registry[client_ip] = RegistrySandboxInfo(cached_valid.sandbox_template)
+                if cached_valid.omitted_builtin_firewalls:
+                    omitted_builtin_firewalls[client_ip] = cached_valid.omitted_builtin_firewalls
+                if cached_valid.omitted_custom_connector_ids:
+                    omitted_custom_connector_ids[client_ip] = (
+                        cached_valid.omitted_custom_connector_ids
+                    )
+                reused_valid_entries[client_ip] = cached_valid
+                continue
 
         field_classification = _classify_registry_sandbox_fields(raw_sandbox)
         if isinstance(field_classification, InvalidSandboxEntry):
@@ -577,7 +569,7 @@ def _classify_registry_sandboxes(
                 next_cached_sandboxes[client_ip] = _CachedSandboxEntry(
                     raw_fingerprint=fingerprint,
                     uses_builtin_catalog=False,
-                    invalid=field_classification,
+                    outcome=field_classification,
                 )
             continue
         explicit_omitted_builtins, explicit_omitted_custom_ids = field_classification
@@ -604,7 +596,7 @@ def _classify_registry_sandboxes(
                 next_cached_sandboxes[client_ip] = _CachedSandboxEntry(
                     raw_fingerprint=fingerprint,
                     uses_builtin_catalog=sandbox_uses_builtin_catalog_dependency,
-                    invalid=invalid_entry,
+                    outcome=invalid_entry,
                 )
             continue
 
