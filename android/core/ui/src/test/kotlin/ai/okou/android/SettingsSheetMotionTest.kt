@@ -98,6 +98,38 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     }
 
     @Test
+    fun backStaysInPlaceBetweenChildrenAndLeavesWithTheLastChild() {
+        renderPredictiveBack(direction = LayoutDirection.Rtl)
+        val back = compose.onNodeWithContentDescription("Back")
+        back.assertDoesNotExist()
+        openNextPage()
+        val position = back.assertIsDisplayed().bounds()
+        compose.withManualClock {
+            compose.onNodeWithTag("action-1").performClick()
+            awaitPage(2)
+            compose.advanceAndSettle(96)
+            assertEquals(position, back.assertIsEnabled().bounds())
+            compose.onNodeWithText("Level 2").assertIsDisplayed()
+            compose.onNodeWithText("Level 1").assertDoesNotExist()
+
+            // Reverse before the title finishes entering. Only the live page may handle Back.
+            back.performClick()
+            awaitPage(1)
+            compose.advanceAndSettle(240)
+            assertEquals(position, back.bounds())
+            compose.onNodeWithText("Level 1").assertIsDisplayed()
+            back.performClick()
+            awaitPage(0)
+            back.assertDoesNotExist()
+            compose.advanceAndSettle(240)
+        }
+        compose.onNodeWithText("Level 0").assertIsDisplayed()
+        assertEquals(2, backs)
+        pressBack()
+        assertDismissed()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun childBackEnforcesExitLifecycleAndPreservesParentRetainedScroll() {
         renderPredictiveBack(longParent = true)

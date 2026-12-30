@@ -667,19 +667,21 @@ private fun ComposerPageRow(
     onFocusRestored: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    val focus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
-    var positioned by remember { mutableStateOf(false) }
-    LaunchedWhenInteractive(restoreFocus, positioned, enabled) {
-        if (restoreFocus && positioned) {
-            if (enabled) focus.restoreFocusIfKeyboard(inputMode)
-            onFocusRestored()
-        }
-    }
+    val row =
+        if (restoreFocus) {
+            val focus = remember { FocusRequester() }
+            val inputMode = LocalInputModeManager.current
+            var positioned by remember { mutableStateOf(false) }
+            LaunchedWhenInteractive(enabled, enabled = positioned) {
+                if (enabled) focus.restoreFocusIfKeyboard(inputMode)
+                onFocusRestored()
+            }
+            modifier.onGloballyPositioned { positioned = true }.focusRequester(focus)
+        } else modifier
     OkouValueRow(
         title = title,
         value = value,
-        modifier = modifier.onGloballyPositioned { positioned = true }.focusRequester(focus),
+        modifier = row,
         leading = { OkouRowIcon(icon) },
         onClick = onOpen,
         enabled = enabled,
