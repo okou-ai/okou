@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 import chalk from "chalk";
 import { getWorkflow } from "../../lib/api/domains/workflows";
@@ -6,8 +7,8 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 
 export const viewCommand = new Command()
   .name("view")
-  .description("View a workflow")
-  .argument("<workflow>", "Workflow ID or name")
+  .description(`View a ${workflowTerms.noun}`)
+  .argument("<workflow>", `${workflowTerms.label} ID or name`)
 
   .addHelpText(
     "after",

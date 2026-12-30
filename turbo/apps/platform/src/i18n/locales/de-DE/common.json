@@ -777,8 +777,6 @@
         "target": "Remote-Agent",
         "title": "Den Fortschritt eines Agenten prüfen"
       },
-      "approveApp": "Du gibst Vercel separat frei.",
-      "approveComputer": "Du bestätigst die Verbindung auf deinem Mac mini.",
       "apps": {
         "prompt": "Verbinde Vercel über Okou und prüfe, ob mein letztes Produktions-Deployment erfolgreich war.",
         "tab": "6.000+ Apps",
@@ -6086,9 +6084,16 @@
     "taskHint": "Was soll ich auf diesem Gerät tun?",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
+    "updateCount_one": "{{count}} Update",
+    "updateCount_other": "{{count}} Updates",
     "updateDesktopManually": "Öffne auf diesem Mac Okou und wähle Okou → Check for Updates…",
+    "updateDevices": "Geräte aktualisieren",
+    "updateLimit": "Wähle bis zu {{limit}} Geräte auf einmal aus.",
     "updateNodeManually": "Führe auf diesem Gerät okou-node update aus. Falls der Befehl fehlt, installiere die neueste Version erneut.",
     "updateOffline": "Warte mit dem Update, bis dieses Gerät online ist.",
+    "updateSent_one": "Update-Befehl an {{count}} Gerät gesendet",
+    "updateSent_other": "Update-Befehl an {{count}} Geräte gesendet",
+    "updatesUnconfirmed": "Zustellung an {{names}} nicht bestätigt. Prüfe vor einem erneuten Versuch die Version auf dem Gerät.",
     "updateTitle": "{{name}} aktualisieren?",
     "updateUnconfirmed": "Update nicht bestätigt. Prüfe die Version auf dem Gerät.",
     "updateWarning": "Die App wird neu gestartet. Remoteverbindungen können kurz unterbrochen werden.",
@@ -6362,7 +6367,6 @@
           "signIn": "Mit Google anmelden",
           "submit": "Gemini verbinden",
           "unreachable": "Diese Website ist nicht erreichbar",
-          "usageNotice": "Google kann Konten einschränken, die über Drittanbieter-Clients verwendet werden.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "Diese URL gehört zu einer anderen Anmeldung. Öffne Google hier erneut und kopiere die neue URL."
         },
@@ -6378,8 +6382,7 @@
           "reconnectAction": "Verbinden Sie Claude erneut",
           "reconnectTitle": "Verbinden Sie Claude erneut",
           "signIn": "Melden Sie sich mit Claude an",
-          "submit": "Verbinden",
-          "usageNotice": "Melden Sie sich mit Ihrem Claude-Abo an, um Claude-Modelle mit Claude Code-basierten Agenten zu nutzen."
+          "submit": "Verbinden"
         },
         "codex": {
           "connectedToast": "ChatGPT verbunden",
@@ -6731,7 +6734,7 @@
     "shortcuts": {
       "archive": "Chat archivieren oder wiederherstellen",
       "conflict": "Bereits für „{{action}}“ verwendet. Wähle ein anderes Kürzel.",
-      "description": "Wähle ein Tastenkürzel aus, um es für {{system}} zu ändern. Im Web gelten immer die Standardwerte.",
+      "description": "Wähle, wie du Nachrichten sendest. Eigene Tastenkürzel gelten nur in der App für {{system}}.",
       "invalid": "Dieses Kürzel ist reserviert oder wird nicht unterstützt. Wähle ein anderes.",
       "modified": "Geändert",
       "navigation": "Navigation",
@@ -6744,10 +6747,10 @@
       "resetTitle": "Alle Tastenkürzel für {{system}} zurücksetzen?",
       "search": "Tastenkürzel suchen",
       "sidebar": "Seitenleiste durchsuchen",
-      "title": "Tastenkürzel",
+      "title": "Tastatur",
       "unassigned": "Nicht zugewiesen",
       "unread": "Nur ungelesene Chats anzeigen",
-      "web": "Im Web gelten die Standardkürzel. Installiere Okou auf deinem Computer, um sie anzupassen."
+      "web": "Wähle, wie du Nachrichten sendest. Installiere Okou auf deinem Computer, um andere Tastenkürzel anzupassen."
     },
     "wallet": {
       "actionError": "Die Aktion konnte nicht abgeschlossen werden. Prüfe deine Verbindung, erlaube Pop-ups und versuche es erneut.",

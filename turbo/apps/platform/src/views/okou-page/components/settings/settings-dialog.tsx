@@ -393,7 +393,6 @@ function buildSidebarGroups(
       "preference",
       "my-okou",
       "chat",
-      "shortcuts",
       "this-mac",
       "tools",
       "access-history",
@@ -411,14 +410,17 @@ function buildSidebarGroups(
       sections: personalSections,
     },
   ];
-  if (!hiddenSections.has("app-general")) {
+  const appSections = (
+    ["app-general", "shortcuts", "computer-use", "chrome-extension"] as const
+  ).filter((section) => {
+    return !hiddenSections.has(section);
+  });
+  if (appSections.length) {
     groups.push({
       label: i18n.t(($) => {
         return $.settings.dialog.groups.app;
       }),
-      sections: hiddenSections.has("chrome-extension")
-        ? ["app-general", "computer-use"]
-        : ["app-general", "computer-use", "chrome-extension"],
+      sections: appSections,
     });
   }
   if (isAdmin) {
@@ -531,7 +533,7 @@ function SettingsDialogNavigation({
   readonly onSectionChange: (section: SettingsSection) => void;
 }) {
   const { t } = useTranslation();
-  const hasApp = groups.some((group) => {
+  const hasAppGeneral = groups.some((group) => {
     return group.sections.includes("app-general");
   });
   const sectionItems = groups.flatMap((group) => {
@@ -540,7 +542,7 @@ function SettingsDialogNavigation({
       return {
         value: section,
         label:
-          hasApp && (section === "app-general" || section === "general")
+          hasAppGeneral && (section === "app-general" || section === "general")
             ? group.label + " · " + title
             : title,
       };

@@ -3139,6 +3139,10 @@ function prepareRunnerLaunch(input: {
   const facts = {
     ...args.facts,
     ...googleAgentAccess(args.featureSwitchContext),
+    workflowAsSkills: isFeatureEnabled(
+      FeatureSwitchKey.WorkflowAsSkills,
+      args.featureSwitchContext,
+    ),
     debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,

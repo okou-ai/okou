@@ -777,8 +777,6 @@
         "target": "远程智能体",
         "title": "查看远程智能体的进度"
       },
-      "approveApp": "连接 Vercel 时需要单独授权。",
-      "approveComputer": "你还需要在 Mac mini 上确认连接。",
       "apps": {
         "prompt": "用 Okou 连接 Vercel，看看最近一次生产环境部署是否成功。",
         "tab": "6,000+ 应用",
@@ -6058,9 +6056,14 @@
     "taskHint": "想在这台设备上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",
+    "updateCount_other": "{{count}} 台可升级",
     "updateDesktopManually": "请在这台 Mac 上打开 Okou，点击菜单栏的 Okou → Check for Updates… 手动升级。",
+    "updateDevices": "升级设备",
+    "updateLimit": "一次最多选择 {{limit}} 台设备。",
     "updateNodeManually": "请在这台设备上运行 okou-node update 手动升级。如果没有此命令，请重新安装最新版。",
     "updateOffline": "请等这台设备上线后再升级。",
+    "updateSent_other": "已向 {{count}} 台设备发送升级指令",
+    "updatesUnconfirmed": "无法确认 {{names}} 是否收到升级指令。重试前请先检查设备版本。",
     "updateTitle": "要升级「{{name}}」吗？",
     "updateUnconfirmed": "暂未确认升级结果，请在设备上查看版本。",
     "updateWarning": "升级会重启应用，远程连接可能会短暂中断。",
@@ -6334,7 +6337,6 @@
           "signIn": "使用 Google 登录",
           "submit": "连接 Gemini",
           "unreachable": "无法访问此网站",
-          "usageNotice": "Google 可能会限制通过第三方客户端使用的账号。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "这不是本次授权的网址。请在此窗口重新打开 Google，授权后复制新网址。"
         },
@@ -6350,8 +6352,7 @@
           "reconnectAction": "重新连接 Claude",
           "reconnectTitle": "重新连接 Claude",
           "signIn": "使用 Claude 登录",
-          "submit": "连接",
-          "usageNotice": "使用你的 Claude 订阅登录，通过 Claude Code 驱动的智能体使用 Claude 系列模型。"
+          "submit": "连接"
         },
         "codex": {
           "connectedToast": "ChatGPT 已连接",
@@ -6702,7 +6703,7 @@
     "shortcuts": {
       "archive": "归档或取消归档对话",
       "conflict": "“{{action}}”已使用此快捷键，请换一个。",
-      "description": "点击快捷键即可修改 {{system}} 上的设置。网页版始终使用默认快捷键。",
+      "description": "选择发送消息的按键。自定义快捷键仅在 {{system}} 客户端生效。",
       "invalid": "此组合键已被保留或暂不支持，请换一个。",
       "modified": "已修改",
       "navigation": "导航",
@@ -6715,10 +6716,10 @@
       "resetTitle": "重置 {{system}} 的所有快捷键？",
       "search": "搜索快捷键",
       "sidebar": "搜索侧边栏",
-      "title": "快捷键",
+      "title": "键盘",
       "unassigned": "未设置",
       "unread": "只看未读对话",
-      "web": "网页版始终使用默认快捷键。在电脑上安装 Okou 后即可自定义。"
+      "web": "选择发送消息的按键。如需自定义其他快捷键，请在电脑上安装 Okou。"
     },
     "wallet": {
       "actionError": "操作未完成。请检查网络、允许弹出窗口后重试。",

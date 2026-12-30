@@ -777,8 +777,6 @@
         "target": "遠端代理程式",
         "title": "查看遠端代理程式的進度"
       },
-      "approveApp": "連接 Vercel 時需要另外授權。",
-      "approveComputer": "你還需要在 Mac mini 上確認連線。",
       "apps": {
         "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
         "tab": "6,000+ 應用",
@@ -6058,9 +6056,14 @@
     "taskHint": "想在這台裝置上做什麼？",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
+    "updateCount_other": "{{count}} 部可升級",
     "updateDesktopManually": "請在這台 Mac 上開啟 Okou，點選選單列的 Okou → Check for Updates… 手動升級。",
+    "updateDevices": "升級裝置",
+    "updateLimit": "一次最多選擇 {{limit}} 部裝置。",
     "updateNodeManually": "請在這台裝置上執行 okou-node update 手動升級。若沒有此指令，請重新安裝最新版。",
     "updateOffline": "請等這台裝置上線後再升級。",
+    "updateSent_other": "已向 {{count}} 部裝置傳送升級指令",
+    "updatesUnconfirmed": "無法確認 {{names}} 是否收到升級指令。重試前請先檢查裝置版本。",
     "updateTitle": "要升級「{{name}}」嗎？",
     "updateUnconfirmed": "尚未確認升級結果，請在裝置上查看版本。",
     "updateWarning": "升級會重新啟動應用程式，遠端連線可能會短暫中斷。",
@@ -6334,7 +6337,6 @@
           "signIn": "使用 Google 登入",
           "submit": "連接 Gemini",
           "unreachable": "無法連上這個網站",
-          "usageNotice": "Google 可能會限制透過第三方用戶端使用的帳號。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "這不是本次授權的網址。請從此視窗重新開啟 Google，授權後複製新網址。"
         },
@@ -6350,8 +6352,7 @@
           "reconnectAction": "重新連線 Claude",
           "reconnectTitle": "重新連線 Claude",
           "signIn": "使用 Claude 登入",
-          "submit": "連線",
-          "usageNotice": "使用你的 Claude 訂閱登入，透過 Claude Code 驅動的智慧代理使用 Claude 系列模型。"
+          "submit": "連線"
         },
         "codex": {
           "connectedToast": "ChatGPT 已連線",
@@ -6702,7 +6703,7 @@
     "shortcuts": {
       "archive": "封存對話或取消封存",
       "conflict": "「{{action}}」已使用此快速鍵，請換一個。",
-      "description": "按一下快速鍵即可修改 {{system}} 上的設定。網頁版一律使用預設快速鍵。",
+      "description": "選擇傳送訊息的按鍵。自訂快速鍵只適用於 {{system}} 版 Okou。",
       "invalid": "此組合鍵已保留或尚不支援，請換一個。",
       "modified": "已修改",
       "navigation": "導覽",
@@ -6715,10 +6716,10 @@
       "resetTitle": "重設 {{system}} 的所有快速鍵？",
       "search": "搜尋快速鍵",
       "sidebar": "搜尋側邊欄",
-      "title": "快速鍵",
+      "title": "鍵盤",
       "unassigned": "未設定",
       "unread": "只顯示未讀對話",
-      "web": "網頁版一律使用預設快速鍵。在電腦上安裝 Okou 後即可自訂。"
+      "web": "選擇傳送訊息的按鍵。如需自訂其他快速鍵，請在電腦上安裝 Okou。"
     },
     "wallet": {
       "actionError": "操作未完成。請檢查網路、允許彈出視窗後重試。",

@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { WORKFLOW_GUIDE } from "./guide";
 import { publishCommand, unpublishCommand } from "./visibility";
 import { Command } from "commander";
@@ -11,10 +12,10 @@ import { automationCommand } from "./automation";
 import { accessCommand } from "./access";
 
 export const workflowCommand = new Command("workflow")
-  .description("Manage workspace workflows")
+  .description(`Manage workspace ${workflowTerms.noun}s`)
   .addCommand(
     new Command("guide")
-      .description("Read workflow setup and automation guidance")
+      .description(`Read ${workflowTerms.noun} setup and automation guidance`)
       .action(() => {
         console.log(WORKFLOW_GUIDE);
       }),
@@ -34,17 +35,17 @@ export const workflowCommand = new Command("workflow")
     "after",
     `
 Examples:
-  Create a workflow:   okou workflow create my-workflow --instruction "Do things"
-  List workflows:          okou workflow list
-  View workflow content:   okou workflow view <workflow>
-  Update workflow content: okou workflow edit <workflow> --instruction "New steps"
+  Create a ${workflowTerms.noun}:   okou workflow create my-workflow --instruction "Do things"
+  List ${workflowTerms.noun}s:          okou workflow list
+  View ${workflowTerms.noun} content:   okou workflow view <workflow>
+  Update ${workflowTerms.noun} content: okou workflow edit <workflow> --instruction "New steps"
   Make a private copy: okou workflow copy <workflow>
   Read or change access:   okou workflow access <workflow> [private|viewer|editor]
   Manage automations:      okou workflow automation --help
-  Delete a workflow:       okou workflow delete <workflow> -y
+  Delete a ${workflowTerms.noun}:       okou workflow delete <workflow> -y
 
 Persistence:
-  create and edit persist a durable workflow through the API. Supply the workflow
+  create and edit persist a durable ${workflowTerms.noun} through the API. Supply the ${workflowTerms.noun}
   body with --instruction or --instruction-file; SKILL.md is synthesized from
   the name, description, and instruction. --dir uploads supplementary files only
   and rejects a SKILL.md. Editing or creating folders under

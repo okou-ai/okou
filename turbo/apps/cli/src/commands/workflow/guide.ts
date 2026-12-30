@@ -1,12 +1,18 @@
-export const WORKFLOW_GUIDE = `Workflow setup
+import { workflowTerms } from "../../lib/workflow-terms";
+import { workflowAsSkills } from "../../lib/okou-env";
 
-A workflow defines what to do. Each automation attached to it defines when to
-run. Saving instructions alone creates no schedule. Enabled recurring and event
+const definition = workflowAsSkills()
+  ? "A Skill defines what to do. An Automation defines when to run it.\nUse okou workflow to manage Skills.\n"
+  : "A workflow defines what to do. Each automation attached to it defines when to\nrun. ";
+
+export const WORKFLOW_GUIDE = `${workflowTerms.label} setup
+
+${definition}Saving instructions alone creates no schedule. Enabled recurring and event
 automations can keep starting runs after this conversation.
 
 Choose the target
 - Resolve names with okou workflow list and inspect with okou workflow view
-  <workflow>. A private workflow takes precedence over a shared namesake.
+  <workflow>. A private ${workflowTerms.noun} takes precedence over a shared namesake.
   Use an exact ID for a particular shared definition. Clarify ambiguous targets
   by name and purpose. Copy only on request. A private copy can include the
   caller's own automations, including enabled schedules. Other members'
@@ -22,10 +28,10 @@ Choose the target
   --instruction or --instruction-file. Use --dir only for supplementary files.
   The CLI supplies SKILL.md. Verify with okou workflow view <workflow>.
 
-Include a workflow card
+Include a ${workflowTerms.noun} card
 - On create or when editing instructions or files, pass --recap-file ./recap.json
   in the same command. Keep it outside --dir. Skip metadata and trigger changes.
-- Summarize the complete workflow in the user's language. On edit, keep the
+- Summarize the complete ${workflowTerms.noun} in the user's language. On edit, keep the
   saved recap language unless asked otherwise. Preserve approvals and outputs
   in both the steps and bare Mermaid flowchart. Use only public connector slugs.
   Omit secrets, account details and private links. Example JSON:
@@ -37,7 +43,7 @@ Manage automations
   automation or change its scope unless explicitly requested.
 - Only automate on request. Check okou workflow automation list <workflow>
   first to avoid duplicates. Inspect one with okou workflow automation show <id>.
-  Update the automation for timing or filter changes. Edit the workflow for
+  Update the automation for timing or filter changes. Edit the ${workflowTerms.noun} for
   instruction changes, considering all attached automations.
 - Confirm the trigger, scope and whether it should run. Read the applicable
   command for supported kinds, examples and filters before writing:

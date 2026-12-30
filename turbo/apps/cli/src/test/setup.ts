@@ -9,6 +9,9 @@ beforeAll(() => {
   syncBuiltinESMExports();
 });
 
+// Commander builds help text when the command modules load.
+vi.stubEnv("OKOU_WORKFLOW_AS_SKILLS", undefined);
+
 // Baseline: no auth, no API URL. Test files override in their own beforeEach.
 beforeEach(() => {
   vi.stubEnv("OKOU_API_BACKEND_URL", undefined);

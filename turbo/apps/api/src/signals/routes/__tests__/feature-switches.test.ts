@@ -118,6 +118,7 @@ describe("/api/feature-switches", () => {
       return initial.effectiveSwitches[key];
     });
     expect(enabledKeys).toContain(realAgent);
+    expect(enabledKeys).not.toContain(FeatureSwitchKey.WorkflowAsSkills);
     const appEnabled = await accept(
       api().enabled({ headers, extraHeaders: app }),
       [200],
@@ -287,6 +288,7 @@ describe("/api/feature-switches", () => {
     const initial = await accept(api().enabled({ headers }), [200]);
     expect(initial.body.enabled).toContain(antigravity);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
+    expect(initial.body.enabled).toContain(FeatureSwitchKey.WorkflowAsSkills);
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(initial.body.enabled).toContain("markdownHtmlPreview");
@@ -305,6 +307,13 @@ describe("/api/feature-switches", () => {
         key: antigravity,
         enabled: true,
         rolloutStage: "released",
+      }),
+    );
+    expect(staffLab.body.items).toContainEqual(
+      expect.objectContaining({
+        key: FeatureSwitchKey.WorkflowAsSkills,
+        enabled: true,
+        rolloutStage: "beta",
       }),
     );
     const bankingItem = staffLab.body.items.find((item) => {

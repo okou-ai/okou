@@ -777,8 +777,6 @@
         "target": "リモートエージェント",
         "title": "別のパソコンで動くエージェントの進捗を確認"
       },
-      "approveApp": "Vercel への接続には別途承認が必要です。",
-      "approveComputer": "Mac mini 側でも接続の承認が必要です。",
       "apps": {
         "prompt": "Okou で Vercel に接続して、直近の本番デプロイが成功したか確認して。",
         "tab": "6,000+ アプリ",
@@ -6058,9 +6056,14 @@
     "taskHint": "このデバイスで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
+    "updateCount_other": "{{count}} 台を更新可能",
     "updateDesktopManually": "この Mac で Okou を開き、Okou → Check for Updates… を選択してください。",
+    "updateDevices": "デバイスを更新",
+    "updateLimit": "一度に選択できるデバイスは {{limit}} 台までです。",
     "updateNodeManually": "このデバイスで okou-node update を実行してください。コマンドがない場合は最新版を再インストールしてください。",
     "updateOffline": "このデバイスがオンラインになってから更新してください。",
+    "updateSent_other": "{{count}} 台のデバイスに更新コマンドを送信しました",
+    "updatesUnconfirmed": "{{names}} への送信を確認できませんでした。再試行する前にデバイスのバージョンを確認してください。",
     "updateTitle": "「{{name}}」を更新しますか？",
     "updateUnconfirmed": "更新を確認できません。デバイスでバージョンを確認してください。",
     "updateWarning": "アプリが再起動し、リモート接続が一時的に切れる場合があります。",
@@ -6334,7 +6337,6 @@
           "signIn": "Google でサインイン",
           "submit": "Gemini を接続",
           "unreachable": "このサイトにアクセスできません",
-          "usageNotice": "Google はサードパーティ クライアント経由で使用されるアカウントを制限する場合があります。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "別のログインの URL です。この画面から Google を再度開き、新しい URL をコピーしてください。"
         },
@@ -6350,8 +6352,7 @@
           "reconnectAction": "Claudeを再接続する",
           "reconnectTitle": "Claudeを再接続",
           "signIn": "Claude でサインインします",
-          "submit": "接続する",
-          "usageNotice": "Claudeのサブスクリプションでログインすると、Claude Codeを基盤とするエージェントでClaudeモデルを利用できます。"
+          "submit": "接続する"
         },
         "codex": {
           "connectedToast": "ChatGPT が接続されました",
@@ -6702,7 +6703,7 @@
     "shortcuts": {
       "archive": "チャットをアーカイブまたは復元",
       "conflict": "「{{action}}」で使用中です。別の組み合わせをお試しください。",
-      "description": "ショートカットを選択すると {{system}} の設定を変更できます。Web 版では常に初期設定が使われます。",
+      "description": "メッセージの送信方法を選択します。カスタムショートカットは {{system}} 版アプリでのみ有効です。",
       "invalid": "予約済みまたは非対応のキーです。別の組み合わせをお試しください。",
       "modified": "変更済み",
       "navigation": "ナビゲーション",
@@ -6715,10 +6716,10 @@
       "resetTitle": "{{system}} のショートカットをすべてリセットしますか？",
       "search": "ショートカットを検索",
       "sidebar": "サイドバーを検索",
-      "title": "ショートカット",
+      "title": "キーボード",
       "unassigned": "未設定",
       "unread": "未読チャットのみ表示",
-      "web": "Web 版では常に初期設定が使われます。変更するにはパソコンに Okou をインストールしてください。"
+      "web": "メッセージの送信方法を選択します。他のショートカットを変更するには、パソコンに Okou をインストールしてください。"
     },
     "wallet": {
       "actionError": "操作を完了できませんでした。接続を確認し、ポップアップを許可して再試行してください。",

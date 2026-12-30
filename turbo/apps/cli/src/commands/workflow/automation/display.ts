@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../../lib/workflow-terms";
 import chalk from "chalk";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
@@ -394,7 +395,7 @@ function workflowAutomationKindLabel(
     case "webhook-received":
       return "Webhook";
   }
-  throw new Error("Unsupported workflow automation event");
+  throw new Error(`Unsupported ${workflowTerms.automation} event`);
 }
 
 function googleAutomationKindLabel(
@@ -631,7 +632,7 @@ function printManagementCommands(
 
   console.log("");
   console.log(chalk.bold("Manage with Okou CLI:"));
-  console.log("  Edit workflow:");
+  console.log(`  Edit ${workflowTerms.noun}:`);
   printCommand([
     `okou workflow edit ${options.workflowId} \\`,
     "  --instruction-file <path>",
@@ -659,7 +660,7 @@ function printManagementCommands(
     "  The selected model affects run behavior, output quality, and cost.",
   );
   console.log(
-    "  Automations do not store a separate model. All automations on this workflow",
+    `  Automations do not store a separate model. All automations on this ${workflowTerms.noun}`,
   );
   console.log(
     "  share one chat thread and use that thread's model. Changing the thread model",
@@ -770,7 +771,9 @@ export function printWorkflowAutomationDetails(
   console.log(`${"Kind:".padEnd(14)}${automation.kind}`);
   console.log(`${"ID:".padEnd(14)}${automation.id}`);
   if (options?.workflowRef) {
-    console.log(`${"Workflow:".padEnd(14)}${options.workflowRef}`);
+    console.log(
+      `${`${workflowTerms.label}:`.padEnd(14)}${options.workflowRef}`,
+    );
   }
   console.log(`${"Status:".padEnd(14)}${status}`);
   console.log(

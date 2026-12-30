@@ -486,6 +486,7 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
     }),
   ).toStrictEqual(["Personal", "App", "Workspace"]);
   const app = view.getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
   await expect(
     findFastControl("button", "General", app),
   ).resolves.toHaveAttribute("aria-current", "page");
@@ -806,7 +807,9 @@ test("a browser opening a local Mac settings link stays in personal preferences"
   await setupPage({ context, path: "/?settings=this-mac" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");
-  expect(within(settings).queryByRole("group", { name: "App" })).toBeNull();
+  const app = within(settings).getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
+  expect(queryFastControl("button", "General", app)).toBeNull();
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 

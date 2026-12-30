@@ -1,38 +1,56 @@
-import { ArrowRight, Bot, Folder, Monitor, Terminal } from "lucide-react";
+import { cn } from "@okouai/ui";
+import { Bot, Folder, Monitor, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { McpExampleId } from "../../signals/onboarding/mcp-consent.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import {
   connectorCatalogIcon,
   ConnectorIcon,
 } from "../okou-page/components/settings/connector-icons.tsx";
 
-type Example = "computer" | "agents" | "files" | "apps";
+const NODE_CIRCLE_CLASS =
+  "flex size-11 items-center justify-center rounded-full border border-border/70 bg-card shadow-xs";
 
-function Destination({ example }: { readonly example: Example }) {
+const APP_CIRCLE_CLASS =
+  "flex size-9 items-center justify-center rounded-full border border-border/70 bg-card shadow-xs";
+
+function Destination({ example }: { readonly example: McpExampleId }) {
   if (example === "apps") {
     return (
-      <div className="grid grid-cols-2 gap-1">
-        {(["slack", "cloudflare", "figma", "vercel"] as const).map((slug) => {
-          return (
-            <ConnectorIcon
-              key={slug}
-              icon={connectorCatalogIcon(slug)}
-              className="size-3 @sm:size-4"
-            />
-          );
-        })}
+      <div className="flex h-11 items-center justify-center">
+        <div className={cn(APP_CIRCLE_CLASS, "relative z-30")}>
+          <ConnectorIcon
+            icon={connectorCatalogIcon("vercel")}
+            className="size-4"
+            loading="eager"
+          />
+        </div>
+        <div className={cn(APP_CIRCLE_CLASS, "relative z-20 -ml-2")}>
+          <ConnectorIcon
+            icon={connectorCatalogIcon("slack")}
+            className="size-4"
+            loading="eager"
+          />
+        </div>
+        <div className={cn(APP_CIRCLE_CLASS, "relative z-10 -ml-2")}>
+          <ConnectorIcon
+            icon={connectorCatalogIcon("figma")}
+            className="size-4"
+            loading="eager"
+          />
+        </div>
       </div>
     );
   }
-  const Icon = { computer: Monitor, agents: Bot, files: Folder }[example];
-  return <Icon className="size-8 @sm:size-10" strokeWidth={1.6} />;
-}
 
-function ConnectionArrow() {
+  const Icon = { computer: Monitor, agents: Bot, files: Folder }[example];
   return (
-    <div className="flex w-5 items-center text-muted-foreground @2xs:w-8 @sm:w-12">
-      <span className="grow border-t border-dashed border-gray-500" />
-      <ArrowRight size={16} className="-ml-1" />
+    <div className={NODE_CIRCLE_CLASS}>
+      <Icon
+        className="size-5 text-foreground"
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
     </div>
   );
 }
@@ -45,46 +63,80 @@ export function McpIllustration({
 }: {
   readonly client: string;
   readonly logo: string | undefined;
-  readonly example: Example;
+  readonly example: McpExampleId;
   readonly target: string;
 }) {
   const { t } = useTranslation();
+
   return (
-    <figure className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] gap-x-1 gap-y-2">
-      <div
-        aria-hidden="true"
-        className="col-span-full grid grid-cols-subgrid place-items-center"
-      >
-        <div className="relative grid size-8 place-items-center @sm:size-10">
-          <Terminal className="size-full" />
-          {logo?.startsWith("https://") && (
-            <img
-              key={logo}
-              src={logo}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 size-full bg-gray-50 object-contain dark:rounded-lg dark:bg-[#ffffff] dark:p-1"
-              onError={(event) => {
-                event.currentTarget.hidden = true;
-              }}
+    <figure className="relative flex min-w-0 flex-col gap-2 pt-2 pb-0.5 @sm:px-2">
+      <div className="relative grid grid-cols-3 items-center justify-items-center">
+        <svg
+          viewBox="0 0 540 36"
+          fill="none"
+          aria-hidden="true"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 top-1.5 h-9 w-full text-muted-foreground/45"
+        >
+          <path
+            d="M 122 19 Q 186 8, 240 16"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeDasharray="0.5 7.5"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d="M 300 16 Q 354 24, 414 17"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeDasharray="0.5 7.5"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+
+        <div className={cn(NODE_CIRCLE_CLASS, "relative z-10")}>
+          <div className="relative grid size-5 place-items-center">
+            <Terminal
+              className="size-5 text-foreground"
+              strokeWidth={1.5}
+              aria-hidden="true"
             />
-          )}
+            {logo?.startsWith("https://") && (
+              <img
+                key={logo}
+                src={logo}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 size-full bg-card object-contain"
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                }}
+              />
+            )}
+          </div>
         </div>
-        <ConnectionArrow />
-        <OkouLogomark className="size-9 text-primary @sm:size-11" />
-        <ConnectionArrow />
-        <Destination example={example} />
+
+        <div className={cn(NODE_CIRCLE_CLASS, "relative z-10 -translate-y-1")}>
+          <OkouLogomark className="size-5 text-primary" />
+        </div>
+
+        <div className="relative z-10">
+          <Destination example={example} />
+        </div>
       </div>
-      <figcaption className="col-span-full grid grid-cols-subgrid items-start text-center text-xs font-medium wrap-anywhere @sm:text-sm">
+
+      <figcaption className="grid grid-cols-3 items-start gap-2 text-center text-sm leading-5 font-medium text-foreground wrap-anywhere">
         <bdi className="line-clamp-2" title={client}>
           {client}
         </bdi>
-        <span className="col-start-3">
+        <span>
           {t(($) => {
             return $.auth.mcp.service;
           })}
         </span>
-        <span className="col-start-5">{target}</span>
+        <span>{target}</span>
       </figcaption>
     </figure>
   );

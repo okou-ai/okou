@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.1.2](https://github.com/okou-ai/okou/compare/app-v1.1.1...app-v1.1.2) (2026-12-30)
+
+
+### Refactoring
+
+* **app:** redesign mcp consent showcase and mobile-first flow ([#61481](https://github.com/okou-ai/okou/issues/61481)) ([46d0a78](https://github.com/okou-ai/okou/commit/46d0a78b94d86f11ddca4f5011b3a7f50c7bb261))
+
 ## [1.1.1](https://github.com/okou-ai/okou/compare/app-v1.1.0...app-v1.1.1) (2026-12-30)
 
 

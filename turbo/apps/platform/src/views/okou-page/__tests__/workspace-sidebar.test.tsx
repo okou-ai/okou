@@ -11,6 +11,10 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
+  computerUseHostsContract,
+  computerUseHostSchema,
+} from "@okouai/api-contracts/contracts/computer-use";
+import {
   remoteDevicesContract,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -426,6 +430,25 @@ test("The sidebar owns the directories while the pinned guide follows the curren
   expect(query().get("pnl_threadId")).toBe(first.id);
 });
 
+test("Connector search stays usable while the directory loads and filters the arriving rows", async () => {
+  const page = workspacePage(threadPath);
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(customConnectorsContract.list, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, { connectors: [customConnector()] });
+  });
+  await setupPage(page);
+  click(await button("Connector"));
+  const loading = await screen.findByRole("status", {
+    name: "Loading connectors…",
+  });
+  await fill(screen.getByPlaceholderText("Search connectors"), "acme");
+  pending.resolve();
+  await expect(button("Acme Search")).resolves.toBeEnabled();
+  expect(loading).not.toBeInTheDocument();
+  expect(queryFastControl("button", "GitHub")).toBeNull();
+});
+
 test("Switching directories preserves the draft editor, project actions and pinned side chat without new history entries", async () => {
   await openWorkspace(
     threadPath +
@@ -655,6 +678,197 @@ test("A device panel survives sidebar changes, then yields to a file without nav
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
+});
+
+async function openDeviceUpdates() {
+  const page = workspacePage(threadPath + "?sb_type=devices");
+  const devices = [
+    "Build Mac",
+    "Linux",
+    "Spare",
+    "Offline",
+    "Manual",
+    "Current",
+    "Shared",
+  ].map((displayName, index) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      sharedWithMe: displayName === "Shared",
+      software: {
+        product:
+          displayName === "Linux" ? ("node" as const) : ("desktop" as const),
+        version: displayName === "Current" ? "1.10.0" : "1.9." + index,
+        supportsRemoteUpdate: displayName !== "Manual",
+      },
+      connections: [
+        { id, displayName, kind: "desktop" as const, lastSeenAt: null },
+      ],
+    };
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
+    return respond(200, { desktop: "1.10.0", node: "1.11.0" });
+  });
+  const offline = new Set(["Offline"]);
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    const host = devices.find(({ id }) => {
+      return id === params.hostId;
+    });
+    const lastSeenAt = "2026-12-14T12:00:00Z";
+    return respond(
+      200,
+      computerUseHostSchema.parse({
+        id: params.hostId,
+        displayName: host?.displayName,
+        status: host && offline.has(host.displayName) ? "offline" : "online",
+        lastSeenAt,
+        createdAt: lastSeenAt,
+        appVersion: host?.software.version,
+        osVersion: "macOS 15",
+        supportedCapabilities: [],
+        permissions: { accessibility: true, screenRecording: true },
+      }),
+    );
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.updateMany, ({ body, respond }) => {
+    requests.push(body);
+    return respond(200, {
+      sent: body.devices.flatMap(({ deviceId }) => {
+        return deviceId === devices[2]?.id ? [] : [deviceId];
+      }),
+    });
+  });
+  await setupPage(page);
+  click(await button("5 updates"));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Update devices" }),
+  );
+  return {
+    dialog,
+    devices,
+    requests,
+    disconnect(name: string) {
+      offline.add(name);
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
+    reconnect(name: string) {
+      offline.delete(name);
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
+  };
+}
+
+test("device updates send only the selected versions in a single request", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, requests } = await openDeviceUpdates();
+  const confirm = await button("Update now");
+  expect(confirm).toBeDisabled();
+  expect(dialog.queryByText("Shared")).toBeNull();
+  expect(dialog.queryByText("Current")).toBeNull();
+  expect(dialog.getByText("v1.9.1 → v1.11.0")).toBeInTheDocument();
+  for (const name of ["Offline", "Manual"]) {
+    expect(dialog.getByRole("checkbox", { name })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  }
+  await user.click(dialog.getByRole("checkbox", { name: "Select all" }));
+  expect(dialog.getByRole("checkbox", { name: "Spare" })).toBeChecked();
+  await user.click(dialog.getByRole("checkbox", { name: "Spare" }));
+  expect(dialog.getByRole("checkbox", { name: "Linux" })).toBeChecked();
+  expect(confirm).toBeEnabled();
+  await user.click(confirm);
+  await screen.findByText("Update command sent to 2 devices");
+  expect(requests).toStrictEqual([
+    {
+      devices: [
+        { deviceId: devices[0]?.id, currentVersion: "1.9.0" },
+        { deviceId: devices[1]?.id, currentVersion: "1.9.1" },
+      ],
+    },
+  ]);
+  expect(screen.queryByRole("dialog", { name: "Update devices" })).toBeNull();
+});
+
+test("device updates clear canceled choices and identify unconfirmed devices", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, requests } = await openDeviceUpdates();
+  await user.click(dialog.getByRole("checkbox", { name: "Linux" }));
+  expect(dialog.getByRole("checkbox", { name: "Linux" })).toBeChecked();
+  await user.click(await button("Cancel"));
+  await user.click(await button("5 updates"));
+  const reopened = within(
+    await screen.findByRole("dialog", { name: "Update devices" }),
+  );
+  expect(reopened.getByRole("checkbox", { name: "Linux" })).not.toBeChecked();
+  await user.click(reopened.getByRole("checkbox", { name: "Build Mac" }));
+  await user.click(reopened.getByRole("checkbox", { name: "Spare" }));
+  await user.click(await button("Update now"));
+  await screen.findByText("Update command sent to 1 device");
+  await screen.findByText(/Couldn’t confirm delivery to Spare/);
+  expect(requests).toStrictEqual([
+    {
+      devices: [
+        { deviceId: devices[0]?.id, currentVersion: "1.9.0" },
+        { deviceId: devices[2]?.id, currentVersion: "1.9.2" },
+      ],
+    },
+  ]);
+});
+
+test("editing the batch while a device is offline keeps it out when it reconnects", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, disconnect, reconnect, requests } =
+    await openDeviceUpdates();
+  const linux = () => {
+    return dialog.getByRole("checkbox", { name: "Linux" });
+  };
+  await user.click(linux());
+  expect(linux()).toBeChecked();
+  disconnect("Linux");
+  await waitFor(() => {
+    expect(linux()).toHaveAttribute("aria-disabled", "true");
+  });
+  await user.click(dialog.getByRole("checkbox", { name: "Build Mac" }));
+  reconnect("Linux");
+  await waitFor(() => {
+    expect(linux()).not.toHaveAttribute("aria-disabled", "true");
+  });
+  expect(linux()).not.toBeChecked();
+  await user.click(await button("Update now"));
+  await screen.findByText("Update command sent to 1 device");
+  expect(requests).toStrictEqual([
+    { devices: [{ deviceId: devices[0]?.id, currentVersion: "1.9.0" }] },
+  ]);
+});
+
+test("device updates keep the dialog open across presence changes and skip disconnected devices", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, disconnect, devices, requests } = await openDeviceUpdates();
+  await user.click(dialog.getByRole("checkbox", { name: "Linux" }));
+  await user.click(dialog.getByRole("checkbox", { name: "Spare" }));
+  disconnect("Linux");
+  await waitFor(() => {
+    expect(dialog.getByRole("checkbox", { name: "Linux" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+  expect(dialog.getByRole("checkbox", { name: "Linux" })).not.toBeChecked();
+  expect(dialog.getByRole("checkbox", { name: "Spare" })).toBeChecked();
+  await user.click(await button("Update now"));
+  await screen.findByText(/Couldn’t confirm delivery to Spare/);
+  expect(screen.queryByText(/Update command sent/)).toBeNull();
+  expect(requests).toStrictEqual([
+    { devices: [{ deviceId: devices[2]?.id, currentVersion: "1.9.2" }] },
+  ]);
 });
 
 test("Devices open the paired dashboard by connection ID and leave an unpaired device read-only", async () => {

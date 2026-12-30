@@ -780,8 +780,6 @@
         "target": "Agente remoto",
         "title": "Acompanhe um agente remoto"
       },
-      "approveApp": "Você precisará autorizar a Vercel separadamente.",
-      "approveComputer": "Você precisará aprovar a conexão no Mac mini.",
       "apps": {
         "prompt": "Use o Okou para conectar a Vercel e verificar se minha última implantação em produção foi concluída com sucesso.",
         "tab": "6.000+ apps",
@@ -6139,9 +6137,18 @@
     "taskHint": "O que devo fazer neste dispositivo?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo está indisponível.",
+    "updateCount_one": "{{count}} atualização",
+    "updateCount_many": "{{count}} atualizações",
+    "updateCount_other": "{{count}} atualizações",
     "updateDesktopManually": "Neste Mac, abra o Okou e escolha Okou → Check for Updates…",
+    "updateDevices": "Atualizar dispositivos",
+    "updateLimit": "Selecione até {{limit}} dispositivos por vez.",
     "updateNodeManually": "Execute okou-node update neste dispositivo. Se o comando não estiver disponível, reinstale a versão mais recente.",
     "updateOffline": "Aguarde até que este dispositivo esteja online para atualizar.",
+    "updateSent_one": "Comando de atualização enviado para {{count}} dispositivo",
+    "updateSent_many": "Comando de atualização enviado para {{count}} dispositivos",
+    "updateSent_other": "Comando de atualização enviado para {{count}} dispositivos",
+    "updatesUnconfirmed": "Não foi possível confirmar a entrega para {{names}}. Confira a versão do dispositivo antes de tentar de novo.",
     "updateTitle": "Atualizar {{name}}?",
     "updateUnconfirmed": "Atualização não confirmada. Confira a versão no dispositivo.",
     "updateWarning": "O aplicativo será reiniciado. As conexões remotas podem ser interrompidas por alguns instantes.",
@@ -6416,7 +6423,6 @@
           "signIn": "Entrar com o Google",
           "submit": "Conectar o Gemini",
           "unreachable": "Não é possível acessar esse site",
-          "usageNotice": "Google pode restringir contas usadas por clientes de terceiros.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "Este URL é de outro login. Abra o Google novamente por esta janela e copie o novo URL."
         },
@@ -6432,8 +6438,7 @@
           "reconnectAction": "Reconectar o Claude",
           "reconnectTitle": "Reconectar o Claude",
           "signIn": "Entrar com o Claude",
-          "submit": "Conectar",
-          "usageNotice": "Entre com sua assinatura Claude para usar modelos Claude com agentes baseados no Claude Code."
+          "submit": "Conectar"
         },
         "codex": {
           "connectedToast": "ChatGPT conectado",
@@ -6787,7 +6792,7 @@
     "shortcuts": {
       "archive": "Arquivar ou desarquivar conversa",
       "conflict": "Já usado por “{{action}}”. Tente outro atalho.",
-      "description": "Selecione um atalho para alterá-lo no {{system}}. A versão web sempre usa os padrões.",
+      "description": "Escolha como enviar mensagens. Os atalhos personalizados só se aplicam ao aplicativo para {{system}}.",
       "invalid": "Atalho reservado ou incompatível. Tente outra combinação.",
       "modified": "Modificados",
       "navigation": "Navegação",
@@ -6800,10 +6805,10 @@
       "resetTitle": "Redefinir todos os atalhos do {{system}}?",
       "search": "Pesquisar atalhos",
       "sidebar": "Pesquisar na barra lateral",
-      "title": "Atalhos",
+      "title": "Teclado",
       "unassigned": "Não atribuído",
       "unread": "Mostrar apenas conversas não lidas",
-      "web": "A versão web usa os atalhos padrão. Instale o Okou no computador para personalizá-los."
+      "web": "Escolha como enviar mensagens. Instale o Okou no computador para personalizar os outros atalhos."
     },
     "wallet": {
       "actionError": "Não foi possível concluir a ação. Verifique sua conexão, permita pop-ups e tente novamente.",

@@ -140,9 +140,6 @@ function AntigravitySignInForm({
                 return $.settings.models.deviceAuth.antigravity.accountHint;
               })
         }
-        notice={t(($) => {
-          return $.settings.models.deviceAuth.antigravity.usageNotice;
-        })}
         started={step !== "start"}
         onStart={() => {
           showAddress();
