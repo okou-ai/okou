@@ -3,17 +3,13 @@ import { uuid } from "zod";
 import { refreshWorkspaceLayout$ } from "../chat-page/workspace-layout.ts";
 import { favoritePreview$ } from "../artifacts-page/artifact-location.ts";
 import { createCatalogSelectionSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { connectorCatalogItemForSlug } from "../external/connectors.ts";
 import {
   panelSearchParams$,
   panelRouteParams$,
   replacePanelParams$,
 } from "../route.ts";
-import { panelConnectorSlug$ } from "./settings/connector-access-management.ts";
 
-export const panelConnector$ = connectorCatalogItemForSlug(panelConnectorSlug$);
-
-const sharedThread = createCatalogSelectionSignals(
+const sharedThreadSelection = createCatalogSelectionSignals(
   computed((get) => {
     return (
       uuid().safeParse(get(panelSearchParams$).get("pnl_artifactId")).data ??
@@ -24,7 +20,7 @@ const sharedThread = createCatalogSelectionSignals(
 );
 
 export const sharedThreadPreview$ = computed(async (get) => {
-  const detail = await get(sharedThread.selectedArtifactDetail$);
+  const detail = await get(sharedThreadSelection.selectedArtifactDetail$);
   return detail?.kind === "shared-thread" ? detail : null;
 });
 

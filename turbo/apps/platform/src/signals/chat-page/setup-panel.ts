@@ -57,7 +57,7 @@ const currentPanel$ = computed((get) => {
     return null;
   }
   if (
-    (id === "connector" || id === "device" || id === "sharedThread") &&
+    (id === "device" || id === "sharedThread") &&
     !get(workspaceModeEnabled$)
   ) {
     return null;

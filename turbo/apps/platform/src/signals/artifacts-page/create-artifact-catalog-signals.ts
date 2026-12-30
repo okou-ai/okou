@@ -429,7 +429,7 @@ export function createArtifactDirectory(
       search: await get(keyword$),
     });
   });
-  const { list$, loadMore$ } = createCatalogPaging(query$);
+  const { list$, loadMore$ } = createCatalogPaging(query$, true);
   return { list$, loadMore$ };
 }
 

@@ -34,7 +34,11 @@ function directorySection(path: string, params: URLSearchParams) {
 }
 
 const directoryKeys = {
-  connectors: { keywords: "sb_search", category: "sb_category" },
+  connectors: {
+    keywords: "sb_search",
+    category: "sb_category",
+    connectorPermissions: "connectorPermissions",
+  },
   devices: {
     keywords: "sb_search",
     remoteDevice: "remoteDevice",
@@ -74,17 +78,11 @@ export function legacyDirectoryParams(path: string, params: URLSearchParams) {
   if (section === "connectors") {
     const scope = params.get("scope");
     const edit = params.get("editCustomConnector");
-    const permissions = params.get("connectorPermissions");
     if (scope === "connected" || scope === "custom") {
       next.set("sb_filter", scope);
     }
     if (scope === "custom" && edit) {
       next.set("editCustomConnector", edit);
-    }
-    if (permissions) {
-      next.set("pnl_type", "connector");
-      next.set("pnl_connectorSlug", permissions);
-      next.set("pnl_connectorPermissions", "1");
     }
   }
   return next;

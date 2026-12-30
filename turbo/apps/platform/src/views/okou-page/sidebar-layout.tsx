@@ -1,4 +1,5 @@
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
 import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
 import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
@@ -42,6 +43,7 @@ import {
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
+import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 import { ConnectorAccountDialogs } from "./connector-account-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
@@ -736,6 +738,8 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
     >
       <ProjectDialogs />
       <ConnectorAccountDialogs />
+      <ConnectorAccessManagementDialog />
+      {unified && <RemoteSharingDialog />}
       {unified && route !== "connectors" && <CustomConnectorDirectoryDialogs />}
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />

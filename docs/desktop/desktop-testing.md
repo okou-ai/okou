@@ -111,7 +111,7 @@ isolated bundle/profile, and an HTTPS appcast using an already trusted
 certificate. Pinned Sparkle's code-signing-only validation rejects HTTP feeds.
 With a higher optional release and automatic checks previously enabled, verify
 that chat shows the release in the sidebar without opening a window or downloading
-the package. Check at startup, after six hours, and once on wake after a missed
+the package. Check at startup, after 24 hours, and once on wake after a missed
 interval. Open the reminder, verify that deferring keeps it and skipping the
 release clears it. Verify that a current install has no reminder.
 Exercise a local check and a remote request separately. Verify the remote

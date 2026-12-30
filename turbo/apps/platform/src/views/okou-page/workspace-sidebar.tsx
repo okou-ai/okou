@@ -58,7 +58,6 @@ import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
-  MacUpdateReminder,
   SidebarChats,
   ThreeColumnChatListToggle,
 } from "./sidebar.tsx";
@@ -72,6 +71,8 @@ import { PwaBackToParent, usePwaLabels } from "./pwa-navigation.tsx";
 import { useCategoryOptions } from "../artifacts-page/artifact-categories.ts";
 import { connectorCategoryLabels } from "./components/settings/connector-category-labels.ts";
 import { WorkflowSidebar } from "../workflows-page/workflow-directory-page.tsx";
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
 
 const icons = Object.freeze({
@@ -127,7 +128,8 @@ function SidebarSwitches() {
             className={cn(
               "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
               "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
-              "aria-pressed:text-foreground hover:bg-transparent active:bg-transparent",
+              selected &&
+                "text-foreground hover:bg-transparent active:bg-transparent",
               "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
             )}
             aria-pressed={selected}
@@ -277,17 +279,29 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
 function useFilterLabels() {
   const { t } = useTranslation();
   return {
-    custom: t(($) => {
-      return $.connectors.catalog.directory.custom;
-    }),
     all: t(($) => {
       return $.chat.sidebar.all;
     }),
     connected: t(($) => {
       return $.connectors.accounts.connected;
     }),
-    available: t(($) => {
-      return $.appShell.sidebar.workspace.notConnected;
+    custom: t(($) => {
+      return $.connectors.catalog.directory.custom;
+    }),
+    mine: t(($) => {
+      return $.computers.mine;
+    }),
+    shared: t(($) => {
+      return $.remoteDevices.sharedWithMe;
+    }),
+    unpaired: t(($) => {
+      return $.appShell.sidebar.workspace.unpaired;
+    }),
+    "shared-thread": t(($) => {
+      return $.artifacts.kinds.sharedConversation;
+    }),
+    updates: t(($) => {
+      return $.appShell.sidebar.workspace.updates;
     }),
     attention: t(($) => {
       return $.appShell.sidebar.workspace.attention;
@@ -558,7 +572,13 @@ export function WorkspaceSidebar() {
         <div
           className={cn(
             "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
-            section === "chats" ? "w-16" : "w-11 md:w-8",
+            section === "artifacts"
+              ? "w-11 md:w-8"
+              : section === "workflows"
+                ? "w-0"
+                : section === "chats"
+                  ? "w-16"
+                  : "w-[5.5rem] md:w-16",
           )}
         >
           {section === "chats" ? (
@@ -567,7 +587,31 @@ export function WorkspaceSidebar() {
               <ChatThreadsListMenu />
             </>
           ) : (
-            section !== "workflows" && <DirectoryFilters section={section} />
+            <>
+              {section === "connectors" && <WorkspaceConnectorPicker />}
+              {section === "devices" && (
+                <AddNodeDialog
+                  iconOnly
+                  trigger={
+                    <Button
+                      id="remote-directory-add"
+                      className="max-md:size-11"
+                      variant="quiet"
+                      size="icon-sm"
+                      iconSize="md"
+                      showTooltip
+                      tooltipSide="bottom"
+                      aria-label={t(($) => {
+                        return $.computers.connect;
+                      })}
+                    />
+                  }
+                />
+              )}
+              {section !== "workflows" && (
+                <DirectoryFilters section={section} />
+              )}
+            </>
           )}
         </div>
       </div>
@@ -592,7 +636,6 @@ export function WorkspaceSidebar() {
         </>
       )}
       <footer className="hidden md:flex shrink-0 items-center gap-1 border-t border-divider px-3 py-2">
-        <MacUpdateReminder />
         <AccountDropdownContainer expanded />
       </footer>
     </aside>
