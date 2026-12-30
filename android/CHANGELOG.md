@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.233.2](https://github.com/okou-ai/okou/compare/android-v0.233.1...android-v0.233.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** animate follow-up suggestions with the composer ([#61410](https://github.com/okou-ai/okou/issues/61410)) ([386be7c](https://github.com/okou-ai/okou/commit/386be7c0e4dfc7ea24a69092bcada5f4e3f228cb))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.233.1](https://github.com/okou-ai/okou/compare/android-v0.233.0...android-v0.233.1) (2026-12-30)
 
 
