@@ -5363,6 +5363,13 @@
       "when": 1798626348228,
       "tag": "1844_installed_shortcuts",
       "breakpoints": true
+    },
+    {
+      "idx": 1845,
+      "version": "7",
+      "when": 1798631040774,
+      "tag": "1845_qwen_image_35_pricing",
+      "breakpoints": true
     }
   ]
 }

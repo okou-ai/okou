@@ -22,6 +22,7 @@ import type {
 import { isCatalogModelRunnable, modelCatalog$ } from "./model-catalog.service";
 import {
   imageModelPreferenceFieldsFor,
+  imageModelPreferenceId,
   currentImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
 import {
@@ -290,7 +291,8 @@ export const updateUserPreferences$ = command(
 function userModelPreferenceColumns(
   preference: ModelPreferenceWrite,
 ): Partial<typeof orgMembersMetadata.$inferInsert> {
-  const selectedImageModel = currentImageModelId(preference.selectedImageModel);
+  const current = currentImageModelId(preference.selectedImageModel);
+  const selectedImageModel = current && imageModelPreferenceId(current);
   if (!("selectedModel" in preference)) {
     return { selectedImageModel };
   }

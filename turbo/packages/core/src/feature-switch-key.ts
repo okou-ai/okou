@@ -19,6 +19,7 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
+  QwenImage35 = "qwenImage35",
   ImageModelGuidance = "imageModelGuidance",
   ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",

@@ -9,6 +9,7 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
+import ai.okou.android.api.generated.settings.ImageToolOption
 import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.core.ui.R as UiR
@@ -50,6 +51,7 @@ fun ColumnScope.BuiltInToolsPage(
     snackbar: SnackbarHostState,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
+    qwenImage35: Boolean = false,
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
@@ -100,6 +102,7 @@ fun ColumnScope.BuiltInToolsPage(
                 onFeedbackInOverlay,
                 actionsEnabled,
                 generationFocus,
+                qwenImage35,
             )
         }
         if (state.enabled(imageGenerationTool) == true) {
@@ -200,6 +203,12 @@ private fun ToolSwitch(
     )
 }
 
+private fun ImageToolOption.forQwenRollout(enabled: Boolean): ImageToolOption {
+    if (!enabled || id != "alibaba/qwen-image-3/text-to-image") return this
+    val upgrade = imageToolOptions.single { it.id == "alibaba/qwen-image-3.5" }
+    return copy(title = upgrade.title, price = upgrade.price)
+}
+
 @Composable
 private fun ImageModelPicker(
     state: BuiltInToolsState,
@@ -208,11 +217,13 @@ private fun ImageModelPicker(
     onFeedbackInOverlay: (Boolean) -> Unit,
     actionsEnabled: Boolean,
     generationFocus: FocusRequester,
+    qwenImage35: Boolean,
 ) {
     val title = stringResource(R.string.settings_tool_image_model)
     val imageEnabled = state.enabled(imageGenerationTool) == true
     val selectedModel = if (imageEnabled) state.displayedImage else state.confirmedImage
-    val selected = imageToolOptions.firstOrNull { it.id == selectedModel }
+    val selected =
+        imageToolOptions.firstOrNull { it.id == selectedModel }?.forQwenRollout(qwenImage35)
     val value = selected?.title ?: selectedModel
     val enabled = actionsEnabled && selectedModel != null && imageEnabled
     SettingsPickerRow(
@@ -236,8 +247,8 @@ private fun ImageModelPicker(
                 (it.id == selectedModel ||
                     (it.id == state.confirmedImage && state.canChooseImage(it)))
         }
-        val options =
-            if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
+        val catalog = publicImageToolOptions.map { it.forQwenRollout(qwenImage35) }
+        val options = if (legacy == null) catalog else catalog + legacy
         SettingsChoiceSheet(
             title,
             dismiss,
