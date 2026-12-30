@@ -29,6 +29,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
+import { formatLocalDateTime } from "../../../i18n/format.ts";
+import { now } from "../../../lib/time.ts";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { permissionMetadataFixture } from "../../team-page/__tests__/team-page-test-helpers.ts";
 import { memberPolicies } from "../../team-page/__tests__/member-policy-fixture.ts";
@@ -914,6 +916,56 @@ function pairedDevice(displayName: string, id: string): RemoteDeviceWireItem {
     connections: [{ id, kind: "desktop", displayName, lastSeenAt: null }],
   };
 }
+
+test("The device sidebar shows an unlock indicator only for active control and reveals its expiry on hover", async () => {
+  const expiresAt = new Date(now() + 3_600_000).toISOString();
+  const page = workspacePage(threadPath + "?sb_type=devices", true, [
+    {
+      ...pairedDevice("Studio", crypto.randomUUID()),
+      services: [
+        { service: "exec", action: "allow", expiresAt: null },
+        { service: "fs", action: "allow", expiresAt },
+        { service: "forward", action: "ask", expiresAt: null },
+      ],
+    },
+    {
+      ...pairedDevice("Lab", crypto.randomUUID()),
+      accessAllowed: true,
+    },
+    {
+      ...pairedDevice("Expired", crypto.randomUUID()),
+      accessAllowed: true,
+      accessExpiresAt: new Date(now() - 3_600_000).toISOString(),
+    },
+    {
+      ...pairedDevice("Office", crypto.randomUUID()),
+      services: [{ service: "exec", action: "ask", expiresAt: null }],
+    },
+    {
+      ...pairedDevice("Partial", crypto.randomUUID()),
+      services: [
+        { service: "exec", action: "allow", expiresAt },
+        { service: "fs", action: "deny", expiresAt: null },
+      ],
+    },
+  ]);
+  await setupPage(page);
+  const marker = { name: "Agent permissions" };
+  for (const name of ["Build Mac", "Expired", "Office", "Partial"]) {
+    const device = await button(name);
+    expect(within(device).queryByRole("img", marker)).toBeNull();
+    expect(device).not.toHaveTextContent("Ask every time");
+  }
+  const user = userEvent.setup();
+  const temporary = within(await button("Studio")).getByRole("img", marker);
+  await user.hover(temporary);
+  await screen.findByRole("tooltip", {
+    name: "until " + formatLocalDateTime(expiresAt),
+  });
+  await user.unhover(temporary);
+  await user.hover(within(await button("Lab")).getByRole("img", marker));
+  await screen.findByRole("tooltip", { name: "Always allowed" });
+});
 
 test("Device tabs keep the latest pin choice in both directions", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");

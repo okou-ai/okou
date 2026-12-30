@@ -3,12 +3,21 @@ import { Button, cn } from "@okouai/ui";
 import { ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Link } from "../router/link.tsx";
-import { SIDEBAR_ICON_SLOT_CLASS, sidebarRowClass } from "./sidebar-surface.ts";
+import {
+  SIDEBAR_ICON_SLOT_CLASS,
+  SIDEBAR_ROW_GAP_CLASS,
+  sidebarRowClass,
+} from "./sidebar-surface.ts";
 
 // Space adjacent rows only. In a section the first gap belongs between the
 // trigger and the panel, so collapsing it leaves no trailing space.
 export function SidebarList({ className, ...props }: ComponentProps<"div">) {
-  return <div {...props} className={cn("flex flex-col gap-1", className)} />;
+  return (
+    <div
+      {...props}
+      className={cn("flex flex-col", SIDEBAR_ROW_GAP_CLASS, className)}
+    />
+  );
 }
 
 export function SidebarSection({

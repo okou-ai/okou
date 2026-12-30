@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { AgentSessionMenu } from "./agent-session-pairing.tsx";
@@ -211,7 +212,7 @@ const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
     deny: { mode: "denied" },
   });
 
-function remoteDeviceAccessUntilText(expiresAt: string): string {
+export function remoteDeviceAccessUntilText(expiresAt: string): string {
   return i18n.t(
     ($) => {
       return $.remoteDevices.accessUntil;
@@ -574,7 +575,11 @@ function DeviceMenuTrigger({
           variant="quiet"
           size="icon-sm"
           highlightWhenOpen
-          className="shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0"
+          iconSize={surface === "sidebar" ? "md" : "sm"}
+          className={cn(
+            "shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0",
+            surface === "sidebar" && SIDEBAR_MENU_REVEAL_CLASS,
+          )}
           aria-label={t(
             ($) => {
               return $.remoteDevices.moreOptions;
@@ -1279,7 +1284,7 @@ function DevicePresence({
   );
 }
 
-export function DeviceAccessSummary({ row }: { readonly row: DeviceRow }) {
+function DeviceAccessSummary({ row }: { readonly row: DeviceRow }) {
   const { t } = useTranslation();
   const Lock = row.allowed ? LockKeyholeOpen : LockKeyhole;
   return (
