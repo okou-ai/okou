@@ -14,6 +14,31 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.5.0](https://github.com/okou-ai/okou/compare/app-v1.4.0...app-v1.5.0) (2026-12-30)
+
+
+### Features
+
+* **app:** give workspace views independent lifetimes and add panel tabs ([#61556](https://github.com/okou-ai/okou/issues/61556)) ([c362b58](https://github.com/okou-ai/okou/commit/c362b586dcafc203510135f2e9a5c982329a5d3b))
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+* use skill commands in agent instructions and clients with new web links ([#61540](https://github.com/okou-ai/okou/issues/61540)) ([304c674](https://github.com/okou-ai/okou/commit/304c674374192f4d1949373a20f61ddf94785276))
+
+
+### Bug Fixes
+
+* **app:** align workspace sidebar rows with chat threads and local projects ([#61570](https://github.com/okou-ai/okou/issues/61570)) ([1a59588](https://github.com/okou-ai/okou/commit/1a59588bd7c634b8437edebea07e5f9cc35da0c0))
+* **app:** keep mac window controls stable as the sidebar folds ([#61559](https://github.com/okou-ai/okou/issues/61559)) ([1dc724e](https://github.com/okou-ai/okou/commit/1dc724efb1cc0fd8beda8676eb15ce1f2bed692b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.0
+    * @okouai/core bumped to 8.1071.0
+    * @okouai/ui bumped to 1.40.6
+
 ## [1.4.0](https://github.com/okou-ai/okou/compare/app-v1.3.0...app-v1.4.0) (2026-12-30)
 
 

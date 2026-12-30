@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1071.0](https://github.com/okou-ai/okou/compare/core-v8.1070.1...core-v8.1071.0) (2026-12-30)
+
+
+### Features
+
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+
+
+### Refactoring
+
+* **node:** remove eager sandbox relay binding after API rollout ([#61578](https://github.com/okou-ai/okou/issues/61578)) ([dc37887](https://github.com/okou-ai/okou/commit/dc378871abef88d1925aebfe92945c4bc59810f8)) [#60655](https://github.com/okou-ai/okou/issues/60655)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.0
+
 ## [8.1070.1](https://github.com/okou-ai/okou/compare/core-v8.1070.0...core-v8.1070.1) (2026-12-30)
 
 

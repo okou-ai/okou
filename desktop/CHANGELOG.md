@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.70.5](https://github.com/okou-ai/okou/compare/desktop-v1.70.4...desktop-v1.70.5) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** run okou in a single electron application ([#61524](https://github.com/okou-ai/okou/issues/61524)) ([e3bc7a9](https://github.com/okou-ai/okou/commit/e3bc7a9619c6726d42ce0ed64fa5c7222effec24))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.70.4](https://github.com/okou-ai/okou/compare/desktop-v1.70.3...desktop-v1.70.4) (2026-12-30)
 
 ### Release Dependencies

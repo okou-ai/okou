@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.235.0](https://github.com/okou-ai/okou/compare/android-v0.234.1...android-v0.235.0) (2026-12-30)
+
+
+### Features
+
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+* use skill commands in agent instructions and clients with new web links ([#61540](https://github.com/okou-ai/okou/issues/61540)) ([304c674](https://github.com/okou-ai/okou/commit/304c674374192f4d1949373a20f61ddf94785276))
+
+
+### Bug Fixes
+
+* **android:** restore artifact mentions after an offline restart ([#61549](https://github.com/okou-ai/okou/issues/61549)) ([498a567](https://github.com/okou-ai/okou/commit/498a5676abd7c81a5b208c562c23591feaece53c))
+
+
+### Performance Improvements
+
+* **android:** batch folder permission cleanup when unlinking this phone ([#61569](https://github.com/okou-ai/okou/issues/61569)) ([b05d349](https://github.com/okou-ai/okou/commit/b05d3496ae9767877953865f87983576b93861ed))
+* **android:** batch history cursor checks during warming writes ([#61564](https://github.com/okou-ai/okou/issues/61564)) ([05f2e00](https://github.com/okou-ai/okou/commit/05f2e00cc4ba685ff974f6a5109d9a1f01f25550))
+* **android:** buffer remote folder and file search responses in segments ([#61566](https://github.com/okou-ai/okou/issues/61566)) ([e20e20a](https://github.com/okou-ai/okou/commit/e20e20a3c5781dc07e82f0a6f780ab953cb3762d))
+* **android:** defer settings skeleton shimmer until reveal ([#61568](https://github.com/okou-ai/okou/issues/61568)) ([6f0eb44](https://github.com/okou-ai/okou/commit/6f0eb44d2bf17c2968ea01a19d656899060db44b))
+* **android:** read persisted uri permissions once per phone folder refresh ([#61567](https://github.com/okou-ai/okou/issues/61567)) ([6587475](https://github.com/okou-ai/okou/commit/658747526c898144f3409ad1d8d42e2ef980be2e))
+* **android:** share in-flight banking status reads across resumed cards ([#61565](https://github.com/okou-ai/okou/issues/61565)) ([75ea081](https://github.com/okou-ai/okou/commit/75ea0818f226ab383dc9e88333594259507a9655))
+* **android:** share subscription reads across codex reset cards for one account ([#61573](https://github.com/okou-ai/okou/issues/61573)) ([ff126c8](https://github.com/okou-ai/okou/commit/ff126c85c317dd2cb16f63be39c11d4d45a077d6))
+* **android:** stop inbox scans after the last unread candidate ([#61572](https://github.com/okou-ai/okou/issues/61572)) ([823271a](https://github.com/okou-ai/okou/commit/823271a4e5bc9dd57e12fb060a726537cfca3e43))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.234.1](https://github.com/okou-ai/okou/compare/android-v0.234.0...android-v0.234.1) (2026-12-30)
 
 

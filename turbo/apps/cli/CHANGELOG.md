@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.75.0](https://github.com/okou-ai/okou/compare/cli-v11.74.0...cli-v11.75.0) (2026-12-30)
+
+
+### Features
+
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.132.0
+    * @okouai/core bumped to 8.1071.0
+    * @okouai/pi-agent-runtime bumped to 1.59.112
+
 ## [11.74.0](https://github.com/okou-ai/okou/compare/cli-v11.73.0...cli-v11.74.0) (2026-12-30)
 
 

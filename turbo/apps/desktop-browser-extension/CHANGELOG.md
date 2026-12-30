@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.11](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.10...desktop-browser-extension-v0.3.11) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** allow clicks past unchanged defaults in new background chrome tabs ([#61575](https://github.com/okou-ai/okou/issues/61575)) ([309bbe6](https://github.com/okou-ai/okou/commit/309bbe6e8fce1841e1334c0a0c2fdb21d2ff51d0))
+
 ## [0.3.10](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.9...desktop-browser-extension-v0.3.10) (2026-12-30)
 
 
