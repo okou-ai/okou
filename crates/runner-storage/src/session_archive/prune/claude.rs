@@ -24,11 +24,16 @@ pub(super) fn select(path: &Path, out: &mut File, limit: u64) -> Result<()> {
     let boundary = latest?;
     let mut history = History::default();
     let start = if let Some(preserved) = &boundary.preserved {
-        // Resolve only the latest cut. Re-scanning the bounded window avoids
-        // indexing every message or retaining its contents in memory.
+        let len = boundary.offset - base;
+        let order = match &preserved.records {
+            PreservedRecords::Messages(order) => order,
+            PreservedRecords::Segment { head } => {
+                reader.seek(SeekFrom::Start(base))?;
+                &segment_order(reader.by_ref().take(len), *head, preserved.tail)?
+            }
+        };
         reader.seek(SeekFrom::Start(base))?;
-        let prefix = reader.by_ref().take(boundary.offset - base);
-        base + preserved.validate(prefix, &mut history)?
+        base + history.validate_prefix(reader.by_ref().take(len), order)?
     } else {
         boundary.offset
     };
@@ -127,62 +132,33 @@ impl Boundary {
     }
 }
 
-impl Preserved {
-    fn validate(&self, prefix: impl BufRead, history: &mut History) -> Result<u64> {
-        let mut start = None;
-        let mut previous = None;
-        let mut matched = 0;
-        scan(prefix, |offset, _, record| {
-            if record.get("uuid").is_none() {
-                return Ok(());
-            }
-            // Unrelated history before the cut need not use today's UUID format.
-            let id = match uuid(record, "uuid") {
-                Err(_) if start.is_none() => return Ok(()),
-                result => result?,
-            };
-            // Claude relinks each listed UUID in list order, independent of file
-            // order. For a legacy segment only the head gets a new parent.
-            let position = match &self.records {
-                PreservedRecords::Messages(order) => order.get(&id).copied(),
-                PreservedRecords::Segment { head } => match previous {
-                    None => (id == *head).then_some(0),
-                    Some(parent) if parent == self.tail => None,
-                    Some(parent) if uuid(record, "parentUuid")? == parent => Some(matched),
-                    Some(_) => return Err(skip("broken_ancestry")),
-                },
-            };
-            if position.is_some() {
-                start.get_or_insert(offset);
-            }
-            if start.is_some()
-                && (!history.before_summary.insert(id)
-                    || record.get("subtype").and_then(Value::as_str) == Some("compact_boundary"))
-            {
-                return Err(skip("invalid_preserved_messages"));
-            }
-            let Some(position) = position else {
-                return Ok(());
-            };
-            let kind = text(record, "type")?;
-            if !is_message(kind) || record.get("isSidechain") == Some(&Value::Bool(true)) {
-                return Err(skip("invalid_preserved_messages"));
-            }
-            previous = Some(id);
-            matched += 1;
-            history.check_message(record, kind, position + 1)
-        })?;
-        let complete = match &self.records {
-            PreservedRecords::Messages(ids) => matched == ids.len(),
-            PreservedRecords::Segment { .. } => previous == Some(self.tail),
-        };
-        let start = start
-            .filter(|_| complete)
-            .ok_or_else(|| skip("incomplete_preserved_messages"))?;
-        // Claude joins the retained messages into one chain in resume order.
-        history.parents.extend(0..matched);
-        Ok(start)
+// Legacy segments can span unrelated branches and out-of-order writes.
+// Index only parent links here. validate_prefix checks the selected records
+// and rejects duplicate UUIDs before any bytes are exported.
+fn segment_order(prefix: impl BufRead, head: Uuid, tail: Uuid) -> Result<HashMap<Uuid, usize>> {
+    let mut parents = HashMap::new();
+    scan(prefix, |_, _, record| {
+        if record.get("uuid").is_some()
+            && let (Ok(id), Ok(parent)) = (uuid(record, "uuid"), uuid(record, "parentUuid"))
+        {
+            parents.insert(id, parent);
+        }
+        Ok(())
+    })?;
+    let mut path = vec![tail];
+    let mut id = tail;
+    while id != head {
+        // Removing each link also stops a cycle on the first repeated UUID.
+        id = parents.remove(&id).ok_or_else(|| skip("broken_ancestry"))?;
+        path.push(id);
     }
+    drop(parents);
+    Ok(path
+        .into_iter()
+        .rev()
+        .enumerate()
+        .map(|(i, id)| (id, i))
+        .collect())
 }
 
 fn is_message(kind: &str) -> bool {
@@ -204,6 +180,50 @@ struct ToolPair {
 }
 
 impl History {
+    fn validate_prefix(
+        &mut self,
+        prefix: impl BufRead,
+        order: &HashMap<Uuid, usize>,
+    ) -> Result<u64> {
+        let mut start = None;
+        let mut matched = 0;
+        scan(prefix, |offset, _, record| {
+            if record.get("uuid").is_none() {
+                return Ok(());
+            }
+            // Unrelated history before the cut need not use today's UUID format.
+            let id = match uuid(record, "uuid") {
+                Err(_) if start.is_none() => return Ok(()),
+                result => result?,
+            };
+            let position = order.get(&id).copied();
+            if position.is_some() {
+                start.get_or_insert(offset);
+            }
+            if start.is_some()
+                && (!self.before_summary.insert(id)
+                    || record.get("subtype").and_then(Value::as_str) == Some("compact_boundary"))
+            {
+                return Err(skip("invalid_preserved_messages"));
+            }
+            let Some(position) = position else {
+                return Ok(());
+            };
+            let kind = text(record, "type")?;
+            if !is_message(kind) || record.get("isSidechain") == Some(&Value::Bool(true)) {
+                return Err(skip("invalid_preserved_messages"));
+            }
+            matched += 1;
+            self.check_message(record, kind, position + 1)
+        })?;
+        let start = start
+            .filter(|_| matched == order.len())
+            .ok_or_else(|| skip("incomplete_preserved_messages"))?;
+        // Claude joins the retained messages into one chain in resume order.
+        self.parents.extend(0..matched);
+        Ok(start)
+    }
+
     fn validate_suffix(&mut self, input: impl BufRead, boundary: &Boundary) -> Result<()> {
         if !self.before_summary.insert(boundary.id) {
             return Err(skip("broken_ancestry"));

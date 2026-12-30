@@ -96,13 +96,15 @@ emitting archive bytes.
   summary, and subsequent history. When the boundary references earlier
   messages, the cut starts at the first required record and keeps all bytes
   through EOF. Claude relinks the ordered `preservedMessages.uuids` at the
-  summary or boundary. Without that list, a `preservedSegment` must have an
-  intact parent chain from head to tail. When the summary is the anchor, a
-  resumed turn can point directly to the last preserved message. When the
-  boundary is the anchor, the exporter rejects that link because it would
-  skip the summary. Each tool result must descend from its matching call in
-  the resumed history. Missing references, broken ancestry, incomplete tool
-  pairs or a span outside the byte limit prevent export.
+  summary or boundary. Without that list, the exporter follows `parentUuid`
+  from the `preservedSegment` tail back to its head, regardless of write order.
+  Interleaved siblings stay in the file but are outside the preserved chain.
+  When the summary is the anchor, a resumed turn can point directly to the
+  last preserved message. When the boundary is the anchor, the exporter
+  rejects that link because it would skip the summary. Each tool result
+  must descend from its matching call in the resumed history. Missing
+  references, broken ancestry, incomplete tool pairs or a span outside the
+  byte limit prevent export.
 - Codex retains the canonical header, the entire turn containing the latest
   native replacement history and all subsequent records. Native zstd rollouts
   are decoded and re-encoded as streams.

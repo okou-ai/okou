@@ -168,13 +168,29 @@ with tempfile.TemporaryDirectory(prefix="claude-compact-smoke-") as root:
                 "isCompactSummary": True,
             },
         ]
-        lines = [
-            json.dumps(
-                {**common, "timestamp": f"2026-01-01T00:00:00.00{i}Z", **record},
-                separators=(",", ":"),
-            ) + "\n"
-            for i, record in enumerate(records)
-        ]
+
+        def encode(rows):
+            return [
+                json.dumps(
+                    {**common, "timestamp": f"2026-01-01T00:00:00.{i:03d}Z", **row},
+                    separators=(",", ":"),
+                ) + "\n"
+                for i, row in enumerate(rows)
+            ]
+
+        lines = encode(records)
+        # The legacy format follows parents past a sibling on another branch.
+        legacy = records[3]["compactMetadata"].copy()
+        del legacy["preservedMessages"]
+        sibling = {
+            **records[2],
+            "uuid": "55555555-5555-4555-8555-555555555555",
+            "message": {"role": "user", "content": "PROBE_SIBLING"},
+        }
+        segment = encode([
+            records[1], sibling, records[2],
+            {**records[3], "compactMetadata": legacy}, *records[4:],
+        ])
 
         # Claude can resume and append even if the preserved turn is missing.
         # Compare the original with the exported suffix, including a file
@@ -183,6 +199,7 @@ with tempfile.TemporaryDirectory(prefix="claude-compact-smoke-") as root:
             (lines, ["--resume", session_id]),
             (lines[1:], ["--continue"]),
             ([lines[2], lines[1], *lines[3:]], ["--continue"]),
+            (segment, ["--continue"]),
         ):
             history_file.write_text("".join(history))
             requests.clear()

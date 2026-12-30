@@ -175,6 +175,45 @@ fn claude_keeps_preserved_records_and_intervening_metadata_at_the_byte_limit() {
 }
 
 #[test]
+fn claude_follows_legacy_parents_across_interleaved_and_reordered_records() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let mut records = claude_preserved();
+    records[3]["compactMetadata"]["preservedMessages"] = Value::Null;
+    records[0]["message"]["content"] = json!([{"type":"tool_use","id":"prior"}]);
+    records[2]["message"]["content"] = json!([{"type":"tool_result","tool_use_id":"prior"}]);
+    // A sibling can be written between the call and its result. It is
+    // copied verbatim but is not part of the preserved conversation.
+    records[1] = json!({"type":"user","uuid":"ffffffff-ffff-4fff-8fff-ffffffffffff",
+        "parentUuid":REPLY,"message":{"role":"user","content":"Other branch"}});
+    let prefix = jsonl(&[json!({"type":"file-history-snapshot"})]);
+    let check = |records: &[Value]| {
+        let expected = jsonl(records);
+        let input = [prefix.as_slice(), &expected].concat();
+        assert_eq!(pack(&session, &input, expected.len()).unwrap(), expected);
+        skipped(&session, &input, expected.len() - 1);
+    };
+    check(&records);
+    records.swap(0, 2);
+    check(&records);
+}
+
+#[test]
+fn claude_refuses_a_missing_or_cyclic_legacy_parent_chain() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let mut records = claude_preserved();
+    records[3]["compactMetadata"]["preservedMessages"] = Value::Null;
+    let middle = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    records[2]["parentUuid"] = json!(middle);
+    for parent in [PROMPT, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"] {
+        records[1] = json!({"type":"attachment","uuid":middle,"parentUuid":parent,
+            "attachment":{"type":"date"}});
+        let bytes = jsonl(&records);
+        let input = [jsonl(&claude_generation()), bytes.clone()].concat();
+        skipped(&session, &input, bytes.len());
+    }
+}
+
+#[test]
 fn claude_keeps_continuations_of_the_preserved_tail_only_after_the_summary() {
     let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
     let prefix = jsonl(&[json!({"type":"file-history-snapshot"})]);
