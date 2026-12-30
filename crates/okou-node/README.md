@@ -315,6 +315,11 @@ PATH configuration.
 enrollment and sharing settings. If the service manager fails to stop the job,
 the command reports the error and keeps the definition for troubleshooting.
 
+Before signing out or switching accounts, stop the background service with
+`okou-node uninstall`, then run `okou-node logout`. Logout clears the saved
+credential even if the server is unreachable. It does not stop a running
+process. Run `okou-node install` after signing in again.
+
 For configuration management, `install --no-start` writes the definition
 without contacting a service manager to start the node. When using a custom
 config path, configure the service environment explicitly.

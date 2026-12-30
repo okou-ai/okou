@@ -137,6 +137,11 @@ on ordinary releases, foreground `okou-node run` retains single-attempt
 fast-fail behavior, and `SIGTERM`/`SIGINT` cancels backoff sleeps and in-flight
 update downloads immediately.
 
+Before registration, presence token renewal and recovery updates, the service
+checks that its startup credential still matches the configured credential.
+If that check fails, the service backs off without adopting another account.
+It checks again before replacing the executable after a download.
+
 While sessions are active, the host reads access versions on `accessChanged`,
 on reattach and every 30 seconds to catch missed notifications. A temporary
 Ably disconnect blocks admission while existing sessions continue under

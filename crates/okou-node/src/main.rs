@@ -621,8 +621,11 @@ async fn start_node(
             )
         );
     }
-    let token_manager =
-        Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
+    let token_manager = Arc::new(if service {
+        TokenManager::service_token(credential, path.clone())
+    } else {
+        TokenManager::static_token(credential).map_err(|err| err.to_string())?
+    });
     let home = home_dir().map_err(|err| err.to_string())?;
 
     let shutdown = CancellationToken::new();

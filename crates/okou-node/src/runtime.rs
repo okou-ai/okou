@@ -2,7 +2,7 @@ mod recovery;
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use semver::Version;
@@ -227,6 +227,7 @@ pub async fn run_node_service(
                 &options.home_dir,
                 &options.config_path,
                 &exe,
+                &options.token_manager,
                 minimum.as_deref(),
                 skip_version.as_ref(),
                 &shutdown,
@@ -334,7 +335,7 @@ impl DeviceGrant {
 
 fn wrap_token_authority_watch(
     mut config: ably_subscriber::SubscribeConfig,
-    rejected: Arc<std::sync::atomic::AtomicU16>,
+    rejected: Arc<OnceLock<String>>,
     cancel: CancellationToken,
 ) -> ably_subscriber::SubscribeConfig {
     let inner = config.get_token;
@@ -345,15 +346,15 @@ fn wrap_token_authority_watch(
         Box::pin(async move {
             let result = fut.await;
             if let Err(ref err) = result
-                && let Some(ably_subscriber::TokenRequestStatus(status @ (401 | 409))) =
-                    err.downcast_ref::<ably_subscriber::TokenRequestStatus>()
+                && (matches!(
+                    err.downcast_ref::<ably_subscriber::TokenRequestStatus>(),
+                    Some(ably_subscriber::TokenRequestStatus(401 | 409))
+                ) || matches!(
+                    err.downcast_ref::<ApiError>(),
+                    Some(ApiError::ServiceEnrollmentUnavailable)
+                ))
             {
-                let _ = rejected.compare_exchange(
-                    0,
-                    *status,
-                    std::sync::atomic::Ordering::AcqRel,
-                    std::sync::atomic::Ordering::Acquire,
-                );
+                let _ = rejected.set(err.to_string());
                 cancel.cancel();
             }
             result
@@ -608,7 +609,7 @@ impl Host for Device<'_> {
         let api = self.api.clone();
         let watch_token_authority = self.recovery.is_some();
         self.presence_with(grant, stop, move |client, listen_stop| async move {
-            let token_rejected = Arc::new(std::sync::atomic::AtomicU16::new(0));
+            let token_rejected = Arc::new(OnceLock::new());
             let mut config = grant.presence_config(api);
             if watch_token_authority {
                 config =
@@ -620,11 +621,8 @@ impl Host for Device<'_> {
                 listen_stop.cancelled(),
             )
             .await;
-            let status = token_rejected.load(std::sync::atomic::Ordering::Acquire);
-            if status != 0 {
-                return Err(Failure::authority_rejected(format!(
-                    "V3 presence token request rejected with HTTP {status}"
-                )));
+            if let Some(reason) = token_rejected.get() {
+                return Err(Failure::authority_rejected(reason.clone()));
             }
             match outcome {
                 Ok(()) => Ok(()),
@@ -759,6 +757,7 @@ fn classify_host_error(err: ApiError) -> Failure {
             minimum_supported_version,
         } => Failure::upgrade_required(minimum_supported_version, message),
         ApiError::Unauthorized
+        | ApiError::ServiceEnrollmentUnavailable
         | ApiError::ConnectionInvalid
         | ApiError::Http { status: 409, .. } => Failure::authority_rejected(message),
         _ => Failure::other(message),
@@ -827,9 +826,8 @@ mod tests {
         }
     }
 
-    fn test_device_fixture(
+    fn test_service_fixture(
         api_url: String,
-        service_mode: bool,
     ) -> (
         tempfile::TempDir,
         NodeRuntimeOptions,
@@ -840,21 +838,22 @@ mod tests {
     ) {
         let dir = tempfile::tempdir().unwrap();
         let config_path = dir.path().join("node.json");
-        let token_manager = Arc::new(TokenManager::static_token("device-token".into()).unwrap());
+        crate::config::NodeConfig {
+            api_url: api_url.clone(),
+            installation_id: "inst".into(),
+            host_credential: Some("device-token".into()),
+            ..Default::default()
+        }
+        .save(&config_path)
+        .unwrap();
+        let token_manager = Arc::new(TokenManager::service_token(
+            "device-token".into(),
+            config_path.clone(),
+        ));
         let api = ApiClient::with_token_manager(&api_url, token_manager.clone()).unwrap();
         let identity = Identity::new(&api_url, "inst", "device-token", "test-host".into());
-        let running = Arc::new(
-            RunningNode::acquire(
-                &config_path,
-                if service_mode {
-                    Instance::Service
-                } else {
-                    Instance::Foreground
-                },
-                &identity,
-            )
-            .unwrap(),
-        );
+        let running =
+            Arc::new(RunningNode::acquire(&config_path, Instance::Service, &identity).unwrap());
         let node = NodeContext::new(NodeContextOptions {
             kind: NodeKind::Standalone,
             desktop_version: None,
@@ -870,8 +869,77 @@ mod tests {
             host_name: "test-host".into(),
             home_dir: dir.path().to_path_buf(),
         };
-        let recovery = service_mode.then(RecoveryHooks::new);
+        let recovery = Some(RecoveryHooks::new());
         (dir, options, node, running, api, recovery)
+    }
+
+    #[tokio::test]
+    async fn service_cannot_register_or_renew_after_logout_or_account_change() {
+        let server = MockServer::start_async().await;
+        let requests = server
+            .mock_async(|when, then| {
+                when.method(POST);
+                then.status(503);
+            })
+            .await;
+        let (_dir, options, node, running, api, recovery) = test_service_fixture(server.base_url());
+        let session = node.session_token();
+        let device = Device {
+            api,
+            node,
+            options: &options,
+            os_version: "Linux",
+            service: None,
+            running,
+            recovery,
+        };
+        let transport = crate::node::iroh::identity::IrohIdentity::ephemeral()
+            .registration(&options.installation_id);
+        let state = (
+            supported_capabilities(),
+            HostPermissions {
+                accessibility: false,
+                screen_recording: false,
+            },
+        );
+        let grant = DeviceGrant {
+            connection_id: "host".into(),
+            endpoint_id: transport.endpoint_id.clone(),
+            channel: "ch".into(),
+        };
+        // The initial request reaches the API during an outage.
+        assert!(matches!(
+            device.register(&transport, &state).await,
+            Err(Failure {
+                kind: FailureKind::Other,
+                ..
+            })
+        ));
+        requests.assert_calls_async(1).await;
+        let mut saved = crate::config::NodeConfig::load_or_default(&options.config_path).unwrap();
+        saved.clear_credentials();
+        saved.save(&options.config_path).unwrap();
+        let failure = tokio::time::timeout(
+            Duration::from_secs(3),
+            device.presence(&grant, CancellationToken::new()),
+        )
+        .await
+        .expect("credential loss must terminate presence")
+        .unwrap_err();
+        assert_eq!(failure.kind, FailureKind::AuthorityRejected);
+        assert!(session.is_cancelled());
+        for credential in [None, Some("other-account".into())] {
+            saved.host_credential = credential;
+            saved.save(&options.config_path).unwrap();
+            assert!(matches!(
+                device.register(&transport, &state).await,
+                Err(Failure {
+                    kind: FailureKind::AuthorityRejected,
+                    ..
+                })
+            ));
+        }
+        requests.assert_calls_async(1).await;
     }
 
     #[tokio::test]
@@ -910,8 +978,7 @@ mod tests {
                 then.status(503);
             })
             .await;
-        let (_dir, options, node, running, api, recovery) =
-            test_device_fixture(server.base_url(), true);
+        let (_dir, options, node, running, api, recovery) = test_service_fixture(server.base_url());
         let shutdown = CancellationToken::new();
         let host = IrohHost::start(node.clone(), shutdown.child_token())
             .await
@@ -957,8 +1024,7 @@ mod tests {
     #[tokio::test]
     async fn unexpected_presence_listener_exit_ends_presence_in_service_mode() {
         let server = MockServer::start_async().await;
-        let (_dir, options, node, running, api, recovery) =
-            test_device_fixture(server.base_url(), true);
+        let (_dir, options, node, running, api, recovery) = test_service_fixture(server.base_url());
         let device = Device {
             api,
             node,
@@ -1007,7 +1073,7 @@ mod tests {
                 })
                 .await;
             let (_dir, options, node, running, api, recovery) =
-                test_device_fixture(server.base_url(), true);
+                test_service_fixture(server.base_url());
             let session = node.session_token();
             let device = Device {
                 api,
@@ -1057,7 +1123,7 @@ mod tests {
                     then.status(status);
                 })
                 .await;
-            let rejected = Arc::new(std::sync::atomic::AtomicU16::new(0));
+            let rejected = Arc::new(OnceLock::new());
             let cancel = CancellationToken::new();
             let config = wrap_token_authority_watch(
                 grant.presence_config(api.clone()),
@@ -1066,10 +1132,7 @@ mod tests {
             );
             assert!((config.get_token)().await.is_err());
             assert_eq!(cancel.is_cancelled(), should_cancel);
-            assert_eq!(
-                rejected.load(std::sync::atomic::Ordering::Acquire),
-                if should_cancel { status } else { 0 }
-            );
+            assert_eq!(rejected.get().is_some(), should_cancel);
             mock.delete_async().await;
         }
     }
@@ -1092,7 +1155,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn offline_watchdog_exits_presence_even_with_active_detached_terminal() {
         let (_dir, options, node, running, api, recovery) =
-            test_device_fixture("http://127.0.0.1:1".into(), true);
+            test_service_fixture("http://127.0.0.1:1".into());
         let recovery_ref = recovery.clone().unwrap();
         let _detached = node
             .hold_update_activity()
@@ -1168,7 +1231,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn stable_attachment_resets_recovery_state_after_stable_window() {
         let (_dir, options, node, running, api, recovery) =
-            test_device_fixture("http://127.0.0.1:1".into(), true);
+            test_service_fixture("http://127.0.0.1:1".into());
         let recovery_ref = recovery.clone().unwrap();
         // Advance failure state so backoff is no longer FIRST_BACKOFF.
         let _ = recovery_ref
@@ -1265,7 +1328,7 @@ mod tests {
                 })
                 .await;
             let (_dir, options, node, running, api, recovery) =
-                test_device_fixture(server.base_url(), true);
+                test_service_fixture(server.base_url());
             let session = node.session_token();
             let device = Device {
                 api,

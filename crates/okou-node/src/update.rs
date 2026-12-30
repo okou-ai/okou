@@ -3,6 +3,7 @@
 //! before promotion.
 
 use crate::{
+    api::TokenManager,
     config::{NODE_VERSION, config_path, home_dir},
     instance::{self, Instance, Status},
     service::{ServiceFile, service_file},
@@ -119,47 +120,55 @@ fn verify(sums: &[u8], bundle: &[u8], binary: &[u8]) -> io::Result<()> {
 
 #[derive(Debug)]
 enum CandidateError {
-    Transport(io::Error),
+    Retryable(io::Error),
     Invalid(io::Error),
 }
 
+impl From<io::Error> for CandidateError {
+    fn from(error: io::Error) -> Self {
+        Self::Retryable(error)
+    }
+}
+
 impl CandidateError {
+    fn probe(error: io::Error) -> Self {
+        // A busy executable or exhausted process resources can prevent the
+        // probe from starting at all. They say nothing about the release.
+        match error.raw_os_error() {
+            Some(libc::ETXTBSY | libc::EAGAIN | libc::ENOMEM | libc::EMFILE | libc::ENFILE) => {
+                Self::Retryable(error)
+            }
+            _ => Self::Invalid(error),
+        }
+    }
+
     fn into_io(self) -> io::Error {
         match self {
-            Self::Transport(err) | Self::Invalid(err) => err,
+            Self::Retryable(err) | Self::Invalid(err) => err,
         }
     }
 }
 
 async fn stage(exe: &Path, version: &Version) -> Result<tempfile::TempPath, CandidateError> {
     let base = release_base_url(version);
-    let sums = fetch(&format!("{base}/SHA256SUMS"), METADATA_LIMIT)
-        .await
-        .map_err(CandidateError::Transport)?;
-    let bundle = fetch(&format!("{base}/provenance.sigstore.json"), METADATA_LIMIT)
-        .await
-        .map_err(CandidateError::Transport)?;
-    let bytes = fetch(&format!("{base}/{}", asset()), 128 * 1024 * 1024)
-        .await
-        .map_err(CandidateError::Transport)?;
+    let sums = fetch(&format!("{base}/SHA256SUMS"), METADATA_LIMIT).await?;
+    let bundle = fetch(&format!("{base}/provenance.sigstore.json"), METADATA_LIMIT).await?;
+    let bytes = fetch(&format!("{base}/{}", asset()), 128 * 1024 * 1024).await?;
     let dir = exe
         .parent()
-        .ok_or_else(|| CandidateError::Transport(io::Error::other("Invalid node location")))?
+        .ok_or_else(|| io::Error::other("Invalid node location"))?
         .to_owned();
     tokio::task::spawn_blocking(move || {
         verify(&sums, &bundle, &bytes).map_err(CandidateError::Invalid)?;
-        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(CandidateError::Transport)?;
-        file.write_all(&bytes).map_err(CandidateError::Transport)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(&bytes)?;
         file.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o755))
-            .map_err(CandidateError::Transport)?;
-        file.as_file()
-            .sync_all()
-            .map_err(CandidateError::Transport)?;
+            .set_permissions(fs::Permissions::from_mode(0o755))?;
+        file.as_file().sync_all()?;
         Ok(file.into_temp_path())
     })
     .await
-    .map_err(|err| CandidateError::Transport(io::Error::other(err)))?
+    .map_err(io::Error::other)?
 }
 
 // Keep the resident executable available for rollback without copying it.
@@ -316,10 +325,10 @@ async fn candidate(exe: &Path, version: &Version) -> Result<tempfile::TempPath, 
     #[cfg(target_os = "macos")]
     verify_staged_cli(&staged)
         .await
-        .map_err(CandidateError::Invalid)?;
+        .map_err(CandidateError::probe)?;
     check_candidate(&staged, &version.to_string())
         .await
-        .map_err(CandidateError::Invalid)?;
+        .map_err(CandidateError::probe)?;
     Ok(staged)
 }
 
@@ -339,12 +348,18 @@ pub(crate) async fn self_update_for_recovery(
     home: &Path,
     config: &Path,
     exe: &Path,
+    tokens: &TokenManager,
     minimum: Option<&str>,
     skip_version: Option<&Version>,
     shutdown: &CancellationToken,
 ) -> RecoveryUpdate {
     recover_with(
-        Installation { home, config, exe },
+        Installation {
+            home,
+            config,
+            exe,
+            tokens,
+        },
         minimum,
         skip_version,
         shutdown,
@@ -359,10 +374,16 @@ struct Installation<'a> {
     home: &'a Path,
     config: &'a Path,
     exe: &'a Path,
+    tokens: &'a TokenManager,
 }
 
 async fn recover_with<LF, LFut, CF, CFut>(
-    Installation { home, config, exe }: Installation<'_>,
+    Installation {
+        home,
+        config,
+        exe,
+        tokens,
+    }: Installation<'_>,
     minimum: Option<&str>,
     skip_version: Option<&Version>,
     shutdown: &CancellationToken,
@@ -377,6 +398,9 @@ where
 {
     if shutdown.is_cancelled() {
         return RecoveryUpdate::Cancelled;
+    }
+    if tokens.check_enrollment().is_err() {
+        return RecoveryUpdate::Unmanaged;
     }
     let Ok(service) = service_file(home) else {
         return RecoveryUpdate::Unmanaged;
@@ -461,8 +485,8 @@ where
             tracing::warn!(%error, version = %version, "Recovery update candidate verification failed");
             return RecoveryUpdate::Failed(Some(version));
         }
-        Err(CandidateError::Transport(error)) => {
-            tracing::warn!(%error, version = %version, "Recovery update download failed");
+        Err(CandidateError::Retryable(error)) => {
+            tracing::warn!(%error, version = %version, "Recovery update preparation failed");
             return RecoveryUpdate::Failed(None);
         }
     };
@@ -476,7 +500,8 @@ where
             return RecoveryUpdate::Failed(None);
         }
     };
-    let still_same_service = exe.metadata().is_ok_and(|meta| meta.ino() == inode)
+    let still_same_service = tokens.check_enrollment().is_ok()
+        && exe.metadata().is_ok_and(|meta| meta.ino() == inode)
         && managed_in(home, config, &service, exe)
             .ok()
             .flatten()
@@ -813,7 +838,26 @@ mod tests {
         }
     }
 
-    fn managed_fixture() -> (tempfile::TempDir, PathBuf, PathBuf, instance::RunningNode) {
+    struct ManagedFixture {
+        home: tempfile::TempDir,
+        config: PathBuf,
+        exe: PathBuf,
+        tokens: TokenManager,
+        _running: instance::RunningNode,
+    }
+
+    impl ManagedFixture {
+        fn installation(&self) -> Installation<'_> {
+            Installation {
+                home: self.home.path(),
+                config: &self.config,
+                exe: &self.exe,
+                tokens: &self.tokens,
+            }
+        }
+    }
+
+    fn managed_fixture() -> ManagedFixture {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let config = home.join(".config/okou/node.json");
@@ -841,21 +885,32 @@ mod tests {
             &instance::Identity::new("https://api.example.test", "inst", "cred", "host".into()),
         )
         .unwrap();
-        (temp, config, exe, running)
+        crate::config::NodeConfig {
+            api_url: "https://api.example.test".into(),
+            installation_id: "inst".into(),
+            host_credential: Some("cred".into()),
+            ..Default::default()
+        }
+        .save(&config)
+        .unwrap();
+        let tokens = TokenManager::service_token("cred".into(), config.clone());
+        ManagedFixture {
+            home: temp,
+            config,
+            exe,
+            tokens,
+            _running: running,
+        }
     }
 
     #[tokio::test]
     async fn recovery_update_skips_unmanaged_service_and_custom_config() {
-        let (temp, config, exe, _running) = managed_fixture();
-        let install = Installation {
-            home: temp.path(),
-            config: &config,
-            exe: &exe,
-        };
+        let fixture = managed_fixture();
+        let install = fixture.installation();
         let shutdown = CancellationToken::new();
 
         // Custom config path is unmanaged and must not fetch manifest.
-        let custom_config = temp.path().join("custom/node.json");
+        let custom_config = install.home.join("custom/node.json");
         let outcome = recover_with(
             Installation {
                 config: &custom_config,
@@ -871,7 +926,7 @@ mod tests {
         assert_eq!(outcome, RecoveryUpdate::Unmanaged);
 
         // Unmanaged binary path (not referenced by service file) is skipped.
-        let other_exe = temp.path().join("other/okou-node");
+        let other_exe = install.home.join("other/okou-node");
         fs::create_dir_all(other_exe.parent().unwrap()).unwrap();
         fs::write(&other_exe, b"custom").unwrap();
         let outcome = recover_with(
@@ -887,17 +942,13 @@ mod tests {
         )
         .await;
         assert_eq!(outcome, RecoveryUpdate::Unmanaged);
-        assert_eq!(fs::read(&exe).unwrap(), b"resident-binary");
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
     }
 
     #[tokio::test]
     async fn recovery_update_respects_up_to_date_minimum_and_skip_version() {
-        let (temp, config, exe, _running) = managed_fixture();
-        let install = Installation {
-            home: temp.path(),
-            config: &config,
-            exe: &exe,
-        };
+        let fixture = managed_fixture();
+        let install = fixture.installation();
         let shutdown = CancellationToken::new();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
@@ -942,12 +993,8 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_update_distinguishes_invalid_candidate_from_transport_failure() {
-        let (temp, config, exe, _running) = managed_fixture();
-        let install = Installation {
-            home: temp.path(),
-            config: &config,
-            exe: &exe,
-        };
+        let fixture = managed_fixture();
+        let install = fixture.installation();
         let shutdown = CancellationToken::new();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
@@ -969,21 +1016,40 @@ mod tests {
             None,
             &shutdown,
             || async { Ok(newer.clone()) },
-            |_, _| async { Err(CandidateError::Transport(io::Error::other("reset"))) },
+            |_, _| async { Err(CandidateError::Retryable(io::Error::other("reset"))) },
         )
         .await;
         assert_eq!(transport, RecoveryUpdate::Failed(None));
-        assert_eq!(fs::read(&exe).unwrap(), b"resident-binary");
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn busy_probe_executable_does_not_disqualify_a_release() {
+        let mut staged = tempfile::NamedTempFile::new().unwrap();
+        staged.write_all(b"#!/bin/sh\necho 2.0.0\n").unwrap();
+        fs::set_permissions(staged.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        // Linux refuses exec while a writable descriptor is still open.
+        let error = check_candidate(staged.path(), "2.0.0").await.unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ETXTBSY));
+        assert!(matches!(
+            CandidateError::probe(error),
+            CandidateError::Retryable(_)
+        ));
+
+        let path = staged.into_temp_path();
+        check_candidate(&path, "2.0.0").await.unwrap();
+        let mismatch = check_candidate(&path, "3.0.0").await.unwrap_err();
+        assert!(matches!(
+            CandidateError::probe(mismatch),
+            CandidateError::Invalid(_)
+        ));
     }
 
     #[tokio::test]
     async fn recovery_update_promotes_verified_newer_candidate_and_checks_inode() {
-        let (temp, config, exe, _running) = managed_fixture();
-        let install = Installation {
-            home: temp.path(),
-            config: &config,
-            exe: &exe,
-        };
+        let fixture = managed_fixture();
+        let install = fixture.installation();
         let shutdown = CancellationToken::new();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
@@ -995,9 +1061,10 @@ mod tests {
             None,
             &shutdown,
             || async {
-                let mut manual = tempfile::NamedTempFile::new_in(exe.parent().unwrap()).unwrap();
+                let mut manual =
+                    tempfile::NamedTempFile::new_in(install.exe.parent().unwrap()).unwrap();
                 manual.write_all(b"manual-install").unwrap();
-                manual.persist(&exe).unwrap();
+                manual.persist(install.exe).unwrap();
                 Ok(newer.clone())
             },
             |target, _| async move {
@@ -1008,7 +1075,7 @@ mod tests {
         )
         .await;
         assert_eq!(raced, RecoveryUpdate::Failed(None));
-        assert_eq!(fs::read(&exe).unwrap(), b"manual-install");
+        assert_eq!(fs::read(install.exe).unwrap(), b"manual-install");
 
         // Clean promotion persists the staged binary atomically.
         let installed = recover_with(
@@ -1028,17 +1095,49 @@ mod tests {
         )
         .await;
         assert_eq!(installed, RecoveryUpdate::Installed);
-        assert_eq!(fs::read(&exe).unwrap(), b"promoted-binary");
+        assert_eq!(fs::read(install.exe).unwrap(), b"promoted-binary");
+    }
+
+    #[tokio::test]
+    async fn logout_during_staging_prevents_recovery_restart() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let mut saved = crate::config::NodeConfig::load_or_default(install.config).unwrap();
+        let newer = Version::new(stable(NODE_VERSION).unwrap().major + 1, 0, 0);
+        let outcome = recover_with(
+            install,
+            None,
+            None,
+            &CancellationToken::new(),
+            || async { Ok(newer) },
+            |target, _| async move {
+                saved.clear_credentials();
+                saved.save(install.config).unwrap();
+                Ok(tempfile::NamedTempFile::new_in(target.parent().unwrap())
+                    .unwrap()
+                    .into_temp_path())
+            },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Failed(None));
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
+
+        let outcome = recover_with(
+            install,
+            Some("latest"),
+            None,
+            &CancellationToken::new(),
+            || async { panic!("a signed-out service must not fetch a manifest") },
+            |_, _| async { panic!("a signed-out service must not stage an update") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Unmanaged);
     }
 
     #[tokio::test]
     async fn recovery_update_cancels_immediately_during_fetch_and_staging() {
-        let (temp, config, exe, _running) = managed_fixture();
-        let install = Installation {
-            home: temp.path(),
-            config: &config,
-            exe: &exe,
-        };
+        let fixture = managed_fixture();
+        let install = fixture.installation();
         let current = stable(NODE_VERSION).unwrap();
         let newer = Version::new(current.major + 1, 0, 0);
 
@@ -1092,6 +1191,6 @@ mod tests {
         .await;
         stage_cancel.await.unwrap();
         assert_eq!(outcome, RecoveryUpdate::Cancelled);
-        assert_eq!(fs::read(&exe).unwrap(), b"resident-binary");
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
     }
 }

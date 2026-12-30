@@ -1,10 +1,11 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use crate::config::validate_https_or_loopback;
+use crate::config::{NodeConfig, validate_https_or_loopback};
 
 const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -12,6 +13,8 @@ const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_co
 pub enum ApiError {
     #[error("Unauthorized: sign in again with `okou-node login`")]
     Unauthorized,
+    #[error("The saved service credential changed or could not be read")]
+    ServiceEnrollmentUnavailable,
     #[error("Computer Use is unavailable for this workspace")]
     Forbidden,
     #[error("Host connection is no longer valid")]
@@ -86,11 +89,34 @@ pub enum DeviceTokenPoll {
 
 pub struct TokenManager {
     credential: String,
+    service_config: Option<PathBuf>,
 }
 
 impl TokenManager {
     pub fn static_token(token: String) -> Result<Self, ApiError> {
-        Ok(Self { credential: token })
+        Ok(Self {
+            credential: token,
+            service_config: None,
+        })
+    }
+
+    pub fn service_token(credential: String, config: PathBuf) -> Self {
+        Self {
+            credential,
+            service_config: Some(config),
+        }
+    }
+
+    // A service now outlives individual registrations. Never reconnect with a
+    // signed-out credential or adopt a replacement under the old runtime identity.
+    pub(crate) fn check_enrollment(&self) -> Result<(), ApiError> {
+        if let Some(path) = &self.service_config
+            && !NodeConfig::load_or_default(path)
+                .is_ok_and(|cfg| cfg.resolved_credential().as_ref() == Some(&self.credential))
+        {
+            return Err(ApiError::ServiceEnrollmentUnavailable);
+        }
+        Ok(())
     }
 
     pub async fn bearer_token(&self) -> Result<String, ApiError> {
@@ -409,16 +435,17 @@ impl ApiClient {
         decode_json_response(resp).await
     }
 
+    fn tokens(&self) -> Result<&TokenManager, ApiError> {
+        self.tokens.as_deref().ok_or(ApiError::Unauthorized)
+    }
+
     async fn authed_post<B: Serialize>(
         &self,
         url: &str,
         body: &B,
         timeout: Duration,
     ) -> Result<reqwest::Response, ApiError> {
-        let Some(ref tokens) = self.tokens else {
-            return Err(ApiError::Unauthorized);
-        };
-        let token = tokens.bearer_token().await?;
+        let token = self.tokens()?.bearer_token().await?;
         let resp = self
             .http
             .post(url)
@@ -455,6 +482,7 @@ impl ApiClient {
         &self,
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
+        self.tokens()?.check_enrollment()?;
         let url = format!("{}/api/node-tunnel/v3/register", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
@@ -474,6 +502,7 @@ impl ApiClient {
         connection_id: &str,
         endpoint_id: &str,
     ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
+        self.tokens()?.check_enrollment()?;
         let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
         let body = HostRequest {
             host_id: connection_id,
