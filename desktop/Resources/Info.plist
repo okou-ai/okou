@@ -12,8 +12,6 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleEventsUsageDescription</key><string>Okou runs commands for your authorized sessions, and some of them control other apps on this Mac.</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSPrincipalClass</key><string>AtomApplication</string>
-  <key>NSMainNibFile</key><string>MainMenu</string>
   <key>NSQuitAlwaysKeepsWindows</key><false/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>LSEnvironment</key><dict><key>MallocNanoZone</key><string>0</string></dict>

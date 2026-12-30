@@ -18,7 +18,7 @@ struct OkouApplication {
 @_cdecl("okou_dispatch")
 public func dispatchDesktop(
   _ command: UnsafePointer<CChar>, _ value: UnsafePointer<CChar>,
-  _ publish: @escaping @convention(c) (UnsafePointer<CChar>) -> Void
+  _ publish: @escaping @Sendable @convention(c) (UnsafePointer<CChar>) -> Void
 ) {
   let command = String(cString: command)
   let value = String(cString: value)

@@ -267,7 +267,6 @@ ELECTRON_ARCHIVE = f"electron-v{ELECTRON_VERSION}-darwin-arm64.zip"
 ELECTRON_SHA256 = "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e"
 
 
-
 def unpack_electron(directory):
     cache = ROOT / ".cache"
     cache.mkdir(exist_ok=True)
@@ -291,7 +290,15 @@ def stage_electron(app, identifier, version, runtime):
     contents = app / "Contents"
     frameworks = contents / "Frameworks"
     resources = contents / "Resources"
-    run("ditto", runtime / "Electron.app/Contents/Frameworks", frameworks)
+    electron = runtime / "Electron.app/Contents"
+    run("ditto", electron / "Frameworks", frameworks)
+    # Keep the AppKit entry points in sync with the verified runtime.
+    launch = plistlib.loads((electron / "Info.plist").read_bytes())
+    plist = contents / "Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    for key in ("NSPrincipalClass", "NSMainNibFile"):
+        info[key] = launch[key]
+    plist.write_bytes(plistlib.dumps(info))
     for license_name in ("LICENSE", "LICENSES.chromium.html"):
         shutil.copyfile(runtime / license_name, resources / license_name)
     for helper in frameworks.glob("Electron Helper*.app"):
@@ -514,7 +521,8 @@ def verify(app, version, development):
     assert info["CFBundleVersion"] == version
     verify_chrome_extension(app, development, info["OkouChromeExtensionID"])
     assert not info.get("LSUIElement", False)
-    assert info["NSPrincipalClass"] == "AtomApplication"
+    assert info["NSPrincipalClass"] and info["NSPrincipalClass"] != "NSApplication"
+    assert info["NSMainNibFile"]
     assert not (app / "Contents/Helpers/Okou Chat.app").exists()
     assert (app / "Contents/Resources/app/host.cjs").is_file()
     assert (app / "Contents/Resources/app/main.cjs").is_file()

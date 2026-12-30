@@ -138,6 +138,8 @@ public final class NativeDesktop: NSObject {
 
   private func smokeTest(configuration: DesktopConfiguration) throws {
     guard let identifier = Bundle.main.bundleIdentifier, configuration.product == "okou",
+      let expectedClass = Bundle.main.object(forInfoDictionaryKey: "NSPrincipalClass") as? String,
+      NSStringFromClass(type(of: NSApplication.shared)) == expectedClass,
       FileManager.default.isExecutableFile(atPath: DesktopModel.agentDesktopURL.path),
       FileManager.default.isExecutableFile(atPath: DesktopModel.agentDesktopHelperURL.path)
     else {

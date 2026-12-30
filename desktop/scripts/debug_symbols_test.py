@@ -93,7 +93,8 @@ def make_app(directory, value):
         plistlib.dumps(
             {
                 "CFBundleExecutable": "Okou",
-                "NSPrincipalClass": "AtomApplication",
+                "NSPrincipalClass": "FixtureApplication",
+                "NSMainNibFile": "MainMenu",
                 "CFBundleIdentifier": "ai.okou.desktop",
                 "CFBundleName": "Okou",
                 "CFBundleDisplayName": "Okou",
