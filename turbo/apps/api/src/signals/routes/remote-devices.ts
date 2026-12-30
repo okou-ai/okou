@@ -1,3 +1,5 @@
+import { HTTPException } from "hono/http-exception";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
   requestRemoteBatch$,
@@ -772,33 +774,126 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!row) {
     return missing;
   }
-  const { host } = row;
-  if (
-    host.appVersion !== body.data.currentVersion ||
-    !host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY)
-  ) {
-    return conflict("Refresh the computer list or update on the computer.");
-  }
-  const availability = await set(computerUseHostAvailability$, host, signal);
-  signal.throwIfAborted();
-  if (!availability.online || !host.irohTransport) {
-    return conflict("The computer is offline");
-  }
-  const result = await settle(
-    set(requestComputerUpdate$, {
-      ...host,
-      connectionId: host.id,
-      endpointId: host.irohTransport.endpointId,
-    }),
+  return set(
+    sendComputerUpdate$,
+    row.host,
+    body.data.currentVersion,
+    undefined,
     signal,
   );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return providerUnavailable("Could not confirm update delivery");
+});
+
+const sendComputerUpdate$ = command(
+  async (
+    { set },
+    host: Pick<
+      typeof computerUseHosts.$inferSelect,
+      keyof typeof hostAvailabilityFields
+    >,
+    currentVersion: string,
+    sessions: ReadonlyMap<string, Date | null> | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (
+      host.appVersion !== currentVersion ||
+      !host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY)
+    ) {
+      return conflict("Refresh the computer list or update on the computer.");
+    }
+    const availability = await set(computerUseHostAvailability$, host, signal, {
+      sessions,
+    });
+    signal.throwIfAborted();
+    if (!availability.online || !host.irohTransport) {
+      return conflict("The computer is offline");
+    }
+    const result = await settle(
+      set(requestComputerUpdate$, {
+        ...host,
+        connectionId: host.id,
+        endpointId: host.irohTransport.endpointId,
+      }),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      return providerUnavailable("Could not confirm update delivery");
+    }
+    return result.value
+      ? { status: 202 as const, body: undefined }
+      : conflict("The computer is offline");
+  },
+);
+
+const updateMany$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!isFeatureEnabled(FeatureSwitchKey.WorkspaceMode, await get(flags$))) {
+    return missing;
   }
-  return result.value
-    ? { status: 202 as const, body: undefined }
-    : conflict("The computer is offline");
+  const body = await get(bodyResultOf(remoteDevicesContract.updateMany));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const versions = new Map(
+    body.data.devices.map(({ deviceId, currentVersion }) => {
+      return [deviceId.toLowerCase(), currentVersion];
+    }),
+  );
+  if (versions.size !== body.data.devices.length) {
+    return badRequestMessage("Select each device only once.");
+  }
+  const owner = get(organizationAuthContext$);
+  const rows = await get(db$)
+    .select({
+      host: hostAvailabilityFields,
+      validatedAt: computerUseHosts.sessionValidatedAt,
+    })
+    .from(computerUseHosts)
+    .where(
+      and(
+        ownedConnection(owner),
+        inArray(computerUseHosts.id, [...versions.keys()]),
+      ),
+    );
+  signal.throwIfAborted();
+
+  // Reuse the same owned host snapshot for session checks and live presence.
+  const sessions = new Map(
+    rows.map(({ host, validatedAt }) => {
+      return [host.id, validatedAt];
+    }),
+  );
+  const results = await mapConcurrent(rows, 4, async ({ host }) => {
+    signal.throwIfAborted();
+    const version = versions.get(host.id);
+    if (!version) {
+      return null;
+    }
+    const result = await settle(
+      set(sendComputerUpdate$, host, version, sessions, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      if (
+        result.error instanceof HTTPException &&
+        result.error.status === 503
+      ) {
+        return null;
+      }
+      throw result.error;
+    }
+    return result.value.status === 202 ? host.id : null;
+  });
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: {
+      sent: results.filter((id) => {
+        return id !== null;
+      }),
+    },
+  };
 });
 
 const manageAuth = {
@@ -824,6 +919,10 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.update,
     handler: authRoute(updateAuth, updateComputer$),
+  },
+  {
+    route: remoteDevicesContract.updateMany,
+    handler: authRoute(ownerAuth, updateMany$),
   },
   {
     route: remoteDevicesContract.listForAgent,

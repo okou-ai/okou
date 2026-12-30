@@ -26,9 +26,11 @@ export function DirectoryRow({
   return (
     <div
       className={cn(
-        "flex min-w-0 shrink-0 items-center rounded-lg hover:bg-state-hover focus-within:bg-state-hover",
+        "flex min-w-0 shrink-0 items-center rounded-lg transition-colors has-[[data-directory-item]:active]:bg-state-pressed",
         artifact && "group/artifact",
-        selected && "bg-state-selected",
+        selected
+          ? "bg-state-selected"
+          : "hover:bg-state-hover focus-within:bg-state-hover",
       )}
     >
       <Button
@@ -41,7 +43,7 @@ export function DirectoryRow({
         aria-current={selected ? "true" : undefined}
         className={cn(
           SIDEBAR_IDENTITY_CLASS,
-          "h-auto min-w-0 flex-1 justify-start py-2 text-left font-normal",
+          "h-auto min-w-0 flex-1 justify-start py-2 text-left font-normal hover:bg-transparent active:bg-transparent",
         )}
         onClick={onClick}
       >

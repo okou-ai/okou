@@ -1290,7 +1290,9 @@ export function DeviceAccessSummary({ row }: { readonly row: DeviceRow }) {
           return $.remoteDevices.agentAccess;
         })}{" "}
       </span>
-      {row.summary}
+      <span className="truncate" title={row.summary}>
+        {row.summary}
+      </span>
     </span>
   );
 }

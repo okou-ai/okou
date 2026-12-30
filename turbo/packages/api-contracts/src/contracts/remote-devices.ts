@@ -20,6 +20,7 @@ import {
   computerUseHostStatusSchema,
 } from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
+import { MAX_COMPUTER_UPDATES } from "../validators/computer-version";
 import { computerAccessDurationSchema } from "../validators/computer-access";
 
 export const REMOTE_AGENT_TOKEN_PREFIX = "vm0_remote_agent_";
@@ -129,6 +130,11 @@ const directory = object({ devices: array(wireDevice) });
 
 const deviceName = string().trim().min(1).max(120);
 const devicePath = object({ deviceId: uuid() });
+const updateVersion = string().min(1).max(64);
+const updateTarget = devicePath
+  .extend({ currentVersion: updateVersion })
+  .strict();
+export type ComputerUpdateTarget = Infer<typeof updateTarget>;
 const errors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
@@ -183,12 +189,24 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/:deviceId/update",
     pathParams: devicePath,
     headers: authHeadersSchema,
-    body: object({ currentVersion: string().min(1).max(64) }).strict(),
+    body: object({ currentVersion: updateVersion }).strict(),
     responses: {
       ...errors,
       202: c.noBody(),
       409: apiErrorSchema,
       503: apiErrorSchema,
+    },
+  },
+  updateMany: {
+    method: "POST",
+    path: "/api/remote-devices/updates",
+    headers: authHeadersSchema,
+    body: object({
+      devices: array(updateTarget).min(1).max(MAX_COMPUTER_UPDATES),
+    }).strict(),
+    responses: {
+      ...errors,
+      200: object({ sent: array(uuid()) }),
     },
   },
   listForAgent: {

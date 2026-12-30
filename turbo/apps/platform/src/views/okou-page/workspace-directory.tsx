@@ -3,12 +3,19 @@ import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { AgentPairingDialog } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, Skeleton } from "@okouai/ui";
-import { Laptop, Smartphone, ArrowUpCircle } from "lucide-react";
-import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
-import { computerReleases$ } from "../../signals/computer-updates.ts";
+import { Laptop, Smartphone } from "lucide-react";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { computerUpdates$ } from "../../signals/computer-updates.ts";
+import { ComputerUpdatesDialog } from "./computer-updates-dialog.tsx";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import {
   BuiltinConnectorRow,
@@ -185,18 +192,6 @@ function ConnectorRows() {
   );
 }
 
-function useDeviceUpdate(device: RemoteDirectoryDevice) {
-  const releases = useLastResolved(computerReleases$);
-  return (
-    !device.sharedWithMe &&
-    device.software &&
-    hasComputerUpdate(
-      device.software.version,
-      releases?.[device.software.product],
-    )
-  );
-}
-
 function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
@@ -206,14 +201,9 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
-  const update = useDeviceUpdate(device);
   const online = host?.status === "online";
   const offline = !paired || host?.status === "offline";
-  if (
-    (filter === "online" && !online) ||
-    (filter === "offline" && !offline) ||
-    (filter === "updates" && !update)
-  ) {
+  if ((filter === "online" && !online) || (filter === "offline" && !offline)) {
     return null;
   }
   const Icon = paired?.kind === "android" ? Smartphone : Laptop;
@@ -224,15 +214,6 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
       title={device.displayName}
       subtitle={
         <span className="flex min-w-0 items-center gap-1.5">
-          {update && (
-            <ArrowUpCircle
-              size={13}
-              className="shrink-0 text-primary"
-              aria-label={t(($) => {
-                return $.appShell.sidebar.workspace.updates;
-              })}
-            />
-          )}
           {(online || offline) && (
             <>
               <span
@@ -279,7 +260,8 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
 function DeviceRows() {
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
-  const list = useLoadable(computerCatalog$);
+  const list = useLastLoadable(computerCatalog$);
+  const updates = useLastResolved(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
   if (list.state !== "hasData") {
     return <DirectoryStatus failed={list.state === "hasError"} />;
@@ -288,7 +270,8 @@ function DeviceRows() {
     if (
       (filter === "mine" && item.sharedWithMe) ||
       (filter === "shared" && !item.sharedWithMe) ||
-      (filter === "unpaired" && item.connections.length > 0)
+      (filter === "unpaired" && item.connections.length > 0) ||
+      (filter === "updates" && !updates?.has(item.id))
     ) {
       return false;
     }
@@ -300,16 +283,35 @@ function DeviceRows() {
         const items = devices.filter((device) => {
           return !!device.sharedWithMe === shared;
         });
+        const available = items.flatMap(({ id }) => {
+          const update = updates?.get(id);
+          if (
+            !update ||
+            (filter === "online" && !update.online) ||
+            (filter === "offline" && update.online !== false)
+          ) {
+            return [];
+          }
+          return [update];
+        });
         return (
           items.length > 0 && (
-            <div key={String(shared)} className="[&:not(:has(button))]:hidden">
-              <GroupLabel>
-                {t(($) => {
-                  return shared
-                    ? $.remoteDevices.sharedWithMe
-                    : $.computers.mine;
-                })}
-              </GroupLabel>
+            <div
+              key={String(shared)}
+              className="[&:not(:has([data-directory-item]))]:hidden"
+            >
+              <div className="flex items-center justify-between gap-1 pt-3 pb-1">
+                <h3 className="min-w-0 truncate px-2 text-xs font-medium text-muted-foreground">
+                  {t(($) => {
+                    return shared
+                      ? $.remoteDevices.sharedWithMe
+                      : $.computers.mine;
+                  })}
+                </h3>
+                {!shared && available.length > 0 && (
+                  <ComputerUpdatesDialog updates={available} />
+                )}
+              </div>
               {items.map((device) => {
                 return <DeviceRow key={device.id} device={device} />;
               })}
@@ -500,13 +502,14 @@ export function WorkspaceDirectory({
 }: {
   readonly section: Exclude<SidebarSection, "chats">;
 }) {
+  const session = useGet(authenticatedSessionKey$);
   if (section === "connectors") {
     return <ConnectorRows />;
   }
   if (section === "devices") {
     return (
       <>
-        <DeviceRows />
+        <DeviceRows key={session} />
         <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
           <RemoteGuideButton variant="neutral" />
         </div>
