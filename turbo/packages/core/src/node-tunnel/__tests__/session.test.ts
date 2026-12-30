@@ -587,7 +587,7 @@ describe("node tunnel session", () => {
   it.each([
     {
       source: "WASM peer abort",
-      failure: `iroh-wasm open_bi failed: aborted by peer: ${NODE_ID}`,
+      failure: "iroh-wasm open_bi failed: peer_aborted",
       expected: new NodeTunnelError(
         "handshake_closed",
         "Peer aborted the tunnel while opening the control stream",

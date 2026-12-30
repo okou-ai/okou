@@ -3,21 +3,42 @@ import { NodeTunnelError } from "./session";
 type SubscriptionService = "svc:agent:context" | "svc:resources";
 type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
 
-// Match only complete readChunk rejections from okou-tunnel-wasm. Other
+// Match only complete rejection labels from okou-tunnel-wasm. Other
 // transports can reject with arbitrary messages, including peer-supplied text.
-const readCauses = [
+const streamCauses = [
   "publication_withdrawn",
   "node_shutdown",
   "peer_closed",
+  "peer_aborted",
   "timeout",
   "local_close",
   "connection_reset",
   "connection_lost",
   "stream_reset",
+  "stream_stopped",
   "closed_stream",
   "zero_rtt_rejected",
   "local_reset",
 ] as const;
+type StreamCause = (typeof streamCauses)[number] | "unknown";
+
+function streamCause(phase: SubscriptionPhase, cause: unknown): StreamCause {
+  // Opening includes reading the OPEN reply before writing the request.
+  for (const kind of streamCauses) {
+    if (cause === `iroh-wasm stream read error: ${kind}`) return kind;
+    if (phase !== "opening") continue;
+    if (cause === `iroh-wasm open_bi failed: ${kind}`) return kind;
+    if (cause === `iroh-wasm stream write error: ${kind}`) return kind;
+  }
+  return "unknown";
+}
+
+function publisherClosed(service: SubscriptionService, cause?: StreamCause) {
+  return (
+    service === "svc:agent:context" &&
+    (cause === "publication_withdrawn" || cause === "node_shutdown")
+  );
+}
 
 export class NodeSubscriptionError extends Error {
   constructor(
@@ -25,19 +46,16 @@ export class NodeSubscriptionError extends Error {
       service: SubscriptionService;
       phase: SubscriptionPhase;
       owner_closed: boolean;
-      read_cause?: (typeof readCauses)[number] | "unknown";
+      opening_cause?: StreamCause;
+      read_cause?: StreamCause;
     },
-    options?: ErrorOptions,
   ) {
-    super("Node subscription failed", options);
+    super("Node subscription failed");
     // The publisher can stop before the browser learns the Run ended.
     // Rejecting as an abort still lets the reader pause stale statistics.
-    const publisherClosed =
-      diagnostics.service === "svc:agent:context" &&
-      (diagnostics.read_cause === "publication_withdrawn" ||
-        diagnostics.read_cause === "node_shutdown");
     this.name =
-      diagnostics.owner_closed || publisherClosed
+      diagnostics.owner_closed ||
+      publisherClosed(diagnostics.service, diagnostics.read_cause)
         ? "AbortError"
         : "NodeSubscriptionError";
   }
@@ -49,24 +67,24 @@ export function createNodeSubscription(
   service: SubscriptionService,
   signal: AbortSignal,
 ) {
-  function failure(phase: SubscriptionPhase, cause: unknown) {
+  function handleFailure(phase: SubscriptionPhase, cause: unknown) {
     // A local reset can also reject with a protocol error. Decide ownership
     // here, before releasing the session can trigger another cancellation.
     const ownerClosed = signal.aborted;
     if (!ownerClosed && cause instanceof NodeTunnelError) {
-      return cause;
+      throw cause;
     }
-    const diagnostics = { service, phase, owner_closed: ownerClosed };
-    if (phase === "opening") {
-      return new NodeSubscriptionError(diagnostics, { cause });
+    const kind = streamCause(phase, cause);
+    // The publisher can disappear between welcome and the first request.
+    if (!ownerClosed && phase === "opening" && publisherClosed(service, kind)) {
+      return null;
     }
-    // Keep raw read errors out of Sentry's linked Error.cause chain too.
-    const readCause = readCauses.find((kind) => {
-      return cause === `iroh-wasm stream read error: ${kind}`;
-    });
-    return new NodeSubscriptionError({
-      ...diagnostics,
-      read_cause: readCause ?? "unknown",
+    // Never attach the raw rejection to Sentry's linked Error.cause chain.
+    throw new NodeSubscriptionError({
+      service,
+      phase,
+      owner_closed: ownerClosed,
+      ...(phase === "opening" ? { opening_cause: kind } : { read_cause: kind }),
     });
   }
 
@@ -75,7 +93,7 @@ export function createNodeSubscription(
       try {
         return await opening;
       } catch (cause) {
-        throw failure("opening", cause);
+        return handleFailure("opening", cause);
       }
     },
     async *read(body: ReadableStream<Uint8Array>) {
@@ -94,7 +112,7 @@ export function createNodeSubscription(
         }
       } catch (cause) {
         ended = true;
-        throw failure(phase, cause);
+        handleFailure(phase, cause);
       } finally {
         reader.releaseLock();
         // Only an early exit by the consumer leaves a live stream to cancel.

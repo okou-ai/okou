@@ -258,13 +258,9 @@ function handshakeClosed(
 }
 
 function controlOpenError(error: unknown) {
-  // Native adapters already throw Errors. WASM openBiStream rejects with
-  // display text and can finish before waitClosed resolves.
+  // WASM openBiStream can reject before waitClosed resolves.
   if (error instanceof Error) return error;
-  if (
-    typeof error === "string" &&
-    error.startsWith("iroh-wasm open_bi failed: aborted by peer: ")
-  ) {
+  if (error === "iroh-wasm open_bi failed: peer_aborted") {
     return handshakeClosed(true, "while opening the control stream");
   }
   return new NodeTunnelError(

@@ -162,6 +162,10 @@ const connect$ = command(
     const consume = async () => {
       const body = await subscription.open(requestDiagnostics());
       signal.throwIfAborted();
+      // A withdrawn publisher still pauses live updates until the next demand.
+      if (!body) {
+        return;
+      }
       const decoder = new TextDecoder();
       let pending = "";
       for await (const value of subscription.read(body)) {

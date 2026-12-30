@@ -280,6 +280,33 @@ describe("createIrohWasmDialer", () => {
     expect(link.streamCount).toBe(0);
   });
 
+  it("releases a failed OPEN write without waiting for connection close", async () => {
+    const { signal } = new AbortController();
+    const bi = makeMockBiStream([new Promise<Uint8Array>(() => {})]);
+    const dial = createIrohWasmDialer({
+      loadWasm: async () => {},
+      connectFn: async () => {
+        return connection({
+          ...bi.stream,
+          writeBytes() {
+            return Promise.reject(
+              "iroh-wasm stream write error: node_shutdown",
+            );
+          },
+        });
+      },
+    });
+    const { link } = await dial(controllerParams(signal));
+    const channel = await link.open();
+    const target = "svc:agent:context";
+    const subscription = createNodeSubscription(target, signal);
+    await expect(
+      subscription.open(channel.sendHeader({ type: "open", target })),
+    ).resolves.toBeNull();
+    expect(link.streamCount).toBe(0);
+    expect(bi.resetCodes).toEqual([0]);
+  });
+
   it.each([
     ["publication_withdrawn", "publication_withdrawn", "AbortError"],
     ["node_shutdown", "node_shutdown", "AbortError"],
