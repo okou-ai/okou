@@ -2,17 +2,25 @@ import {
   connectorAccountsContract,
   type ConnectorAccountProxyBody,
 } from "@okouai/api-contracts/contracts/connector-accounts";
+import { isSensitiveAwsDiagnosticQueryKey } from "@okouai/connectors/firewall-expander";
 import {
   matchFirewallBaseUrl,
   isFirewallRequestAllowedByPolicy,
 } from "@okouai/connectors/firewall-rule-matcher";
-import { hasUnsafeFirewallPath } from "@okouai/connectors/firewall-types";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import {
+  hasBaseUrlParams,
+  hasUnsafeFirewallPath,
+  type Firewall,
+  type FirewallApi,
+} from "@okouai/connectors/firewall-types";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-
 import {
   badRequestMessage,
   httpError,
@@ -24,83 +32,114 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { sendConnectorApiRequest } from "../external/connector-api-proxy";
+import {
+  awsRequestContext,
+  sendConnectorApiRequest,
+} from "../external/connector-api-proxy";
 import { db$ } from "../external/db";
-import {
-  builtinConnectorCredentialRuntimeValueRef,
-  loadBuiltinConnectorCredentialConnection$,
-  loadBuiltinConnectorCredentialValues$,
-  refreshBuiltinConnectorCredentialAccess$,
-  type BuiltinConnectorCredentialConnection,
-} from "../services/builtin-connector-credential-runtime.service";
-import {
-  readConnectorRuntimeAuthSelection$,
-  type ConnectorRuntimeAuthSelection,
-} from "../services/connector-catalog-slug-source.service";
+import { resolveTemplates } from "../services/agent-webhook-firewall-auth.service";
+import { readConnectorRuntimeAuthSelection$ } from "../services/connector-catalog-slug-source.service";
 import { readActiveNetworkPolicyRefreshes$ } from "../services/connector-network-policy-refresh.service";
+import {
+  builtinProxyAccount$,
+  builtinProxyCredentials$,
+  customProxyCredentials$,
+} from "../services/connector-proxy-credentials.service";
+import { resolveCustomProxyTarget$ } from "../services/connector-runtime-sync.service";
+import { isGmailConnector } from "../services/connector-tool-policy";
+import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  blocksLegacyFileRoute,
+  isLegacyFileConnector,
+  workspaceMcpOnly,
+} from "../services/google-workspace-access";
 import {
   activeMemberConnectorPermissionCondition,
   memberConnectorPermissionColumns,
 } from "../services/member-connector-selection";
-import { settle } from "../utils";
+import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fetch.service";
+import { safeUrlParse, settle } from "../utils";
 
 const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const providers = {
-  github: { base: "https://api.github.com", token: "GITHUB_TOKEN" },
-  slack: { base: "https://slack.com/api", token: "SLACK_TOKEN" },
-} as const;
+const route = connectorAccountsContract.proxy;
 
-function providerUrl({
-  connectorSlug,
-  method,
-  path,
-  body,
-}: ConnectorAccountProxyBody) {
-  const { base } = providers[connectorSlug];
-  const raw = base + path;
+function providerRequest(input: ConnectorAccountProxyBody, firewall: Firewall) {
+  const { method, path, body } = input;
+  if (method === "GET" && body !== undefined) {
+    return null;
+  }
+  const base = (input.base ?? firewall.apis[0]?.base ?? "").replace(/\/$/u, "");
   if (
-    (method === "GET" && body !== undefined) ||
+    !base ||
+    hasBaseUrlParams(base) ||
+    /[?#]/u.test(base) ||
     path.startsWith("//") ||
     path.includes("#") ||
-    hasUnsafeFirewallPath(path.split("?", 1)[0]!, "request") ||
-    !matchFirewallBaseUrl(raw, base)
+    hasUnsafeFirewallPath(path.split("?", 1)[0]!, "request")
   ) {
     return null;
   }
 
-  const url = new URL(raw);
-  for (const key of ["token", "access_token", "authorization"]) {
-    if (
-      url.searchParams.has(key) ||
-      (body && typeof body === "object" && Object.hasOwn(body, key))
-    ) {
-      return null;
-    }
+  const url = safeUrlParse(base + path);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.href !== base + path
+  ) {
+    return null;
   }
-  return url;
+  // The optional base selects a registered API, including a concrete
+  // instance of a parameterized base. It cannot change the account host.
+  const api = firewall.apis.find((candidate) => {
+    return (
+      matchFirewallBaseUrl(base, candidate.base)?.relativePath === "/" &&
+      matchFirewallBaseUrl(url.href, candidate.base) !== null
+    );
+  });
+  if (!api) {
+    return null;
+  }
+  if (overridesCredentials(api, url, input)) {
+    return null;
+  }
+  return { url, api };
 }
 
-const allowed$ = command(
+function overridesCredentials(
+  api: FirewallApi,
+  url: URL,
+  { body, awsTarget }: ConnectorAccountProxyBody,
+) {
+  if (awsTarget && !api.auth.awsSigv4) {
+    return true;
+  }
+  const reserved = new Set([
+    "token",
+    "access_token",
+    "authorization",
+    ...Object.keys(api.auth.query ?? {}).map((key) => {
+      return key.toLowerCase();
+    }),
+  ]);
+  const bodyKeys = body && typeof body === "object" ? Object.keys(body) : [];
+  return [...url.searchParams.keys(), ...bodyKeys].some((key) => {
+    return (
+      reserved.has(key.toLowerCase()) ||
+      (api.auth.awsSigv4 && isSensitiveAwsDiagnosticQueryKey(key))
+    );
+  });
+}
+
+const proxyAccount$ = command(
   async (
     { get, set },
-    snapshot: ConnectorRuntimeAuthSelection,
-    { connectorSlug, method }: ConnectorAccountProxyBody,
-    url: URL,
+    input: ConnectorAccountProxyBody,
+    connectionId: string,
     signal: AbortSignal,
   ) => {
-    const firewall = snapshot.serverFirewalls.getRuntimeFirewall(connectorSlug);
-    const { base, token } = providers[connectorSlug];
-    const api = firewall?.apis.find((candidate) => {
-      return candidate.base === base;
-    });
-    if (
-      !firewall ||
-      api?.auth.headers?.Authorization !== `Bearer \${{ secrets.${token} }}`
-    ) {
-      return false;
-    }
-
     const owner = get(organizationAuthContext$);
     const memberRules = await get(db$)
       .select(memberConnectorPermissionColumns())
@@ -108,84 +147,229 @@ const allowed$ = command(
       .where(
         and(
           activeMemberConnectorPermissionCondition(owner, nowDate()),
-          eq(connectorPermissionGrants.connectorSlug, connectorSlug),
+          "connectorSlug" in input
+            ? eq(connectorPermissionGrants.connectorSlug, input.connectorSlug)
+            : eq(
+                connectorPermissionGrants.customConnectorId,
+                input.customConnectorId,
+              ),
         ),
       );
     signal.throwIfAborted();
-    const [permissions] = await set(readActiveNetworkPolicyRefreshes$, {
+    if ("customConnectorId" in input) {
+      return await set(
+        resolveCustomProxyTarget$,
+        {
+          ...owner,
+          customConnectorId: input.customConnectorId,
+          connectionId,
+          memberRules,
+        },
+        signal,
+      );
+    }
+
+    const { connectorSlug } = input;
+    const snapshot = await set(
+      readConnectorRuntimeAuthSelection$,
+      {
+        connectorSlugs: [connectorSlug],
+        firewallConnectorSlugs: [connectorSlug],
+      },
+      signal,
+    );
+    const account = await set(
+      builtinProxyAccount$,
+      {
+        ...owner,
+        connectorId: connectionId,
+        connectorSlug,
+        snapshot,
+      },
+      signal,
+    );
+    if (account?.kind !== "builtin") {
+      return account;
+    }
+    const [current] = await set(readActiveNetworkPolicyRefreshes$, {
       connectorSlugs: [connectorSlug],
       snapshot,
       memberRules,
     });
     signal.throwIfAborted();
-    return isFirewallRequestAllowedByPolicy({
-      firewall,
-      policy: permissions?.networkPolicy,
-      method,
-      url: url.href,
-      base,
-    });
+    return { ...account, policy: current?.networkPolicy };
   },
 );
 
-const accessToken$ = command(
+type Account = Exclude<
+  Awaited<ReturnType<typeof proxyAccount$.write>>,
+  null | { kind: "denied" }
+>;
+
+function allowed(
+  account: Account,
+  { api, url }: { api: FirewallApi; url: URL },
+  input: ConnectorAccountProxyBody,
+  features: FeatureSwitchContext,
+) {
+  const { firewall, policy } = account;
+  const base = api.base;
+  if (account.kind === "builtin") {
+    const { connectorSlug, snapshot } = account.selection;
+    if (
+      !runnerCredentialsAllowed(snapshot, connectorSlug, {
+        base,
+        routingVariables: account.config.baseUrlVars ?? {},
+      }) ||
+      (isGmailConnector(connectorSlug) && workspaceMcpOnly(features)) ||
+      (isLegacyFileConnector(connectorSlug) &&
+        blocksLegacyFileRoute(features, connectorSlug, {
+          connectorSlug,
+          base,
+        }))
+    ) {
+      return false;
+    }
+  }
+  return isFirewallRequestAllowedByPolicy({
+    firewall,
+    policy,
+    method: input.method,
+    url: url.href,
+    base,
+    aws: api.auth.awsSigv4 ? awsRequestContext(url, input) : undefined,
+  });
+}
+
+const authorize$ = command(
   async (
     { get, set },
-    connection: BuiltinConnectorCredentialConnection,
-    runtimeEnvironmentName: string,
+    input: ConnectorAccountProxyBody,
     signal: AbortSignal,
   ) => {
-    const ref = builtinConnectorCredentialRuntimeValueRef(
-      connection,
-      runtimeEnvironmentName,
-    );
-    if (!ref) {
-      return null;
-    }
-    const featureSwitchContext = await get(features$);
+    const { connectionId } = get(pathParamsOf(route));
+    const account = await set(proxyAccount$, input, connectionId, signal);
     signal.throwIfAborted();
-    if (connection.tokenExpiresAt) {
-      const remaining =
-        connection.tokenExpiresAt.getTime() - nowDate().getTime();
-      if (
-        remaining <= 60_000 &&
-        connection.runtimeMethod.method.access.kind === "refresh-token"
-      ) {
-        const { orgId, userId } = get(organizationAuthContext$);
-        const refreshed = await set(
-          refreshBuiltinConnectorCredentialAccess$,
-          {
-            connection,
-            orgId,
-            userId,
-            runtimeEnvironmentName,
-            featureSwitchContext,
-            persist: { markNeedsReconnectOnFailure: true },
-          },
-          signal,
-        );
-        return refreshed.kind === "ok" ? refreshed.accessToken : null;
-      }
-      if (remaining <= 0) {
-        return null;
+    if (!account) {
+      return notFound("Connector account not found");
+    }
+    const denied = resourceUnavailable("Connector permission required");
+    if (account.kind === "denied") {
+      return denied;
+    }
+    const target = providerRequest(input, account.firewall);
+    if (!target) {
+      return badRequestMessage("Invalid connector API request");
+    }
+    const { api, url } = target;
+    const features = await get(features$);
+    signal.throwIfAborted();
+    if (!allowed(account, target, input, features)) {
+      return denied;
+    }
+    if (
+      account.kind === "custom" ||
+      api.hostPolicy?.kind === "publicDestination"
+    ) {
+      const destination = await settle(
+        validateObservedPublicDestination(url, signal),
+        signal,
+      );
+      if (!destination.ok || destination.value !== undefined) {
+        return denied;
       }
     }
-
-    const values = await set(
-      loadBuiltinConnectorCredentialValues$,
-      {
-        connection,
-        connectorUpdatedAt: connection.stateRevision,
-        valueRefs: [ref],
-        featureSwitchContext,
-      },
-      signal,
-    );
-    return values.get(ref);
+    return { account, connectionId, target, features };
   },
 );
 
-const route = connectorAccountsContract.proxy;
+const prepare$ = command(
+  async (
+    { get, set },
+    input: ConnectorAccountProxyBody,
+    signal: AbortSignal,
+  ) => {
+    const access = await set(authorize$, input, signal);
+    if ("status" in access) {
+      return access;
+    }
+    const { account, connectionId, features } = access;
+    let { target } = access;
+    let material =
+      account.kind === "custom"
+        ? await set(
+            customProxyCredentials$,
+            {
+              ...get(organizationAuthContext$),
+              sourceId: connectionId,
+              customConnectorId: account.customConnectorId,
+              definitionUpdatedAt: account.definitionUpdatedAt,
+              accountUpdatedAt: account.accountUpdatedAt,
+            },
+            target.api,
+            features,
+            signal,
+          )
+        : await set(
+            builtinProxyCredentials$,
+            account,
+            target.api,
+            { featureSwitchContext: features, canRefresh: true },
+            signal,
+          );
+    signal.throwIfAborted();
+    // An OAuth round trip may outlive a temporary grant. Reauthorize both
+    // credential sources before dispatch, without repeating the refresh.
+    if (material && material.kind !== "ready") {
+      const current = await set(authorize$, input, signal);
+      if ("status" in current) {
+        return current;
+      }
+      const changed = notFound("Connector account changed");
+      if (current.target.url.href !== target.url.href) {
+        return changed;
+      }
+      target = current.target;
+      if (material.kind === "reload") {
+        if (
+          current.account.kind !== "builtin" ||
+          current.account.connection.externalId !== material.externalId
+        ) {
+          return changed;
+        }
+        material = await set(
+          builtinProxyCredentials$,
+          current.account,
+          target.api,
+          { featureSwitchContext: features, canRefresh: false },
+          signal,
+        );
+        signal.throwIfAborted();
+      } else if (
+        account.kind !== "custom" ||
+        current.account.kind !== "custom" ||
+        current.account.definitionUpdatedAt.getTime() !==
+          account.definitionUpdatedAt.getTime()
+      ) {
+        return changed;
+      }
+    }
+    if (!material || material.kind === "reload") {
+      return notFound("Connector account unavailable");
+    }
+    const { api } = target;
+    const auth = resolveTemplates({
+      authHeaders: api.auth.headers ?? {},
+      authBase: api.auth.base,
+      authQuery: api.auth.query,
+      authAwsSigv4: api.auth.awsSigv4,
+      secrets: material.secrets,
+      vars: material.vars,
+    });
+    return { target, auth, credentials: material.credentials };
+  },
+);
+
 const proxy$ = command(
   async ({ get, set }, rootSignal: AbortSignal): Promise<unknown> => {
     const request = get(request$);
@@ -206,49 +390,19 @@ const proxy$ = command(
     if (!parsed.ok) {
       return parsed.response;
     }
-    const url = providerUrl(parsed.data);
-    if (!url) {
-      return badRequestMessage("Invalid connector API request");
-    }
-
-    const { connectorSlug } = parsed.data;
-    const { connectionId } = get(pathParamsOf(route));
-    const { orgId, userId } = get(organizationAuthContext$);
-    const snapshot = await set(
-      readConnectorRuntimeAuthSelection$,
-      {
-        connectorSlugs: [connectorSlug],
-        firewallConnectorSlugs: [connectorSlug],
-      },
-      signal,
-    );
-    const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-      orgId,
-      userId,
-      connectorId: connectionId,
-      connectorSlug,
-      snapshot,
-    });
-    signal.throwIfAborted();
-    if (loaded.kind !== "ok" || loaded.connection.needsReconnect) {
-      return notFound("Connector account not found");
-    }
-    if (!(await set(allowed$, snapshot, parsed.data, url, signal))) {
-      return resourceUnavailable("Connector permission required");
-    }
-
-    const token = await set(
-      accessToken$,
-      loaded.connection,
-      providers[connectorSlug].token,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!token) {
-      return notFound("Connector account unavailable");
+    const input = parsed.data;
+    const prepared = await set(prepare$, input, signal);
+    if ("status" in prepared) {
+      return prepared;
     }
     const result = await settle(
-      sendConnectorApiRequest(url, parsed.data, token, signal),
+      sendConnectorApiRequest(
+        prepared.target,
+        input,
+        prepared.auth,
+        prepared.credentials,
+        signal,
+      ),
       signal,
     );
     return result.ok

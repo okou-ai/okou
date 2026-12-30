@@ -300,7 +300,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ConnectorApiProxy]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Call GitHub and Slack APIs through your connected accounts using your current connector permissions.",
+      "Call provider APIs through your connected accounts using your current connector permissions.",
     enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {

@@ -9,6 +9,7 @@ import {
   number,
   object,
   string,
+  union,
   uuid,
   type infer as zInfer,
 } from "zod";
@@ -146,12 +147,19 @@ const connectorAccountPathParamsSchema = object({
   connectionId: uuid(),
 });
 
-const connectorAccountProxyBodySchema = object({
-  connectorSlug: zEnum(["github", "slack"]),
+const proxyRequest = object({
+  base: string().min(1).optional(),
   method: zEnum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
   path: string().startsWith("/"),
   body: json().optional(),
+  awsTarget: string()
+    .regex(/^[A-Za-z0-9._:-]+$/u)
+    .optional(),
 }).strict();
+const connectorAccountProxyBodySchema = union([
+  proxyRequest.extend({ connectorSlug: connectorSlugSchema }),
+  proxyRequest.extend({ customConnectorId: uuid() }),
+]);
 export type ConnectorAccountProxyBody = zInfer<
   typeof connectorAccountProxyBodySchema
 >;

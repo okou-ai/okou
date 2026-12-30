@@ -2558,21 +2558,29 @@ export function isFirewallRequestAllowedByPolicy({
   base,
   method,
   url,
+  aws,
 }: {
   readonly firewall: Firewall;
   readonly policy: NetworkPolicy | undefined;
   readonly base: string;
   readonly method: string;
   readonly url: string;
+  readonly aws?: FirewallAwsDiagnosticContext;
 }): boolean {
-  if (!policy) {
+  if (!policy || (aws && !isValidAwsDiagnosticContext(aws))) {
     return false;
   }
-  const decision = matchFirewallRequestDecision([firewall], method, url, {
-    [firewall.name]: policy,
-  });
+  const decision = matchFirewallRequestDecision(
+    [firewall],
+    method,
+    url,
+    { [firewall.name]: policy },
+    undefined,
+    aws ? { awsDiagnostic: { context: aws } } : undefined,
+  );
   return (
     decision.kind === "allow" &&
+    !decision.awsContextIncomplete &&
     decision.base === base &&
     (decision.permission === undefined
       ? policy.unknownPolicy === "allow"

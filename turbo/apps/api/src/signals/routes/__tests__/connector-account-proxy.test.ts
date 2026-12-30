@@ -1,24 +1,28 @@
 import { randomUUID } from "node:crypto";
-import {
-  connectorAccountsContract,
-  type ConnectorAccountProxyBody,
-} from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
-import { mockNow } from "../../../lib/time";
+import { mockOptionalEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthDeviceApiActions } from "./helpers/api-bdd-auth-device";
 import {
+  awsVerificationCode,
   createConnectorBddApi,
+  mockAwsExternalCodeProvider,
+  mockCustomConnectorOAuth2Provider,
+  mockOAuthProviderDns,
+  mockGoogleDriveConnectorOAuth,
   mockGitHubConnectorOAuth,
   mockSlackConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
+import { mockNotionConnectorOAuth } from "./helpers/api-bdd-workflows";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
@@ -61,13 +65,17 @@ async function enable(owner: ReturnType<typeof actor>, enabled = true) {
 
 async function connect(
   owner: ApiTestUser,
-  slug: ConnectorAccountProxyBody["connectorSlug"],
+  slug: "github" | "slack" | "notion" | "google-drive",
   userId = 42,
 ) {
   if (slug === "github") {
     mockGitHubConnectorOAuth({ userId, login: "user-" + userId });
-  } else {
+  } else if (slug === "slack") {
     mockSlackConnectorOAuth();
+  } else if (slug === "notion") {
+    mockNotionConnectorOAuth({ botId: randomUUID() });
+  } else {
+    mockGoogleDriveConnectorOAuth();
   }
   const started = await connectors.startOauth(owner, slug, "oauth", {
     intent: "add",
@@ -262,6 +270,10 @@ test("connector-account-proxy-004 rejects destination, credential and decision o
   for (const override of [
     { path: "https://other.example.test/" },
     { path: "//other.example.test" },
+    { base: "https://slack.com/api" },
+    { base: "https://api.github.com/repos" },
+    { base: "https://other.example.test@api.github.com" },
+    { customConnectorId: randomUUID() },
     { path: "/a/%2e%2e/user" },
     { path: "/user#fragment" },
     { path: "/user?access_token=override" },
@@ -427,4 +439,421 @@ test("connector-account-proxy-008 stops a credential echoed across response chun
       body: pulls,
     }),
   ).rejects.toThrow("Provider echoed protected credentials");
+});
+
+test("connector-account-proxy-009 applies the registered private header and API prefix for a manual account", async () => {
+  const owner = actor();
+  const { id } = await connectors.connectManualGrant(
+    owner,
+    "gitlab",
+    "api-token",
+    { accessToken: "selected-gitlab-token" },
+  );
+  await enable(owner);
+  server.use(
+    http.get("https://gitlab.com/api/v4/user", ({ request }) => {
+      expect(request.headers.get("private-token")).toBe(
+        "selected-gitlab-token",
+      );
+      expect(request.headers.has("authorization")).toBeFalsy();
+      return HttpResponse.json({ username: "gitlab-user" });
+    }),
+  );
+  const result = await accept(
+    accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: { connectorSlug: "gitlab", method: "GET", path: "/v4/user" },
+    }),
+    [200],
+  );
+  expect(result.body).toStrictEqual({ username: "gitlab-user" });
+});
+
+test("connector-account-proxy-010 binds a Basic template to the selected account's configured host and variables", async () => {
+  const owner = actor();
+  const { id } = await connectors.connectManualGrant(
+    owner,
+    "jira",
+    "api-token",
+    {
+      email: "owner@example.test",
+      apiToken: "selected-jira-token",
+      domain: "acme.atlassian.net",
+    },
+  );
+  await enable(owner);
+  server.use(
+    http.get("https://acme.atlassian.net/rest/api/3/myself", ({ request }) => {
+      expect(request.headers.get("authorization")).toBe(
+        "Basic " +
+          Buffer.from("owner@example.test:selected-jira-token").toString(
+            "base64",
+          ),
+      );
+      return HttpResponse.json({ active: true });
+    }),
+  );
+  function read(base?: string) {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: {
+        connectorSlug: "jira",
+        method: "GET",
+        path: "/rest/api/3/myself",
+        base,
+      },
+    });
+  }
+  await accept(read("https://other.atlassian.net"), [400]);
+  expect((await accept(read(), [200])).body).toStrictEqual({ active: true });
+});
+
+test("connector-account-proxy-011 checks the exact registered API and permission for multi-base accounts", async () => {
+  const owner = actor();
+  const { id } = await connect(owner, "notion");
+  await enable(owner);
+  const calls: string[] = [];
+  server.use(
+    http.get("https://api.notion.com/v1/blocks/:id", ({ request }) => {
+      expect(request.headers.get("authorization")).toBe(
+        "Bearer notion-access-token",
+      );
+      calls.push(request.url);
+      return HttpResponse.json({ id: "block" });
+    }),
+    http.get("https://files.notion.com/files/:id", ({ request }) => {
+      calls.push(request.url);
+      return HttpResponse.json({ id: "file" });
+    }),
+  );
+  function read(base: string, path: string) {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: { connectorSlug: "notion", method: "GET", path, base },
+    });
+  }
+  await accept(read("https://api.notion.com", "/v1/blocks/1"), [200]);
+  await accept(read("https://files.notion.com", "/files/1"), [200]);
+  await accept(read("https://api.notion.com", "/v1/pages/1"), [403]);
+  await accept(read("https://api.notion.com", "/files/1"), [403]);
+  expect(calls).toStrictEqual([
+    "https://api.notion.com/v1/blocks/1",
+    "https://files.notion.com/files/1",
+  ]);
+});
+
+test("connector-account-proxy-012 denies before refresh and uses the refreshed token for one authorized request", async () => {
+  const owner = actor();
+  const start = now();
+  mockNow(start);
+  mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "proxy-drive-client");
+  mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "test-confidential-secret");
+  const { id } = await connect(owner, "google-drive");
+  await enable(owner);
+  const target = { kind: "builtin", connectorSlug: "google-drive" } as const;
+  const provider = mockGoogleDriveConnectorOAuth({
+    refreshOutcome: { type: "ok", accessToken: "refreshed-provider-token" },
+  });
+  const calls: string[] = [];
+  server.use(
+    http.get("https://www.googleapis.com/drive/v3/files", ({ request }) => {
+      calls.push(request.headers.get("authorization") ?? "");
+      return HttpResponse.json({ files: [] });
+    }),
+  );
+  function read() {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: { connectorSlug: "google-drive", path: "/v3/files", method: "GET" },
+    });
+  }
+  mockNow(start + 3550 * 1000);
+  await access.applyPermissions(owner, {
+    target,
+    mode: "replace",
+    grants: [{ permission: "__unknown__", action: "deny" }],
+  });
+  await accept(read(), [403]);
+  expect(provider.refreshBodies).toHaveLength(0);
+  await access.applyPermissions(owner, { target, mode: "replace", grants: [] });
+  await accept(read(), [200]);
+  expect(provider.refreshBodies).toHaveLength(1);
+  expect(calls).toStrictEqual(["Bearer refreshed-provider-token"]);
+});
+
+test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
+  const owner = actor();
+  const base = "https://search.example.test/search";
+  context.mocks.dns.resolve4.mockResolvedValue(["93.184.216.34"]);
+  context.mocks.dns.resolve6.mockResolvedValue([]);
+  const custom = await connectors.createCustomConnector(owner, {
+    kind: "http",
+    slug: "_proxy-" + randomUUID(),
+    displayName: "Search",
+    authMode: "manual",
+    fields: [
+      { key: "secret", label: "Provider key", kind: "secret", required: true },
+    ],
+    headerInjections: [],
+    queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
+    prefixTemplates: [base + "/"],
+  });
+  await connectors.setCustomConnectorValues(owner, custom.id, [
+    { key: "secret", kind: "secret", value: "custom-provider-key" },
+  ]);
+  const [account] = await connectors.listCustomConnectorAccounts(
+    owner,
+    custom.id,
+  );
+  if (!account) {
+    throw new Error("Expected a custom connection");
+  }
+  await enable(owner);
+  const calls: string[] = [];
+  server.use(
+    http.get(base + "/find", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      expect(params.getAll("api_key")).toStrictEqual(["custom-provider-key"]);
+      calls.push(params.get("q") ?? "");
+      return HttpResponse.json({ matches: [] });
+    }),
+  );
+  const selected = account.id;
+  function read(path: string, connectionId = selected) {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId },
+      body: { customConnectorId: custom.id, method: "GET", path },
+    });
+  }
+  await accept(read("/find?q=test", randomUUID()), [404]);
+  await accept(read("/find?api_key=override"), [400]);
+  context.mocks.dns.resolve4.mockResolvedValueOnce(["127.0.0.1"]);
+  await accept(read("/find?q=test"), [403]);
+  await accept(read("/find?q=test"), [200]);
+  await access.applyPermissions(owner, {
+    target: { kind: "custom", customConnectorId: custom.id },
+    mode: "replace",
+    grants: [{ permission: "__unknown__", action: "deny" }],
+  });
+  await accept(read("/find?q=test"), [403]);
+  expect(calls).toStrictEqual(["test"]);
+});
+
+test("connector-account-proxy-014 signs the allowed AWS operation and rejects a subsequent permission change", async () => {
+  const owner = actor();
+  mockAwsExternalCodeProvider();
+  const session = await connectors.startExternalCode(owner, "aws", "cli");
+  await connectors.requestExternalCodeComplete(
+    owner,
+    "aws",
+    {
+      sessionId: session.sessionId,
+      sessionToken: session.sessionToken,
+      code: awsVerificationCode(session.authorizationUrl),
+    },
+    [200],
+  );
+  const { id } = await connectors.readDefaultBuiltinAccount(owner, "aws");
+  await enable(owner);
+  const base = "https://sts.us-east-1.amazonaws.com";
+  let calls = 0;
+  server.use(
+    http.post(base + "/", ({ request }) => {
+      expect(request.headers.get("authorization")).toContain(
+        "/us-east-1/sts/aws4_request",
+      );
+      expect(request.headers.has("x-amz-security-token")).toBeTruthy();
+      expect(new URL(request.url).searchParams.get("Action")).toBe(
+        "GetCallerIdentity",
+      );
+      calls++;
+      return HttpResponse.json({ account: "selected" });
+    }),
+  );
+  function send() {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: {
+        connectorSlug: "aws",
+        base,
+        path: "/?Action=GetCallerIdentity&Version=2011-06-15",
+        method: "POST",
+      },
+    });
+  }
+  await accept(send(), [200]);
+  await access.applyPermissions(owner, {
+    target: { kind: "builtin", connectorSlug: "aws" },
+    mode: "replace",
+    grants: ["sts:get-caller-identity", "sts:get-caller-identity-alias"].map(
+      (permission) => {
+        return { permission, action: "deny" as const };
+      },
+    ),
+  });
+  await accept(send(), [403]);
+  expect(calls).toBe(1);
+});
+
+test("connector-account-proxy-015 applies the selected API's path authentication and preserves repeated query keys", async () => {
+  const owner = actor();
+  const { id } = await connectors.connectManualGrant(
+    owner,
+    "test-subdomain",
+    "api-token",
+    { apiToken: "catalog-token", email: "bot@example.test", subdomain: "bot" },
+  );
+  await enable(owner);
+  const base = "https://bots.example.test";
+  server.use(
+    http.get(base + "/botcatalog-token/items", ({ request }) => {
+      expect(request.headers.has("authorization")).toBeFalsy();
+      expect(new URL(request.url).searchParams.getAll("tag")).toStrictEqual([
+        "one",
+        "two",
+      ]);
+      return HttpResponse.json({ items: ["first"] });
+    }),
+  );
+  const result = await accept(
+    accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: {
+        connectorSlug: "test-subdomain",
+        base,
+        method: "GET",
+        path: "/items?tag=one&tag=two",
+      },
+    }),
+    [200],
+  );
+  expect(result.body).toStrictEqual({ items: ["first"] });
+});
+
+test("connector-account-proxy-016 refuses an MCP-only account with no HTTP permission", async () => {
+  const owner = actor();
+  const { id } = await connectors.connectManualGrant(
+    owner,
+    "manual-mcp",
+    "api-token",
+    { apiKey: "manual-mcp-secret" },
+  );
+  await enable(owner);
+  let called = false;
+  server.use(
+    http.post("https://manual-mcp.example.test/*", () => {
+      called = true;
+      return HttpResponse.json({});
+    }),
+  );
+  await accept(
+    accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: { connectorSlug: "manual-mcp", method: "POST", path: "/" },
+    }),
+    [403],
+  );
+  expect(called).toBeFalsy();
+});
+
+test("connector-account-proxy-017 rechecks a custom grant that expires during OAuth refresh", async () => {
+  const owner = actor();
+  const start = now();
+  mockNow(start);
+  const base = "https://relay.example.test/api";
+  mockOAuthProviderDns(context, [base]);
+  const provider = mockCustomConnectorOAuth2Provider(context, {
+    initialExpiresIn: 3600,
+    refreshResponse: () => {
+      mockNow(start + 3_600_000);
+      return HttpResponse.json({
+        access_token: "rotated-token",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    },
+  });
+  const custom = await connectors.createCustomConnector(owner, {
+    displayName: "OAuth relay",
+    prefixTemplates: [base + "/"],
+    fields: [],
+    headerInjections: [
+      { name: "Authorization", valueTemplate: "Bearer {{oauth.access_token}}" },
+    ],
+    queryInjections: [],
+    permissionBundleRef: "builtin:slack@1",
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "relay-client",
+      authorizationUrl: provider.authorizationUrl,
+      tokenUrl: provider.tokenUrl,
+      tokenEndpointAuthMethod: "none",
+      pkceMethod: "S256",
+      scopes: ["chat.write"],
+      authorizationParams: {},
+    },
+  });
+  const url = await connectors.startCustomConnectorOAuth2(owner, custom.id);
+  const state = new URL(url).searchParams.get("state");
+  if (!state) {
+    throw new Error("Missing OAuth state");
+  }
+  const completed =
+    await connectors.completeCustomConnectorOAuth2CallbackResult({
+      code: "relay-code",
+      state,
+    });
+  expect(completed.body.status).toBe("success");
+  const [account] = await connectors.listCustomConnectorAccounts(
+    owner,
+    custom.id,
+  );
+  if (!account) {
+    throw new Error("Expected a custom OAuth connection");
+  }
+  await enable(owner);
+  const calls: string[] = [];
+  server.use(
+    http.post(base + "/chat.postMessage", ({ request }) => {
+      calls.push(request.headers.get("authorization") ?? "");
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  const connectionId = account.id;
+  function send() {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId },
+      body: {
+        customConnectorId: custom.id,
+        method: "POST",
+        path: "/chat.postMessage",
+        body: write.body,
+      },
+    });
+  }
+  function grant() {
+    return access.applyPermissions(owner, {
+      target: { kind: "custom", customConnectorId: custom.id },
+      mode: "replace",
+      grants: [{ permission: "chat:write", action: "allow", expiresIn: "1h" }],
+    });
+  }
+  await grant();
+  mockNow(start + 3_599_999);
+  await accept(send(), [403]);
+  expect(provider.tokenBodies).toHaveLength(2);
+  expect(calls).toStrictEqual([]);
+  await grant();
+  await accept(send(), [200]);
+  expect(calls).toStrictEqual(["Bearer rotated-token"]);
 });

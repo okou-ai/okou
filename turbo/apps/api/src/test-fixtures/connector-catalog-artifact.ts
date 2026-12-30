@@ -2727,6 +2727,13 @@ const connectors = [
         },
         permissions: [],
       },
+      {
+        base: "https://bots.example.test",
+        auth: {
+          base: `https://bots.example.test/bot${secretTemplate("SUBDOMAIN_TEST_API_TOKEN")}`,
+        },
+        permissions: [],
+      },
     ]),
   }),
   connector({
