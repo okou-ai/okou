@@ -1,7 +1,7 @@
 import { command, computed } from "ccstate";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { detachedNavigateTo$, updatePanelParams$ } from "../route.ts";
+import { detachedNavigateTo$, navigatePanel$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
 import {
@@ -39,6 +39,6 @@ export const loadRightThread$ = command(
       return;
     }
 
-    set(updatePanelParams$, panelParams({ type: "chat", threadId }));
+    set(navigatePanel$, panelParams({ type: "chat", threadId }));
   },
 );

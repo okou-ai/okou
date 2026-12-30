@@ -24,16 +24,6 @@ import {
 
 export const standaloneResources = createResourceMonitor("standalone");
 
-export const revealSession$ = onRef(
-  command((_context, button: HTMLButtonElement, signal: AbortSignal) => {
-    const reveal = () => {
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
-    };
-    reveal();
-    window.addEventListener("resize", reveal, { signal });
-  }),
-);
-
 interface TerminalLink {
   url: URL;
   x: number;

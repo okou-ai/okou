@@ -17,7 +17,7 @@ import { uuid } from "zod";
 import {
   searchParams$,
   panelRouteParams$,
-  replacePanelParams$,
+  updatePanelSearchParams$,
   replaceSearchParams$,
 } from "./route.ts";
 
@@ -70,7 +70,7 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
     } else {
       params.delete(sessionKey);
     }
-    set(sidebar ? replacePanelParams$ : replaceSearchParams$, params);
+    set(sidebar ? updatePanelSearchParams$ : replaceSearchParams$, params);
   });
   const terminalAction$ = command(({ get, set }, action: Action) => {
     const view = get(view$);

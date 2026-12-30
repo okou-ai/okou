@@ -27,11 +27,7 @@ import {
   type DeferredPromise,
 } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
-import {
-  panelRouteParams$,
-  updatePanelParams$,
-  searchParams$,
-} from "./route.ts";
+import { panelRouteParams$, navigatePanel$, searchParams$ } from "./route.ts";
 
 type Host = {
   id: string;
@@ -304,7 +300,7 @@ export type HomeDirectory = NonNullable<
 export const openCatalogSession$ = command(({ set }, row: HostRow) => {
   if (!row.renewing) {
     set(
-      updatePanelParams$,
+      navigatePanel$,
       new URLSearchParams({
         pnl_type: "agent",
         pnl_connectionId: row.host,

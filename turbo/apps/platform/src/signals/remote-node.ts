@@ -5,12 +5,11 @@ import {
   panelParams,
   panelSession$,
 } from "./chat-page/panel-location.ts";
+import { isNodeTab, type NodeTab } from "./panel-routes.ts";
 import {
-  isNodeTab,
-  type NodeTab,
   panelSearchParams$,
-  updatePanelParams$,
-  replacePanelParams$,
+  navigatePanel$,
+  updatePanelSearchParams$,
   updateSearchParams$,
 } from "./route.ts";
 import { command, computed, state } from "ccstate";
@@ -63,7 +62,7 @@ const selectProject$ = command(({ get, set }, id: string | null) => {
   } else {
     params.delete("pnl_projectId");
   }
-  set(replacePanelParams$, params);
+  set(updatePanelSearchParams$, params);
 });
 const cwd$ = computed((get) => {
   return get(project$)?.path ?? undefined;
@@ -81,7 +80,7 @@ const switchDevice$ = command(({ get, set }, connectionId: string) => {
   // Preserve the panel context, but never carry a project, file or session across hosts.
   const params = get(panelSearchParams$);
   set(
-    updatePanelParams$,
+    navigatePanel$,
     panelParams({
       type: "dashboard",
       connectionId,
@@ -100,7 +99,7 @@ function createNodePanel() {
     }
     const params = new URLSearchParams(get(panelSearchParams$));
     params.set("pnl_type", tab);
-    set(replacePanelParams$, params);
+    set(updatePanelSearchParams$, params);
   });
   const desktopOpen$ = state(false);
   const dashboard = createResourceMonitor("sidebar");

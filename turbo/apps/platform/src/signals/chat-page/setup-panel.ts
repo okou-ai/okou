@@ -1,12 +1,10 @@
+import { isPanel } from "../panel-routes.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import {
   panelCollapsed$,
-  panelOwnerKeys,
   panelStartOpen$,
-  isPanel,
   panelSession$,
-  setPanelSession$,
 } from "./panel-location.ts";
 import {
   imageLocation$,
@@ -16,17 +14,17 @@ import {
 import { libraryArtifactId$ } from "../artifacts-page/artifact-location.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { setupBrowserPanel$ } from "./browser-panel.ts";
-import { command, computed } from "ccstate";
-import { authenticatedSessionKey$ } from "../auth.ts";
+import { command, computed, state } from "ccstate";
+
 import {
   clearToolPanel$,
   hasToolLocation$,
   setupToolPanel$,
 } from "./tool-panel.ts";
-import { isNodeTab, panelSearchParams$ } from "../route.ts";
+import { panelRouter, panelSearchParams$ } from "../route.ts";
 import { syncGitPanel$, folderKey } from "../projects/project-git.ts";
 import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
-import { detach, Reason, resetSignal } from "../utils.ts";
+import { detach, Reason } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import {
   clearPanelThread$,
@@ -78,22 +76,13 @@ const currentPanel$ = computed((get) => {
       ? { connectionId: project.connectionId, path: project.path }
       : null;
   const threadId = params.get("pnl_threadId");
-  const kind = isNodeTab(id) ? "node" : id;
-  const key = JSON.stringify([
-    get(authenticatedSessionKey$),
-    kind,
-    ...panelOwnerKeys[id].map((name) => {
-      return params.get("pnl_" + name);
-    }),
-  ]);
-  return { id, kind, key, folder, threadId };
+  return { id, kind: get(panelRouter.type$), folder, threadId };
 });
 
-const resetPanelSignal$ = resetSignal();
-export const stopPanel$ = command(({ get, set }) => {
-  if (get(panelSession$)) {
-    set(resetPanelSignal$);
-  }
+const selection$ = state<string | null>(null);
+export const stopPanel$ = command(({ set }) => {
+  set(panelRouter.stop$);
+  set(selection$, null);
   set(clearPanelThread$);
   set(clearToolPanel$);
 });
@@ -188,28 +177,25 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     }
     return;
   }
-  const { key, id } = panel;
+  const { id } = panel;
   if (get(panelCollapsed$)) {
     set(releaseHiddenDesktop$);
   }
-  const changed = previous?.key !== key;
-  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
+  const { changed, signal } = set(panelRouter.setup$, parent);
+  const previousSelection = get(selection$);
   const selection = get(panelSelection$);
   if (panel.kind === "node") {
-    set(syncNodePanel$, previous?.selection !== selection, signal);
+    set(syncNodePanel$, changed || previousSelection !== selection, signal);
   }
-  if (!changed && previous.selection === selection) {
+  if (!changed && previousSelection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
     const thread = get(currentRightThread$);
     if (thread && !get(panelCollapsed$)) {
-      detach(
-        set(thread.markThreadReadIfNeeded$, previous.signal),
-        Reason.Daemon,
-      );
+      detach(set(thread.markThreadReadIfNeeded$, signal), Reason.Daemon);
     }
     return;
   }
-  set(setPanelSession$, { key, signal, selection });
+  set(selection$, selection);
   if (changed) {
     const libraryId = get(libraryArtifactId$);
     signal.addEventListener(
@@ -218,7 +204,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
         if (get(panelSession$)?.signal !== signal) {
           return;
         }
-        set(setPanelSession$, null);
+
         if (libraryId) {
           // The panel is already aborting. Its workspace owns the reveal.
           set(artifactCatalogSidebar.close$, parent);

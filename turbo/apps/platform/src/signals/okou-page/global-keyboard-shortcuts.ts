@@ -9,7 +9,7 @@ import {
 import {
   sidebarSection$,
   togglePanelPin$,
-  replaceSidebarSection$,
+  navigateSidebar$,
   detachedNavigateTo$,
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
@@ -69,7 +69,7 @@ export const setupChatListShortcut$ = command(
     for (const [index, section] of sidebarSections.entries()) {
       const { alt, desktop } = sidebarSectionShortcuts(index);
       const run = () => {
-        set(replaceSidebarSection$, section);
+        set(navigateSidebar$, section);
         set(showChatSidebar$, signal);
       };
       sectionBindings[alt] = { shouldHandle: canSwitch, run };
