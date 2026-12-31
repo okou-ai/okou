@@ -2,7 +2,6 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { command, computed } from "ccstate";
 import { integrationsTelegramDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
 import { integrationsTelegramContract } from "@okouai/api-contracts/contracts/integrations-telegram";
-import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 
 import { telegramAuthCallbackV2Response } from "../../lib/telegram-auth-callback";
 import { inferMimetype } from "../../lib/mimetype";
@@ -124,9 +123,6 @@ const getIntegrationTelegramLinkStatusInner$ = computed(async (get) => {
       orgId: auth.orgId,
       userId: auth.userId,
       botId: query.botId,
-      origin: query.origin,
-      source: query.source,
-      clientRequestId: get(request$).header(CLIENT_REQUEST_ID_HEADER),
     }),
   );
 });

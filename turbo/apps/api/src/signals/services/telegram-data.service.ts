@@ -97,9 +97,6 @@ export function telegramIntegrationLinkStatus(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly botId?: string;
-  readonly origin?: string;
-  readonly source?: "onboarding" | "works" | "connect_page";
-  readonly clientRequestId?: string;
 }): Computed<Promise<TelegramLinkStatusResult>> {
   return computed(async (get): Promise<TelegramLinkStatusResult> => {
     const telegramLoginOrigin = new URL(env("APP_URL")).origin;
