@@ -15,38 +15,10 @@ pub use native::WorkspaceFileIndex;
 pub mod provider;
 mod rules;
 
-// A developer's core.excludesFile can hide fixture files or prevent cache
-// retention. Run the same test with its own Git settings and a clean HOME.
-#[cfg(test)]
-#[cfg(not(target_os = "android"))]
-pub(super) fn search_test_home() -> Option<PathBuf> {
-    const CHILD: &str = "OKOU_NODE_UPLOAD_SEARCH_HOME";
-    if let Some(home) = std::env::var_os(CHILD) {
-        std::fs::create_dir(&home).unwrap();
-        return Some(home.into());
-    }
-
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    let test = std::thread::current();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test.name().unwrap()])
-        .env(CHILD, &home)
-        .env("HOME", &home)
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("GIT_CONFIG_GLOBAL")
-        .env("GIT_CONFIG_SYSTEM", tmp.path().join("system.gitconfig"))
-        .status()
-        .unwrap();
-    assert!(status.success());
-    assert!(home.is_dir(), "the child must run the selected test");
-    None
-}
-
 #[cfg(test)]
 #[cfg(not(target_os = "android"))]
 pub(super) fn search_test_dir() -> Option<tempfile::TempDir> {
-    search_test_home()?;
+    okou_node_test_support::search_test_home().unwrap()?;
     Some(tempfile::tempdir().unwrap())
 }
 

@@ -1337,7 +1337,7 @@ mod tests {
 
     #[tokio::test]
     async fn uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches() {
-        let Some(home) = crate::node::fs_search::search_test_home() else {
+        let Some(home) = okou_node_test_support::search_test_home().unwrap() else {
             return;
         };
         fs::write(
