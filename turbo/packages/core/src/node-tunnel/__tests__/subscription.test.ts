@@ -64,14 +64,19 @@ it("distinguishes publisher shutdown from cancellation and resource failures", a
 });
 
 it.each([
-  { cause: "timeout", closed: false },
-  { cause: "timeout", closed: true },
-  { cause: "node_shutdown", closed: false },
-])(
-  "classifies a resource read rejected with $cause and owner closed = $closed",
-  async ({ cause, closed }) => {
+  ["svc:agent:context", "first_chunk", "timeout", false],
+  ["svc:resources", "first_chunk", "timeout", false],
+  ["svc:resources", "first_chunk", "timeout", true],
+  ["svc:resources", "first_chunk", "node_shutdown", false],
+  ["svc:resources", "streaming", "timeout", false],
+] as const)(
+  "classifies %s read during %s with %s and owner closed = %s",
+  async (service, phase, cause, closed) => {
     const owner = new AbortController();
     const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (phase === "streaming") controller.enqueue(Uint8Array.of(1));
+      },
       pull(controller) {
         if (closed) {
           owner.abort();
@@ -79,13 +84,14 @@ it.each([
         controller.error(`iroh-wasm stream read error: ${cause}`);
       },
     });
-    const subscription = createNodeSubscription("svc:resources", owner.signal);
+    const subscription = createNodeSubscription(service, owner.signal);
     const chunks = subscription.read(body);
+    if (phase === "streaming") await chunks.next();
     await expect(chunks.next()).rejects.toMatchObject({
       name: closed ? "AbortError" : "NodeSubscriptionError",
       diagnostics: {
-        service: "svc:resources",
-        phase: "first_chunk",
+        service,
+        phase,
         owner_closed: closed,
         read_cause: cause,
       },

@@ -75,7 +75,7 @@ public final class NativeDesktop: NSObject {
         environment: identifier == "ai.okou.desktop" ? "production" : "development",
         cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
           .appendingPathComponent(identifier).appendingPathComponent("sentry-desktop-main"),
-        tags: ["readOnlyVolume": String(readOnlyVolume)], appActive: NSApp.isActive)
+        tags: ["readOnlyVolume": String(readOnlyVolume)])
     }
     var phase = DesktopStartupPhase.configuration
     do {
@@ -107,10 +107,9 @@ public final class NativeDesktop: NSObject {
       self.controller = controller
       phase = .updater
       try controller.start()
-      for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-        NotificationCenter.default.addObserver(
-          self, selector: #selector(activationChanged), name: name, object: NSApp)
-      }
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(applicationDidBecomeActive),
+        name: NSApplication.didBecomeActiveNotification, object: NSApp)
     } catch {
       if diagnosticRun { exit(EXIT_FAILURE) }
       // Diagnostic runs return before taking the profile lock.
@@ -130,10 +129,8 @@ public final class NativeDesktop: NSObject {
     }
   }
 
-  @objc private func activationChanged(_ notification: Notification) {
-    let active = notification.name == NSApplication.didBecomeActiveNotification
-    DesktopTelemetry.hangs?.setActive(active)
-    if active { controller?.activate() }
+  @objc private func applicationDidBecomeActive(_ notification: Notification) {
+    controller?.activate()
   }
 
   private func smokeTest(configuration: DesktopConfiguration) throws {

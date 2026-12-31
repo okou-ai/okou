@@ -1606,9 +1606,12 @@ retains its meaning even if its code or message matches a transport close.
 After handoff, the publisher can disappear while Web opens the Context
 stream or writes the initial request. Only the exact QUIC application closes
 `(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
-at this stage. Web pauses live updates until the next demand. The same
-two closes during snapshot reads also pause updates quietly. Other
-connection losses remain reportable.
+at this stage. These closes also pause updates quietly during snapshot reads.
+
+After the first body chunk, a QUIC read timeout likewise pauses updates
+without an error report. In each case Web clears stale live statistics and
+waits for the next demand to reconnect. Timeouts before the first chunk
+and other unexpected connection losses remain reportable.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

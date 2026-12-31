@@ -56,6 +56,7 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  SubscriptionUsageReminder = "subscriptionUsageReminder",
   ChatForms = "chatForms",
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",

@@ -378,6 +378,7 @@ type Resource =
       type: "artifact" | "sharedThread";
       artifactId: string;
       artifactSource?: "favorite";
+      previewKind?: "image";
     };
 
 export const openDirectoryResource$ = command(

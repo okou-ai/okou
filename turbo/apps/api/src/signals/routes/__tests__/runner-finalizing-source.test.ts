@@ -12,7 +12,6 @@ import {
   type HeldSandboxState,
 } from "@okouai/api-contracts/contracts/runners";
 import {
-  webhookClerkContract,
   webhookCompleteContract,
   webhookEventsContract,
 } from "@okouai/api-contracts/contracts/webhooks";
@@ -34,7 +33,6 @@ import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   makeCodexAuthJson,
@@ -42,6 +40,7 @@ import {
 } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -95,10 +94,6 @@ const runs = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
 const routeMocks = createRouteMocks(context);
 
-const webhooksClerkApi = setupApp({
-  context,
-  routes: webhooksClerkRoutes,
-})(webhookClerkContract);
 const personalModelProvidersApi = setupApp({
   context,
   routes: meModelProvidersUpsertRoutes,
@@ -453,15 +448,10 @@ async function setupTerminalPredecessor(
   const tracker = createRunTracker();
 
   const actor = bdd.user();
-  if (!actor.orgId) {
-    throw new Error("Expected a workspace actor");
-  }
-  const orgId = actor.orgId;
   const group = `vm0/bdd-${randomUUID().slice(0, 8)}`;
 
   initRuntimeMocks();
   mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
   mockClaudeCodeTokenEndpoint();
   signIn(actor);
 
@@ -472,21 +462,7 @@ async function setupTerminalPredecessor(
       heartbeatGeneration: 7,
       disposition,
     }),
-    (async () => {
-      context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
-        id: orgId,
-        createdBy: actor.userId,
-        maxAllowedMemberships: 3,
-      });
-      context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
-        type: "organization.created",
-        data: { id: orgId, created_by: actor.userId, created_at: clock },
-      });
-      await accept(
-        webhooksClerkApi.post({ body: "{}", extraHeaders: {} }),
-        [200],
-      );
-    })(),
+    deliverOrganizationCreated(context, actor, clock),
     accept(
       personalModelProvidersApi.upsert({
         headers: SESSION_HEADERS,

@@ -406,15 +406,8 @@ process below.
 
 ### Error diagnostics
 
-Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
-records the last known AppKit activation state, the current Sparkle phase and
-seconds since the last observed wake, if any. While a main-queue request is
-still pending, a utility queue takes up to three earlier snapshots. Only the
-last 32 main-thread frames per sample are retained as image names and offsets.
-Use the event's matching binary UUIDs when resolving those offsets. Compare the
-samples with the watchdog stack before attributing the delay to a single call.
-The sample delay measures time since the queue request, not the duration of
-the function at the top of the stack.
+Desktop disables Sentry App Hang tracking on macOS. Crash reporting, uncaught
+Objective-C exception reporting and explicit error events remain enabled.
 
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,

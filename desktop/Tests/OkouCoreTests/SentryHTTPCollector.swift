@@ -102,25 +102,6 @@ final class SentryHTTPCollector {
     }
   }
 
-  // Hold the main queue until the real watchdog has reported to the local server.
-  // An XCTest wait would pump the main run loop and prevent the stall.
-  func blockMainQueueUntilEvent() throws {
-    let directory = self.directory
-    let descriptor = open(directory.path, O_EVTONLY | O_CLOEXEC)
-    guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
-    let receipt = DispatchSemaphore(value: 0)
-    let watcher = DispatchSource.makeFileSystemObjectSource(
-      fileDescriptor: descriptor, eventMask: .write, queue: .global())
-    watcher.setCancelHandler { @Sendable in Darwin.close(descriptor) }
-    watcher.setEventHandler { @Sendable in
-      let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
-      if names?.contains(where: { $0.hasSuffix(".json") }) == true { receipt.signal() }
-    }
-    watcher.activate()
-    defer { watcher.cancel() }
-    XCTAssertEqual(receipt.wait(timeout: .now() + 15), .success)
-  }
-
   func events(expectedCount: Int, file: StaticString = #filePath, line: UInt = #line)
     async throws -> [JSONValue]
   {

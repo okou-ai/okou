@@ -58,8 +58,8 @@ class NativeChatListTest {
                 app.chatCache
                     .open(identity) { true }
                     .use { cache ->
-                        assertTrue(
-                            cache.save(
+                        assertNotNull(
+                            cache.saveWithEpoch(
                                 ChatCheckpoint(
                                     ChatArchive(emptyList()),
                                     ChatCursor(),
@@ -69,8 +69,8 @@ class NativeChatListTest {
                                 now,
                             ),
                         )
-                        assertTrue(
-                            cache.saveProjects(
+                        assertNotNull(
+                            cache.saveProjectsWithEpoch(
                                 ProjectCheckpoint(ProjectArchive(listOf(project), null, 0L)),
                                 now,
                             ),

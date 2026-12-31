@@ -24,7 +24,7 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
     protected fun createChatModels(
         wallMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceChatModels = compose.runOnUiThread {
-        val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
+        val storage = testChatCacheStore(temporary.newFolder())
         cache = storage
         owners
             .workspaceChats(

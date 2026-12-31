@@ -13,7 +13,8 @@ import org.junit.Test
 
 class CodexResetCardTest {
     private val account = resettableCodexSubscription("personal")
-    private val ready = Entry(Phase.Ready, account)
+    private val ready = Entry().refreshed(account)
+    private val review = requireNotNull(ready.readyReview)
 
     @Test
     fun ineligibleAccountsExplainWhyAndCannotSpendACredit() {
@@ -22,12 +23,13 @@ class CodexResetCardTest {
             label: Int,
             tone: ConversationNoteTone = ConversationNoteTone.Muted,
         ) {
-            val entry = ready.copy(account = current)
+            val entry = ready.refreshed(current)
             assertEquals(label, entry.cardNote?.labelRes)
             assertEquals(tone, entry.cardNote?.tone)
+            assertTrue(entry.cardEnabled)
             assertNull(entry.cardAction)
-            assertNull(entry.reviewableAccount)
-            assertFalse(entry.canConfirm(account))
+            assertNull(entry.review)
+            assertFalse(entry.canConfirm(review))
         }
 
         checkBlocked(
@@ -57,56 +59,65 @@ class CodexResetCardTest {
     fun confirmationRequiresTheReviewedIdentityAndCurrentEligibility() {
         assertNull(ready.cardNote)
         assertEquals(ResetCardAction.Reset, ready.cardAction)
-        assertEquals(account, ready.reviewableAccount)
-        assertFalse(ready.busy)
-        assertTrue(ready.canConfirm(account))
+        assertEquals(account.visibleName, review.visibleName)
+        assertTrue(ready.cardEnabled)
+        assertTrue(ready.canConfirm(review))
         assertTrue(
-            ready.copy(account = account.copy(subscriptionResetCredits = 2)).canConfirm(account),
+            ready.refreshed(account.copy(subscriptionResetCredits = 2)).canConfirm(review),
         )
-        assertFalse(ready.canConfirm(account.copy(id = "other")))
-        assertFalse(ready.canConfirm(account.copy(accountEmail = "other@example.test")))
+        assertFalse(ready.refreshed(account.copy(id = "other")).canConfirm(review))
+        val renamed = ready.refreshed(account.copy(accountEmail = "other@example.test"))
+        assertFalse(renamed.canConfirm(review))
+        assertEquals("other@example.test", renamed.readyReview?.visibleName)
     }
 
     @Test
     fun refreshAndReadFailureKeepTheActionVisibleOnlyForPreviouslyEligibleAccounts() {
         val initial = Entry()
-        assertTrue(initial.busy)
+        assertTrue(initial.cardLoading)
+        assertFalse(initial.cardEnabled)
         assertNull(initial.cardNote)
         assertNull(initial.cardAction)
         val refreshing = ready.copy(phase = Phase.Reading)
-        assertTrue(refreshing.busy)
+        assertFalse(refreshing.cardLoading)
+        assertTrue(refreshing.cardEnabled)
         assertEquals(ResetCardAction.Reset, refreshing.cardAction)
-        assertFalse(refreshing.canConfirm(account))
-        val exhausted = refreshing.copy(account = account.copy(subscriptionResetCredits = 0))
+        assertEquals(review, refreshing.review)
+        assertFalse(refreshing.canConfirm(review))
+        val exhausted =
+            ready.refreshed(account.copy(subscriptionResetCredits = 0)).copy(phase = Phase.Reading)
         assertEquals(R.string.conversation_reset_no_credit, exhausted.cardNote?.labelRes)
         assertNull(exhausted.cardAction)
 
         val failed = ready.copy(phase = Phase.ReadFailed)
-        assertFalse(failed.busy)
+        assertTrue(failed.cardEnabled)
         assertEquals(CardsR.string.conversation_action_check_failed, failed.cardNote?.labelRes)
         assertEquals(ResetCardAction.Reset, failed.cardAction)
-        assertFalse(failed.canConfirm(account))
+        assertEquals(review, failed.review)
+        assertFalse(failed.canConfirm(review))
         assertNull(failed.copy(account = null).cardAction)
         val unavailable = Entry(Phase.Unavailable, removed = true)
+        assertFalse(unavailable.cardEnabled)
         assertNull(unavailable.cardNote)
         assertNull(unavailable.cardAction)
-        assertFalse(unavailable.canConfirm(account))
+        assertFalse(unavailable.canConfirm(review))
     }
 
     @Test
     fun uncertainResetOffersOnlyTheOriginalRequestAndRetainsItsPendingLabel() {
         val applying = ready.copy(phase = Phase.Applying)
-        assertTrue(applying.busy)
-        assertFalse(applying.canConfirm(account))
+        assertTrue(applying.cardEnabled)
+        assertFalse(applying.canConfirm(review))
         assertEquals(R.string.conversation_reset_applying, applying.cardAction?.pendingLabel)
         val uncertain = ready.copy(phase = Phase.RetryApply)
+        assertTrue(uncertain.cardEnabled)
         assertEquals(R.string.recovery_reset_unknown, uncertain.cardNote?.labelRes)
         assertEquals(ResetCardAction.Retry, uncertain.cardAction)
-        assertFalse(uncertain.canConfirm(account))
+        assertFalse(uncertain.canConfirm(review))
         val checking = applying.copy(retryingApply = true)
         assertEquals(R.string.recovery_checking_reset, checking.cardAction?.pendingLabel)
-        assertTrue(checking.busy)
-        assertFalse(checking.canConfirm(account))
+        assertTrue(checking.cardEnabled)
+        assertFalse(checking.canConfirm(review))
     }
 
     @Test
@@ -117,11 +128,12 @@ class CodexResetCardTest {
             tone: ConversationNoteTone = ConversationNoteTone.Muted,
         ) {
             val done = ready.copy(phase = Phase.ResetDone, outcome = outcome)
+            assertTrue(done.cardEnabled)
             assertEquals(label, done.cardNote?.labelRes)
             assertEquals(tone, done.cardNote?.tone)
             assertEquals(done.cardNote, done.copy(account = null, removed = true).cardNote)
             assertNull(done.cardAction)
-            assertFalse(done.canConfirm(account))
+            assertFalse(done.canConfirm(review))
         }
 
         checkResult(

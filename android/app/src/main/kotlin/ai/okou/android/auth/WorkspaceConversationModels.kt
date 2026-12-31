@@ -61,7 +61,7 @@ internal fun ViewModelStore.workspaceRuns(
     }
     val recovery = workspaceModel {
         AssistantRecoveryModel(
-            owner,
+            owner.settings,
             history,
             controls,
             authorized,

@@ -6,7 +6,6 @@ import ai.okou.android.*
 import ai.okou.android.chat.RunControlPhase as Phase
 import ai.okou.android.errorResponse
 import androidx.lifecycle.*
-import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
@@ -114,8 +113,7 @@ internal class RunControlsModelTest : AppFilesFixture() {
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         withTestMain(dispatcher) {
-            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-            ChatCacheStore(context, temporary.newFolder(), dispatcher).useCache { cache ->
+            testChatCacheStore(temporary.newFolder(), dispatcher).useCache { cache ->
                 ChatListApiFixture().use { api ->
                     api.setHistoryEvents(CHAT_PERSONAL, initial)
                     val workspace = Workspace(api, cache, dispatcher)
