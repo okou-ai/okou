@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.CustomBlock
 import org.commonmark.node.Document
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
@@ -52,11 +53,41 @@ private class DisclosureLine(
     var nestedInlines: Paragraph? = null
 }
 
-// Leave fenced code, lists and the rest of the body to their normal block parsers.
-internal object DisclosureBlockFactory : BlockParserFactory {
+// End the paragraph without consuming any of the new line. CommonMark tries block
+// starts again inside a container. This one accepts no children and leaves no node.
+private class ParagraphBoundary : AbstractBlockParser() {
+    private val marker = object : CustomBlock() {}
+
+    override fun getBlock() = marker
+
+    override fun isContainer() = true
+
+    override fun tryContinue(state: ParserState): BlockContinue? = BlockContinue.none()
+
+    override fun closeBlock() = marker.unlink()
+}
+
+// One instance per document. Only CommonMark knows which lines can start blocks.
+internal class DisclosureBlockFactory : BlockParserFactory {
+    private val candidates = mutableSetOf<Int>()
+    private val boundaries = mutableSetOf<Int>()
+
+    val needsReparse: Boolean
+        get() = boundaries.isNotEmpty()
+
+    fun startBlockAt(line: Int) {
+        if (line in candidates) boundaries.add(line)
+    }
+
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
         val start = state.nextNonSpaceIndex
         val line = state.line
+        val matched = matchedBlockParser.matchedBlockParser.block
+        if (matched is Paragraph && matched.parent is Document) {
+            val index = checkNotNull(line.sourceSpan).lineIndex
+            if (index in boundaries) return BlockStart.of(ParagraphBoundary()).atIndex(state.index)
+            candidates.add(index)
+        }
         if (
             state.indent >= 4 ||
                 line.content.getOrNull(start) != '<' ||
@@ -107,8 +138,8 @@ internal object DisclosureBlockFactory : BlockParserFactory {
 
 // Keep body blocks as siblings. Find, Copy and the code reader address the same blocks
 // whether or not the reader has expanded the summary.
-internal fun Node.resolveDisclosures(source: String) {
-    val resolver = DisclosureResolver(source)
+internal fun Node.resolveDisclosures(source: String, factory: DisclosureBlockFactory) {
+    val resolver = DisclosureResolver(source, factory)
     var child = firstChild
     while (child != null) {
         val block = child
@@ -117,7 +148,10 @@ internal fun Node.resolveDisclosures(source: String) {
     }
 }
 
-private class DisclosureResolver(private val source: String) : AbstractVisitor() {
+private class DisclosureResolver(
+    private val source: String,
+    private val factory: DisclosureBlockFactory,
+) : AbstractVisitor() {
     private var depth = 0
     private var opener: DisclosureLine? = null
     private var header: DisclosureLine? = null
@@ -218,29 +252,16 @@ private class DisclosureResolver(private val source: String) : AbstractVisitor()
         return true
     }
 
-    // When a paragraph or Setext heading straddles the boundary, only the prose
-    // before the closer belongs to the section. Keep the original block outside.
+    // Plain continuation text keeps its paragraph or Setext heading. Where a
+    // paragraph could have suppressed a block start (e.g. indented code or a link
+    // definition), let CommonMark reconsider the line after the confirmed closer.
     private fun HtmlInline.splitBeforeCloser(following: List<SourceSpan>): Paragraph {
+        factory.startBlockAt(following.first().lineIndex)
         val block = parent
         val body = Paragraph()
         block.insertBefore(body)
         while (block.firstChild !== this) body.appendChild(block.firstChild)
-        if (block is Heading && following.size == 1) {
-            // The underline lost its title. Parse just that line so "-" through "---"
-            // behave exactly as they do after a standalone closer while streaming.
-            val line = following.single()
-            val marker = source.substring(line.inputIndex, line.inputIndex + line.length)
-            val outside = parseWorkspaceSearchMarkdownDocument(marker).firstChild
-            outside.sourceSpans = following
-            // A partial underline can contain a text node or an empty list item.
-            outside.firstChild?.let {
-                val span = it.sourceSpans.single()
-                it.sourceSpans =
-                    listOf(line.subSpan(span.inputIndex, span.inputIndex + span.length))
-            }
-            block.insertAfter(outside)
-            block.unlink()
-        } else block.sourceSpans = following
+        block.sourceSpans = following
         return body
     }
 }

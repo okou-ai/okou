@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import org.commonmark.node.Code
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
+import org.commonmark.node.Link
+import org.commonmark.node.OrderedList
 import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
@@ -88,6 +90,45 @@ class MarkdownDisclosureTest {
             val offset = source.indexOf(word)
             val hit = document.workspaceSearchReadingBlock(offset until offset + word.length)
             assertEquals(word, index.toString(), hit?.first)
+        }
+    }
+
+    @Test
+    fun indentedCodeAfterAnInlineCloserStaysLiteralAndKeepsItsLineEndings() {
+        val section = "<details><summary>Build</summary>\r\nDone</details>\r\n"
+        val source = section + "    **Example**\r\n    ![Image](sample.png)\nAfter"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+        assertEquals(
+            "**Example**\r\n![Image](sample.png)\n",
+            conversationMarkdownCode(source, "2")?.text,
+        )
+        val offset = source.indexOf("After")
+        assertEquals("3", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+    }
+
+    @Test
+    fun aTagInIndentedCodeCannotAffectTheNextSectionOrItsFollowingList() {
+        val source =
+            "<details><summary>Example</summary>\nTag</details>\n    <details>\n\n" +
+                "<details><summary>Build</summary>\nDone</details>\n2. Download\n3. Install"
+        val document = parseHistoryMarkdownDocument(source)
+        val second = document.markdownBlockAt("3") as MarkdownSummary
+        assertEquals("Build", second.label.literal)
+        assertEquals(1, second.disclosure.bodySize)
+        val list = document.lastChild as OrderedList
+        assertEquals(2, list.markerStartNumber)
+        assertEquals("Install", (list.lastChild.firstChild.firstChild as Text).literal)
+    }
+
+    @Test
+    fun aLinkDefinitionAfterAnInlineCloserResolvesReferencesOnBothSides() {
+        val source =
+            "<details><summary>Build</summary>\n[Inside][apk]</details>\n" +
+                "[apk]: https://example.com/build\n\n[Outside][apk]"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        for (block in listOf(document.firstChild.next, document.lastChild)) {
+            assertEquals("https://example.com/build", (block.firstChild as Link).destination)
         }
     }
 

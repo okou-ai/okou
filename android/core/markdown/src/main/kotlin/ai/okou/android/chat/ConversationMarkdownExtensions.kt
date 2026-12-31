@@ -81,23 +81,26 @@ internal class CachedCjkMarkdownParsers(
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
-        val parseDisclosures = parseHtml && source.contains("<details", ignoreCase = true)
+        val disclosures =
+            if (parseHtml && source.contains("<details", ignoreCase = true))
+                DisclosureBlockFactory()
+            else null
         val mathTableEscapes = parseMath && "\\|" in source
         val parseNotes = supportsFootnotes && "[^" in source
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes || parseDisclosures -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes || disclosures != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
         val parser =
             when {
-                parseMath || links != null || checkLabels || parseDisclosures ->
+                parseMath || links != null || checkLabels || disclosures != null ->
                     builder(spans)
                         .apply {
-                            if (parseDisclosures) customBlockParserFactory(DisclosureBlockFactory)
+                            if (disclosures != null) customBlockParserFactory(disclosures)
                             if (parseMath) supportMath(source)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
@@ -108,17 +111,23 @@ internal class CachedCjkMarkdownParsers(
                 "~~" in source -> cjkEmphasisAndStrike
                 else -> cjkEmphasis
             }
-        val document = parser.parse(source)
-        if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
-            fixTaskListSourceSpans(document, source)
+        fun readDocument(): Node {
+            val document = parser.parse(source)
+            if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
+                fixTaskListSourceSpans(document, source)
+            }
+            if (mathTableEscapes) restoreMathTableSource(document, source)
+            if (parseHtml) normalizeSafeInlineHtml(document)
+            // Count only rendered blocks, then number notes only in accepted Markdown.
+            val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
+            if (disclosures != null) document.resolveDisclosures(source, disclosures)
+            if (definitions != null) document.resolveFootnotes(definitions)
+            return document
         }
-        if (mathTableEscapes) restoreMathTableSource(document, source)
-        if (parseHtml) normalizeSafeInlineHtml(document)
-        // Count only rendered blocks, then number notes only in accepted Markdown.
-        val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
-        if (parseDisclosures) document.resolveDisclosures(source)
-        if (definitions != null) document.resolveFootnotes(definitions)
-        return document
+
+        val document = readDocument()
+        // Apply all confirmed boundaries together, keeping the original source and offsets.
+        return if (disclosures?.needsReparse == true) readDocument() else document
     }
 }
 
