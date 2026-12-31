@@ -1,6 +1,6 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { surfaceVariants, RadioGroup } from "@okouai/ui";
+import { surfaceVariants, RadioGroup, useMediaQuery } from "@okouai/ui";
 
 import {
   Blocks,
@@ -42,6 +42,7 @@ import {
 } from "./developer-targets.tsx";
 
 export function OnboardingRolePage() {
+  const twoColumns = useMediaQuery("(width >= 64rem)");
   const { t } = useTranslation();
   const open = useSet(selectOnboardingRole$);
   const role = useGet(onboardingRole$);
@@ -51,6 +52,7 @@ export function OnboardingRolePage() {
   });
   return (
     <OnboardingStepLayout
+      guide={twoColumns}
       currentStep={1}
       totalSteps={3}
       title={title}

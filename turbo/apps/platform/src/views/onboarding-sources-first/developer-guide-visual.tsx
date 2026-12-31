@@ -108,7 +108,7 @@ export function GuideScene({ src }: { readonly src: string }) {
     <img
       alt=""
       src={src}
-      className="mx-auto mt-10 hidden max-h-[26dvh] w-auto max-w-full object-contain lg:block lg:h-60"
+      className="mx-auto mt-4 hidden max-h-[26dvh] w-auto max-w-full object-contain lg:block lg:h-60"
     />
   );
 }

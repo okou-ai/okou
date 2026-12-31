@@ -121,7 +121,7 @@ function OnboardingStepExplanation({
   return (
     <>
       {guide ? (
-        <div className="flex min-h-36 flex-col max-[360px]:min-h-44">
+        <div className="flex min-h-36 flex-col max-[360px]:min-h-44 lg:min-h-54 xl:min-h-48">
           {intro}
         </div>
       ) : (
@@ -330,7 +330,7 @@ function OnboardingStepBody({
     <div
       className={cn(
         "min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8",
-        guide && "sm:[scrollbar-gutter:stable] lg:pt-20",
+        guide && "sm:[scrollbar-gutter:stable] lg:pt-[max(2rem,50cqh_-_16rem)]",
       )}
     >
       <div
@@ -443,7 +443,9 @@ export function OnboardingStepLayout({
         key={currentStep}
         className={cn(
           "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,calc(50%_-_1.75rem))_minmax(0,calc(50%_+_1.75rem))] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
-          guide && "max-lg:[scrollbar-gutter:stable]",
+          // Center a 32rem desktop area regardless of the step's height.
+          // Start the progress bar 2rem earlier to align the title with the controls.
+          guide && "max-lg:[scrollbar-gutter:stable] lg:[container-type:size]",
         )}
       >
         <OnboardingStepTopBar
@@ -458,10 +460,16 @@ export function OnboardingStepLayout({
         {/* The rail is 3.5rem wide, so account for half of it in each track:
             the sheet begins at the viewport's actual midpoint. */}
         <div
-          className={`w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 ${illustration ? "lg:pt-24" : "lg:pt-28"} lg:pb-10`}
+          className={cn(
+            "w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 lg:pb-10",
+            illustration ? "lg:pt-24" : "lg:pt-28",
+            guide && "lg:pt-[max(2rem,50cqh_-_18rem)]",
+          )}
         >
           <div className="lg:mx-auto lg:w-full lg:max-w-[480px]">
-            {progress ? <div className="max-sm:hidden">{progress}</div> : null}
+            <div className={cn("max-sm:hidden", guide && "lg:min-h-1.5")}>
+              {progress}
+            </div>
             <OnboardingStepExplanation
               guide={guide}
               title={title}
