@@ -166,20 +166,24 @@ internal class SendMotionTest : CoreUiContentFixture() {
         showReverseList(count = 30) {
             when (it) {
                 1 -> replyHeight
-                2 -> 350.dp
+                3 -> 350.dp
                 else -> 40.dp
             }
         }
-        val targetHeight = compose.runOnIdle { measured.getValue(1) }
+        val recent = compose.runOnIdle { measured.filterKeys { it in 1..2 } }
         compose.updateAndSettle { scope.launch { state.scrollToItem(10) } }
         compose.withManualClock {
             compose.runOnIdle {
+                measured.clear()
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    state.glideTo(1) { if (it == 1 && replyHeight == 40.dp) targetHeight else null }
+                    state.glideTo(1, startHeight = recent::get)
                 }
-                assertEquals(2, state.firstVisibleItemIndex)
+                // Skip the target but keep the last known row before the gap in the initial layout.
+                assertFalse("Initial layout measured ${measured.keys}", 1 in measured)
+                assertTrue("Initial layout measured ${measured.keys}", 2 in measured)
+                assertEquals(3, state.firstVisibleItemIndex)
                 assertEquals(
-                    state.layoutInfo.viewportSize.height - targetHeight,
+                    state.layoutInfo.viewportSize.height - recent.values.sum(),
                     state.firstVisibleItemScrollOffset,
                 )
             }
