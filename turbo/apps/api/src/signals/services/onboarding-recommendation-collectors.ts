@@ -13,7 +13,7 @@ export interface OnboardingConnectorContext {
   readonly capabilities: readonly string[];
 }
 
-export interface OnboardingCollectorInput {
+interface OnboardingCollectorInput {
   readonly now: Date;
   readonly oauthScopes: readonly string[] | null;
   readonly values: ReadonlyMap<string, string>;

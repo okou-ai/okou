@@ -381,7 +381,6 @@ export const finalizeOrgMemberRemovalCleanup$ = command(
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly membershipId?: string;
       readonly removedAt?: Date;
     },
     requestSignal: AbortSignal,
