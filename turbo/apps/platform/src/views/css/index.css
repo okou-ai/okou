@@ -225,7 +225,6 @@
      keyframes stay below in this stylesheet. */
   --animate-thinking-in: okou-thinking-in 0.3s ease-out;
   --animate-chat-skeleton-reveal: okou-chat-skeleton-reveal 0s 100ms forwards;
-  --animate-image-sweep: okou-image-sweep 2.6s ease-in-out infinite;
 
   /* Shimmer sweep for the thinking label, on the same contract. */
   --animate-shimmer: okou-shimmer 3.5s linear infinite;
@@ -1046,15 +1045,6 @@ body {
 @keyframes okou-chat-skeleton-reveal {
   to {
     opacity: 1;
-  }
-}
-
-@keyframes okou-image-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
   }
 }
 

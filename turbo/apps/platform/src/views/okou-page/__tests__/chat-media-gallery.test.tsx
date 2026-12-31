@@ -522,7 +522,7 @@ test("a standalone image keeps its skeleton until the image loads", async () => 
 
   loaded(image, 1920, 1052);
   expect(image).toBeVisible();
-  expect(screen.queryByTestId("gallery-image-loading")).toBeNull();
+  expect(screen.getByTestId("gallery-image-loading")).not.toBeVisible();
 });
 
 test("a failed standalone image keeps its original destination", async () => {
