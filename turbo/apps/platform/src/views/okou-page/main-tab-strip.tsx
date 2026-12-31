@@ -40,7 +40,7 @@ function dragHandlers(id: string, move: (from: string, to: string) => void) {
   };
 }
 
-function TabCloseButton({
+export function TabCloseButton({
   title,
   selected,
   onClose,

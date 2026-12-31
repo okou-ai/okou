@@ -165,6 +165,7 @@ export {
   PanelActions,
   PanelAction,
   PanelSeparator,
+  PanelControlPortal,
   PanelControls,
   PanelBack,
   PanelBackLink,

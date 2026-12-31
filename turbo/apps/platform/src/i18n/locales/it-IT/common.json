@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Chiudi scheda",
+    "closeOtherTabs": "Chiudi le altre schede",
     "homeTab": "Home",
     "mainTabs": "Schede principali",
     "panelStart": {

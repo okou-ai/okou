@@ -2889,7 +2889,7 @@ test("Opening two artifacts keeps their own URLs, order and close actions", asyn
   const user = userEvent.setup();
   const releaseTab = await findFastControl("tab", "Release.txt", panel());
   (await findFastControl("tab", "Plans.txt", panel())).focus();
-  await user.keyboard("{ArrowUp}{Enter}");
+  await user.keyboard("{ArrowLeft}{Enter}");
   await within(panel()).findByText("Ship the build");
   expect(releaseTab).toHaveFocus();
   expect(query().getAll("pnl_artifactId")).toStrictEqual([documentId]);
@@ -3219,6 +3219,79 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
     screen.findByText("Closed Spare Mac"),
   ).resolves.toBeInTheDocument();
   await expect(button("Undo")).resolves.toBeInTheDocument();
+});
+
+test("One open item leaves the panel without a tab row, and full screen returns to it", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  expect(within(panel()).queryByRole("tablist")).toBeNull();
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await within(panel()).findByRole("tablist", { name: "Panel tabs" });
+
+  const enter = await findFastControl("button", "Enter fullscreen", panel());
+  enter.focus();
+  click(enter);
+  const exit = await findFastControl("button", "Exit fullscreen", panel());
+  expect(exit).toHaveFocus();
+  expect(within(panel()).queryByRole("tablist")).toBeNull();
+  // The other items stay reachable while one fills the window.
+  click(await findFastControl("button", "Panel tabs", panel()));
+  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
+  await findFastControl("button", "Review summary", menu);
+  await userEvent.keyboard("{Escape}");
+  click(await findFastControl("button", "Exit fullscreen", panel()));
+  const row = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(queryAllByRoleFast("tab", row)).toHaveLength(2);
+});
+
+test("The panel opens a computer from its own menu beside the current file", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await findFastControl("button", "Open in the right panel", panel()));
+  await findFastControl("menuitem", "Cloud browser");
+  await findFastControl("menuitem", "Artifacts");
+  await waitFor(() => {
+    click(
+      queryAllByRoleFast("menuitem").find((item) => {
+        return item.textContent?.includes("Build Mac");
+      })!,
+    );
+  });
+  await findFastControl("button", "Dashboard", panel());
+  const row = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(
+    queryAllByRoleFast("tab", row).map((tab) => {
+      return tab.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Release.txt", "Build Mac"]);
+  expect(query().get("sb_type")).toBe("artifacts");
+});
+
+test("A tab's menu closes every other tab and shows the one it belongs to", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Device"));
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  fireEvent.contextMenu(await findFastControl("tab", "Spare Mac", panel()));
+  click(await findFastControl("menuitem", "Close other tabs"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  click(await button("Toggle right panel"));
+  await expect(button("Panel tabs")).resolves.toHaveTextContent("1");
 });
 
 test("a saved side chat is available only while another conversation is primary", async () => {

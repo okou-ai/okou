@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "탭 닫기",
+    "closeOtherTabs": "다른 탭 닫기",
     "homeTab": "홈",
     "mainTabs": "기본 탭",
     "panelStart": {

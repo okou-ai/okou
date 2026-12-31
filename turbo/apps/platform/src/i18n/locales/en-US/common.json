@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "Close tab",
+    "closeOtherTabs": "Close other tabs",
     "homeTab": "Home",
     "mainTabs": "Main tabs",
     "panelStart": {

@@ -183,10 +183,6 @@ export const wordSegmenter$ = computed((get) => {
   return new Intl.Segmenter(get(locale$), { granularity: "word" });
 });
 
-export const graphemeSegmenter$ = computed((get) => {
-  return new Intl.Segmenter(get(locale$), { granularity: "grapheme" });
-});
-
 // Numbers.
 
 export const numberFormat$ = appNumberFormat({});

@@ -5,7 +5,8 @@ import {
   pendingAgentHosts$,
   retryCatalog$,
 } from "../../signals/agent-catalog.ts";
-import { AgentIcon, Status } from "./remote-agent.tsx";
+import { AgentIcon } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -243,7 +244,7 @@ function useDeviceGrant(
   };
 }
 
-function useOpenDevice() {
+export function useOpenDevice() {
   const tabs = useLastResolved(directoryDeviceTabs$);
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
@@ -612,7 +613,7 @@ function AgentRows() {
               description={details}
               subtitle={
                 <span className="flex items-center gap-1.5">
-                  <Status session={row} />
+                  <AgentStatus session={row} />
                   <span className="truncate">{details}</span>
                 </span>
               }
