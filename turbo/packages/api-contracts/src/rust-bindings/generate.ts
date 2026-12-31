@@ -2,7 +2,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 import { toJSONSchema } from "zod";
 import {
   type RustConstantValue,
@@ -67,10 +66,10 @@ const httpMethods = [
 ] as const;
 
 export type HttpMethod = (typeof httpMethods)[number];
-export type RustMethodVariant =
+type RustMethodVariant =
   "Get" | "Post" | "Put" | "Patch" | "Delete" | "Head" | "Options";
 
-export interface NormalizedRouteBinding {
+interface NormalizedRouteBinding {
   readonly method: HttpMethod;
   readonly path: string;
   readonly summary: string;
@@ -113,7 +112,7 @@ export interface NormalizedConstantBinding {
   readonly rustDoc: readonly string[];
 }
 
-export interface NormalizedDecodePathBinding {
+interface NormalizedDecodePathBinding {
   readonly node: DecodePathNode;
   readonly rustModulePath: readonly string[];
   readonly rustConstName: string;
@@ -342,7 +341,7 @@ export function renderRustRoutes(
   return `${lines.join("\n")}\n`;
 }
 
-export async function generateRustRoutesFile(
+async function generateRustRoutesFile(
   outputPath = generatedRoutesPath,
 ): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true });
@@ -407,7 +406,7 @@ export function renderRustTypes(
   return `${lines.join("\n")}\n`;
 }
 
-export async function generateRustTypesFile(
+async function generateRustTypesFile(
   outputPath = generatedTypesPath,
 ): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true });
@@ -465,7 +464,7 @@ export function renderRustConstants(
   return `${lines.join("\n")}\n`;
 }
 
-export async function generateRustConstantsFile(
+async function generateRustConstantsFile(
   outputPath = generatedConstantsPath,
 ): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true });
@@ -525,14 +524,14 @@ export function renderRustDecodePaths(
   return `${lines.join("\n")}\n`;
 }
 
-export async function generateRustDecodePathsFile(
+async function generateRustDecodePathsFile(
   outputPath = generatedDecodePathsPath,
 ): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, renderRustDecodePaths(rustDecodePathBindings));
 }
 
-export function renderGeneratedMod(): string {
+function renderGeneratedMod(): string {
   return [
     "pub mod constants;",
     "pub mod decode_paths;",
@@ -543,14 +542,14 @@ export function renderGeneratedMod(): string {
   ].join("\n");
 }
 
-export async function generateRustGeneratedModFile(
+async function generateRustGeneratedModFile(
   outputPath = generatedModPath,
 ): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, renderGeneratedMod());
 }
 
-export async function generateRustBindings(): Promise<void> {
+async function generateRustBindings(): Promise<void> {
   await generateRustRoutesFile();
   await generateRustTypesFile();
   await generateRustConstantsFile();
@@ -1775,177 +1774,15 @@ function renderStringEnum(
   return typeName;
 }
 
-function renderSensitiveTaggedEnum(
-  union: TaggedUnion,
-  typeName: string,
-  context: RenderTypeContext,
-): string {
-  if (context.declarationNames.has(typeName)) {
-    throw new Error(
-      `${context.label} has duplicate Rust type name: ${typeName}`,
-    );
-  }
-  context.declarationNames.add(typeName);
-  const doc = typeDeclarationDoc(context, typeName);
-  const fields = new Map<
-    string,
-    { rustName: string; rustType: string; schema: JsonObject }
-  >();
-  const lines = [
-    ...renderOuterRustDoc(doc.rustDoc, ""),
-    `pub enum ${typeName} {`,
-  ];
-  for (const variant of union.variants) {
-    lines.push(
-      ...renderOuterRustDoc(
-        typeVariantDoc(context, typeName, variant.value, doc),
-        "    ",
-      ),
-    );
-    const name = toRustVariantName(variant.value);
-    const entries = Object.entries(variant.properties);
-    if (entries.length === 0) {
-      lines.push(`    ${name},`);
-      continue;
-    }
-    lines.push(`    ${name} {`);
-    for (const [wireName, schema] of entries) {
-      if (!isJsonObject(schema) || !variant.required.includes(wireName)) {
-        throw new Error(
-          `${context.label}: sensitive variants require required object schemas`,
-        );
-      }
-      const rustName = toRustFieldName(wireName);
-      const existing = fields.get(wireName);
-      if (
-        existing &&
-        !isDeepStrictEqual(existing.schema, schema) &&
-        context.fieldTypeOverrides[wireName] === undefined
-      ) {
-        throw new Error(
-          `${context.label}: sensitive shared field ${wireName} has incompatible schemas`,
-        );
-      }
-      const rustType =
-        existing?.rustType ??
-        context.fieldTypeOverrides[wireName] ??
-        rustTypeForSchema(
-          schema,
-          nestedTypeNameForField(`${typeName}${name}`, wireName, schema),
-          context,
-        );
-      fields.set(wireName, { rustName, rustType, schema });
-      lines.push(
-        ...renderOuterRustDoc(
-          typeFieldDoc(context, typeName, wireName, doc),
-          "        ",
-        ),
-      );
-      lines.push(`        ${rustName}: ${rustType},`);
-    }
-    lines.push("    },");
-  }
-  lines.push(
-    "}",
-    "",
-    `impl<'de> serde::Deserialize<'de> for ${typeName} {`,
-    "    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {",
-    "        // Decode fields directly: serde's internally tagged Content buffer would copy secrets.",
-    "        #[derive(serde::Deserialize)]",
-    "        enum Kind {",
-  );
-  for (const variant of union.variants) {
-    lines.push(
-      `            #[serde(rename = ${rustStringLiteral(variant.value)})]`,
-      `            ${toRustVariantName(variant.value)},`,
-    );
-  }
-  lines.push(
-    "        }",
-    "        #[derive(serde::Deserialize)]",
-    "        #[serde(field_identifier)]",
-    "        enum Field {",
-    `            #[serde(rename = ${rustStringLiteral(union.tag)})]`,
-    "            Outcome,",
-  );
-  for (const wireName of fields.keys()) {
-    lines.push(
-      `            #[serde(rename = ${rustStringLiteral(wireName)})]`,
-      `            ${toPascalCase(wireName)},`,
-    );
-  }
-  lines.push(
-    "        }",
-    "        struct Visitor;",
-    "        impl<'de> serde::de::Visitor<'de> for Visitor {",
-    `            type Value = ${typeName};`,
-    "            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {",
-    '                formatter.write_str("a private authority response object")',
-    "            }",
-    "            fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {",
-    "                let mut outcome = None::<Kind>;",
-  );
-  for (const { rustName, rustType } of fields.values()) {
-    lines.push(`                let mut ${rustName} = None::<${rustType}>;`);
-  }
-  lines.push(
-    "                while let Some(field) = map.next_key::<Field>()? {",
-    "                    match field {",
-  );
-  for (const [name, rustName] of [
-    ["Outcome", "outcome"],
-    ...Array.from(fields, ([wireName, field]) => {
-      return [toPascalCase(wireName), field.rustName];
-    }),
-  ]) {
-    lines.push(
-      `                        Field::${name} => {`,
-      `                            if ${rustName}.is_some() {`,
-      '                                return Err(serde::de::Error::custom("duplicate authority field"));',
-      "                            }",
-      `                            ${rustName} = Some(map.next_value()?);`,
-      "                        }",
-    );
-  }
-  lines.push("                    }", "                }");
-  const fieldList = [...fields.values()]
-    .map((field) => {
-      return field.rustName;
-    })
-    .join(", ");
-  lines.push(`                match (outcome, ${fieldList}) {`);
-  for (const variant of union.variants) {
-    const name = toRustVariantName(variant.value);
-    const values = [...fields].map(([wireName, field]) => {
-      return wireName in variant.properties
-        ? `Some(${field.rustName})`
-        : "None";
-    });
-    const members = Object.keys(variant.properties).map(toRustFieldName);
-    lines.push(
-      `                    (Some(Kind::${name}), ${values.join(", ")}) => Ok(${typeName}::${name}${members.length > 0 ? ` { ${members.join(", ")} }` : ""}),`,
-    );
-  }
-  lines.push(
-    '                    _ => Err(serde::de::Error::custom("invalid authority outcome fields")),',
-    "                }",
-    "            }",
-    "        }",
-    "        deserializer.deserialize_map(Visitor)",
-    "    }",
-    "}",
-  );
-  context.declarations.push({ name: typeName, lines });
-  return typeName;
-}
-
 function renderTaggedEnum(
   union: TaggedUnion,
   typeName: string,
   context: RenderTypeContext,
 ): string {
   if (context.sensitive) {
-    return renderSensitiveTaggedEnum(union, typeName, context);
+    throw new Error(
+      `${context.label}: sensitive tagged unions are not supported`,
+    );
   }
   if (context.declarationNames.has(typeName)) {
     throw new Error(
@@ -2523,16 +2360,6 @@ function unwrapNullable(schema: JsonObject, label: string): JsonObject | null {
 }
 
 function getJsonSchemaType(schema: JsonObject, label: string): string {
-  if (Array.isArray(schema.type)) {
-    const nonNullTypes = schema.type.filter((type) => {
-      return type !== "null";
-    });
-    if (nonNullTypes.length === 1 && schema.type.includes("null")) {
-      return String(nonNullTypes[0]);
-    }
-    throw new Error(`${label} uses unsupported type array`);
-  }
-
   if (typeof schema.type !== "string") {
     throw new Error(`${label} is missing a supported JSON schema type`);
   }

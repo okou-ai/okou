@@ -69,7 +69,3 @@ export const teamsConnectContract = c.router({
 });
 
 export type TeamsConnectStatus = zInfer<typeof teamsConnectStatusSchema>;
-export type TeamsDisconnectResponse = zInfer<
-  typeof teamsDisconnectResponseSchema
->;
-export type TeamsConnectContract = typeof teamsConnectContract;

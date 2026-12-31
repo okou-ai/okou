@@ -14,7 +14,7 @@ import { stableStringify } from "./schema";
 export const DESKTOP_PUBLISHED_VERSION_ORACLE =
   "release tag version in the redirect from GET https://api.okou.ai/api/desktop/updates/stable/darwin/arm64/release";
 
-export const IOS_APP_STORE_VERSION_ORACLE =
+const IOS_APP_STORE_VERSION_ORACLE =
   "protected iOS distribution availability verification for the selected App Store build in every supported storefront";
 
 export const ANDROID_PUBLISHED_VERSION_ORACLE =
@@ -105,7 +105,7 @@ interface RuntimeApiGateError {
   readonly message: string;
 }
 
-export interface RuntimeApiGateResult {
+interface RuntimeApiGateResult {
   readonly passed: boolean;
   readonly findings: readonly RuntimeApiGateFinding[];
   readonly errors: readonly RuntimeApiGateError[];

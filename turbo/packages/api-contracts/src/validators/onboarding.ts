@@ -65,7 +65,7 @@ export const ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS = [
   "meta-ads",
 ] as const;
 
-export const onboardingDraftStepSchema = zEnum([
+const onboardingDraftStepSchema = zEnum([
   "industry",
   "sources",
   "experience",
@@ -86,13 +86,13 @@ export const onboardingStartingPromptFormatSchema = zEnum([
   "people",
 ]);
 
-export const onboardingStartingPromptOutputSchema = object({
+const onboardingStartingPromptOutputSchema = object({
   format: onboardingStartingPromptFormatSchema,
   start: number().int().min(0).max(ONBOARDING_STARTING_PROMPT_MAX_LENGTH),
   end: number().int().min(0).max(ONBOARDING_STARTING_PROMPT_MAX_LENGTH),
 });
 
-export const onboardingDraftAnswersSchema = object({
+const onboardingDraftAnswersSchema = object({
   flow: zEnum(["source_first", "developer"]).optional(),
   /** Stable across refreshes. Never store the upload credential or prompt. */
   skillImportKey: uuid().optional(),

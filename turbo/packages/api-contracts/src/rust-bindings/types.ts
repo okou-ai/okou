@@ -33,7 +33,7 @@ export interface RustTypeBinding {
   readonly rustTypeName: string;
   readonly direction: "request" | "response";
   readonly fieldTypeOverrides?: Readonly<Record<string, string>>;
-  /** Decode sensitive responses directly, without Debug/Clone/Serialize or tagged buffering. */
+  /** Decode sensitive responses directly, without Debug/Clone/Serialize. */
   readonly sensitive?: boolean;
   readonly declarations: readonly RustTypeDeclarationDoc[];
 }

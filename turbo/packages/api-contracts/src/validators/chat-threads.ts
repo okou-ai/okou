@@ -236,7 +236,7 @@ const avatarVideoVoiceIdSchema = string()
  * apart would need the backfill and phasing in
  * `docs/deployment-compatibility.md` first.
  */
-export const avatarGenerationOptionsSchema = object({
+const avatarGenerationOptionsSchema = object({
   titleSnapshot: string().trim().min(1),
   previewUrl: url(),
   voiceId: avatarVideoVoiceIdSchema,
@@ -289,7 +289,7 @@ export const illustrationGenerationTemplateRequestSchema = object({
   }),
 });
 
-export const workflowGenerationTemplateRequestSchema = object({
+const workflowGenerationTemplateRequestSchema = object({
   type: literal("workflow"),
   selection: object({
     workflowTemplateId: string().min(1),

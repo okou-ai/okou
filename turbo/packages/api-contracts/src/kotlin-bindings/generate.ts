@@ -87,7 +87,7 @@ export const generatedKotlinSettingsRelativeDirectory =
 export const generatedKotlinWorkflowsRelativeDirectory =
   "android/core/api-workflows/src/main/kotlin/ai/okou/android/api/generated/workflows";
 
-export interface KotlinDomainModuleConfig {
+interface KotlinDomainModuleConfig {
   readonly domain: Exclude<KotlinApiDomain, "common">;
   readonly directory: string;
   readonly packageName: string;
@@ -96,7 +96,7 @@ export interface KotlinDomainModuleConfig {
   readonly interfaceName: string;
 }
 
-export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
+const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
   {
     domain: "core",
     directory: generatedKotlinRelativeDirectory,
@@ -278,9 +278,7 @@ function validateRouteBinding(
   return mode;
 }
 
-export function renderKotlinApiHeaders(
-  packageName = defaultKotlinPackage,
-): string {
+function renderKotlinApiHeaders(packageName = defaultKotlinPackage): string {
   const header = kotlinHeader(packageName);
   const constants = {
     CLIENT_TYPE: CLIENT_TYPE_ANDROID,

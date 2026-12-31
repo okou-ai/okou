@@ -2,7 +2,7 @@ import type { AppRoute, AppRouter } from "../contracts/trpc-contract";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export interface ClientTypeSlots {
+interface ClientTypeSlots {
   readonly clientRequest: unknown;
   readonly response: unknown;
 }
