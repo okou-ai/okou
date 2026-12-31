@@ -302,6 +302,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Test-only feature switch for flag system validation",
     enabled: true,
   },
+  [FeatureSwitchKey.ConnectorApiProxy]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Call provider APIs through your connected accounts using your current connector permissions.",
+    enabled: false,
+  },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the DocuSign e-signature connector",

@@ -1,3 +1,5 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { detach, Reason } from "../../signals/utils.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { graphemeSegmenter$ } from "../../signals/locale-formatters.ts";
 import { revealViewTab$ } from "../../signals/view-router.ts";
@@ -66,6 +68,14 @@ const icons = {
   automations: Zap,
 } as const;
 
+function useClosePanelTab() {
+  const close = useSet(closePanelTab$);
+  const signal = useViewSignal();
+  return (tab: PanelTab, trigger: HTMLElement) => {
+    detach(close(tab, trigger, signal), Reason.DomCallback);
+  };
+}
+
 function TabMenuTrigger({
   label,
   count,
@@ -107,7 +117,7 @@ function TabMenu({
   const { t } = useTranslation();
   const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
-  const close = useSet(closePanelTab$);
+  const close = useClosePanelTab();
   const search = useGet(panelTabSearch$);
   const setSearch = useSet(setPanelTabSearch$);
   if (!tabs.length) {
@@ -194,12 +204,7 @@ function TabMenu({
                         { title: tab.title },
                       )}
                       onClick={(event) => {
-                        const index = tabs.indexOf(tab);
-                        close(
-                          tab,
-                          tabs[index + 1] ?? tabs[index - 1],
-                          event.currentTarget,
-                        );
+                        close(tab, event.currentTarget);
                       }}
                     >
                       <X />
@@ -233,7 +238,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   const { t } = useTranslation();
   const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
-  const close = useSet(closePanelTab$);
+  const close = useClosePanelTab();
   const reveal = useSet(revealViewTab$);
   if (!activeId || tabs.length < 2) {
     return null;
@@ -266,9 +271,8 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
               })}
               className="flex h-auto w-full flex-col justify-start gap-1 px-0.5 py-1"
             >
-              {tabs.map((tab, index) => {
+              {tabs.map((tab) => {
                 const Icon = icons[tab.icon];
-                const neighbor = tabs[index + 1] ?? tabs[index - 1];
                 return (
                   <div
                     key={tab.id}
@@ -286,7 +290,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
                           onKeyDown={(event) => {
                             if (event.key === "Delete") {
                               event.preventDefault();
-                              close(tab, neighbor, event.currentTarget);
+                              close(tab, event.currentTarget);
                             }
                           }}
                         >
@@ -306,7 +310,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
                         { title: tab.title },
                       )}
                       onClick={(event) => {
-                        close(tab, neighbor, event.currentTarget);
+                        close(tab, event.currentTarget);
                       }}
                     >
                       <X />

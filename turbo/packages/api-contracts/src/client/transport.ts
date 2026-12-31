@@ -47,6 +47,7 @@ function isBodyInit(value: unknown): value is NonNullable<RequestInit["body"]> {
     value instanceof Blob ||
     value instanceof FormData ||
     value instanceof URLSearchParams ||
+    value instanceof ReadableStream ||
     value instanceof ArrayBuffer ||
     ArrayBuffer.isView(value)
   );
@@ -95,10 +96,15 @@ function mergeHeaders(
   return headers;
 }
 
-function parseResponseBody(
+function hasResponseStatus(route: ClientRoute, status: number): boolean {
+  const statuses = "statuses" in route ? route.statuses : route.responses;
+  return Object.hasOwn(statuses, status) || Object.hasOwn(statuses, "default");
+}
+
+async function parseResponseBody(
   response: Response,
-  headers: ApiFetcherArgs["headers"],
-): Promise<unknown> | undefined {
+  headers: RequestInit["headers"],
+): Promise<unknown> {
   if (
     response.status === 204 ||
     response.status === 205 ||
@@ -113,7 +119,7 @@ function parseResponseBody(
     contentType.split(";")[0] === "application/x-ndjson" &&
     new Headers(headers).get("accept") === "application/x-ndjson"
   ) {
-    return Promise.resolve(response.body);
+    return response.body;
   }
   if (contentType.includes("application/json")) {
     return response.json();
@@ -126,31 +132,53 @@ function parseResponseBody(
   return response.blob();
 }
 
-export async function trpcRestFetchApi(
-  args: ApiFetcherArgs,
-  options: { readonly parseResponseBody?: boolean } = {},
-): Promise<ApiFetcherResponse> {
-  const response = await fetch(args.path, {
-    ...args.fetchOptions,
-    method: args.method,
-    headers: args.headers,
-    body: args.body,
-  });
+interface ResponseOptions {
+  readonly parseResponseBody?: boolean;
+}
 
+export async function readApiResponse(
+  response: Response,
+  { headers, route }: Partial<Pick<ApiFetcherArgs, "headers" | "route">>,
+  options: ResponseOptions = {},
+): Promise<ApiFetcherResponse> {
+  if (route?.responseMode === "proxy") {
+    return response;
+  }
   return {
     status: response.status,
     body:
       options.parseResponseBody === false
         ? undefined
-        : await parseResponseBody(response, args.headers),
+        : await parseResponseBody(response, headers),
     headers: response.headers,
   };
 }
 
-function responseStatusIsKnown(route: ClientRoute, status: number): boolean {
-  return "statuses" in route
-    ? Object.hasOwn(route.statuses, status)
-    : Object.hasOwn(route.responses, status);
+const { process: nodeProcess } = globalThis as {
+  process?: { versions?: { undici?: string } };
+};
+
+export async function trpcRestFetchApi(
+  args: ApiFetcherArgs,
+  options?: ResponseOptions,
+): Promise<ApiFetcherResponse> {
+  const init: RequestInit = {
+    ...args.fetchOptions,
+    method: args.method,
+    headers: args.headers,
+    body: args.body,
+  };
+  // Undici can discard a streaming 3xx body even without Location. Keep
+  // provider responses readable in Node. Browsers hide manual redirects.
+  if (
+    init.redirect === undefined &&
+    nodeProcess?.versions?.undici &&
+    args.route.responseMode === "proxy"
+  ) {
+    init.redirect = "manual";
+  }
+  const response = await fetch(args.path, init);
+  return readApiResponse(response, args, options);
 }
 
 function createClientMethod<R extends ClientRoute>(
@@ -176,18 +204,23 @@ function createClientMethod<R extends ClientRoute>(
     const body = createRequestBody(requestInput.body);
     const headers = mergeHeaders(config, requestInput, body.contentType);
     const fetcher = config.api ?? trpcRestFetchApi;
+    // Fetch requires half-duplex mode for a streaming request body.
+    const fetchOptions =
+      body.body instanceof ReadableStream
+        ? { ...requestInput.fetchOptions, duplex: "half" as const }
+        : requestInput.fetchOptions;
     const result = await fetcher({
       path: url.toString(),
       method: route.method,
       headers,
       body: body.body,
       route,
-      fetchOptions: requestInput.fetchOptions,
+      fetchOptions,
     });
 
     if (
       config.throwOnUnknownStatus &&
-      !responseStatusIsKnown(route, result.status)
+      !hasResponseStatus(route, result.status)
     ) {
       throw new Error(
         `Unknown response status ${result.status} for ${route.method} ${route.path}`,

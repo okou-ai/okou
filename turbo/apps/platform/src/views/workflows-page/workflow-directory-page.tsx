@@ -27,6 +27,7 @@ import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar
 import { brandName$ } from "../../signals/branding.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import {
+  retryWorkflowDirectory$,
   allVisibleWorkflows$,
   allWorkflowAutomationEntries$,
   setWorkflowFilter$,
@@ -50,7 +51,6 @@ import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
 import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
-import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
   type WorkflowAutomationEntryMap,
   workflowAutomationEntryMap,
@@ -72,7 +72,7 @@ function WorkflowRow({
   entries,
 }: {
   readonly workflow: WorkflowSummary;
-  readonly entries: readonly WorkflowAutomationEntry[];
+  readonly entries: readonly WorkflowAutomationEntry[] | null;
 }) {
   const title = workflowTitle(workflow);
   const prepareDetail = useSet(prepareWorkflowDetail$);
@@ -92,7 +92,7 @@ function WorkflowRow({
           )}
           className="flex min-w-0 flex-1 basis-full items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring @xl:basis-auto"
         >
-          <WorkflowRowIcon entries={entries} />
+          <WorkflowRowIcon entries={entries ?? []} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 truncate text-sm font-medium">
@@ -131,7 +131,7 @@ function WorkflowRow({
         </Link>
       </WorkflowTooltip>
       <div className="ml-11 flex min-w-0 items-center gap-3 @xl:ml-auto @xl:max-w-[45%] @xl:shrink-0">
-        <ConnectorCell entries={entries} />
+        {entries && <ConnectorCell entries={entries} />}
         <VisibilityIcon workflow={workflow} />
       </div>
     </article>
@@ -140,7 +140,7 @@ function WorkflowRow({
 
 function applyWorkflowFilters(
   workflows: readonly WorkflowSummary[],
-  entriesByWorkflowId: WorkflowAutomationEntryMap,
+  entriesByWorkflowId: WorkflowAutomationEntryMap | null,
   filter: WorkflowFilter,
   automationFilter: WorkflowAutomationFilter,
   searchQuery: string,
@@ -160,7 +160,7 @@ function applyWorkflowFilters(
     ) {
       return false;
     }
-    const automated = entriesByWorkflowId.has(workflow.id);
+    const automated = entriesByWorkflowId?.has(workflow.id);
     if (automationFilter === "automated" && !automated) {
       return false;
     }
@@ -190,7 +190,7 @@ function WorkflowRowList({
   entriesByWorkflowId,
 }: {
   readonly workflows: readonly WorkflowSummary[];
-  readonly entriesByWorkflowId: WorkflowAutomationEntryMap;
+  readonly entriesByWorkflowId: WorkflowAutomationEntryMap | null;
 }) {
   return (
     <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
@@ -200,7 +200,11 @@ function WorkflowRowList({
             {index > 0 ? <WorkflowRowDivider /> : null}
             <WorkflowRow
               workflow={workflow}
-              entries={entriesByWorkflowId.get(workflow.id) ?? []}
+              entries={
+                entriesByWorkflowId
+                  ? (entriesByWorkflowId.get(workflow.id) ?? [])
+                  : null
+              }
             />
           </div>
         );
@@ -223,7 +227,7 @@ function WorkflowListPanel({
   readonly emptyTitle: string;
   /** Offered under the description when the list is empty. */
   readonly emptyAction: ReactNode;
-  readonly automationEntriesByWorkflowId: WorkflowAutomationEntryMap;
+  readonly automationEntriesByWorkflowId: WorkflowAutomationEntryMap | null;
 }) {
   return (
     <section className="@container">
@@ -623,22 +627,57 @@ function WorkflowList() {
   const searchQuery = useGet(workflowSearchQuery$);
   const searching = searchQuery.trim().length > 0;
 
+  const retry = useSet(retryWorkflowDirectory$);
   const workflowsLoadable = useLastLoadable(allVisibleWorkflows$);
   const automationEntriesLoadable = useLastLoadable(
     allWorkflowAutomationEntries$,
   );
   const importSkills = useImportSkills();
+  const workflowsFailed = workflowsLoadable.state === "hasError";
+  const automationsFailed = automationEntriesLoadable.state === "hasError";
+  const error =
+    workflowsFailed || automationsFailed ? (
+      <div
+        role="alert"
+        className="flex items-center justify-between gap-3 px-3 py-6 text-sm text-muted-foreground"
+      >
+        {t(($) => {
+          return workflowsFailed
+            ? $.appShell.sidebar.workspace.unavailable
+            : $.chat.automations.loadFailed;
+        })}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            retry({
+              workflows: workflowsFailed,
+              automations: automationsFailed,
+            });
+          }}
+        >
+          {t(($) => {
+            return $.chat.workspace.retry;
+          })}
+        </Button>
+      </div>
+    ) : null;
+  if (
+    workflowsFailed ||
+    (automationsFailed &&
+      (automationFilter !== "all" || sortMode === "next-run"))
+  ) {
+    return error;
+  }
   const loading =
     workflowsLoadable.state === "loading" ||
     automationEntriesLoadable.state === "loading";
   const workflows =
     workflowsLoadable.state === "hasData" ? workflowsLoadable.data : null;
-  const automationEntries =
-    automationEntriesLoadable.state === "hasData"
-      ? automationEntriesLoadable.data
-      : [];
   const automationEntriesByWorkflowId =
-    workflowAutomationEntryMap(automationEntries);
+    automationEntriesLoadable.state === "hasData"
+      ? workflowAutomationEntryMap(automationEntriesLoadable.data)
+      : null;
   const filteredWorkflows = workflows
     ? [
         ...applyWorkflowFilters(
@@ -658,7 +697,7 @@ function WorkflowList() {
             Date.parse(b.createdAt) - Date.parse(a.createdAt) || alphabetical
           );
         }
-        if (sortMode === "next-run") {
+        if (sortMode === "next-run" && automationEntriesByWorkflowId) {
           const aNext = nextWorkflowRun(
             automationEntriesByWorkflowId.get(a.id) ?? [],
           );
@@ -672,32 +711,35 @@ function WorkflowList() {
     : null;
 
   return (
-    <WorkflowListPanel
-      workflows={filteredWorkflows}
-      loading={loading}
-      emptyTitle={t(($) => {
-        return searching || filtered
-          ? $.workflows.list.noResults
-          : $.workflows.list.noWorkflows;
-      })}
-      emptyDescription={
-        searching || filtered
-          ? t(($) => {
-              return $.workflows.list.empty.search;
-            })
-          : t(($) => {
-              return $.workflows.list.empty.all;
-            })
-      }
-      emptyAction={
-        <WorkflowEmptyAction
-          onImportSkills={importSkills}
-          searching={searching}
-          filtered={filtered}
-        />
-      }
-      automationEntriesByWorkflowId={automationEntriesByWorkflowId}
-    />
+    <>
+      {error}
+      <WorkflowListPanel
+        workflows={filteredWorkflows}
+        loading={loading}
+        emptyTitle={t(($) => {
+          return searching || filtered
+            ? $.workflows.list.noResults
+            : $.workflows.list.noWorkflows;
+        })}
+        emptyDescription={
+          searching || filtered
+            ? t(($) => {
+                return $.workflows.list.empty.search;
+              })
+            : t(($) => {
+                return $.workflows.list.empty.all;
+              })
+        }
+        emptyAction={
+          <WorkflowEmptyAction
+            onImportSkills={importSkills}
+            searching={searching}
+            filtered={filtered}
+          />
+        }
+        automationEntriesByWorkflowId={automationEntriesByWorkflowId}
+      />
+    </>
   );
 }
 
@@ -789,8 +831,6 @@ export function WorkflowDirectoryPage({
           </div>
         </PageScrollArea>
       </main>
-
-      <WorkflowWebhookUpgradeDialog />
     </div>
   );
 }

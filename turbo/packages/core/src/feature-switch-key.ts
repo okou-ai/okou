@@ -29,6 +29,7 @@ export enum FeatureSwitchKey {
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   ChromeWebStoreOAuth = "chromeWebStoreOAuth",
+  ConnectorApiProxy = "connectorApiProxy",
   DocuSignConnector = "docusignConnector",
   GooglePostmasterConnector = "googlePostmasterConnector",
   PayPalConnector = "payPalConnector",

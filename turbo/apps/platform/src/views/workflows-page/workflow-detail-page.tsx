@@ -254,7 +254,6 @@ import {
   switchAutomationEventWorkspace$,
   workflowAutomationEventAccess$,
 } from "../../signals/workflows-page/workflow-automation-event.ts";
-import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import { GoogleCalendarReconnectAction } from "./google-calendar-recovery.tsx";
 
 const AUTOMATION_FIELD_CLASS = "h-8 px-2 text-xs";
@@ -3242,7 +3241,6 @@ function WorkflowAutomationCreateDialogs({
         );
       })}
       <CreateWebhookAutomationDialog {...dialogProps("webhook")} />
-      <WorkflowWebhookUpgradeDialog />
     </>
   );
 }

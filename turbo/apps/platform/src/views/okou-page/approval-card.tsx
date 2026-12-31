@@ -14,8 +14,13 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { useGet, useSet, useLoadable, useLastLoadable } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
+import {
+  useGet,
+  useSet,
+  useLoadable,
+  useLoadableState,
+  useLastLoadable,
+} from "ccstate-react";
 import {
   ConnectorIcon,
   connectorCatalogIcon,
@@ -325,10 +330,10 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const selected = useGet(signals.selected$);
   const select = useSet(signals.selectDuration$);
   const changed = useGet(signals.changed$);
-  const [operation, submit] = useLoadableSet(signals.submit$);
+  const operation = useLoadableState(signals.operation$);
+  const submit = useSet(signals.submit$);
   const signal = useViewSignal();
-  const saving = useGet(signals.saving$);
-  const pending = saving || operation.state === "loading";
+  const pending = operation === "loading";
   const view = load.state === "hasData" ? load.data : null;
   const dialog = view?.dialog;
   const approve = dialog?.actions.find((action) => {
@@ -344,7 +349,8 @@ function useApproval(signals: ChatActionSignals, surface: object) {
       : approve?.durations[0];
   const error = useApprovalError(
     load.state === "hasError" || (load.state === "hasData" && !view),
-    operation.state === "hasError",
+    view?.status === "pending",
+    operation === "hasError",
     changed,
   );
   const title =
@@ -431,6 +437,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
 }
 function useApprovalError(
   unavailable: boolean,
+  actionable: boolean,
   failed: boolean,
   changed: boolean,
 ) {
@@ -439,15 +446,17 @@ function useApprovalError(
     ? t(($) => {
         return $.chat.approval.unavailable;
       })
-    : failed
-      ? t(($) => {
-          return $.chat.approval.failed;
-        })
-      : changed
+    : !actionable
+      ? undefined
+      : failed
         ? t(($) => {
-            return $.chat.approval.changed;
+            return $.chat.approval.failed;
           })
-        : undefined;
+        : changed
+          ? t(($) => {
+              return $.chat.approval.changed;
+            })
+          : undefined;
 }
 
 function permitsDenial(

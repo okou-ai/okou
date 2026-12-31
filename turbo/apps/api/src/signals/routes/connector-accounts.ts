@@ -32,6 +32,7 @@ import {
   deleteBuiltinConnectorAccountAndPublish$,
 } from "../services/connector-data.service";
 import { deleteCustomConnectorAccountAndPublish$ } from "../services/custom-connector.service";
+import { connectorAccountProxy$ } from "./connector-account-proxy";
 
 function targetFromQuery(
   query: ConnectorAccountTarget,
@@ -519,6 +520,15 @@ const accountAuth = {
 } as const;
 
 export const connectorAccountRoutes: readonly RouteEntry[] = [
+  ...[
+    connectorAccountsContract.proxyGet,
+    connectorAccountsContract.proxyPost,
+    connectorAccountsContract.proxyPut,
+    connectorAccountsContract.proxyPatch,
+    connectorAccountsContract.proxyDelete,
+  ].map((route) => {
+    return { route, handler: connectorAccountProxy$ };
+  }),
   {
     route: connectorAccountsContract.oauthCompletion,
     handler: authRoute(accountAuth, oauthCompletionInner$),

@@ -543,6 +543,41 @@ test("paid-tools-settings-026 a rejected change returns the switch and explains 
   await settings.findByText("Your change was not saved.");
   expect(web).toBeChecked();
 });
+test("a confirmed enable supersedes an earlier disable error after another tool refreshes the list", async () => {
+  let webOff = false;
+  context.mocks.api(paidToolsContract.get, ({ respond }) => {
+    return respond(200, {
+      disabledTools: webOff ? ["web-search", "image-generation"] : [],
+    });
+  });
+  context.mocks.api(paidToolsContract.update, ({ body, params, respond }) => {
+    if (params.toolId === "web-search" && body.disabled) {
+      return respond(500, {
+        error: { code: "SAVE_FAILED", message: "Unavailable" },
+      });
+    }
+    webOff = params.toolId === "image-generation";
+    return respond(200, { toolId: params.toolId, disabled: body.disabled });
+  });
+  const settings = within(await openTools());
+  const web = await settings.findByRole("switch", { name: "Web search" });
+  await waitFor(() => {
+    return expect(web).toBeChecked();
+  });
+  click(web);
+  await settings.findByText("Your change was not saved.");
+  click(settings.getByRole("switch", { name: "Image generation" }));
+  await waitFor(() => {
+    return expect(web).not.toBeChecked();
+  });
+  click(web);
+  await waitFor(() => {
+    expect(web).toBeChecked();
+    expect(web).not.toHaveAttribute("aria-readonly", "true");
+    expect(settings.queryByText("Your change was not saved.")).toBeNull();
+  });
+});
+
 test("paid-tools-settings-027 tools sit under their job and a new Router family still gets a row", async () => {
   const settings = within(await openTools());
   await settings.findByRole("switch", { name: "Financial data" });

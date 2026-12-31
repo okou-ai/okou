@@ -90,6 +90,35 @@ test("a duration selection changes only the label and the primary button submits
   });
   await card.findByText(/Task queued/);
 });
+test("a retry from another copy of the approval replaces the failure on both cards", async () => {
+  const view = request();
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  let unavailable = true;
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    if (unavailable) {
+      return respond(500, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Unavailable" },
+      });
+    }
+    return respond(200, {
+      ...view,
+      status: "approved",
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await chat("[Review](" + url + ")\n\nReview again\n\n[Review](" + url + ")");
+  const cards = await screen.findAllByTestId("chat-action-card");
+  expect(cards).toHaveLength(2);
+  await userEvent.click(await within(cards[0]).findByText("Allow for 1 hour"));
+  await within(cards[0]).findByText("Could not submit. Try again.");
+  unavailable = false;
+  await userEvent.click(within(cards[1]).getByText("Allow for 1 hour"));
+  await within(cards[1]).findByText("Approved");
+  expect(within(cards[0]).getByText("Approved")).toBeInTheDocument();
+});
+
 test("a single-duration batch requires opening details on the standalone page", async () => {
   const user = userEvent.setup();
   const view = request();
@@ -423,7 +452,7 @@ function driveUploadRequest(ready?: Promise<void>) {
   return { view, small, large, memberConnectionId };
 }
 
-test("a Drive card preserves its frame and submits one decision across server progress and completion", async () => {
+test("two Drive cards preserve their frames and share one decision and server progress", async () => {
   const user = userEvent.setup();
   const ready = createDeferredPromise<void>(context.signal);
   const { view, small, large } = driveUploadRequest(ready.promise);
@@ -437,8 +466,8 @@ test("a Drive card preserves its frame and submits one decision across server pr
     };
     return respond(200, view);
   });
-  await chat(url);
-  const card = await screen.findByTestId("chat-action-card");
+  await chat("[Review](" + url + ")\n\nReview again\n\n[Review](" + url + ")");
+  const [card, copy] = await screen.findAllByTestId("chat-action-card");
   ready.resolve();
   await user.click(await within(card).findByText("Review"));
   const dialog = await screen.findByRole("dialog");
@@ -453,7 +482,8 @@ test("a Drive card preserves its frame and submits one decision across server pr
   expect(writes).toStrictEqual([]);
   await user.click(uploadButton(dialog));
   await within(card).findByText(/Uploaded 1 of 2/u);
-  await user.click(await within(card).findByText("Details"));
+  await within(copy).findByText(/Uploaded 1 of 2/u);
+  await user.click(await within(copy).findByText("Details"));
   const progress = await screen.findByRole("dialog");
   expect(within(progress).getByText("Uploading")).toBeVisible();
   expect(within(progress).queryByText("Cancel")).toBeNull();
@@ -467,7 +497,10 @@ test("a Drive card preserves its frame and submits one decision across server pr
   expect(screen.getByRole("dialog")).toBe(progress);
   await user.keyboard("{Escape}");
   await within(card).findByText(/Synced 2 files to Google Drive/u);
-  expect(screen.getByTestId("chat-action-card")).toBe(card);
+  await within(copy).findByText(/Synced 2 files to Google Drive/u);
+  const updated = screen.getAllByTestId("chat-action-card");
+  expect(updated[0]).toBe(card);
+  expect(updated[1]).toBe(copy);
   expect(writes).toStrictEqual([
     {
       choice: "respond",
