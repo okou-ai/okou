@@ -207,6 +207,21 @@ function mockAccountForConnector(
   };
 }
 
+function mockAccountWithScopes(
+  connector: BuiltinConnectorResponse,
+): ConnectorAccountConnection {
+  const account = mockAccountForConnector(connector);
+  const definition = testConnectorCatalogDefinitions.find((candidate) => {
+    return candidate.connectorSlug === connector.slug;
+  });
+  return definition
+    ? {
+        ...account,
+        scopeMismatch: !mockConnectorHasRequestedScopes(definition, connector),
+      }
+    : account;
+}
+
 function mockAccountMatchesTarget(
   account: ConnectorAccountConnection,
   target: ConnectorAccountTarget,
@@ -386,7 +401,7 @@ export const apiConnectorsHandlers = [
   mockApi(connectorAccountsContract.inspect, ({ body, respond }) => {
     return respond(200, {
       results: inspectAccounts(
-        mockConnectors.map(mockAccountForConnector),
+        mockConnectors.map(mockAccountWithScopes),
         body.selections,
       ),
     });
@@ -528,23 +543,11 @@ export const apiConnectorsHandlers = [
   }),
 
   mockApi(connectorAccountsContract.connections, ({ query, respond }) => {
-    const allAccounts = mockConnectors.map((connector) => {
-      const account = mockAccountForConnector(connector);
-      const definition = testConnectorCatalogDefinitions.find((candidate) => {
-        return candidate.connectorSlug === connector.slug;
-      });
-      return query.kind === "builtin" &&
-        query.includeScopeMismatch === "true" &&
-        definition
-        ? {
-            ...account,
-            scopeMismatch: !mockConnectorHasRequestedScopes(
-              definition,
-              connector,
-            ),
-          }
-        : account;
-    });
+    const allAccounts = mockConnectors.map(
+      query.kind === "builtin" && query.includeScopeMismatch === "true"
+        ? mockAccountWithScopes
+        : mockAccountForConnector,
+    );
     const accounts = allAccounts
       .filter((account) => {
         return mockAccountMatchesTarget(account, query);
