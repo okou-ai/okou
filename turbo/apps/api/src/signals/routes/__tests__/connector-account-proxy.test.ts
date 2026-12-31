@@ -790,6 +790,16 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
   const base = "https://sts.us-east-1.amazonaws.com";
   const dynamo = "https://dynamodb.us-east-1.amazonaws.com";
   const identity = awsStsCallerIdentityXml();
+  const sessionXml = [
+    '<GetSessionTokenResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">',
+    "<GetSessionTokenResult><Credentials>",
+    "<AccessKeyId>example-access-key</AccessKeyId>",
+    "<SecretAccessKey>example-secret-key</SecretAccessKey>",
+    "<SessionToken>example-session</SessionToken>",
+    "<Expiration>2030-01-01T00:00:00Z</Expiration>",
+    "</Credentials></GetSessionTokenResult>",
+    "</GetSessionTokenResponse>",
+  ].join("");
   let calls = 0;
   server.use(
     http.post(base + "/", ({ request }) => {
@@ -801,7 +811,7 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
       calls++;
       if (action === "GetSessionToken") {
         expect(request.headers.has("x-amz-security-token")).toBeFalsy();
-        return HttpResponse.json({ operation: action });
+        return HttpResponse.xml(sessionXml);
       }
       expect(action).toBe("GetCallerIdentity");
       expect(request.headers.has("x-amz-security-token")).toBeTruthy();
@@ -848,17 +858,22 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
       },
     });
   }
-  const sts = await accept(send(), [200]);
-  expect(sts.headers.get("content-type")).toBe("application/octet-stream");
-  if (!(sts.body instanceof Blob)) {
-    throw new Error("Expected the STS response bytes");
+  for (const [action, xml] of [
+    ["GetCallerIdentity", identity],
+    ["GetSessionToken", sessionXml],
+  ] as const) {
+    const sts = await accept(send(undefined, action), [200]);
+    expect(sts.headers.get("content-type")).toBe("application/octet-stream");
+    if (!(sts.body instanceof Blob)) {
+      throw new Error("Expected the STS response bytes");
+    }
+    expect(Buffer.from(await sts.body.arrayBuffer())).toStrictEqual(
+      Buffer.from(xml),
+    );
   }
-  await expect(sts.body.text()).resolves.toBe(identity);
   await accept(send(target), [403]);
   await accept(send({ "x-amz-acl": "private" }), [403]);
   await accept(getItem(), [200]);
-  const sessionToken = await accept(send(undefined, "GetSessionToken"), [200]);
-  expect(sessionToken.body).toStrictEqual({ operation: "GetSessionToken" });
   await access.applyPermissions(owner, {
     target: { kind: "builtin", connectorSlug: "aws" },
     mode: "replace",
