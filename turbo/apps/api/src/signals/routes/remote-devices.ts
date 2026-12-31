@@ -33,7 +33,7 @@ import {
   updateRemoteDevice$,
   deleteRemoteDevice$,
 } from "../services/remote-device-mutation";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -44,11 +44,7 @@ import {
   type RemoteBatchRequest,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { remoteApprovalRequests as requests } from "@okouai/db/schema/remote-approval-request";
-import {
-  remoteIdentity$,
-  agentCredential$,
-  sandboxActivity$,
-} from "../auth/remote";
+import { activeAgentRun$, sandboxActivity$ } from "../auth/remote";
 
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -68,7 +64,6 @@ import {
   providerUnavailable,
   notFound,
 } from "../../lib/error";
-import { issueRemoteAgentSession } from "../auth/tokens";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
@@ -91,23 +86,15 @@ import { computerAccessPolicy$ } from "../services/computer-access-limit";
 
 const missing = notFound("Remote device not found");
 const flags$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const standaloneEnabled$ = computed(async (get) => {
-  // Standalone credential admission already checked the live rollout.
-  return (
-    get(organizationAuthContext$).tokenType === "remote-agent" ||
-    isFeatureEnabled(FeatureSwitchKey.RemoteAgentSessions, await get(flags$))
-  );
-});
 const ownerAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   accept: ["session"],
 } as const;
 
-const agentAuth = {
+const runAuth = {
   ...ownerAuth,
-  accept: ["agent", "remote-agent"],
-  remoteAgent: true,
+  accept: ["agent"],
   agentAccess: true,
 } as const;
 
@@ -251,61 +238,37 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const readAgentDirectory$ = command(
-  async ({ get, set }, inspect: string | undefined, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const auth = get(remoteIdentity$);
-    const credential = get(agentCredential$);
-    if (
-      auth.tokenType !== "agent" ||
-      !credential ||
-      !auth.capabilities.includes("computer-use:write")
-    ) {
-      return [];
-    }
-    const devices = await set(
-      readRemoteDeviceDirectory$,
-      auth,
-      {
-        active: credential.active,
-        inspect,
-        includeSoftware: auth.capabilities.includes(updateAuth.agentAccess),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return devices.map(directoryItem);
-  },
-);
-
-const listForAgent$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(standaloneEnabled$))) {
-    return missing;
-  }
-  signal.throwIfAborted();
-  const devices = await set(
-    readAgentDirectory$,
-    get(queryOf(remoteDevicesContract.listForAgent)).inspect,
-    signal,
-  );
-  return { status: 200 as const, body: { devices } };
-});
-
-// Installed CLIs use the directory response to construct Chat action links.
 const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   const activity = await get(sandboxActivity$);
   signal.throwIfAborted();
   if (!activity) {
     return notFound("Remote device discovery is unavailable for this Run");
   }
-  const devices = await set(
-    readAgentDirectory$,
-    get(queryOf(remoteDevicesContract.listForRun)).inspect,
-    signal,
-  );
+  set(setResHeader$, "Cache-Control", "no-store");
+  const auth = get(organizationAuthContext$);
+  const active = get(activeAgentRun$);
+  const devices =
+    auth.tokenType === "agent" &&
+    active &&
+    auth.capabilities.includes("computer-use:write")
+      ? await set(
+          readRemoteDeviceDirectory$,
+          auth,
+          {
+            active,
+            inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
+            includeSoftware: auth.capabilities.includes(updateAuth.agentAccess),
+          },
+          signal,
+        )
+      : [];
+  signal.throwIfAborted();
   return {
     status: 200 as const,
-    body: { devices, chatThreadId: activity.threadId },
+    body: {
+      devices: devices.map(directoryItem),
+      chatThreadId: activity.threadId,
+    },
   };
 });
 
@@ -320,7 +283,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const row = await set(
     updateRemoteDevice$,
     { userId: owner.userId, orgId: owner.orgId, connectionId: deviceId },
-    get(agentCredential$)?.active,
+    get(activeAgentRun$),
     { displayName: body.data.displayName, nameCustomized: true },
     signal,
   );
@@ -447,55 +410,6 @@ const applyServiceChange$ = command(
   },
 );
 
-const createAgentSession$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (!(await get(standaloneEnabled$))) {
-      return missing;
-    }
-    signal.throwIfAborted();
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const body = await get(
-      bodyResultOf(remoteDevicesContract.createAgentSession),
-    );
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    return {
-      status: 200 as const,
-      body: issueRemoteAgentSession(
-        get(organizationAuthContext$),
-        body.data.connect,
-      ),
-    };
-  },
-);
-
-const submitRequest$ = command(
-  async ({ get, set }, request: RemoteBatchRequest, signal: AbortSignal) => {
-    const owner = get(remoteIdentity$);
-    const credential = get(agentCredential$);
-    if (
-      !credential ||
-      owner.tokenType !== "agent" ||
-      !owner.capabilities.includes("computer-use:write")
-    ) {
-      return missing;
-    }
-    const saved = await set(
-      requestRemoteBatch$,
-      owner,
-      credential.active,
-      request,
-      signal,
-    );
-    signal.throwIfAborted();
-    return saved
-      ? { status: 204 as const, body: undefined }
-      : badRequestMessage("Invalid remote approval request");
-  },
-);
-
 const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
   signal.throwIfAborted();
@@ -507,38 +421,36 @@ const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (activity?.threadId !== body.data.threadId) {
     return badRequestMessage("Invalid remote approval request");
   }
-  return set(submitRequest$, body.data, signal);
-});
-
-const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(standaloneEnabled$))) {
-    return missing;
-  }
-  signal.throwIfAborted();
-  const body = await get(bodyResultOf(remoteDevicesContract.requestAccess));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return set(submitRequest$, body.data, signal);
-});
-
-const accessRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
-  // Owners also review requests from MCP, which does not issue standalone Agent sessions.
+  const owner = get(organizationAuthContext$);
+  const active = get(activeAgentRun$);
   if (
-    get(organizationAuthContext$).tokenType !== "session" &&
-    !(await get(standaloneEnabled$))
+    !active ||
+    owner.tokenType !== "agent" ||
+    !owner.capabilities.includes("computer-use:write")
   ) {
     return missing;
   }
+  const saved = await set(
+    requestRemoteBatch$,
+    owner,
+    active,
+    body.data,
+    signal,
+  );
   signal.throwIfAborted();
+  return saved
+    ? { status: 204 as const, body: undefined }
+    : badRequestMessage("Invalid remote approval request");
+});
+
+const accessRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const { actionId } = get(pathParamsOf(remoteDevicesContract.accessRequest));
   const request = await set(
     readStandaloneRequest$,
-    get(remoteIdentity$),
+    get(organizationAuthContext$),
     actionId,
-    get(agentCredential$)?.active,
+    undefined,
     signal,
   );
   return request ? { status: 200 as const, body: request } : missing;
@@ -709,7 +621,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     deleteRemoteDevice$,
     owner,
     deviceId,
-    get(agentCredential$)?.active,
+    get(activeAgentRun$),
     signal,
   );
   signal.throwIfAborted();
@@ -780,9 +692,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [row] = await get(db$)
     .select({ host: hostAvailabilityFields })
     .from(computerUseHosts)
-    .where(
-      and(ownedConnection(owner, deviceId), get(agentCredential$)?.active),
-    );
+    .where(and(ownedConnection(owner, deviceId), get(activeAgentRun$)));
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -939,12 +849,8 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(ownerAuth, updateMany$),
   },
   {
-    route: remoteDevicesContract.listForAgent,
-    handler: authRoute(agentAuth, listForAgent$),
-  },
-  {
     route: remoteDevicesContract.listForRun,
-    handler: authRoute({ ...agentAuth, accept: ["agent"] }, listForRun$),
+    handler: authRoute(runAuth, listForRun$),
   },
   {
     route: remoteDevicesContract.rename,
@@ -955,26 +861,8 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(ownerAuth, setSharing$),
   },
   {
-    route: remoteDevicesContract.createAgentSession,
-    handler: authRoute(
-      { ...ownerAuth, reverify: "serviceAccess" },
-      createAgentSession$,
-    ),
-  },
-  {
-    route: remoteDevicesContract.requestAccess,
-    handler: authRoute(agentAuth, requestAccess$),
-  },
-  {
     route: remoteDevicesContract.accessRequest,
-    handler: authRoute(
-      {
-        ...agentAuth,
-        accept: ["session", "agent", "remote-agent"],
-        agentAccess: "computer-use:write",
-      },
-      accessRequest$,
-    ),
+    handler: authRoute(ownerAuth, accessRequest$),
   },
   {
     route: remoteDevicesContract.decideAccess,
@@ -982,7 +870,7 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.requestBatch,
-    handler: authRoute({ ...agentAuth, accept: ["agent"] }, requestBatch$),
+    handler: authRoute(runAuth, requestBatch$),
   },
   {
     route: remoteDevicesContract.approveBatch,

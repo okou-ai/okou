@@ -582,6 +582,32 @@ impl WriteDirectory {
         self.dev
     }
 
+    pub fn open_existing_child(&self, name: &OsStr) -> Result<Option<(Self, Stat)>> {
+        use rustix::{
+            fs::{OFlags, fstat, openat},
+            io::Errno,
+        };
+        let handle = match openat(
+            &self.handle,
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        ) {
+            Ok(fd) => fs::File::from(fd),
+            Err(Errno::NOENT) => return Ok(None),
+            Err(Errno::NOTDIR | Errno::LOOP) => return Err(Error::NotDirectory),
+            Err(err) => return Err(err.into()),
+        };
+        let meta = fstat(&handle)?;
+        let wd = Self {
+            handle,
+            dev: meta.st_dev as _,
+            ino: meta.st_ino as _,
+            pending_mode: None,
+        };
+        Ok(Some((wd, meta)))
+    }
+
     pub fn open_child(&self, name: &OsStr, pending_mode: Option<Mode>) -> Result<Self> {
         use rustix::fs::{OFlags, openat};
         let handle = openat(
@@ -860,6 +886,17 @@ impl From<Native<'_>> for HostUpload {
 
 pub(super) fn check_location(current: &fs::Metadata, pinned: &fs::Metadata) -> Result<()> {
     if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
+        return Err(Error::Conflict(Conflict::DirectoryChanged));
+    }
+    Ok(())
+}
+
+pub(super) fn stat_id(meta: &Stat) -> (u64, u64) {
+    (meta.st_dev as _, meta.st_ino as _)
+}
+
+pub(super) fn check_stat_location(current: &Stat, dev: u64, ino: u64) -> Result<()> {
+    if stat_id(current) != (dev, ino) {
         return Err(Error::Conflict(Conflict::DirectoryChanged));
     }
     Ok(())

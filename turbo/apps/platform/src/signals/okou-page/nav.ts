@@ -3,6 +3,7 @@ import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
+  endSidebarMove$,
   panelRouteParams$,
   pathParams$,
   sidebarSearchParams$,
@@ -98,6 +99,7 @@ export const showChatListToggle$ = computed((get) => {
 
 export const toggleSidebarOff$ = command(
   ({ get, set }, drawer: boolean, signal: AbortSignal) => {
+    set(endSidebarMove$);
     if (drawer || get(sidebarDrawerOpen$)) {
       set(setSidebarDrawerOpen$, !get(sidebarDrawerOpen$));
       return;

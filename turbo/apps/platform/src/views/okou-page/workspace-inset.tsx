@@ -5,7 +5,8 @@ import { cn } from "@okouai/ui";
  * The workspace pane's leading corners inside the shell's sheet. The sheet owns
  * the frame and exposes the chat list's state as `data-chat-list` on the
  * `workspace-sheet` group; the pane meets the sheet's leading corners only
- * while the list is collapsed, because otherwise the list holds them.
+ * while the list is collapsed, because otherwise the list holds them. In
+ * workspace mode the pane is a sheet of its own and always has all four.
  */
 export const SHEET_PANE_LEADING_CORNERS =
   "md:group-data-[chat-list=collapsed]/workspace-sheet:rounded-l-2xl";

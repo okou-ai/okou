@@ -33,7 +33,7 @@ import { now } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { agentCredential$ } from "../auth/remote";
+import { activeAgentRun$ } from "../auth/remote";
 import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
 import { computerAccessPolicy$ } from "./computer-access-limit";
 import { readPersonalSubscriptions$ } from "./personal-subscription-read";
@@ -752,16 +752,9 @@ export const createChatAction$ = command(
     }
     const auth = get(organizationAuthContext$);
     const owner = { orgId: auth.orgId, userId: auth.userId };
-    const credential = get(agentCredential$);
-    if (
-      auth.tokenType === "remote-agent" &&
-      input.request.actionType !== "remote.access"
-    ) {
-      return;
-    }
     if (
       input.request.actionType === "remote.access" &&
-      ((auth.tokenType !== "agent" && auth.tokenType !== "remote-agent") ||
+      (auth.tokenType !== "agent" ||
         !auth.capabilities.includes("computer-use:write"))
     ) {
       return;
@@ -786,7 +779,7 @@ export const createChatAction$ = command(
       input,
       {
         source: source ?? { chatThreadId: null, sourceInputEventId: null },
-        active: credential?.active ?? sql`TRUE`,
+        active: get(activeAgentRun$) ?? sql`TRUE`,
         spend,
       },
       signal,

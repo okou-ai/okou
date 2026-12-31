@@ -240,7 +240,7 @@ export function WorkspaceConnectorPicker({
     <Button
       variant="quiet"
       size="sm"
-      className="mt-2 justify-start gap-0 pl-0"
+      className="not-first:mt-2 justify-start gap-0 pl-0"
       aria-haspopup="dialog"
       onClick={open}
     >

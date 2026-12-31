@@ -1,7 +1,5 @@
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createHash, randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -505,13 +503,6 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
   if (!owner.orgId) {
     throw new Error("Missing test organization");
   }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    {
-      [FeatureSwitchKey.RemoteAgentSessions]: false,
-    },
-  );
   const token = mcp.authorize(owner)({ scope });
   server.use(
     http.get(

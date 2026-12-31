@@ -38,8 +38,10 @@ import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
 import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
 import {
   sectionParams,
+  sidebarMove,
   sidebarSection,
   desktopWorkspaceMode$,
+  type SidebarMove,
   type SidebarSection,
 } from "./okou-page/workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./okou-page/pwa-navigation.ts";
@@ -161,6 +163,21 @@ export const sidebarSection$ = computed((get) => {
   return sidebarSection(get(sidebarSearchParams$));
 });
 
+const lastSidebarMove$ = state<SidebarMove | null>(null);
+
+// Which way the switch moved to reach the current section, so its list can
+// arrive from that side. A section reached by a link has no direction and
+// simply appears.
+export const sidebarDirection$ = computed((get) => {
+  const move = get(lastSidebarMove$);
+  return move?.to === get(sidebarSection$) ? move.direction : null;
+});
+
+/** The move is over once the sidebar closes, so reopening does not repeat it. */
+export const endSidebarMove$ = command(({ set }) => {
+  set(lastSidebarMove$, null);
+});
+
 function pageParams(params: URLSearchParams, sidebar: boolean) {
   return new URLSearchParams(
     [...params].filter(([key]) => {
@@ -273,9 +290,11 @@ export const updateSidebarSearchParams$ = writeSearchParams(
 
 export const navigateSidebar$ = command(
   ({ get, set }, section: SidebarSection) => {
-    if (!get(workspaceModeEnabled$) || get(sidebarSection$) === section) {
+    const current = get(sidebarSection$);
+    if (!get(workspaceModeEnabled$) || current === section) {
       return;
     }
+    set(lastSidebarMove$, sidebarMove(current, section));
     // A search or filter belongs only to the directory that supplied it.
     const next = sectionParams(section);
     if (get(sidebarSearchParams$).get("sb_open") === "1") {

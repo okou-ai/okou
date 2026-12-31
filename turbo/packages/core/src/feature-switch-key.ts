@@ -22,7 +22,6 @@ export enum FeatureSwitchKey {
   ChallengeTemplates = "challengeTemplates",
   DesktopWebChat = "desktopWebChat",
   DesktopComputers = "desktopComputers",
-  RemoteAgentSessions = "remoteAgentSessions",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",

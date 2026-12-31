@@ -5,7 +5,10 @@ import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { object, uuid } from "zod";
-import type { RemoteBatchRequest } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteBatchRequest,
+  RemoteRunBatchRequest,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import {
   computerAccessHours,
   type ComputerAccessDuration,
@@ -52,44 +55,18 @@ export const requestRemoteBatch$ = command(
     { set },
     owner: RemoteDeviceOwner,
     credentialActive: SQL,
-    request: RemoteBatchRequest,
+    request: RemoteRunBatchRequest,
     signal: AbortSignal,
   ) => {
     const items = remoteBatchItems.safeParse(safeJsonParse(request.items));
     if (!items.success) {
       return false;
     }
-    const threadId = "threadId" in request ? request.threadId : null;
-    if (!threadId) {
-      const devices = await set(
-        readRemoteDeviceDirectory$,
-        owner,
-        { active: credentialActive, includeSoftware: false },
-        signal,
-      );
-      signal.throwIfAborted();
-      for (const item of items.data) {
-        const device = devices.find((d) => {
-          return d.id === item.deviceId;
-        });
-        const scope = device && remoteApprovalScope(device, item.service);
-        if (
-          !scope ||
-          !matchesRemoteScope(item, scope.services) ||
-          scope.services.some((p) => {
-            return p.action === "deny";
-          })
-        ) {
-          return false;
-        }
-      }
-    }
-    signal.throwIfAborted();
     const result = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
         INSERT INTO ${requests} (id, org_id, user_id, thread_id, payload)
-        SELECT ${request.actionId}::uuid, ${owner.orgId}, ${owner.userId}, ${threadId}::uuid, ${payload(request)}
+        SELECT ${request.actionId}::uuid, ${owner.orgId}, ${owner.userId}, ${request.threadId}::uuid, ${payload(request)}
         WHERE ${credentialActive}
         ON CONFLICT DO NOTHING
         RETURNING id`),

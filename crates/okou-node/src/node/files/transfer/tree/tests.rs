@@ -2868,3 +2868,351 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
         );
     }
 }
+
+#[tokio::test]
+async fn skipped_subdirectory_redirected_before_commit_is_rejected_on_sender_and_receiver() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let stamp = UNIX_EPOCH + Duration::new(1_710_000_000, 123_456_789);
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("tree");
+    let sub = root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    for name in ["a", "b"] {
+        let path = sub.join(name);
+        fs::write(&path, b"same").unwrap();
+        fs::File::open(&path).unwrap().set_modified(stamp).unwrap();
+    }
+    fs::File::open(&sub).unwrap().set_modified(stamp).unwrap();
+    fs::File::open(&root).unwrap().set_modified(stamp).unwrap();
+
+    // Case 1: Sender replaces `sub` with a symlink to the moved directory before
+    // commit verification while dirfd handles for `sub` are retained.
+    {
+        let moved = tmp.path().join("moved_sender");
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_receiver = async {
+            let entries = read_manifest(&mut peer).await.unwrap();
+            assert!(!entries.is_empty());
+            fs::rename(&sub, &moved).unwrap();
+            std::os::unix::fs::symlink(&moved, &sub).unwrap();
+            frame::write_json(&mut peer, &Requests::default())
+                .await
+                .unwrap();
+            assert!(frame::read_json::<String>(&mut peer).await.is_err());
+        };
+        let (result, ()) = tokio::join!(send::tree(io, root.clone(), false), mock_receiver);
+        assert!(
+            matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+            "sender expected version_mismatch, got {result:?}"
+        );
+        fs::remove_file(&sub).unwrap();
+        fs::rename(&moved, &sub).unwrap();
+    }
+
+    // Case 2: Receiver replaces `sub` with a symlink to the moved directory after
+    // replying with an all-skip Requests frame and before receiving COMMIT.
+    {
+        let moved = tmp.path().join("moved_receiver");
+        let sub_meta = fs::metadata(&sub).unwrap();
+        let sub_mtime = sub_meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap();
+        let root_meta = fs::metadata(&root).unwrap();
+        let root_mtime = root_meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap();
+        let dest = Target::pin(root.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_sender = async {
+            let entries = vec![
+                json!({"directory":["",[0, root_mtime.as_secs(), root_mtime.subsec_nanos(), 0o755]]}),
+                json!({"directory":["sub",[0, sub_mtime.as_secs(), sub_mtime.subsec_nanos(), 0o755]]}),
+                stamped_file("a", 4, 1_710_000_000, 123_456_789),
+                stamped_file("b", 4, 1_710_000_000, 123_456_789),
+                json!("leave"),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let req: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(req, json!({"copy":[],"compare":[]}));
+            fs::rename(&sub, &moved).unwrap();
+            std::os::unix::fs::symlink(&moved, &sub).unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reply["failed"]["code"], "transfer_failed");
+        };
+        let (result, ()) = tokio::join!(
+            receive::tree(io, dest, None, MAX_DIRECTORIES, false),
+            mock_sender
+        );
+        assert!(
+            matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed")),
+            "receiver expected directory_changed, got {result:?}"
+        );
+        fs::remove_file(&sub).unwrap();
+        fs::rename(&moved, &sub).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn multi_window_open_directory_moved_before_second_window_is_rejected() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let stamp = UNIX_EPOCH + Duration::new(1_710_000_000, 77);
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let sub = src.join("many");
+    fs::create_dir_all(&sub).unwrap();
+    for i in 0..(MAX_WINDOW + 16) {
+        let p = sub.join(format!("f{i:04}"));
+        fs::write(&p, b"ok").unwrap();
+        fs::File::open(&p).unwrap().set_modified(stamp).unwrap();
+    }
+    let moved = tmp.path().join("moved_many");
+
+    // Sender keeps `sub` open across window 1 -> window 2; redirecting `sub`
+    // before window 2 commits must reject even though `sub` entered in window 1.
+    let (mut peer, io) = duplex(128 * 1024);
+    let mock_receiver = async {
+        let mut total = 0;
+        while total < MAX_WINDOW {
+            let batch = read_manifest(&mut peer).await.unwrap();
+            total += batch.len();
+        }
+        frame::write_json(&mut peer, &Requests::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMIT
+        );
+        frame::write_json(&mut peer, &stream::COMMITTED)
+            .await
+            .unwrap();
+
+        // Read window 2 (remaining files + leaves), redirect `sub` before replying.
+        let rest = read_manifest(&mut peer).await.unwrap();
+        assert!(!rest.is_empty());
+        fs::rename(&sub, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &sub).unwrap();
+        frame::write_json(&mut peer, &Requests::default())
+            .await
+            .unwrap();
+        assert!(frame::read_json::<String>(&mut peer).await.is_err());
+    };
+    let (result, ()) = tokio::join!(send::tree(io, src.clone(), false), mock_receiver);
+    assert!(
+        matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+        "expected version_mismatch across window 2, got {result:?}"
+    );
+}
+
+#[tokio::test]
+async fn dir_names_promotion_rejects_duplicates_before_and_after_inline_threshold() {
+    for duplicate in ["f00", "f15"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("dst");
+        let dest = Target::pin(root.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let send = async {
+            let mut entries = vec![dir()];
+            for i in 0..20 {
+                entries.push(file(&format!("f{i:02}")));
+            }
+            entries.push(file(duplicate));
+            entries.push(json!("leave"));
+            send_entries(&mut peer, &entries).await;
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reply["failed"]["code"], "transfer_failed");
+        };
+        let (result, ()) =
+            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        assert!(
+            matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("ambiguous_name")),
+            "duplicate={duplicate}, got {result:?}"
+        );
+        assert!(!root.exists());
+    }
+}
+
+#[tokio::test]
+async fn escaped_names_split_frames_and_round_trip_with_reused_manifest_codecs() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let stamp = UNIX_EPOCH + Duration::new(1_710_000_000, 456);
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    // Each control character expands to 6 JSON bytes (\u0001), forcing a 64 KiB
+    // split well below MAX_ENTRIES while exercising both fast and escaped JSON paths.
+    let prefix = "\x01".repeat(200);
+    for i in 0..140 {
+        let name = if i % 2 == 0 {
+            format!("{prefix}\\\"q_{i:03}")
+        } else {
+            format!("plain_file_{i:03}.txt")
+        };
+        let path = src.join(&name);
+        fs::write(&path, format!("body-{i}").as_bytes()).unwrap();
+        fs::File::open(&path).unwrap().set_modified(stamp).unwrap();
+    }
+
+    for repeat in [false, true] {
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (sender, receiver) = duplex(64 * 1024);
+        let (sent, received) = tokio::join!(
+            send::tree(sender, src.clone(), false),
+            receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        );
+        let sent = sent.unwrap();
+        let received = received.unwrap();
+        assert_eq!((sent.files, received.files), (140, 140));
+        assert!(sent.manifest_windows >= 2, "expected 64 KiB window split");
+        if repeat {
+            assert_eq!((sent.skipped, received.skipped), (140, 140));
+            assert_eq!((sent.payload_bytes, received.payload_bytes), (0, 0));
+        }
+    }
+    assert_eq!(fs::read_dir(&dst).unwrap().count(), 140);
+}
+
+#[tokio::test]
+async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_limit() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let stamp = UNIX_EPOCH + Duration::new(1_710_000_000, 789);
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&dst).unwrap();
+
+    // 90 unchanged subdirectories (close to LOW_DIRECTORIES verify cap = 96)
+    // plus one large un-packed file (> MAX_BYTES) in a 20-level new subtree
+    // within the same manifest window.
+    for i in 0..90 {
+        let rel = format!("d{i:03}/keep.txt");
+        for root in [&src, &dst] {
+            let p = root.join(&rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, format!("same-{i}").as_bytes()).unwrap();
+            fs::File::open(&p).unwrap().set_modified(stamp).unwrap();
+        }
+    }
+    let mut deep = src.join("z_large");
+    for level in 0..20 {
+        deep.push(format!("l{level:02}"));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let large_body = vec![0x5a_u8; (MAX_BYTES as usize) + 32 * 1024];
+    fs::write(deep.join("blob.bin"), &large_body).unwrap();
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        send::tree(sender, src.clone(), false),
+        receive::tree(receiver, dest, None, LOW_DIRECTORIES, false)
+    );
+    let sent = sent.unwrap();
+    let received = received.unwrap();
+    assert_eq!((sent.files, received.files), (91, 91));
+    assert_eq!((sent.skipped, received.skipped), (90, 90));
+    assert_eq!(sent.manifest_windows, 1);
+    let mut dst_deep = dst.join("z_large");
+    for level in 0..20 {
+        dst_deep.push(format!("l{level:02}"));
+    }
+    assert_eq!(fs::read(dst_deep.join("blob.bin")).unwrap(), large_body);
+
+    // Repeat with a second large file in a single window and mutate a skipped
+    // file after Requests (after release_handles dropped kept dir handles) to
+    // verify full-path skipped-file verification still rejects tampering.
+    let tamper_target = dst.join("d000/keep.txt");
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (mut peer, io) = duplex(64 * 1024);
+    let drive_sender = async {
+        let mut entries = vec![dir()];
+        for i in 0..90 {
+            entries.push(directory(&format!("d{i:03}"), 0o755));
+            let body_len = format!("same-{i}").len() as u64;
+            entries.push(stamped_file("keep.txt", body_len, 1_710_000_000, 789));
+            entries.push(json!("leave"));
+        }
+        entries.push(directory("z_large2", 0o755));
+        for level in 0..10 {
+            entries.push(directory(&format!("m{level:02}"), 0o755));
+        }
+        entries.push(stamped_file(
+            "blob2.bin",
+            large_body.len() as u64,
+            1_710_000_000,
+            789,
+        ));
+        for _ in 0..12 {
+            entries.push(json!("leave"));
+        }
+        for chunk in entries.chunks(MAX_ENTRIES) {
+            send_entries(&mut peer, &chunk).await;
+        }
+        let reqs: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reqs["copy"].as_array().unwrap().len(), 1);
+        // Send chunked large file payload, then tamper skipped file before COMMIT.
+        let blob = tokio::fs::File::open(dst_deep.join("blob.bin"))
+            .await
+            .unwrap();
+        stream::copy(blob, large_body.len() as u64, &mut peer)
+            .await
+            .unwrap();
+        peer.flush().await.unwrap();
+        fs::write(&tamper_target, b"tampered!").unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["code"], "transfer_failed");
+    };
+    let (res, ()) = tokio::join!(
+        receive::tree(io, dest, None, LOW_DIRECTORIES, false),
+        drive_sender
+    );
+    assert!(
+        matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+        "expected tampered skipped file to fail commit with version_mismatch, got {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn full_frame_with_second_root_directory_rejects_without_waiting_for_next_frame() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("dst");
+    let dest = Target::pin(root.clone()).await.unwrap();
+    let (mut peer, io) = duplex(64 * 1024);
+    let drive_sender = async {
+        // Send exactly MAX_ENTRIES where a second root directory opens after the
+        // first root closes, then wait for the error reply without sending frame 2.
+        let mut entries = Vec::with_capacity(MAX_ENTRIES);
+        entries.push(dir());
+        entries.push(json!("leave"));
+        entries.push(dir());
+        for i in 0..(MAX_ENTRIES - 3) {
+            entries.push(file(&format!("f{i:03}")));
+        }
+        assert_eq!(entries.len(), MAX_ENTRIES);
+        send_entries(&mut peer, &entries).await;
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["code"], "transfer_failed");
+    };
+    let (res, ()) = tokio::join!(
+        receive::tree(io, dest, None, MAX_DIRECTORIES, false),
+        drive_sender
+    );
+    assert!(
+        matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("Unexpected second root")),
+        "expected Unexpected second root, got {res:?}"
+    );
+    assert!(!root.exists());
+}

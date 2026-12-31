@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.136.1](https://github.com/okou-ai/okou/compare/api-v3.136.0...api-v3.136.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **api:** always issue unified chat approval requests ([#61581](https://github.com/okou-ai/okou/issues/61581)) ([cc68e7e](https://github.com/okou-ai/okou/commit/cc68e7ed10415dcc309a793fb2c8fdae0b36ddd8))
+
 ## [3.136.0](https://github.com/okou-ai/okou/compare/api-v3.135.1...api-v3.136.0) (2026-12-30)
 
 
