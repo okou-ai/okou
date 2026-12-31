@@ -820,8 +820,11 @@ internal fun LazyListState.estimateScrollTo(
         var distance = first.offset.toFloat()
         for (item in index until first.index) {
             val height = itemHeight(item)
-            // Match the integer offsets reported by LazyColumn without dropping fractional scroll.
-            if (height == null && jumpRemaining < 0f) return jumpRemaining.roundToInt().toFloat()
+            if (height == null && jumpRemaining < 0f) {
+                // A hidden reply can grow without changing row indices. Once it enters, its
+                // offset plus the known rows can already exceed the original distance left.
+                return minOf(distance, jumpRemaining.roundToInt().toFloat())
+            }
             distance -= height?.let { it + spacing } ?: averageStride
         }
         return distance

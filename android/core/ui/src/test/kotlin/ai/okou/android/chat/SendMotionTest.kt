@@ -251,6 +251,42 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun farGlideTracksAGrowingReplyEvenWhenTheRowCountStaysTheSame() {
+        var finished by mutableStateOf(false)
+        fun endHeight() = if (finished) 12.dp else 2.dp
+        showReverseList(count = 40, height = 480.dp) {
+            when (it) {
+                0 -> endHeight()
+                1 -> if (finished) 48.dp else 40.dp
+                2 -> if (finished) 320.dp else 64.dp
+                else -> 36.dp
+            }
+        }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(30) } }
+        compose.withManualClock {
+            compose.runOnIdle {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    state.glideTo(
+                        0,
+                        itemHeight = {
+                            if (it == 0) with(compose.density) { endHeight().roundToPx() } else null
+                        },
+                    )
+                }
+            }
+            compose.mainClock.advanceTimeBy(80)
+            // The status and reply change below the viewport without moving the visible keys.
+            compose.runOnIdle { finished = true }
+            compose.mainClock.advanceTimeBy(176)
+            val first = state.firstVisibleItemIndex
+            assertTrue("First visible row before the final frame: $first", first < 2)
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
     fun farGlideUsesTheRemeasuredCardHeightForMotionBesideATallReply() {
         showReverseList(count = 40) { if (it == 2) 4000.dp else 40.dp }
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
