@@ -1,7 +1,6 @@
 import AdmZip from "adm-zip";
 import { expect, test } from "vitest";
 
-import { testContext } from "../../__tests__/test-context";
 import {
   planUserExportZipRange,
   serializeUserExportZipCentralHeader,
@@ -12,8 +11,6 @@ import {
   type UserExportZipRangeFragment,
   type UserExportZipRangeSegment,
 } from "../user-export-zip";
-
-testContext();
 
 interface ExportFile {
   readonly path: string;

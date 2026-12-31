@@ -327,8 +327,7 @@ for (const root of baselineRoots) {
       if (
         isLowerLayer &&
         (target.startsWith(resolve(sourceRoot, "signals/routes") + "/") ||
-          target === resolve(sourceRoot, "signals/route.ts") ||
-          target === resolve(sourceRoot, "signals/e2e-routes.ts"))
+          target === resolve(sourceRoot, "signals/route.ts"))
       ) {
         lowerLayerRouteImports.push(`${display(root)} -> ${display(target)}`);
       }
@@ -520,5 +519,5 @@ const programSummary = programConfigs
   })
   .join(", ");
 process.stdout.write(
-  `TypeScript boundaries: roots=${baselineRoots.size}; ${programSummary}; missing=0; extra=0; overlaps=0; production-json=${productionJsonRoots.size}; setupApp=${setupAppCalls}; createApp=${createAppCalls}; aggregate-importers=1; bootstrap-importers=3; drizzle-schema=erased\n`,
+  `TypeScript boundaries: roots=${baselineRoots.size}; ${programSummary}; missing=0; extra=0; overlaps=0; production-json=${productionJsonRoots.size}; setupApp=${setupAppCalls}; createApp=${createAppCalls}; aggregate-importers=1; bootstrap-importers=2; drizzle-schema=erased\n`,
 );
