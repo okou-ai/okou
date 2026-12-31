@@ -38,7 +38,7 @@ use super::super::{
 };
 use super::support::{
     CapturedEvent, CapturedEvents, DestroyPanicFactory, api_artifact, api_storage,
-    assert_proxy_registry_empty, create_overridden_sandbox, default_params,
+    assert_proxy_registry_empty, codex_oauth_context, create_overridden_sandbox, default_params,
     make_reusable_idle_sandbox, minimal_context, run_new_sandbox_outcome, run_new_sandbox_status,
     sandbox_create_error, sandbox_exec_error, sandbox_write_file_error, seed_home_image_cache,
     seed_home_image_cache_with_fingerprints, test_budget_lease, test_device_rate_limits,
@@ -85,18 +85,6 @@ fn storage_archive(content: &[u8]) -> Vec<u8> {
     header.set_cksum();
     tar.append_data(&mut header, "file", content).unwrap();
     tar.into_inner().unwrap().finish().unwrap()
-}
-
-pub(super) fn codex_oauth_context() -> runner_types::types::ExecutionContext {
-    let mut context = minimal_context();
-    context.cli_agent_type = "codex".into();
-    context.firewall_token = Some("host-firewall-token".into());
-    context.firewalls = Some(vec![FirewallEntry::Builtin {
-        name: "model-provider:codex-oauth-token".into(),
-        base_url_vars: None,
-        source_id: None,
-    }]);
-    context
 }
 
 pub(super) fn antigravity_oauth_context() -> runner_types::types::ExecutionContext {
