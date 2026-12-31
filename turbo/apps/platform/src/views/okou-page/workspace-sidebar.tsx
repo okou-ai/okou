@@ -678,6 +678,7 @@ function SectionContent({ section }: { readonly section: WorkspaceSection }) {
   const direction = useGet(sidebarDirection$);
   return (
     <div
+      data-workspace-sidebar={section}
       className={cn(
         "flex min-h-0 flex-1 flex-col md:pt-1",
         direction && [
