@@ -136,7 +136,11 @@ class MarkdownLayoutTest {
         keepNextPage: Boolean,
     ): LazyListState {
         val blocks =
-            markdownBlocks("$prefix\n\n![Chart](https://example.org/chart)", inlineImages = true)
+            markdownBlocks(
+                "$prefix\n\n![Chart](https://example.org/chart)",
+                inlineImages = true,
+                foldSections = true,
+            )
         val position = LazyListState()
         compose.setContent {
             OkouTheme {
@@ -204,6 +208,27 @@ class MarkdownLayoutTest {
         assertEquals(end.top + 100.dp, chart.getUnclippedBoundsInRoot().top)
         compose.runOnIdle { position.dispatchRawDelta(-page.toFloat()) }
         assertEquals(end, chart.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aFoldedTableDoesNotReserveScrollSpaceAboveTheSummary() {
+        val table = "| Region |\n| --- |\n" + "| Hidden |\n".repeat(8)
+        val section = "<details><summary>Regions</summary>\n\n$table\n</details>"
+        val position = replyAboveChart(section, 118.dp, keepNextPage = true)
+        val (page, height) =
+            compose.runOnIdle {
+                with(position.layoutInfo) { viewportSize.height to visibleItemsInfo.single().size }
+            }
+        // The chart and summary together are shorter than two pages.
+        assertTrue(height < page * 2)
+        compose.runOnIdle { position.dispatchRawDelta(page.toFloat()) }
+        compose.onNodeWithText("Regions").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_table").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(height - page, position.firstVisibleItemScrollOffset)
+            assertFalse(position.canScrollForward)
+        }
     }
 
     @Test

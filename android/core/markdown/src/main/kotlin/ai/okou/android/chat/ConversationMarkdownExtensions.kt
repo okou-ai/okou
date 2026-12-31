@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import java.util.IdentityHashMap
 import org.commonmark.Extension
+import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -25,6 +26,7 @@ import org.commonmark.parser.PostProcessor
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
+import org.commonmark.parser.block.BlockParserFactory
 import org.commonmark.text.Characters
 
 internal val conversationMarkdownStrikethroughExtension: Extension =
@@ -72,30 +74,47 @@ internal class CachedCjkMarkdownParsers(
             .build()
     }
 
-    private fun builder(sourceSpans: IncludeSourceSpans = includeSourceSpans): Parser.Builder =
-        Parser.builder().extensions(extensions).includeSourceSpans(sourceSpans).also {
+    private fun builder(
+        sourceSpans: IncludeSourceSpans = includeSourceSpans,
+        boundaries: DisclosureBoundaries? = null,
+    ): Parser.Builder {
+        val active =
+            if (boundaries == null || boundaries.replay) extensions
+            else extensions.map { if (it is TablesExtension) DisclosureTables(boundaries) else it }
+        return Parser.builder().extensions(active).includeSourceSpans(sourceSpans).also {
             if (normalizeInlineHtml) it.customBlockParserFactory(ConversationLineBreakBlockFactory)
         }
+    }
 
-    fun parse(source: String, links: ConversationMarkdownLinks? = null): Node {
+    fun parse(
+        source: String,
+        links: ConversationMarkdownLinks? = null,
+        paragraphContext: Boolean = false,
+    ): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
+        val parseHtml = normalizeInlineHtml && '<' in source
+        val boundaries =
+            if (!paragraphContext && parseHtml && source.contains("<details", ignoreCase = true))
+                DisclosureBoundaries(source)
+            else null
         val mathTableEscapes = parseMath && "\\|" in source
         val parseNotes = supportsFootnotes && "[^" in source
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes || boundaries != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
-        val parser =
+        fun parserFor(input: String, factory: BlockParserFactory?) =
             when {
-                parseMath || links != null || checkLabels ->
-                    builder(spans)
+                parseMath || links != null || checkLabels || factory != null ->
+                    builder(spans, boundaries)
                         .apply {
-                            if (parseMath) supportMath(source)
+                            if (factory != null) customBlockParserFactory(factory)
+                            if (parseMath) supportMath(input, boundaries)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
                             if (repairCjk) repairCjkDelimiters(source)
@@ -105,14 +124,36 @@ internal class CachedCjkMarkdownParsers(
                 "~~" in source -> cjkEmphasisAndStrike
                 else -> cjkEmphasis
             }
-        val document = parser.parse(source)
-        if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
-            fixTaskListSourceSpans(document, source)
+
+        fun parseDocument(input: String): Node {
+            val disclosures = boundaries?.let { DisclosureBlockFactory(input, it) }
+            val factory = if (paragraphContext) disclosureParagraphStart else disclosures
+            val document = parserFor(input, factory).parse(input)
+            if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
+                fixTaskListSourceSpans(document, source)
+            }
+            if (mathTableEscapes) restoreMathTableSource(document, source)
+            if (parseHtml) normalizeSafeInlineHtml(document)
+            if (disclosures == null && !parseNotes) return document
+            val resolver = disclosures?.let { DisclosureResolver(it) }
+            val notes = if (parseNotes) FootnoteCollector() else null
+            // Keep the original order even when a definition removes its whole block.
+            var child = document.firstChild
+            while (child != null) {
+                val block = child
+                child = block.next
+                if (block is FootnoteDefinition) resolver?.acceptNote(block)
+                if (notes != null) block.accept(notes)
+                if (block.parent != null) resolver?.accept(block)
+            }
+            if (notes != null && boundaries?.needsReplay != true)
+                document.resolveFootnotes(notes.definitions)
+            return document
         }
-        if (mathTableEscapes) restoreMathTableSource(document, source)
-        if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
-        if (parseNotes) document.resolveFootnotes()
-        return document
+
+        val document = parseDocument(source)
+        if (boundaries == null || !boundaries.needsReplay) return document
+        return parseDocument(boundaries.replayInput()).also(boundaries::restoreLineNumbers)
     }
 }
 
@@ -152,6 +193,10 @@ fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.
 
 fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
 
+// Inspect the original paragraph without discovering disclosure boundaries recursively.
+internal fun parseDisclosureParagraph(source: String): Node =
+    workspaceSearchMarkdownParsers.parse(source, paragraphContext = true)
+
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
 
@@ -177,9 +222,38 @@ fun parseConversationMarkdownDocumentWithLinks(
     return parsers.parse(source, links)
 }
 
-private fun Parser.Builder.supportMath(source: String): Parser.Builder =
-    customBlockParserFactory(MarkdownMathBlockParserFactory(source))
+private fun Parser.Builder.supportMath(
+    source: String,
+    boundaries: DisclosureBoundaries?,
+): Parser.Builder =
+    customBlockParserFactory(MarkdownMathBlockParserFactory(source, boundaries))
         .customInlineContentParserFactory(MarkdownMathInlineParserFactory)
+
+internal fun CharSequence.isEscaped(offset: Int): Boolean {
+    var slash = offset
+    while (slash > 0 && this[slash - 1] == '\\') slash--
+    return (offset - slash) % 2 != 0
+}
+
+// Stop before the next disclosure marker and return its offset. A block parser can
+// finish earlier (e.g. at a blank line for HTML or a matching delimiter for math).
+internal inline fun String.scanBlockLines(
+    first: SourceSpan,
+    boundaries: DisclosureBoundaries?,
+    visit: (String) -> Unit,
+): Int? {
+    var end = first.inputIndex + first.length
+    while (end < length) {
+        val start = end + if (startsWith("\r\n", end)) 2 else 1
+        end = Characters.findLineBreak(this, start).let { if (it < 0) length else it }
+        val text = substring(start, end)
+        val content = boundaries?.blockContent(start, text) ?: text
+        if (text.isNotEmpty() && content.isEmpty()) return start
+        visit(content)
+        if (content.length != text.length) return start
+    }
+    return null
+}
 
 private fun Parser.Builder.repairCjkDelimiters(source: String): Parser.Builder =
     customInlineContentParserFactory(

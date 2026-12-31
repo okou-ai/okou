@@ -114,7 +114,11 @@ sealed interface MarkdownBlock {
 
     fun isStandaloneCardOnly(showArtifactCards: Boolean, showInlineImages: Boolean): Boolean = false
 
-    data class Paragraph(val content: MarkdownContent, val heading: Int) : MarkdownBlock {
+    data class Paragraph(
+        val content: MarkdownContent,
+        val heading: Int,
+        val disclosure: MarkdownDisclosure? = null,
+    ) : MarkdownBlock {
         val text
             get() = content.text
 
@@ -463,6 +467,14 @@ private fun MarkdownBlock.indexedContents(
             } else emptySequence()
     }
 
+internal fun MarkdownBlock.hasFootnoteReference(target: String): Boolean =
+    indexedContents("").any { (_, content) ->
+        val text = content.text
+        text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).any {
+            it.item == target
+        }
+    }
+
 /** Checks the actions that survived Markdown parsing, including those in lists and quotes. */
 fun List<MarkdownBlock>.hasAction(predicate: (MarkdownInsert.Action) -> Boolean): Boolean =
     any { block ->
@@ -686,6 +698,7 @@ fun markdownBlocks(
     htmlPreview: Boolean = false,
     disableRawHtml: Boolean = false,
     templateVariables: Boolean = false,
+    foldSections: Boolean = false,
 ): List<MarkdownBlock> {
     val needsCodeSpans =
         showCode && ("~~~" in source || "```" in source || "    " in source || '\t' in source)
@@ -726,6 +739,13 @@ fun markdownBlocks(
     return document
         .children()
         .mapNotNull {
+            if (it is MarkdownSummary) {
+                return@mapNotNull MarkdownBlock.Paragraph(
+                    MarkdownContent(AnnotatedString(it.label.literal)),
+                    heading = 0,
+                    disclosure = it.disclosure.takeIf { foldSections },
+                )
+            }
             if (optionsFence != null && it is FencedCodeBlock && it.isOptionsFence()) {
                 if (it.closingFenceLength == null) {
                     if (requireUrlTerminator) return@mapNotNull null

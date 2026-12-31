@@ -86,8 +86,8 @@ private class MarkdownExcerpt(
 
     fun append(node: Node, escapes: List<Int> = emptyList(), inImageDescription: Boolean = false) {
         when (node) {
-            is Text -> appendText(node.literal, node.sourceSpans, escapes)
-            is BareConversationLink -> appendText(node.raw, node.sourceSpans, escapes)
+            is Text -> appendText(node, node.literal, escapes)
+            is BareConversationLink -> appendText(node, node.raw, escapes)
             // The displayed number is generated, so no source match points into it.
             is MarkdownFootnoteReference -> if (!firstMatchOnly) text.append(node.marker)
             is MarkdownMathInline ->
@@ -154,8 +154,8 @@ private class MarkdownExcerpt(
         if (!firstMatchOnly && preview.text.isNotEmpty()) text.append(' ')
     }
 
-    private fun appendText(literal: String, spans: List<SourceSpan>, escapes: List<Int>) =
-        appendLiteral(literal, spans, escapes) { start, end, offset ->
+    private fun appendText(node: Node, literal: String, escapes: List<Int>) =
+        appendLiteral(literal, node.sourceSpans, escapes) { start, end, offset ->
             if (
                 escapes.isEmpty() &&
                     end - start == literal.length &&
@@ -163,8 +163,9 @@ private class MarkdownExcerpt(
             ) {
                 appendCopy(start, end, offset, escapes)
             } else {
-                for ((copied, visibleStart) in
-                    copiedText(inlineSource(start, end, escapes), literal)) {
+                val raw = inlineSource(start, end, escapes)
+                val copies = copiedText(raw, literal, html = node.parent is MarkdownSummary)
+                for ((copied, visibleStart) in copies) {
                     appendCopy(
                         start + copied.first,
                         start + copied.last + 1,
