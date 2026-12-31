@@ -43,6 +43,7 @@ import {
   type WorkflowSortMode,
   type WorkflowAutomationEntry,
 } from "../../signals/workflows-page/workflows-signals.ts";
+import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
 import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
@@ -74,11 +75,13 @@ function WorkflowRow({
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
   const title = workflowTitle(workflow);
+  const prepareDetail = useSet(prepareWorkflowDetail$);
   return (
     <article className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-3 text-left text-foreground transition-colors hover:bg-state-hover @xl:flex-nowrap">
       <WorkflowTooltip workflow={workflow}>
         <Link
           data-directory-item=""
+          beforeNavigate={prepareDetail}
           pathname={ROUTES.workflowDetailAutomations}
           options={{ pathParams: { workflowId: workflow.id } }}
           aria-label={i18n.t(

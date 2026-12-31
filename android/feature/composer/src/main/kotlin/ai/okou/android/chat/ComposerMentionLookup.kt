@@ -61,7 +61,10 @@ class ComposerMentions(
     val authorized: () -> Boolean,
     val sessionFailure: (Exception) -> Unit,
     val chromeProfiles: ComposerChromeProfiles? = null,
-    val loadArtifacts: (suspend (String) -> List<ComposerArtifactMention>)? = null,
+    val rankArtifacts: Flow<Boolean> = emptyFlow(),
+    val loadArtifacts:
+        (suspend (String, MentionDestination, Boolean) -> List<ComposerArtifactMention>)? =
+        null,
 )
 
 internal class MentionChoices(
@@ -160,10 +163,12 @@ internal fun currentComposerMentionSource(
             inputs.loadArtifacts
                 ?.takeIf { query.length <= 500 }
                 ?.let { search ->
-                    key(query) {
+                    val ranked by
+                        inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
+                    key(query, ranked) {
                         mentionRead(emptyFlow(), inputs.authorized, inputs.sessionFailure) {
-                            delay(180)
-                            search(query)
+                            if (!ranked) delay(180)
+                            search(query, destination, ranked)
                         }
                     }
                 }

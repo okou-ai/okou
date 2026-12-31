@@ -8,6 +8,11 @@ extension ChatSync {
       saved.belongs(to: member)
     {
       try Task.checkCancellation()
+      // Older checkpoints discarded category and updatedAt. Keep them readable offline,
+      // but let the next regular sync restore the complete snapshot without a cursor.
+      if saved.rows.values.contains(where: { $0.artifact.updatedAt == nil }) {
+        return ArtifactIndex(saved)
+      }
       artifactDirectory = saved
     }
     return artifactDirectory.map(ArtifactIndex.init)
@@ -89,6 +94,8 @@ public struct ChatSearchArtifact: Codable, Equatable, Identifiable, Sendable {
   public let sourceUrl: String?
   public let aliasUrl: String?
   let createdAt: String?
+  let updatedAt: String?
+  let category: String?
 
   public init(
     id: String, kind: String, title: String, thumbnail: Thumbnail? = nil, sourceUrl: String? = nil,
@@ -101,5 +108,7 @@ public struct ChatSearchArtifact: Codable, Equatable, Identifiable, Sendable {
     self.sourceUrl = sourceUrl
     self.aliasUrl = aliasUrl
     self.createdAt = nil
+    self.updatedAt = nil
+    self.category = nil
   }
 }

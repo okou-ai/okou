@@ -34,6 +34,7 @@ import {
   PanelRight,
   Paperclip,
   Terminal,
+  Route,
   X,
   Zap,
 } from "lucide-react";
@@ -50,6 +51,7 @@ import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 
 const icons = {
   start: PanelRight,
+  skill: Route,
   chat: MessageSquare,
   sharedThread: MessageSquare,
   artifact: FileText,

@@ -8,6 +8,8 @@ import {
   authenticatedSessionKey$,
   currentWorkspaceIdentity$,
 } from "../auth.ts";
+import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
+import { automationEventTarget$ } from "../workflows-page/workflow-automation-event.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import {
   readPanelTabs,
@@ -94,6 +96,9 @@ function panelLabel(type: PanelType) {
       return $.remoteDevices.usage.computer;
     }
     switch (type) {
+      case "skill": {
+        return $.workflows.common.workflow;
+      }
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
@@ -155,9 +160,20 @@ const chatPanelTitle$ = computed((get) => {
     : get(chatThreadMetaMap$).get(id)?.title;
 });
 
+const workflowTitle$ = computed(async (get) => {
+  if (get(automationEventTarget$)) {
+    return undefined;
+  }
+  const detail = await get(currentWorkflowDetail$);
+  return detail?.displayName ?? detail?.name;
+});
+
 const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
+  if (type === "skill") {
+    return get(workflowTitle$);
+  }
   if (type === "artifact") {
     const tools = get(toolPanel$);
     return (

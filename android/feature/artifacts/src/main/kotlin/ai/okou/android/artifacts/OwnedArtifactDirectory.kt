@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Category
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +83,14 @@ internal class ArtifactDirectorySource {
         }
 }
 
+private val mentionCategories =
+    setOf(
+        ArtifactCatalogArtifactsItemVariant2Category.DOCUMENT,
+        ArtifactCatalogArtifactsItemVariant2Category.PRESENTATION,
+        ArtifactCatalogArtifactsItemVariant2Category.WEBSITE,
+        ArtifactCatalogArtifactsItemVariant2Category.SPREADSHEET,
+    )
+
 internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
     private val rows =
         snapshot.upserts
@@ -91,11 +100,17 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                         is ArtifactCatalogArtifactsItemVariant1 -> row.createdAt
                         is ArtifactCatalogArtifactsItemVariant2 -> row.createdAt
                     }
-                Entry(it.artifact.toItem(), it.threadId, timestamp)
+                val category = (it.artifact as? ArtifactCatalogArtifactsItemVariant2)?.category
+                Entry(it.artifact.toItem(), it.threadId, timestamp, category in mentionCategories)
             }
             .sortedWith(compareByDescending<Entry> { it.createdAt }.thenByDescending { it.item.id })
 
-    private data class Entry(val item: ArtifactItem, val thread: String?, val createdAt: String)
+    private data class Entry(
+        val item: ArtifactItem,
+        val thread: String?,
+        val createdAt: String,
+        val mentionable: Boolean,
+    )
 
     private val covers = rows.associate { it.item.catalogImageIdentity to it.item.thumbnail }
 
@@ -106,27 +121,43 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
         return "owned-cover:${snapshot.userId}:${snapshot.orgId}:$version:$url"
     }
 
-    fun mentions(keyword: String, visibleThreads: Map<String, String?>): List<ArtifactMentionItem> {
+    fun mentions(
+        keyword: String,
+        context: ArtifactMentionContext,
+    ): List<ArtifactMentionItem> {
+        val (visibleThreads, ranked, threadId, projectThreads) = context
         val term = keyword.trim()
         if (term.length > 500) return emptyList()
-        val prefix = mutableListOf<ArtifactMentionItem>()
-        val other = mutableListOf<ArtifactMentionItem>()
-        for ((item, thread) in rows) {
+        val order =
+            compareByDescending<Entry> { it.item.title.startsWith(term, ignoreCase = true) }
+                .thenByDescending { ranked && it.thread == threadId }
+                .thenByDescending { ranked && it.thread in projectThreads }
+                .thenByDescending { if (ranked) it.item.updatedAt else null }
+        // Keep the best three in order, preserving creation order on ties.
+        val best = mutableListOf<Entry>()
+        for (entry in rows) {
+            val (item, thread) = entry
             if (
                 thread == null ||
                     thread !in visibleThreads ||
-                    item.kind == ArtifactKind.SharedConversation
+                    item.kind == ArtifactKind.SharedConversation ||
+                    (ranked && !entry.mentionable) ||
+                    !item.title.contains(term, ignoreCase = true)
             )
                 continue
-            val candidate = ArtifactMentionItem(item.id, item.title, visibleThreads[thread])
-            if (item.title.startsWith(term, ignoreCase = true)) {
-                prefix.add(candidate)
-                if (prefix.size == 3) break
-            } else if (other.size < 3 && item.title.contains(term, ignoreCase = true)) {
-                other.add(candidate)
-            }
+            val index = best.indexOfFirst { order.compare(entry, it) < 0 }
+            if (index >= 0) best.add(index, entry) else if (best.size < 3) best.add(entry)
+            if (best.size > 3) best.removeAt(3)
+            if (
+                !ranked &&
+                    best.size == 3 &&
+                    best.last().item.title.startsWith(term, ignoreCase = true)
+            )
+                break
         }
-        return prefix + other.take(3 - prefix.size)
+        return best.map {
+            ArtifactMentionItem(it.item.id, it.item.title, visibleThreads[it.thread])
+        }
     }
 
     fun page(query: ArtifactQuery, cursor: String?, limit: Int): ArtifactPage {
