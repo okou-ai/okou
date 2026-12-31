@@ -207,7 +207,7 @@ export function createConnectorAccountAccessSettingsSignals(
         : customConnectorAccountProjectionVersion$,
     );
     if (target.kind === "builtin") {
-      const localAccounts = get(localConnectorAccounts$);
+      const localAccounts = await get(localConnectorAccounts$);
       if (localAccounts) {
         return localAccountPolicies(localAccounts, target.connectorSlug);
       }

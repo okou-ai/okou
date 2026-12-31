@@ -51,7 +51,7 @@ export function permissionGrantsForConnectors(
     async (get): Promise<readonly PlatformUserPermissionGrant[]> => {
       get(internalUserPermissionGrantsReload$);
 
-      const directory = get(localConnectorDirectory$);
+      const directory = await get(localConnectorDirectory$);
       if (directory) {
         return [...new Set(connectorSlugs)].flatMap((slug) => {
           return directory.grantsBySlug.get(slug) ?? [];

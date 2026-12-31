@@ -8,7 +8,7 @@ import {
 import { connectorAuthMethodIdSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import { connectorAccessAccountOwner } from "./connector-access-owner";
@@ -18,6 +18,7 @@ interface MemberOverviewOwner {
   readonly orgId: string;
   readonly userId: string;
   readonly target?: ConnectorAccountTarget;
+  readonly directorySlugs?: readonly string[];
 }
 
 function accountColumns() {
@@ -40,6 +41,9 @@ function accountOwner(owner: MemberOverviewOwner) {
     : and(
         eq(connectors.orgId, owner.orgId),
         eq(connectors.userId, owner.userId),
+        owner.directorySlugs
+          ? isNotNull(connectors.customConnectorId)
+          : undefined,
       );
 }
 

@@ -1,4 +1,8 @@
-import { localConnectorAccounts$ } from "../connector-directory.ts";
+import { customOverview$ } from "./connector-overview.ts";
+import {
+  localConnectorAccounts$,
+  usingConnectorDirectory$,
+} from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
@@ -276,15 +280,21 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-// Read display identities in one request. Membership and permission checks
-// still use the account inventory, never the label displayed on a row.
-export const directoryAccounts$ = computed(async (get) => {
+const legacyDirectoryOverview$ = computed(async (get) => {
   get(builtinConnectorsReloadVersion$);
   get(customConnectorAccountProjectionVersion$);
   const { body } = await accept(
     get(apiClient$)(chatConnectorAccessContract).memberOverview({ query: {} }),
     [200],
   );
+  return body;
+});
+// Read display identities in one request. Membership and permission checks
+// still use the account inventory, never the label displayed on a row.
+export const directoryAccounts$ = computed(async (get) => {
+  const body = get(usingConnectorDirectory$)
+    ? await get(customOverview$)
+    : await get(legacyDirectoryOverview$);
   return new Map(
     body.map(({ target, accounts }) => {
       return [connectorAccountTargetKey(target), accounts];
@@ -293,7 +303,7 @@ export const directoryAccounts$ = computed(async (get) => {
 });
 
 export const builtinDirectoryAccounts$ = computed(async (get) => {
-  const localAccounts = get(localConnectorAccounts$);
+  const localAccounts = await get(localConnectorAccounts$);
   if (!localAccounts) {
     return await get(directoryAccounts$);
   }

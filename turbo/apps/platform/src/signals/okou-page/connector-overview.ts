@@ -1,8 +1,11 @@
 import {
   refreshConnectorDirectory$,
   localConnectorAccounts$,
+  usingConnectorDirectory$,
 } from "../connector-directory.ts";
 import { command, computed, state } from "ccstate";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
+import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
 import { connectedConnectorsContract } from "@okouai/api-contracts/client/connected-connectors";
 
 import { accept } from "../../lib/accept.ts";
@@ -10,7 +13,7 @@ import { apiClient$ } from "../api-client.ts";
 
 const connectedVersion$ = state(0);
 
-export const userConnectedConnectors$ = computed(async (get) => {
+const userConnectedConnectors$ = computed(async (get) => {
   get(connectedVersion$);
   const result = await accept(
     get(apiClient$)(connectedConnectorsContract).list(),
@@ -21,8 +24,38 @@ export const userConnectedConnectors$ = computed(async (get) => {
   return result.body;
 });
 
+// One custom-only overview supplies both badge membership and sidebar labels.
+export const customOverview$ = computed(async (get) => {
+  get(connectedVersion$);
+  get(customConnectorAccountProjectionVersion$);
+  const client = get(apiClient$)(chatConnectorAccessContract);
+  const result = await accept(
+    client.memberOverview({ query: { directorySlugs: "" } }),
+    [200, 400],
+    undefined,
+    { showErrorToast: false },
+  );
+  // Older APIs enforce a strict empty query.
+  const entries =
+    result.status === 400
+      ? (await accept(client.memberOverview({ query: {} }), [200])).body
+      : result.body;
+  return entries.filter(({ target }) => {
+    return target.kind === "custom";
+  });
+});
+export const savedCustomIds$ = computed(async (get) => {
+  if (get(usingConnectorDirectory$)) {
+    return (await get(customOverview$)).flatMap(({ target }) => {
+      return target.kind === "custom" ? [target.customConnectorId] : [];
+    });
+  }
+  return (await get(userConnectedConnectors$)).customConnectors.map((item) => {
+    return item.id;
+  });
+});
 export const savedBuiltinSlugs$ = computed(async (get) => {
-  const localAccounts = get(localConnectorAccounts$);
+  const localAccounts = await get(localConnectorAccounts$);
   return new Set(
     localAccounts
       ? localAccounts.map((row) => {

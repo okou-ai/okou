@@ -182,10 +182,10 @@ final class PermissionActionStore {
         guard PermissionActionReview(action: action, snapshot: cached).hasPermission else {
           throw ChatError.invalidContract("This permission is no longer available.")
         }
-        // Reuse the displayed review on first confirmation, as Web does. Explicit retries
-        // read fresh state before deciding whether a write or continuation is still allowed.
+        // A directory row is for display only. Confirm current permissions before an
+        // action or continuation, including on a retry.
         let current: ChatPermissionSnapshot
-        if retrying {
+        if retrying || cached.fromDirectory {
           current = try await commands.permissions.load(action)
         } else {
           current = cached

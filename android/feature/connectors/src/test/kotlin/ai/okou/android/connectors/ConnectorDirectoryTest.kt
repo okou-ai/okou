@@ -1,11 +1,16 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccounts
 import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccountsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissions
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,6 +96,56 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         assertEquals(listOf("second"), next.accounts.upserts.map { it.id })
         assertTrue(directory.grants("gitlab")!!.isEmpty())
         assertTrue(next.accounts.reset && next.accounts.deletes.isEmpty())
+    }
+
+    @Test
+    fun savedAccountUsesCurrentScopeChecksAndDoesNotRefetchPersonalLists() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val service = fixture.service
+            val row =
+                initial.accounts.upserts
+                    .first()
+                    .copy(
+                        id = CONNECTOR_CALENDAR_SECONDARY,
+                        connectorSlug = CONNECTOR_CALENDAR,
+                        displayName = "Local calendar",
+                    )
+            service.directory.beginRead()
+            val opening = async(start = CoroutineStart.UNDISPATCHED) { service.connected() }
+            assertFalse(opening.isCompleted)
+            service.directory.install(
+                initial.copy(accounts = initial.accounts.copy(upserts = listOf(row))),
+            )
+            val target = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            val overview = opening.await()
+            assertEquals(setOf(target), overview.keys)
+            assertEquals("Local calendar", overview.getValue(target).accounts.single().displayName)
+            val checked = service.accounts(target).single()
+            assertEquals(row.id, checked.id)
+            assertTrue(checked.scopeMismatch)
+            assertFalse(checkNotNull(checked.policy).enabled)
+            assertEquals(
+                listOf("/api/connector-account-access" to CONNECTOR_CALENDAR),
+                fixture.chatConnectorReads.toList(),
+            )
+        }
+    }
+
+    @Test
+    fun aWriteWaitsForItsDeltaAndAnEmptyDirectoryDoesNotRequestLegacyPolicies() = runBlocking {
+        val directory = ConnectorDirectory { _, _ ->
+            initial.copy(
+                accounts =
+                    ConnectorSyncPageAccounts(3, false, listOf("first", "second"), emptyList()),
+                permissions = ConnectorSyncPagePermissions(1, false, emptyList(), emptyList()),
+            )
+        }
+        directory.install(initial)
+        directory.invalidate()
+        val loading = async(start = CoroutineStart.UNDISPATCHED) { directory.policies("gitlab") }
+        assertFalse(loading.isCompleted)
+        directory.refresh("user", "org")
+        assertEquals(emptyMap<String, ConnectorMemberPolicy>(), loading.await())
     }
 
     @Test

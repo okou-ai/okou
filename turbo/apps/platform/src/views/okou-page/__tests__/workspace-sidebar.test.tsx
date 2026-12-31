@@ -1,3 +1,5 @@
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { openDB } from "idb";
 import { mockConnectorDirectory } from "./connector-directory-fixture.ts";
 import {
@@ -1417,6 +1419,84 @@ function syncedDirectory(slug: string) {
   };
 }
 
+test("A local account manager checks setup by ID without reading the old membership, account list or policies", async () => {
+  const { options, storageKey } = syncedDirectory("github");
+  const reads: string[] = [];
+  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
+    reads.push("connected");
+    return respond(200, { builtinConnectors: [], customConnectors: [] });
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ query, respond }) => {
+      reads.push(query.directorySlugs === "" ? "custom" : "full");
+      return respond(200, []);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      reads.push("policies");
+      return respond(200, []);
+    },
+  );
+  context.mocks.api(connectorAccountsContract.connections, ({ respond }) => {
+    reads.push("connections");
+    return respond(200, {
+      connections: [],
+      nextCursor: null,
+      defaultConnection: null,
+    });
+  });
+  context.mocks.api(
+    connectorAccountsContract.inspect,
+    ({ query, body, respond }) => {
+      reads.push(query.includeSetup === "true" ? "setup" : "inspect");
+      return respond(200, {
+        results: body.selections.map((item) => {
+          return {
+            ...item,
+            kind: "available" as const,
+            authMethod: "oauth",
+            displayName: "Remote label",
+            externalEmail: null,
+            externalUsername: null,
+            externalId: null,
+            missingRequiredFields: [],
+            configuredFieldKeys: [],
+            connectionStatus: "connected" as const,
+            reconnectReason: null,
+            setup: {
+              scopeMismatch: false,
+              tokenExpiresAt: "2030-01-01T00:00:00Z",
+              oauthScopes: ["live-only-scope"],
+            },
+          };
+        }),
+      });
+    },
+  );
+  await setupPage(options);
+  await screen.findByText("Personal identity");
+  click(await button("GitHub"));
+  const manager = await screen.findByRole("dialog", {
+    name: "Manage GitHub accounts",
+  });
+  await within(manager).findByText("Work identity");
+  expect(within(manager).getByText("Personal identity")).toBeInTheDocument();
+  expect(reads).toContain("setup");
+  expect(
+    reads.filter((read) => {
+      return read !== "setup" && read !== "custom";
+    }),
+  ).toStrictEqual([]);
+  const storage = await openDB("okou-member-connectors");
+  const snapshot = JSON.stringify(await storage.get("members", storageKey));
+  storage.close();
+  expect(snapshot).toContain("Work identity");
+  expect(snapshot).not.toMatch(/live-only-scope|tokenExpiresAt|Remote label/u);
+});
+
 test("A reloaded sidebar restores both accounts before reconnecting and applies a deletion after storage eviction", async () => {
   const { server, options, storageKey } = syncedDirectory("github");
   const firstTab = createTestRuntime(context, {
@@ -1451,6 +1531,11 @@ test("A permission draft survives an account change and a revoked saved rule ret
     permissionMetadataFixture("gmail", "Gmail", ["read", "write"]),
     [],
   );
+  let grantReads = 0;
+  context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
+    grantReads += 1;
+    return respond(200, { target: query, grants: [] });
+  });
   await setupPage(options);
   await screen.findByText("Personal identity");
   click(await button("More options for Gmail"));
@@ -1477,6 +1562,7 @@ test("A permission draft survives an account change and a revoked saved rule ret
       "true",
     );
   });
+  expect(grantReads).toBe(0);
 });
 
 test("Permissions open from a row and leave the pinned device and sidebar search intact", async () => {

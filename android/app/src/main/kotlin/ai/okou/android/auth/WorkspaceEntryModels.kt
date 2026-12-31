@@ -234,9 +234,11 @@ internal fun ViewModelStore.workspaceEntries(
             }
         }
     if (connectors != null) {
+        val directory = checkNotNull(owner.connectors).directory
+        if (featureSwitches.snapshot.value["connectorLocalSync"] != false) directory.beginRead()
         connectors.viewModelScope.launch {
             observeConnectorDirectory(
-                checkNotNull(owner.connectors).directory,
+                directory,
                 identity,
                 cache,
                 featureSwitches,

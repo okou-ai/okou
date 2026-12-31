@@ -32,6 +32,7 @@ public actor ChatSync {
   let cache: ChatCache?
   var artifactDirectory: ArtifactDirectory?
   var connectorDirectory: MemberConnectorDirectory?
+  var connectorRead: (revision: Int, task: Task<Bool, Error>)?
   var connectorRevision = 0
   var loadedConnectorRevision = 0
   private var indicatorState = ChatIndicatorCacheState()

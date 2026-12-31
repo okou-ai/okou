@@ -69,18 +69,20 @@ internal class ConnectorPermissionService(
     }
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
-        directory.grants(slug)
-            ?: transport
-                .read(service) {
-                    connectorPermissionGrants(
-                        it,
-                        ConnectorPermissionGrantsQueryVariant1(
-                            ConnectorPermissionGrantsQueryVariant1Kind.BUILTIN,
-                            slug,
-                        ),
-                    )
-                }
-                .activeGrants(slug)
+        directory.grants(slug) ?: liveGrants(slug)
+
+    suspend fun liveGrants(slug: String): Map<String, ConnectorPermissionGrant> =
+        transport
+            .read(service) {
+                connectorPermissionGrants(
+                    it,
+                    ConnectorPermissionGrantsQueryVariant1(
+                        ConnectorPermissionGrantsQueryVariant1Kind.BUILTIN,
+                        slug,
+                    ),
+                )
+            }
+            .activeGrants(slug)
 
     suspend fun save(
         slug: String,

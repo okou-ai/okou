@@ -106,6 +106,13 @@ public actor ChatCache {
     }
   }
 
+  func clearConnectorDirectory() throws {
+    try withDatabase { database in
+      let clear = try database.prepare("DELETE FROM connector_directory WHERE id = 1")
+      try clear.run()
+    }
+  }
+
   func saveConnectorDirectory(_ directory: MemberConnectorDirectory) throws {
     try Task.checkCancellation()
     let data = try JSONEncoder().encode(directory)

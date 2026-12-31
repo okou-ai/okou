@@ -13,15 +13,14 @@ import type {
   ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 
+import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
+import { localConnectorAccounts$ } from "../connector-directory.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { connectorChangeTarget } from "../connector-change.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
-import {
-  savedBuiltinSlugs$,
-  userConnectedConnectors$,
-} from "./connector-overview.ts";
+import { savedBuiltinSlugs$, savedCustomIds$ } from "./connector-overview.ts";
 
 const CONNECTOR_ACCOUNT_PAGE_SIZE = 50;
 /** Keep account search responsive while coalescing normal typing bursts. */
@@ -32,16 +31,16 @@ export { connectorAccountTargetKey };
 
 /** Saved connector membership only; account facts are loaded for an open target. */
 export const connectedConnectorTargetKeys$ = computed(async (get) => {
-  const [connected, saved] = await Promise.all([
-    get(userConnectedConnectors$),
+  const [customIds, saved] = await Promise.all([
+    get(savedCustomIds$),
     get(savedBuiltinSlugs$),
   ]);
   return new Set([
     ...[...saved].map((slug) => {
       return `builtin:${slug}`;
     }),
-    ...connected.customConnectors.map((connector) => {
-      return `custom:${connector.id}`;
+    ...customIds.map((id) => {
+      return `custom:${id}`;
     }),
   ]);
 });
@@ -191,6 +190,116 @@ function createAccountSearch(
     }
   });
 }
+function localAccountPage(
+  accounts: readonly ConnectorAccountConnection[],
+  search: string,
+  limit: number,
+): ConnectorAccountList {
+  const term = search.toLowerCase();
+  const matching = accounts.filter((account) => {
+    return [
+      account.id,
+      account.displayName,
+      account.externalEmail,
+      account.externalUsername,
+      account.externalId,
+    ].some((value) => {
+      return value?.toLowerCase().includes(term);
+    });
+  });
+  return {
+    available: true,
+    connections: matching.slice(0, limit),
+    nextCursor: matching.length > limit ? String(limit) : null,
+    hasMultiplePages: limit > CONNECTOR_ACCOUNT_PAGE_SIZE,
+    defaultConnection:
+      accounts.find((account) => {
+        return account.isDefault;
+      }) ?? null,
+  };
+}
+function checkedBuiltinAccounts(
+  query$: State<ConnectorAccountQuery | null>,
+  refreshVersion$?: Computed<number>,
+) {
+  const localTarget$ = computed((get) => {
+    const target = get(query$)?.target;
+    return target?.kind === "builtin" ? target : undefined;
+  });
+  return computed(async (get) => {
+    const target = get(localTarget$);
+    if (!target) {
+      return undefined;
+    }
+    if (refreshVersion$) {
+      get(refreshVersion$);
+    }
+    const local = await get(localConnectorAccounts$);
+    if (!local) {
+      return undefined;
+    }
+    const rows = local.filter((row) => {
+      return row.connectorSlug === target.connectorSlug;
+    });
+    const checked = await inspectBuiltinAccounts(get(apiClient$), rows);
+    if (!checked) {
+      return undefined;
+    }
+    return [...checked.values()].sort((a, b) => {
+      return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+    });
+  });
+}
+
+function firstAccountPage(
+  query$: State<ConnectorAccountQuery | null>,
+  includeBuiltinScopeMismatch: boolean,
+  refreshVersion$?: Computed<number>,
+) {
+  return computed(async (get): Promise<ConnectorAccountList> => {
+    const query = get(query$);
+    if (!query) {
+      return emptyConnectorAccountPage();
+    }
+    if (refreshVersion$) {
+      get(refreshVersion$);
+    }
+    return await fetchConnectorAccountPage({
+      createClient: get(apiClient$),
+      target: query.target,
+      search: query.search,
+      includeBuiltinScopeMismatch,
+    });
+  });
+}
+
+function accountPages(
+  query$: State<ConnectorAccountQuery | null>,
+  includeBuiltinScopeMismatch: boolean,
+  refreshVersion$?: Computed<number>,
+) {
+  const lastPage$ = state<ConnectorAccountList | null>(null);
+  const localLimit$ = state(CONNECTOR_ACCOUNT_PAGE_SIZE);
+  const checkedAccounts$ = checkedBuiltinAccounts(query$, refreshVersion$);
+  const firstPage$ = firstAccountPage(
+    query$,
+    includeBuiltinScopeMismatch,
+    refreshVersion$,
+  );
+  const accounts$ = computed(async (get): Promise<ConnectorAccountList> => {
+    const local = await get(checkedAccounts$);
+    if (local) {
+      return localAccountPage(
+        local,
+        get(query$)?.search ?? "",
+        get(localLimit$),
+      );
+    }
+    return get(lastPage$) ?? (await get(firstPage$));
+  });
+  return { lastPage$, localLimit$, checkedAccounts$, firstPage$, accounts$ };
+}
+
 export function createConnectorAccountListSignals(
   options: {
     readonly includeBuiltinScopeMismatch?: true;
@@ -199,14 +308,16 @@ export function createConnectorAccountListSignals(
 ) {
   const includeBuiltinScopeMismatch =
     options.includeBuiltinScopeMismatch === true;
-  const lastPage$ = state<ConnectorAccountList | null>(null);
   const query$ = state<ConnectorAccountQuery | null>(null);
   const search$ = state("");
   const resetTarget$ = resetSignal();
+  const { lastPage$, localLimit$, checkedAccounts$, firstPage$, accounts$ } =
+    accountPages(query$, includeBuiltinScopeMismatch, options.refreshVersion$);
   const reload$ = command(({ get, set }, _signal: AbortSignal) => {
     const query = get(query$);
     if (query) {
       set(lastPage$, null);
+      set(localLimit$, CONNECTOR_ACCOUNT_PAGE_SIZE);
       set(query$, { target: query.target, search: get(search$) });
     }
   });
@@ -224,6 +335,7 @@ export function createConnectorAccountListSignals(
       const owner = set(resetTarget$, signal);
       set(search$, "");
       set(lastPage$, null);
+      set(localLimit$, CONNECTOR_ACCOUNT_PAGE_SIZE);
       set(query$, { target, search: "" });
       set(subscribe$, owner);
     },
@@ -235,28 +347,21 @@ export function createConnectorAccountListSignals(
     set(lastPage$, null);
   });
   const setSearch$ = createAccountSearch(query$, search$, reload$);
-  const firstPage$ = computed(async (get): Promise<ConnectorAccountList> => {
-    const query = get(query$);
-    if (!query) {
-      return emptyConnectorAccountPage();
-    }
-    if (options.refreshVersion$) {
-      get(options.refreshVersion$);
-    }
-    return await fetchConnectorAccountPage({
-      createClient: get(apiClient$),
-      target: query.target,
-      search: query.search,
-      includeBuiltinScopeMismatch,
-    });
-  });
-  const accounts$ = computed(async (get): Promise<ConnectorAccountList> => {
-    return get(lastPage$) ?? (await get(firstPage$));
-  });
   const loadMore$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       const query = get(query$);
       if (!query) {
+        return;
+      }
+      const local = await get(checkedAccounts$);
+      signal.throwIfAborted();
+      if (get(query$) !== query) {
+        return;
+      }
+      if (local) {
+        set(localLimit$, (limit) => {
+          return limit + CONNECTOR_ACCOUNT_PAGE_SIZE;
+        });
         return;
       }
       const previous = get(lastPage$);
