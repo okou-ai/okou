@@ -55,11 +55,6 @@ export function installWorkflowVolumeS3Fixture(
   >();
   let beforeNextArchiveWrite:
     ((key: string, body: Buffer) => void | Promise<void>) | undefined;
-  let afterNextArchiveWrite:
-    ((key: string, body: Buffer) => void | Promise<void>) | undefined;
-  let beforeNextDelete:
-    ((keys: readonly string[]) => void | Promise<void>) | undefined;
-  let beforeNextBundleWrite: (() => void | Promise<void>) | undefined;
 
   async function multipart(command: unknown) {
     if (command instanceof CreateMultipartUploadCommand) {
@@ -114,11 +109,6 @@ export function installWorkflowVolumeS3Fixture(
       uploads.delete(uploadId);
       objects.set(upload.key, body);
       writes.push({ key: upload.key, body });
-      if (afterNextArchiveWrite) {
-        const callback = afterNextArchiveWrite;
-        afterNextArchiveWrite = undefined;
-        await callback(upload.key, body);
-      }
       return {};
     }
     if (command instanceof AbortMultipartUploadCommand) {
@@ -134,11 +124,6 @@ export function installWorkflowVolumeS3Fixture(
       throw new Error("Expected an S3 object key");
     }
     const body = s3BodyBuffer(command.input.Body);
-    if (key.startsWith("bundles/v1/") && beforeNextBundleWrite) {
-      const callback = beforeNextBundleWrite;
-      beforeNextBundleWrite = undefined;
-      await callback();
-    }
     if (key.endsWith("/archive.tar.gz") && beforeNextArchiveWrite) {
       const callback = beforeNextArchiveWrite;
       beforeNextArchiveWrite = undefined;
@@ -161,15 +146,6 @@ export function installWorkflowVolumeS3Fixture(
       return uploaded;
     }
     if (command instanceof DeleteObjectsCommand) {
-      if (beforeNextDelete) {
-        const callback = beforeNextDelete;
-        beforeNextDelete = undefined;
-        await callback(
-          (command.input.Delete?.Objects ?? []).flatMap((object) => {
-            return object.Key === undefined ? [] : [object.Key];
-          }),
-        );
-      }
       for (const object of command.input.Delete?.Objects ?? []) {
         if (object.Key !== undefined) {
           objects.delete(object.Key);
@@ -223,23 +199,10 @@ export function installWorkflowVolumeS3Fixture(
     clearWrites(): void {
       writes.length = 0;
     },
-    beforeNextBundleWrite(callback: () => void | Promise<void>): void {
-      beforeNextBundleWrite = callback;
-    },
     beforeNextArchiveWrite(
       callback: (key: string, body: Buffer) => void | Promise<void>,
     ): void {
       beforeNextArchiveWrite = callback;
-    },
-    afterNextArchiveWrite(
-      callback: (key: string, body: Buffer) => void | Promise<void>,
-    ): void {
-      afterNextArchiveWrite = callback;
-    },
-    beforeNextDelete(
-      callback: (keys: readonly string[]) => void | Promise<void>,
-    ): void {
-      beforeNextDelete = callback;
     },
   };
 }

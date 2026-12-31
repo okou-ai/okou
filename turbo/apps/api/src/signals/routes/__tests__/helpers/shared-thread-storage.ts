@@ -49,15 +49,8 @@ async function objectBytes(body: unknown): Promise<Buffer> {
 async function putStoredObject(
   objects: Map<string, StoredObject>,
   command: PutObjectCommand,
-  rejectCopies: boolean,
 ) {
   const path = `${command.input.Bucket}/${command.input.Key}`;
-  if (
-    rejectCopies &&
-    command.input.Key?.startsWith("artifacts/shared-threads/")
-  ) {
-    throw new Error("Object copy failed");
-  }
   if (command.input.IfNoneMatch === "*" && objects.has(path)) {
     throw Object.assign(new Error("Object already exists"), {
       name: "PreconditionFailed",
@@ -84,11 +77,7 @@ async function putStoredObject(
 function copyStoredObject(
   objects: Map<string, StoredObject>,
   command: CopyObjectCommand,
-  rejectCopies: boolean,
 ) {
-  if (rejectCopies) {
-    throw new Error("Object copy failed");
-  }
   const source = objects.get(
     decodeURIComponent(command.input.CopySource ?? ""),
   );
@@ -142,7 +131,6 @@ export function installSharedThreadStorage(context: TestContext) {
     { readonly path: string; readonly input: PutObjectCommand["input"] }
   >();
   const otherStorage = context.mocks.s3.send.getMockImplementation();
-  let rejectCopies = false;
   context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
     if (command instanceof GetObjectCommand) {
       return Promise.resolve(
@@ -201,7 +189,7 @@ export function installSharedThreadStorage(context: TestContext) {
       };
     }
     if (command instanceof PutObjectCommand) {
-      return await putStoredObject(objects, command, rejectCopies);
+      return await putStoredObject(objects, command);
     }
     if (command instanceof DeleteObjectsCommand) {
       for (const { Key } of command.input.Delete?.Objects ?? []) {
@@ -210,7 +198,7 @@ export function installSharedThreadStorage(context: TestContext) {
       return {};
     }
     if (command instanceof CopyObjectCommand) {
-      return copyStoredObject(objects, command, rejectCopies);
+      return copyStoredObject(objects, command);
     }
     return readStoredObject(objects, command);
   });
@@ -291,9 +279,6 @@ export function installSharedThreadStorage(context: TestContext) {
         throw new Error("Upload not found");
       }
       objects.delete(upload.path);
-    },
-    rejectCopies() {
-      rejectCopies = true;
     },
   };
 }

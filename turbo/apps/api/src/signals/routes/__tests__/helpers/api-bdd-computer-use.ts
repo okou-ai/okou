@@ -351,17 +351,5 @@ export function createComputerUseBddApi(
         return response.body;
       });
     },
-
-    async requestStopComputerUseHost(
-      connection: ComputerUseTestConnection | null,
-      statuses: readonly (200 | 401 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          deviceClient().unregister(hostRequest(connection)),
-          statuses,
-        );
-      });
-    },
   };
 }

@@ -1,7 +1,6 @@
 import { withMockNowForTest } from "../../../../lib/time";
 import { createRouteMocks } from "./route-test";
 import { createFixtureOperationOwner } from "./fixture-operation-owner";
-import { createFixtureLifecycle } from "./fixture-lifecycle";
 import { onTestFinished } from "vitest";
 import type { TestContext } from "../../../../__tests__/test-context";
 import {
@@ -16,7 +15,7 @@ import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 
 /** Own the actual Runs of one unique public-flow actor, including failed setup. */
-function legacyPublicRunOwner(
+export function publicRunOwner(
   context: TestContext,
   actor: ApiTestUser,
   options: {
@@ -99,19 +98,9 @@ function legacyPublicRunOwner(
   };
 }
 
-export interface RunCleanupReceiptEntry {
-  readonly id: string;
-  readonly status: string;
-  readonly startedAt: string | null;
-  readonly completionAcknowledged: boolean;
-}
-
 interface RunCleanupOptions {
   readonly beforeRuns?: () => Promise<void>;
   readonly afterRuns?: () => Promise<void>;
-  readonly afterSuccessfulCleanup?: (
-    receipt: readonly RunCleanupReceiptEntry[],
-  ) => Promise<void>;
 }
 
 function throwRunCleanupErrors(errors: readonly unknown[]) {
@@ -128,7 +117,6 @@ async function cleanupPublicRuns(
   actor: ApiTestUser,
   tokens: ReadonlyMap<string, string>,
   options: RunCleanupOptions,
-  priorErrors: readonly unknown[] = [],
 ) {
   context.mocks.ably.publish.mockResolvedValue(undefined);
   createRouteMocks(context).clerk.session(
@@ -144,7 +132,6 @@ async function cleanupPublicRuns(
     actor.orgId,
     actor.orgRole,
   );
-  const receipt: RunCleanupReceiptEntry[] = [];
   const settledRuns = await settleIncludingAbort(async () => {
     const runs = createRunsApi(context);
     // Runs this fixture observed at the Runner boundary, plus the actor's
@@ -161,7 +148,6 @@ async function cleanupPublicRuns(
       if (cancel.status === 404) {
         continue;
       }
-      let completionAcknowledged = false;
       const token = tokens.get(runId);
       if (token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
@@ -169,14 +155,7 @@ async function cleanupPublicRuns(
           { authorization: `Bearer ${token}` },
           [200],
         );
-        completionAcknowledged = true;
       }
-      receipt.push({
-        id: runId,
-        status: cancel.status === 200 ? "cancelled" : "terminal",
-        startedAt: null,
-        completionAcknowledged,
-      });
     }
   });
   const afterRuns = await settleIncludingAbort(() => {
@@ -186,163 +165,4 @@ async function cleanupPublicRuns(
     return result.ok ? [] : [result.error];
   });
   throwRunCleanupErrors(errors);
-  if (priorErrors.length === 0 && options.afterSuccessfulCleanup) {
-    await options.afterSuccessfulCleanup(receipt);
-  }
-}
-
-interface StrictRunOptions extends RunCleanupOptions {
-  readonly captureBaseline: () => () => void;
-  readonly restoreEnvironment: () => void;
-  readonly afterSuccessfulCleanup: (
-    receipt: readonly RunCleanupReceiptEntry[],
-  ) => Promise<void>;
-  readonly clockTime?: number | (() => number);
-  readonly continueAcceptedOperations?: boolean;
-}
-
-function captureRunEnvironment() {
-  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-  const kmsKey = env("SECRETS_KMS_KEY_ID");
-  const runnerGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
-  return () => {
-    mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
-    mockEnv("SECRETS_KMS_KEY_ID", kmsKey);
-    mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
-  };
-}
-
-async function restoreRunBaseline(
-  restoreOwner: () => void,
-  restoreExternal: () => void,
-) {
-  const results = await Promise.all([
-    settleIncludingAbort(restoreOwner),
-    settleIncludingAbort(restoreExternal),
-  ]);
-  throwRunCleanupErrors(
-    results.flatMap((result) => {
-      return result.ok ? [] : [result.error];
-    }),
-  );
-}
-
-/** Explicit strict ownership. No automatic hook; the caller must join finish(). */
-export function createPublicRunLifecycle(
-  context: TestContext,
-  actor: ApiTestUser,
-  options: StrictRunOptions,
-) {
-  if (options.afterRuns || options.continueAcceptedOperations) {
-    throw new Error("Strict Run cleanup forbids afterRuns and continuation");
-  }
-  const tokens = new Map<string, string>();
-  const restoreOwner = captureRunEnvironment();
-  let restoreBaseline: (() => Promise<void>) | undefined;
-  let acceptedClockTime: number | undefined;
-  function scoped<T>(operation: () => Promise<T>, cleanup = false): Promise<T> {
-    const clockTime = cleanup
-      ? acceptedClockTime
-      : typeof options.clockTime === "function"
-        ? options.clockTime()
-        : options.clockTime;
-    if (!cleanup) {
-      acceptedClockTime = clockTime;
-    }
-    return clockTime === undefined
-      ? operation()
-      : withMockNowForTest(clockTime, operation);
-  }
-  function restoreAccepted() {
-    restoreOwner();
-    options.restoreEnvironment();
-  }
-  const lifecycle = createFixtureLifecycle({
-    beforeDrain() {
-      const ownerBaseline = captureRunEnvironment();
-      const externalBaseline = options.captureBaseline();
-      restoreBaseline = () => {
-        return restoreRunBaseline(ownerBaseline, externalBaseline);
-      };
-      restoreAccepted();
-    },
-    async teardown(priorErrors) {
-      if (!restoreBaseline) {
-        return;
-      }
-      const restored = await settleIncludingAbort(restoreAccepted);
-      const errors = restored.ok ? [] : [restored.error];
-      const result = await settleIncludingAbort(() => {
-        return scoped(() => {
-          return cleanupPublicRuns(context, actor, tokens, options, [
-            ...priorErrors,
-            ...errors,
-          ]);
-        }, true);
-      });
-      if (!result.ok) {
-        errors.push(result.error);
-      }
-      throwRunCleanupErrors(errors);
-    },
-    afterTeardown() {
-      return restoreBaseline?.();
-    },
-  });
-  return {
-    run<T>(operation: () => Promise<T>) {
-      return lifecycle.run(() => {
-        return scoped(operation);
-      });
-    },
-    finish: lifecycle.finish,
-    async executionInput(runId: string) {
-      const execution = await createRunsApi(context).executionInput(runId);
-      tokens.set(runId, execution.sandboxToken);
-      return execution;
-    },
-  };
-}
-
-function automaticStrictRunOwner(
-  context: TestContext,
-  actor: ApiTestUser,
-  options: StrictRunOptions,
-) {
-  const lifecycle = createPublicRunLifecycle(context, actor, options);
-  onTestFinished(() => {
-    return lifecycle.finish();
-  });
-  return {
-    run: lifecycle.run,
-    executionInput: lifecycle.executionInput,
-    cleanup(): Promise<void> {
-      return Promise.reject(
-        new Error("Strict Run cleanup is owned by fixture finalization"),
-      );
-    },
-  };
-}
-
-type LegacyRunOptions = NonNullable<Parameters<typeof legacyPublicRunOwner>[2]>;
-
-export function publicRunOwner(
-  context: TestContext,
-  actor: ApiTestUser,
-  options: StrictRunOptions,
-): ReturnType<typeof automaticStrictRunOwner>;
-export function publicRunOwner(
-  context: TestContext,
-  actor: ApiTestUser,
-  options?: LegacyRunOptions,
-): ReturnType<typeof legacyPublicRunOwner>;
-export function publicRunOwner(
-  context: TestContext,
-  actor: ApiTestUser,
-  options: StrictRunOptions | LegacyRunOptions = {},
-) {
-  if ("afterSuccessfulCleanup" in options) {
-    return automaticStrictRunOwner(context, actor, options);
-  }
-  return legacyPublicRunOwner(context, actor, options);
 }

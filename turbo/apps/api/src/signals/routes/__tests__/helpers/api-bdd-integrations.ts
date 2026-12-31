@@ -58,7 +58,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import type { SlackFixtureIdentity } from "../../../../__tests__/mocks";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import type { ApiTestUser, ApiTestUserOptions } from "./api-bdd";
-import { sessionHistoryBlobBodyForKey } from "./api-bdd-session-history";
 import { createRouteMocks } from "./route-test";
 import { githubOauthRoutes } from "../../github-oauth";
 import { integrationsGithubRoutes } from "../../integrations-github";
@@ -953,12 +952,9 @@ export function createBddIntegrationApi(context: TestContext) {
     acceptSlackSessionHistoryDownloads(): void {
       context.mocks.s3.send.mockImplementation((command: unknown) => {
         if (command instanceof GetObjectCommand) {
-          const key =
-            typeof command.input.Key === "string" ? command.input.Key : "";
-          const historyBody = sessionHistoryBlobBodyForKey(context, key);
           return Promise.resolve({
             Body: (async function* () {
-              yield historyBody ?? new TextEncoder().encode("[]");
+              yield new TextEncoder().encode("[]");
             })(),
           });
         }

@@ -117,7 +117,6 @@ export function createDesktopUpdatePublicApi(context: TestContext) {
     client,
     appcastRequest,
     serveManifestResponses,
-    appRequest,
     mockDesktopUpdateManifest,
     stableManifest,
     darwinArm64Release,

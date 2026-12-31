@@ -1,10 +1,8 @@
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { randomUUID } from "node:crypto";
 
-import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatEventsContract,
-  chatThreadsContract,
   type ChatEvent,
   type ChatRunOptionsRequest,
   type ChatThreadEvent,
@@ -13,24 +11,19 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import { getModelProviderFirewall } from "../../../../lib/model-provider-firewalls";
-import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
 
-import { http, HttpResponse } from "msw";
 import { expect } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../../app-factory-core";
-import { env, mockOptionalEnv } from "../../../../lib/env";
+import { mockOptionalEnv } from "../../../../lib/env";
 import { computeHmacSignature } from "../../../../lib/webhook-signature/hmac";
-import { server } from "../../../../mocks/server";
-import { seededSkillBundleArchive } from "../../../../test-fixtures/seeded-skill-bundle-archive";
 import { chatEventsRoutes } from "../../chat-events";
 import { chatThreadRoutes } from "../../chat-threads";
 import { mailRoutes } from "../../mail";
 import { webhooksWorkflowAutomationsRoutes } from "../../webhooks-workflow-automations";
-import { workflowAutomationsRoutes } from "../../workflow-automations";
 import {
   createBddApi,
   type ApiTestUser,
@@ -46,9 +39,7 @@ import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { createConnectorBddApi } from "./api-bdd-connectors";
 import { createMiscRoutesApi } from "./api-bdd-misc";
 import { createRunsApi } from "./api-bdd-runs";
-import { mockPiHistoryUploads } from "./api-bdd-pi-history-uploads";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
-import { chatEventDisplayText } from "./chat-event";
 import { createRouteMocks } from "./route-test";
 const TEST_APP_ROUTES = Object.freeze([
   ...chatEventsRoutes,
@@ -90,7 +81,7 @@ export interface EntitledChatActor {
   readonly providerId: string;
 }
 
-export interface ChatRunSendBody {
+interface ChatRunSendBody {
   readonly prompt: string;
   readonly userMessage?: UserMessageInputDocument;
   readonly threadId?: string;
@@ -151,7 +142,7 @@ export function okouTokenFromExecution(
   return token;
 }
 
-export interface ChatRunCompletionOptions {
+interface ChatRunCompletionOptions {
   readonly lastEventSequence?: number;
 }
 
@@ -195,7 +186,7 @@ export function modelProviderSecretPlaceholder(
   return placeholder;
 }
 
-export interface PiObjectStoreCommand {
+interface PiObjectStoreCommand {
   readonly constructor?: { readonly name?: string };
   readonly input?: {
     readonly Body?: unknown;
@@ -207,9 +198,7 @@ export interface PiObjectStoreCommand {
   };
 }
 
-export function piS3ObjectKey(
-  candidate: PiObjectStoreCommand,
-): string | undefined {
+function piS3ObjectKey(candidate: PiObjectStoreCommand): string | undefined {
   const bucket = candidate.input?.Bucket;
   const key = candidate.input?.Key;
   return typeof bucket === "string" && typeof key === "string"
@@ -236,25 +225,6 @@ function mockPiPutObject(
   return Promise.resolve({});
 }
 
-function mockPiGetObject(
-  objects: Map<string, Buffer>,
-  candidate: PiObjectStoreCommand,
-): Promise<unknown> | undefined {
-  const objectKey = piS3ObjectKey(candidate);
-  if (candidate.constructor?.name !== "GetObjectCommand" || !objectKey) {
-    return undefined;
-  }
-  const bytes = objects.get(objectKey);
-  return bytes
-    ? Promise.resolve({
-        ContentLength: bytes.length,
-        Body: (async function* () {
-          yield bytes;
-        })(),
-      })
-    : undefined;
-}
-
 function mockPiDeleteObjects(
   objects: Map<string, Buffer>,
   candidate: PiObjectStoreCommand,
@@ -274,10 +244,7 @@ function mockPiDeleteObjects(
   return Promise.resolve({});
 }
 
-export const PI_RESOURCE_ARCHIVE_DOWNLOAD_URL =
-  "https://r2.example.com/storage/archive.tar.gz";
-
-export async function readThreadMessagesAfterBackgroundWork(
+async function readThreadMessagesAfterBackgroundWork(
   chat: ReturnType<typeof createChatFilesBddApi>,
   actor: ApiTestUser,
   threadId: string,
@@ -564,21 +531,6 @@ export function createChatEventsFixture(context: TestContext) {
     chat,
   );
 
-  async function waitForRunUserMessage(
-    actor: ApiTestUser,
-    threadId: string,
-    runId: string,
-    content: string,
-  ): Promise<void> {
-    await waitForThreadMessages(actor, threadId, (items) => {
-      return userMessages(items).some((message) => {
-        return (
-          message.runId === runId && chatEventDisplayText(message) === content
-        );
-      });
-    });
-  }
-
   async function waitForRunStatus(
     actor: ApiTestUser,
     runId: string,
@@ -763,10 +715,6 @@ export function createChatEventsFixture(context: TestContext) {
     })(chatEventsContract);
   }
 
-  function chatThreadsClient() {
-    return setupApp({ context, routes: chatThreadRoutes })(chatThreadsContract);
-  }
-
   function sessionHeaders(actor: ApiTestUser): {
     readonly authorization: string;
   } {
@@ -877,13 +825,6 @@ export function createChatEventsFixture(context: TestContext) {
     );
   }
 
-  function threadPiAutomationsClient() {
-    return setupApp({
-      context,
-      routes: workflowAutomationsRoutes,
-    })(workflowAutomationsContract);
-  }
-
   async function postThreadPiAutomationEvent(args: {
     readonly webhookUrl: string;
     readonly webhookSecret: string;
@@ -917,163 +858,19 @@ export function createChatEventsFixture(context: TestContext) {
     return body;
   }
 
-  async function lastThreadPiAutomationRun(
-    actor: ApiTestUser,
-    threadId: string,
-  ) {
-    // Automation triggers only enqueue; their picks run in the background.
-    const page = await chat.listThreadEvents(actor, threadId);
-    const event = [...page.events].reverse().find((item) => {
-      return (
-        item.eventType === "input.prompt" &&
-        item.userMessage.parts.some((part) => {
-          return part.type === "automation";
-        })
-      );
-    });
-    if (event?.eventType !== "input.prompt" || !event.runId) {
-      throw new Error("Expected an admitted Automation run");
-    }
-    return event.runId;
-  }
-
-  async function expectThreadPiTerminal(
-    actor: ApiTestUser,
-    threadId: string,
-    runId: string,
-  ) {
-    await waitForRunStatus(actor, runId, "completed");
-    const page = await chat.listThreadEvents(actor, threadId);
-    expect(
-      page.events
-        .filter((event) => {
-          return (
-            event.runId === runId && isChatRunTerminalEventType(event.eventType)
-          );
-        })
-        .map((event) => {
-          return event.eventType;
-        }),
-    ).toStrictEqual(["run.completed"]);
-  }
-
   function mockPiObjectStore(): Map<string, Buffer> {
     const objects = new Map<string, Buffer>();
-    mockPiHistoryUploads(context, objects);
     const fallback = context.mocks.s3.send.getMockImplementation();
     context.mocks.s3.send.mockImplementation((command: unknown) => {
       const candidate = command as PiObjectStoreCommand;
       return (
         mockPiPutObject(objects, candidate) ??
-        mockPiGetObject(objects, candidate) ??
         mockPiDeleteObjects(objects, candidate) ??
         fallback?.(command) ??
         Promise.resolve({})
       );
     });
     return objects;
-  }
-
-  function uploadedPiS3Object(objectKey: string): Buffer | undefined {
-    for (const [command] of [...context.mocks.s3.send.mock.calls].reverse()) {
-      const candidate = command as PiObjectStoreCommand;
-      if (
-        candidate.constructor?.name === "PutObjectCommand" &&
-        piS3ObjectKey(candidate) === objectKey
-      ) {
-        if (typeof candidate.input?.Body === "string") {
-          return Buffer.from(candidate.input.Body, "utf8");
-        }
-        if (!(candidate.input?.Body instanceof Uint8Array)) {
-          throw new Error(
-            `Expected uploaded Pi S3 object bytes for ${objectKey}`,
-          );
-        }
-        return Buffer.from(candidate.input.Body);
-      }
-    }
-    return undefined;
-  }
-
-  function piS3Object(objectKey: string): Buffer {
-    const uploaded = uploadedPiS3Object(objectKey);
-    if (uploaded) {
-      return uploaded;
-    }
-    const bucketPrefix = `${env("R2_USER_STORAGES_BUCKET_NAME")}/`;
-    const seeded = objectKey.startsWith(bucketPrefix)
-      ? seededSkillBundleArchive(objectKey.slice(bucketPrefix.length))
-      : undefined;
-    if (seeded) {
-      return seeded;
-    }
-    throw new Error(`Expected Pi S3 object ${objectKey}`);
-  }
-
-  function mockPiResourceArchiveDownloads(
-    unavailable = false,
-    onRead?: () => void,
-  ): void {
-    server.use(
-      http.get(PI_RESOURCE_ARCHIVE_DOWNLOAD_URL, ({ request }) => {
-        onRead?.();
-        if (unavailable) {
-          return HttpResponse.json(
-            { error: "archive unavailable" },
-            { status: 503 },
-          );
-        }
-        const objectKey = new URL(request.url).searchParams.get("object");
-        if (!objectKey) {
-          throw new Error("Expected Pi resource archive object identity");
-        }
-        return new HttpResponse(piS3Object(objectKey), {
-          headers: { "content-type": "application/gzip" },
-        });
-      }),
-    );
-  }
-
-  async function completeSandboxFirstPiRun(args: {
-    readonly actor: ApiTestUser;
-    readonly answer: string;
-    readonly outputTokens?: number;
-    readonly responsesModel?: {
-      readonly provider: "openai" | "deepseek" | "openrouter";
-      readonly model: string;
-    };
-    readonly historyObjects: Map<string, Buffer>;
-    readonly execution: Awaited<ReturnType<typeof runExecution>>;
-    readonly prompt: string;
-    readonly run: { readonly runId: string; readonly threadId: string };
-  }): Promise<void> {
-    await webhooks.requestAgentEvents(
-      {
-        runId: args.run.runId,
-        events: [
-          {
-            type: "assistant",
-            sequenceNumber: 1,
-            message: { content: [{ type: "text", text: args.answer }] },
-          },
-          { type: "result", sequenceNumber: 2, result: args.answer },
-        ],
-      },
-      args.execution.sandboxHeaders,
-      [200],
-    );
-    await webhooks.requestAgentComplete(
-      {
-        runId: args.run.runId,
-        exitCode: 0,
-        lastEventSequence: 2,
-        completion: {},
-      },
-      args.execution.sandboxHeaders,
-      [200],
-      undefined,
-    );
-    await waitForRunStatus(args.actor, args.run.runId, "completed");
   }
 
   return {
@@ -1120,7 +917,6 @@ export function createChatEventsFixture(context: TestContext) {
     chatCallbacks,
     connectors,
     misc,
-    authDevice,
     authDeviceSupport,
     routeMocks,
     entitledChatActor,
@@ -1134,26 +930,17 @@ export function createChatEventsFixture(context: TestContext) {
     expectNoThreadModelUpdateEvent,
     runExecution,
     waitForThreadMessages,
-    waitForRunUserMessage,
     waitForRunStatus,
     completeChatRunOk,
     failChatRun,
     cancelChatRun,
     cancelAndCompleteChatRun,
     chatEventsClient,
-    chatThreadsClient,
     sessionHeaders,
     readThreadProjection,
     requestSendEventRaw,
     requestSendEventWithBearer,
-    threadPiAutomationsClient,
     postThreadPiAutomationEvent,
-    lastThreadPiAutomationRun,
-    expectThreadPiTerminal,
     mockPiObjectStore,
-    uploadedPiS3Object,
-    piS3Object,
-    mockPiResourceArchiveDownloads,
-    completeSandboxFirstPiRun,
   };
 }

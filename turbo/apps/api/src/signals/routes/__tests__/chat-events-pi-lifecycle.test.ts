@@ -113,7 +113,6 @@ function createOwnedActorRunner(context: TestContext, actor: ApiTestUser) {
     });
   }
   return {
-    owner,
     run,
     rememberExecution: owner.rememberExecution,
   };
@@ -437,7 +436,7 @@ describe("chat-events-pi-lifecycle", () => {
         });
       },
       async completeTurn(
-        target: { readonly runId: string; readonly threadId: string },
+        target: { readonly runId: string },
         sandboxHeaders: { readonly authorization: string },
         answer: string,
       ) {
@@ -619,11 +618,6 @@ describe("chat-events-pi-lifecycle", () => {
     mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
     const chatActor = await createPiActor({ includeClaude: true });
     const { actor } = chatActor;
-    let resourceDownloads = 0;
-    const historyObjects = fixture.mockPiObjectStore();
-    fixture.mockPiResourceArchiveDownloads(true, () => {
-      resourceDownloads += 1;
-    });
 
     const blocker = await chatActor.sendChatRun(actor, {
       model: "claude-fable-5-1",
@@ -784,8 +778,6 @@ describe("chat-events-pi-lifecycle", () => {
       storedRun1,
       storedRun2,
       events: history.events,
-      resourceDownloads,
-      historyUploadCount: historyObjects.size,
     };
   }
 
@@ -1018,8 +1010,6 @@ describe("chat-events-pi-lifecycle", () => {
           ).toStrictEqual([answer]);
           expect(stored.status).toBe("completed");
         }
-        expect(result.resourceDownloads).toBe(0);
-        expect(result.historyUploadCount).toBe(0);
       },
     );
 
@@ -1069,8 +1059,6 @@ describe("chat-events-pi-lifecycle", () => {
           ).toStrictEqual([answer]);
           expect(stored.status).toBe("completed");
         }
-        expect(result.resourceDownloads).toBe(0);
-        expect(result.historyUploadCount).toBe(0);
       },
     );
   });
@@ -2141,7 +2129,7 @@ describe("chat-events-pi-lifecycle", () => {
 
   describe("chat-events-pi-failures and preparation", () => {
     it(
-      "chat-events-pi-failures-002 preserves native Pi continuity and active steering input without history upload",
+      "chat-events-pi-failures-002 preserves native Pi continuity and active steering input",
       { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = fixture.bdd.user();
@@ -2153,7 +2141,6 @@ describe("chat-events-pi-lifecycle", () => {
             return fixture.api.grantProEntitlement(actor);
           }),
         ]);
-        const historyObjects = fixture.mockPiObjectStore();
 
         const firstPrompt = "Draft the initial migration plan";
         const firstAnswer =
@@ -2218,7 +2205,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
           firstAnswer,
         );
-        expect(historyObjects.size).toBe(0);
 
         const steeringEventId = randomUUID();
         const steeringPrompt = "Also include the staging smoke check";
@@ -2292,7 +2278,6 @@ describe("chat-events-pi-lifecycle", () => {
           );
         });
         expect(activeRunTerminalEvents).toStrictEqual([]);
-        expect(historyObjects.size).toBe(0);
         expect(modelCredits).toBe(0);
       },
     );

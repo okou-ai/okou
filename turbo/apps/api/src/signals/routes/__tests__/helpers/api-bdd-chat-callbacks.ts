@@ -9,7 +9,6 @@ import { server } from "../../../../mocks/server";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { pushSubscriptionsRoutes } from "../../push-subscriptions";
-import { sessionHistoryBlobBodyForKey } from "./api-bdd-session-history";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 import { installArtifactReferenceStorage } from "./artifact-reference-storage";
@@ -328,9 +327,7 @@ export function createChatCallbacksApi(context: TestContext) {
     },
 
     /**
-     * Object-storage fake for chat chains: session-history blobs download
-     * with deterministic content (so session resume works end to end),
-     * registered upload objects appear in prefix listings (upload complete),
+     * Registered upload objects appear in prefix listings (upload complete),
      * hosted metadata retains bytes/ETags and enforces conditional writes,
      * and every other command acks like the plain storage-write mock.
      */
@@ -345,18 +342,6 @@ export function createChatCallbacksApi(context: TestContext) {
       context.mocks.s3.send.mockImplementation((...args: unknown[]) => {
         const input = commandInput(args[0]);
         const key = typeof input.Key === "string" ? input.Key : "";
-        if (key.startsWith("blobs/") && key.endsWith(".blob")) {
-          const body = sessionHistoryBlobBodyForKey(context, key);
-          return Promise.resolve({
-            Body: {
-              async *[Symbol.asyncIterator](): AsyncGenerator<Uint8Array> {
-                if (body) {
-                  yield body;
-                }
-              },
-            },
-          });
-        }
         const bucket = typeof input.Bucket === "string" ? input.Bucket : "";
         const prefix = typeof input.Prefix === "string" ? input.Prefix : "";
         const name = commandName(args[0]);

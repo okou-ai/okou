@@ -63,7 +63,6 @@ export function createRunEstimatesFixture(context: TestContext) {
     fixture.api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     fixture.chatCallbacks.disableVapid();
-    fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
     await fixture.api.grantProEntitlement(actor, { stripeTransport: "http" });
     return actor;

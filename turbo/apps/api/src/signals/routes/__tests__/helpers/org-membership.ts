@@ -22,7 +22,7 @@ interface SeedOrgMembershipValues {
   readonly emailAddresses?: readonly string[];
 }
 
-export interface OrgMembershipFixture {
+interface OrgMembershipFixture {
   readonly orgId: string;
   readonly userId: string;
 }
