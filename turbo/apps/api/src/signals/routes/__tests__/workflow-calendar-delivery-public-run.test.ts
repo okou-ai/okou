@@ -270,10 +270,19 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const flow = await calendarWorkflow();
+    await createConnectorBddApi(context).updateFeatureSwitches(flow.actor, {
+      _googleCalendarOAuthRemediation: true,
+    });
     await flow.create("google-calendar-event-created");
     flow.state.items = [flow.event("Planning", 2)];
     await expect(flow.push(2)).resolves.toStrictEqual(dispatchedOnce);
     const execution = await flow.next();
+    expect(execution.platformEnvironment.OKOU_GOOGLE_CALENDAR_MCP_ONLY).toBe(
+      "1",
+    );
+    expect(execution.appendSystemPrompt).toContain(
+      "google-workspace-calendar-mcp",
+    );
     await expectEventPrompt(
       flow,
       execution,

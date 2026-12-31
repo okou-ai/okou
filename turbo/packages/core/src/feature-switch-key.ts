@@ -39,6 +39,8 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
+  GoogleCalendarOAuthRemediation = "_googleCalendarOAuthRemediation",
+  GoogleContactsOAuthRemediation = "_googleContactsOAuthRemediation",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
@@ -62,4 +64,22 @@ export enum FeatureSwitchKey {
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
   IosComposerTemplates = "iosComposerTemplates",
+}
+
+// Keep the new OAuth entry point and agent policy on the same rollout as
+// the corresponding legacy connection until the service joins the shared one.
+export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
+  switch (source) {
+    case "google-calendar":
+    case "google-workspace-calendar-mcp": {
+      return FeatureSwitchKey.GoogleCalendarOAuthRemediation;
+    }
+    case "google-contacts":
+    case "google-workspace-people-mcp": {
+      return FeatureSwitchKey.GoogleContactsOAuthRemediation;
+    }
+    default: {
+      return FeatureSwitchKey.GoogleOAuthRemediation;
+    }
+  }
 }

@@ -2,7 +2,10 @@ import type {
   ConnectorAuthMethodId,
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 
 /**
  * Okou owns rollout associations. Deploy an association before publishing a
@@ -18,6 +21,12 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "google-workspace-slides-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "google-workspace-docs-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "google-workspace-sheets-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-calendar-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-calendar-mcp",
+  ),
+  "google-workspace-people-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-people-mcp",
+  ),
   "google-gmail-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "paypal\0api-token": FeatureSwitchKey.PayPalConnector,
   "ramp\0oauth": FeatureSwitchKey.RampConnector,

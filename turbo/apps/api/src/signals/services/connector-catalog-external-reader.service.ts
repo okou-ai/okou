@@ -3,7 +3,10 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 import {
   connectorScorer,
   connectorSearchTerms,
@@ -852,6 +855,35 @@ function preferWorkspaceAgentRoutes(
   }
 }
 
+function workspaceSearchGuidance(
+  connectors: readonly BuiltinConnectorSearchItem[],
+  states: ConnectorFeatureStates,
+): Omit<BuiltinConnectorSearchResponse, "connectors" | "total"> {
+  const mcpOnly = states?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
+  const showGmailGuidance =
+    mcpOnly &&
+    connectors.some((hit) => {
+      return !hit.custom && isGmailConnector(hit.slug);
+    });
+  return {
+    ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
+    ...(mcpOnly
+      ? {
+          driveMcpOnly: true,
+          slidesMcpOnly: true,
+          docsMcpOnly: true,
+          sheetsMcpOnly: true,
+        }
+      : {}),
+    ...(states?.[googleRemediationSwitch("google-calendar")]
+      ? { calendarMcpOnly: true }
+      : {}),
+    ...(states?.[googleRemediationSwitch("google-contacts")]
+      ? { contactsMcpOnly: true }
+      : {}),
+  };
+}
+
 export function connectorCatalogSearchFromSnapshot(
   args: CatalogSearchSnapshotArgs,
 ): BuiltinConnectorSearchResponse {
@@ -860,8 +892,6 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const mcpOnly =
-    args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -882,9 +912,9 @@ export function connectorCatalogSearchFromSnapshot(
       skillAvailable:
         skillSlugs.has(connector.slug) &&
         !(
-          mcpOnly &&
           !connector.custom &&
-          workspaceReplacements.has(connector.slug)
+          workspaceReplacements.has(connector.slug) &&
+          args.featureStates?.[googleRemediationSwitch(connector.slug)] === true
         ),
       score,
     });
@@ -915,22 +945,9 @@ export function connectorCatalogSearchFromSnapshot(
     preferWorkspaceAgentRoutes(hits, keyword);
   }
   const connectors = hits.slice(0, limit);
-  const showGmailGuidance =
-    mcpOnly &&
-    connectors.some((hit) => {
-      return !hit.custom && isGmailConnector(hit.slug);
-    });
   return {
     connectors,
-    ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
-    ...(mcpOnly
-      ? {
-          driveMcpOnly: true,
-          slidesMcpOnly: true,
-          docsMcpOnly: true,
-          sheetsMcpOnly: true,
-        }
-      : {}),
+    ...workspaceSearchGuidance(connectors, args.featureStates),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

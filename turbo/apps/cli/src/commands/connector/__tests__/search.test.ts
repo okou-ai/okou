@@ -876,6 +876,8 @@ describe("okou connector search command", () => {
     ["slides", "google-workspace-slides-mcp", "Google Slides"],
     ["docs", "google-workspace-docs-mcp", "Google Docs"],
     ["sheets", "google-workspace-sheets-mcp", "Google Sheets"],
+    ["calendar", "google-workspace-calendar-mcp", "Google Calendar"],
+    ["contacts", "google-workspace-people-mcp", "Google Contacts"],
   ])(
     "directs an opted-in member to the %s account without suggesting a legacy skill",
     async (keyword, slug, label) => {

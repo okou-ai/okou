@@ -8,10 +8,11 @@ import {
   isFeatureEnabled,
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
 import {
   isWorkspaceService,
   workspaceServices,
+  workspaceReplacements,
 } from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 
 export const DRIVE_MCP = "google-workspace-drive-mcp";
@@ -22,27 +23,35 @@ export function workspaceMcpService(slug: string) {
   return isWorkspaceService(slug) ? workspaceServices[slug] : undefined;
 }
 
-export function workspaceMcpOnly(context: FeatureSwitchContext) {
-  return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, context);
+export function workspaceMcpOnly(
+  context: FeatureSwitchContext,
+  source = "gmail",
+) {
+  return isFeatureEnabled(googleRemediationSwitch(source), context);
 }
 
-export function isLegacyFileConnector(slug: string) {
-  return (
-    slug === "google-drive" ||
-    slug === "google-docs" ||
-    slug === "google-sheets"
-  );
+export function googleAgentAccess(context: FeatureSwitchContext) {
+  return {
+    workspaceMcpOnly: workspaceMcpOnly(context),
+    calendarMcpOnly: workspaceMcpOnly(context, "google-calendar"),
+    contactsMcpOnly: workspaceMcpOnly(context, "google-contacts"),
+  };
 }
 
-// The Docs and Sheets collectors also list recent Drive files before sampling
-// their contents. This does not govern user-initiated editor calls.
+// Gmail also has MCP routes on its original connection and needs a route check.
+export function isLegacyWorkspaceConnector(slug: string) {
+  return slug !== "gmail" && workspaceReplacements.has(slug);
+}
+
+// Only automatic collection is covered here. Interactive use and Workflow
+// Trigger registration, polling and delivery keep the original connection.
 export function blocksWorkspaceOnboarding(
   slug: string,
   context: FeatureSwitchContext,
 ) {
   return (
-    (isGmailConnector(slug) || isLegacyFileConnector(slug)) &&
-    workspaceMcpOnly(context)
+    (isGmailConnector(slug) || isLegacyWorkspaceConnector(slug)) &&
+    workspaceMcpOnly(context, slug)
   );
 }
 

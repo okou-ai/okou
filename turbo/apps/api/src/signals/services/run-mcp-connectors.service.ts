@@ -186,7 +186,10 @@ function builtinMcpConnectors(
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
-      if (workspaceMcpService(row.slug) && !remediation) {
+      if (
+        workspaceMcpService(row.slug) &&
+        (!googleFeatures || !workspaceMcpOnly(googleFeatures, row.slug))
+      ) {
         return [];
       }
       const connector = getConnectorRuntimeConnector(snapshot, row.slug);

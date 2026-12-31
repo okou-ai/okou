@@ -117,7 +117,15 @@ fun McpElicitationPayload.workspaceApproval(
 ): WorkspaceApproval? {
     if (!requiresMemberConfirmation || grant != null || toolContext.isNullOrBlank()) return null
     if (source == null || !workspaceElicitationSource.matches(source)) return null
-    if (switches["_googleOAuthRemediation"] != true) return null
+    val rollout =
+        when (source) {
+            "google-calendar",
+            "google-workspace-calendar-mcp" -> "_googleCalendarOAuthRemediation"
+            "google-contacts",
+            "google-workspace-people-mcp" -> "_googleContactsOAuthRemediation"
+            else -> "_googleOAuthRemediation"
+        }
+    if (switches[rollout] != true) return null
     if (schema.fields.size != 1) return null
     val field = schema.fields["approval_choice"] ?: return null
     val options = (field.kind as? ElicitationFieldKind.SingleChoice)?.options ?: return null
@@ -445,7 +453,8 @@ private fun WorkspaceAction.audienceLabel(single: Boolean): String? =
                 if (single) R.string.elicitation_allow_forward_recipient
                 else R.string.elicitation_allow_forward_recipients,
             )
-        source == "google-calendar" && name == "create_event" ->
+        (source == "google-calendar" || source == "google-workspace-calendar-mcp") &&
+            name == "create_event" ->
             stringResource(
                 if (single) R.string.elicitation_allow_invite_recipient
                 else R.string.elicitation_allow_invite_recipients,

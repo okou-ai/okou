@@ -7,6 +7,9 @@ struct WorkspaceApprovalAction {
   let account: String?
   private let source: String
   var gmail: Bool { Self.isGmail(source) }
+  private var calendar: Bool {
+    source == "google-calendar" || source == "google-workspace-calendar-mcp"
+  }
 
   init?(source: String?, context: String?) {
     guard let source, let parts = context?.components(separatedBy: " · "),
@@ -56,6 +59,14 @@ struct WorkspaceApprovalAction {
       "get_presentation":
       true
     default: false
+    }
+  }
+
+  static func remediationKey(source: String?) -> String {
+    switch source {
+    case "google-calendar", "google-workspace-calendar-mcp": "_googleCalendarOAuthRemediation"
+    case "google-contacts", "google-workspace-people-mcp": "_googleContactsOAuthRemediation"
+    default: "_googleOAuthRemediation"
     }
   }
 
@@ -156,7 +167,7 @@ struct WorkspaceApprovalAction {
         : String(
           localized: "Always allow forwarding to these recipients only",
           table: "ElicitationFeedback")
-    case "create_event" where source == "google-calendar":
+    case "create_event" where calendar:
       return single
         ? String(localized: "Always allow inviting this person only", table: "ElicitationFeedback")
         : String(localized: "Always allow inviting these people only", table: "ElicitationFeedback")
