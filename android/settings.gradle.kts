@@ -104,6 +104,8 @@ include(":core:ui")
 
 include(":feature:artifacts")
 
+include(":feature:authenticated-web")
+
 include(":feature:browser")
 
 include(":feature:chat-list")

@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import {
+  availabilityScope,
+  testFlightGroups,
+} from "../../.github/scripts/checks/read-ios-availability.mjs";
 import { appleClientFromEnvironment, required } from "./testflight.mjs";
 
 const appId = "6815550027";
@@ -258,11 +261,14 @@ export async function verifyDistribution(
     };
   }
 
-  if (channel !== "testflight" || !internalGroup?.trim())
-    throw new Error("A TestFlight check requires an internal group");
+  const supported = testFlightGroups(externalGroups);
+  if (channel !== "testflight" || internalGroup !== supported[0])
+    throw new Error(
+      `A TestFlight check requires the internal group ${supported[0]}`,
+    );
   const uploaded = one(
     await client.list(
-      `/v1/builds?${new URLSearchParams({ "filter[app]": appId, "filter[version]": build, "filter[preReleaseVersion.version]": version, "filter[preReleaseVersion.platform]": "IOS", "fields[builds]": "version,expired,expirationDate,processingState" })}`,
+      `/v1/builds?${new URLSearchParams({ "filter[app]": appId, "filter[version]": build, "filter[preReleaseVersion.version]": version, "filter[preReleaseVersion.platform]": "IOS", "fields[builds]": "version,expired,expirationDate,processingState,buildAudienceType" })}`,
     ),
     "iOS TestFlight build",
   );
@@ -280,16 +286,12 @@ export async function verifyDistribution(
   ) {
     throw new Error("TestFlight build is invalid or expired");
   }
+  if (uploaded.attributes.buildAudienceType !== "APP_STORE_ELIGIBLE") {
+    throw new Error("TestFlight build is not eligible for external testing");
+  }
   const detail = (
     await client.request(`/v1/builds/${uploaded.id}/buildBetaDetail`)
   ).data.attributes;
-  const supported = [
-    internalGroup,
-    ...(externalGroups ?? "")
-      .split("\n")
-      .map((name) => name.trim())
-      .filter(Boolean),
-  ];
   const groups = await client.list(`/v1/apps/${appId}/betaGroups?limit=200`);
   for (const [index, name] of supported.entries()) {
     const group = one(
@@ -354,9 +356,7 @@ if (
       required("IOS_AVAILABILITY_OUTPUT"),
       JSON.stringify(receipt) + "\n",
     );
-    const scope = createHash("sha256")
-      .update((availability.storefronts ?? availability.groups).join(","))
-      .digest("hex");
+    const scope = availabilityScope(availability);
     const expiry =
       channel === "testflight" ? Date.parse(availability.expiresAt) : 0;
     appendFileSync(

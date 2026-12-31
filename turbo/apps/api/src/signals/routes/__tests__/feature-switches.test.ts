@@ -127,6 +127,7 @@ describe("/api/feature-switches", () => {
       ...enabledKeys,
       "artifactLocalSync",
       "remoteDeviceLocalSync",
+      "connectorLocalSync",
       "composerWebsiteCategories",
       "developerOnboarding",
       "holidayTemplates",
@@ -154,6 +155,7 @@ describe("/api/feature-switches", () => {
         ...enabledKeys,
         "artifactLocalSync",
         "remoteDeviceLocalSync",
+        "connectorLocalSync",
       ]);
       await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
     }
@@ -174,6 +176,7 @@ describe("/api/feature-switches", () => {
       ...enabledKeys,
       "artifactLocalSync",
       "remoteDeviceLocalSync",
+      "connectorLocalSync",
       "composerImageCategories",
       "presentationColorThemes",
       "markdownHtmlPreview",
@@ -230,7 +233,12 @@ describe("/api/feature-switches", () => {
       [dummy]: false,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      [...registered, "artifactLocalSync", "remoteDeviceLocalSync"].sort(),
+      [
+        ...registered,
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
+      ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });
@@ -247,14 +255,22 @@ describe("/api/feature-switches", () => {
         [CLIENT_TYPE_HEADER]: type,
         [CLIENT_VERSION_HEADER]: version,
       };
-      const keys = ["artifactLocalSync", "remoteDeviceLocalSync"];
+      const keys = [
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
+      ];
       const startup = await accept(
         api().enabled({ headers, extraHeaders: client }),
         [200],
       );
       expect(startup.headers.get("cache-control")).toBe("private, no-store");
       const changed = await update(
-        { artifactLocalSync: false, remoteDeviceLocalSync: false },
+        {
+          artifactLocalSync: false,
+          remoteDeviceLocalSync: false,
+          connectorLocalSync: false,
+        },
         client,
       );
       const refreshed = await read(client);

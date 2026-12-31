@@ -40,6 +40,8 @@ export function StandaloneLayout({ children }: { children: ReactNode }) {
 export function ProductBrandMarkLink() {
   return (
     <Link
+      target="_blank"
+      rel="noopener noreferrer"
       pathname="/connectors"
       className="block hover:opacity-75 focus-visible:opacity-75"
     >
@@ -58,6 +60,8 @@ export function ConnectorReturnLink({
   const { t } = useTranslation();
   return (
     <Link
+      target="_blank"
+      rel="noopener noreferrer"
       pathname={threadId ? ROUTES.chat : ROUTES.home}
       options={threadId ? { pathParams: { threadId } } : undefined}
       className={buttonVariants({ variant: secondary ? "quiet" : "default" })}

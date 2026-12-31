@@ -293,6 +293,29 @@ const resolveManagedFeishuOAuthStart$ = command(
   },
 );
 
+export const resolveCustomOAuthStart$ = command(
+  async (
+    { set },
+    scope: { orgId: string; userId: string; connectorId: string },
+    account: ConnectorAccountMutationIntent,
+    signal: AbortSignal,
+  ) => {
+    const existing = await set(loadCustomOAuthStartDefinition$, scope, signal);
+    if (!existing) {
+      return notFound("Custom connector not found");
+    }
+    const managedFeishu = await set(
+      resolveManagedFeishuOAuthStart$,
+      { ...scope, connector: existing, account },
+      signal,
+    );
+    if (managedFeishu?.response) {
+      return managedFeishu.response;
+    }
+    return { existing, managedFeishu };
+  },
+);
+
 const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const params = get(pathParamsOf(customConnectorOAuth2Contract.start));
@@ -306,18 +329,17 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     orgId: auth.orgId,
     connectorId: params.id,
   };
-  const existing = await set(loadCustomOAuthStartDefinition$, scope, signal);
-  if (!existing) {
-    return notFound("Custom connector not found");
-  }
-  const managedFeishu = await set(
-    resolveManagedFeishuOAuthStart$,
-    { ...scope, connector: existing, account: body.data.account },
+  const resolved = await set(
+    resolveCustomOAuthStart$,
+    scope,
+    body.data.account,
     signal,
   );
-  if (managedFeishu && "response" in managedFeishu) {
-    return managedFeishu.response;
+  signal.throwIfAborted();
+  if ("status" in resolved) {
+    return resolved;
   }
+  const { existing, managedFeishu } = resolved;
   const { completion } = body.data;
   if (completion?.mode === "web" && completion.confirmationId) {
     return set(

@@ -22,7 +22,7 @@ feature_modules_shard_1=(
   composer connectors settings updates sign-in
 )
 feature_modules_shard_2=(
-  remote-devices workflows chat-list play-updates for-you
+  remote-devices workflows chat-list play-updates for-you authenticated-web
 )
 
 feature_test_checks=()

@@ -78,9 +78,9 @@ export interface RuntimeApiGateInput {
   readonly desktopTransforms: readonly ClientResponseTransform[];
   readonly iosAppStoreFloor?: NativeFloorChange;
   readonly iosAppStorePublishedVersion?: string | undefined;
-  readonly iosRetiredRoutes?: readonly string[];
   readonly iosPolicyErrors?: readonly string[];
   readonly iosSubmissionErrors?: readonly string[];
+  readonly iosRetiredComposerRoutes?: readonly string[];
   readonly iosTransforms?: readonly ClientResponseTransform[];
   readonly androidFloor?: NativeFloorChange;
   readonly androidPublishedVersion?: string;
@@ -150,13 +150,13 @@ export function evaluateRuntimeApiGate(
     if (
       finding.owner === "ios" &&
       finding.kind === "route-removed" &&
-      input.iosRetiredRoutes?.includes(finding.route)
+      input.iosRetiredComposerRoutes?.includes(finding.route)
     ) {
       return {
         ...finding,
         outcome: "proven" as const,
         resolution:
-          "No prior App Store release. The pinned build 325 audit and deployed TestFlight minimum exclude this route from iOS usage.",
+          "The build 435 audit and the supported TestFlight clients at the deployed 0.153.0 minimum exclude this composer route before App Store launch.",
       };
     }
     return classifyFinding(

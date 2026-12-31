@@ -38,7 +38,7 @@ export const connectorStartUrl$ = command(
       title: "Review connector authorization",
       description: "Verify the account and requested scopes before continuing.",
       reviewRequired: true,
-      actions: [],
+      actions: [{ id: "open" }],
     };
     const [row] = parseRawRows(
       object({ id: uuid() }),

@@ -188,6 +188,8 @@ export function ConnectorRetryLink({ slug }: { readonly slug: string | null }) {
     : new URLSearchParams({ scope: "custom" });
   return (
     <Link
+      target="_blank"
+      rel="noopener noreferrer"
       pathname="/connectors"
       options={{ searchParams }}
       className={buttonVariants()}

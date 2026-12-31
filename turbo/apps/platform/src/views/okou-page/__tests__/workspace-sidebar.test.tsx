@@ -8,7 +8,10 @@ import {
 import { openDB } from "idb";
 import { project } from "./project-editor-fixtures.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { mockConnectorDirectory } from "./connector-directory-fixture.ts";
+import {
+  mockConnectorDirectory,
+  mockGatedConnectorSync,
+} from "./connector-directory-fixture.ts";
 import {
   permissionRow,
   policyButton,
@@ -1790,22 +1793,19 @@ function syncedDirectory(slug: string, beforeSync?: () => void) {
   return {
     server,
     storageKey: JSON.stringify([userId, orgId]),
-    options: {
-      ...page,
-      featureSwitches: {
-        ...page.featureSwitches,
-        [FeatureSwitchKey.ConnectorLocalSync]: true,
-      },
-    },
+    options: page,
   };
 }
 
-test.each(["directory", "disabled", "older API"])(
+test.each(["directory", "gated sync", "overview without managed markers"])(
   "Connected counts ordinary custom cards and excludes managed connections with %s",
   async (mode) => {
-    const local = mode !== "disabled";
+    const local = mode !== "gated sync";
     const membershipReads: string[] = [];
     const { options } = syncedDirectory("github");
+    if (!local) {
+      mockGatedConnectorSync(context);
+    }
     const visible = customConnector();
     const saved = [
       { ...visible, integrationManaged: false },
@@ -1836,18 +1836,14 @@ test.each(["directory", "disabled", "older API"])(
     context.mocks.api(
       chatConnectorAccessContract.memberOverview,
       ({ query, respond }) => {
-        if (mode === "older API" && query.directorySlugs !== undefined) {
-          return respond(400, {
-            error: { code: "BAD_REQUEST", message: "Unexpected query field" },
-          });
-        }
         return respond(
           200,
           saved.map(({ id, displayName, integrationManaged }) => {
             return {
               target: { kind: "custom" as const, customConnectorId: id },
               label: displayName,
-              ...(query.directorySlugs === undefined
+              ...(mode === "overview without managed markers" ||
+              query.directorySlugs === undefined
                 ? {}
                 : { integrationManaged }),
               icon: null,
@@ -1864,7 +1860,6 @@ test.each(["directory", "disabled", "older API"])(
       featureSwitches: {
         ...options.featureSwitches,
         [FeatureSwitchKey.WorkspaceMode]: false,
-        [FeatureSwitchKey.ConnectorLocalSync]: local,
       },
     });
     await screen.findByText(visible.displayName);
@@ -2120,20 +2115,15 @@ test("A permission draft survives an account change and a revoked saved rule ret
   expect(grantReads).toBe(0);
 });
 
-test("a member permission notice refreshes the open drawer without local sync", async () => {
+test("a member permission notice refreshes the open drawer after a sync 404", async () => {
   const page = workspacePage(threadPath + "?sb_type=connectors");
   const { saved } = memberPolicies(
     context,
     permissionMetadataFixture("gmail", "Gmail", ["read"]),
     [{ permission: "read", action: "allow", expiresAt: null }],
   );
-  await setupPage({
-    ...page,
-    featureSwitches: {
-      ...page.featureSwitches,
-      [FeatureSwitchKey.ConnectorLocalSync]: false,
-    },
-  });
+  mockGatedConnectorSync(context);
+  await setupPage(page);
   click(await button("More options for Gmail"));
   click(await findFastControl("menuitem", "Permissions"));
   const dialog = await screen.findByRole("dialog", {
@@ -3455,13 +3445,8 @@ test("renaming the first GitHub account refreshes the directory label without lo
     account.displayName = body.displayName;
     return respond(200, account);
   });
-  await setupPage({
-    ...page,
-    featureSwitches: {
-      ...page.featureSwitches,
-      [FeatureSwitchKey.ConnectorLocalSync]: false,
-    },
-  });
+  mockGatedConnectorSync(context);
+  await setupPage(page);
   const row = await button("GitHub");
   await within(row).findByText("Work");
   click(row);

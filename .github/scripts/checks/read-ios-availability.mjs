@@ -7,10 +7,27 @@ const receiptName =
   /^iOS availability receipt (app-store|testflight) ((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}) ([1-9]\d{0,3}) ([a-f0-9]{40}) ([a-f0-9]{64}) (\d+) (-|(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})$/u;
 const day = 24 * 60 * 60 * 1000;
 
+// The Apple verifier imports this policy on main. PRs run this file alone
+// from their protected base, so a candidate cannot narrow the audience.
+export function testFlightGroups(externalGroups = "") {
+  const external = new Set(["Public Beta"]);
+  for (const line of externalGroups.split("\n")) {
+    const name = line.trim();
+    if (name) external.add(name);
+  }
+  return ["Internal", ...[...external].sort()];
+}
+
+export function availabilityScope({ storefronts, groups }) {
+  // Group names may contain commas. Keep the existing storefront format.
+  const value = storefronts ? storefronts.join(",") : JSON.stringify(groups);
+  return createHash("sha256").update(value).digest("hex");
+}
+
 export async function readAvailability(
   read,
   repository,
-  configuredCountries,
+  { countries: configuredCountries = "", externalGroups },
   now = Date.now(),
 ) {
   const result = {};
@@ -46,16 +63,22 @@ export async function readAvailability(
         if (!(verified <= now && verified > now - day)) continue;
         const [, , version, build, commit, scope, expiry, publishedVersion] =
           match;
-        if (channel === "testflight" && Number(expiry) <= now) continue;
-        if (channel === "app-store") {
+        if (channel === "testflight") {
+          const groups = testFlightGroups(externalGroups);
+          if (
+            Number(expiry) <= now ||
+            publishedVersion !== "-" ||
+            availabilityScope({ groups }) !== scope
+          )
+            continue;
+        } else {
           const countries = configuredCountries
             .split(",")
             .map((country) => country.trim().toUpperCase())
             .sort();
           if (
             countries.some((country) => !/^[A-Z]{2}$/u.test(country)) ||
-            createHash("sha256").update(countries.join(",")).digest("hex") !==
-              scope ||
+            availabilityScope({ storefronts: countries }) !== scope ||
             expiry !== "0" ||
             publishedVersion === "-"
           )
@@ -99,11 +122,10 @@ if (
         throw new Error(`GitHub returned HTTP ${response.status}`);
       return response.json();
     };
-    records = await readAvailability(
-      read,
-      repository,
-      process.env.IOS_APP_STORE_STOREFRONTS ?? "",
-    );
+    records = await readAvailability(read, repository, {
+      countries: process.env.IOS_APP_STORE_STOREFRONTS,
+      externalGroups: process.env.IOS_EXTERNAL_GROUP_NAMES,
+    });
   } catch (error) {
     console.error(
       `::warning::iOS distribution verification unavailable: ${error.message}`,

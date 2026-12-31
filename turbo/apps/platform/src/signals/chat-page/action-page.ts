@@ -83,11 +83,13 @@ export const setupActionPage$ = command(
       await set(hideAppSkeleton$, signal);
       return;
     }
-    const request = view.status === "pending" ? view.request : undefined;
+    const request =
+      view.status === "pending" && !view.workspace ? view.request : undefined;
     let content: ReactNode = createElement(ApprovalCard, { signals });
     if (request?.actionType === "connector.authorize") {
       await set(
         setupConnectorAuthorizationPage$,
+        id,
         request.arguments.attemptId,
         view.threadId,
         signal,
@@ -166,6 +168,8 @@ export const setupActionPage$ = command(
                   "a",
                   {
                     href: "/chats/" + view.threadId,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
                     className: "inline-block text-sm underline",
                   },
                   i18n.t(($) => {

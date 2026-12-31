@@ -1,16 +1,16 @@
 import { dispatchChatAction$ } from "./dispatch-chat-action";
 import { command } from "ccstate";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { object, uuid } from "zod";
-import { chatEvents } from "@okouai/db/schema/chat-event";
-import { alias } from "drizzle-orm/pg-core";
-import { env } from "../../lib/env";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { db$, writeDb$ } from "../external/db";
+import { writeDb$ } from "../external/db";
 import { loadChatAction$ } from "./chat-actions";
-import { decisionWrite$, type ActionRow } from "./chat-action-continuation";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
+import {
+  decisionWrite$,
+  publishedChatAction$,
+  type ActionRow,
+} from "./chat-action-continuation";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 
 // A proposal must have been published by the same run that issued it.
@@ -32,36 +32,12 @@ export const gmailAction$ = command(
     ) {
       return;
     }
-    const input = alias(chatEvents, "action_origin");
-    const url = new URL("/actions/" + id, env("APP_URL")).href;
-    const outputs = await get(db$)
-      .select({ content: canonicalChatEventContent() })
-      .from(chatEvents)
-      .innerJoin(
-        input,
-        and(
-          eq(input.runId, chatEvents.runId),
-          eq(input.chatThreadId, chatEvents.chatThreadId),
-        ),
-      )
-      .where(
-        and(
-          eq(input.id, current.row.sourceInputEventId),
-          eq(chatEvents.chatThreadId, threadId),
-          eq(chatEvents.eventType, "output.message"),
-        ),
-      );
-    signal.throwIfAborted();
-    if (
-      !outputs.some((output) => {
-        return output.content?.split("\n").some((line) => {
-          const value = line.trim();
-          return (
-            value === url || /^\[[^\]]+\]\(([^)]+)\)$/u.exec(value)?.[1] === url
-          );
-        });
-      })
-    ) {
+    const url = await set(
+      publishedChatAction$,
+      { threadId, id, sourceInputEventId: current.row.sourceInputEventId },
+      signal,
+    );
+    if (!url) {
       return;
     }
     return { row: current.row, request: current.view.request, url };

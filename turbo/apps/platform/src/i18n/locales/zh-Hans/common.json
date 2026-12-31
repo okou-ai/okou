@@ -1397,6 +1397,7 @@
       "changed": "可选项已更新，请重新核对。",
       "checkStatus": "查看状态",
       "completed": "已完成",
+      "connectAndAllow": "连接并允许",
       "deferred": "没有申请文件。可重新打开此链接。",
       "denied": "已拒绝",
       "deny": "拒绝",

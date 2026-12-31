@@ -428,7 +428,115 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
   });
 });
 
-test("A voice message counts down its last minute in place of the clock", async () => {
+test.each(["interrupted", "expired"] as const)(
+  "a 14-minute recording sends in one message after an %s upload",
+  async (outcome) => {
+    const first = context.mocks.deferred<void>();
+    const resume = context.mocks.deferred<void>();
+    const submitted = context.mocks.deferred<unknown>();
+    const files = [crypto.randomUUID(), crypto.randomUUID()];
+    const positions = new Map<string, number>();
+    const lengths: number[] = [];
+    const denied =
+      outcome === "interrupted" ? context.mocks.deferred<void>() : undefined;
+    createChatCapabilityHelpers(context).installCapabilityChat({
+      events: completedConversation("Ready for continuous recording."),
+      onSend: (body) => {
+        submitted.resolve(body.userMessage);
+      },
+    });
+    mockPrivateUrlSequence(
+      context,
+      Object.fromEntries(
+        files.map((id) => {
+          return [id, [`https://private-files.example/${id}.ogg`]];
+        }),
+      ),
+    );
+    context.mocks.api(uploadsContract.voice, async ({ body, respond }) => {
+      if (!first.settled()) {
+        first.resolve();
+        await resume.promise;
+        if (outcome === "expired") {
+          return respond(409, {
+            error: {
+              code: "CONFLICT",
+              message: "Recording upload position changed",
+            },
+          });
+        }
+      }
+      const { recordingId, offset, packets, samples } = body;
+      expect(offset).toBe(positions.get(recordingId) ?? 0);
+      const end = offset + packets.length;
+      if (
+        denied &&
+        !denied.settled() &&
+        samples !== undefined &&
+        lengths.length === 1
+      ) {
+        denied.resolve();
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Upload denied" },
+        });
+      }
+      positions.set(recordingId, end);
+      if (samples === undefined) {
+        return respond(200, { offset: end });
+      }
+      expect(end).toBe(Math.ceil((samples + 104) / 320));
+      lengths.push(samples);
+      return respond(200, {
+        offset: end,
+        fileId: files[lengths.length - 1]!,
+        size: end * 82,
+      });
+    });
+    context.mocks.browser.voiceInput({
+      opus: true,
+      rms: 0.2,
+      onPcmCapture(emit) {
+        emit(new Float32Array(80_000));
+        // Span more than one page of saved audio and cross a clip boundary
+        // inside a delivery. The final partial worklet buffer arrives on Send.
+        const chunk = new Float32Array(20 * 16_000);
+        for (let i = 0; i < 41; i++) {
+          emit(chunk);
+        }
+        emit(new Float32Array(15 * 16_000));
+      },
+      finalPcmSamples: new Float32Array(128),
+    });
+    mockNow(now() - 840_000, context.signal);
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for continuous recording.");
+    click(await findEnabledButton("Voice input"));
+    await first.promise;
+    await screen.findByText(/^14:0\d$/u);
+    click(await findEnabledButton("Send recording"));
+    await screen.findByText("Sending recording…");
+    resume.resolve();
+    if (denied) {
+      await denied.promise;
+      await screen.findByText("Your recording is saved.");
+      click(await findEnabledButton("Send recording"));
+    }
+    await expect(submitted.promise).resolves.toStrictEqual({
+      version: 1,
+      parts: [
+        {
+          type: "voice",
+          clips: files.map((fileId) => {
+            return { fileId };
+          }),
+        },
+      ],
+    });
+    expect(lengths).toStrictEqual([600 * 16_000, 240 * 16_000 + 128]);
+  },
+);
+
+test("A WAV voice message counts down its last minute in place of the clock", async () => {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Ready for a long voice message."),
   });

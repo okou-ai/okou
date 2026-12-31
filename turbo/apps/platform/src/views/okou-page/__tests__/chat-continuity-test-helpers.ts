@@ -147,13 +147,7 @@ export function continuityDraft(
     return part.type !== "model";
   });
   return {
-    draftUserMessage:
-      inputParts.length > 0
-        ? readStoredDraftMessage({
-            version: 1,
-            parts: inputParts,
-          })
-        : null,
+    ...readStoredDraftMessage({ version: 1, parts: inputParts }),
     draftAttachments: attachments.length > 0 ? [...attachments] : null,
   };
 }
@@ -175,8 +169,7 @@ export function textContinuityDraft(
     });
   }
   return {
-    draftUserMessage:
-      parts.length > 0 ? readStoredDraftMessage({ version: 1, parts }) : null,
+    ...readStoredDraftMessage({ version: 1, parts }),
     draftAttachments: attachments.length > 0 ? [...attachments] : null,
   };
 }
@@ -320,10 +313,7 @@ export function installContinuityWorkspace(
       };
       draftPatches.push(patch);
       drafts.set(params.id, {
-        draftUserMessage:
-          patch.draftUserMessage === null
-            ? null
-            : readStoredDraftMessage(patch.draftUserMessage),
+        ...readStoredDraftMessage(patch.draftUserMessage),
         draftAttachments: patch.draftAttachments,
       });
       return respond(204);

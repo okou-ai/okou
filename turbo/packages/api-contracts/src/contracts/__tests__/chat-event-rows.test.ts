@@ -385,6 +385,45 @@ describe("canonical row projection preserves the public ChatEvent contract", () 
     },
   );
 
+  it("keeps the text, quote and complete Agent references when a target is incomplete", () => {
+    const deviceId = crypto.randomUUID();
+    const agent = { type: "agent_session", deviceId, sessionName: "home-2" };
+    const unnamed = {
+      type: "local_agent",
+      connectionId: deviceId,
+      instanceId: crypto.randomUUID(),
+    };
+    const text = { type: "text", text: "Check " };
+    const quote = { type: "feedback", quote: "Build", note: [text, agent] };
+    const row = canonicalRow({
+      eventType: "input.prompt",
+      contextType: "web",
+      payload: {
+        userMessage: {
+          version: 1,
+          parts: [
+            text,
+            unnamed,
+            { type: "agent_session", deviceId },
+            agent,
+            {
+              ...quote,
+              note: [
+                text,
+                unnamed,
+                { type: "agent_session", sessionName: "unknown" },
+                agent,
+              ],
+            },
+          ],
+        },
+      },
+    });
+    expect(chatEventResponse(chatEventFromRow(row))).toMatchObject({
+      userMessage: { version: 1, parts: [text, agent, quote] },
+    });
+  });
+
   it("rejects private Discord launch fields at the public ChatEvent contract", () => {
     const row = canonicalRow({
       eventType: "input.prompt",
