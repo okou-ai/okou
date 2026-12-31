@@ -482,7 +482,11 @@ type NativePushProviderDelivery =
   | { readonly kind: "accepted" }
   | {
       readonly kind: "invalid_token" | "rejected";
-      readonly fields: Record<string, unknown>;
+      readonly fields: {
+        readonly status: number;
+        readonly reason?: string;
+        readonly errorCode?: string;
+      };
     };
 
 const deliverySession$ = command(
@@ -710,7 +714,10 @@ const deliverNativePushRegistration$ = command(
       return;
     }
     if (result.value.kind === "invalid_token") {
-      log.warn(`${provider} registration disabled`, {
+      // APNs 400 can indicate a mismatched environment or topic.
+      const level =
+        isIos && result.value.fields.status === 400 ? "warn" : "debug";
+      log[level](`${provider} rejected device token`, {
         notificationId,
         runId,
         ...result.value.fields,
