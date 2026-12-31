@@ -1,3 +1,4 @@
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
@@ -1839,6 +1840,25 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().enroll({ headers: oauthHeaders, body }),
       [200],
     );
+    await updateFeatureSwitchesForUser(context, owner, {
+      remoteDeviceLocalSync: true,
+    });
+    signInDesktop(owner);
+    const directory = await accept(
+      setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDeviceSyncContract,
+      ).read({
+        headers: sessionHeaders,
+        query: { since: 0 },
+      }),
+      [200],
+    );
+    expect(directory.body.deletes).toStrictEqual([node.body.hostId]);
+    expect(
+      directory.body.upserts.map((row) => {
+        return row.id;
+      }),
+    ).toStrictEqual([desktop.hostId, replacement.body.hostId]);
     expect(replacement.body.hostId).not.toBe(node.body.hostId);
     expect((await readListedHost(api, owner, desktop.hostId)).id).toBe(
       desktop.hostId,

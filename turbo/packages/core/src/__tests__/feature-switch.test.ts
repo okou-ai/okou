@@ -68,6 +68,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.RemoteDeviceLocalSync,
     FeatureSwitchKey.ArtifactLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,

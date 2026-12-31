@@ -331,6 +331,16 @@ The rule is lexical. Dynamically assembled names, standalone SQL, and files
 outside lint scope remain subject to the same policy in review. A lint pass is
 not proof that the final database has no executable advisory acquisition.
 
+## Remote Device Writes
+
+Use the commands in `remote-device-mutation.ts` for registration, directory
+updates, revocation and deletion of `computer_use_hosts`. Include
+`remoteDeviceMutation()` in `RETURNING`, or `remoteDeviceMutation(true)` for
+a hard delete. Capture and publication share one explicit field list. Keep
+credentials, network addresses, authorization and presence out of this list.
+Only runtime updates that cannot change the directory may omit publication.
+`api/no-direct-remote-device-write` checks Drizzle and SQL writes.
+
 ## Artifact Writes
 
 Include `artifactMutation()` in the `RETURNING` projection of every insert,

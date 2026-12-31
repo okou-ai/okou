@@ -297,6 +297,8 @@ internal constructor(
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile =
             ChatSnapshotFile(directory, "$key-unread.json", "the unread snapshot")
+        private val computersFile =
+            ChatSnapshotFile(directory, "$key-computers.json", "the owned computer directory")
         private val directoryFile =
             ChatSnapshotFile(directory, "$key-artifacts.json", "the owned artifact directory")
         private val workflowsFile =
@@ -497,6 +499,20 @@ internal constructor(
             if (!current()) delete()
             checkCurrent()
         }
+
+        internal suspend fun <T> readComputers(serializer: KSerializer<T>): T? =
+            withContext(dispatcher) {
+                directoryLock.withLock { computersFile.readCurrent(serializer) }
+            }
+
+        internal suspend fun <T> writeComputers(serializer: KSerializer<T>, data: T?) =
+            withContext(dispatcher) {
+                directoryLock.withLock {
+                    checkCurrent()
+                    if (data == null) computersFile.evict()
+                    else computersFile.writeCurrent(serializer, data)
+                }
+            }
 
         internal suspend fun <T> readArtifactDirectory(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {

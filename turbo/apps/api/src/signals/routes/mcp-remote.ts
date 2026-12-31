@@ -1,3 +1,4 @@
+import { ownedConnection } from "../services/remote-device-access";
 import {
   mcpConnectContract,
   mcpDialerContract,
@@ -48,10 +49,7 @@ import {
   type DialerPermit,
 } from "../services/mcp-dialer";
 import { signNodeTicket } from "../services/node-ticket";
-import {
-  ownedConnection,
-  readRemoteDeviceDirectory$,
-} from "../services/remote-device-directory";
+import { readRemoteDeviceDirectory$ } from "../services/remote-device-directory";
 
 const denied = httpError(
   403,

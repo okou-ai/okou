@@ -1,3 +1,4 @@
+import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
   startArtifactDirectory$,
@@ -76,6 +77,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   // watchOrgSwitch$ bootstraps the next member in a new document. Retire
   // this member's transport before a pending renewal can use the new session.
   if (change === "replaced") {
+    set(retireComputers$);
     set(retireArtifactDirectory$);
     set(resetMemberRealtime$);
   }
@@ -107,6 +109,11 @@ const initializeAuthenticatedRealtime$ = command(
       return false;
     }
 
+    detach(
+      set(startComputers$, signal),
+      Reason.Daemon,
+      "personal computer directory",
+    );
     // A cached directory can render before the transport finishes connecting.
     detach(
       set(startArtifactDirectory$, signal),

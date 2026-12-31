@@ -1197,6 +1197,14 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${workflowDeletion}`,
   );
+  const remoteDeviceMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/remote-device-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${remoteDeviceMutation}`,
+  );
   const artifactMutation = await fs.readFile(
     path.join(PACKAGE_DIR, "src/functions/artifact-mutation.sql"),
     "utf-8",
@@ -1561,6 +1569,26 @@ type PermanentFunction = {
 const EXPECTED_PERMANENT_TRIGGERS: readonly PermanentTrigger[] = [];
 
 const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
+  {
+    schemaName: "public",
+    functionName: "remote_device_directory_row",
+    identityArguments: "h computer_use_hosts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "609cad6b77c588b20ee74579517870cb",
+  },
+  {
+    schemaName: "public",
+    functionName: "remote_device_mutation",
+    identityArguments: "h computer_use_hosts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "e1f14fcbbcc87ee26df5685e87c0692b",
+  },
   {
     schemaName: "public",
     functionName: "artifact_mutation",

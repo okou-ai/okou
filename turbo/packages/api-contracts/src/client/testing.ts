@@ -606,6 +606,8 @@ import { platformRealtimeTokenContract as OriginalPlatformRealtimeTokenContract 
 import { platformRealtimeTokenContract } from "./realtime";
 import { registryResourceDownloadContract as OriginalRegistryResourceDownloadContract } from "../contracts/registry-resources";
 import { registryResourceDownloadContract } from "./registry-resources";
+import { remoteDeviceSyncContract as OriginalRemoteDeviceSyncContract } from "../contracts/remote-device-sync";
+import { remoteDeviceSyncContract } from "./remote-device-sync";
 import { remoteDevicesContract as OriginalRemoteDevicesContract } from "../contracts/remote-devices";
 import { remoteDevicesContract } from "./remote-devices";
 import { remotesContract as OriginalRemotesContract } from "../contracts/remotes";
@@ -1269,6 +1271,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [pushSubscriptionsContract, OriginalPushSubscriptionsContract],
   [platformRealtimeTokenContract, OriginalPlatformRealtimeTokenContract],
   [registryResourceDownloadContract, OriginalRegistryResourceDownloadContract],
+  [remoteDeviceSyncContract, OriginalRemoteDeviceSyncContract],
   [remoteDevicesContract, OriginalRemoteDevicesContract],
   [remotesContract, OriginalRemotesContract],
   [runConnectorAccountsContract, OriginalRunConnectorAccountsContract],
