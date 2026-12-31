@@ -230,14 +230,14 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             val review = text("Review").clickAction()
             compose.runOnIdle {
                 activeThread = "another-chat"
-                review()
+                assertTrue(review())
                 activeThread = thread
             }
             desc("Close").performClick()
             waitGone(hasText("Review"))
             tag("chat-action-card").performClick()
             awaitLabel("Review").assertIsEnabled()
-            compose.runOnIdle { review() }
+            compose.runOnIdle { assertTrue(review()) }
             assertTrue(opened.isEmpty())
             assertEquals(1, server.requestCount)
         }
