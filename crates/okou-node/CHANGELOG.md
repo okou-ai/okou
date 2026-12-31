@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.4](https://github.com/okou-ai/okou/compare/okou-node-v1.58.3...okou-node-v1.58.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** allow concurrent input to local agent sessions ([#61806](https://github.com/okou-ai/okou/issues/61806)) ([e31083d](https://github.com/okou-ai/okou/commit/e31083d891a88897d69ab2605bda97426f47cd7f))
+
 ## [1.58.3](https://github.com/okou-ai/okou/compare/okou-node-v1.58.2...okou-node-v1.58.3) (2026-12-31)
 
 
