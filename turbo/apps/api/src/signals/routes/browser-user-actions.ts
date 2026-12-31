@@ -3,8 +3,6 @@ import {
   BROWSER_USER_ACTION_MAX_APPLY_BODY_BYTES,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { command, type Command, type Computed } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -16,7 +14,6 @@ import {
 } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { browserErrorResponse as errorResponse } from "../services/browser-error";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import {
   applyBrowserUserAction$,
   prepareBrowserUserFileUpload$,
@@ -65,21 +62,6 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
-  }
-  if (
-    body.data.fields.some((field) => {
-      return "backendNodeIds" in field;
-    })
-  ) {
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    if (!isFeatureEnabled(FeatureSwitchKey.BrowserInputTargets, features)) {
-      return badRequestMessage("Grouped Browser inputs are disabled");
-    }
   }
   return respondAction(
     await set(
