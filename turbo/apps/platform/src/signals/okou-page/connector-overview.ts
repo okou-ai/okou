@@ -31,26 +31,15 @@ const directoryOverview$ = computed(async (get) => {
   const client = get(apiClient$)(chatConnectorAccessContract);
   const result = await accept(
     client.memberOverview({ query: { directorySlugs: "" } }),
-    [200, 400],
+    [200],
     undefined,
     { showErrorToast: false },
   );
-  // A strict older API rejects the query. A successful empty list is final.
-  return result.status === 400 ? undefined : result.body;
+  return result.body;
 });
 
 export const customOverview$ = computed(async (get) => {
-  // Only a label consumer needs the old overview on rollback.
-  const entries =
-    (await get(directoryOverview$)) ??
-    (
-      await accept(
-        get(apiClient$)(chatConnectorAccessContract).memberOverview({
-          query: {},
-        }),
-        [200],
-      )
-    ).body;
+  const entries = await get(directoryOverview$);
   return entries.filter(({ target }) => {
     return target.kind === "custom";
   });
@@ -61,7 +50,7 @@ export const savedCustomIds$ = computed(async (get) => {
     // Installed overviews lack the managed marker. Only the installed
     // membership endpoint can distinguish a managed target from a card.
     if (
-      entries?.every(({ target, integrationManaged }) => {
+      entries.every(({ target, integrationManaged }) => {
         return target.kind !== "custom" || integrationManaged !== undefined;
       })
     ) {

@@ -350,8 +350,7 @@ final class WorkspaceSynchronization {
       || batch.contains(.realtimeResume)
     {
       do {
-        // Join the shared feature read on cold start. Refresh visible readers only
-        // after the new checkpoint is available, never from the invalidation alone.
+        // Refresh visible readers only after the new checkpoint is available.
         if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled,
           let conversation = selectedConversation
         {

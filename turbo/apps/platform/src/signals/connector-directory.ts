@@ -10,7 +10,6 @@ import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
 import { connectorCache } from "./external/connector-idb.ts";
-import { connectorLocalSyncEnabled$ } from "./external/feature-switch.ts";
 import { waitAblyInvalidationLoopUntil$ } from "./realtime.ts";
 import {
   createDeferredPromise,
@@ -35,10 +34,7 @@ const reset$ = resetSignal();
 
 const localOwner$ = computed((get) => {
   const owner = get(active$);
-  return owner?.key === get(authenticatedSessionKey$) &&
-    get(connectorLocalSyncEnabled$)
-    ? owner
-    : null;
+  return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
 export const usingConnectorDirectory$ = computed((get) => {
   return Boolean(get(localOwner$));
@@ -124,16 +120,12 @@ function mergeDirectory(
   };
 }
 
-export const startConnectorDirectory$ = command(
+const startConnectorDirectory$ = command(
   async ({ get, set }, parent: AbortSignal) => {
-    const enabled = get(connectorLocalSyncEnabled$);
-    if (enabled === Boolean(get(active$))) {
+    if (get(localOwner$)) {
       return;
     }
     set(retireConnectorDirectory$);
-    if (!enabled) {
-      return;
-    }
     const signal = set(reset$, parent);
     const key = get(authenticatedSessionKey$);
     if (!key) {
