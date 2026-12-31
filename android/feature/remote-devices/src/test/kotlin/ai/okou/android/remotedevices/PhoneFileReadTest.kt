@@ -165,6 +165,31 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
     }
 
     @Test
+    fun treeReadsPreserveFullBlocksAndShortTailsAfterAnEmptyFile() = runTest {
+        val bytes = ByteArray(64 * 1024 + 3) { (it / 997).toByte() }
+        val ignore = File(context.cacheDir, "project.gitignore").apply { writeBytes(bytes) }
+        installProvider(ignore = ignore)
+        File(context.cacheDir, "note.txt").writeText("")
+        val phone = PhoneFolders({ context }, "tree-empty")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val transfer = checkNotNull(phone.session).transfer()
+            assertEquals(200, transfer.open("treeDownload", path).status)
+            // The unlisted length of .gitignore starts a new window after Reports/note.txt.
+            assertFalse(transfer.open("treeNext").body.getValue("done").jsonPrimitive.boolean)
+            assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+            assertNull(transfer.read())
+            assertTrue(transfer.open("treeNext").body.getValue("done").jsonPrimitive.boolean)
+            assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+            val chunks = generateSequence { transfer.read() }.toList()
+            assertArrayEquals(bytes, chunks.reduce(ByteArray::plus))
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
     @Config(shadows = [StreamingDocumentResolver::class])
     fun unknownLengthTreeSourceMeasuresOnePipeForComparisonAndCopy() = runTest {
         installProvider(listedSize = -1)

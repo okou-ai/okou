@@ -524,6 +524,8 @@ internal class PhoneFileTransfer(
         val count = checkNotNull(input).read(data, 0, limit)
         checkSession()
         if (count < 0 && length == null) {
+            // A tree checks EOF even for empty files. This buffer never went to the caller.
+            readBuffer = data
             input?.close()
             input = null
             return null
