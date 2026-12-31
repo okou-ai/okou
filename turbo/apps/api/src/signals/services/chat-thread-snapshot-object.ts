@@ -6,10 +6,7 @@ function scopeDigest(userId: string, orgId: string): string {
   return createHash("sha256").update(`${userId}\0${orgId}`).digest("hex");
 }
 
-export function chatThreadSnapshotObjectPrefix(
-  userId: string,
-  orgId: string,
-): string {
+function chatThreadSnapshotObjectPrefix(userId: string, orgId: string): string {
   return `${SNAPSHOT_OBJECT_PREFIX}/${scopeDigest(userId, orgId)}/`;
 }
 

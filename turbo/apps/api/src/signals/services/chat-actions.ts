@@ -636,7 +636,7 @@ function threadDialog(
   }
 }
 
-export const actionDialog$ = command(
+const actionDialog$ = command(
   async (
     { set },
     owner: ActionOwner,
@@ -744,7 +744,7 @@ export const actionDialog$ = command(
   },
 );
 
-export const actionSource$ = command(
+const actionSource$ = command(
   async ({ get }, owner: ActionOwner, runId: string, signal: AbortSignal) => {
     const [source] = await get(db$)
       .select({

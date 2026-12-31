@@ -24,7 +24,7 @@ import { ArtifactStorageAuthorizationError } from "../external/s3";
 
 const L = logger("ArtifactChannelGrants");
 
-export const shareArtifactWithAudience$ = command(
+const shareArtifactWithAudience$ = command(
   async (
     { set },
     resource: ChannelSharingResource,

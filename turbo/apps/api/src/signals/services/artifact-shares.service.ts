@@ -44,8 +44,6 @@ import { resolveSharedThreadHostedDownload$ } from "./shared-thread-artifacts.se
 import { sharedFileCover$ } from "./video-poster.service";
 import { uploadedArtifactPreviewImageUrl$ } from "./uploaded-artifact.service";
 
-export { probeLegacyArtifactSharePolicy$ };
-
 interface ShareCandidate {
   readonly targetId: string;
   readonly ownerUrl: string;
