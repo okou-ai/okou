@@ -1026,13 +1026,6 @@ fun ConversationRoute(
                     }
                 val latestAtReadingEdge by latestAtReadingEdgeState
                 val destinationResumed = rememberDestinationResumed()
-                if (destinationResumed) {
-                    androidx.compose.runtime.SideEffect {
-                        if (ai.okou.android.ChatEntryProbe.accepted == 0L) {
-                            ai.okou.android.ChatEntryProbe.accepted = System.nanoTime()
-                        }
-                    }
-                }
                 val displayedConfirmation =
                     when {
                         !destinationResumed || shareVisit != null -> null
@@ -1441,9 +1434,6 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .onGloballyPositioned {
-                                        ai.okou.android.ChatEntryProbe.page = it
-                                    }
                                     .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
@@ -1670,15 +1660,7 @@ fun ConversationRoute(
                                                     ?.anchorKey == entry.key
                                             // Keep a message's lower edge independent of a new
                                             // reply below it.
-                                            Column(
-                                                trackSize
-                                                    .conversationEntrance(entrance)
-                                                    .onGloballyPositioned {
-                                                        if (entry.message.isOutputReply())
-                                                            ai.okou.android.ChatEntryProbe.reply =
-                                                                it
-                                                    },
-                                            ) {
+                                            Column(trackSize.conversationEntrance(entrance)) {
                                                 if (dayLabel != null) {
                                                     ConversationDayDivider(
                                                         dayLabel,
