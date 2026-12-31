@@ -1415,6 +1415,19 @@ mod tests {
         upload("~/b/another-note", b"").await;
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
 
+        // Move the project and leave a link at its old address. Both the
+        // requested path and the opened directory identity stay the same.
+        fs::create_dir(home.join("archive")).unwrap();
+        fs::rename(home.join("b"), home.join("archive/b")).unwrap();
+        std::os::unix::fs::symlink(home.join("archive/b"), home.join("b")).unwrap();
+        upload("~/archive/.gitignore", b"note\n").await;
+        assert_eq!(
+            search("~/b").await,
+            serde_json::json!([{"path":"another-note","kind":"file"}])
+        );
+        upload("~/archive/.gitignore", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
         // The configured parent did not exist during the last scan. Write
         // through a different name both before and after it has been indexed.
         fs::create_dir(home.join("rules")).unwrap();

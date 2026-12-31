@@ -62,10 +62,16 @@ impl Snapshot {
     }
 }
 
+// The same directory can move under different rules, and the same path
+// can be replaced by a different directory. Providers use a grant revision.
+#[derive(Clone, PartialEq)]
+struct WorkspaceDirectory {
+    identity: (u64, u64),
+    target: PathBuf,
+}
+
 struct Entry {
-    // A native path can point at a new directory between requests. Providers
-    // validate the selection revision instead.
-    directory: Option<(u64, u64)>,
+    directory: Option<WorkspaceDirectory>,
     snapshot: Option<Arc<Snapshot>>,
     last_accessed: Instant,
     // Starts at admission and advances on publication or refresh ownership.
@@ -96,13 +102,13 @@ impl Cache {
     fn lookup(
         &mut self,
         root: &Path,
-        directory: Option<(u64, u64)>,
+        directory: Option<&WorkspaceDirectory>,
         now: Instant,
         refresh: Option<&mut dyn FnMut(u64)>,
     ) -> Lookup {
         self.sequence += 1;
         if let Some(entry) = self.entries.get_mut(root)
-            && entry.directory == directory
+            && entry.directory.as_ref() == directory
         {
             entry.last_accessed = now;
             let Some(snapshot) = &entry.snapshot else {
@@ -137,7 +143,7 @@ impl Cache {
         self.entries.insert(
             root.to_path_buf(),
             Entry {
-                directory,
+                directory: directory.cloned(),
                 snapshot: None,
                 last_accessed: now,
                 min_scan: self.sequence,

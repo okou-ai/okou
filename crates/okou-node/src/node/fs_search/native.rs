@@ -62,9 +62,10 @@ impl WorkspaceFileIndex {
                 .snapshot
                 .as_ref()
                 .and_then(|snapshot| snapshot.scope.as_ref())
-                .is_some_and(|scope| {
-                    !destination.starts_with(&scope.root)
-                        && !scope.root.starts_with(&destination)
+                .zip(entry.directory.as_ref())
+                .is_some_and(|(scope, directory)| {
+                    !destination.starts_with(&directory.target)
+                        && !directory.target.starts_with(&destination)
                         && !scope.directories.contains(&parent)
                         && !scope
                             .rule_names
@@ -81,23 +82,31 @@ impl WorkspaceFileIndex {
         limit: usize,
     ) -> io::Result<SearchResult> {
         let path = root.to_owned();
-        let directory = tokio::task::spawn_blocking(move || open_workspace(&path)).await??;
+        let Some(directory) = tokio::task::spawn_blocking(move || open_workspace(&path)).await??
+        else {
+            // An unresolved workspace cannot be walked or matched to a cached scan.
+            return Ok(SearchResult {
+                items: Vec::new(),
+                truncated: true,
+            });
+        };
         let limit = limit.clamp(1, 100);
         let lookup = self.cache.lock().await.lookup(
             root,
-            Some(directory),
+            Some(&directory),
             Instant::now(),
             Some(&mut |scan_id| {
                 let index = self.clone();
                 let root = root.to_path_buf();
+                let target = directory.target.clone();
                 tokio::spawn(async move {
-                    index.rebuild(&root, scan_id).await;
+                    index.rebuild(&root, target, scan_id).await;
                 });
             }),
         );
         let snapshot = match lookup {
             Lookup::Hit(snapshot) => snapshot,
-            Lookup::Miss(scan_id) => self.rebuild(root, scan_id).await,
+            Lookup::Miss(scan_id) => self.rebuild(root, directory.target, scan_id).await,
         };
         Ok(rank(
             &snapshot.items,
@@ -108,8 +117,12 @@ impl WorkspaceFileIndex {
         ))
     }
 
-    async fn rebuild(&self, root: &Path, scan_id: u64) -> Arc<Snapshot> {
-        let snapshot = scan(root, self.max_files).await;
+    async fn rebuild(&self, root: &Path, target: PathBuf, scan_id: u64) -> Arc<Snapshot> {
+        let path = root.to_owned();
+        let max_files = self.max_files;
+        let snapshot = tokio::task::spawn_blocking(move || walk(&path, &target, max_files))
+            .await
+            .unwrap_or_else(|_| Arc::new(Snapshot::from_files(Vec::new(), true)));
         self.cache
             .lock()
             .await
@@ -118,22 +131,18 @@ impl WorkspaceFileIndex {
     }
 }
 
-// Opening the directory checks live read access even on a hit. Use the same
-// descriptor to detect a retargeted workspace link without walking the path again.
-fn open_workspace(root: &Path) -> io::Result<(u64, u64)> {
+// Check live read access even on a hit. Resolve once for both the cache
+// comparison and the walk so they use the same chain of ancestor rules.
+fn open_workspace(root: &Path) -> io::Result<Option<WorkspaceDirectory>> {
     let meta = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY)
         .open(root)?
         .metadata()?;
-    Ok((meta.dev(), meta.ino()))
-}
-
-async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
-    let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || scan_with_walker(&root, max_files))
-        .await
-        .unwrap_or_else(|_| Arc::new(Snapshot::from_files(Vec::new(), true)))
+    Ok(root.canonicalize().ok().map(|target| WorkspaceDirectory {
+        identity: (meta.dev(), meta.ino()),
+        target,
+    }))
 }
 
 // A PUT replaces a directory entry. Record the identities of directories
@@ -141,7 +150,6 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
 // or a bind mount then matches the same pinned parent. Empty directories
 // don't count against the file limit, so bound this evidence separately.
 pub(super) struct Scope {
-    root: PathBuf,
     directories: HashSet<(u64, u64)>,
     rule_names: Vec<OsString>,
 }
@@ -317,15 +325,11 @@ fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool, deps: &mut Dep
     true
 }
 
-fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
+fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
     let mut truncated = false;
-    let Ok(target) = root.canonicalize() else {
-        return Arc::new(Snapshot::from_files(files, true));
-    };
     let mut rules = Rules::default();
     let mut deps = Dependencies(Some(Scope {
-        root: target.clone(),
         directories: HashSet::new(),
         // Git may initialize .git/info under any ancestor after this walk.
         rule_names: vec!["exclude".into()],
@@ -353,7 +357,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     };
     let mut before_dir = Vec::new();
     // Keep the walkdir 2 descriptor budget even in deeply nested workspaces.
-    let mut walker = WalkDir::new(&target).max_open(10).into_iter();
+    let mut walker = WalkDir::new(target).max_open(10).into_iter();
     while let Some(result) = walker.next() {
         let Ok(entry) = result else {
             truncated = true;
@@ -368,7 +372,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         }
         let path = entry.path();
         let directory = entry.file_type().is_dir();
-        let Ok(relative) = path.strip_prefix(&target) else {
+        let Ok(relative) = path.strip_prefix(target) else {
             truncated = true;
             continue;
         };
@@ -412,6 +416,10 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
 mod tests {
     use super::*;
 
+    fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
+        walk(root, &root.canonicalize().unwrap(), max_files)
+    }
+
     fn item(path: &str, kind: &'static str) -> SearchItem {
         SearchItem {
             path: path.to_string(),
@@ -427,17 +435,17 @@ mod tests {
         std::fs::write(root.join("old.txt"), "").unwrap();
 
         // Pause the first real scan at the publication boundary.
-        let directory = open_workspace(root).unwrap();
+        let directory = open_workspace(root).unwrap().unwrap();
         let Lookup::Miss(first) =
             index
                 .cache
                 .lock()
                 .await
-                .lookup(root, Some(directory), Instant::now(), None)
+                .lookup(root, Some(&directory), Instant::now(), None)
         else {
             panic!("expected a cold workspace");
         };
-        let old = scan(root, index.max_files).await;
+        let old = scan_with_walker(root, index.max_files);
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
         let newer = index.search(root, "", 10).await.unwrap();
         assert_eq!(newer.items, [item("new.txt", "file")]);
@@ -458,10 +466,10 @@ mod tests {
             .unwrap()
             .built_at -= STALE_AFTER + Duration::from_secs(1);
         let mut refresh = None;
-        let directory = entry.directory;
+        let directory = entry.directory.clone();
         cache.lookup(
             root,
-            directory,
+            directory.as_ref(),
             Instant::now(),
             Some(&mut |id| refresh = Some(id)),
         );
@@ -488,7 +496,7 @@ mod tests {
         let index = Arc::new(WorkspaceFileIndex::default());
         let refresh = begin_refresh(&index, root).await;
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        let fresh = scan(root, index.max_files).await;
+        let fresh = scan_with_walker(root, index.max_files);
 
         // Each upload can land between a background scan and publication.
         // If publication is fenced, the next search must get a fresh view.
@@ -511,7 +519,7 @@ mod tests {
         let sub = root.join("sub");
         std::fs::create_dir(&sub).unwrap();
         std::fs::write(sub.join("note"), "").unwrap();
-        let old = scan(root, index.max_files).await;
+        let old = scan_with_walker(root, index.max_files);
         commit_upload(&index, &sub, ".ignore", "note").await;
         index.cache.lock().await.publish(root, refresh, old);
         assert_eq!(
@@ -527,7 +535,7 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         let index = Arc::new(WorkspaceFileIndex::new(10, 1));
         let first = begin_refresh(&index, root).await;
-        let old = scan(root, index.max_files).await;
+        let old = scan_with_walker(root, index.max_files);
         std::fs::write(other.path().join("other.txt"), "").unwrap();
         assert_eq!(
             index.search(other.path(), "", 10).await.unwrap().items,
@@ -551,7 +559,7 @@ mod tests {
         let index = Arc::new(WorkspaceFileIndex::new(10, 2));
         let warm = index.search(other.path(), "", 10).await.unwrap();
         let refresh = begin_refresh(&index, &root).await;
-        let old = scan(&root, index.max_files).await;
+        let old = scan_with_walker(&root, index.max_files);
 
         // The older independent entry would see this file if it lost its slot.
         std::fs::write(other.path().join("later.txt"), "").unwrap();
@@ -574,7 +582,9 @@ mod tests {
         let refresh = begin_refresh(&index, root).await;
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
         index.search(other.path(), "", 10).await.unwrap();
-        index.rebuild(root, refresh).await;
+        index
+            .rebuild(root, root.canonicalize().unwrap(), refresh)
+            .await;
         std::fs::write(root.join("later.txt"), "").unwrap();
         assert_eq!(
             index.search(root, "", 10).await.unwrap().items,
