@@ -12,17 +12,11 @@ import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
-import {
-  recordedCardCallback$,
-  runChatActionCallback$,
-  type ChatActionCallback,
-} from "./action-callback.ts";
-
-export interface BankingActionDescriptor extends ChatActionCallback {
-  readonly actionId?: string;
+export interface BankingActionDescriptor {
+  readonly actionId: string;
   readonly reason: string;
   readonly originalUrl: string;
-  readonly callbackPrompt: string;
+
   readonly threadId: string;
 }
 
@@ -154,35 +148,15 @@ function createBankingMutationSignals(
 
 function createBankingContinueSignal(descriptor: BankingActionDescriptor) {
   const actionId = descriptor.actionId;
-  if (actionId) {
-    return command(async ({ get }, signal: AbortSignal) => {
-      await accept(
-        get(apiClient$)(chatActionsContract).decide({
-          params: { actionId },
-          body: { choice: "continue" },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-    });
-  }
-  const callbackIds = descriptor.callbackIds ?? {
-    clientEventId: crypto.randomUUID(),
-    chatThreadSortEventId: crypto.randomUUID(),
-  };
-  return command(async ({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (await set(recordedCardCallback$, descriptor, signal)) {
-      return;
-    }
-    await set(
-      runChatActionCallback$,
-      {
-        threadId: descriptor.threadId,
-        callbackPrompt: descriptor.callbackPrompt,
-        callbackIds,
-      },
+
+  return command(async ({ get }, signal: AbortSignal) => {
+    await accept(
+      get(apiClient$)(chatActionsContract).decide({
+        params: { actionId },
+        body: { choice: "continue" },
+        fetchOptions: { signal },
+      }),
+      [200],
       signal,
     );
   });

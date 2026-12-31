@@ -40,13 +40,11 @@ data class ChatChanges(
     val forYou: Boolean = false,
     val remoteDevices: Boolean = false,
     val runQueue: Boolean = false,
-    val wallet: Boolean = false,
     val connectorAccountAccess: Boolean = false,
     val runModels: Boolean = false,
     val mailDraftIds: Set<String> = emptySet(),
     val mailConnectorSlugs: Set<String> = emptySet(),
     val browserSessionThreads: Set<String> = emptySet(),
-    val bankingAccess: Boolean = false,
     val browserUserActionThreads: Set<String> = emptySet(),
     val connectorSlugs: Set<String> = emptySet(),
     val connectorPermissions: Boolean = false,
@@ -76,13 +74,11 @@ data class ChatChanges(
             forYou || other.forYou,
             remoteDevices || other.remoteDevices,
             runQueue || other.runQueue,
-            wallet || other.wallet,
             connectorAccountAccess || other.connectorAccountAccess,
             runModels || other.runModels,
             mailDraftIds + other.mailDraftIds,
             mailConnectorSlugs + other.mailConnectorSlugs,
             browserSessionThreads + other.browserSessionThreads,
-            bankingAccess || other.bankingAccess,
             browserUserActionThreads + other.browserUserActionThreads,
             connectorSlugs + other.connectorSlugs,
             connectorPermissions || other.connectorPermissions,
@@ -127,7 +123,6 @@ fun chatChanges(topic: String?): ChatChanges? {
         "connectorPermissionUpdated" -> return ChatChanges(connectorPermissions = true)
         "billing:changed" -> return ChatChanges(billing = true)
         "runModelsChanged" -> return ChatChanges(runModels = true)
-        "bankingAccessChanged" -> return ChatChanges(bankingAccess = true)
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")

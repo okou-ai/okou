@@ -19,7 +19,7 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { env } from "../../lib/env";
 import { sharedThreadArtifactAuthorUserId } from "../../lib/shared-thread-artifact";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
-import { downloadS3Buffer, putImmutableS3Object } from "../external/s3";
+import { downloadS3Buffer$, putImmutableS3Object$ } from "../external/s3";
 
 interface Scope {
   userId: string;
@@ -155,12 +155,10 @@ const baseline$ = command(
     if (!saved.objectKey.startsWith(prefix(scope))) {
       throw new Error("Invalid artifact snapshot path");
     }
-    const bytes = await get(
-      downloadS3Buffer(
-        env("R2_USER_STORAGES_BUCKET_NAME"),
-        saved.objectKey,
-        signal,
-      ),
+    const bytes = await set(
+      downloadS3Buffer$,
+      { bucket: env("R2_USER_STORAGES_BUCKET_NAME"), key: saved.objectKey },
+      signal,
     );
     signal.throwIfAborted();
     if (
@@ -168,9 +166,9 @@ const baseline$ = command(
     ) {
       throw new Error("Invalid artifact snapshot digest");
     }
-    const snapshot = directory.parse(
-      JSON.parse((await decompress(bytes)).toString("utf8")),
-    );
+    const decoded = await decompress(bytes);
+    signal.throwIfAborted();
+    const snapshot = directory.parse(JSON.parse(decoded.toString("utf8")));
     if (
       snapshot.userId !== scope.userId ||
       snapshot.orgId !== scope.orgId ||
@@ -262,14 +260,16 @@ export const compactArtifactSnapshots$ = command(
       signal.throwIfAborted();
       const objectKey = prefix(scope) + randomUUID() + ".json.gz";
       const contentDigest = createHash("sha256").update(bytes).digest("hex");
-      await get(
-        putImmutableS3Object(
-          env("R2_USER_STORAGES_BUCKET_NAME"),
-          objectKey,
-          bytes,
-          "application/json",
-          { contentEncoding: "gzip", signal },
-        ),
+      await set(
+        putImmutableS3Object$,
+        {
+          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+          key: objectKey,
+          body: bytes,
+          contentType: "application/json",
+          contentEncoding: "gzip",
+        },
+        signal,
       );
       signal.throwIfAborted();
       const record = {

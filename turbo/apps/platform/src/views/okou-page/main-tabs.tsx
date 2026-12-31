@@ -128,8 +128,8 @@ function MultipleTabs({
           return $.appShell.mainTabs;
         })}
         activate={activate}
-        close={(id, neighbor) => {
-          close(selection, id, neighbor);
+        close={(id) => {
+          close(selection, id);
         }}
         renderName={tabName}
         move={move}

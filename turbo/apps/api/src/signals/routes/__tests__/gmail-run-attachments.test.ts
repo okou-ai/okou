@@ -58,7 +58,7 @@ async function requestFiles(
     oversized?: boolean;
     missing?: boolean;
     regular?: boolean;
-    action?: boolean;
+    historical?: boolean;
     expired?: boolean;
   } = {},
 ) {
@@ -78,28 +78,29 @@ async function requestFiles(
       _googleOAuthRemediation: false,
     });
   }
-  const issued = options.action
-    ? await accept(
-        setupApp({ context, routes: chatActionsRoutes })(
-          chatActionsContract,
-        ).create({
-          headers: original.sandboxHeaders,
-          body: {
-            schemaVersion: 1,
-            request: {
-              actionType: "gmail.attachment",
-              arguments: {
-                connectionId: account.connectionId,
-                messageId,
-                sender: "billing@example.com",
-                filenames: ["invoice.pdf", "items.csv"],
+  const issued =
+    !options.external && !options.historical
+      ? await accept(
+          setupApp({ context, routes: chatActionsRoutes })(
+            chatActionsContract,
+          ).create({
+            headers: original.sandboxHeaders,
+            body: {
+              schemaVersion: 1,
+              request: {
+                actionType: "gmail.attachment",
+                arguments: {
+                  connectionId: account.connectionId,
+                  messageId,
+                  sender: "billing@example.com",
+                  filenames: ["invoice.pdf", "items.csv"],
+                },
               },
             },
-          },
-        }),
-        [201],
-      )
-    : undefined;
+          }),
+          [201],
+        )
+      : undefined;
   const sourceUrl =
     issued?.body.url ??
     `${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment?connectionId=${account.connectionId}&messageId=${messageId}&from=billing%40example.com&file=invoice.pdf&file=items.csv`;
@@ -230,7 +231,6 @@ async function requestFiles(
     threadId,
     runId,
     original,
-    reply,
   };
 }
 
@@ -277,25 +277,26 @@ test("an inactive handoff or a different user cannot stage a file", async () => 
   });
 });
 
-test("a lookalike link on another site cannot trigger a Gmail download", async () => {
-  const { body, calls, storage, params, headers, runId, original } =
-    await requestFiles({
-      external: true,
+test.each([{ external: true }, { historical: true }])(
+  "a historical fragment cannot trigger a Gmail download (%j)",
+  async (options) => {
+    const { body, calls, storage, params, headers, runId, original } =
+      await requestFiles(options);
+    await accept(
+      files.continueWithGmailAttachments({
+        headers,
+        params,
+        body,
+      }),
+      [404],
+    );
+    expect(calls).toStrictEqual([]);
+    expect(storage.size).toBe(0);
+    await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+      lastEventSequence: 0,
     });
-  await accept(
-    files.continueWithGmailAttachments({
-      headers,
-      params,
-      body,
-    }),
-    [404],
-  );
-  expect(calls).toStrictEqual([]);
-  expect(storage.size).toBe(0);
-  await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
-    lastEventSequence: 0,
-  });
-});
+  },
+);
 
 test("a denied Chat account cannot resolve attachments", async () => {
   const { actor, account, body, calls, params, headers, runId, original } =
@@ -429,7 +430,6 @@ test.each(["duplicate", "wrongSender", "oversized", "missing"])(
       threadId,
       runId,
       original,
-      reply,
     } = await requestFiles({ [reason]: true, regular: true });
     await accept(
       files.continueWithGmailAttachments({ headers, params, body }),
@@ -444,7 +444,7 @@ test.each(["duplicate", "wrongSender", "oversized", "missing"])(
       events.events.map((event) => {
         return event.id;
       }),
-    ).not.toContain(gmailAttachmentInputId(threadId, reply.id));
+    ).not.toContain(gmailAttachmentInputId(threadId, params.sourceEventId));
     await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
       lastEventSequence: 0,
     });
@@ -453,7 +453,7 @@ test.each(["duplicate", "wrongSender", "oversized", "missing"])(
 
 test("approval after completion resumes the same chat once with the requested Gmail files", async () => {
   const { actor, body, calls, params, headers, threadId, runId, original } =
-    await requestFiles({ regular: true, action: true });
+    await requestFiles({ regular: true });
   await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
     lastEventSequence: 0,
   });
@@ -504,7 +504,6 @@ test("one approved card queues an isolated file input, even when the original ru
     threadId,
     runId,
     original,
-    reply,
   } = await requestFiles();
   await accept(
     files.continueWithGmailAttachments({
@@ -520,7 +519,7 @@ test("one approved card queues an isolated file input, even when the original ru
       params,
       body: {
         ...body,
-        sourceUrl: body.sourceUrl.replace("invoice.pdf", "private.pdf"),
+        sourceUrl: body.sourceUrl + "x",
       },
     }),
     [404],
@@ -592,7 +591,7 @@ test("one approved card queues an isolated file input, even when the original ru
     runIds: [runId],
   });
   expect(calls).toStrictEqual(["message", "invoice", "items"]);
-  const inputId = gmailAttachmentInputId(threadId, reply.id);
+  const inputId = gmailAttachmentInputId(threadId, params.sourceEventId);
   const queued = await fixture.chat.listThreadEvents(actor, threadId);
   const pending = queued.events.find((event) => {
     return event.id === inputId;
@@ -661,7 +660,9 @@ test("one approved card queues an isolated file input, even when the original ru
   expect(next.execution.prompt).toContain(
     `[Web file] invoice.pdf (application/pdf)\n   [ID] ${fileId}`,
   );
-  expect(next.execution.prompt).toContain(reply.id);
+  expect(next.execution.prompt).toContain(
+    "Continue with these Gmail attachments for this run only.",
+  );
   const token = okouTokenFromExecution(next.execution);
   const read = () => {
     return files.fileUrl({

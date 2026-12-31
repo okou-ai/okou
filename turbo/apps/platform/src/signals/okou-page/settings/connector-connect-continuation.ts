@@ -10,11 +10,9 @@ import {
 } from "../../chat-page/artifact-google-drive-sync.ts";
 import type { GoogleDriveUploadMode } from "@okouai/core/google-workspace-conversion";
 import {
-  activeChatConnectorAction$,
-  closeChatConnectorActionConnectDialog$,
-  completeCatalogConnectorChatAction$,
-  completeExactReconnectChatAction$,
-} from "../../chat-page/connector-action-block.ts";
+  directedCustomReconnectDialog$,
+  closeDirectedCustomReconnectDialog$,
+} from "../../connectors-page/directed-custom-reconnect.ts";
 import {
   reloadDirectedConnectAccounts$,
   setDirectedConnectCustomDialogKey$,
@@ -55,7 +53,7 @@ export type CustomConnectorConnectOrigin =
   /** Connector settings: add or reconnect an account of this connector. */
   | { readonly kind: "account"; readonly mode: ConnectorAccountConnectMode }
   /** The action card that owns this dialog, in Chat or on its exact reconnect route. */
-  | { readonly kind: "chat-action" }
+  | { readonly kind: "directed-custom-reconnect" }
   /** The standalone connect route that a chat action linked to. */
   | { readonly kind: "directed-connect" };
 
@@ -109,8 +107,8 @@ interface ConnectedConnectorTarget {
 
 type ResolvedValue<Target> =
   Target extends Computed<infer Value> ? Awaited<Value> : never;
-type ActiveChatConnectorAction = NonNullable<
-  ResolvedValue<typeof activeChatConnectorAction$>
+type DirectedCustomReconnect = NonNullable<
+  ResolvedValue<typeof directedCustomReconnectDialog$>
 >;
 type GoogleCalendarRecoveryTarget = NonNullable<
   ResolvedValue<typeof googleCalendarRecoveryTarget$>
@@ -129,7 +127,10 @@ type ConnectorConnectPlan =
       readonly connectorSlug: ConnectorSlug;
       readonly captureOnboardingSource: boolean;
     }
-  | { readonly kind: "chat-action"; readonly action: ActiveChatConnectorAction }
+  | {
+      readonly kind: "directed-custom-reconnect";
+      readonly action: DirectedCustomReconnect;
+    }
   | {
       readonly kind: "google-calendar-recovery";
       readonly recovery: GoogleCalendarRecoveryTarget;
@@ -170,15 +171,14 @@ const resolveConnectorConnectPlan$ = command(
             }
           : { kind: "none" };
       }
-      case "chat-action": {
-        const action = get(activeChatConnectorAction$);
+      case "directed-custom-reconnect": {
+        const action = get(directedCustomReconnectDialog$);
         if (!action) {
           return { kind: "none" };
         }
-        const isCustomAction =
-          action.kind === "custom" || action.kind === "custom-reconnect";
-        return isCustomAction === (connector.target.kind === "custom")
-          ? { kind: "chat-action", action }
+        return connector.target.kind === "custom" &&
+          connector.target.customConnectorId === action.customConnectorId
+          ? { kind: "directed-custom-reconnect", action }
           : { kind: "none" };
       }
       case "google-calendar-recovery": {
@@ -231,31 +231,9 @@ const continueConnectorConnectPlan$ = command(
         }
         return;
       }
-      case "chat-action": {
-        if (
-          plan.action.kind === "catalog-reconnect" ||
-          plan.action.kind === "custom-reconnect"
-        ) {
-          await set(
-            completeExactReconnectChatAction$,
-            plan.action,
-            connectionId,
-            signal,
-          );
-        } else if (plan.action.kind === "catalog") {
-          await set(
-            completeCatalogConnectorChatAction$,
-            plan.action,
-            connectionId,
-            signal,
-          );
-        } else {
-          await set(
-            plan.action.completeConnection$,
-            connectionId,
-            plan.action,
-            signal,
-          );
+      case "directed-custom-reconnect": {
+        if (plan.action.account.id !== connectionId) {
+          throw new Error("Reconnected a different connector account");
         }
         return;
       }
@@ -306,8 +284,8 @@ const closeConnectorConnectModal$ = command(
         set(setSelectedBuiltinConnectorSlug$, null);
         return;
       }
-      case "chat-action": {
-        set(closeChatConnectorActionConnectDialog$);
+      case "directed-custom-reconnect": {
+        set(closeDirectedCustomReconnectDialog$);
         return;
       }
       case "google-calendar-recovery": {
@@ -442,8 +420,8 @@ const closeCustomConnectorConnectSurface$ = command(
         set(closeCustomAccountConnectDialog$);
         return;
       }
-      case "chat-action": {
-        set(closeChatConnectorActionConnectDialog$);
+      case "directed-custom-reconnect": {
+        set(closeDirectedCustomReconnectDialog$);
         return;
       }
       case "directed-connect": {

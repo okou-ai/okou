@@ -1,3 +1,4 @@
+import { toolConfirmation } from "./helpers/tool-confirmation";
 import { chatActionsRoutes } from "../chat-actions";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { startOAuth } from "./helpers/connector-oauth-client";
@@ -538,7 +539,41 @@ describe("MCP form continuations", () => {
       } as const;
     }
 
-    return { envSetup, first, invocation, createForm };
+    async function approve(form: Awaited<ReturnType<typeof createForm>>) {
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const created = await accept(
+        actions.create({
+          headers: bearerHeaders(first.okouToken),
+          body: {
+            schemaVersion: 1,
+            request: {
+              actionType: "mcp.elicitation",
+              arguments: {
+                elicitationId: form.requestId,
+                payload: {
+                  v: 1,
+                  source: "manual-mcp",
+                  message: invocation.message,
+                  requestedSchema: invocation.requestedSchema,
+                },
+              },
+            },
+          },
+        }),
+        [201],
+      );
+      await accept(
+        actions.decide({
+          headers: signInRunActor(envSetup.actor),
+          params: { actionId: created.body.actionId },
+          body: { choice: "respond", answer: form.answer },
+        }),
+        [200],
+      );
+    }
+    return { envSetup, first, invocation, createForm, approve };
   }
 
   it("binds one chat decision to the original encrypted MCP request", async () => {
@@ -602,21 +637,31 @@ describe("MCP form continuations", () => {
     "restricts direct forms to the owning Chat and rejects expired forms",
     { timeout },
     async () => {
-      const { envSetup, first, createForm } = await startFormRun();
+      const { envSetup, first, createForm, approve } = await startFormRun();
       const [other, body, expiring] = await Promise.all([
         envSetup.startRun(),
         createForm(),
         createForm(),
       ]);
       expect(other.threadId).not.toBe(first.threadId);
+      await accept(
+        mcpApi.consumeElicitation({
+          headers: bearerHeaders(first.okouToken),
+          body,
+        }),
+        [404],
+      );
+      await approve(body);
+      await approve(expiring);
 
       await Promise.all([
         // A direct MCP request never exposes a member approval token.
         accept(
-          mcpApi.toolForm({
-            headers: signInRunActor(envSetup.actor),
-            query: { threadId: first.threadId, requestId: body.requestId },
-          }),
+          toolConfirmation(
+            context,
+            signInRunActor(envSetup.actor),
+            body.requestId,
+          ),
           [404],
         ),
         accept(
@@ -643,8 +688,10 @@ describe("MCP form continuations", () => {
     "resumes in the owning Chat after the first Run ends and consumes the form once",
     { timeout },
     async () => {
-      const { envSetup, first, invocation, createForm } = await startFormRun();
+      const { envSetup, first, invocation, createForm, approve } =
+        await startFormRun();
       const body = await createForm();
+      await approve(body);
       const { binding } = body;
       await envSetup.cancelAndAcknowledge(first);
       const second = await envSetup.startRun({ threadId: first.threadId });

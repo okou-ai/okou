@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   remoteDevicesContract,
   type RemoteDeviceConnectionKind,
@@ -331,8 +332,8 @@ function servePersonalComputer() {
 }
 
 function serveDevices(...devices: RemoteDeviceWireItem[]) {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
 }
 

@@ -1175,11 +1175,6 @@ class SessionModel(
                     it.id == identity.workspaceId && it.role == "org:admin"
                 }
             },
-            actionCards = {
-                val state = mutable.value
-                state.ready?.actionCards
-                    ?: (state.opening as? OpeningWorkspace.Authorized)?.actionCards
-            },
         )
 
     private suspend fun InitialWorkspaceEntry.readEntryWorkspaces(

@@ -12,7 +12,6 @@ import androidx.lifecycle.compose.*
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 
 internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     @Test
@@ -45,49 +44,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             assertFalse(insideStartedOuter)
         }
     }
-
-    @Test
-    fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit(): Unit =
-        BankingApiFixture().use { api ->
-            api.status = bankingStatusFixture(connected = false)
-            withViewModels { store ->
-                val cards = compose.runOnUiThread {
-                    ConversationActionCards.forTesting { scope ->
-                            val apkFinancialCards =
-                                ApkFinancialCards(bankingActions = api.actionModel(scope))
-                            ConversationActionCardStores(financialCards = apkFinancialCards)
-                        }
-                        .also { store.put("cards", it) }
-                }
-                val model = checkNotNull(cards.apkFinancialCards?.bankingActions)
-                val cardKey =
-                    BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
-                var interactive by mutableStateOf(false)
-                compose.runOnUiThread { model.activate(cardKey) }
-                waitMainIdle(5_000) { model.state.value.status != null }
-                compose.runOnUiThread { model.startConnect(cardKey) }
-                waitMainIdle(5_000) { model.state.value.connectLaunch != null }
-                compose.setOkouContent {
-                    CompositionLocalProvider(
-                        LocalDestinationInteractive provides interactive,
-                        *conversationActionCardLocals(cards),
-                    ) {
-                        BankingConversationCard(bankingBlock, "message")
-                    }
-                }
-                compose.waitForIdle()
-                compose.runOnIdle {
-                    assertNotNull(model.state.value.connectLaunch)
-                    assertNull(shadowOf(compose.activity).nextStartedActivity)
-                }
-                updateAndSettle { interactive = true }
-                compose.runOnIdle {
-                    assertNull(model.state.value.connectLaunch)
-                    val actual = shadowOf(compose.activity).nextStartedActivity?.dataString
-                    assertEquals("https://connect.finicity.com/fixture", actual)
-                }
-            }
-        }
 
     private fun lifecycleOwner(state: Lifecycle.State) =
         object : LifecycleOwner {

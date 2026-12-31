@@ -121,7 +121,9 @@
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
         "switchToNextPanel": "Próximo painel",
+        "switchToNextTab": "Próxima aba",
         "switchToPreviousPanel": "Painel anterior",
+        "switchToPreviousTab": "Aba anterior",
         "togglePanel": "Mostrar ou ocultar o painel direito",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
@@ -858,7 +860,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "As permissões foram concedidas, mas não foi possível retomar a conversa.",
       "details": "Ver detalhes das permissões",
       "review": "Revisar permissões"
     }
@@ -1882,8 +1883,6 @@
       "cancelRequest": "Cancelar solicitação",
       "clear": "Limpar resposta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "Aprovei esta solicitação.",
-      "decisionDeclined": "Recusei esta solicitação.",
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
       "gmail": {
@@ -1924,8 +1923,6 @@
         "trashEmail": "Mover um e-mail para a lixeira"
       },
       "grantAnswered": "Solicitação respondida",
-      "grantDetailsUnavailable": "Detalhes da solicitação indisponíveis",
-      "grantHistory": "Permissão da ferramenta",
       "grantScope": "Isso se aplica a todas as ações com este nome em todas as suas contas e conversas neste espaço de trabalho.",
       "grantScopeSummary": "Todas as suas contas e conversas",
       "loadFailed": "Não foi possível carregar esta solicitação.",
@@ -1934,9 +1931,6 @@
       "multi": "Selecione quantas quiser",
       "nextQuestion": "Avançar",
       "no": "Não",
-      "notifyApproval": "Informar minha aprovação ao Okou",
-      "notifyRefusal": "Informar minha recusa ao Okou",
-      "notifyRefusalFailed": "A recusa foi salva, mas não foi enviada ao chat.",
       "openConversation": "Abrir conversa",
       "previous": "Voltar",
       "savedApprovalNote": "Expira após 90 dias. Você pode revogar no Google a qualquer momento.",
@@ -2070,7 +2064,6 @@
     },
     "gmailAttachment": {
       "approve": "Permitir uma vez e continuar",
-      "closed": "Esta solicitação foi encerrada.",
       "connect": "Conecte o Gmail de {{email}}. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas.",
       "failed": "Não foi possível confirmar o envio dos anexos. Confira esta conversa antes de tentar de novo.",
       "review": "A autorização de uso único permite que o Okou baixe apenas estes anexos do Gmail. As cópias privadas ficam disponíveis apenas para a próxima execução nesta conversa, por até 24 horas.",

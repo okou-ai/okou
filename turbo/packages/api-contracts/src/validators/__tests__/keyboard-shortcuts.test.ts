@@ -7,7 +7,8 @@ test.each([
   { rename: "mod+shift+b" },
   { rename: "mod+shift+[" },
   { switchToPreviousPanel: "mod+shift+]" },
-  { switchToNextPanel: "mod+shift+{" },
+  { switchToNextTab: "mod+shift+{" },
+  { switchToNextPanel: "mod+shift+]" },
   { rename: "mod+j", newChat: "mod+j" },
   { rename: "f2" },
   { rename: "mod+shift+e" },
@@ -44,6 +45,19 @@ test("both bracket shortcuts can be reassigned after clearing or changing their 
     overrides: {
       switchToPreviousPanel: "mod+shift+]",
       switchToNextPanel: null,
+      rename: "mod+shift+[",
+    },
+  };
+  expect(shortcutUpdateSchema.parse(update)).toStrictEqual(update);
+});
+
+test("tab shortcuts can be reassigned to panels and other actions", () => {
+  const update = {
+    platform: "mac",
+    overrides: {
+      switchToPreviousTab: "mod+j",
+      switchToNextTab: null,
+      switchToPreviousPanel: "mod+shift+]",
       rename: "mod+shift+[",
     },
   };

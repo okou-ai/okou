@@ -722,9 +722,6 @@ internal fun WorkspaceNavigationEffects(
         actions.dismissOverlaysForDeepLink()
         when (resolved) {
             is ThreadResolution.Found -> {
-                if (state.activeChatId == resolved.chat.id) {
-                    actionCards?.onConversationReopened(resolved.chat.id)
-                }
                 conversationActions.openChat(resolved.chat, refreshIfSame = true)
                 afterOpen(consumed)
             }

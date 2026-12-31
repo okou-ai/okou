@@ -50,7 +50,12 @@ class McpElicitationCodecTest {
 
         assertFalse(elicitationFixtureRequest().payload.isChatQuestion)
 
-        assertFalse(memberConfirmationFixtureRequest().payload.isChatQuestion)
+        assertNull(
+            classifyConversationActionUrl(
+                elicitationLink("""{"v":1,"confirmation":"member"}"""),
+                context,
+            ),
+        )
 
         val body =
             """{"v":1,"source":"gmail","message":"Send email?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["approval_choice"]}}"""

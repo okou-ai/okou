@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   artifactSnapshot,
@@ -177,8 +178,8 @@ function workspacePage(
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [customConnector()] });
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -204,7 +205,7 @@ function workspacePage(
         },
         ...extraDevices,
       ],
-    });
+    };
   });
   const doc = artifact({
     id: documentId,
@@ -1075,8 +1076,8 @@ async function openDeviceUpdates() {
       ],
     };
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
     return respond(200, { desktop: "1.10.0", node: "1.11.0" });
@@ -1487,7 +1488,10 @@ test("A directory link restores the search and filter independently of the fulls
 });
 
 test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  // Show just the unrelated record before loading two pages of matches.
+  const page = workspacePage(
+    threadPath + "?sb_type=artifacts&sb_search=Release",
+  );
   serveArtifactDirectory(context, [
     artifact({
       id: documentId,
@@ -1518,6 +1522,7 @@ test("Artifact search uses the URL keyword on every cursor page and clears old r
   await fill(search, "");
   expect(query().has("sb_search")).toBeFalsy();
   await expect(button("Release.txt")).resolves.toBeInTheDocument();
+  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
 });
 
@@ -2873,10 +2878,46 @@ test("Opening two artifacts keeps their own URLs, order and close actions", asyn
   expect(query().get("sb_type")).toBe("artifacts");
 });
 
-test("Command-Shift brackets follow the panel tabs and open the ends of the folded list", async () => {
+test("Command-Shift brackets switch the main tab while two panels stay open", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
   await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await findFastControl("tab", "Review summary", panel());
+  click(await button("New tab"));
+  await findFastControl("tab", "Home");
+
+  fireEvent.keyDown(await findFastControl("tab", "Release.txt", panel()), {
+    key: "{",
+    metaKey: true,
+    shiftKey: true,
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe(threadPath);
+  });
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+  expect(query().get("sb_type")).toBe("artifacts");
+  expect(queryFastControl("tab", "Release.txt", panel())).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("Saved panel shortcuts still cycle panels and open the ends of the folded list", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: {
+      mac: { switchToPreviousPanel: "mod+shift+]", switchToNextPanel: "mod+j" },
+    },
+  });
+  await setupPage(page);
   click(await button("Review summary"));
   await within(panel()).findByRole("heading", { name: "Review summary" });
   click(await button("Device"));
@@ -2893,8 +2934,8 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
     findFastControl("tab", "Release.txt", panel()),
   ).resolves.toHaveAttribute("aria-selected", "true");
 
-  const previous = { key: "{", metaKey: true, shiftKey: true };
-  const next = { key: "}", metaKey: true, shiftKey: true };
+  const previous = { key: "}", metaKey: true, shiftKey: true };
+  const next = { key: "j", metaKey: true };
   const editor = await findComposerEditor();
   await fill(editor, "Keep this draft");
   editor.focus();
@@ -2929,17 +2970,18 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   await within(panel()).findByText("Ship the build");
 });
 
-test("Keyboard edits update panel navigation and shortcut help without reloading", async () => {
+test("Keyboard edits can move a tab shortcut to panels and update help immediately", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
   await openWorkspace(threadPath + "?sb_type=devices&settings=shortcuts");
   const settings = await screen.findByRole("dialog");
   const view = within(settings);
-  const previous = await view.findByText("Previous panel");
-  expect(previous.closest("button")).toHaveTextContent("⌘⇧[");
-  expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
-    "⌘⇧]",
+  const previous = await view.findByText("Previous tab");
+  expect(view.getByText("Previous panel").closest("button")).toHaveTextContent(
+    "Unassigned",
   );
+  expect(previous.closest("button")).toHaveTextContent("⌘⇧[");
+  expect(view.getByText("Next tab").closest("button")).toHaveTextContent("⌘⇧]");
 
   click(previous);
   const recorder = await screen.findByRole("textbox", {
@@ -2949,54 +2991,51 @@ test("Keyboard edits update panel navigation and shortcut help without reloading
   const right = { key: "}", metaKey: true, shiftKey: true };
   fireEvent.keyDown(recorder, right);
   await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-    "Next panel",
+    "Next tab",
   );
   await expect(button("Save")).resolves.toBeDisabled();
   const user = userEvent.setup({ delay: null });
   await user.keyboard("{Meta>}j{/Meta}");
   click(await button("Save"));
-  await view.findByLabelText(/Reset Previous panel/);
+  await view.findByLabelText(/Reset Previous tab/);
   click(view.getByText("Next panel"));
   fireEvent.keyDown(
     await screen.findByRole("textbox", { name: "Press a new shortcut" }),
     left,
   );
   click(await button("Save"));
-  click(await view.findByLabelText(/Reset Next panel/));
+  click(await view.findByLabelText(/Reset Next panel to Unassigned/));
   await waitFor(() => {
     expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
-      "⌘⇧]",
+      "Unassigned",
     );
   });
-  click(view.getByText("Next panel"));
+  click(view.getByText("Next tab"));
   click(await button("Remove shortcut"));
-  await view.findByLabelText(/Reset Next panel/);
+  await view.findByLabelText(/Reset Next tab/);
   click(await findFastControl("button", "Close", settings));
   await waitFor(() => {
     expect(settings).not.toBeVisible();
   });
 
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Toggle right panel"));
-  await button("Panel tabs");
+  click(await button("New tab"));
+  await findFastControl("tab", "Home");
   expect(fireEvent.keyDown(document, left)).toBeTruthy();
   expect(fireEvent.keyDown(document, right)).toBeTruthy();
   await user.keyboard("{Meta>}j{/Meta}");
   await waitFor(() => {
-    expect(panel()).toBeVisible();
+    expect(location.pathname).toBe(threadPath);
   });
   fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
   const help = within(
     await screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
   );
-  expect(help.getByText("Previous panel").parentElement).toHaveTextContent(
-    "⌘j",
-  );
+  expect(help.getByText("Previous tab").parentElement).toHaveTextContent("⌘j");
+  expect(help.queryByText("Next tab")).toBeNull();
   expect(help.queryByText("Next panel")).toBeNull();
 });
 
-test("Ctrl-Shift-] restores a single folded panel only after shortcut help closes", async () => {
+test("Ctrl-Shift-] leaves the folded panel alone and switches tabs after help closes", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
   const heading = await within(panel()).findByRole("heading", {
@@ -3005,14 +3044,16 @@ test("Ctrl-Shift-] restores a single folded panel only after shortcut help close
   click(await button("Toggle right panel"));
   await button("Panel tabs");
   expect(heading).not.toBeVisible();
+  click(await button("New tab"));
+  await findFastControl("tab", "Home");
   fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
   const help = await screen.findByRole("dialog", {
     name: "Keyboard Shortcuts",
   });
   expect(
-    within(help).getByText("Previous panel").parentElement,
+    within(help).getByText("Previous tab").parentElement,
   ).toHaveTextContent("CtrlShift[");
-  expect(within(help).getByText("Next panel").parentElement).toHaveTextContent(
+  expect(within(help).getByText("Next tab").parentElement).toHaveTextContent(
     "CtrlShift]",
   );
   const next = { key: "]", ctrlKey: true, shiftKey: true };
@@ -3024,7 +3065,13 @@ test("Ctrl-Shift-] restores a single folded panel only after shortcut help close
   });
   fireEvent.keyDown(document.body, next);
   await waitFor(() => {
-    expect(heading).toBeVisible();
+    expect(location.pathname).toBe(threadPath);
+  });
+  expect(query().get("pnl_collapsed")).toBe("1");
+  expect(heading).not.toBeVisible();
+  fireEvent.keyDown(document.body, next);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
   });
 });
 
@@ -3074,34 +3121,6 @@ test("The folded picker lists recent resources first and returns focus on Escape
   click(await findFastControl("button", "Release.txt", menu));
   expect(query().get("pnl_artifactId")).toBe(documentId);
   expect(query().has("pnl_collapsed")).toBeFalsy();
-});
-
-test("Undo restores the closed tab in its original position", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Artifact"));
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  click(await button("Close Spare Mac"));
-  await waitFor(() => {
-    expect(within(panel()).queryByRole("tablist")).toBeNull();
-  });
-  click(await button("Undo"));
-  const rail = await within(panel()).findByRole("tablist", {
-    name: "Panel tabs",
-  });
-  expect(
-    queryAllByRoleFast("tab", rail).map((tab) => {
-      return tab.getAttribute("aria-label");
-    }),
-  ).toStrictEqual(["Spare Mac", "Release.txt"]);
-  expect(query().get("pnl_artifactId")).toBe(documentId);
-  click(await button("Close Release.txt"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Undo"));
-  await within(panel()).findByText("Ship the build");
-  expect(query().get("pnl_artifactId")).toBe(documentId);
 });
 
 test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {

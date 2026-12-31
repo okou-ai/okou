@@ -17,6 +17,28 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1077.0](https://github.com/okou-ai/okou/compare/core-v8.1076.0...core-v8.1077.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
+## [8.1076.0](https://github.com/okou-ai/okou/compare/core-v8.1075.0...core-v8.1076.0) (2026-12-31)
+
+
+### Features
+
+* **core:** enable artifact upload format logging for everyone ([#61738](https://github.com/okou-ai/okou/issues/61738)) ([48e0130](https://github.com/okou-ai/okou/commit/48e0130beeda2ae9af2509fb68f9228683a9f729))
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.137.0
+
 ## [8.1075.0](https://github.com/okou-ai/okou/compare/core-v8.1074.1...core-v8.1075.0) (2026-12-31)
 
 

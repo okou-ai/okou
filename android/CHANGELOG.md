@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.242.0](https://github.com/okou-ai/okou/compare/android-v0.241.0...android-v0.242.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
+## [0.241.0](https://github.com/okou-ai/okou/compare/android-v0.240.0...android-v0.241.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Performance Improvements
+
+* **android:** defer distant markdown blocks in long replies ([#61483](https://github.com/okou-ai/okou/issues/61483)) ([b1c5717](https://github.com/okou-ai/okou/commit/b1c5717af85c1800e8ad9446a1e9f6446fc55ac0))
+
 ## [0.240.0](https://github.com/okou-ai/okou/compare/android-v0.239.0...android-v0.240.0) (2026-12-31)
 
 

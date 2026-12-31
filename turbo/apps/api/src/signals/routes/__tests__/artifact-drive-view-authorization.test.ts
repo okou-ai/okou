@@ -1093,6 +1093,7 @@ test("a Drive card binds the member, originals and folder, and never writes on i
       payload: { v: 1, confirmation: "member" },
     },
   });
+  await accept(actions.toolConfirmation({ headers, params }), [404]);
   await accept(
     actions.decide({
       headers,

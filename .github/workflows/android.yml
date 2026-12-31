@@ -395,7 +395,6 @@ jobs:
           android/core/action-cards/build/test-results/testDebugUnitTest
           android/core/api/build/test-results/test
           android/core/api-artifacts/build/test-results/test
-          android/core/api-banking/build/test-results/test
           android/core/api-browser/build/test-results/test
           android/core/api-common/build/test-results/test
           android/core/api-connectors/build/test-results/test

@@ -101,9 +101,13 @@ struct ComputerLiveDirectory: Decodable, Sendable {
   let shared: [ChatRemoteDevice]
 
   func devices(for rows: [UUID: SavedComputer]) -> [ChatRemoteDevice] {
-    owned.compactMap { device in
+    let personal = owned.compactMap { device in
       rows[device.id].map { device.device(named: $0.displayName) }
-    } + shared
+    }
+    return (personal + shared).sorted { a, b in
+      let names = a.displayName.localizedStandardCompare(b.displayName)
+      return names == .orderedSame ? a.id.uuidString < b.id.uuidString : names == .orderedAscending
+    }
   }
 }
 

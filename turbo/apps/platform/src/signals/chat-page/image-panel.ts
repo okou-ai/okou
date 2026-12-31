@@ -1,6 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { panelSearchParams$, updatePanelSearchParams$ } from "../route.ts";
+import {
+  panelRouter,
+  panelSearchParams$,
+  updatePanelSearchParams$,
+} from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -8,7 +12,6 @@ import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
-import { panelSession$ } from "./panel-location.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
@@ -141,8 +144,8 @@ export type ImageGalleryThumbnails = NonNullable<
   ReturnType<typeof selectGalleryEntry>["thumbnails"]
 >;
 
-export const readImageOwner$ = command(({ get }) => {
-  return get(imageLocation$) ? get(panelSession$)?.signal : undefined;
+export const readImageOwner$ = command(({ get, set }) => {
+  return get(imageLocation$) ? set(panelRouter.readSignal$) : undefined;
 });
 export const selectGalleryImage$ = command(
   async ({ get, set }, signal: AbortSignal) => {

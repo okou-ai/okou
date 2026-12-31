@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
     <string name="chat_remote_authorization_unavailable">Tautan akses jarak jauh ini sudah tidak berlaku. Minta Okou untuk mengajukan permintaan akses ke perangkat jarak jauh.</string>
     <string name="conversation_action_checking">Memeriksa permintaan…</string>
-    <string name="conversation_action_access_followup_failed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikirim.</string>
     <string name="conversation_action_cancelled">Permintaan dibatalkan</string>
     <string name="conversation_action_check_failed">Permintaan ini tidak dapat diperiksa.</string>
     <string name="conversation_action_continue">Lanjutkan</string>
@@ -16,7 +15,6 @@
     <string name="conversation_action_done">Selesai</string>
     <string name="conversation_approval_waiting">Menunggu konfirmasi Anda</string>
     <string name="conversation_approval_loading">Memuat permintaan…</string>
-    <string name="conversation_approval_continues">Chat akan dilanjutkan setelah konfirmasi.</string>
     <string name="conversation_action_cancel_request">Batalkan permintaan</string>
     <string name="approval_service">Layanan</string>
 </resources>

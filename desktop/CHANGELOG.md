@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.71.2](https://github.com/okou-ai/okou/compare/desktop-v1.71.1...desktop-v1.71.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** close the active main tab with command-w ([#61760](https://github.com/okou-ai/okou/issues/61760)) ([8b6c3d5](https://github.com/okou-ai/okou/commit/8b6c3d55f8dc52005d1cc393afd3011a0e8afbc4))
+* **desktop:** exit macOS full screen before hiding chat ([#61754](https://github.com/okou-ai/okou/issues/61754)) ([6897418](https://github.com/okou-ai/okou/commit/68974180603dd351e809f07b74fa0a138a252130))
+
+## [1.71.1](https://github.com/okou-ai/okou/compare/desktop-v1.71.0...desktop-v1.71.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** keep mac window controls in place during reload ([#61742](https://github.com/okou-ai/okou/issues/61742)) ([4686186](https://github.com/okou-ai/okou/commit/46861861e826a160af404c99077892d565419985))
+
 ## [1.71.0](https://github.com/okou-ai/okou/compare/desktop-v1.70.8...desktop-v1.71.0) (2026-12-31)
 
 

@@ -66,9 +66,8 @@ class ConnectorModel(
     private val authorized: () -> Boolean,
     private val clock: TimeSource = TimeSource.Monotonic,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
-    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+    permissionInvalidations: Flow<Unit> = emptyFlow(),
     realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
-    private val onPermissionsSaved: () -> Unit = {},
     private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)? =
         null,
     private val wallClock: Clock = Clock.System,
@@ -103,6 +102,7 @@ class ConnectorModel(
             val target = mutableState.value.target
             if (target is ConnectorTarget.Builtin) refreshAccounts(target, invalidate = true)
         }
+        permissions.invalidate()
     }
 
     private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
@@ -193,7 +193,6 @@ class ConnectorModel(
             wallClock = wallClock,
             authorized = authorized,
             canLoad = ::canLoad,
-            onPermissionsSaved = onPermissionsSaved,
             reportSessionFailure = ::reportSessionFailure,
             updateRecentService = ::updateRecentService,
             clearRecentPermissions = ::clearRecentServicePermissions,
@@ -614,11 +613,7 @@ class ConnectorModel(
     init {
         viewModelScope.launch {
             permissionInvalidations.collect {
-                if (it != ConnectorPermissionInvalidation.EditorSaved && authorized()) {
-                    permissions.invalidate(
-                        confirmedWrite = it is ConnectorPermissionInvalidation.CardApplied,
-                    )
-                }
+                if (authorized()) permissions.invalidate()
             }
         }
         viewModelScope.launch {

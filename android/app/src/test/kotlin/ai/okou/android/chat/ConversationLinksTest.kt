@@ -44,29 +44,27 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     }
 
     @Test
-    fun streamingPartialBankingLinksWaitForATerminatingBoundary() {
-        val url = bankingBlock.originalUrl
-        assertFalse(bareLinks("Approve at $url").single().terminated)
-        assertTrue(bareLinks("Approve at $url ").single().terminated)
-        assertTrue(bareLinks("| Action |\n| --- |\n| $url |").single().terminated)
-    }
-
-    @Test
-    fun oldBankingClaimsCannotCreateCards() {
-        val url = bankingBlock.originalUrl
-        val context = ConversationActionContext(bankingRequest.threadId)
-        for (invalid in
+    fun retiredApprovalUrlsAreNotCards() {
+        for (path in
             listOf(
-                "$url&reason=other",
-                "$url&threadId=${bankingRequest.threadId}",
-                "$url&callbackPrompt=Other",
-                "$url#fragment",
-                "$url&reason=%ZZ",
-                url.replace(bankingRequest.threadId, BANK_ACCOUNT),
-            )) assertNull(
-            invalid,
-            classifyConversationActionUrl(invalid, context),
-        )
+                "/banking/access?threadId=$threadId",
+                "/browser/authorize/$actionId",
+                "/connectors/permissions?threadId=$threadId",
+                "/connectors/oauth/confirm?attemptId=$actionId",
+                "/connectors/accounts/$accountId/member-approval",
+                "/connectors/github/connect",
+                "/subscriptions/$accountId/reset",
+                "/mail/drafts/$actionId",
+                "/mail/drafts/batch?ids=$actionId",
+                "/chats/$threadId#gmail-trigger?trigger=old",
+                "/chats/$threadId#gmail-attachment?file=invoice",
+                "/settings/slack?threadId=$threadId&callbackPrompt=old",
+            )) {
+            assertNull(path, action(path))
+            assertNull(path, action("https://app.okou.ai$path"))
+        }
+        assertNull(action("https://app.link.com/activity/approve/$actionId"))
+        assertNull(action("https://checkout.stripe.com/c/pay/$actionId"))
     }
 
     @Test

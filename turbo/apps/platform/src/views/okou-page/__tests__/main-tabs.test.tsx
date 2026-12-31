@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import {
   act,
@@ -7,7 +8,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import type {
+  DesktopApplicationMenu,
+  DesktopMenuCommand,
+} from "../../../lib/desktop-menu.ts";
+import { mockNow } from "../../../lib/time.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   click,
   fill,
@@ -23,6 +30,7 @@ import {
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   findFastControl,
@@ -107,10 +115,48 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
   expect(location.pathname).toBe(notesPath);
 });
 
-test("A Project survives a reload and closing Home restores the Project while the same chat stays open in the panel", async () => {
+test("Command-Shift brackets cycle main tabs in order and restore the chat draft", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await setupPage(workspace(launchPath));
+  const previous = { key: "{", metaKey: true, shiftKey: true };
+  const next = { key: "}", metaKey: true, shiftKey: true };
+  await fill(await findComposerEditor(), "Check the notes");
+  await addTab();
+  click(continuitySidebarLink(notes.id));
+  await tab("Release notes");
+  await addTab();
+
+  fireEvent.keyDown(await findComposerEditor(), next);
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Check the notes",
+    );
+  });
+  fireEvent.keyDown(document, previous);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  fireEvent.keyDown(document, previous);
+  await waitFor(() => {
+    expect(location.pathname).toBe(notesPath);
+    expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  fireEvent.keyDown(document, next);
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+});
+
+function projectWorkspace(panel = "") {
   const projectId = "77777777-0000-4000-8000-000000000031";
   const path = "/projects/" + projectId;
-  const panel = `?pnl_type=chat&pnl_threadId=${notes.id}`;
   const options = workspace(path + panel);
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
@@ -126,6 +172,12 @@ test("A Project survives a reload and closing Home restores the Project while th
       latestSeqId: 0,
     });
   });
+  return { options, path };
+}
+
+test("A Project survives a reload and closing Home restores the Project while the same chat stays open in the panel", async () => {
+  const panel = `?pnl_type=chat&pnl_threadId=${notes.id}`;
+  const { options, path } = projectWorkspace(panel);
   const first = createTestRuntime(context, { preserveStorageOnDispose: true });
   await setupPage({ ...options, context: first });
   await addTab();
@@ -143,6 +195,89 @@ test("A Project survives a reload and closing Home restores the Project while th
     );
     expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
   });
+});
+
+function desktopCloseMenu() {
+  let run: ((action: DesktopMenuCommand) => void) | undefined;
+  let canCloseTab = false;
+  const applicationMenu: DesktopApplicationMenu = {
+    subscribe(listener) {
+      run = listener;
+      return () => {
+        run = undefined;
+      };
+    },
+    setChatList: vi.fn<DesktopApplicationMenu["setChatList"]>(),
+    setCanCloseTab(enabled) {
+      canCloseTab = enabled;
+    },
+  };
+  vi.stubGlobal("okouDesktop", { ...desktop(), applicationMenu });
+  return {
+    close() {
+      if (!run || !canCloseTab) {
+        throw new Error("Close Tab is unavailable");
+      }
+      const select = run;
+      act(() => {
+        select("closeTab");
+      });
+    },
+    get canCloseTab() {
+      return canCloseTab;
+    },
+  };
+}
+
+test("Command-W selects the next tab, then the previous one, and leaves only Home for Close Window", async () => {
+  const menu = desktopCloseMenu();
+  const { options, path } = projectWorkspace();
+  await setupPage(options);
+  await addTab();
+  click(continuitySidebarLink(launch.id));
+  await tab("Launch plan");
+  await addTab();
+  click(await tab("Launch plan"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+  });
+  menu.close();
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(queryFastControl("tab", "Launch plan")).toBeNull();
+  });
+  menu.close();
+  await waitFor(() => {
+    expect(location.pathname).toBe(path);
+    expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
+  });
+  menu.close();
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+    expect(menu.canCloseTab).toBeFalsy();
+  });
+  fireEvent.contextMenu(await findFastControl("button", "New tab"));
+  click(await findFastControl("menuitem", "Reopen closed tab"));
+  await expect(tab("Apollo")).resolves.toHaveAttribute("aria-selected", "true");
+  expect(location.pathname).toBe(path);
+});
+
+test("Command-W closes a second Home tab without changing the URL or closing the window", async () => {
+  const menu = desktopCloseMenu();
+  await setupPage(workspace("/"));
+  click(await findFastControl("button", "New tab"));
+  const strip = await screen.findByRole("tablist", { name: "Main tabs" });
+  expect(queryAllByRoleFast("tab", strip)).toHaveLength(2);
+  menu.close();
+  await waitFor(() => {
+    expect(strip).not.toBeInTheDocument();
+    expect(menu.canCloseTab).toBeFalsy();
+  });
+  expect(location.pathname).toBe("/");
 });
 
 test("Dragging a chat changes the order restored on the next visit", async () => {
@@ -174,6 +309,32 @@ test("Dragging a chat changes the order restored on the next visit", async () =>
     "aria-selected",
     "true",
   );
+});
+
+test("Home keeps the offer and rewards below the tabs while progress loads", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  const progress = createDeferredPromise<void>(context.signal);
+  context.mocks.api(getStartedContract.progress, async ({ respond }) => {
+    await progress.promise;
+    return respond(200, { completed: 3, total: 6 });
+  });
+  await setupPage(workspace("/"));
+  const header = (await findFastControl("button", "New tab")).closest("header");
+  expect(header).toBeInTheDocument();
+  expect(header).not.toContainElement(screen.getByText("Holiday"));
+  expect(header).not.toContainElement(screen.getByText("Get more credits"));
+
+  progress.resolve();
+  const entry = await screen.findByTestId("get-started-entry");
+  expect(entry).toHaveTextContent("3/6");
+  expect(header).not.toContainElement(entry);
+});
+
+test("Without workspace mode Home keeps the offer and rewards in the header", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  await setupPage(workspace("/", false));
+  const entry = await screen.findByTestId("get-started-entry");
+  expect(entry.closest("header")).toContainElement(screen.getByText("Holiday"));
 });
 
 test("Without workspace mode the current conversation keeps its original header", async () => {

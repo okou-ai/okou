@@ -1,5 +1,32 @@
 # Changelog
 
+## [11.78.1](https://github.com/okou-ai/okou/compare/cli-v11.78.0...cli-v11.78.1) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1077.0
+    * @okouai/pi-agent-runtime bumped to 1.59.120
+
+## [11.78.0](https://github.com/okou-ai/okou/compare/cli-v11.77.3...cli-v11.78.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.137.0
+    * @okouai/connectors bumped to 3.41.0
+    * @okouai/core bumped to 8.1076.0
+    * @okouai/pi-agent-runtime bumped to 1.59.119
+
 ## [11.77.3](https://github.com/okou-ai/okou/compare/cli-v11.77.2...cli-v11.77.3) (2026-12-31)
 
 

@@ -38,7 +38,7 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
   deleteS3Objects,
-  downloadS3Buffer,
+  downloadS3Buffer$,
   listS3ObjectsPage,
   type S3Object,
 } from "../external/s3";
@@ -196,7 +196,7 @@ const findSnapshotCandidates$ = command(
 
 const compactCandidate$ = command(
   async (
-    { get, set },
+    { set },
     candidate: SnapshotCandidate,
     bucket: string,
     signal: AbortSignal,
@@ -218,8 +218,10 @@ const compactCandidate$ = command(
       ) {
         throw new Error("Chat thread snapshot requires an offline baseline");
       }
-      const bytes = await get(
-        downloadS3Buffer(bucket, previous.objectKey, signal),
+      const bytes = await set(
+        downloadS3Buffer$,
+        { bucket, key: previous.objectKey },
+        signal,
       );
       signal.throwIfAborted();
       if (

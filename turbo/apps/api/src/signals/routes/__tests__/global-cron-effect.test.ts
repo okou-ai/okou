@@ -1,4 +1,7 @@
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { toolConfirmation } from "./helpers/tool-confirmation";
+import { v5 as uuidv5 } from "uuid";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -9,7 +12,11 @@ import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artif
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -791,13 +798,6 @@ describe("chat event snapshots", () => {
     owner: ApiTestUser,
     compact: () => Promise<unknown>,
   ) {
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      {
-        remoteDeviceLocalSync: true,
-      },
-    );
     const devices = createComputerUseBddApi(context);
     const client = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDeviceSyncContract,
@@ -868,26 +868,43 @@ describe("chat event snapshots", () => {
       }),
       [200],
     );
+    const deadline = new AbortController();
+    const interrupted = setupApp({
+      context,
+      routes: cronCompactChatThreadSnapshotsRoutes,
+      signal: AbortSignal.any([context.signal, deadline.signal]),
+      rethrowErrors: true,
+    })(cronCompactChatThreadSnapshotsContract);
+    const timeout = new DOMException("Compaction deadline", "TimeoutError");
+    const send = context.mocks.s3.send.getMockImplementation()!;
+    context.mocks.s3.send.mockImplementation(async (command, options) => {
+      const result = await send(command, options);
+      if (
+        command instanceof PutObjectCommand &&
+        command.input.Key?.startsWith("artifact-snapshots/")
+      ) {
+        deadline.abort(timeout);
+      }
+      return result;
+    });
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, async () => {
+      await expect(
+        interrupted.compact({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+      ).rejects.toBe(timeout);
+      context.mocks.s3.send.mockImplementation(send);
+      // A completed upload alone must neither publish the checkpoint nor retire its tail.
+      await expect(withUnavailableR2Object(null, read)).resolves.toStrictEqual(
+        before,
+      );
+      await expect(read(0)).resolves.toStrictEqual({ ...before, reset: false });
+    });
     mockNow(now() + 8 * 24 * 60 * 60 * 1000);
-    // A late commit from an old writer could invalidate a checkpoint taken
-    // during the capture-only release. Keep the event available until then.
     const original = env("ENV");
     mockEnv("ENV", "production");
     await compact();
     mockEnv("ENV", original);
-    const pending = await accept(
-      app(artifactSyncContract).read({
-        headers: signIn(owner),
-        query: { since: before.throughSeq, favoritesSince: 0 },
-      }),
-      [200],
-    );
-    expect(pending.body.favorites).toMatchObject({
-      reset: false,
-      throughSeq: 1,
-      upserts: [{ artifactId }],
-    });
-    await compact();
     clearMockNow();
     const recovered = await accept(
       app(artifactSyncContract).read({
@@ -2941,19 +2958,21 @@ describe("Connector tool catalog promotion", () => {
       threadId: reviewed.threadId,
       requestId: secondCall.body.requestId,
     };
-    const form = await accept(api.toolForm({ headers, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Missing pending Gmail grant");
-    }
+    const form = await accept(
+      toolConfirmation(context, headers, query.requestId),
+      [200],
+    );
     setup.restoreBaseline();
     expect((await setup.sync()).body.outcome).toBe("accepted");
     await accept(
-      api.answerToolForm({
+      setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      ).decide({
         headers,
+        params: { actionId: uuidv5("mcp.elicitation", query.requestId) },
         body: {
-          ...query,
+          choice: "respond",
           token: form.body.token,
-          grant: form.body.payload.grant,
           answer: { action: "accept", content: { duration: "1h" } },
         },
       }),

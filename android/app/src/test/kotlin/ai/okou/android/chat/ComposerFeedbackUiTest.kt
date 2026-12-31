@@ -7,10 +7,12 @@ import android.content.*
 import android.content.pm.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.contextmenu.data.*
 import androidx.compose.foundation.text.selection.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.*
@@ -62,6 +64,33 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val (_, items) = openReplyMenu(nonForkable, text)
         assertTrue(items.hasKey(MenuKeys.Quote))
         assertFalse(items.hasKey(MenuKeys.Fork))
+    }
+
+    @Test
+    fun selectAllIncludesEarlierParagraphsOutsideTheInitialViewportInReadingOrder() {
+        val paragraphs = (1..12).map { "Paragraph $it" }
+        val reply = assistantReply(paragraphs.joinToString("\n\n"), seqId = 12)
+        var selected: Quote? = null
+        val toolbar =
+            renderWithSelectionToolbar(inputMode = testInputModeManager({ InputMode.Touch })) {
+                LazyColumn(Modifier.height(100.dp), reverseLayout = true) {
+                    item {
+                        ConversationMessageRow(
+                            ConversationMessage(reply),
+                            measureFromEnd = { MarkdownDemand.Viewport(90) },
+                            onQuoteSelection = {
+                                selected = it
+                                true
+                            },
+                        )
+                    }
+                }
+            }
+        text(paragraphs.first()).assertDoesNotExist()
+        val menu = longClickMenu(toolbar, paragraphs.last())
+        val (_, all) = selectAll(toolbar, menu)
+        invokeMenuItem(toolbar, all.item(MenuKeys.Quote))
+        assertEquals(paragraphs.joinToString("\n"), selected?.quote)
     }
 
     @Test
