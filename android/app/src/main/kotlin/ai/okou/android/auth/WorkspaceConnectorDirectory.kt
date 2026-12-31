@@ -2,7 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
-import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.connectors.ConnectorDirectory
 import kotlinx.coroutines.CancellationException
@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.merge
 internal suspend fun observeConnectorDirectory(
     directory: ConnectorDirectory,
     identity: WorkspaceIdentity,
-    cache: ChatCacheStore.Lease,
+    cache: WorkspaceSnapshot,
     changes: Flow<ChatChanges>,
     foreground: StateFlow<Boolean>,
     authorized: () -> Boolean,
@@ -26,7 +26,7 @@ internal suspend fun observeConnectorDirectory(
 ) {
     val serializer = ConnectorSyncPage.serializer()
     val saved =
-        cache.readConnectorDirectory(serializer)?.takeIf {
+        cache.read(serializer)?.takeIf {
             it.accounts.reset &&
                 it.permissions.reset &&
                 it.userId == identity.userId &&
@@ -56,14 +56,14 @@ internal suspend fun observeConnectorDirectory(
                 val snapshot = directory.refresh(identity.userId, identity.workspaceId)
                 if (snapshot != null && authorized()) {
                     invalidate()
-                    cache.writeConnectorDirectory(serializer, snapshot)
+                    cache.write(serializer, snapshot)
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
                     if (directory.install(null)) invalidate()
-                    cache.writeConnectorDirectory(serializer, null)
+                    cache.write(serializer, null)
                     if (error.status == 404) return@collect
                 } else {
                     directory.failed(error)

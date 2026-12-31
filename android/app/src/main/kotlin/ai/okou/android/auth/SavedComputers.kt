@@ -3,7 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.isAuthorizationLostOrNotFound
-import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.SavedComputer
@@ -48,17 +48,16 @@ private fun RemoteDeviceSyncPage.titles() = upserts.map {
 internal suspend fun readComputerDirectory(
     service: RemoteDeviceDirectoryService,
     identity: WorkspaceIdentity,
-    cache: ChatCacheStore.Lease,
+    cache: WorkspaceSnapshot,
     authorized: () -> Boolean,
     publish: (List<SavedComputer>) -> Unit,
 ): List<RemoteDeviceItem> {
     val serializer = RemoteDeviceSyncPage.serializer()
-    val saved =
-        cache.readComputers(serializer)?.takeIf { it.reset && !it.more && it.forMember(identity) }
+    val saved = cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember(identity) }
     if (saved != null) publish(saved.titles())
     suspend fun clear() {
         publish(emptyList())
-        cache.writeComputers(serializer, null)
+        cache.write(serializer, null)
     }
     suspend fun sync(): List<RemoteDeviceItem>? {
         var checkpoint = saved
@@ -68,7 +67,7 @@ internal suspend fun readComputerDirectory(
             if (!authorized()) throw CancellationException()
             val next = page.applyChanges(checkpoint, identity)
             if (!page.more) {
-                if (next !== saved) cache.writeComputers(serializer, next)
+                if (next !== saved) cache.write(serializer, next)
                 val rows = next.titles()
                 publish(rows)
                 // Installed APIs may not understand the live projection yet.

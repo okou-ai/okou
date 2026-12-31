@@ -157,7 +157,7 @@ internal fun ViewModelStore.workspaceEntries(
         observeArtifactDirectory(
             owner.artifacts,
             identity,
-            cache,
+            cache.artifactDirectory,
             artifactChanges().forDirectory(realtime.changes),
             foreground,
             authorized,
@@ -233,7 +233,7 @@ internal fun ViewModelStore.workspaceEntries(
             observeConnectorDirectory(
                 directory,
                 identity,
-                cache,
+                cache.connectorDirectory,
                 realtime.changes,
                 foreground,
                 authorized,
@@ -253,7 +253,7 @@ internal fun ViewModelStore.workspaceEntries(
                         readComputerDirectory(
                             service,
                             identity,
-                            cache,
+                            cache.computerDirectory,
                             authorized,
                             publish,
                         )

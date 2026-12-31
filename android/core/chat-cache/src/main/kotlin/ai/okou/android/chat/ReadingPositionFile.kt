@@ -1,82 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.OkouPersistenceJson
+import ai.okou.android.cache.ensureCacheDirectory
+import ai.okou.android.cache.replace
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
 private const val MAX_READING_ANCHORS = 200
-
-// The Room writer and file writers can create this parent concurrently on first use.
-internal fun File.ensureChatCacheDirectory() {
-    if (!isDirectory && !mkdirs() && !isDirectory) throw IOException("Cannot create chat cache")
-}
-
-internal suspend fun AtomicFile.replace(bytes: ByteArray, checkCurrent: () -> Unit) {
-    val output = startWrite()
-    var committed = false
-    try {
-        output.write(bytes)
-        currentCoroutineContext().ensureActive()
-        checkCurrent()
-        finishWrite(output)
-        committed = true
-    } finally {
-        if (!committed) failWrite(output)
-    }
-}
-
-@Serializable internal data class AuthorizedSnapshot<T>(val authorization: String, val snapshot: T)
-
-/** The lease holds the store-wide mutex for this file through commit and retirement cleanup. */
-internal class ChatSnapshotFile(
-    private val directory: File,
-    name: String,
-    private val description: String,
-) {
-    private val file = AtomicFile(directory.resolve(name))
-
-    fun <T> read(serializer: KSerializer<T>): AuthorizedSnapshot<T>? =
-        try {
-            OkouPersistenceJson.decodeFromString(
-                AuthorizedSnapshot.serializer(serializer),
-                file.readFully().decodeToString(),
-            )
-        } catch (_: FileNotFoundException) {
-            null
-        } catch (_: IOException) {
-            Log.w("ChatCacheStore", "Could not read $description")
-            null
-        } catch (_: SerializationException) {
-            Log.w("ChatCacheStore", "Could not decode $description")
-            null
-        }
-
-    suspend fun <T> write(
-        serializer: KSerializer<T>,
-        record: AuthorizedSnapshot<T>,
-        checkCurrent: () -> Unit,
-    ) {
-        val encoded =
-            OkouPersistenceJson.encodeToString(AuthorizedSnapshot.serializer(serializer), record)
-        directory.ensureChatCacheDirectory()
-        file.replace(encoded.encodeToByteArray(), checkCurrent)
-    }
-
-    fun delete() = file.delete()
-
-    fun evict() {
-        delete()
-        if (file.baseFile.exists()) throw IOException("Could not remove $description")
-    }
-}
 
 internal class ReadingPositionFile(private val directory: File, key: String) {
     private val file = AtomicFile(directory.resolve("reading-$key.json"))
@@ -129,7 +63,7 @@ internal class ReadingPositionFile(private val directory: File, key: String) {
         // A failed rewrite must not make a later removal look complete in memory.
         cached = null
         return try {
-            directory.ensureChatCacheDirectory()
+            directory.ensureCacheDirectory()
             val bytes =
                 OkouPersistenceJson.encodeToString<Map<String, ConversationAnchor>>(positions)
                     .encodeToByteArray()

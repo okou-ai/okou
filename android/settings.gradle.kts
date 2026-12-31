@@ -102,6 +102,8 @@ include(":core:realtime")
 
 include(":core:ui")
 
+include(":core:workspace-cache")
+
 include(":feature:artifacts")
 
 include(":feature:authenticated-web")

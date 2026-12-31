@@ -117,7 +117,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                     .open(identity) { true }
                     .use { cache ->
                         cachedArtifacts?.let {
-                            cache.writeArtifactDirectory(ArtifactSyncPage.serializer(), it)
+                            cache.artifactDirectory.write(ArtifactSyncPage.serializer(), it)
                         }
                         if (history != null) cache.saveHistory(history, now)
                         if (seedChats) {

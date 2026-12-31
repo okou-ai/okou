@@ -2,7 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.artifacts.ArtifactService
-import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatChanges
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.merge
 internal suspend fun observeArtifactDirectory(
     service: ArtifactService,
     identity: WorkspaceIdentity,
-    cache: ChatCacheStore.Lease,
+    cache: WorkspaceSnapshot,
     changes: Flow<ChatChanges>,
     foreground: StateFlow<Boolean>,
     authorized: () -> Boolean,
@@ -24,7 +24,7 @@ internal suspend fun observeArtifactDirectory(
 ) {
     val serializer = ArtifactSyncPage.serializer()
     val saved =
-        cache.readArtifactDirectory(serializer)?.takeIf {
+        cache.read(serializer)?.takeIf {
             it.reset &&
                 !it.more &&
                 it.userId == identity.userId &&
@@ -47,7 +47,7 @@ internal suspend fun observeArtifactDirectory(
                 val snapshot = service.refreshDirectory(identity.userId, identity.workspaceId)
                 if (snapshot != null && authorized()) {
                     invalidate()
-                    cache.writeArtifactDirectory(serializer, snapshot)
+                    cache.write(serializer, snapshot)
                 }
             } catch (error: CancellationException) {
                 throw error
