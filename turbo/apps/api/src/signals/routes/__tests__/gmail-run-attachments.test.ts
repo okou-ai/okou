@@ -347,10 +347,10 @@ test.each(["missing scope", "provider rejection"])(
             headers,
             body: { choice: "continue" },
           }),
-          [412],
+          [409],
         )
-      ).body,
-    ).toStrictEqual(connect);
+      ).body.error.code,
+    ).toBe("GMAIL_CONNECTION_REQUIRED");
     expect((await check()).body).toStrictEqual(connect);
     expect(calls).toStrictEqual(expired ? ["message"] : []);
     expect(storage.size).toBe(0);
@@ -376,6 +376,15 @@ test("a temporary Gmail token refresh outage does not ask the user to authorize 
     files.continueWithGmailAttachments({ params, headers, body }),
     [503],
   );
+  const outage = await accept(
+    actions.decide({
+      params: { actionId: params.sourceEventId },
+      headers,
+      body: { choice: "continue" },
+    }),
+    [409],
+  );
+  expect(outage.body.error.code).toBe("PROVIDER_UNAVAILABLE");
   expect(calls).toStrictEqual([]);
   expect(storage.size).toBe(0);
   await fixture.completeChatRunOk(runId, original.sandboxHeaders, {

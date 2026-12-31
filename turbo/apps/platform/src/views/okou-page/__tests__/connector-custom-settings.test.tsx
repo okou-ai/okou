@@ -1034,7 +1034,11 @@ test.each([
     if (!back) {
       throw new Error("Missing connector directory link");
     }
-    click(back);
+    expect(back).toHaveAttribute("target", "_blank");
+    expect(back).toHaveAttribute("rel", "noopener noreferrer");
+    // The directory link keeps this tab open. A history change leaves it.
+    window.history.pushState(null, "", "/connectors");
+    window.dispatchEvent(new PopStateEvent("popstate"));
     await waitFor(() => {
       return expect(opened?.closed).toBeTruthy();
     });

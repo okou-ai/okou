@@ -41,7 +41,7 @@ import {
   type ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { conflict, notFound } from "../../lib/error";
+import { conflict, httpError, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { checkReverification$ } from "../auth/reverification";
@@ -472,7 +472,17 @@ const continueAttachmentAction$ = command(
     signal.throwIfAborted();
     if (result.status === 200) {
       // Reading the requested message may reveal that consent was revoked.
-      return { status: 412 as const, body: result.body };
+      return httpError(
+        409,
+        "GMAIL_CONNECTION_REQUIRED",
+        "Connect the requested Gmail account to continue.",
+      );
+    }
+    // The installed decision clients support permission and conflict errors.
+    // Preserve the cause without expanding their set of response statuses.
+    if (result.status === 402 || result.status === 503) {
+      const { code, message } = result.body.error;
+      return httpError(result.status === 402 ? 403 : 409, code, message);
     }
     if (result.status !== 201) {
       return result;

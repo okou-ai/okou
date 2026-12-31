@@ -634,13 +634,14 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
       account,
     };
     const lookup = context.mocks.deferred<void>();
+    let revoked = false;
     context.mocks.api(
       webFilesContract.gmailAttachmentAccess,
       async ({ respond }) => {
         await lookup.promise;
         return respond(
           200,
-          scenario === "revoked" ? { kind: "ready" } : required,
+          scenario === "revoked" && !revoked ? { kind: "ready" } : required,
         );
       },
     );
@@ -696,7 +697,13 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
           throw new Error("Expected attachment approval");
         }
         if (!body.authorizedConnectionId && scenario === "revoked") {
-          return respond(412, required);
+          revoked = true;
+          return respond(409, {
+            error: {
+              code: "GMAIL_CONNECTION_REQUIRED",
+              message: "Connect Gmail",
+            },
+          });
         }
         expect(body.authorizedConnectionId).toBe(connectionId);
         approved.push(connectionId);

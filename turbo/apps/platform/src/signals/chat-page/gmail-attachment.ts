@@ -74,13 +74,16 @@ function createGmailAttachmentRequest(
           body: { choice: "continue", authorizedConnectionId },
           fetchOptions: { signal },
         }),
-        [200, 404, 409, 412],
+        [200, 404, 409],
         signal,
         { showErrorToast: false },
       );
       signal.throwIfAborted();
-      if (result.status === 412) {
-        return result.body;
+      if (
+        result.status === 409 &&
+        result.body.error.code === "GMAIL_CONNECTION_REQUIRED"
+      ) {
+        return "connect" as const;
       }
       return result.status === 200 &&
         result.body.actionId === sourceEventId &&
@@ -124,8 +127,8 @@ export function createGmailAttachmentSignals(
       if (retryCheck) {
         set(refreshAccess$);
       }
-      const check = get(access$);
-      const access = await check;
+      let check = get(access$);
+      let access = await check;
       signal.throwIfAborted();
       if (check !== get(access$)) {
         return "cancelled";
@@ -136,17 +139,27 @@ export function createGmailAttachmentSignals(
       if (access.kind === "unavailable") {
         return "unavailable";
       }
-      let required;
-      if (access.kind === "connect") {
-        required = access;
-      } else {
+      if (access.kind === "ready") {
         const initial = await set(submit$, undefined, signal);
         signal.throwIfAborted();
-        if (typeof initial === "string") {
+        if (initial !== "connect") {
           return initial;
         }
-        // A refresh or the first Gmail read can discover revoked consent.
-        required = initial;
+        // A provider rejection can invalidate a previously ready grant.
+        // Re-read the exact account before asking for consent.
+        if (check !== get(access$)) {
+          return "cancelled";
+        }
+        set(refreshAccess$);
+        check = get(access$);
+        access = await check;
+        signal.throwIfAborted();
+        if (check !== get(access$)) {
+          return "cancelled";
+        }
+        if (access.kind !== "connect") {
+          return access.kind === "submitted" ? "submitted" : "unavailable";
+        }
       }
       const oauth = await get(oauth$);
       signal.throwIfAborted();
@@ -162,7 +175,7 @@ export function createGmailAttachmentSignals(
           connectorSlug: "gmail",
           method: oauth.method,
           options: {
-            account: required.account,
+            account: access.account,
             recoveryConnector: oauth.connector,
             connectorLabel: oauth.connector.label,
             connectorIcon: oauth.connector.icon,

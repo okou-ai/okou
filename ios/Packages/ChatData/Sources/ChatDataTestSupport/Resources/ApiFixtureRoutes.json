@@ -152,7 +152,7 @@
     {"oneOf":[20,22]},
     {"additionalProperties":4,"properties":{"choice":13,"answer":23,"token":0},"required":["choice","answer"],"types":["object"]},
     {"literals":["continue"],"types":["string"]},
-    {"additionalProperties":4,"properties":{"choice":25},"required":["choice"],"types":["object"]},
+    {"additionalProperties":4,"properties":{"choice":25,"authorizedConnectionId":0},"required":["choice"],"types":["object"]},
     {"oneOf":[8,10,12,24,26]},
     {"minLength":1,"types":["string"]},
     {"maxLength":255,"minLength":1,"trim":true,"types":["string"]},
