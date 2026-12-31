@@ -207,6 +207,19 @@ pub(super) struct Scope {
     global: GlobalExcludes,
 }
 
+const GIT_EXCLUDE: &str = "info/exclude";
+
+impl Source {
+    // A cold walk can follow a Git pointer. Reuse requires a local Git directory.
+    fn entry_name(self) -> &'static str {
+        match self {
+            Self::Ignore => ".ignore",
+            Self::GitIgnore => ".gitignore",
+            Self::Exclude => ".git",
+        }
+    }
+}
+
 struct DirectoryDependency {
     path: PathBuf,
     version: FileVersion,
@@ -254,24 +267,24 @@ impl DirectoryDependency {
         // An in-place edit can expose a previously skipped subtree without
         // changing its parent's metadata. Always verify files we read.
         let check_names = !unchanged || self.check_names;
-        let version = |source| self.rules.iter().find(|(s, _)| *s == source).map(|r| r.1);
-        let local = |name: &str, source| {
-            let previous = version(source);
+        Source::PRECEDENCE.into_iter().all(|source| {
+            let previous = self.rules.iter().find(|(s, _)| *s == source).map(|r| r.1);
             if !check_names && previous.is_none() {
                 return true;
             }
-            match self.path.join(name).symlink_metadata() {
+            let mut path = self.path.join(source.entry_name());
+            if source == Source::Exclude {
+                match path.symlink_metadata() {
+                    Ok(meta) if meta.is_dir() => path.push(GIT_EXCLUDE),
+                    Ok(_) => return false,
+                    Err(e) => return e.kind() == ErrorKind::NotFound && previous.is_none(),
+                }
+            }
+            match path.symlink_metadata() {
                 Ok(meta) => meta.is_file() && previous == Some(FileVersion::from(&meta)),
                 Err(e) => e.kind() == ErrorKind::NotFound && previous.is_none(),
             }
-        };
-        local(".ignore", Source::Ignore)
-            && local(".gitignore", Source::GitIgnore)
-            && (!check_names
-                || match self.path.join(".git").symlink_metadata() {
-                    Ok(meta) => meta.is_dir() && local(".git/info/exclude", Source::Exclude),
-                    Err(e) => e.kind() == ErrorKind::NotFound && version(Source::Exclude).is_none(),
-                })
+        })
     }
 }
 
@@ -420,18 +433,18 @@ fn open_rule(path: &Path, deps: &mut Dependencies<'_>) -> Result<Option<RuleFile
 
 fn git_exclude(
     dir: &Path,
+    git: &Path,
     kind: FileType,
     deps: &mut Dependencies<'_>,
 ) -> Result<Option<RuleFile>, RuleError> {
-    let git = dir.join(".git");
     if kind.is_dir() {
-        return open_rule(&git.join("info/exclude"), deps);
+        return open_rule(&git.join(GIT_EXCLUDE), deps);
     }
 
     deps.directories = None;
     // Each Git pointer is relative to its containing directory. A separate
     // gitdir owns its own exclusions unless a worktree names a common one.
-    let Some(line) = open_regular(&git, kind)?.first_line()? else {
+    let Some(line) = open_regular(git, kind)?.first_line()? else {
         return Ok(None);
     };
     let Some(git_dir) = line.strip_prefix("gitdir: ") else {
@@ -442,7 +455,7 @@ fn git_exclude(
         Some(marker) => git_dir.join(marker.first_line()?.ok_or(RuleError::Unreadable)?),
         None => git_dir,
     };
-    open_rule(&common.join("info/exclude"), deps)
+    open_rule(&common.join(GIT_EXCLUDE), deps)
 }
 
 fn add_rules(
@@ -453,18 +466,18 @@ fn add_rules(
 ) -> bool {
     // Observe the directory before inspecting any of its rule paths.
     let meta = deps.directories.as_ref().and_then(|_| dir.metadata().ok());
-    let git = rule_type(&dir.join(".git"), deps);
-    let has_git = !matches!(git, Ok(None));
+    let mut has_git = false;
     let mut versions = Vec::new();
-    for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
-        let result = match source {
-            Source::Ignore => open_rule(&dir.join(".ignore"), deps),
-            Source::GitIgnore => open_rule(&dir.join(".gitignore"), deps),
-            Source::Exclude => match git {
-                Ok(Some(kind)) => git_exclude(dir, kind, deps),
-                Ok(None) => Ok(None),
-                Err(_) => Err(RuleError::Unreadable),
-            },
+    for source in Source::PRECEDENCE {
+        let path = dir.join(source.entry_name());
+        let result = match rule_type(&path, deps) {
+            Ok(None) => continue,
+            Ok(Some(kind)) if source == Source::Exclude => {
+                has_git = true;
+                git_exclude(dir, &path, kind, deps)
+            }
+            Ok(Some(kind)) => open_regular(&path, kind).map(Some),
+            Err(_) => Err(RuleError::Unreadable),
         };
         match result {
             Ok(Some(file)) => {
@@ -678,6 +691,13 @@ mod tests {
         .unwrap();
     }
 
+    async fn cold_search(root: &Path) -> SearchResult {
+        Arc::new(WorkspaceFileIndex::default())
+            .search(root, "note", 10)
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn search_sees_a_new_subtree_when_the_upload_link_switches_after_publication() {
         use std::fs;
@@ -688,44 +708,74 @@ mod tests {
         fs::create_dir_all(project.join("src")).unwrap();
         fs::create_dir(&other).unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let search = async |root: &Path| index.search(root, "note", 10).await.unwrap().items;
-        assert!(search(&project).await.is_empty());
-        assert!(search(&other).await.is_empty());
+        let search = async |root: &Path| index.search(root, "note", 10).await.unwrap();
+        assert!(search(&project).await.items.is_empty());
+        assert!(search(&other).await.items.is_empty());
 
         let new = project.join("src/new");
         fs::create_dir(&new).unwrap();
         upload_through_alias(&index, &new).await;
-        assert_eq!(search(&project).await, [item("src/new/note", "file")]);
+        let warm = search(&project).await;
+        assert_eq!(warm.items, [item("src/new/note", "file")]);
+        assert_eq!(warm, cold_search(&project).await);
         let scans = index.scans();
-        assert!(search(&other).await.is_empty());
+        assert!(search(&other).await.items.is_empty());
         assert_eq!(index.scans(), scans);
     }
 
     #[tokio::test]
-    async fn aliased_upload_reaches_a_previously_ignored_directory() {
+    async fn warm_search_matches_a_cold_walk_after_rule_changes_and_aliased_uploads() {
         use std::fs;
 
         let Some(tmp) = search_test_dir() else { return };
-        for rule in ["project/.ignore", ".gitignore", "project/.git/info/exclude"] {
-            let dir = tempfile::tempdir_in(tmp.path()).unwrap();
-            let root = dir.path().join("project");
-            let skipped = root.join("generated");
-            let rule = dir.path().join(rule);
-            fs::create_dir_all(&skipped).unwrap();
-            fs::create_dir_all(rule.parent().unwrap()).unwrap();
-            fs::write(&rule, "generated/\n").unwrap();
-            let index = Arc::new(WorkspaceFileIndex::default());
-            let search = async || index.search(&root, "note", 10).await.unwrap().items;
-            assert!(search().await.is_empty());
+        let other = tmp.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("note"), "").unwrap();
+        // Exercise each source above, at and below the search root.
+        for location in ["", "project", "project/src"] {
+            for name in [".ignore", ".gitignore", ".git/info/exclude"] {
+                let dir = tempfile::tempdir_in(tmp.path()).unwrap();
+                let root = dir.path().join("project");
+                let skipped = root.join("src/generated");
+                let rule = dir.path().join(location).join(name);
+                fs::create_dir_all(&skipped).unwrap();
+                fs::create_dir_all(rule.parent().unwrap()).unwrap();
+                fs::write(&rule, "generated/\n").unwrap();
+                let index = Arc::new(WorkspaceFileIndex::default());
+                let search = async |path: &Path| index.search(path, "note", 10).await.unwrap();
+                assert!(search(&root).await.items.is_empty());
+                let independent = search(&other).await;
+                assert_eq!(independent.items, [item("note", "file")]);
+                let check = async |expected: &[SearchItem]| {
+                    let warm = search(&root).await;
+                    assert!(!warm.truncated, "{rule:?}");
+                    assert_eq!(warm.items, expected, "{rule:?}");
+                    assert_eq!(warm, cold_search(&root).await, "{rule:?}");
+                    let before = index.scans();
+                    assert_eq!(search(&other).await, independent, "{rule:?}");
+                    assert_eq!(index.scans(), before, "{rule:?}");
+                };
 
-            upload_through_alias(&index, &skipped).await;
-            assert!(search().await.is_empty());
-            assert_eq!(index.scans(), 1);
+                let before = index.scans();
+                upload_through_alias(&index, &skipped).await;
+                check(&[]).await;
+                assert_eq!(index.scans(), before, "{rule:?}");
 
-            // An editor can change the rule without changing its parent directory.
-            fs::write(&rule, "").unwrap();
-            upload_through_alias(&index, &skipped).await;
-            assert_eq!(search().await, [item("generated/note", "file")]);
+                // An editor can change the rule without changing its parent directory.
+                fs::write(&rule, "").unwrap();
+                upload_through_alias(&index, &skipped).await;
+                let visible = [item("src/generated/note", "file")];
+                check(&visible).await;
+
+                // Restore the rule before a direct write, then remove it before
+                // another upload through the alias.
+                fs::write(&rule, "generated/\n").unwrap();
+                commit_upload(&index, &skipped, "note", "updated").await;
+                check(&[]).await;
+                fs::remove_file(&rule).unwrap();
+                upload_through_alias(&index, &skipped).await;
+                check(&visible).await;
+            }
         }
     }
 
