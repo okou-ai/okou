@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import {
   act,
@@ -12,6 +13,8 @@ import type {
   DesktopApplicationMenu,
   DesktopMenuCommand,
 } from "../../../lib/desktop-menu.ts";
+import { mockNow } from "../../../lib/time.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   click,
   fill,
@@ -267,6 +270,32 @@ test("Dragging a chat changes the order restored on the next visit", async () =>
     "aria-selected",
     "true",
   );
+});
+
+test("Home keeps the offer and rewards below the tabs while progress loads", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  const progress = createDeferredPromise<void>(context.signal);
+  context.mocks.api(getStartedContract.progress, async ({ respond }) => {
+    await progress.promise;
+    return respond(200, { completed: 3, total: 6 });
+  });
+  await setupPage(workspace("/"));
+  const header = (await findFastControl("button", "New tab")).closest("header");
+  expect(header).toBeInTheDocument();
+  expect(header).not.toContainElement(screen.getByText("Holiday"));
+  expect(header).not.toContainElement(screen.getByText("Get more credits"));
+
+  progress.resolve();
+  const entry = await screen.findByTestId("get-started-entry");
+  expect(entry).toHaveTextContent("3/6");
+  expect(header).not.toContainElement(entry);
+});
+
+test("Without workspace mode Home keeps the offer and rewards in the header", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  await setupPage(workspace("/", false));
+  const entry = await screen.findByTestId("get-started-entry");
+  expect(entry.closest("header")).toContainElement(screen.getByText("Holiday"));
 });
 
 test("Without workspace mode the current conversation keeps its original header", async () => {
