@@ -1439,8 +1439,12 @@ function mockVoiceInput(
         },
       ) {}
       private samples = 0;
-      configure() {}
+      state = "unconfigured";
+      configure() {
+        this.state = "configured";
+      }
       close() {
+        this.state = "closed";
         options.onEncoderClose?.();
       }
       encode(data: TestAudioData) {

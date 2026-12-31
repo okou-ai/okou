@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">暂时无法创建工作区。</string>
     <string name="settings_sign_out_title">要退出 Okou 登录吗？</string>
     <string name="settings_sign_out_body">仅退出这台设备上的当前账号。草稿保留在该账号下。</string>
-    <string name="authenticated_web_loading">正在加载页面…</string>
-    <string name="authenticated_web_load_failed">无法加载页面</string>
     <string name="auth_restoring_session">正在恢复会话…</string>
     <string name="auth_choose_workspace_detail">选择一个工作区以继续。</string>
     <string name="auth_unavailable_detail">正在自动重试。请检查网络连接。</string>

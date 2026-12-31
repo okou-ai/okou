@@ -410,7 +410,7 @@ describe("project reference admission through chat send", () => {
     },
   );
 
-  it("preserves exact local Agent targets in message order and gives the runner remote access instructions", async () => {
+  it("preserves named local Agent targets in message order and gives the runner remote access instructions", async () => {
     const actor = bdd.user();
     prepareRunEnvironment();
     const cleanup = registerRunCleanup(actor);
@@ -421,7 +421,7 @@ describe("project reference admission through chat send", () => {
     cleanup.setRunnerGroup(runnerGroup);
     const deviceId = randomUUID();
     const first = {
-      type: "local_agent" as const,
+      type: "agent_session" as const,
       deviceId,
       name: "home-2",
     };
@@ -461,7 +461,7 @@ describe("project reference admission through chat send", () => {
     expect(execution.prompt).toContain(
       "okou remote exec --device-id <deviceId>",
     );
-    expect(execution.prompt).toContain("kantutani list");
+    expect(execution.prompt).toContain("kantutani read <name>");
 
     const followup = { ...first, deviceId: randomUUID() };
     await accept(

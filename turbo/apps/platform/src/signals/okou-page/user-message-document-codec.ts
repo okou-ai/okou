@@ -1,3 +1,4 @@
+import { localAgentMentionSchema } from "@okouai/api-contracts/validators/local-agent-mention";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { withoutPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
@@ -6,7 +7,6 @@ import {
   userMessageInputDocumentSchema,
   artifactMentionSchema,
   projectMentionSchema,
-  localAgentMentionSchema,
   remoteDeviceMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
@@ -84,8 +84,8 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
   if (part.type === "project") {
     return `project:${part.projectId}`;
   }
-  if (part.type === "local_agent") {
-    return `local_agent:${part.deviceId}:${part.name}`;
+  if (part.type === "agent_session") {
+    return `agent_session:${part.deviceId}:${part.name}`;
   }
   if (part.type === "remote_device") {
     return `remote_device:${part.deviceId}`;
@@ -271,7 +271,7 @@ function inlineReferencePart(node: ProseMirrorNode): UserMessagePart | null {
   }
   if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
     const parsed = localAgentMentionSchema.safeParse({
-      type: "local_agent",
+      type: "agent_session",
       deviceId: node.attrs.deviceId,
       name: node.attrs.name,
     });
@@ -539,7 +539,7 @@ function feedbackPart(node: ProseMirrorNode): UserMessagePart | null {
         part.type === "text" ||
         part.type === "chat_thread" ||
         part.type === "artifact" ||
-        part.type === "local_agent" ||
+        part.type === "agent_session" ||
         part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "workspace_file" ||
@@ -938,8 +938,8 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
       if (part.type === "chat_thread") {
         return serializeChatThreadMention(part.threadId, part.titleSnapshot);
       }
-      if (part.type === "local_agent") {
-        return "@Agent";
+      if (part.type === "agent_session") {
+        return `@${part.name}`;
       }
       if (part.type === "remote_device") {
         return `@${part.nameSnapshot}`;
@@ -1003,7 +1003,7 @@ function restoredInlineReference(
       attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
     };
   }
-  if (part.type === "local_agent") {
+  if (part.type === "agent_session") {
     return {
       type: LOCAL_AGENT_MENTION_NODE_NAME,
       attrs: { deviceId: part.deviceId, name: part.name },
@@ -1184,8 +1184,8 @@ export function messageDocumentToPrompt(value: unknown): string | null {
       );
     } else if (part.type === "artifact") {
       inlineText += part.titleSnapshot;
-    } else if (part.type === "local_agent") {
-      inlineText += "@Agent";
+    } else if (part.type === "agent_session") {
+      inlineText += `@${part.name}`;
     } else if (part.type === "remote_device") {
       inlineText += `@${part.nameSnapshot}`;
     } else if (part.type === "project") {
@@ -1221,8 +1221,8 @@ function nonTextInlinePartDisplay(
   if (part.type === "artifact") {
     return part.titleSnapshot;
   }
-  if (part.type === "local_agent") {
-    return "@Agent";
+  if (part.type === "agent_session") {
+    return `@${part.name}`;
   }
   if (part.type === "project" || part.type === "remote_device") {
     return part.nameSnapshot;
@@ -1345,11 +1345,11 @@ export interface RestoredDraftState {
 }
 
 /** Restore files in message order, including drafts with no prompt text. */
-export function userMessageDraftState({
-  draftUserMessage,
-  draftAttachments,
-}: ComposerDraft): RestoredDraftState | null {
-  const userMessage = restoreDraftMessage(draftUserMessage);
+export function userMessageDraftState(
+  draft: ComposerDraft,
+): RestoredDraftState | null {
+  const { draftAttachments } = draft;
+  const userMessage = restoreDraftMessage(draft);
   const content = messageDocumentToPrompt(userMessage);
   if (!userMessage || content === null) {
     return null;

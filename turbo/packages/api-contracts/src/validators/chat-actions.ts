@@ -222,7 +222,10 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
     answer: mcpElicitationConsumedSchema.shape.answer,
     token: id.optional(),
   }).strict(),
-  object({ choice: literal("continue") }).strict(),
+  object({
+    choice: literal("continue"),
+    authorizedConnectionId: id.optional(),
+  }).strict(),
   object({ choice: literal("workspace"), authorizedConnectionId: id }).strict(),
 ]);
 export type ChatActionDecision = Infer<typeof chatActionDecisionSchema>;

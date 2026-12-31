@@ -1,6 +1,5 @@
 package ai.okou.android.web
 
-import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
@@ -96,10 +95,14 @@ internal class AndroidAuthenticatedWebProfileBackend(
 class AuthenticatedWebProfileStore
 internal constructor(
     private val authentication: Authentication,
-    private val backend: AuthenticatedWebProfileBackend = AndroidAuthenticatedWebProfileBackend(),
+    private val backend: AuthenticatedWebProfileBackend,
     private val scope: CoroutineScope,
-    private val profileName: String = AUTHENTICATED_WEB_PROFILE_NAME,
 ) {
+    constructor(
+        authentication: Authentication,
+        scope: CoroutineScope,
+    ) : this(authentication, AndroidAuthenticatedWebProfileBackend(), scope)
+
     // Organization only distinguishes admin from member. The chooser and Clerk know
     // the exact role, including custom roles that share the same member classification.
     private data class Role(val admin: Boolean, val exact: String? = null) {
@@ -111,7 +114,7 @@ internal constructor(
 
     private val mutex = Mutex()
     private val mutableLaunchToken = MutableStateFlow(UUID.randomUUID().toString())
-    internal val launchToken = mutableLaunchToken.asStateFlow()
+    val launchToken = mutableLaunchToken.asStateFlow()
 
     // A refresh can confirm access before Clerk publishes it to the SDK state flow.
     private var observed: AuthenticationState? = null
@@ -127,7 +130,7 @@ internal constructor(
     }
 
     @UiThread
-    internal fun syncAuthentication(): NativeSession? {
+    fun syncAuthentication(): NativeSession? {
         val current = authentication.state.value.effectiveForSession()
         val session = current.webSession()
         val previous = observed
@@ -146,7 +149,7 @@ internal constructor(
     }
 
     @UiThread
-    internal fun confirmMembership(access: MembershipAccess?) {
+    fun confirmMembership(access: MembershipAccess?) {
         // A refresh may still return the old role. Leave the retry on screen in that case.
         if (access != null && pendingRole?.agreesWith(Role(access.role)) == false) return
         observeMembership(access)
@@ -164,14 +167,14 @@ internal constructor(
     }
 
     @UiThread
-    internal fun observeRole(role: OrganizationRole) {
-        val current = Role(role == OrganizationRole.ADMIN)
+    fun observeOrganizationRole(isAdmin: Boolean) {
+        val current = Role(isAdmin)
         observeRole(current, organizationRole)
         organizationRole = current
     }
 
     @UiThread
-    internal fun observeRole(role: String) {
+    fun observeChooserRole(role: String) {
         val current = Role(role)
         observeRole(current, chooserRole)
         chooserRole = current
@@ -198,7 +201,7 @@ internal constructor(
     }
 
     @UiThread
-    internal fun sessionScope(identity: WorkspaceIdentity): AuthenticatedWebSessionScope {
+    fun sessionScope(identity: WorkspaceIdentity): AuthenticatedWebSessionScope {
         syncAuthentication()
         return AuthenticatedWebSessionScope(
             identity.apiOrigin,
@@ -217,15 +220,14 @@ internal constructor(
                 launchToken.value == request.launchToken
         }
 
-    @UiThread
-    internal fun isCurrent(request: AuthenticatedWebSessionScope) = currentSession(request) != null
+    @UiThread fun isCurrent(request: AuthenticatedWebSessionScope) = currentSession(request) != null
 
-    internal fun validity(request: AuthenticatedWebSessionScope) =
+    fun validity(request: AuthenticatedWebSessionScope) =
         combine(authentication.state, launchToken) { _, _ -> isCurrent(request) }
 
     @UiThread
     internal fun attachProfile(webView: WebView): Boolean =
-        backend.attachProfile(webView, profileName)
+        backend.attachProfile(webView, AUTHENTICATED_WEB_PROFILE_NAME)
 
     // The intent identifies a launch request. Only a confirmed role may proceed to SSO.
     @UiThread
@@ -242,17 +244,19 @@ internal constructor(
         }
         return mutex.withLock {
             if (!isCurrent(request) || pendingRole != null) return@withLock false
-            backend.clearProfileStorage(profileName, deleteIfUnused = false)
+            backend.clearProfileStorage(AUTHENTICATED_WEB_PROFILE_NAME, deleteIfUnused = false)
             isCurrent(request)
         }
     }
 
-    internal suspend fun clearAll() {
-        mutex.withLock { backend.clearProfileStorage(profileName, deleteIfUnused = true) }
+    suspend fun clearAll() {
+        mutex.withLock {
+            backend.clearProfileStorage(AUTHENTICATED_WEB_PROFILE_NAME, deleteIfUnused = true)
+        }
     }
 
     @UiThread
-    internal fun clearAllAsync() {
+    fun clearAllAsync() {
         organizationRole = null
         chooserRole = null
         revoke(null)

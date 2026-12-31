@@ -1423,7 +1423,7 @@ losing the last session on a computer releases the corresponding streams.
 The dashboard and sidebar share a viewer selected by `pnl_deviceId` and
 `pnl_agentSession`. Selecting the same device and name keeps the current
 viewer. The selected name appears in the URL and in explicit chat mentions
-(`{type: "local_agent", deviceId, name}`). Folder paths stay on the device
+(`{type: "agent_session", deviceId, name}`). Folder paths stay on the device
 and in the encrypted catalog.
 
 #### Local Agent sessions

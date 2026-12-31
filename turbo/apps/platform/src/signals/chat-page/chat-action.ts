@@ -5,6 +5,9 @@ import {
   getOnlyAvailableCatalogBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 import { detach, Reason } from "../utils.ts";
+import { openIsolatedWindow } from "@okouai/ui";
+import { toast } from "@okouai/ui/components/ui/sonner";
+import { i18n } from "../../i18n/index.ts";
 import {
   createMailDraftCardSignalsRegistry,
   type MailDraftSignals,
@@ -79,7 +82,7 @@ function validateAction(
   return view;
 }
 
-function openHandoff(
+function handoffUrl(
   view: ChatActionView,
   decision: ChatActionDecision,
   url: string,
@@ -94,8 +97,7 @@ function openHandoff(
         location.origin,
       ).href
   ) {
-    location.assign(target.href);
-    return;
+    return target.href;
   }
   if (
     decision.choice !== "open" ||
@@ -113,7 +115,7 @@ function openHandoff(
   ) {
     throw new Error("Invalid wallet destination");
   }
-  location.assign(target.href);
+  return target.href;
 }
 
 // Only a resolved email request can attach the dedicated review UI. The
@@ -180,9 +182,15 @@ function createApprovalIcon(view$: Computed<Promise<ChatActionView | null>>) {
     });
   });
 }
-function guardDecision(
-  send$: Command<Promise<void>, [ChatActionDecision, object, AbortSignal]>,
+function createDecisionSignals(
+  decide$: Command<
+    Promise<string | undefined>,
+    [ChatActionDecision, object, AbortSignal]
+  >,
+  reload$: ReturnType<typeof state<number>>,
+  details$: ReturnType<typeof state<object | null>>,
 ) {
+  const watchReturn$ = watchReturn(reload$);
   // Exclude competing choices across separate occurrences of this action.
   const saving$ = state(false);
   const operation$ = state<Promise<void> | null>(null);
@@ -196,16 +204,42 @@ function guardDecision(
       if (get(saving$)) {
         return;
       }
+      // Reserve the tab during the click. Only the decision response can
+      // supply a destination, and it may arrive after user activation expires.
+      signal.throwIfAborted();
+      const popup = decision.choice === "open" ? openIsolatedWindow() : null;
+      if (popup && popup.kind !== "opened") {
+        toast.warning(
+          i18n.t(($) => {
+            return $.connectors.authorizationWindow.blocked;
+          }),
+        );
+        return;
+      }
       set(saving$, true);
-      const result = set(send$, decision, surface, signal);
+      let pendingWindow = popup?.window;
+      const submit = async () => {
+        const url = await set(decide$, decision, surface, signal);
+        signal.throwIfAborted();
+        if (!url || !pendingWindow || pendingWindow.closed) {
+          return;
+        }
+        pendingWindow.location.href = url;
+        pendingWindow = undefined;
+        set(details$, null);
+        set(watchReturn$, signal);
+      };
+      const result = submit();
       set(operation$, result);
       await result.finally(() => {
         set(saving$, false);
+        pendingWindow?.close();
       });
     },
   );
   return {
     submit$,
+    watchReturn$,
     operation$: computed((get) => {
       return get(operation$);
     }),
@@ -378,7 +412,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
   const selected$ = state<ComputerAccessDuration | undefined>(undefined);
   const details$ = state<object | null>(null);
   const changed$ = state(false);
-  const submit$ = command(
+  const decide$ = command(
     async (
       { get, set },
       decision: ChatActionDecision,
@@ -430,8 +464,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       });
       signal.throwIfAborted();
       if (response.status === 202) {
-        openHandoff(view, decision, response.body.url);
-        return;
+        return handoffUrl(view, decision, response.body.url);
       }
       if (response.status === 409) {
         set(selected$, undefined);
@@ -443,6 +476,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
         return;
       }
       set(details$, null);
+      return undefined;
     },
   );
   return {
@@ -450,9 +484,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     view$,
     ...createMailReview(descriptor, view$),
     icon$: createApprovalIcon(view$),
-    // A return to chat only triggers another authenticated read.
-    watchReturn$: watchReturn(reload$),
-    ...guardDecision(submit$),
+    ...createDecisionSignals(decide$, reload$, details$),
     reload$: command(({ set }) => {
       set(saved$, undefined);
       set(reload$, (n) => {

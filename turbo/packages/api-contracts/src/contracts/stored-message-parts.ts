@@ -1,3 +1,4 @@
+import { localAgentMentionSchema } from "../validators/local-agent-mention";
 import type { FeedbackNotePart, UserMessagePart } from "./chat-threads";
 
 export const externalMessageSourceKinds = [
@@ -23,7 +24,7 @@ const notePartTypes = {
   chat_thread: true,
   project: true,
   remote_device: true,
-  local_agent: true,
+  agent_session: true,
   template: true,
   workspace_file: true,
   workspace_skill: true,
@@ -45,31 +46,19 @@ function keepStoredPart(
   value: unknown,
   types: Readonly<Record<string, true>>,
 ): boolean {
-  // Keep malformed parts for normal validation. Only unknown discriminants are skipped.
-  return (
+  // Keep unrelated malformed parts for normal validation.
+  if (
     typeof value !== "object" ||
     value === null ||
     !("type" in value) ||
-    typeof value.type !== "string" ||
-    Object.hasOwn(types, value.type)
-  );
-}
-
-// A legacy reference contains no name. Preserve the chip text without
-// guessing which live session it once identified. Remove after old writers
-// drain and retained messages and drafts are migrated or expire.
-function readStoredReference(part: unknown): unknown {
-  if (
-    typeof part === "object" &&
-    part !== null &&
-    "type" in part &&
-    part.type === "local_agent" &&
-    "instanceId" in part &&
-    !("name" in part)
+    typeof value.type !== "string"
   ) {
-    return { type: "text", text: "@Agent" };
+    return true;
   }
-  return part;
+  // A missing Agent target must not invalidate the surrounding message or quote.
+  return value.type === "agent_session"
+    ? localAgentMentionSchema.safeParse(value).success
+    : Object.hasOwn(types, value.type);
 }
 
 // Use the rendered upload for sent images so crops and redactions stay intact.
@@ -137,17 +126,13 @@ export function readStoredMessageParts(
           !("note" in part) ||
           !Array.isArray(part.note)
         ) {
-          return readStoredReference(
-            source === "event" ? readEventFile(part) : part,
-          );
+          return source === "event" ? readEventFile(part) : part;
         }
         return {
           ...part,
-          note: part.note
-            .filter((note: unknown) => {
-              return keepStoredPart(note, notePartTypes);
-            })
-            .map(readStoredReference),
+          note: part.note.filter((note: unknown) => {
+            return keepStoredPart(note, notePartTypes);
+          }),
         };
       }),
   };

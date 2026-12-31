@@ -4,11 +4,16 @@ import {
   mockReview,
   reviewId,
 } from "./chat-action-fixture.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import {
+  connectorAccountsContract,
+  type PendingConnectorAuthorization,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
@@ -338,6 +343,57 @@ test("an invalid managed Feishu callback cannot reuse another pending return in 
   );
 });
 
+function githubAuthorization(): PendingConnectorAuthorization {
+  return {
+    connector: "GitHub",
+    target: { kind: "builtin", connectorSlug: "github" },
+    authMethod: "oauth",
+    family: "builtin",
+    account: { intent: "add" },
+    source: "cli",
+    scopes: ["read:user"],
+  };
+}
+
+test("identity verification keeps the action available until a fresh click opens the provider", async () => {
+  const first = context.mocks.browser.authWindow();
+  context.mocks.browser.open(first);
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: githubAuthorization(),
+    });
+  });
+  let required = true;
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required });
+  });
+  verifySession.mockImplementationOnce(() => {
+    required = false;
+    return Promise.resolve();
+  });
+  const url = "https://github.example.test/approval";
+  let decisions = 0;
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    decisions++;
+    return respond(202, { url });
+  });
+  await setupPage({ context, path: mockAuthorization(context, attemptId) });
+  const previous = location.href;
+  click(await findEnabledButton("Connect"));
+  const open = await findEnabledButton("Open GitHub");
+  expect(first.closed).toBeTruthy();
+  expect(decisions).toBe(0);
+  const popup = context.mocks.browser.authWindow();
+  context.mocks.browser.open(popup);
+  click(open);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(url);
+  });
+  expect(decisions).toBe(1);
+  expect(location.href).toBe(previous);
+});
+
 test("after switching accounts the preview still requires an explicit click for the reserved account and method", async () => {
   const navigation = context.mocks.browser.locationAssign();
   context.mocks.api(
@@ -350,41 +406,30 @@ test("after switching accounts the preview still requires an explicit click for 
       }
       return respond(200, {
         results: [],
-        pendingAuthorization: {
-          connector: "GitHub",
-          target: { kind: "builtin", connectorSlug: "github" },
-          authMethod: "oauth",
-          family: "builtin",
-          account: { intent: "add" },
-          source: "cli",
-          scopes: ["read:user"],
-        },
+        pendingAuthorization: githubAuthorization(),
       });
     },
   );
-  context.mocks.api(
-    builtinConnectorOauthStartContract.start,
-    ({ body, respond }) => {
-      expect(body).toStrictEqual({
-        authMethod: "oauth",
-        account: { intent: "add" },
-        completion: { mode: "web", confirmationId: attemptId },
-      });
-      return respond(200, {
-        authorizationUrl: "https://github.example.test/approval",
-        oauthAttemptId: attemptId,
-      });
-    },
-  );
+  const popup = context.mocks.browser.authWindow();
+  const opened = context.mocks.browser.open(popup);
+  const authorizationUrl = "https://github.example.test/approval";
+  context.mocks.api(chatActionsContract.decide, ({ params, body, respond }) => {
+    expect(params.actionId).toBe(reviewId);
+    expect(body).toStrictEqual({ choice: "open" });
+    return respond(202, { url: authorizationUrl });
+  });
   await switchBackToOriginalAccount(mockAuthorization(context, attemptId), "");
   await screen.findByText("read:user");
-  expect(navigation.calls).toStrictEqual([]);
+  expect(opened.calls).toStrictEqual([]);
+  const previous = location.href;
   click(await findEnabledButton("Connect"));
   await waitFor(() => {
-    expect(navigation.calls).toStrictEqual([
-      "https://github.example.test/approval",
-    ]);
+    expect(popup.location.href).toBe(authorizationUrl);
   });
+  expect(popup.opener).toBeNull();
+  expect(navigation.calls).toStrictEqual([]);
+  expect(location.href).toBe(previous);
+  await screen.findByText(/GitHub opens in a new window/u);
 });
 
 test("a saved callback with an explicit icon retains its published URL", async () => {
@@ -919,22 +964,14 @@ test.each([
         },
       });
     });
-    const start = {
-      authorizationUrl: "https://example.test/approval",
-      oauthAttemptId: attemptId,
-    };
-    if (custom) {
-      context.mocks.api(customConnectorOAuth2Contract.start, ({ respond }) => {
-        return respond(200, { result: "authorization", ...start });
-      });
-    } else {
-      context.mocks.api(
-        builtinConnectorOauthStartContract.start,
-        ({ respond }) => {
-          return respond(200, start);
-        },
-      );
-    }
+    context.mocks.api(
+      chatActionsContract.decide,
+      ({ params, body, respond }) => {
+        expect(params.actionId).toBe(reviewId);
+        expect(body).toStrictEqual({ choice: "open" });
+        return respond(202, { url: "https://example.test/approval" });
+      },
+    );
     await setupPage({
       context,
       path: mockReview(
@@ -960,7 +997,10 @@ test.each([
         ? screen.getByText(connector)
         : screen.getByRole("alert");
     expect(description).toHaveTextContent(message ?? connector);
-    await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
+    const retry = await findNamedLink("Reconnect");
+    expect(retry).toHaveAttribute("target", "_blank");
+    expect(retry).toHaveAttribute("rel", "noopener noreferrer");
+    expect(retry).toHaveAttribute(
       "href",
       custom
         ? "/connectors?scope=custom"

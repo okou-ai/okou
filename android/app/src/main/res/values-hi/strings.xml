@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">कार्यक्षेत्र नहीं बनाया जा सका।</string>
     <string name="settings_sign_out_title">Okou से साइन आउट करें?</string>
     <string name="settings_sign_out_body">इस डिवाइस पर सिर्फ़ मौजूदा खाते से साइन आउट किया जाएगा। ड्राफ़्ट इसी खाते में रहेंगे।</string>
-    <string name="authenticated_web_loading">पेज लोड हो रहा है…</string>
-    <string name="authenticated_web_load_failed">पेज लोड नहीं हो सका</string>
     <string name="auth_restoring_session">आपका सत्र बहाल हो रहा है…</string>
     <string name="auth_choose_workspace_detail">अपने किसी कार्यक्षेत्र के साथ जारी रखें।</string>
     <string name="auth_unavailable_detail">अपने आप फिर से कोशिश की जा रही है। अपना कनेक्शन जाँचें।</string>

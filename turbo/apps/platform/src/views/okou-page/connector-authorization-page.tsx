@@ -203,13 +203,19 @@ export function ConnectorAuthorizationPage({
               detach(confirm(details, signal), Reason.DomCallback);
             }}
           >
-            {t(($) => {
-              return waiting
-                ? $.connectors.actions.connecting
-                : adding && !failed
-                  ? $.connectors.actions.connect
-                  : $.connectors.actions.reconnect;
-            })}
+            {t(
+              ($) => {
+                if (popup === "ready") {
+                  return $.connectors.authorizationWindow.open;
+                }
+                return waiting
+                  ? $.connectors.actions.connecting
+                  : adding && !failed
+                    ? $.connectors.actions.connect
+                    : $.connectors.actions.reconnect;
+              },
+              { connector },
+            )}
           </Button>
         }
       />
@@ -309,7 +315,8 @@ export function ConnectorHandoffPage({
     >
       <a
         href={href}
-        rel="noreferrer"
+        target="_blank"
+        rel="noopener noreferrer"
         className={buttonVariants({ className: "w-full" })}
       >
         {t(($) => {

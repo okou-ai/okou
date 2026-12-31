@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.156.0](https://github.com/okou-ai/okou/compare/ios-v0.155.4...ios-v0.156.0) (2026-12-31)
+
+
+### Features
+
+* review google workspace actions missing from official mcp tools ([#61810](https://github.com/okou-ai/okou/issues/61810)) ([4ab3a19](https://github.com/okou-ai/okou/commit/4ab3a19c0f374afcddc3c5a9f2825731c662e4ac))
+
+
+### Bug Fixes
+
+* **chat:** release voice composers on optimistic send ([#61794](https://github.com/okou-ai/okou/issues/61794)) ([d5ba074](https://github.com/okou-ai/okou/commit/d5ba074da61fe194733ec433ead7094b24999168))
+* close the retired device approval path and remove stale approval clients ([#61795](https://github.com/okou-ai/okou/issues/61795)) ([32ca78b](https://github.com/okou-ai/okou/commit/32ca78b87265bb639538d14666381d52c758339c))
+
+
+### Refactoring
+
+* retire the built-in connector sync feature switch ([#61811](https://github.com/okou-ai/okou/issues/61811)) ([8d694bb](https://github.com/okou-ai/okou/commit/8d694bb63d65a36580516d3064a6f910cebabd1d))
+
 ## [0.155.4](https://github.com/okou-ai/okou/compare/ios-v0.155.3...ios-v0.155.4) (2026-12-31)
 
 

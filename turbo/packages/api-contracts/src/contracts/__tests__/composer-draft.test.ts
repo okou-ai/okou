@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   readStoredDraftMessage,
   restoreDraftMessage,
-  userMessageDocumentSchema,
 } from "../../validators/chat-threads";
 import {
   composerDraftRequestSchema,
@@ -32,7 +31,7 @@ describe("composer draft contract", () => {
       parts: [device, { type: "feedback", quote: "Review", note: [device] }],
     };
     const response = composerDraftResponseSchema.parse({
-      draftUserMessage: readStoredDraftMessage(stored),
+      ...readStoredDraftMessage(stored),
       draftAttachments: null,
     });
     const span = {
@@ -55,64 +54,73 @@ describe("composer draft contract", () => {
     ).toBe(false);
   });
 
-  it("round trips exact local Agent references in a draft and its feedback", () => {
+  it("round trips named local Agent references in a draft and its feedback", () => {
     const target = {
       deviceId: crypto.randomUUID(),
       name: "home-2",
     };
-    const agent = { type: "local_agent", ...target };
+    const other = { ...target, deviceId: crypto.randomUUID() };
+    const span = { type: "text", text: "@home-2" };
     const message = {
       version: 1,
-      parts: [agent, { type: "feedback", quote: "Review", note: [agent] }],
+      parts: [
+        span,
+        { type: "agent_session", ...target },
+        {
+          type: "feedback",
+          quote: "Review",
+          note: [{ type: "agent_session", ...other }],
+        },
+      ],
     };
     const draft = composerDraftResponseSchema.parse({
-      draftUserMessage: readStoredDraftMessage(message),
+      ...readStoredDraftMessage(message),
       draftAttachments: null,
-    }).draftUserMessage;
-    const span = { type: "text", text: "@Agent", agentSession: target };
-    expect(draft?.parts).toStrictEqual([
+    });
+    expect(draft.draftAgentSessions).toStrictEqual({
+      "1": target,
+      "2.0": other,
+    });
+    expect(draft.draftUserMessage?.parts).toStrictEqual([
+      span,
       span,
       { type: "feedback", quote: "Review", note: [span] },
     ]);
     expect(restoreDraftMessage(draft)).toStrictEqual(message);
+    expect(
+      composerDraftResponseSchema.safeParse({
+        ...draft,
+        draftAgentSessions: { "2.0": { ...other, name: "other" } },
+      }).success,
+    ).toBe(false);
   });
 
-  it("preserves unnamed legacy references as inert text", () => {
-    const old = {
+  it("preserves surrounding draft text without resolving an incomplete Agent target", () => {
+    const text = { type: "text", text: "Check this" };
+    const incomplete = {
       type: "local_agent",
       connectionId: crypto.randomUUID(),
       instanceId: crypto.randomUUID(),
     };
-    const span = { type: "text", text: "@Agent" };
-    const previous = {
-      connectionId: old.connectionId,
-      instanceId: old.instanceId,
+    const input = {
+      version: 1,
+      parts: [
+        incomplete,
+        text,
+        { type: "feedback", quote: "Review", note: [text, incomplete] },
+      ],
     };
-    const draft = composerDraftResponseSchema.parse({
-      draftUserMessage: {
-        version: 1,
-        parts: [{ ...span, localAgent: previous }],
-      },
-      draftAttachments: null,
+    const expected = {
+      version: 1,
+      parts: [text, { type: "feedback", quote: "Review", note: [text] }],
+    };
+    expect(
+      composerDraftRequestSchema.parse({ draftUserMessage: input })
+        .draftUserMessage,
+    ).toEqual(expected);
+    expect(readStoredDraftMessage(input)).toEqual({
+      draftUserMessage: expected,
     });
-    expect(restoreDraftMessage(draft.draftUserMessage)?.parts).toStrictEqual([
-      span,
-    ]);
-    expect(
-      userMessageDocumentSchema.parse({ version: 1, parts: [old] }).parts,
-    ).toStrictEqual([span]);
-    expect(
-      userMessageDocumentSchema.safeParse({
-        version: 1,
-        parts: [{ ...old, deviceId: old.connectionId, name: "home-2" }],
-      }).success,
-    ).toBe(false);
-    expect(
-      readStoredDraftMessage({
-        version: 1,
-        parts: [old, { type: "feedback", quote: "Build", note: [old] }],
-      })?.parts,
-    ).toStrictEqual([span, { type: "feedback", quote: "Build", note: [span] }]);
   });
 
   it("requires userMessage for non-empty composer drafts", () => {

@@ -11,6 +11,39 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.1.0](https://github.com/okou-ai/okou/compare/api-v4.0.0...api-v4.1.0) (2026-12-31)
+
+
+### Features
+
+* review google workspace actions missing from official mcp tools ([#61810](https://github.com/okou-ai/okou/issues/61810)) ([4ab3a19](https://github.com/okou-ai/okou/commit/4ab3a19c0f374afcddc3c5a9f2825731c662e4ac))
+
+
+### Bug Fixes
+
+* close the retired device approval path and remove stale approval clients ([#61795](https://github.com/okou-ai/okou/issues/61795)) ([32ca78b](https://github.com/okou-ai/okou/commit/32ca78b87265bb639538d14666381d52c758339c))
+* scope platform actions and drafts to their owners ([#61144](https://github.com/okou-ai/okou/issues/61144)) ([6be973c](https://github.com/okou-ai/okou/commit/6be973c1bdbe56b74e27cf7cc641fb96a720b00b))
+
+
+### Refactoring
+
+* retire the built-in connector sync feature switch ([#61811](https://github.com/okou-ai/okou/issues/61811)) ([8d694bb](https://github.com/okou-ai/okou/commit/8d694bb63d65a36580516d3064a6f910cebabd1d))
+
+
+### Performance Improvements
+
+* stream drive mcp uploads and raise the agent limit to 8 mib ([#61745](https://github.com/okou-ai/okou/issues/61745)) ([2804ed3](https://github.com/okou-ai/okou/commit/2804ed341961af6feea38b01e0404f697997f473))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.1.0
+    * @okouai/core bumped to 8.1079.2
+    * @okouai/db bumped to 3.66.7
+    * @okouai/pi-agent-runtime bumped to 1.59.125
+
 ## [4.0.0](https://github.com/okou-ai/okou/compare/api-v3.145.0...api-v4.0.0) (2026-12-31)
 
 

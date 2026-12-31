@@ -19,7 +19,6 @@ export type ComposerChatThreadSuggestion =
       readonly id: string;
       readonly title: string;
       readonly deviceId: string;
-      readonly name: string;
       readonly computer: string;
       readonly provider: string;
       readonly searchText: string;

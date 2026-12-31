@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">Impossible de créer un espace de travail.</string>
     <string name="settings_sign_out_title">Se déconnecter d’Okou ?</string>
     <string name="settings_sign_out_body">Seul le compte actuel sera déconnecté sur cet appareil. Les brouillons restent associés à ce compte.</string>
-    <string name="authenticated_web_loading">Chargement de la page…</string>
-    <string name="authenticated_web_load_failed">Impossible de charger la page</string>
     <string name="auth_restoring_session">Restauration de votre session…</string>
     <string name="auth_choose_workspace_detail">Continuez avec l’un de vos espaces de travail.</string>
     <string name="auth_unavailable_detail">Nouvelle tentative automatique en cours. Vérifiez votre connexion.</string>

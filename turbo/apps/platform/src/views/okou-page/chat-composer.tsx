@@ -16,7 +16,6 @@ import type {
   ComposerVoiceInputStatus,
   ComposerVoicePendingAction,
 } from "../../signals/okou-page/composer-voice-input.ts";
-import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
 import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "../../signals/voice-io/voice-draft-pcm.ts";
 import {
@@ -2512,14 +2511,16 @@ function formatVoiceRecordingDuration(elapsedTime: number): string {
   return formatVoiceClock(Math.floor(elapsedTime / 1000));
 }
 
-const VOICE_MESSAGE_MAX_DURATION_MS =
-  (MAX_VOICE_MESSAGE_SAMPLES / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000;
 /** A voice message's last minute counts down in place of its clock. */
 const VOICE_MESSAGE_TIME_LEFT_NOTICE_MS = 60_000;
 const VOICE_MESSAGE_TIME_LEFT_WARNING_MS = 10_000;
 
-function formatVoiceMessageClock(elapsedTime: number): ReactNode {
-  const remaining = VOICE_MESSAGE_MAX_DURATION_MS - elapsedTime;
+function formatVoiceMessageClock(
+  elapsedTime: number,
+  sampleLimit: number,
+): ReactNode {
+  const remaining =
+    (sampleLimit / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000 - elapsedTime;
   if (remaining > VOICE_MESSAGE_TIME_LEFT_NOTICE_MS) {
     return formatVoiceRecordingDuration(elapsedTime);
   }
@@ -2675,12 +2676,14 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
 function VoiceDraftLiveTray({
   phase,
   startedAt,
+  sampleLimit,
   recordedDurationMs,
   samples,
   onDiscard,
   onFinishVoice,
 }: {
   phase: VoiceDraftLivePhase;
+  sampleLimit: number;
   /** The live clock's origin; null until the microphone delivers audio. */
   startedAt: number | null;
   /** What the clock holds once recording has stopped. */
@@ -2746,7 +2749,9 @@ function VoiceDraftLiveTray({
       />
       {recording && startedAt !== null ? (
         <ElapsedTime startTime={startedAt} className={clockClassName}>
-          {formatVoiceMessageClock}
+          {(elapsedTime) => {
+            return formatVoiceMessageClock(elapsedTime, sampleLimit);
+          }}
         </ElapsedTime>
       ) : (
         <time
@@ -2840,6 +2845,7 @@ function VoiceDraftFooter({
   children: (onStart: () => void, starting: boolean) => ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
+  const sampleLimit = useGet(signals.voice.sampleLimit$);
   const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const { sendOperation, sendRecording } = actions;
@@ -2902,6 +2908,7 @@ function VoiceDraftFooter({
     <VoiceDraftLiveTray
       phase={status === "recording" && !capture ? "starting" : status}
       startedAt={capture?.startedAt ?? null}
+      sampleLimit={sampleLimit}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
       onDiscard={() => {
@@ -3045,7 +3052,7 @@ export function composerMessage(payload: ChatClipboardPayload) {
       part.type === "text" ||
       part.type === "chat_thread" ||
       part.type === "artifact" ||
-      part.type === "local_agent" ||
+      part.type === "agent_session" ||
       part.type === "remote_device" ||
       part.type === "workspace_file" ||
       part.type === "workspace_skill" ||

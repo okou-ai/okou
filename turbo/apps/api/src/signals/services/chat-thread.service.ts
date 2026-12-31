@@ -114,7 +114,7 @@ export function chatThreadDraft(args: {
     });
     return {
       ...(marker ? { suggestionPreset: marker.preset } : {}),
-      draftUserMessage: readStoredDraftMessage(draft.draftUserMessage),
+      ...readStoredDraftMessage(draft.draftUserMessage),
       draftAttachments: persistedAttachmentSchema
         .array()
         .nullable()

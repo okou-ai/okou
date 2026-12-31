@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">Impossibile creare uno spazio di lavoro.</string>
     <string name="settings_sign_out_title">Uscire da Okou?</string>
     <string name="settings_sign_out_body">Su questo dispositivo uscirai solo dall’account attuale. Le bozze restano associate a questo account.</string>
-    <string name="authenticated_web_loading">Caricamento pagina…</string>
-    <string name="authenticated_web_load_failed">Impossibile caricare la pagina</string>
     <string name="auth_restoring_session">Ripristino della sessione…</string>
     <string name="auth_choose_workspace_detail">Continua con uno dei tuoi spazi di lavoro.</string>
     <string name="auth_unavailable_detail">Nuovo tentativo automatico in corso. Controlla la connessione.</string>

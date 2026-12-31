@@ -3,9 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -80,6 +83,43 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
                 server.requireRequest("POST", "/api/chat/actions/$id/decision").body.readUtf8()
             assertTrue(body.contains(""""duration":"24h""""))
             assertTrue(body.contains(""""reviewedPolicy":"1h,24h""""))
+        }
+
+    @Test
+    fun replacingTheWorkspaceServiceCancelsVerificationAndClosesTheOldReview() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "completed"))
+            var verifying = false
+            val service =
+                mutableStateOf(
+                    ApprovalService(transport) {
+                        verifying = true
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            verifying = false
+                        }
+                    },
+                )
+            val action = ExternalConversationActionBlock.Approval("/actions/$id", id, thread)
+            compose.renderConversationCard(
+                content = { ApprovalCard(action, service.value, Modifier, null, "card") {} },
+            ) {
+                ConversationActionCardStores()
+            }
+            compose.waitForCardText("Verified request")
+            compose.onNodeWithTag("chat-action-card").performClick()
+            compose.waitForCardText("Allow for 1 hour")
+            compose.onNodeWithText("Allow for 1 hour").performClick()
+            compose.runOnIdle {
+                assertTrue(verifying)
+                service.value = ApprovalService(transport) { error("Unexpected verification") }
+            }
+            compose.waitForCardText("Completed")
+            compose.runOnIdle { assertFalse(verifying) }
+            compose.onNodeWithText("Only this account").assertDoesNotExist()
+            repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(2, server.requestCount)
         }
 
     @Test

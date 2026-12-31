@@ -26,6 +26,8 @@ dependencies {
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
     debugImplementation(libs.compose.ui.test.manifest)
+    testImplementation(project(":core:chat"))
+    testImplementation(testFixtures(project(":core:network")))
     testImplementation(testFixtures(project(":core:ui")))
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)

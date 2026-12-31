@@ -773,7 +773,7 @@ describe("shared-thread-artifacts", () => {
   it("publishes local Agent mentions without device IDs or session names", async () => {
     const { member, sendVisibleMessage } = await setupProMember();
     const mention = {
-      type: "local_agent",
+      type: "agent_session",
       deviceId: randomUUID(),
       name: "private-build",
     } as const;

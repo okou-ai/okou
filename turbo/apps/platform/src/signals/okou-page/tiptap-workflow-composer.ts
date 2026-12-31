@@ -1433,7 +1433,7 @@ function composerLeafText(node: ProseMirrorNode): string {
     return artifactMentionText(node);
   }
   if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
-    return "@Agent";
+    return `@${String(node.attrs.name)}`;
   }
   if (node.type.name === DEVICE_MENTION_NODE_NAME) {
     return `@${String(node.attrs.nameSnapshot)}`;
@@ -2779,7 +2779,7 @@ function suggestionNode(row: ComposerChatThreadSuggestion): JSONContent {
     case "local_agent": {
       return {
         type: LOCAL_AGENT_MENTION_NODE_NAME,
-        attrs: { deviceId: row.deviceId, name: row.name },
+        attrs: { deviceId: row.deviceId, name: row.title },
       };
     }
     case "remote_device": {
@@ -3092,7 +3092,7 @@ function createInsertUserMessageCommand(editor: Editor, draft: DraftSignals) {
         part.type === "chat_thread" ||
         part.type === "artifact" ||
         part.type === "workspace_file" ||
-        part.type === "local_agent" ||
+        part.type === "agent_session" ||
         part.type === "workspace_skill" ||
         part.type === "feedback" ||
         part.type === "template"

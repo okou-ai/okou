@@ -51,7 +51,7 @@ import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import type { DesktopComputer } from "../../../lib/desktop-chat.ts";
@@ -202,14 +202,11 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
     },
   );
   context.mocks.api(
-    builtinConnectorOauthStartContract.start,
+    chatActionsContract.decide,
     ({ body, request, respond }) => {
       expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
-      expect(body).toMatchObject({
-        account,
-        completion: { mode: "web", confirmationId: attemptId },
-      });
-      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+      expect(body).toStrictEqual({ choice: "open" });
+      return respond(202, { url: authorizationUrl });
     },
   );
   context.mocks.api(
@@ -264,14 +261,11 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
       },
     });
   });
-  context.mocks.api(
-    builtinConnectorOauthStartContract.start,
-    ({ request, respond }) => {
-      starts++;
-      expect(request.credentials).toBe("include");
-      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
-    },
-  );
+  context.mocks.api(chatActionsContract.decide, ({ request, respond }) => {
+    starts++;
+    expect(request.credentials).toBe("include");
+    return respond(202, { url: authorizationUrl });
+  });
   await setupPage({
     context,
     path: mockAuthorization(context, attemptId),
