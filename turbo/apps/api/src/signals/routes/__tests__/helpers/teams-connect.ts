@@ -47,12 +47,11 @@ export interface TeamsConnectFixture {
 
 export function setupTeamsConnectTestEnv(
   appUrl = "https://app.okou.test",
-  apiBackendUrl = "https://api.okou.test",
 ): void {
   mockEnv("MICROSOFT_TEAMS_BOT_APP_ID", BOT_APP_ID);
   mockEnv("MICROSOFT_TEAMS_APP_TENANT_ID", TEAMS_APP_TENANT_ID);
   mockEnv("APP_URL", appUrl);
-  mockEnv("OKOU_API_BACKEND_URL", apiBackendUrl);
+  mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
 }
 
 export function teamsConnectFixture(
