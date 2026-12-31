@@ -21,13 +21,13 @@ type SharedNewYearSlug = "fireworks" | "train" | "together";
 
 export type HolidaySeason = "christmas" | "newYear";
 
-export interface HolidaySiteCopy {
+interface HolidaySiteCopy {
   readonly title: string;
   readonly description: string;
   readonly sample: string;
 }
 
-export interface HolidayWebsiteCopy {
+interface HolidayWebsiteCopy {
   readonly christmas: string;
   readonly newYear: string;
   readonly newYearSites: Record<NewYearSiteId, HolidaySiteCopy>;

@@ -227,7 +227,7 @@ const COMPOSER_CONTROL_FOCUS_CLASS =
  * `card` embeds the composer in a card row: the caret starts on the quote's left
  * edge, and a quote reserves one line for its note instead of a 96px field.
  */
-export type ComposerLayout = "default" | "home" | "card";
+type ComposerLayout = "default" | "home" | "card";
 
 interface ChatComposerProps {
   readonly signals: ComposerSignals;

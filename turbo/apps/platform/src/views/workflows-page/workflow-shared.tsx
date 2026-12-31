@@ -92,7 +92,7 @@ export interface ScheduleLabelFormat {
   readonly weekday: Intl.DateTimeFormat;
 }
 
-export interface WorkflowSelectItem<T extends string = string> {
+interface WorkflowSelectItem<T extends string = string> {
   readonly value: T;
   readonly label: string;
   readonly description?: string;
@@ -280,9 +280,7 @@ function parseCronNumber(
     : null;
 }
 
-export function parseCronDayOfWeekList(
-  value: string,
-): readonly number[] | null {
+function parseCronDayOfWeekList(value: string): readonly number[] | null {
   const days: number[] = [];
   for (const part of value.split(",")) {
     const [startRaw, endRaw] = part.split("-");
@@ -329,7 +327,7 @@ function shiftCronDays(
   });
 }
 
-export function formatCronDayOfWeekList(days: readonly number[]): string {
+function formatCronDayOfWeekList(days: readonly number[]): string {
   const sorted = [...new Set(days)].sort((a, b) => {
     return a - b;
   });
@@ -573,7 +571,7 @@ export function githubAutomationFilterValueLabel(
 
 type GmailMatchRules = NonNullable<GmailNewMessageEventConfig["match"]>;
 type GmailTextMatcher = NonNullable<GmailMatchRules["from"]>;
-export type GmailTextField = "from" | "subject" | "body" | "to" | "cc";
+type GmailTextField = "from" | "subject" | "body" | "to" | "cc";
 
 export const GMAIL_TEXT_FIELD_NAMES: readonly GmailTextField[] = [
   "from",

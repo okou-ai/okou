@@ -11,7 +11,7 @@ import {
 
 export const AVATAR_SVG_PREFIX = "svg:";
 
-export type AvatarSvgConfig = AvatarComposerConfig;
+type AvatarSvgConfig = AvatarComposerConfig;
 
 export interface LegacyAvatarSvgConfig {
   rotation: number;

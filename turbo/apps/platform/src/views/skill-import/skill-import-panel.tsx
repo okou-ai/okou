@@ -348,7 +348,7 @@ export function SkillImportStatus({ count }: { readonly count: number }) {
 }
 
 /** Whether the full prompt is shown under the copy step. */
-export interface SkillImportPromptToggle {
+interface SkillImportPromptToggle {
   readonly shown: boolean;
   readonly setShown: (shown: boolean) => void;
 }

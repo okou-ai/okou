@@ -43,7 +43,7 @@ export function ComputerPresenceBadge({
   );
 }
 
-export function ComputerSharingLabel({
+function ComputerSharingLabel({
   sharing,
 }: {
   readonly sharing: ComputerSharing | null | undefined;

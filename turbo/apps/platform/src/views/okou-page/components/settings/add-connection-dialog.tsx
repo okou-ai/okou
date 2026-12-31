@@ -89,9 +89,7 @@ import { MercuryDisclosure } from "./mercury-disclosure.tsx";
 // Connected status text helper
 // ---------------------------------------------------------------------------
 
-export function connectedStatusText(
-  item: PlatformConnectorCatalogStatusItem,
-): string {
+function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
   const connectionStatus = builtinConnectorCurrentConnectionStatus(item);
   const reconnectReason = item.connection?.reconnectReason;
   if (
