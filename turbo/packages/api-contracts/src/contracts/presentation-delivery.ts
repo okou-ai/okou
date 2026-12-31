@@ -7,14 +7,8 @@ import {
   type infer as zInfer,
 } from "zod";
 
-export const PRESENTATION_DELIVERY_ACTIONS = [
-  "animation",
-  "notes",
-  "video",
-] as const;
-export const presentationDeliveryActionSchema = zEnum(
-  PRESENTATION_DELIVERY_ACTIONS,
-);
+const PRESENTATION_DELIVERY_ACTIONS = ["animation", "notes", "video"] as const;
+const presentationDeliveryActionSchema = zEnum(PRESENTATION_DELIVERY_ACTIONS);
 
 export type PresentationDeliveryAction = zInfer<
   typeof presentationDeliveryActionSchema

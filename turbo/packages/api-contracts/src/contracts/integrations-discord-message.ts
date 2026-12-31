@@ -35,7 +35,7 @@ export const sendDiscordMessageBodySchema = object({
   return (body.channelId === undefined) !== (body.userId === undefined);
 }, "Provide exactly one of channelId or userId");
 
-export const discordSentMessageSchema = object({
+const discordSentMessageSchema = object({
   id: discordSnowflakeSchema,
   channelId: discordSnowflakeSchema,
   url: url(),

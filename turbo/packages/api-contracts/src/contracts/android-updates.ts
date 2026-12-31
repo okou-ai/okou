@@ -3,7 +3,7 @@ import { androidVersionSchema } from "../validators/android-version";
 import { apiErrorSchema } from "./api-error";
 import { initContract } from "./trpc-contract";
 
-export const androidReleaseSchema = object({
+const androidReleaseSchema = object({
   version: androidVersionSchema,
   minimumSdk: number().int().min(24).max(10_000),
   size: number().int().positive().max(2_147_483_647),
@@ -15,7 +15,7 @@ export const androidReleaseManifestSchema = object({
   schemaVersion: literal(1),
   release: androidReleaseSchema,
 });
-export const androidUpdatesResponseSchema = object({
+const androidUpdatesResponseSchema = object({
   minimumSupportedVersion: androidVersionSchema.nullable(),
   release: androidReleaseSchema,
 });

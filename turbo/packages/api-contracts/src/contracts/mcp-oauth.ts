@@ -4,7 +4,7 @@ import { initContract } from "./base";
 
 const c = initContract();
 
-export const okouMcpOAuthClientMetadataSchema = object({
+const okouMcpOAuthClientMetadataSchema = object({
   client_id: url(),
   client_name: literal("Okou"),
   client_uri: url(),

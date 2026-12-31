@@ -5,7 +5,7 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-export const orgLogoResponseSchema = object({
+const orgLogoResponseSchema = object({
   logoUrl: string().nullable(),
   hasImage: boolean(),
 });

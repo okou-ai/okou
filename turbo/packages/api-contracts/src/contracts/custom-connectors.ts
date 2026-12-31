@@ -124,7 +124,7 @@ const customConnectorPermissionSchema = object({
   description: string().optional(),
 });
 
-export const customConnectorPermissionBundleSchema = object({
+const customConnectorPermissionBundleSchema = object({
   ref: customConnectorPermissionBundleRefSchema,
   permissions: array(customConnectorPermissionSchema),
   defaultPolicies: record(string(), zEnum(["allow", "deny", "ask"])),
@@ -345,7 +345,7 @@ export const customConnectorMcpUpdateBodySchema =
       validateCustomConnectorAuthWrite(value, context, "mcp");
     });
 
-export const updateCustomConnectorBodySchema = union([
+const updateCustomConnectorBodySchema = union([
   customConnectorMcpUpdateBodySchema,
   customConnectorHttpUpdateBodySchema,
 ]);
@@ -358,12 +358,12 @@ export type UpdateCustomConnectorBody = zInfer<
   typeof updateCustomConnectorBodySchema
 >;
 
-export const startCustomConnectorOAuth2BodySchema = object({
+const startCustomConnectorOAuth2BodySchema = object({
   account: connectorAccountMutationIntentSchema,
   completion: connectorOAuthBindingRequestSchema.optional(),
 }).strict();
 
-export const customConnectorValueInputSchema = object({
+const customConnectorValueInputSchema = object({
   key: string().min(1).max(64),
   kind: customConnectorFieldKindSchema,
   value: string().min(1),
@@ -372,7 +372,7 @@ export type CustomConnectorValueInput = zInfer<
   typeof customConnectorValueInputSchema
 >;
 
-export const setCustomConnectorValuesBodySchema = object({
+const setCustomConnectorValuesBodySchema = object({
   values: array(customConnectorValueInputSchema),
   account: connectorAccountMutationIntentSchema,
 });
@@ -380,7 +380,7 @@ export type SetCustomConnectorValuesBody = zInfer<
   typeof setCustomConnectorValuesBodySchema
 >;
 
-export const customConnectorProposalSchema = object({
+const customConnectorProposalSchema = object({
   networkBinding: zNever().optional(),
   operation: zEnum(["create", "update"]),
   connectorId: uuid().optional(),
@@ -395,7 +395,7 @@ export type CustomConnectorProposal = zInfer<
   typeof customConnectorProposalSchema
 >;
 
-export const saveCustomConnectorProposalBodySchema = object({
+const saveCustomConnectorProposalBodySchema = object({
   proposal: customConnectorProposalSchema,
   values: array(customConnectorValueInputSchema),
 });

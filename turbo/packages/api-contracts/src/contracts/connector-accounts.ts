@@ -85,13 +85,10 @@ const connectorAccountInspectionUnavailableSchema = object({
   target: connectorAccountTargetSchema,
 }).strict();
 
-export const connectorAccountInspectionResultSchema = discriminatedUnion(
-  "kind",
-  [
-    connectorAccountInspectionAvailableSchema,
-    connectorAccountInspectionUnavailableSchema,
-  ],
-);
+const connectorAccountInspectionResultSchema = discriminatedUnion("kind", [
+  connectorAccountInspectionAvailableSchema,
+  connectorAccountInspectionUnavailableSchema,
+]);
 
 export const connectorAccountMutationIntentSchema = discriminatedUnion(
   "intent",

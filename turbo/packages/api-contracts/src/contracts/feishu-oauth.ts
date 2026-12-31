@@ -6,7 +6,7 @@ const c = initContract();
 
 const jsonErrorSchema = object({ error: string() });
 
-export const feishuOauthConnectQuerySchema = object({
+const feishuOauthConnectQuerySchema = object({
   state: string().optional(),
 });
 

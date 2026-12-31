@@ -57,7 +57,7 @@ export function dataRouterRequest(
  * Shared control metadata only. Router owns tool names, schemas, family IDs
  * and their display text; Okou treats every family as an opaque string.
  */
-export const dataRouterToolSchema = object({
+const dataRouterToolSchema = object({
   name: string().min(1),
   title: string().optional(),
   description: string().optional(),
@@ -80,7 +80,7 @@ export const dataRouterToolSchema = object({
 }).catchall(zUnknown());
 
 /** Router-provided display text for one family, keyed by locale. */
-export const dataRouterFamilySchema = object({
+const dataRouterFamilySchema = object({
   id: string().min(1),
   title: record(string(), string()),
   description: record(string(), string()),

@@ -13,12 +13,12 @@ import { usageRecordRangeSchema } from "./usage-record";
 
 const c = initContract();
 
-export const usageSubscriptionTokenGranularitySchema = zEnum(["hour", "day"]);
+const usageSubscriptionTokenGranularitySchema = zEnum(["hour", "day"]);
 export type UsageSubscriptionTokenGranularity = zInfer<
   typeof usageSubscriptionTokenGranularitySchema
 >;
 
-export const usageSubscriptionTokenTotalsSchema = object({
+const usageSubscriptionTokenTotalsSchema = object({
   totalTokens: number(),
   inputTokens: number(),
   outputTokens: number(),
@@ -27,7 +27,7 @@ export const usageSubscriptionTokenTotalsSchema = object({
   requests: number(),
 });
 
-export const usageSubscriptionTokenModelSummarySchema = object({
+const usageSubscriptionTokenModelSummarySchema = object({
   modelKey: string(),
   label: string(),
   totalTokens: number(),
@@ -41,7 +41,7 @@ export type UsageSubscriptionTokenModelSummary = zInfer<
   typeof usageSubscriptionTokenModelSummarySchema
 >;
 
-export const usageSubscriptionTokenBucketModelSchema = object({
+const usageSubscriptionTokenBucketModelSchema = object({
   modelKey: string(),
   totalTokens: number(),
   inputTokens: number(),
@@ -54,7 +54,7 @@ export type UsageSubscriptionTokenBucketModel = zInfer<
   typeof usageSubscriptionTokenBucketModelSchema
 >;
 
-export const usageSubscriptionTokenBucketSchema = object({
+const usageSubscriptionTokenBucketSchema = object({
   bucketStart: string(),
   bucketKey: string(),
   label: string(),
@@ -66,7 +66,7 @@ export type UsageSubscriptionTokenBucket = zInfer<
   typeof usageSubscriptionTokenBucketSchema
 >;
 
-export const usageSubscriptionTokensResponseSchema = object({
+const usageSubscriptionTokensResponseSchema = object({
   period: object({
     start: string(),
     end: string(),

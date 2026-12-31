@@ -48,7 +48,7 @@ const userTemplatePreviewAssetSchema = object({
   expiresAt: iso.datetime(),
 });
 
-export const MAX_USER_TEMPLATE_PAGES = 100;
+const MAX_USER_TEMPLATE_PAGES = 100;
 const MAX_USER_TEMPLATE_EXAMPLES = 12;
 export const MAX_USER_TEMPLATE_SOURCE_BYTES = 100 * 1024 * 1024;
 export const MAX_USER_TEMPLATE_PAGE_BYTES = 25 * 1024 * 1024;

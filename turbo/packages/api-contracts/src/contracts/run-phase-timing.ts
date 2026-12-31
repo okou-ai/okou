@@ -22,7 +22,7 @@ export const runGenerationKindSchema = zEnum([
   "other",
 ]);
 
-export const runPhaseMarkSchema = discriminatedUnion("phase", [
+const runPhaseMarkSchema = discriminatedUnion("phase", [
   object({ phase: literal("research-start") }).strict(),
   object({
     phase: literal("generation-start"),

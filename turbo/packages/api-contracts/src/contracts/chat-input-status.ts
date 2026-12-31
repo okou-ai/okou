@@ -30,7 +30,7 @@ const observationShape = {
   replacement: eventCoordinateSchema.nullable(),
 };
 
-export const chatInputStatusResponseSchema = discriminatedUnion("status", [
+const chatInputStatusResponseSchema = discriminatedUnion("status", [
   object({
     ...observationShape,
     status: literal("consumed"),

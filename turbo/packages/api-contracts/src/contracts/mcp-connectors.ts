@@ -46,7 +46,7 @@ import { connectorSlugSchema } from "./connector-identity";
 const c = initContract();
 
 const serverId = string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
-export const mcpConnectorSchema = object({
+const mcpConnectorSchema = object({
   server: serverId.optional(),
   // A CLI hint for routing and approvals. The Firewall checks the actual request.
   toolPermissions: object({
@@ -208,11 +208,11 @@ const errors = {
   409: apiErrorSchema,
   500: apiErrorSchema,
 } as const;
-export const mcpConnectorListResponseSchema = object({
+const mcpConnectorListResponseSchema = object({
   connectors: array(mcpConnectorSchema),
 });
 
-export const mcpOAuthScopeTokenSchema = string()
+const mcpOAuthScopeTokenSchema = string()
   .min(1)
   .max(256)
   .regex(/^[\x21\x23-\x5b\x5d-\x7e]+$/u);
@@ -224,7 +224,7 @@ export const mcpOAuthScopeListSchema = array(mcpOAuthScopeTokenSchema)
     return new Set(scopes).size === scopes.length;
   }, "MCP OAuth scopes must be unique");
 
-export const mcpConnectorOAuthReauthorizationRequestSchema = object({
+const mcpConnectorOAuthReauthorizationRequestSchema = object({
   target: connectorAccountTargetSchema,
   scopes: mcpOAuthScopeListSchema,
 });

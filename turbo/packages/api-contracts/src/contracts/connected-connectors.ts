@@ -14,14 +14,14 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-export const builtinConnectorBriefSchema = object({
+const builtinConnectorBriefSchema = object({
   slug: connectorSlugSchema,
   label: string(),
   icon: publicConnectorCatalogIconSchema,
   hasPermissions: boolean(),
 });
 
-export const customConnectorBriefSchema = object({
+const customConnectorBriefSchema = object({
   id: uuid(),
   slug: string(),
   displayName: string(),
@@ -32,7 +32,7 @@ export const customConnectorBriefSchema = object({
 export type BuiltinConnectorBrief = zInfer<typeof builtinConnectorBriefSchema>;
 
 // Saved accounts provide directory visibility, not execution authorization.
-export const connectedConnectorsSchema = object({
+const connectedConnectorsSchema = object({
   builtinConnectors: array(builtinConnectorBriefSchema),
   customConnectors: array(customConnectorBriefSchema),
 });

@@ -204,25 +204,22 @@ export const connectorRuntimeTargetSchema = discriminatedUnion("kind", [
   connectorRuntimeCustomTargetSchema,
 ]);
 
-export const connectorRuntimeCustomTargetRegistrationSchema =
+const connectorRuntimeCustomTargetRegistrationSchema =
   connectorRuntimeCustomTargetSchema.extend({
     baseUrlVars: record(string(), string()),
     sourceId: uuid().optional(),
   });
 
-export const connectorRuntimeBuiltinTargetRegistrationSchema =
+const connectorRuntimeBuiltinTargetRegistrationSchema =
   connectorRuntimeBuiltinTargetSchema.extend({
     baseUrlVars: record(string(), string()).optional(),
     sourceId: uuid().optional(),
   });
 
-export const connectorRuntimeTargetRegistrationSchema = discriminatedUnion(
-  "kind",
-  [
-    connectorRuntimeBuiltinTargetRegistrationSchema,
-    connectorRuntimeCustomTargetRegistrationSchema,
-  ],
-);
+const connectorRuntimeTargetRegistrationSchema = discriminatedUnion("kind", [
+  connectorRuntimeBuiltinTargetRegistrationSchema,
+  connectorRuntimeCustomTargetRegistrationSchema,
+]);
 
 export function connectorRuntimeTargetKey(
   target:
@@ -266,16 +263,16 @@ const connectorRuntimeSyncTargetsSchema = connectorRuntimeTargetsSchema
   .min(1)
   .max(CONNECTOR_RUNTIME_SYNC_TARGETS_MAX);
 
-export const connectorRuntimeCustomUnresolvedReasonSchema = zEnum([
+const connectorRuntimeCustomUnresolvedReasonSchema = zEnum([
   "permission-bundle-unavailable",
   "runtime-configuration-unavailable",
 ]);
 
-export const connectorRuntimeBuiltinAbsentReasonSchema = literal(
+const connectorRuntimeBuiltinAbsentReasonSchema = literal(
   "connector-unavailable",
 );
 
-export const connectorRuntimeCustomAbsentReasonSchema = literal(
+const connectorRuntimeCustomAbsentReasonSchema = literal(
   "connector-unavailable",
 );
 
@@ -284,12 +281,12 @@ const connectorRuntimeResultBaseSchema = object({
 });
 
 // Explicit account replacement; ordinary policy refreshes omit this binding.
-export const connectorRuntimeAccountBindingSchema = object({
+const connectorRuntimeAccountBindingSchema = object({
   connectionId: uuid(),
   baseUrlVars: record(string(), string()),
 });
 
-export const connectorRuntimeBuiltinAvailableResultSchema =
+const connectorRuntimeBuiltinAvailableResultSchema =
   connectorRuntimeResultBaseSchema.extend({
     target: connectorRuntimeBuiltinTargetSchema,
     state: literal("available"),
@@ -297,21 +294,21 @@ export const connectorRuntimeBuiltinAvailableResultSchema =
     accountBinding: connectorRuntimeAccountBindingSchema.optional(),
   });
 
-export const connectorRuntimeBuiltinUnresolvedResultSchema =
+const connectorRuntimeBuiltinUnresolvedResultSchema =
   connectorRuntimeResultBaseSchema.extend({
     target: connectorRuntimeBuiltinTargetSchema,
     state: literal("unresolved"),
     reason: literal("connector-unavailable"),
   });
 
-export const connectorRuntimeBuiltinAbsentResultSchema =
+const connectorRuntimeBuiltinAbsentResultSchema =
   connectorRuntimeResultBaseSchema.extend({
     target: connectorRuntimeBuiltinTargetSchema,
     state: literal("absent"),
     reason: connectorRuntimeBuiltinAbsentReasonSchema,
   });
 
-export const connectorRuntimeCustomAvailableResultSchema =
+const connectorRuntimeCustomAvailableResultSchema =
   connectorRuntimeResultBaseSchema.extend({
     target: connectorRuntimeCustomTargetSchema,
     state: literal("available"),
@@ -330,14 +327,14 @@ export const connectorRuntimeCustomAvailableResultSchema =
     accountBinding: connectorRuntimeAccountBindingSchema.optional(),
   });
 
-export const connectorRuntimeCustomUnresolvedResultSchema =
+const connectorRuntimeCustomUnresolvedResultSchema =
   connectorRuntimeResultBaseSchema.extend({
     target: connectorRuntimeCustomTargetSchema,
     state: literal("unresolved"),
     reason: connectorRuntimeCustomUnresolvedReasonSchema,
   });
 
-export const connectorRuntimeCustomAbsentResultSchema =
+const connectorRuntimeCustomAbsentResultSchema =
   connectorRuntimeResultBaseSchema.extend({
     target: connectorRuntimeCustomTargetSchema,
     state: literal("absent"),
@@ -371,7 +368,7 @@ const runnerBuiltinFirewallCatalogResponseSchema = object({
  */
 export const DEFAULT_PROFILE = "vm0/default";
 
-export const heldSandboxStateSchema = object({
+const heldSandboxStateSchema = object({
   reuseKey: string(),
   lastCompletedAt: iso.datetime({ offset: true }),
   reusableSandbox: object({
@@ -380,7 +377,7 @@ export const heldSandboxStateSchema = object({
   }),
 });
 
-export const activeReuseProducerSchema = object({
+const activeReuseProducerSchema = object({
   runId: uuid(),
   reuseKey: string(),
   profile: string(),
@@ -430,7 +427,7 @@ const startupInputsSchema = object({
   contentBundles: executionContentBundlesSchema,
 });
 
-export const secretConnectorMetadataSchema = object({
+const secretConnectorMetadataSchema = object({
   sourceType: zEnum(["connector", "model-provider", "platform-secret"]),
   sourceUserId: string().optional(),
   // Exact credential owner for sources that support multiple credentials.

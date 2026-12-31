@@ -26,7 +26,7 @@ export const eventSequenceNumberSchema = number()
 /**
  * All valid run status values
  */
-export const ALL_RUN_STATUSES = [
+const ALL_RUN_STATUSES = [
   "queued",
   "pending",
   "running",

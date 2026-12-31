@@ -57,7 +57,7 @@ const modelCatalogRouteSchema = object({
   piRuntimeCapable: boolean().optional(),
 });
 
-export const modelCatalogResponseSchema = object({
+const modelCatalogResponseSchema = object({
   models: array(modelCatalogModelSchema),
   routes: array(modelCatalogRouteSchema),
   /** The model every organization uses without a thread or member choice. */

@@ -19,7 +19,7 @@ const imageModelPreferenceInputSchema = zEnum([
   ...imageModelIdSchema.options,
 ]);
 
-export const userModelPreferenceResponseSchema = object({
+const userModelPreferenceResponseSchema = object({
   selectedModel: runModelIdSchema.nullable(),
   serviceTier: defaultServiceTierSchema,
   modelSettings: modelSettingsSchema.default({}),
@@ -31,7 +31,7 @@ export type UserModelPreferenceResponse = zInfer<
   typeof userModelPreferenceResponseSchema
 >;
 
-export const updateUserModelPreferenceRequestSchema = object({
+const updateUserModelPreferenceRequestSchema = object({
   selectedModel: runModelIdSchema.nullable(),
   serviceTier: defaultServiceTierSchema,
   /** Patch only the named model; omitted preserves every stored model setting. */

@@ -6,12 +6,12 @@
  * Keys are canonical ChatGPT subscription model ids; unknown models have no
  * multipliers.
  */
-export interface ModelFastServiceTierOptions {
+interface ModelFastServiceTierOptions {
   /** ChatGPT plan usage relative to Standard on a ChatGPT subscription. */
   readonly chatGptUsageMultiplier: number;
 }
 
-export interface ModelRunOptions {
+interface ModelRunOptions {
   /** Present only for models that support the Fast service tier. */
   readonly fast?: ModelFastServiceTierOptions;
 }

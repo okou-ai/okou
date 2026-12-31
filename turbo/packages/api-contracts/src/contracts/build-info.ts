@@ -4,11 +4,11 @@ import { initContract } from "./trpc-contract";
 
 const c = initContract();
 
-export const buildCommitShaSchema = string()
+const buildCommitShaSchema = string()
   .regex(/^[0-9a-f]{40}$/u)
   .nullable();
 
-export const buildVersionSchema = string().min(1).nullable().optional();
+const buildVersionSchema = string().min(1).nullable().optional();
 
 export const buildInfoResponseSchema = object({
   commitSha: buildCommitShaSchema,
@@ -26,7 +26,7 @@ export const buildInfoContract = c.router({
   },
 });
 
-export type BuildInfoResponse = zInfer<typeof buildInfoResponseSchema>;
+type BuildInfoResponse = zInfer<typeof buildInfoResponseSchema>;
 export type BuildInfoRouteResponse = {
   readonly status: 200;
   readonly body: BuildInfoResponse;

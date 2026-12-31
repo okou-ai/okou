@@ -32,7 +32,7 @@ export const discordGatewayEnvelopeSchema = strictObject({
   payload: record(string(), zUnknown()),
 });
 
-export const discordGatewayHeadersSchema = object({
+const discordGatewayHeadersSchema = object({
   // Optional here so the handler classifies absent credentials as 401.
   [DISCORD_GATEWAY_TIMESTAMP_HEADER]: string().optional(),
   [DISCORD_GATEWAY_SIGNATURE_HEADER]: string().optional(),

@@ -6,7 +6,7 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-export const computerUseHostBriefSchema = computerUseHostSchema
+const computerUseHostBriefSchema = computerUseHostSchema
   .pick({
     id: true,
     hostName: true,
@@ -22,7 +22,7 @@ const remoteHostDefaultSchema = object({
   defaultEnabled: boolean(),
 }).strict();
 
-export const remotesOverviewSchema = object({
+const remotesOverviewSchema = object({
   // Computer Use is a resource list only; selection belongs to a thread.
   computerUseHosts: array(computerUseHostBriefSchema),
   // Entitlement availability, not a reservation or a provider health check.

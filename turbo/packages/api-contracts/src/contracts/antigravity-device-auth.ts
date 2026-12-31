@@ -15,7 +15,7 @@ import { modelProviderResponseSchema } from "./model-providers";
 
 const c = initContract();
 
-export const antigravityDeviceAuthModeSchema = zEnum(["add", "reconnect"]);
+const antigravityDeviceAuthModeSchema = zEnum(["add", "reconnect"]);
 
 const antigravityDeviceAuthStartResponseSchema = object({
   sessionToken: string(),
