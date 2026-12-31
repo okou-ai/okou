@@ -4195,12 +4195,10 @@
         "slackInstalled": "Slack installed successfully",
         "slackPermissionsUpdated": "Permissions updated",
         "slackUninstalled": "Slack workspace uninstalled",
-        "slackUpdated": "Slack updated",
         "teamsConnected": "Microsoft Teams connected successfully",
         "teamsDisconnected": "Disconnected from Microsoft Teams",
         "teamsInstalled": "Microsoft Teams installed successfully",
         "teamsUninstalled": "Microsoft Teams integration uninstalled",
-        "teamsUpdated": "Microsoft Teams updated",
         "telegramDisconnected": "Telegram account disconnected"
       },
       "works": {

@@ -217,9 +217,6 @@ const startConnectorDirectory$ = command(
       signal.throwIfAborted();
       if (result.status !== 200) {
         set(retireConnectorDirectory$);
-        if (result.status !== 404) {
-          signal.throwIfAborted();
-        }
         return undefined;
       }
       const next = await cache.save(base, result.body);

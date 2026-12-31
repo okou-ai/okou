@@ -4234,12 +4234,10 @@
         "slackInstalled": "Slack installé avec succès",
         "slackPermissionsUpdated": "Autorisations mises à jour",
         "slackUninstalled": "Espace de travail Slack désinstallé",
-        "slackUpdated": "Slack mis à jour",
         "teamsConnected": "Microsoft Teams connecté avec succès",
         "teamsDisconnected": "Déconnecté de Microsoft Teams",
         "teamsInstalled": "Microsoft Teams installé avec succès",
         "teamsUninstalled": "Intégration Microsoft Teams désinstallée",
-        "teamsUpdated": "Microsoft Teams mis à jour",
         "telegramDisconnected": "Compte Telegram déconnecté"
       },
       "works": {

@@ -512,8 +512,7 @@ const sendNewThreadMessage$ = command(
       clientEventId,
       prepared,
       modelSelection: resolvedModelSelection,
-      realAgentInPreviewEnabled:
-        features[FeatureSwitchKey.RealAgentInPreview] ?? false,
+      realAgentInPreviewEnabled: features[FeatureSwitchKey.RealAgentInPreview],
       userMessage: annotatedUserMessage,
       forward: request.forward,
     });

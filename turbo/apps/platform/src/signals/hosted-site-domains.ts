@@ -325,11 +325,11 @@ function createDomainNavigation(
         set(selectedDomainId$, null);
         return;
       }
-      const selected = settings?.domains.find((domain) => {
+      const selected = settings.domains.find((domain) => {
         return domain.id === get(selectedDomainId$) && domain.ready;
       });
       set(selectedDomainId$, selected?.id ?? null);
-      if (settings?.allowed && settings.domains.length === 0) {
+      if (settings.domains.length === 0) {
         set(managedDomainId$, null);
         set(hostname$, "");
         set(open$, true);

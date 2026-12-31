@@ -298,7 +298,7 @@ function createAttachmentPreviews(
       ) {
         return null;
       }
-      const attachments = draft?.version === 3 ? draft.attachments : [];
+      const attachments = draft.attachments;
       const attachmentPartIds = new Set(
         attachments.flatMap((attachment) => {
           return attachment.partId ? [attachment.partId] : [];
@@ -306,7 +306,7 @@ function createAttachmentPreviews(
       );
       const partIds = Array.from(
         new Set([
-          ...(draft?.inlineImages ?? []).map((image) => {
+          ...(draft.inlineImages ?? []).map((image) => {
             return image.partId;
           }),
           ...attachmentPartIds,
@@ -361,7 +361,7 @@ function createAttachmentPreviews(
             text$: partId ? textByPartId.get(partId) : undefined,
           };
         }),
-        inlineImages: (draft?.inlineImages ?? []).map((image) => {
+        inlineImages: (draft.inlineImages ?? []).map((image) => {
           return { image, url: urlByPartId.get(image.partId) ?? null };
         }),
       };

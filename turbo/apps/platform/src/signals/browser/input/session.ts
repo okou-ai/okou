@@ -624,23 +624,7 @@ function createSessionReadiness(
         : null;
     },
   );
-  const checkOwner$ = command(({ get, set }, owner: InputOwner) => {
-    if (!get(accepting$) || !set(lifecycle.owns$, owner)) {
-      throw new DOMException("Input cancelled", "AbortError");
-    }
-  });
-  const awaitOwnerCompletion$ = command(
-    async ({ set }, owner: InputOwner, signal: AbortSignal): Promise<void> => {
-      set(checkOwner$, owner);
-      await set(queue.completion$, owner);
-      signal.throwIfAborted();
-      set(checkOwner$, owner);
-    },
-  );
-  const completion$ = command(({ set }, owner: InputOwner): Promise<void> => {
-    return set(awaitOwnerCompletion$, owner, graph.client.signal);
-  });
-  return { start$, focus$, blur$, completion$ };
+  return { start$, focus$, blur$ };
 }
 
 function createSessionFrameObservation(graph: SessionActions) {

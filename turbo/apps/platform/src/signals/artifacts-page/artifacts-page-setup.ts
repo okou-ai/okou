@@ -1,4 +1,3 @@
-import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
@@ -9,8 +8,6 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { artifactFavoritesEnabled$ } from "../artifact-favorites.ts";
-import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { closeLightboxImmediately$ } from "../okou-page/attachment-chips.ts";
 import { historyState$, searchParams$ } from "../route.ts";
 import {
@@ -18,7 +15,6 @@ import {
   cancelArtifactCatalogQuery$,
   initializeArtifactCatalogQueryFromRoute$,
   loadThroughArtifactCatalog$,
-  reloadArtifactCatalog$,
 } from "./artifact-catalog-signals.ts";
 
 import { libraryArtifactId$ } from "./artifact-location.ts";
@@ -50,18 +46,6 @@ export const setupArtifactsPage$ = command(
       favoritesEnabled,
       signal,
     );
-    // The Library spans all chats, so every member artifact change affects its list.
-    if (!get(workspaceModeEnabled$)) {
-      set(
-        setAblyInvalidationLoop$,
-        {
-          scope: "member",
-          topic: artifactChangedTopic,
-          invalidations: [reloadArtifactCatalog$],
-        },
-        signal,
-      );
-    }
     if (!artifactId) {
       set(closeLightboxImmediately$);
     }

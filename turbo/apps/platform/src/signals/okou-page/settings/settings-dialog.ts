@@ -471,13 +471,8 @@ export const dismissBillingPlans$ = command(({ get, set }) => {
   set(setBillingSubPage$, false);
 });
 
-const setSettingsDialogOpen$ = command(
-  async ({ get, set }, open: boolean, source: AbortSignal) => {
-    if (!open) {
-      set(closeSettingsModal$);
-      return;
-    }
-
+const openSettingsDialog$ = command(
+  async ({ get, set }, source: AbortSignal) => {
     // Settings navigates the page even when opened from a persistent sidebar.
     source.throwIfAborted();
     const pageSignal = set(pageRouter.readSignal$) ?? source;
@@ -543,7 +538,7 @@ const setSettingsDialogOpen$ = command(
 export const openSettingsBillingPlansDialog$ = command(
   async ({ set }, entry: BillingUpgradeEntry, signal: AbortSignal) => {
     set(openSettingsBillingPlans$, entry);
-    await set(setSettingsDialogOpen$, true, signal);
+    await set(openSettingsDialog$, signal);
   },
 );
 
@@ -555,7 +550,7 @@ export const openSettingsDialogAt$ = command(
   async ({ set }, section: SettingsSection, signal: AbortSignal) => {
     set(internalActiveSection$, section);
     set(clearBillingScrollTarget$);
-    await set(setSettingsDialogOpen$, true, signal);
+    await set(openSettingsDialog$, signal);
   },
 );
 
@@ -640,7 +635,7 @@ export const checkUnifiedSettingsParam$ = command(
     } else {
       set(clearBillingScrollTarget$);
     }
-    await set(setSettingsDialogOpen$, true, signal);
+    await set(openSettingsDialog$, signal);
   },
 );
 

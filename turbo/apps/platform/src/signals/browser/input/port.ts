@@ -38,7 +38,6 @@ export interface NativeInputPort {
   readonly editing$: Computed<EditingContext | null>;
   readonly focus$: Command<void, [owner?: InputOwner]>;
   readonly blur$: Command<InputOwner | null, [owner?: InputOwner]>;
-  readonly completion$: Command<Promise<void>, [owner: InputOwner]>;
   readonly pointer$: Command<
     void,
     [
