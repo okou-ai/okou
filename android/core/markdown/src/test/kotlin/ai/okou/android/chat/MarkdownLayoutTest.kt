@@ -264,15 +264,16 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun resizingTheViewportAndExtendingAGalleryKeepDistantGalleriesRecycled() {
+    fun resizingAndUpdatingAPinnedReplyKeepDistantGalleriesRecycled() {
         val lines = (1..40).joinToString("\n\n") { "Line $it" }
-        val blocks =
+        val initial =
             markdownBlocks(
                 "$lines\n\n![Lake](lake)\n\nCaption\n\n![Hill](hill)\n\nTail",
                 inlineImages = true,
             )
+        var blocks by mutableStateOf(initial)
         fun gallery(index: Int, vararg names: String): Pair<String, List<MarkdownMediaSpan>> {
-            val image = (blocks[index] as MarkdownBlock.Paragraph).content.images.single()
+            val image = (initial[index] as MarkdownBlock.Paragraph).content.images.single()
             val items = names.map { MarkdownMediaItem(it, it, it) }
             return index.toString() to listOf(MarkdownMediaSpan(image, image.end, items))
         }
@@ -305,13 +306,16 @@ class MarkdownLayoutTest {
                                         },
                                     ),
                                 measureFromEnd = {
-                                    MarkdownDemand.Viewport(
-                                        height,
-                                        position.firstVisibleItemScrollOffset,
-                                    )
+                                    if (position.firstVisibleItemIndex == 1) MarkdownDemand.Pinned
+                                    else
+                                        MarkdownDemand.Viewport(
+                                            height,
+                                            position.firstVisibleItemScrollOffset,
+                                        )
                                 },
                             )
                         }
+                        item { Spacer(Modifier.height(viewport)) }
                     }
                 }
             }
@@ -333,7 +337,17 @@ class MarkdownLayoutTest {
                 .text
         val before = compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top
         compose.runOnIdle { hill = gallery(42, "Hill", "Peak") }
-        assertEquals(before - 40.dp, compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top)
+        val after = compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top
+        assertEquals(before - 40.dp, after)
+        compose.runOnIdle { assertEquals(compositions, lakeCompositions) }
+
+        // The timeline pins the reply immediately before publishing a streamed parse.
+        compose.runOnIdle {
+            val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
+            position.requestScrollToItem(1, -(reply.offset + reply.size))
+            blocks = initial + markdownBlocks("Next")
+        }
+        assertEquals(after, compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top)
         compose.runOnIdle { assertEquals(compositions, lakeCompositions) }
     }
 

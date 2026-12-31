@@ -291,13 +291,16 @@ internal fun MarkdownLayout(
         // Leave one screen beyond the visible content, including the destination of a fling.
         val limit =
             when (request) {
+                // A stream can publish a new parse while the list holds the old top.
+                // Reuse the measured tail until the list publishes its new offset.
+                MarkdownDemand.Pinned -> heights.tops[heights.skipped]
                 is MarkdownDemand.Top ->
                     heights.tops.last() - request.height * 2 + minOf(0, advance)
                 is MarkdownDemand.Viewport -> {
                     val below = Snapshot.withoutReadObservation { measured.belowViewport(request) }
                     below - request.height + minOf(0, advance)
                 }
-                else -> 0
+                is MarkdownDemand.Full -> 0
             }
         val previous = heights.start(blocks, embeds.media, constraints.maxWidth, request, limit)
         val tops = heights.tops
