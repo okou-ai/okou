@@ -478,12 +478,16 @@ test.each([false, true])(
         expect(choiceTitles(panel)).toStrictEqual(titles);
       });
     }
-    await expectSuggestions(
-      "weekly",
-      rankArtifacts
-        ? ["Weekly brief.md", "Weekly notes.pdf", "Weekly budget.xlsx"]
-        : ["Weekly demo.mp4", "Weekly audio.mp3", "Weekly chart.png"],
-    );
+    const topThree = rankArtifacts
+      ? ["Weekly brief.md", "Weekly notes.pdf", "Weekly budget.xlsx"]
+      : ["Weekly demo.mp4", "Weekly audio.mp3", "Weekly chart.png"];
+    await expectSuggestions("", [
+      "Plan A",
+      "Team plan",
+      "Writing desk",
+      ...topThree,
+    ]);
+    await expectSuggestions("weekly", topThree);
     await expectSuggestions("BRIEF", ["Brief site", "Weekly brief.md"]);
     await expectSuggestions("slides", ["Weekly slides.pptx"]);
     await userEvent.setup({ delay: null }).keyboard("{Enter}");
