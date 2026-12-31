@@ -1217,12 +1217,12 @@ batch per window. Stream listed lengths directly and verify the byte count
 at EOF. When neither the listing nor the descriptor supplies a length,
 measure that one stream in an unlinked private file and reuse it for any
 digest and copy. Coarse or missing timestamps require content comparison
-before a skip. For a write-only destination with a whole-second match,
-Android requests a copy immediately, avoiding a source digest it cannot
-use. Android can upload into a writable local folder with
+before a skip. Android can upload into a writable local folder with
 a pinned directory. Use the existing version at replacement or exclusive
 creation for a new file. Each commit authorizes publication of its files
-and creation of their missing parent directories. At the window's last
+and creation of their missing parent directories. Resolve existing directories
+through SAF. Open newly created children directly under their pinned parent
+without following links, and check their identity on reopen. At the window's last
 commit, verify or create the empty directories closed in that window.
 Preserve unrelated children and set file modification times. A read-only
 file can be skipped on a match. Before
@@ -1338,9 +1338,10 @@ negotiated. Omitted files are skips. The quick check
 skips only when size, whole seconds, and nonzero nanosecond fractions all
 match (assuming accurate timestamps; local version tokens guard against
 concurrent changes on one endpoint only). Matching whole-second stamps
-(`mtimeNs == 0`) require a digest to skip even small files. The sender
-provides one raw 32-byte SHA-256 digest per comparison in order. Closing the
-stream during comparison cancels the scan. If any digests were requested the
+(`mtimeNs == 0`) require a digest to skip even small files. If the receiver
+already knows the destination is write-only, it requests a copy directly.
+The sender provides one raw 32-byte SHA-256 digest per comparison in order.
+Closing the stream during comparison cancels the scan. If any digests were requested the
 receiver replies again with an empty `compare` list and only adds `copy` or
 eligible `reuse` entries for mismatches or unreadable files. An all-skip window
 uses `{"copy":[],"compare":[]}`.

@@ -33,18 +33,27 @@ use crate::node::{
 pub const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
 pub const SHA256: HeaderValue = HeaderValue::from_static("sha256");
 
-/// Reuse an existing local file as a whole-file or block delta basis only when
-/// both endpoints negotiated `Okou-Reuse: sha256`, the destination is writable
-/// and readable, and the adaptive cost gate passes. Only receivers seek in existing data. A sequential
-/// sender can still match the receiver's signatures.
+/// The same destination metadata comes from a native stat or the Android provider.
+#[derive(Clone, Copy, Deserialize)]
+pub struct ExistingFile {
+    #[serde(flatten)]
+    pub version: FileVersion,
+    pub readable: bool,
+    pub writable: bool,
+    #[serde(rename = "singleLink")]
+    pub single_link: bool,
+}
+
 #[cfg(not(target_os = "android"))]
-pub(super) fn can_reuse_basis(source_size: u64, existing: Option<&Stat>) -> bool {
-    let Some(old) = existing else {
-        return false;
-    };
-    old.st_mode & 0o222 != 0
-        && old.st_mode & 0o444 != 0
-        && delta::eligible(source_size, old.st_size as u64)
+impl From<&Stat> for ExistingFile {
+    fn from(meta: &Stat) -> Self {
+        Self {
+            version: FileVersion::from(meta),
+            readable: meta.st_mode & 0o444 != 0,
+            writable: meta.st_mode & 0o222 != 0,
+            single_link: meta.st_nlink == 1,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -119,7 +128,7 @@ impl Stamp {
             .ok_or(Error::BadRequest("Modification time out of range"))
     }
 
-    pub fn plan(self, existing: Option<Self>) -> Plan {
+    fn plan(self, existing: Option<Self>) -> Plan {
         if Some(self) != existing {
             Plan::Copy
         } else {
@@ -127,7 +136,7 @@ impl Stamp {
         }
     }
 
-    pub fn on_match(self) -> Plan {
+    fn on_match(self) -> Plan {
         // Whole seconds cannot distinguish successive edits in one tick.
         if self.mtime_ns == 0 {
             Plan::Compare
@@ -201,6 +210,49 @@ pub enum Plan {
     Compare,
     Reuse,
     Skip,
+}
+
+impl Plan {
+    pub fn for_file(source: Stamp, existing: Option<ExistingFile>, reuse: bool) -> Self {
+        let Some(old) = existing else {
+            return Self::Copy;
+        };
+        match source.plan(Some(Stamp::from(&old.version))) {
+            // A write-only destination cannot use a digest. Avoid a full source scan.
+            Self::Compare if !old.readable => Self::Copy,
+            Self::Copy
+                if reuse && old.readable && delta::eligible(source.size, old.version.size) =>
+            {
+                Self::Reuse
+            }
+            plan => plan,
+        }
+    }
+
+    /// Comparison is only requested for equal sizes. A mismatch rules out whole-file
+    /// reuse, but a readable basis can still supply blocks for a larger file.
+    pub fn after_comparison(
+        size: u64,
+        local: Option<[u8; 32]>,
+        expected: [u8; 32],
+        reuse: bool,
+    ) -> Self {
+        match local {
+            Some(hash) if hash == expected => Self::Skip,
+            Some(_) if reuse && size >= delta::MIN_DELTA_BYTES && delta::eligible(size, size) => {
+                Self::Reuse
+            }
+            _ => Self::Copy,
+        }
+    }
+
+    pub fn needs_digest(self, stamp: Stamp) -> super::Result<bool> {
+        match self {
+            Self::Copy | Self::Reuse => Ok(false),
+            plan if plan == stamp.on_match() => Ok(plan == Self::Compare),
+            _ => Err(Error::BadRequest("Invalid tree comparison")),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

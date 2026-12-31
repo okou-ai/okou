@@ -292,13 +292,7 @@ internal class PhoneFileTransfer(
                 "treeCommit" -> {
                     // Each batch reports its own changes to the native caches.
                     firstChange = null
-                    checkNotNull(treeTarget)
-                        .publish(
-                            request.getValue("copies").jsonArray,
-                            request.getValue("skips").jsonArray,
-                            request.getValue("touches").jsonArray,
-                            request.getValue("last").jsonPrimitive.boolean,
-                        )
+                    checkNotNull(treeTarget).publish(request)
                     reply(200, independentMounts = independentMounts())
                 }
                 "search" -> startSearch(phonePath(request.getValue("path").jsonPrimitive.content))

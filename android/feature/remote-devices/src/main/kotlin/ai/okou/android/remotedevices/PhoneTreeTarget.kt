@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
-/** Names come from the manifest. Only SAF-resolved, pinned local directories can publish. */
+/** Publish under SAF-resolved local directories or their exclusively created children. */
 internal class PhoneTreeTarget(
     private val tree: DocumentTree,
     private val relative: List<String>,
@@ -28,10 +29,12 @@ internal class PhoneTreeTarget(
     private val commit: (() -> Unit) -> Unit,
 ) : AutoCloseable {
     private class Directory(
-        var document: PhoneDocument?,
+        val document: PhoneDocument?,
         val budget: TreeNameBudget = TreeNameBudget(),
+        val createdIn: Pair<Directory, String>? = null,
     ) {
         var identity: Pair<Long, Long>? = null
+        var handle: PhoneDirectory? = null
         var entries: Map<String, PhoneDocument>? = null
         val names = mutableSetOf<String>()
     }
@@ -48,10 +51,8 @@ internal class PhoneTreeTarget(
     private val base = Directory(parentDocument)
     private val stack = ArrayDeque<Directory>()
     private val files = mutableListOf<Target>()
-    private val missing = mutableMapOf<Directory, Pair<Directory, String>>()
     private val empty = mutableListOf<Directory>()
     private var current: Directory? = null
-    private var pinned: PhoneDirectory? = null
     private var large: PhoneUpload? = null
     private var data: ByteArray? = null
     private var first = true
@@ -67,25 +68,43 @@ internal class PhoneTreeTarget(
             if (relative.isEmpty()) base else Directory(root)
         } else null
 
-    private fun pin(dir: Directory): PhoneDirectory {
-        if (dir === current) return checkNotNull(pinned)
-        release()
+    // Keep only the path from the current SAF anchor to the active child. Siblings
+    // share their parent without retaining a descriptor for every directory.
+    private fun pin(dir: Directory, create: Boolean = false): PhoneDirectory {
+        dir.handle?.let {
+            release(dir)
+            return it
+        }
         val handle =
-            tree.localDirectory(checkNotNull(dir.document)) ?: throw FileOperationFailure(501)
+            if (dir.document != null) {
+                release()
+                tree.localDirectory(dir.document) ?: throw FileOperationFailure(501)
+            } else {
+                val (parent, name) = checkNotNull(dir.createdIn)
+                val pinned = pin(parent, create)
+                if (dir.identity == null) {
+                    check(create)
+                    createDirectory(pinned, name)
+                }
+                pinned.pinChild(name)
+            }
         if (dir.identity != null && dir.identity != handle.identity) {
             handle.close()
             throw FileOperationFailure(409, "directory_changed")
         }
         dir.identity = handle.identity
-        pinned = handle
+        dir.handle = handle
         current = dir
         return handle
     }
 
-    private fun release() {
-        current = null
-        pinned?.close()
-        pinned = null
+    private fun release(keep: Directory? = null) {
+        while (current !== keep) {
+            val dir = checkNotNull(current)
+            current = dir.createdIn?.first
+            dir.handle?.close()
+            dir.handle = null
+        }
     }
 
     private fun find(dir: Directory, name: String): PhoneDocument? {
@@ -97,7 +116,7 @@ internal class PhoneTreeTarget(
     }
 
     private fun version(dir: Directory, name: String, doc: PhoneDocument?): JsonObject? {
-        if (dir.document == null) return null
+        if (dir.document == null && dir.identity == null) return null
         val target = File(pin(dir).path, name)
         val stat =
             tree.inspectDestination(doc, target, PhoneMove.Upload(doc != null, null)) ?: return null
@@ -161,9 +180,10 @@ internal class PhoneTreeTarget(
                     if (existing?.directory == false)
                         throw FileOperationFailure(400, "not_directory")
                     val dir =
-                        if (isRoot && rootDirectory != null) rootDirectory
+                        if (existing == null) Directory(null, parent.budget.child(), parent to name)
+                        else if (isRoot && rootDirectory != null) rootDirectory
                         else Directory(existing, parent.budget.child())
-                    if (existing == null) missing[dir] = parent to name else pin(dir)
+                    if (existing != null) pin(dir)
                     stack.addLast(dir)
                 } else {
                     if (existing?.directory == true) throw FileOperationFailure(400, "is_directory")
@@ -192,11 +212,12 @@ internal class PhoneTreeTarget(
     @Synchronized
     fun stage(index: Int) {
         checkActive()
-        val anchor = pin(rootDirectory ?: base)
+        val dir = rootDirectory ?: base
+        val anchor = pin(dir)
         val write = AtomicPhoneWrite(File(anchor.path, files[index].name))
         large = PhoneUpload(anchor, write, PhoneMove.Upload(false, null))
         current = null
-        pinned = null
+        dir.handle = null
     }
 
     @Synchronized
@@ -214,51 +235,35 @@ internal class PhoneTreeTarget(
         if (stage == null) data = chunk else stage.write.append(chunk)
     }
 
-    private fun publishDirectories(copies: JsonArray, last: Boolean) {
-        if (missing.isEmpty() && (!last || empty.isEmpty())) return
-        // One offer can span several commits. Follow only this batch's missing ancestors,
-        // grouping siblings so each changed parent needs just one SAF lookup.
-        val groups = linkedMapOf<Directory, MutableMap<String, Directory>>()
-        fun include(dir: Directory) {
-            val (parent, name) = missing.remove(dir) ?: return
-            include(parent)
-            groups.getOrPut(parent) { linkedMapOf() }[name] = dir
-        }
-        if (last) {
-            for (dir in empty) {
-                checkActive()
-                if (dir.document == null) include(dir) else pin(dir).verifyLocation()
-            }
-            empty.clear()
-        }
-        for (copy in copies) {
-            if (missing.isEmpty()) break
-            include(files[copy.jsonArray[0].jsonPrimitive.int].parent)
-        }
-        for ((parent, children) in groups) {
-            val handle = pin(parent)
-            for (name in children.keys) {
-                commit {
-                    handle.verifyLocation()
-                    Files.createDirectory(File(handle.path, name).toPath())
-                }
-            }
-            // Resolve opaque IDs once for all new siblings, including empty directories.
-            val document = checkNotNull(parent.document)
-            val entries = tree.transferChildren(document, children.keys)
-            for ((name, child) in children) {
-                child.document =
-                    entries[name]?.takeIf { it.directory } ?: throw IncompleteDirectory()
-            }
+    private fun createDirectory(parent: PhoneDirectory, name: String) {
+        commit {
+            parent.verifyLocation()
+            Files.createDirectory(File(parent.path, name).toPath())
         }
     }
 
+    private fun publishEmptyDirectories() {
+        for (dir in empty) {
+            checkActive()
+            if (dir.document != null) pin(dir).verifyLocation()
+        }
+        for (dir in empty) {
+            val (parent, name) = dir.createdIn ?: continue
+            createDirectory(pin(parent, create = true), name)
+        }
+        empty.clear()
+    }
+
     @Synchronized
-    fun publish(copies: JsonArray, skips: JsonArray, touches: JsonArray, last: Boolean) {
+    fun publish(request: JsonObject) {
         checkActive()
+        val copies = request.getValue("copies").jsonArray
+        val skips = request.getValue("skips").jsonArray
+        val touches = request.getValue("touches").jsonArray
+        val last = request.getValue("last").jsonPrimitive.boolean
         // A retained descriptor still resolves the old children after a directory move.
         // Reopened parents compare identities in pin(). Writes verify location at publication.
-        if (skips.isNotEmpty()) pinned?.verifyLocation()
+        if (skips.isNotEmpty()) current?.handle?.verifyLocation()
         // A skip is valid only while the original local revision is still present.
         for (index in skips) {
             val target = files[index.jsonPrimitive.int]
@@ -268,7 +273,7 @@ internal class PhoneTreeTarget(
             )
                 throw FileOperationFailure(412)
         }
-        publishDirectories(copies, last)
+        if (last) publishEmptyDirectories()
         for (index in touches) {
             val target = files[index.jsonPrimitive.int]
             val parent = pin(target.parent)
@@ -289,7 +294,7 @@ internal class PhoneTreeTarget(
             val target = files[fields[0].jsonPrimitive.int]
             val expected = fields[2].jsonPrimitive.contentOrNull
             val mode = PhoneMove.Upload(expected != null, expected)
-            val parent = pin(target.parent)
+            val parent = pin(target.parent, create = true)
             val destination = File(parent.path, target.name)
             (stage?.write ?: AtomicPhoneWrite(destination)).use { write ->
                 if (stage == null) {

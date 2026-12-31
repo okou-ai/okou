@@ -632,6 +632,7 @@ internal class PhoneDirectory(
     handle: AutoCloseable,
     private val readLocation: () -> String,
     val changeStamp: String? = null,
+    private val openChild: (File) -> PhoneDirectory = ::pinLocalChild,
     val move: (File, File, PhoneMove) -> String?,
 ) : AutoCloseable by handle {
     private val openedAt = readLocation()
@@ -646,6 +647,34 @@ internal class PhoneDirectory(
     fun verifyLocation() {
         if (readLocation() != openedAt) throw FileOperationFailure(409, "directory_changed")
     }
+
+    // Only descend one validated component from a pinned local parent. The child may
+    // have moved between open and readlink, before its own verifyLocation can detect it.
+    fun pinChild(name: String): PhoneDirectory {
+        val child = openChild(File(path, name))
+        if (child.openedAt != File(openedAt, name).path) {
+            child.close()
+            throw FileOperationFailure(409, "directory_changed")
+        }
+        return child
+    }
+}
+
+private fun pinLocalChild(child: File): PhoneDirectory {
+    // fstat below checks the type. Do not block if a FIFO replaced the new directory.
+    val flags =
+        OsConstants.O_RDONLY or
+            OsConstants.O_NOFOLLOW or
+            OsConstants.O_NONBLOCK or
+            OsConstants.O_CLOEXEC
+    val fd = Os.open(child.path, flags, 0)
+    val descriptor =
+        try {
+            ParcelFileDescriptor.dup(fd)
+        } finally {
+            Os.close(fd)
+        }
+    return pinPhoneDirectory(descriptor) ?: throw FileOperationFailure(501)
 }
 
 internal fun pinPhoneDirectory(
@@ -663,6 +692,10 @@ internal fun pinPhoneDirectory(
         } catch (_: UnsupportedOperationException) {
             null
         } ?: return null
+    return pinPhoneDirectory(descriptor)
+}
+
+private fun pinPhoneDirectory(descriptor: ParcelFileDescriptor): PhoneDirectory? {
     try {
         val stat = Os.fstat(descriptor.fileDescriptor)
         val path = "/proc/self/fd/${descriptor.fd}"
@@ -680,7 +713,7 @@ internal fun pinPhoneDirectory(
                 else
                     "${stat.st_dev}:${stat.st_ino}:${stat.st_mtim.tv_sec}:${stat.st_mtim.tv_nsec}:" +
                         "${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}",
-                ::movePhoneFile,
+                move = ::movePhoneFile,
             )
     } catch (_: ErrnoException) {
         // This provider cannot supply a writable local directory.

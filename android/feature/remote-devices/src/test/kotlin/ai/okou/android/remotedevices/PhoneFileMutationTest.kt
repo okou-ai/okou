@@ -231,6 +231,24 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                     File(context.cacheDir, "search-writes.preferences_pb")
                 },
             )
+        fun pin(dir: File): PhoneDirectory =
+            PhoneDirectory(
+                dir,
+                1L to (Files.getAttribute(dir.toPath(), "unix:ino") as Long),
+                AutoCloseable { onDirectoryClosed?.invoke() },
+                { directoryLocation(dir) },
+                openChild = ::pin,
+            ) { from, to, mode ->
+                if (mode is PhoneMove.Upload && mode.expectedVersion != null) {
+                    assertTrue(mode.overwrite)
+                    assertEquals("stale", mode.expectedVersion)
+                    throw FileOperationFailure(412)
+                }
+                if (mode.overwrite)
+                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                else Files.move(from.toPath(), to.toPath())
+                "published"
+            }
         val phone =
             PhoneFolders(
                 { context },
@@ -239,27 +257,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 pinDirectory = { _, document, _ ->
                     val id = DocumentsContract.getDocumentId(document)
                     assertEquals("r", id.substringBefore('/'))
-                    val dir = root.resolve(id.substringAfter('/', ""))
-                    PhoneDirectory(
-                        dir,
-                        1L to dir.path.hashCode().toLong(),
-                        AutoCloseable { onDirectoryClosed?.invoke() },
-                        { directoryLocation(dir) },
-                    ) { from, to, mode ->
-                        if (mode is PhoneMove.Upload && mode.expectedVersion != null) {
-                            assertTrue(mode.overwrite)
-                            assertEquals("stale", mode.expectedVersion)
-                            throw FileOperationFailure(412)
-                        }
-                        if (mode.overwrite)
-                            Files.move(
-                                from.toPath(),
-                                to.toPath(),
-                                StandardCopyOption.REPLACE_EXISTING,
-                            )
-                        else Files.move(from.toPath(), to.toPath())
-                        "published"
-                    }
+                    pin(root.resolve(id.substringAfter('/', "")))
                 },
             ) {
                 store
@@ -300,12 +298,13 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     private fun PhoneFileTransfer.commitTree(
         copies: String,
         skips: String = "[]",
+        touches: String = "[]",
         last: Boolean = true,
     ) =
         open("treeCommit") {
             put("copies", Json.parseToJsonElement(copies))
             put("skips", Json.parseToJsonElement(skips))
-            put("touches", Json.parseToJsonElement("[]"))
+            put("touches", Json.parseToJsonElement(touches))
             put("last", last)
         }
 
@@ -335,6 +334,74 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 byteArrayOf(n.toByte()),
                 root.resolve("f$n").readBytes(),
             )
+            upload.cancel()
+        }
+
+    @Test
+    @Config(shadows = [CountingDocumentResolver::class])
+    fun newSiblingsDoNotRescanTheirParentBetweenCommits() =
+        withWritableFolder { root, session, mount ->
+            val resolver = Shadow.extract<CountingDocumentResolver>(session.owner.resolver)
+            val siblings =
+                (0..31).joinToString(",") {
+                    """{"directory":["d$it",[0,0,0,493]]},{"file":["f",[1,0,0,420]]},"leave""""
+                }
+            val entries = """[{"directory":["",[0,0,0,493]]},$siblings,"leave"]"""
+            // Drive the same commit boundaries as 32 small files or 32 separate 5 MiB
+            // batches. The provider only needs one byte per file to measure cursor work.
+            for (perBatch in listOf(32, 1)) {
+                val parent = root.resolve("target-$perBatch").apply { mkdir() }
+                val keep = parent.resolve("keep").apply { writeText("original") }
+                var listings = 0
+                var rows = 0
+                afterLocalListing = { listed ->
+                    if (listed == parent) {
+                        listings++
+                        rows += count
+                    }
+                }
+                resolver.queries = 0
+                val upload = session.transfer()
+                assertEquals(200, upload.open("treeUpload", "/$mount/${parent.name}").status)
+                assertEquals(200, upload.prepareTree(entries).status)
+                for (batch in (0..31).chunked(perBatch)) {
+                    assertFalse(parent.resolve("d${batch.first()}").exists())
+                    val copies = batch.joinToString(",") { "[$it,1,null]" }
+                    assertEquals(200, upload.write(ByteArray(perBatch) { 42 }))
+                    assertEquals(
+                        200,
+                        upload.commitTree("[$copies]", last = batch.last() == 31).status,
+                    )
+                }
+                assertEquals(1, resolver.queries)
+                assertEquals(1, listings)
+                assertEquals(1, rows)
+                assertEquals("original", keep.readText())
+                for (n in 0..31) assertArrayEquals(
+                    byteArrayOf(42),
+                    parent.resolve("d$n/f").readBytes(),
+                )
+                upload.cancel()
+            }
+        }
+
+    @Test
+    fun aDirectoryCreatedInAnEarlierWindowCannotBeRedirected() =
+        withWritableFolder { root, session, mount ->
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount/new").status)
+            val first = """[{"directory":["",[0,0,0,493]]},{"file":["first",[1,0,0,420]]}]"""
+            assertEquals(200, upload.prepareTree(first).status)
+            assertEquals(200, upload.write(byteArrayOf(1)))
+            assertEquals(200, upload.commitTree("[[0,1,null]]").status)
+            val original = root.resolve("new")
+            val moved = root.resolve("moved")
+            assertTrue(original.renameTo(moved))
+            assertTrue(original.mkdir())
+            val next = """[{"file":["next",[1,0,0,420]]},"leave"]"""
+            assertEquals(409, upload.prepareTree(next).status)
+            assertFalse(original.resolve("next").exists())
+            assertArrayEquals(byteArrayOf(1), moved.resolve("first").readBytes())
             upload.cancel()
         }
 
@@ -395,21 +462,26 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
         }
 
     @Test
-    fun treeSkipRejectsAMovedParentEvenWhenThePinnedFileStillMatches() =
+    fun treeSkipAndTimestampUpdateRejectAMovedParentEvenWhenThePinnedFileStillMatches() =
         withWritableFolder { root, session, mount ->
             val note = root.resolve("note").apply { writeText("keep") }
-            val upload = session.transfer()
-            assertEquals(200, upload.open("treeUpload", "/$mount").status)
             val entries =
                 """[{"directory":["",[0,0,0,493]]},{"file":["note",[4,1725000000,0,420]]},"leave"]"""
-            assertEquals(200, upload.prepareTree(entries).status)
-            // Like /proc/self/fd, the handle keeps working while readlink reports a new path.
-            directoryLocation = { root.resolveSibling("moved").path }
-            val conflict = upload.commitTree("[]", "[0]")
-            assertEquals(409, conflict.status)
-            assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
-            assertEquals("keep", note.readText())
-            upload.cancel()
+            for (touch in listOf(false, true)) {
+                directoryLocation = { it.path }
+                val upload = session.transfer()
+                assertEquals(200, upload.open("treeUpload", "/$mount").status)
+                assertEquals(200, upload.prepareTree(entries).status)
+                // Like /proc/self/fd, the handle keeps working while readlink reports a new path.
+                directoryLocation = { root.resolveSibling("moved").path }
+                val conflict =
+                    if (touch) upload.commitTree("[]", touches = "[0]")
+                    else upload.commitTree("[]", skips = "[0]")
+                assertEquals(409, conflict.status)
+                assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
+                assertEquals("keep", note.readText())
+                upload.cancel()
+            }
         }
 
     @Test

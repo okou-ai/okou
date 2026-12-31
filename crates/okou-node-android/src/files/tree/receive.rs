@@ -4,19 +4,16 @@ use hyper::body::Bytes;
 use okou_node::node::{
     files::{
         self, Error,
-        local::FileVersion,
         transfer::{
-            self, Plan, Stamp, TransferError,
+            self, ExistingFile, Plan, Stamp, TransferError,
             delta::{self, Packed, Signature},
             wire::{self, Entry, Requests},
         },
     },
     frame,
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
     fs::File,
     io::{self, Read, Seek},
     path::Path,
@@ -24,38 +21,16 @@ use std::{
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
-#[derive(Deserialize)]
-struct Existing {
-    #[serde(flatten)]
-    version: FileVersion,
-    readable: bool,
-    writable: bool,
-    #[serde(rename = "singleLink")]
-    single_link: bool,
-}
-
 struct Target {
     index: usize,
     size: u64,
-    existing: Option<Existing>,
+    existing: Option<ExistingFile>,
     plan: Plan,
 }
 
 impl Target {
     fn can_touch(&self) -> bool {
         self.existing.as_ref().is_some_and(|old| old.single_link)
-    }
-
-    fn copy_plan(&self, reuse: bool) -> Plan {
-        if reuse
-            && self.existing.as_ref().is_some_and(|old| {
-                old.readable && delta::eligible(self.size, Stamp::from(&old.version).size)
-            })
-        {
-            Plan::Reuse
-        } else {
-            Plan::Copy
-        }
     }
 
     // The in-process provider returns a child of a pinned directory for this
@@ -78,6 +53,15 @@ impl Target {
             Err(e) => Err(e.into()),
         }
     }
+}
+
+// Only a verified identity match during decoding can turn a requested write
+// into a timestamp update. Skips never enter the payload batches.
+#[derive(Default)]
+struct Publication {
+    copies: Vec<Target>,
+    touches: Vec<usize>,
+    data: Option<Bytes>,
 }
 
 struct Basis {
@@ -130,23 +114,28 @@ fn prepare_signatures(
 
 fn reconstruct(
     owner: &impl Operation,
-    batch: &mut [Target],
+    batch: Vec<Target>,
     bases: Vec<Basis>,
     size: u64,
     mut cursor: &[u8],
-) -> files::Result<Bytes> {
+) -> files::Result<Publication> {
     let mut data = Vec::with_capacity(size as usize);
     let mut bases = bases.into_iter();
+    let mut publication = Publication::default();
     for item in batch {
         if item.plan != Plan::Reuse {
             data.extend_from_slice(delta::take_bytes(&mut cursor, item.size as usize)?);
+            publication.copies.push(item);
             continue;
         }
         let basis = bases.next().ok_or_else(unavailable)?;
         let open = || item.basis(owner)?.ok_or_else(changed);
         match delta::parse_packed(&mut cursor, &basis.sig, item.size)? {
             Packed::Literal(bytes) => data.extend_from_slice(bytes),
-            Packed::Unchanged if item.can_touch() => item.plan = Plan::Skip,
+            Packed::Unchanged if item.can_touch() => {
+                publication.touches.push(item.index);
+                continue;
+            }
             Packed::Unchanged => {
                 if let Some(bytes) = basis.cached {
                     data.extend_from_slice(&bytes);
@@ -168,11 +157,13 @@ fn reconstruct(
                 }
             }
         }
+        publication.copies.push(item);
     }
     if !cursor.is_empty() {
         return Err(Error::BadRequest("Trailing packed delta bytes"));
     }
-    Ok(data.into())
+    publication.data = Some(data.into());
+    Ok(publication)
 }
 
 impl<T: Operation> delta::Stage for &Saf<T> {
@@ -192,10 +183,10 @@ impl<T: Operation> Saf<T> {
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
         decoder: &mut wire::Decoder,
         batch: Vec<Target>,
-    ) -> Result<(Vec<Target>, Option<Bytes>), TransferError> {
+    ) -> Result<Publication, TransferError> {
         let size: u64 = batch.iter().map(|f| f.size).sum();
         if batch.iter().any(|f| f.plan == Plan::Reuse) {
-            let (mut batch, mut bases, raw) = wire::scan_while_connected(io, async {
+            let (batch, mut bases, raw) = wire::scan_while_connected(io, async {
                 let token = CancellationToken::new();
                 let _guard = token.clone().drop_guard();
                 Ok(self
@@ -206,7 +197,7 @@ impl<T: Operation> Saf<T> {
             delta::write_signature_frame(io, &raw, &mut None).await?;
             if size > wire::MAX_BYTES {
                 let basis = bases.pop().ok_or_else(unavailable)?;
-                let item = batch.first_mut().ok_or_else(unavailable)?;
+                let item = batch.first().ok_or_else(unavailable)?;
                 let index = item.index;
                 let (_, _, outcome) = delta::apply_stream(
                     io,
@@ -221,14 +212,20 @@ impl<T: Operation> Saf<T> {
                     item.can_touch(),
                 )
                 .await?;
-                if matches!(outcome, delta::StreamOutcome::Unchanged) {
-                    item.plan = Plan::Skip;
-                }
-                return Ok((batch, None));
+                return Ok(match outcome {
+                    delta::StreamOutcome::Unchanged => Publication {
+                        touches: vec![index],
+                        ..Publication::default()
+                    },
+                    delta::StreamOutcome::Written(_) => Publication {
+                        copies: batch,
+                        ..Publication::default()
+                    },
+                });
             }
             let (raw_len, wire_len) = delta::read_packed_reuse_wire(io, decoder).await?;
             let mut scratch = std::mem::take(decoder);
-            let (batch, data, returned) = self
+            let (publication, returned) = self
                 .call(move |file| {
                     let decoded;
                     let bytes = if wire_len == raw_len {
@@ -240,12 +237,12 @@ impl<T: Operation> Saf<T> {
                         }
                         &decoded
                     };
-                    let data = reconstruct(file, &mut batch, bases, size, bytes)?;
-                    Ok((batch, data, scratch))
+                    let publication = reconstruct(file, batch, bases, size, bytes)?;
+                    Ok((publication, scratch))
                 })
                 .await?;
             *decoder = returned;
-            Ok((batch, Some(data)))
+            Ok(publication)
         } else if size > wire::MAX_BYTES {
             self.command(
                 json!({"op":"treeStage","index":batch.first().ok_or_else(unavailable)?.index}),
@@ -258,9 +255,16 @@ impl<T: Operation> Saf<T> {
                 self.append_tree(bytes).await?;
                 left -= len;
             }
-            Ok((batch, None))
+            Ok(Publication {
+                copies: batch,
+                ..Publication::default()
+            })
         } else {
-            Ok((batch, Some(decoder.read(io, size as usize).await?.0)))
+            Ok(Publication {
+                copies: batch,
+                data: Some(decoder.read(io, size as usize).await?.0),
+                ..Publication::default()
+            })
         }
     }
 
@@ -281,7 +285,7 @@ impl<T: Operation> Saf<T> {
             let mut prepared = self
                 .command(json!({"op":"treePrepare","entries":entries}))
                 .await?;
-            let versions: Vec<Option<Existing>> = serde_json::from_value(
+            let versions: Vec<Option<ExistingFile>> = serde_json::from_value(
                 prepared.get_mut("versions").ok_or_else(unavailable)?.take(),
             )
             .map_err(io::Error::from)?;
@@ -289,24 +293,12 @@ impl<T: Operation> Saf<T> {
             for entry in entries {
                 if let Entry::File(_, offer) = entry {
                     let existing = versions.next().ok_or_else(unavailable)?;
-                    let plan = offer
-                        .stamp
-                        .plan(existing.as_ref().map(|old| Stamp::from(&old.version)));
-                    let mut target = Target {
+                    files.push(Target {
                         index: files.len(),
                         size: offer.stamp.size,
                         existing,
-                        plan,
-                    };
-                    if plan == Plan::Copy {
-                        target.plan = target.copy_plan(reuse);
-                    } else if plan == Plan::Compare
-                        && target.existing.as_ref().is_some_and(|old| !old.readable)
-                    {
-                        // A write-only target cannot use a digest. Avoid a full source scan.
-                        target.plan = Plan::Copy;
-                    }
-                    files.push(target);
+                        plan: Plan::for_file(offer.stamp, existing, reuse),
+                    });
                 }
             }
             if versions.next().is_some() {
@@ -341,11 +333,7 @@ impl<T: Operation> Saf<T> {
                     let item = files.get_mut(index).ok_or_else(unavailable)?;
                     let digest =
                         wire::scan_while_connected(io, self.digest(index, item.size)).await?;
-                    item.plan = if digest == expected {
-                        Plan::Skip
-                    } else {
-                        item.copy_plan(reuse && item.size >= delta::MIN_DELTA_BYTES)
-                    };
+                    item.plan = Plan::after_comparison(item.size, Some(digest), expected, reuse);
                 }
                 frame::write_json(io, &decisions(&files)?).await?;
             }
@@ -359,36 +347,32 @@ impl<T: Operation> Saf<T> {
             let count = batches.len();
             for (pos, batch) in batches.into_iter().enumerate() {
                 let last = pos + 1 == count;
-                let (batch, data) = self.receive_batch(io, &mut decoder, batch).await?;
+                let publication = self.receive_batch(io, &mut decoder, batch).await?;
                 if frame::read_json::<String>(io).await? != wire::COMMIT {
                     return Err(Error::BadRequest("Expected commit").into());
                 }
                 let skipped = std::mem::take(&mut skips);
                 self.call(move |file| {
-                    // A copy resolved to an identity match during delta decoding.
-                    // Publish only its timestamp, with the original version check.
-                    let mut touches = Vec::new();
-                    let mut copies = Vec::new();
-                    for target in batch {
-                        if target.plan == Plan::Skip {
-                            touches.push(target.index);
-                        } else {
-                            let token = target.existing.map(|old| old.version.token());
-                            copies.push((target.index, target.size, token));
-                        }
-                    }
-                    if let Some(data) = data
-                        && !copies.is_empty()
+                    if let Some(data) = publication.data
+                        && !publication.copies.is_empty()
                     {
                         check_status(file.write(&data).map_err(|_| unavailable())?, 200)?;
                     }
+                    let copies: Vec<_> = publication
+                        .copies
+                        .into_iter()
+                        .map(|target| {
+                            let token = target.existing.map(|old| old.version.token());
+                            (target.index, target.size, token)
+                        })
+                        .collect();
                     apply_change(
                         file,
                         json!({
                             "op": "treeCommit",
                             "copies": copies,
                             "skips": skipped,
-                            "touches": touches,
+                            "touches": publication.touches,
                             "last": last,
                         }),
                     )
@@ -406,27 +390,9 @@ impl<T: Operation> Saf<T> {
 }
 
 fn decisions(files: &[Target]) -> files::Result<Requests> {
-    let mut requests = Requests::default();
-    let mut linked = HashSet::new();
-    for target in files {
-        // A digest comparison can still turn into a skip. Only replacements
-        // require write access and change the version of another hard link.
-        if matches!(target.plan, Plan::Copy | Plan::Reuse)
-            && let Some(old) = &target.existing
-        {
-            if !old.writable {
-                return Err(Error::PermissionDenied);
-            }
-            if !old.single_link && !linked.insert(old.version.identity()) {
-                return Err(Error::Conflict(files::Conflict::InvalidReplacement));
-            }
-        }
-        match target.plan {
-            Plan::Copy => requests.copy.push(target.index),
-            Plan::Reuse => requests.reuse.push(target.index),
-            Plan::Compare => requests.compare.push(target.index),
-            Plan::Skip => {}
-        }
-    }
-    Ok(requests)
+    Requests::from_plans(
+        files
+            .iter()
+            .map(|file| (file.index, file.plan, file.existing)),
+    )
 }

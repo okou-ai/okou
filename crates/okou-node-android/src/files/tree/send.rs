@@ -96,29 +96,18 @@ impl<T: Operation> Saf<T> {
             let mut decisions = requests.decisions(stamps.len(), reuse)?;
             let mut hashes = Vec::new();
             for (index, (stamp, plan)) in stamps.iter().zip(&decisions).enumerate() {
-                match plan {
-                    Plan::Copy | Plan::Reuse => {}
-                    Plan::Compare if stamp.on_match() == Plan::Compare => {
-                        let digest =
-                            wire::scan_while_connected(io, self.digest(index, stamp.size)).await?;
-                        hashes.extend_from_slice(&digest);
-                    }
-                    Plan::Skip if stamp.on_match() == Plan::Skip => {}
-                    _ => return Err(Error::BadRequest("Invalid tree comparison").into()),
+                if plan.needs_digest(*stamp)? {
+                    let digest =
+                        wire::scan_while_connected(io, self.digest(index, stamp.size)).await?;
+                    hashes.extend_from_slice(&digest);
                 }
             }
             if !hashes.is_empty() {
                 io.write_all(&hashes).await?;
                 io.flush().await?;
-                let checked = wire::read_requests(io)
+                decisions = wire::read_requests(io)
                     .await?
-                    .decisions(stamps.len(), reuse)?;
-                if checked.iter().zip(&decisions).any(|(new, old)| {
-                    *new == Plan::Compare || (*old != Plan::Compare && old != new)
-                }) {
-                    return Err(Error::BadRequest("Invalid tree comparison response").into());
-                }
-                decisions = checked;
+                    .after_comparison(&decisions, reuse)?;
             }
 
             // A provider window holds one bounded batch or one large stream.

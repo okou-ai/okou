@@ -772,22 +772,16 @@ async fn compare(
     let count = files.clone().count();
     let decisions = requests.decisions(count, reuse_enabled)?;
     let mut hashes = Vec::new();
-    for ((item, stamp), decision) in files.clone().zip(&decisions) {
-        let plan = stamp.on_match();
-        match decision {
-            Plan::Copy | Plan::Reuse => {}
-            Plan::Skip if plan == Plan::Skip => {}
-            Plan::Compare if plan == Plan::Compare => {
-                let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
-                let mut source = open_source(path, item.version).await?;
-                let hash = stream::scan_while_connected(
-                    io,
-                    stream::digest(&mut source.file, source.meta.len()),
-                )
-                .await?;
-                hashes.extend_from_slice(&hash);
-            }
-            _ => return Err(Error::BadRequest("Invalid tree comparison").into()),
+    for ((item, stamp), decision) in files.zip(&decisions) {
+        if decision.needs_digest(stamp)? {
+            let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
+            let mut source = open_source(path, item.version).await?;
+            let hash = stream::scan_while_connected(
+                io,
+                stream::digest(&mut source.file, source.meta.len()),
+            )
+            .await?;
+            hashes.extend_from_slice(&hash);
         }
     }
     if hashes.is_empty() {
@@ -796,15 +790,9 @@ async fn compare(
     stats.comparison_batches += 1;
     io.write_all(&hashes).await?;
     io.flush().await?;
-    let checked = read_requests(io).await?.decisions(count, reuse_enabled)?;
-    if checked
-        .iter()
-        .zip(&decisions)
-        .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && *new != *old))
-    {
-        return Err(Error::BadRequest("Invalid tree comparison response").into());
-    }
-    Ok(checked)
+    Ok(read_requests(io)
+        .await?
+        .after_comparison(&decisions, reuse_enabled)?)
 }
 
 #[derive(Default)]

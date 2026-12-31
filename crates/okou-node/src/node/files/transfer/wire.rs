@@ -3,13 +3,13 @@ pub use super::block::{Decoder, MAX_BYTES, packed};
 pub use super::stream::{
     CHUNK, COMMIT, COMMITTED, Receipt, commit, final_receipt, scan_while_connected, send_chunks,
 };
-use super::{Error, Offer, Plan, TransferError, block};
+use super::{Error, ExistingFile, Offer, Plan, TransferError, block};
 use crate::node::{
     files,
     frame::{self, MAX_HEADER_BYTES},
 };
 use serde::{Deserialize, Serialize};
-use std::io;
+use std::{collections::HashSet, io};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 pub const ROUTE: &str = "/v1/fs/tree";
@@ -232,6 +232,50 @@ pub fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> 
 }
 
 impl Requests {
+    pub fn from_plans(
+        files: impl Iterator<Item = (usize, Plan, Option<ExistingFile>)>,
+    ) -> files::Result<Self> {
+        let mut requests = Self::default();
+        let mut linked = HashSet::new();
+        for (index, plan, existing) in files {
+            // A comparison can still become a skip. Only confirmed replacements need
+            // write access and invalidate the ctime of another name for the same inode.
+            if matches!(plan, Plan::Copy | Plan::Reuse)
+                && let Some(old) = existing
+            {
+                if !old.writable {
+                    return Err(Error::PermissionDenied);
+                }
+                if !old.single_link && !linked.insert(old.version.identity()) {
+                    return Err(Error::Conflict(files::Conflict::InvalidReplacement));
+                }
+            }
+            match plan {
+                Plan::Copy => requests.copy.push(index),
+                Plan::Compare => requests.compare.push(index),
+                Plan::Reuse => requests.reuse.push(index),
+                Plan::Skip => {}
+            }
+        }
+        Ok(requests)
+    }
+
+    pub fn after_comparison(
+        self,
+        previous: &[Plan],
+        reuse_enabled: bool,
+    ) -> files::Result<Vec<Plan>> {
+        let checked = self.decisions(previous.len(), reuse_enabled)?;
+        if checked
+            .iter()
+            .zip(previous)
+            .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && old != new))
+        {
+            return Err(Error::BadRequest("Invalid tree comparison response"));
+        }
+        Ok(checked)
+    }
+
     pub fn decisions(self, count: usize, reuse_enabled: bool) -> files::Result<Vec<Plan>> {
         if !reuse_enabled && !self.reuse.is_empty() {
             return Err(Error::BadRequest("Unexpected reuse request"));

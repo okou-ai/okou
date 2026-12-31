@@ -7,7 +7,7 @@ use super::{
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
-    Destination, FileAttributes, Offer, Plan, Stamp, Upload, can_reuse_basis, open_basis_sync,
+    Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_sync,
     verify_version,
 };
 use bytes::Bytes;
@@ -814,7 +814,11 @@ impl Target {
         batch: &mut Prepared,
     ) -> files::Result<()> {
         let dest = dest.regular_file()?;
-        let mut decision = offer.stamp.plan(dest.existing.as_ref().map(Stamp::from));
+        let decision = Plan::for_file(
+            offer.stamp,
+            dest.existing.as_ref().map(ExistingFile::from),
+            allow_reuse,
+        );
         let index = batch.file_count;
         if decision == Plan::Skip {
             offer.validate()?;
@@ -829,12 +833,6 @@ impl Target {
             return Ok(());
         }
         let attrs = offer.attributes()?;
-        if decision == Plan::Copy
-            && allow_reuse
-            && can_reuse_basis(offer.stamp.size, dest.existing.as_ref())
-        {
-            decision = Plan::Reuse;
-        }
         batch.active_files.push(ActiveFile {
             index,
             path: dest.path,
@@ -1398,10 +1396,15 @@ impl Tree {
                             })?;
                         let stat_res =
                             statat(&parent_wd.handle, name.as_str(), AtFlags::SYMLINK_NOFOLLOW);
-                        let existing = match stat_res {
+                        let (existing, decision) = match stat_res {
                             Ok(meta) => match FileType::from_raw_mode(meta.st_mode) {
                                 FileType::RegularFile => {
-                                    if offer.stamp.plan(Some(Stamp::from(&meta))) == Plan::Skip {
+                                    let decision = Plan::for_file(
+                                        offer.stamp,
+                                        Some(ExistingFile::from(&meta)),
+                                        allow_reuse,
+                                    );
+                                    if decision == Plan::Skip {
                                         offer.validate()?;
                                         let skip_dir_idx = match top.skip_dir_idx {
                                             Some(idx) => idx,
@@ -1433,7 +1436,7 @@ impl Tree {
                                         self.record_child_name(name, entry_bytes)?;
                                         continue;
                                     }
-                                    Some(meta)
+                                    (Some(meta), decision)
                                 }
                                 FileType::Directory => {
                                     if let Some(pinned) = top.dir.initial() {
@@ -1450,7 +1453,7 @@ impl Tree {
                                     ));
                                 }
                             },
-                            Err(rustix::io::Errno::NOENT) => None,
+                            Err(rustix::io::Errno::NOENT) => (None, Plan::Copy),
                             Err(err) => {
                                 if let Some(pinned) = top.dir.initial() {
                                     check_dir_location(&top.dir.path, pinned)?;
@@ -1465,13 +1468,6 @@ impl Tree {
                         }
                         self.record_child_name(name, entry_bytes)?;
                         let attrs = offer.attributes()?;
-                        let mut decision = offer.stamp.plan(existing.as_ref().map(Stamp::from));
-                        if decision == Plan::Copy
-                            && allow_reuse
-                            && can_reuse_basis(offer.stamp.size, existing.as_ref())
-                        {
-                            decision = Plan::Reuse;
-                        }
                         if matches!(decision, Plan::Copy | Plan::Reuse) {
                             parent_dir.mark_mutated();
                         }
@@ -2025,30 +2021,13 @@ async fn apply_packed_reuse(
 
 impl Prepared {
     fn requests(&self) -> files::Result<Requests> {
-        let mut requests = Requests::default();
-        let mut linked = HashSet::new();
-        for file in &self.active_files {
-            // A comparison may still turn into a skip. Check only confirmed copies/reuses.
-            if matches!(file.decision, Plan::Copy | Plan::Reuse)
-                && let Some(old) = &file.existing
-            {
-                if old.st_mode & 0o222 == 0 {
-                    return Err(Error::PermissionDenied);
-                }
-                // Replacing either name changes the inode's ctime, invalidating
-                // the version captured for the other name in this batch.
-                if old.st_nlink > 1 && !linked.insert((old.st_dev, old.st_ino)) {
-                    return Err(Error::Conflict(Conflict::InvalidReplacement));
-                }
-            }
-            match file.decision {
-                Plan::Copy => requests.copy.push(file.index),
-                Plan::Compare => requests.compare.push(file.index),
-                Plan::Reuse => requests.reuse.push(file.index),
-                Plan::Skip => {}
-            }
-        }
-        Ok(requests)
+        Requests::from_plans(self.active_files.iter().map(|file| {
+            (
+                file.index,
+                file.decision,
+                file.existing.as_ref().map(ExistingFile::from),
+            )
+        }))
     }
 
     fn build_plan(mut self, stack_dirs: &[Arc<DeferredDir>]) -> files::Result<WindowPlan> {
@@ -2244,20 +2223,7 @@ impl Prepared {
                 let local =
                     stream::scan_while_connected(io, stream::destination_digest(path, existing))
                         .await?;
-                // A missing or unreadable basis requires a staged copy.
-                // Whole-second comparison already proved the bytes differ, so `< MIN_DELTA_BYTES`
-                // files skip whole-file reuse and stream directly via Plan::Copy.
-                *decision = if local == Some(hash) {
-                    Plan::Skip
-                } else if local.is_some()
-                    && ctx.allow_reuse
-                    && size >= delta::MIN_DELTA_BYTES
-                    && can_reuse_basis(size, existing)
-                {
-                    Plan::Reuse
-                } else {
-                    Plan::Copy
-                };
+                *decision = Plan::after_comparison(size, local, hash, ctx.allow_reuse);
             }
             frame::write_json(io, &self.requests()?).await?;
         }

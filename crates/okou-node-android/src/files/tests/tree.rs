@@ -23,6 +23,7 @@ use tokio::{
 struct Provider {
     docs: Documents,
     path: PathBuf,
+    targets: Mutex<Vec<PathBuf>>,
     stream: Mutex<Option<fs::File>>,
     readable: bool,
     grant: u16,
@@ -37,6 +38,7 @@ impl Provider {
         Self {
             docs: Documents::default(),
             path,
+            targets: Mutex::default(),
             stream: Mutex::default(),
             readable: true,
             grant: 200,
@@ -52,12 +54,7 @@ impl Provider {
         json!({"file":["",[meta.len(),meta.mtime(),0,420]]})
     }
 
-    fn existing(&self, name: &str) -> Value {
-        let path = if name.is_empty() {
-            self.path.clone()
-        } else {
-            self.path.join(name)
-        };
+    fn existing(&self, path: &Path) -> Value {
         let Ok(meta) = path.metadata() else {
             return Value::Null;
         };
@@ -83,6 +80,7 @@ impl Operation for Provider {
         let body = match req["op"].as_str().unwrap() {
             "treeDownload" | "treeUpload" => {
                 assert_eq!(req["path"], "/f1/note");
+                self.targets.lock().unwrap().clear();
                 status = self.grant;
                 None
             }
@@ -95,7 +93,11 @@ impl Operation for Provider {
                     .unwrap_or_else(|| json!({"entries":[self.offer()],"done":true})),
             ),
             "treeRead" => {
-                *self.stream.lock().unwrap() = Some(fs::File::open(&self.path)?);
+                let targets = self.targets.lock().unwrap();
+                let path = targets
+                    .get(req["index"].as_u64().unwrap() as usize)
+                    .unwrap_or(&self.path);
+                *self.stream.lock().unwrap() = Some(fs::File::open(path)?);
                 None
             }
             "treePrepare" => {
@@ -103,28 +105,40 @@ impl Operation for Provider {
                     self.docs.received.notify_one();
                     let _ = wait.lock().unwrap().recv();
                 }
+                let mut targets = self.targets.lock().unwrap();
                 let versions: Vec<_> = req["entries"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .filter(|e| e.get("file").is_some())
-                    .map(|e| self.existing(e["file"][0].as_str().unwrap()))
+                    .map(|e| {
+                        let name = e["file"][0].as_str().unwrap();
+                        let path = if name.is_empty() {
+                            self.path.clone()
+                        } else {
+                            self.path.join(name)
+                        };
+                        let version = self.existing(&path);
+                        targets.push(path);
+                        version
+                    })
                     .collect();
                 Some(json!({"versions":versions}))
             }
             "treeBasis" => {
                 assert!(self.readable);
                 *self.basis_opens.lock().unwrap() += 1;
-                Some(json!({"path":self.path}))
+                let targets = self.targets.lock().unwrap();
+                Some(json!({"path":targets[req["index"].as_u64().unwrap() as usize]}))
             }
             "treeStage" => {
                 *self.stages.lock().unwrap() += 1;
                 None
             }
             "treeCommit" => {
+                let targets = self.targets.lock().unwrap();
                 for copy in req["copies"].as_array().unwrap() {
-                    let token = self
-                        .path
+                    let token = targets[copy[0].as_u64().unwrap() as usize]
                         .metadata()
                         .ok()
                         .map(|m| FileVersion::from(&m).token());
@@ -461,6 +475,36 @@ async fn disconnect_before_commit_leaves_the_batch_unpublished() {
     let (result, ()) = tokio::join!(serve, peer);
     assert!(result.is_err());
     assert!(phone.commits.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_packed_batch_separates_skips_timestamps_and_file_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let phone = Arc::new(Provider::new(tmp.path().join("phone")));
+    let local = tmp.path().join("src");
+    fs::create_dir(&phone.path).unwrap();
+    fs::create_dir(&local).unwrap();
+    for name in ["skip", "touch"] {
+        save(&phone.path.join(name), b"same", 1725000000);
+    }
+    save(&local.join("skip"), b"same", 1725000000);
+    save(&local.join("touch"), b"same", 1725000123);
+    save(&local.join("copy"), b"new", 1725000123);
+
+    transfer(phone.clone(), Upload, &local).await.unwrap();
+    let targets = phone.targets.lock().unwrap();
+    let index = |name: &str| {
+        targets
+            .iter()
+            .position(|path| path.ends_with(name))
+            .unwrap()
+    };
+    let commits = phone.commits.lock().unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0]["skips"], json!([index("skip")]));
+    assert_eq!(commits[0]["touches"], json!([index("touch")]));
+    assert_eq!(commits[0]["copies"], json!([[index("copy"), 3, null]]));
+    assert_eq!(phone.docs.written.lock().unwrap().as_slice(), b"new");
 }
 
 #[tokio::test]
