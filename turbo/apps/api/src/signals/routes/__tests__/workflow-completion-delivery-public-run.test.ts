@@ -104,8 +104,6 @@ async function createEventWorkflow(actor: ApiTestUser) {
     throw new Error("Expected an issued Workflow webhook token");
   }
   return {
-    workflowId,
-    automationId: event.id,
     threadId: event.chatThreadId,
     token,
     secret: event.webhookSecret,

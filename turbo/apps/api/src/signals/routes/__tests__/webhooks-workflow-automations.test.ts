@@ -31,7 +31,6 @@ import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { settleIncludingAbort } from "../../utils";
-import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
 import { userModelPreferenceRoutes } from "../user-model-preference";
@@ -62,7 +61,6 @@ const appFor = setupApp({
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...webhooksWorkflowAutomationsRoutes,
-    ...chatThreadRoutes,
     ...meModelProvidersUpsertRoutes,
     ...runnersRoutes,
     ...userModelPreferenceRoutes,

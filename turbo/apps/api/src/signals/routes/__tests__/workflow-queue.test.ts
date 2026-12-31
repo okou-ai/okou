@@ -19,10 +19,8 @@ import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { chatInputStatusRoutes } from "../chat-input-status";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
-import { workflowsRoutes } from "../workflows";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -49,12 +47,10 @@ const WORKFLOW_NAME = "workflow-queue-workflow";
 const appFor = setupApp({
   context,
   routes: [
-    ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...webhooksWorkflowAutomationsRoutes,
     ...chatInputStatusRoutes,
     ...meModelProvidersDeleteRoutes,
-    ...webhooksAgentCompleteRoutes,
   ],
 });
 const automationsApi = appFor(workflowAutomationsContract);
@@ -130,17 +126,7 @@ async function cleanupDispatchedRuns(
   }
 }
 
-async function setupWebhookAutomation(
-  options: {
-    readonly concurrentRunLimitCap?: number;
-  } = {},
-) {
-  if (options.concurrentRunLimitCap !== undefined) {
-    mockOptionalEnv(
-      "CONCURRENT_RUN_LIMIT_CAP",
-      String(options.concurrentRunLimitCap),
-    );
-  }
+async function setupWebhookAutomation() {
   const { actor } = await workflowsBdd.setupWorkflowOrg({ tier: "team" });
   installExecutionBoundaries();
   const runnerGroup = await runsApi.configureRunnerGroup({ maxConcurrent: 4 });
@@ -175,11 +161,8 @@ async function setupWebhookAutomation(
   const webhookSecret = automation.webhookSecret;
   const threadId = automation.chatThreadId;
 
-  async function postSignedWebhook(
-    rawBody: string,
-    timestampOffsetSeconds = 0,
-  ) {
-    const timestamp = Math.floor(now() / 1000) + timestampOffsetSeconds;
+  async function postSignedWebhook(rawBody: string) {
+    const timestamp = Math.floor(now() / 1000);
     const response = await accept(
       workflowWebhookApi.post({
         params: { token },
@@ -203,14 +186,13 @@ async function setupWebhookAutomation(
     runId: string,
     args: {
       readonly assistantText?: string;
-      readonly sessionId?: string;
     } = {},
   ) {
     const execution = await runsApi.executionInput(runId);
     const sandboxHeaders = {
       authorization: `Bearer ${execution.sandboxToken}`,
     };
-    const sessionId = args.sessionId ?? `workflow-queue-cli-${runId}`;
+    const sessionId = `workflow-queue-cli-${runId}`;
     if (args.assistantText !== undefined) {
       await webhooksApi.requestAgentEvents(
         {
@@ -264,7 +246,6 @@ async function setupWebhookAutomation(
     runnerGroup,
     workflowId,
     automationId: automation.id,
-    webhookSecret,
     threadId,
     firstRunId,
     postSignedWebhook,
@@ -568,7 +549,6 @@ describe("workflow queue", () => {
 
       await setup.completeRun(setup.firstRunId, {
         assistantText: "done",
-        sessionId: `workflow-queue-cli-${setup.firstRunId}`,
       });
 
       const afterFirst = await workflowsBdd.readThreadEvents(setup.threadId);
@@ -589,7 +569,6 @@ describe("workflow queue", () => {
 
       await setup.completeRun(secondRunId, {
         assistantText: "done",
-        sessionId: `workflow-queue-cli-${secondRunId}`,
       });
 
       const afterSecond = await workflowsBdd.readThreadEvents(setup.threadId);
@@ -605,7 +584,6 @@ describe("workflow queue", () => {
 
       await setup.completeRun(thirdRunId, {
         assistantText: "done",
-        sessionId: `workflow-queue-cli-${thirdRunId}`,
       });
 
       const [run1, run2, run3] = await Promise.all([

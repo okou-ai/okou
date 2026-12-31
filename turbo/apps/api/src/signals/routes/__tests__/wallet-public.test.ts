@@ -144,7 +144,6 @@ async function approveConsent(actor: ApiTestUser, consentUrl: string) {
     [200],
   );
   expect(exchange.body.status).toBe("success");
-  return state;
 }
 
 async function walletChat() {
@@ -1154,7 +1153,7 @@ describe("public Link wallet access and purchase history", () => {
     mockEnv("LINK_APPROVAL_WORKER_SECRET", "wallet-workflow-signing-fixture");
     mockEnv("LINK_APPROVAL_CONTROL_SECRET", "wallet-workflow-control-fixture");
     const { actor, headers, launch, execution } = await walletChat();
-    const { agent, member } = clients();
+    const { agent } = clients();
     const consent = await accept(agent.connect({ headers, body: {} }), [200]);
     await approveConsent(
       actor,
@@ -1199,14 +1198,10 @@ describe("public Link wallet access and purchase history", () => {
     }
     expect(spend.body.autoContinue).toBeTruthy();
     return {
-      actor,
       headers,
       launch,
       agent,
-      member,
       params: { id: spend.body.id },
-      // The installed-client status route still checks provider receipts.
-      card: { threadId, approvalUrl: receipt.approval_url },
       expiresAt: spend.body.expiresAt,
       simulateApproval() {
         remoteSpend = providerPurchase(id, purchaseIntent, "approved");

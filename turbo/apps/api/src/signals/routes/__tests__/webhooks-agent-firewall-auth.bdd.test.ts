@@ -51,7 +51,6 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -128,7 +127,6 @@ const app = setupApp({
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
     ...webhooksClerkRoutes,
-    ...webhooksStripeRoutes,
   ],
 });
 
@@ -225,8 +223,6 @@ interface TrackedRun {
 function createFirewallRunHarness(
   options: {
     readonly proTier?: boolean;
-    /** Pro period end relative to now; defaults to 30 days ahead. */
-    readonly proPeriodEndOffsetMs?: number;
   } = {},
 ) {
   const actor = bdd.user({ orgRole: "org:admin" });
@@ -400,9 +396,7 @@ function createFirewallRunHarness(
     ];
     if (options.proTier) {
       const periodEnd = nowDate();
-      periodEnd.setTime(
-        now() + (options.proPeriodEndOffsetMs ?? 30 * 24 * 60 * 60 * 1000),
-      );
+      periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
       tasks.push(
         postSubscriptionInvoicePaid(context.signal, {
           orgId,
@@ -819,11 +813,8 @@ describe("FW-2: template resolution without connector refresh", () => {
 
 describe("FW-3: billable firewall lease", () => {
   /** A funded Pro member's running thread Run. */
-  async function proRun(proPeriodEndOffsetMs?: number) {
-    const harness = createFirewallRunHarness({
-      proTier: true,
-      proPeriodEndOffsetMs,
-    });
+  async function proRun() {
+    const harness = createFirewallRunHarness({ proTier: true });
     await harness.provisionMember();
     await harness.registerRunner();
     const launched = await harness.launchRun("Lease billable firewall auth");
@@ -1351,10 +1342,7 @@ describe("FW-5: Test OAuth invalid_grant classification", () => {
     };
   }
 
-  async function expectClassification(
-    errorSubtype: string | undefined,
-    reason: "authorization_expired_or_revoked" | "provider_session_expired",
-  ) {
+  async function classifyAndRecover(errorSubtype?: string) {
     const run = await invalidGrantRun(errorSubtype);
 
     for (const forceRefresh of [true, false, true]) {
@@ -1366,10 +1354,7 @@ describe("FW-5: Test OAuth invalid_grant classification", () => {
       });
     }
     expect(run.refreshTokens).toHaveLength(3);
-    await expect(run.account()).resolves.toMatchObject({
-      connectionStatus: "reconnect-required",
-      reconnectReason: reason,
-    });
+    const accountBeforeRecovery = await run.account();
 
     run.recover();
     const recovered = await run.auth(true, 200);
@@ -1390,15 +1375,17 @@ describe("FW-5: Test OAuth invalid_grant classification", () => {
       "Bearer reconnected-access",
     );
     expect(run.refreshTokens.at(-1)).toBe("replacement-refresh");
+    return accountBeforeRecovery;
   }
 
   it(
     "webhooks-agent-firewall-auth.bdd-028 classifies a Test OAuth invalid_grant without a subtype as expired or revoked",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await expect(
-        expectClassification(undefined, "authorization_expired_or_revoked"),
-      ).resolves.toBeUndefined();
+      await expect(classifyAndRecover()).resolves.toMatchObject({
+        connectionStatus: "reconnect-required",
+        reconnectReason: "authorization_expired_or_revoked",
+      });
     },
   );
 
@@ -1406,9 +1393,10 @@ describe("FW-5: Test OAuth invalid_grant classification", () => {
     "webhooks-agent-firewall-auth.bdd-029 classifies a Test OAuth invalid_rapt refresh as an expired provider session",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await expect(
-        expectClassification("invalid_rapt", "provider_session_expired"),
-      ).resolves.toBeUndefined();
+      await expect(classifyAndRecover("invalid_rapt")).resolves.toMatchObject({
+        connectionStatus: "reconnect-required",
+        reconnectReason: "provider_session_expired",
+      });
     },
   );
 });
@@ -1483,7 +1471,7 @@ describe("FW-6: Test OAuth token resolution", () => {
       })?.connectionStatus;
     }
 
-    return { startMs, harness, auth, refreshWith, connectionStatus };
+    return { startMs, auth, refreshWith, connectionStatus };
   }
 
   function freshToken(accessToken: string) {
@@ -1842,9 +1830,6 @@ describe("FW-6: Test OAuth token resolution", () => {
         [FeatureSwitchKey.GoogleOAuthRemediation]: shared,
         _googleCalendarOAuthRemediation: !shared,
         _googleContactsOAuthRemediation: shared,
-        // An older client can submit conflicting personal editor overrides.
-        _googleDocsOAuthRemediation: !shared,
-        _googleSheetsOAuthRemediation: !shared,
       });
       const { execution } = await harness.launchRun(
         "Read a spreadsheet and mail",

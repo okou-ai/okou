@@ -19,7 +19,6 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
-import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -47,7 +46,6 @@ const appFor = setupApp({
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...webhooksWorkflowAutomationsRoutes,
-    ...webhooksAgentCompleteRoutes,
   ],
 });
 const automationsApi = appFor(workflowAutomationsContract);
@@ -241,8 +239,6 @@ async function setupWebhookAutomation(
   return {
     actor,
     runnerGroup,
-    workflowId,
-    automationId: automation.id,
     webhookSecret,
     threadId,
     firstRunId,

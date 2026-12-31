@@ -30,11 +30,12 @@ function newMember(orgId = `org_${randomUUID()}`): Member {
   return { userId: `user_${randomUUID()}`, orgId };
 }
 
-function signIn(
-  member: Member,
-  role: "org:admin" | "org:member" = "org:member",
-) {
-  createRouteMocks(context).clerk.session(member.userId, member.orgId, role);
+function signIn(member: Member) {
+  createRouteMocks(context).clerk.session(
+    member.userId,
+    member.orgId,
+    "org:member",
+  );
   return setupApp({
     context,
     routes: [
