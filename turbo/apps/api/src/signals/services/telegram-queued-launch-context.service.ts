@@ -22,14 +22,6 @@ import {
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { buildTelegramPrompt } from "./telegram-prompt";
 
-const REQUIRED_TELEGRAM_LAUNCH_FIELDS = [
-  "messageText",
-  "threadContext",
-  "userLinkId",
-  "userLinkKind",
-  "chatType",
-] as const;
-
 type TelegramLaunchContextRow = Pick<
   typeof chatTelegramContext.$inferSelect,
   | "chatId"
@@ -39,31 +31,19 @@ type TelegramLaunchContextRow = Pick<
   | "threadContext"
   | "rootMessageId"
   | "thinkingMessageId"
-  | "userLinkId"
-  | "userLinkKind"
   | "chatType"
   | "senderUserId"
   | "senderDisplayName"
   | "senderUsername"
   | "senderLanguage"
 > & {
-  readonly officialUserLinkId: string | null;
+  readonly userLinkId: string;
 };
 
 function requiredTelegramLaunchContext(
   row: TelegramLaunchContextRow | undefined,
 ) {
-  const checked = requireNonNullFields(row, REQUIRED_TELEGRAM_LAUNCH_FIELDS);
-  // Self-hosted (custom) Telegram bots are retired; only the official shared
-  // bot can deliver queued launches.
-  if (
-    !checked ||
-    checked.userLinkKind !== "official" ||
-    checked.officialUserLinkId === null
-  ) {
-    return null;
-  }
-  return checked;
+  return requireNonNullFields(row, ["messageText", "threadContext"]);
 }
 
 export type TelegramThreadContext = ReturnType<
@@ -82,14 +62,12 @@ export function createTelegramLaunchContext(args: IntegrationLaunchSource) {
         threadContext: chatTelegramContext.threadContext,
         rootMessageId: chatTelegramContext.rootMessageId,
         thinkingMessageId: chatTelegramContext.thinkingMessageId,
-        userLinkId: chatTelegramContext.userLinkId,
-        userLinkKind: chatTelegramContext.userLinkKind,
+        userLinkId: telegramOfficialUserLinks.id,
         chatType: chatTelegramContext.chatType,
         senderUserId: chatTelegramContext.senderUserId,
         senderDisplayName: chatTelegramContext.senderDisplayName,
         senderUsername: chatTelegramContext.senderUsername,
         senderLanguage: chatTelegramContext.senderLanguage,
-        officialUserLinkId: telegramOfficialUserLinks.id,
       })
       .from(chatEvents)
       .innerJoin(
@@ -100,7 +78,7 @@ export function createTelegramLaunchContext(args: IntegrationLaunchSource) {
         ),
       )
       .innerJoin(chatThreads, chatThreadOwnerJoinCondition(args))
-      .leftJoin(
+      .innerJoin(
         telegramOfficialUserLinks,
         and(
           eq(chatTelegramContext.userLinkKind, "official"),
@@ -124,7 +102,7 @@ export function telegramDeliveryFromContext(
     messageId: context.messageId,
     rootMessageId: context.rootMessageId,
     userLinkId: context.userLinkId,
-    userLinkKind: context.userLinkKind,
+    userLinkKind: "official",
     isDM: context.chatType === "private",
     ...(context.messageThreadId !== null
       ? { messageThreadId: context.messageThreadId }
