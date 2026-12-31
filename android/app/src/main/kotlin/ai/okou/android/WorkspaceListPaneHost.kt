@@ -25,11 +25,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -39,6 +43,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: WorkspaceListPaneSnapshot) {
@@ -70,26 +76,50 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
     }
 }
 
+@Composable
+internal fun WorkspaceProfileButtonHost(state: WorkspaceState, updateAvailable: Boolean) {
+    val chrome = state.chrome
+    val app = state.platform.context.applicationContext as OkouApplication
+    WorkspaceProfileButton(
+        updateAvailable = updateAvailable,
+        updatedAtMillis = app.installedVersion.updatedAtMillis,
+        focus = chrome.settingsFocus,
+        onClick = state.actions::openSettings,
+    )
+    LaunchedWhenInteractive(chrome.restoreSettingsFocus) {
+        if (chrome.restoreSettingsFocus) {
+            chrome.restoreSettingsFocus = false
+            chrome.settingsFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
+        }
+    }
+}
+
 /**
  * The bottom bar's account avatar: it opens Settings, as on iOS, where the avatar stands on its own
  * without a glass control behind it, inside the edge the bar's floating controls share. A
  * transparent Material surface gives it the ripple.
  */
 @Composable
-internal fun WorkspaceProfileButtonHost(state: WorkspaceState, updateAvailable: Boolean) {
-    val chrome = state.chrome
+internal fun WorkspaceProfileButton(
+    updateAvailable: Boolean,
+    updatedAtMillis: Long?,
+    focus: FocusRequester,
+    onClick: () -> Unit,
+    nowMillis: () -> Long = System::currentTimeMillis,
+) {
+    val showUpdate = updateAvailable && !recentlyUpdated(updatedAtMillis, nowMillis)
     val label = stringResource(R.string.settings)
     val version = stringResource(UiR.string.updates_needed)
-    OkouUnreadBadge(visible = updateAvailable) {
+    OkouUnreadBadge(visible = showUpdate) {
         Surface(
-            onClick = state.actions::openSettings,
+            onClick = onClick,
             modifier =
                 Modifier.size(OkouControl.minimumTarget)
-                    .focusRequester(chrome.settingsFocus)
+                    .focusRequester(focus)
                     .testTag("workspace_settings")
                     .semantics {
                         contentDescription = label
-                        if (updateAvailable) stateDescription = version
+                        if (showUpdate) stateDescription = version
                     },
             shape = OkouFloatingControlDefaults.shape,
             color = Color.Transparent,
@@ -97,12 +127,20 @@ internal fun WorkspaceProfileButtonHost(state: WorkspaceState, updateAvailable: 
             AccountAvatar(LocalWorkspaceAccount.current, OkouControl.minimumTarget)
         }
     }
-    LaunchedWhenInteractive(chrome.restoreSettingsFocus) {
-        if (chrome.restoreSettingsFocus) {
-            chrome.restoreSettingsFocus = false
-            chrome.settingsFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
-        }
+}
+
+@Composable
+private fun recentlyUpdated(updatedAtMillis: Long?, nowMillis: () -> Long): Boolean {
+    if (updatedAtMillis == null) return false
+    val revision = rememberSystemTimeFormatRevision()
+    var now by remember(updatedAtMillis, revision) { mutableLongStateOf(nowMillis()) }
+    val showAt = updatedAtMillis + 24.hours.inWholeMilliseconds
+    if (now !in updatedAtMillis until showAt) return false
+    LaunchedEffect(showAt, revision, now) {
+        delay(showAt - nowMillis())
+        now = nowMillis()
     }
+    return true
 }
 
 /** The bottom bar's search circle; it opens search in place over the inbox header. */

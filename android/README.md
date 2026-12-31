@@ -22,6 +22,8 @@ layouts, it also shows `Back to chat`. The bottom bar contains the account
 avatar, `New Message`, and `Search`. If there isn't enough room to pin the
 bar at the bottom, scroll to the top of the list to find it. Tap the account
 avatar to open Settings. A dot on the avatar signals an optional update.
+For 24 hours after an app update, the avatar dot stays hidden. Settings still
+shows available updates. The first install does not start this interval.
 
 The workspace chat list uses single-line rows, indented
 Project chats, and separators within groups that have pins and ordinary chats.

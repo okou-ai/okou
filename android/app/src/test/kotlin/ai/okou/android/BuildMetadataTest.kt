@@ -49,8 +49,20 @@ class BuildMetadataTest {
         val installed = manager.readPackage()
         installed.versionName = name
         installed.longVersionCode = code
+        installed.firstInstallTime = 1_000L
+        installed.lastUpdateTime = installed.firstInstallTime
         shadowOf(manager).installPackage(installed)
-        assertEquals(InstalledVersion(name, code), readInstalledVersion(app))
+        assertEquals(
+            InstalledVersion(name, code, updatedAtMillis = null),
+            readInstalledVersion(app),
+        )
+
+        installed.lastUpdateTime = 2_000L
+        shadowOf(manager).installPackage(installed)
+        assertEquals(
+            InstalledVersion(name, code, updatedAtMillis = 2_000L),
+            readInstalledVersion(app),
+        )
     }
 }
 

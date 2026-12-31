@@ -26,7 +26,7 @@ object PackagedBuildCommit {
         }
 }
 
-data class InstalledVersion(val name: String, val code: Long)
+data class InstalledVersion(val name: String, val code: Long, val updatedAtMillis: Long?)
 
 fun readInstalledVersion(context: Context): InstalledVersion {
     val packageInfo =
@@ -41,5 +41,6 @@ fun readInstalledVersion(context: Context): InstalledVersion {
     return InstalledVersion(
         checkNotNull(packageInfo.versionName),
         PackageInfoCompat.getLongVersionCode(packageInfo),
+        packageInfo.lastUpdateTime.takeIf { it > packageInfo.firstInstallTime },
     )
 }
