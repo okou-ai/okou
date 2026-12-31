@@ -164,6 +164,28 @@ describe("runner execution context contract", () => {
     ]);
   });
 
+  it("requires an archive URL and positive size for nonempty Memory", () => {
+    const context = executionContextSchema.parse(
+      loadRunnerExecutionContextFixture(),
+    );
+    const { startupInputs } = context;
+    for (const overrides of [
+      { archiveUrl: undefined },
+      { archiveSize: undefined },
+      { archiveSize: 0 },
+    ]) {
+      expect(
+        executionContextSchema.safeParse({
+          ...context,
+          startupInputs: {
+            ...startupInputs,
+            memory: { ...startupInputs.memory, ...overrides },
+          },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
   it("accepts the shared execution context fixture", () => {
     const context = executionContextSchema.parse(
       loadRunnerExecutionContextFixture(),
@@ -280,7 +302,19 @@ describe("Pi sandbox execution contract", () => {
     expect(piModelConfigSchema.parse(chatCompletions)).toEqual(chatCompletions);
     for (const candidate of [
       { ...chatCompletions, serviceTier: "priority" },
+      { ...chatCompletions, provider: "openai-codex" },
       { ...chatCompletions, dialect: "openai-responses" },
+      { ...chatCompletions, credentialBindings: [] },
+      {
+        ...chatCompletions,
+        credentialBindings: [
+          {
+            kind: "access-token",
+            environment: "CHATGPT_ACCESS_TOKEN",
+            secretName: "CHATGPT_ACCESS_TOKEN",
+          },
+        ],
+      },
     ]) {
       expect(piModelConfigSchema.safeParse(candidate).success).toBe(false);
     }
@@ -293,7 +327,7 @@ describe("Pi sandbox execution contract", () => {
   });
 
   it.each([2, 3] as const)(
-    "accepts generation %s dialect-aware credential binding sets",
+    "accepts only exact generation %s dialect-aware credential binding sets",
     (schemaVersion) => {
       const schema =
         schemaVersion === 2 ? piModelConfigV2Schema : piModelConfigV3Schema;
@@ -318,18 +352,76 @@ describe("Pi sandbox execution contract", () => {
         publicResponses,
       );
 
-      for (const serviceTier of [undefined, "priority"] as const) {
+      for (const serviceTier of [
+        undefined,
+        "priority",
+        "fast",
+        "default",
+        "unknown",
+        null,
+      ]) {
         const candidate = {
           ...publicResponses,
           ...(serviceTier === undefined ? {} : { serviceTier }),
         };
-        expect(piModelConfigSchema.safeParse(candidate).success).toBe(true);
-        expect(schema.safeParse(candidate).success).toBe(true);
+        const expected =
+          serviceTier === undefined || serviceTier === "priority";
+        expect(piModelConfigSchema.safeParse(candidate).success).toBe(expected);
+        expect(schema.safeParse(candidate).success).toBe(expected);
         if (schemaVersion === 3) {
           expect(piModelConfigV2Schema.safeParse(candidate).success).toBe(
             false,
           );
         }
+      }
+
+      for (const invalid of [
+        { ...publicResponses, transport: "auto" },
+        { ...publicResponses, extra: true },
+        { ...publicResponses, thinkingLevel: "future" },
+        { ...publicResponses, catalogModel: "x".repeat(513) },
+        { ...publicResponses, provider: "openai" },
+        { ...publicResponses, provider: "openai-codex" },
+        { ...publicResponses, credentialBindings: [] },
+        {
+          ...publicResponses,
+          credentialBindings: [
+            publicResponses.credentialBindings[0],
+            publicResponses.credentialBindings[0],
+          ],
+        },
+        {
+          ...publicResponses,
+          credentialBindings: [
+            {
+              kind: "api-key",
+              environment: "CHATGPT_ACCESS_TOKEN",
+              secretName: "OPENAI_API_KEY",
+            },
+          ],
+        },
+        {
+          ...publicResponses,
+          credentialBindings: [
+            {
+              kind: "api-key",
+              environment: "OPENAI_API_KEY",
+              secretName: "CHATGPT_REFRESH_TOKEN",
+            },
+          ],
+        },
+        {
+          ...publicResponses,
+          credentialBindings: [
+            {
+              kind: "access-token",
+              environment: "CHATGPT_ACCESS_TOKEN",
+              secretName: "CHATGPT_ACCESS_TOKEN",
+            },
+          ],
+        },
+      ]) {
+        expect(schema.safeParse(invalid).success).toBe(false);
       }
     },
   );
@@ -1062,6 +1154,39 @@ describe("runner firewall entry contract", () => {
     expect(
       executionContextSchema.shape.firewalls.safeParse(firewalls).success,
     ).toBe(true);
+  });
+
+  it("rejects malformed connector source identities", () => {
+    for (const firewall of [
+      { kind: "builtin", name: "github", sourceId: "not-a-uuid" },
+      {
+        kind: "inline",
+        sourceId: "not-a-uuid",
+        firewall: { name: "custom", apis: [] },
+      },
+    ]) {
+      expect(
+        executionContextSchema.shape.firewalls.safeParse([firewall]).success,
+      ).toBe(false);
+    }
+  });
+
+  it("rejects unsupported execution firewall kinds", () => {
+    const firewalls = [
+      {
+        kind: "unknown",
+        name: "github",
+        apis: [{ base: "https://api.github.com", auth: { headers: {} } }],
+      },
+    ];
+
+    expect(
+      preparedExecutionContextSchema.shape.firewalls.safeParse(firewalls)
+        .success,
+    ).toBe(false);
+    expect(
+      executionContextSchema.shape.firewalls.safeParse(firewalls).success,
+    ).toBe(false);
   });
 });
 

@@ -17,13 +17,13 @@ import { discordSnowflakeSchema } from "./integrations-discord-read";
 
 const c = initContract();
 
-export const discordContextModeSchema = zEnum([
+const discordContextModeSchema = zEnum([
   "full",
   "mentions_only",
   "unavailable",
 ]);
 
-export const discordOrgStatusSchema = object({
+const discordOrgStatusSchema = object({
   isAvailable: boolean(),
   isConnected: boolean(),
   isAdmin: boolean(),

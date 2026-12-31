@@ -14,7 +14,7 @@ import { initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { artifactOgMetadataSchema } from "./artifact-og-metadata";
 
-export const artifactOgTargetSchema = discriminatedUnion("kind", [
+const artifactOgTargetSchema = discriminatedUnion("kind", [
   object({ kind: literal("host"), id: uuid() }),
   object({
     kind: literal("reference"),

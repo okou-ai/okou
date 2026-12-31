@@ -4,7 +4,6 @@ import {
 } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { command, type Command, type Computed } from "ccstate";
 
-import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import {
@@ -56,7 +55,7 @@ const createBody$ = bodyResultOf(browserUserActionsContract.create);
 const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   if (auth.tokenType !== "agent" && auth.tokenType !== "sandbox") {
-    return badRequestMessage("Browser user actions require a run token");
+    throw new Error("Expected run auth context");
   }
   const body = await get(createBody$);
   signal.throwIfAborted();

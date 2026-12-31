@@ -17,13 +17,13 @@ import { wechatBindingSchema } from "./integrations-wechat";
 import { apiErrorSchema } from "./errors";
 
 const c = initContract();
-export const wechatAttachmentSchema = object({
+const wechatAttachmentSchema = object({
   id: string(),
   kind: zEnum(["image", "audio", "video", "file"]),
   filename: string(),
   size: number().int().nonnegative().nullable(),
 });
-export const wechatStoredMessageSchema = object({
+const wechatStoredMessageSchema = object({
   id: uuid(),
   providerMessageId: string().nullable(),
   direction: zEnum(["inbound", "outbound"]),
@@ -62,7 +62,7 @@ export const wechatSendBodySchema = object({
       return value.trim().length > 0;
     }, "Message text must not be blank"),
 });
-export const wechatReceiptSchema = object({
+const wechatReceiptSchema = object({
   id: uuid(),
   channelId: uuid(),
   providerMessageId: string().nullable(),

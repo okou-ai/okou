@@ -17,8 +17,7 @@ export function identityHashCollisionSuffix(args: {
   readonly prefix: string;
   readonly targetHash: number;
   readonly alphabet: string;
-  readonly rightLength: 3 | 4;
-  readonly suffix?: string;
+  readonly rightLength: 3;
 }): string | null {
   const prefixHash = Number.parseInt(fnv1a(args.prefix), 16);
   const firstHalves = new Map<number, string>();
@@ -32,10 +31,6 @@ export function identityHashCollisionSuffix(args: {
         firstHalves.set(hash, `${first}${second}${third}`);
       }
     }
-  }
-  let target = args.targetHash;
-  for (const character of Array.from(args.suffix ?? "").reverse()) {
-    target = reverseFnv1a(target, character);
   }
   function match(hash: number, remaining: number, tail: string): string | null {
     if (remaining === 0) {
@@ -54,5 +49,5 @@ export function identityHashCollisionSuffix(args: {
     }
     return null;
   }
-  return match(target, args.rightLength, "");
+  return match(args.targetHash, args.rightLength, "");
 }

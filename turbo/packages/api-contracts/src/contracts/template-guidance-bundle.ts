@@ -6,7 +6,7 @@ export const MAX_TEMPLATE_GUIDANCE_FILE_BYTES = 25 * 1024 * 1024;
 // 200 POSIX paths (at most 4095 bytes each), PAX headers and file padding fit
 // within 2 MiB. A further MiB covers gzip's worst-case framing/deflate overhead.
 export const MAX_TEMPLATE_GUIDANCE_TAR_BYTES = 102 * 1024 * 1024;
-export const MAX_TEMPLATE_GUIDANCE_ARCHIVE_BYTES = 103 * 1024 * 1024;
+const MAX_TEMPLATE_GUIDANCE_ARCHIVE_BYTES = 103 * 1024 * 1024;
 
 export const templateGuidanceBundleSchema = object({
   sha256: string().regex(/^[a-f0-9]{64}$/u),

@@ -185,7 +185,6 @@ function dedicatedFeishuContext(
     !context ||
     !isCustomConnectorCustomOAuthStateContext(context) ||
     !context.providerContext ||
-    context.providerContext.provider !== "feishu" ||
     context.providerContext.completionTarget !== "feishu"
   ) {
     return null;
@@ -360,8 +359,7 @@ type FeishuConnectionCompletionResult =
   | "account_in_use"
   | "connected"
   | "identity_mismatch"
-  | "tenant_mismatch"
-  | "bot_unavailable";
+  | "tenant_mismatch";
 
 const finishFeishuOAuthConnection$ = command(
   async (
@@ -496,9 +494,6 @@ function connectionErrorMessage(
   switch (result) {
     case "not_member": {
       return "You are no longer a member of the organization used for this connection.";
-    }
-    case "bot_unavailable": {
-      return "Could not access the Okou bot in your Lark tenant. Ask your administrator to enable the app, then connect again.";
     }
     case "account_in_use": {
       return `This ${FEISHU_PLATFORMS[platform].name} account is already connected.`;

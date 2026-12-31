@@ -57,22 +57,6 @@ function createInputBinding(
   const blur$ = command(({ get, set }) => {
     return get(owner$) ? set(target.blur$, captured) : null;
   });
-  const completion$ = command(
-    async (
-      { get, set },
-      owner: InputOwner,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      if (owner !== captured || !get(owner$)) {
-        throw new DOMException("Input cancelled", "AbortError");
-      }
-      await set(target.completion$, captured);
-      signal.throwIfAborted();
-      if (!get(owner$)) {
-        throw new DOMException("Input cancelled", "AbortError");
-      }
-    },
-  );
   const pointer$ = command(
     (
       { get, set },
@@ -147,7 +131,6 @@ function createInputBinding(
     owner$,
     focus$,
     blur$,
-    completion$,
     pointer$,
     key$,
     text$,

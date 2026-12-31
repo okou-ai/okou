@@ -47,7 +47,7 @@ const discordListedChannelSchema = object({
   parentId: discordSnowflakeSchema.nullable(),
 });
 
-export const discordHistoryMessageSchema = object({
+const discordHistoryMessageSchema = object({
   id: discordSnowflakeSchema,
   channelId: discordSnowflakeSchema,
   content: string(),

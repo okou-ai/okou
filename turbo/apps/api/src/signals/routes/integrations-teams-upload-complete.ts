@@ -25,7 +25,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
       activityId: body.data.activityId,
       contentType: body.data.contentType,
       text: body.data.text,
-      runId: "runId" in auth ? (auth.runId ?? null) : null,
+      runId: "runId" in auth ? auth.runId : null,
       userId: auth.userId,
       orgId: auth.orgId,
     },

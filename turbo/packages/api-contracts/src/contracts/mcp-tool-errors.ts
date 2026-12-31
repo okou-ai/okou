@@ -9,9 +9,9 @@ import {
 } from "zod";
 
 export const MCP_TOOL_ERROR_MAX_ISSUES = 20;
-export const MCP_TOOL_ERROR_MAX_PATH_SEGMENTS = 16;
+const MCP_TOOL_ERROR_MAX_PATH_SEGMENTS = 16;
 
-export const mcpToolErrorIssueSchema = object({
+const mcpToolErrorIssueSchema = object({
   path: array(union([string().max(256), number().int().nonnegative()])).max(
     MCP_TOOL_ERROR_MAX_PATH_SEGMENTS,
   ),
@@ -21,7 +21,7 @@ export const mcpToolErrorIssueSchema = object({
   message: string().min(1).max(1_000),
 });
 
-export const mcpToolErrorSchema = object({
+const mcpToolErrorSchema = object({
   code: string()
     .regex(/^[a-z][a-z0-9_]*$/u)
     .max(64),

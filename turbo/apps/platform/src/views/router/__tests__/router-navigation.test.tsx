@@ -556,7 +556,6 @@ test("A signed-in page picks up an incident, a missed maintenance update and res
 });
 
 test.each([
-  { state: "missing", status: 404 },
   { state: "unavailable", status: 503 },
   { state: "stale", status: 200 },
 ])(

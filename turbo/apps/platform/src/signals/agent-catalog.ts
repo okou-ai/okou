@@ -53,7 +53,7 @@ export const holdCatalogOrder$ = command(
   },
 );
 
-export function rankSessions(
+function rankSessions(
   rows: readonly AgentSessionRow[],
   held: readonly string[],
 ) {

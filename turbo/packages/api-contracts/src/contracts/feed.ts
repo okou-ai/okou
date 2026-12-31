@@ -47,7 +47,7 @@ export const suggestionFeedbackSchema = object({
   }),
 });
 export type SuggestionFeedback = zInfer<typeof suggestionFeedbackSchema>;
-export const suggestionFeedbackRequestSchema = object({
+const suggestionFeedbackRequestSchema = object({
   id: uuid().toLowerCase(),
   kind: zEnum([
     "already_done",
@@ -81,7 +81,7 @@ const suggestionDraftSchema = composerDraftSchema.refine(
     path: ["draftUserMessage"],
   },
 );
-export const suggestionOptionSchema = object({
+const suggestionOptionSchema = object({
   id: suggestionOptionIdSchema.refine((id) => {
     return id !== "custom";
   }, "custom is reserved"),
@@ -186,7 +186,7 @@ export const suggestionReceiptSchema = feedItemBaseSchema.extend({
   }),
   expiresAt: iso.datetime(),
 });
-export type SuggestionReceipt = zInfer<typeof suggestionReceiptSchema>;
+type SuggestionReceipt = zInfer<typeof suggestionReceiptSchema>;
 export type Suggestion = zInfer<typeof suggestionSchema>;
 const platformEventBaseSchema = feedItemBaseSchema.extend({
   type: literal("event"),
@@ -209,7 +209,7 @@ const automationDisabledEventSchema = platformEventBaseSchema.extend({
 export type AutomationDisabledEvent = zInfer<
   typeof automationDisabledEventSchema
 >;
-export const purchasedCreditExpiryContentSchema = object({
+const purchasedCreditExpiryContentSchema = object({
   eventType: literal("purchased-credit-expiry"),
   daysBeforeExpiry: literal(7).or(literal(1)),
   creditExpiresAt: iso.datetime(),
@@ -265,7 +265,7 @@ export function isPurchasedCreditExpiryEvent(
   );
 }
 export type FeedItem = Suggestion | SuggestionReceipt | PlatformEvent;
-export const feedSourcesSchema = object({
+const feedSourcesSchema = object({
   suggestions: boolean(),
   whatsNew: boolean(),
   offers: boolean(),

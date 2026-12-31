@@ -25,9 +25,9 @@ const browserInitialDisplaySchema = object({
   height: number().positive().max(65_536),
   dpr: number().positive().max(32),
 });
-export const browserStatusSchema = zEnum(["active", "suspended"]);
+const browserStatusSchema = zEnum(["active", "suspended"]);
 
-export const browserSuspensionReasonSchema = literal("idle");
+const browserSuspensionReasonSchema = literal("idle");
 
 export const browserWindowContextSchema = object({
   instanceId: uuid(),

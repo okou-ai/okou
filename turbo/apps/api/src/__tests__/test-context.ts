@@ -36,7 +36,6 @@ export interface TestContext {
   readonly signal: AbortSignal;
   readonly mocks: ApiTestMocks;
   readonly registerRunnerControl: ReturnType<typeof runnerControlHttp>;
-  readonly sessionHistoryBlobs: Map<string, Uint8Array>;
   readonly appCache: WeakMap<AbortSignal, TestAppCacheNode>;
 }
 
@@ -117,7 +116,6 @@ export function testContext(): TestContext {
     },
     mocks: getApiTestMocks(),
     registerRunnerControl: runnerControlHttp(getApiTestMocks()),
-    sessionHistoryBlobs: new Map<string, Uint8Array>(),
     appCache: new WeakMap<AbortSignal, TestAppCacheNode>(),
   };
 
@@ -153,7 +151,6 @@ export function testContext(): TestContext {
     controller = new AbortController();
 
     await clearAllDetached();
-    context.sessionHistoryBlobs.clear();
     clearMockedEnv();
     createStore().set(updateMaxAutonomyBudgetForTest$, undefined);
     clearMockListStripeInvoices();

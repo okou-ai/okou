@@ -23,7 +23,7 @@ export type OrgRole = zInfer<typeof orgRoleSchema>;
 /**
  * Org member schema
  */
-export const orgMemberSchema = object({
+const orgMemberSchema = object({
   userId: string(),
   email: string(),
   firstName: string().nullable(),
@@ -37,7 +37,7 @@ export type OrgMember = zInfer<typeof orgMemberSchema>;
 /**
  * Pending invitation schema
  */
-export const orgPendingInvitationSchema = object({
+const orgPendingInvitationSchema = object({
   id: string(),
   email: string(),
   role: orgRoleSchema,
@@ -49,7 +49,7 @@ export type OrgPendingInvitation = zInfer<typeof orgPendingInvitationSchema>;
 /**
  * Membership request schema
  */
-export const orgMembershipRequestSchema = object({
+const orgMembershipRequestSchema = object({
   id: string(),
   userId: string(),
   email: string(),

@@ -70,7 +70,7 @@ export interface SemanticChatEventState<TEvent extends ChatEvent = ChatEvent> {
   readonly inputOriginSeqId?: number;
 }
 
-export interface SemanticChatEventGroup<
+interface SemanticChatEventGroup<
   T extends SemanticChatEventState = SemanticChatEventState,
 > {
   readonly role: "user" | "assistant";

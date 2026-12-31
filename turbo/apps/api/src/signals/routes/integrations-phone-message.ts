@@ -135,7 +135,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     userLinkId: userLink.id,
     phoneHandle,
     fromNumber: sent.fromNumber ?? "",
-    toNumber: sent.toNumber ?? phoneHandle,
+    toNumber: sent.toNumber,
     body: body.text,
     channel: sent.channel,
     userChannel,
@@ -149,7 +149,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
       ok: true as const,
       messageId: sent.id,
       channel: sent.channel,
-      toNumber: sent.toNumber ?? phoneHandle,
+      toNumber: sent.toNumber,
     },
   };
 });

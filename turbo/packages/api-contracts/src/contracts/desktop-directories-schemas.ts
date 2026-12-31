@@ -1,6 +1,6 @@
 import { array, boolean, object, string, type infer as zInfer } from "zod";
 
-export const desktopDirectoryEntrySchema = object({
+const desktopDirectoryEntrySchema = object({
   name: string().min(1),
   path: string().min(1),
 });

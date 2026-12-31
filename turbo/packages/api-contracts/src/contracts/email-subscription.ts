@@ -13,7 +13,7 @@ const c = initContract();
 
 const emailSubscriptionUpdateSchema = object({ subscribed: boolean() });
 
-export const emailSubscriptionResponseSchema = object({
+const emailSubscriptionResponseSchema = object({
   subscribed: boolean(),
   email: string().nullable(),
   deliveryStatus: zEnum(["available", "suppressed", "no-email"]),

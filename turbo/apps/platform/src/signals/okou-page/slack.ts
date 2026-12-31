@@ -85,13 +85,7 @@ function toastSlackStatusChange(
         return $.connectors.providerSettings.toasts.slackDisconnected;
       }),
     );
-    return;
   }
-  toast.success(
-    i18n.t(($) => {
-      return $.connectors.providerSettings.toasts.slackUpdated;
-    }),
-  );
 }
 
 // ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import { authHeadersSchema, initContract } from "./base";
 
 const c = initContract();
 
-export const acquisitionEventRequestSchema = strictObject({
+const acquisitionEventRequestSchema = strictObject({
   tag: zEnum(["onboarding-start", "checkout-start"]),
   eventId: uuidv4(),
 });

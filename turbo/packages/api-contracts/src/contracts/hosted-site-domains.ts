@@ -33,7 +33,7 @@ export const hostedDomainSetupSchema = object({
   automaticUrl: string().nullable(),
   status: zEnum(["supported", "manual", "unavailable"]),
 });
-export const hostedDomainVerificationSchema = object({
+const hostedDomainVerificationSchema = object({
   status: zEnum(["ready", "incomplete", "unavailable"]),
   eligibleForSelection: boolean().default(false),
   automatic: object({

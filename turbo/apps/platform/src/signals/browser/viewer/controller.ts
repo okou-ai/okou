@@ -721,7 +721,6 @@ interface ControllerLinks {
   readonly pause$: Command<Promise<void>, [boolean, AbortSignal]>;
   readonly revokeAuthority$: Command<void, []>;
   readonly refreshAuthority$: Command<Promise<void>, [AbortSignal]>;
-  readonly rejectFavicon$: Command<void, [string, string]>;
   readonly dispose$: Command<void, []>;
 }
 
@@ -5406,11 +5405,6 @@ function createControllerGraph(context: ControllerState) {
   const displaySettings = createDisplaySettingsGraph(context, links$);
   const selectionSettings = createSelectionSettingsGraph(context, links$);
   const authoritySettings = createAuthoritySettingsGraph(context, links$);
-  const rejectFavicon$ = command(
-    ({ set }, targetId: string, iconUrl: string) => {
-      set(context.model.rejectFavicon$, targetId, iconUrl);
-    },
-  );
   const disposal = createDisposalGraph(context, links$);
   const graph: ControllerLinks = {
     waitForAdmission$: admission.waitForAdmission$,
@@ -5435,7 +5429,6 @@ function createControllerGraph(context: ControllerState) {
     ...displaySettings,
     ...selectionSettings,
     ...authoritySettings,
-    rejectFavicon$,
     ...disposal,
   };
   return {
@@ -5468,7 +5461,6 @@ function createControllerGraph(context: ControllerState) {
     pause$: graph.pause$,
     revokeAuthority$: graph.revokeAuthority$,
     refreshAuthority$: graph.refreshAuthority$,
-    rejectFavicon$: graph.rejectFavicon$,
     input$: graph.input$,
     canCreate$: graph.canCreate$,
     navigation$: graph.navigation$,

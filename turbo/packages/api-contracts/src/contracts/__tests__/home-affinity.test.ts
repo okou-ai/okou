@@ -143,4 +143,23 @@ describe("canonical home affinity contracts", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("preserves advertised home evidence in runner preferences", () => {
+    expect(
+      runnerPreferenceSchema.parse({
+        kind: "preference",
+        runnerIdentity: {
+          runnerId: canonicalHeartbeat().runnerId,
+          heartbeatGeneration: 7,
+        },
+        tier: "predecessorHome",
+        predecessorRunId: "33333333-3333-4333-8333-333333333333",
+        expiresAt: "2099-01-01T00:00:00Z",
+        home: { evidence: "advertised" },
+      }),
+    ).toMatchObject({
+      tier: "predecessorHome",
+      home: { evidence: "advertised" },
+    });
+  });
 });

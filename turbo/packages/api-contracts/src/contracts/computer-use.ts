@@ -115,12 +115,12 @@ const computerUseHostStateResponseSchema = object({
   irohRelayToken: string().min(1).optional(),
 });
 
-export const computerUseHostStopResponseSchema = object({
+const computerUseHostStopResponseSchema = object({
   ok: literal(true),
   hostId: string(),
 });
 
-export const computerUseHostListResponseSchema = object({
+const computerUseHostListResponseSchema = object({
   hosts: array(computerUseHostSchema),
 });
 

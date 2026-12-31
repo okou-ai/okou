@@ -9,7 +9,18 @@ import {
   connectorAccountSelectionSchema,
   connectorAccountTargetSchema,
 } from "../connector-accounts";
-import { builtinConnectorManualGrantContract } from "../connectors";
+import {
+  builtinConnectorExternalCodeSessionContract,
+  builtinConnectorManualGrantContract,
+  builtinConnectorNoAuthGrantContract,
+  builtinConnectorOauthDeviceAuthSessionContract,
+  builtinConnectorOauthStartContract,
+  builtinConnectorOpenIdStartContract,
+} from "../connectors";
+import {
+  customConnectorOAuth2Contract,
+  customConnectorValuesContract,
+} from "../custom-connectors";
 
 const connectionId = "00000000-0000-4000-8000-000000276861";
 const customConnectorId = "00000000-0000-4000-8000-000000276862";
@@ -69,7 +80,47 @@ describe("connector account contracts", () => {
     ).toStrictEqual({ intent: "reconnect", connectionId });
   });
 
-  it("accepts explicit account intent for manual grants", () => {
+  it("requires account intent on app-owned connection mutations", () => {
+    expect(
+      builtinConnectorOauthStartContract.start.body.safeParse({
+        authMethod: "oauth",
+      }).success,
+    ).toBe(false);
+    expect(
+      builtinConnectorOpenIdStartContract.start.body.safeParse({
+        authMethod: "openid",
+      }).success,
+    ).toBe(false);
+    expect(
+      builtinConnectorNoAuthGrantContract.connect.body.safeParse({
+        authMethod: "none",
+      }).success,
+    ).toBe(false);
+    expect(
+      builtinConnectorOauthDeviceAuthSessionContract.create.body.safeParse({
+        authMethod: "oauth-device",
+      }).success,
+    ).toBe(false);
+    expect(
+      builtinConnectorExternalCodeSessionContract.create.body.safeParse({
+        authMethod: "external-code",
+      }).success,
+    ).toBe(false);
+    expect(customConnectorOAuth2Contract.start.body.safeParse({}).success).toBe(
+      false,
+    );
+    expect(
+      customConnectorValuesContract.set.body.safeParse({ values: [] }).success,
+    ).toBe(false);
+  });
+
+  it("requires explicit account intent for manual grants", () => {
+    expect(
+      builtinConnectorManualGrantContract.connect.body.safeParse({
+        authMethod: "api-token",
+        values: { apiKey: "test" },
+      }).success,
+    ).toBe(false);
     expect(
       builtinConnectorManualGrantContract.connect.body.safeParse({
         authMethod: "api-token",

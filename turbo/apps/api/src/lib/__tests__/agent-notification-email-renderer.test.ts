@@ -1,13 +1,10 @@
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { expect, test } from "vitest";
 
-import { testContext } from "../../__tests__/test-context";
 import {
   renderAgentMorningBriefEmail,
   renderAgentNotificationEmail,
 } from "../agent-notification-email-renderer";
-
-testContext();
 
 const RUN_URL = "https://app.okou.ai/threads/thread-1/runs/run-1";
 const UNSUBSCRIBE_URL = "https://app.okou.ai/notifications/unsubscribe/token-1";

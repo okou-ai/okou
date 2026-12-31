@@ -13,7 +13,7 @@ const c = initContract();
 
 export { FRIEND_REFERRAL_REWARD_CREDITS } from "../validators/friend-referrals";
 
-export const friendReferralStatusSchema = object({
+const friendReferralStatusSchema = object({
   code: friendReferralCodeSchema,
   registeredCount: number().int().nonnegative(),
   rewardedCount: number().int().nonnegative(),

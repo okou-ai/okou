@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   BROWSER_USER_ACTION_MAX_VALUE_LENGTH,
   BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH,
+  BROWSER_USER_ACTION_MAX_REASON_LENGTH,
+  BROWSER_USER_ACTION_MAX_TITLE_LENGTH,
   browserUserActionApplyRequestSchema,
   browserUserActionCreateRequestSchema,
   browserUserActionResponseSchema,
@@ -40,7 +42,43 @@ describe("Browser user-action contracts", () => {
     });
   });
 
-  it("reads historical responses without task context", () => {
+  it("requires a bounded, nonblank title and reason", () => {
+    const request = {
+      kind: "input",
+      title: "Sign in to download invoices",
+      reason: "The website requires sign-in to access your invoices.",
+      callbackPrompt: "Continue after input",
+      pageTargetId: "page-target",
+      fields: [
+        {
+          key: "code",
+          label: "Verification code",
+          fieldKind: "one_time_code",
+          required: true,
+          backendNodeId: 42,
+        },
+      ],
+    };
+    for (const invalid of [
+      { title: undefined },
+      { title: "" },
+      { title: "   " },
+      { title: "x".repeat(BROWSER_USER_ACTION_MAX_TITLE_LENGTH + 1) },
+      { reason: undefined },
+      { reason: "" },
+      { reason: "   " },
+      { reason: "x".repeat(BROWSER_USER_ACTION_MAX_REASON_LENGTH + 1) },
+    ]) {
+      expect(
+        browserUserActionCreateRequestSchema.safeParse({
+          ...request,
+          ...invalid,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("reads historical responses without task context but validates supplied context", () => {
     const response = {
       kind: "input",
       requestToken: "vm0_browser_user_action_public-token",
@@ -68,6 +106,19 @@ describe("Browser user-action contracts", () => {
     expect(browserUserActionResponseSchema.parse(response)).toStrictEqual(
       response,
     );
+    for (const invalid of [
+      { title: null },
+      { title: " " },
+      { title: "x".repeat(BROWSER_USER_ACTION_MAX_TITLE_LENGTH + 1) },
+      { reason: null },
+      { reason: " " },
+      { reason: "x".repeat(BROWSER_USER_ACTION_MAX_REASON_LENGTH + 1) },
+    ]) {
+      expect(
+        browserUserActionResponseSchema.safeParse({ ...response, ...invalid })
+          .success,
+      ).toBe(false);
+    }
   });
 
   it("accepts indexed select choices and rejects duplicate indices or values in place of choices", () => {
@@ -130,11 +181,22 @@ describe("Browser user-action contracts", () => {
     }
   });
 
-  it("accepts explicit native range selections", () => {
+  it("accepts only bounded, explicit native range selections", () => {
     const base = { key: "level", observedValue: "0.4", value: "0.5" };
     expect(
       browserUserActionApplyRequestSchema.safeParse({ values: [base] }).success,
     ).toBe(true);
+    for (const entry of [
+      { ...base, observedValue: "" },
+      { ...base, value: "" },
+      { ...base, value: "1".repeat(129) },
+      { ...base, extra: "private" },
+    ]) {
+      expect(
+        browserUserActionApplyRequestSchema.safeParse({ values: [entry] })
+          .success,
+      ).toBe(false);
+    }
   });
 
   it("accepts only explicit, canonical native color observations and choices", () => {
@@ -164,25 +226,24 @@ describe("Browser user-action contracts", () => {
     }
   });
 
-  it("bounds native file selections", () => {
-    expect(
-      browserUserActionCreateRequestSchema.parse({
-        kind: "input",
-        title: "Sign in to download invoices",
-        reason: "The website requires sign-in to access your invoices.",
-        callbackPrompt: "Continue after selecting a file",
-        pageTargetId: "page-target",
-        fields: [
-          {
-            key: "document",
-            label: "Document",
-            fieldKind: "file",
-            required: true,
-            backendNodeId: 42,
-          },
-        ],
-      }).fields[0]?.fieldKind,
-    ).toBe("file");
+  it("bounds native file selections and keeps content out of the persisted creation request", () => {
+    const created = browserUserActionCreateRequestSchema.parse({
+      kind: "input",
+      title: "Sign in to download invoices",
+      reason: "The website requires sign-in to access your invoices.",
+      callbackPrompt: "Continue after selecting a file",
+      pageTargetId: "page-target",
+      fields: [
+        {
+          key: "document",
+          label: "Document",
+          fieldKind: "file",
+          required: true,
+          backendNodeId: 42,
+        },
+      ],
+    });
+    expect(JSON.stringify(created)).not.toContain("contentBase64");
     const base = { key: "document", observedFingerprint: "a".repeat(64) };
     const file = {
       name: "note.txt",
@@ -232,6 +293,11 @@ describe("Browser user-action contracts", () => {
         ...base,
         operation: "replace",
         files: [{ ...file, size: 10 * 1024 * 1024 + 1 }],
+      },
+      {
+        ...base,
+        operation: "replace",
+        files: [{ ...file, contentBase64: "dGVzdA==" }],
       },
       { ...base, operation: "replace", files: [file], value: "fakepath" },
     ]) {
