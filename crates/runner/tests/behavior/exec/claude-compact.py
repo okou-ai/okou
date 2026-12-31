@@ -193,7 +193,7 @@ def histories(workspace, version):
             for i, row in enumerate(rows)
         ]
 
-    # The legacy format follows parents past a sibling on another branch.
+    # The legacy parent chain includes a progress link and skips a sibling.
     legacy = records[3]["compactMetadata"].copy()
     del legacy["preservedMessages"]
     sibling = {
@@ -201,12 +201,20 @@ def histories(workspace, version):
         "uuid": "55555555-5555-4555-8555-555555555555",
         "message": {"role": "user", "content": "PROBE_SIBLING"},
     }
+    progress = {
+        "type": "progress",
+        "uuid": "66666666-6666-4666-8666-666666666666",
+        "parentUuid": reply_id,
+        "parentToolUseID": "toolu_read",
+        "data": {"type": "hook_progress", "hookEvent": "PreToolUse"},
+    }
     segment = encode(
         [
             records[0],
             records[1],
             sibling,
-            records[2],
+            progress,
+            {**records[2], "parentUuid": progress["uuid"]},
             {**records[3], "compactMetadata": legacy},
             *records[4:],
         ]

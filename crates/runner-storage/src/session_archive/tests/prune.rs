@@ -226,6 +226,38 @@ fn claude_follows_legacy_parents_across_interleaved_and_reordered_records() {
 }
 
 #[test]
+fn claude_follows_only_already_written_progress_links_inside_a_legacy_segment() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let padding = jsonl(&[json!({"type":"file-history-snapshot"})]);
+    let reject = |records: &[Value]| {
+        let bytes = jsonl(records);
+        skipped(&session, &[&padding[..], &bytes].concat(), bytes.len());
+    };
+    let mut records = claude_preserved();
+    let bridge = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    records[1] = json!({"type":"progress","uuid":bridge,"parentUuid":REPLY});
+    records[2]["parentUuid"] = json!(bridge);
+    records[3]["compactMetadata"]["preservedMessages"]["uuids"] = json!([REPLY, bridge, PROMPT]);
+    reject(&records);
+
+    records[3]["compactMetadata"]["preservedMessages"] = Value::Null;
+    for endpoint in ["headUuid", "tailUuid"] {
+        let mut invalid = records.clone();
+        invalid[3]["compactMetadata"]["preservedSegment"][endpoint] = json!(bridge);
+        reject(&invalid);
+    }
+    // The progress record must precede its child, even when the real
+    // messages are reordered. It can be the first byte needed for resume.
+    records[..3].rotate_left(1);
+    let expected = jsonl(&records);
+    let input = [&padding[..], &expected].concat();
+    assert_eq!(pack(&session, &input, expected.len()).unwrap(), expected);
+    skipped(&session, &input, expected.len() - 1);
+    records.swap(0, 1);
+    reject(&records);
+}
+
+#[test]
 fn claude_refuses_a_missing_or_cyclic_legacy_parent_chain() {
     let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
     let mut records = claude_preserved();

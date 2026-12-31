@@ -74,15 +74,21 @@ impl Boundary {
         let mut history = History::default();
         let start = if let Some(preserved) = &self.preserved {
             let len = self.offset - base;
+            let mut legacy_path = Vec::new();
             let order = match &preserved.records {
                 PreservedRecords::Messages(order) => order,
                 PreservedRecords::Segment { head } => {
                     reader.seek(SeekFrom::Start(base))?;
-                    &segment_order(reader.by_ref().take(len), *head, preserved.tail)?
+                    legacy_path = segment_path(reader.by_ref().take(len), *head, preserved.tail)?;
+                    &legacy_path
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &id)| (id, i))
+                        .collect()
                 }
             };
             reader.seek(SeekFrom::Start(base))?;
-            base + history.validate_prefix(reader.by_ref().take(len), order)?
+            base + history.validate_prefix(reader.by_ref().take(len), order, &legacy_path)?
         } else {
             self.offset
         };
@@ -164,7 +170,7 @@ impl Boundary {
 // Legacy segments can span unrelated branches and out-of-order writes.
 // Index only parent links here. validate_prefix checks the selected records
 // and rejects duplicate UUIDs before any bytes are exported.
-fn segment_order(prefix: impl BufRead, head: Uuid, tail: Uuid) -> Result<HashMap<Uuid, usize>> {
+fn segment_path(prefix: impl BufRead, head: Uuid, tail: Uuid) -> Result<Vec<Uuid>> {
     let mut parents = HashMap::new();
     scan(prefix, |_, _, record| {
         if record.get("uuid").is_some()
@@ -181,13 +187,8 @@ fn segment_order(prefix: impl BufRead, head: Uuid, tail: Uuid) -> Result<HashMap
         id = parents.remove(&id).ok_or_else(|| skip("broken_ancestry"))?;
         path.push(id);
     }
-    drop(parents);
-    Ok(path
-        .into_iter()
-        .rev()
-        .enumerate()
-        .map(|(i, id)| (id, i))
-        .collect())
+    path.reverse();
+    Ok(path)
 }
 
 fn is_message(kind: &str) -> bool {
@@ -226,6 +227,7 @@ impl History {
         &mut self,
         prefix: impl BufRead,
         order: &HashMap<Uuid, usize>,
+        legacy_path: &[Uuid],
     ) -> Result<u64> {
         let mut start = None;
         let mut matched = 0;
@@ -249,7 +251,16 @@ impl History {
                 return Ok(());
             };
             let kind = text(record, "type")?;
-            if !is_message(kind) || record.get("isSidechain") == Some(&Value::Bool(true)) {
+            // Claude resolves progress links as it reads the child's parent.
+            // They can bridge legacy messages, but cannot be named as messages.
+            let progress_link = kind == "progress"
+                && position > 0
+                && legacy_path
+                    .get(position + 1)
+                    .is_some_and(|child| !self.prefix_ids.contains(child));
+            if !(is_message(kind) || progress_link)
+                || record.get("isSidechain") == Some(&Value::Bool(true))
+            {
                 return Err(skip("invalid_preserved_messages"));
             }
             matched += 1;

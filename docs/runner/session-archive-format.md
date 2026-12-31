@@ -99,8 +99,11 @@ emitting archive bytes.
   Even a boundary without a UUID can reset the history Claude loads.
   Claude relinks the ordered `preservedMessages.uuids` at the
   summary or boundary. Without that list, the exporter follows `parentUuid`
-  from the `preservedSegment` tail back to its head, regardless of write order.
-  Interleaved siblings stay in the file but are outside the preserved chain.
+  from the `preservedSegment` tail back to its head. Messages can be written
+  out of order. A `progress` record can link two messages in a legacy segment
+  only if it precedes the record that references it. It cannot be a segment
+  endpoint or an entry in the ordered list. Interleaved siblings stay in the
+  file but are outside the preserved chain.
   When the summary is the anchor, a resumed turn can point directly to the
   last preserved message. When the boundary is the anchor, the exporter
   rejects that link because it would skip the summary. Each tool result
