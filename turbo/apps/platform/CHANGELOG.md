@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.12.1](https://github.com/okou-ai/okou/compare/app-v1.12.0...app-v1.12.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** recover web push registration on token expiry and stop on sign-out ([#61749](https://github.com/okou-ai/okou/issues/61749)) ([5857b1c](https://github.com/okou-ai/okou/commit/5857b1c8c8fffd739511af9745cebd73a6a74f7f))
+
 ## [1.12.0](https://github.com/okou-ai/okou/compare/app-v1.11.0...app-v1.12.0) (2026-12-31)
 
 

@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   chatActionsContract,
   type ChatAction,
@@ -8,7 +9,6 @@ import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -35,8 +35,8 @@ const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 test("opening an approved computer in Chat handles a lost grant and reconnects only on request", async () => {
   const connectionId = "d0000000-0000-4000-8000-000000000001";
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -54,7 +54,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
           ],
         },
       ],
-    });
+    };
   });
   const attempts: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ respond, body }) => {
@@ -108,8 +108,8 @@ test("reopening the chat device panel checks a temporary grant against the curre
   const start = Date.parse("2026-11-27T02:00:00Z");
   const expiresAt = start + 100;
   mockNow(start, context.signal);
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -119,7 +119,7 @@ test("reopening the chat device panel checks a temporary grant against the curre
           connections: [],
         },
       ],
-    });
+    };
   });
   installMessageExperienceChat({
     threadId: context.resourceId,

@@ -15,7 +15,7 @@ import {
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
-import { connectorSlugSchema } from "../contracts/connector-identity";
+import { connectorSlugSchema } from "@okouai/connectors/connector-identity";
 
 export const MCP_ELICITATION_PATH_PREFIX = "/elicitation" as const;
 export const MCP_ELICITATION_MAX_URL_BYTES = 8192;

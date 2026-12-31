@@ -1,3 +1,4 @@
+import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { createClerkClient } from "@clerk/backend";
 import {
   derivePlatformServiceOrigin,
@@ -1209,54 +1210,12 @@ const SHARED_PAGE_KEYS = new Map([
 
 // Check document routes before auth redirects and the SPA fallback. Keep
 // provider returns, encrypted browser input and ordinary settings available.
-function ordinaryChatForm(url) {
-  const id =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-  const payload = url.searchParams.get("payload");
-  if (
-    url.href.length > 8192 ||
-    !id.test(url.pathname.slice("/elicitation/".length)) ||
-    url.searchParams.size !== 2 ||
-    !id.test(url.searchParams.get("threadId") ?? "") ||
-    !payload ||
-    !/^[A-Za-z0-9_-]+$/u.test(payload)
-  )
-    return false;
-  try {
-    const form = JSON.parse(
-      globalThis.atob(payload.replaceAll("-", "+").replaceAll("_", "/")),
-    );
-    const fields = form?.requestedSchema?.properties;
-    const workspace =
-      /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
-    return (
-      form?.v === 1 &&
-      typeof form.message === "string" &&
-      form.message.trim().length > 0 &&
-      form.requestedSchema?.type === "object" &&
-      Object.keys(form).every((key) => {
-        return ["v", "title", "source", "message", "requestedSchema"].includes(
-          key,
-        );
-      }) &&
-      !Array.isArray(fields) &&
-      fields &&
-      typeof fields === "object" &&
-      Object.keys(fields).length > 0 &&
-      !(
-        workspace.test(form.source) &&
-        ("decision" in fields || "approval_choice" in fields)
-      )
-    );
-  } catch {
-    return false;
-  }
-}
-
 function validActionDocument(url) {
   const path = url.pathname;
   if (path === "/actions" || path === "/elicitation") return false;
-  if (path.startsWith("/elicitation/")) return ordinaryChatForm(url);
+  if (path.startsWith("/elicitation/")) {
+    return parseElicitationActionUrlParts(url, url.href) !== null;
+  }
   if (path.startsWith("/actions/")) {
     return (
       !url.search &&

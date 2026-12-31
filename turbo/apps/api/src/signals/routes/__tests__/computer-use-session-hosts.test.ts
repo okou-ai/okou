@@ -1932,9 +1932,6 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().enroll({ headers: oauthHeaders, body }),
       [200],
     );
-    await updateFeatureSwitchesForUser(context, owner, {
-      remoteDeviceLocalSync: true,
-    });
     signInDesktop(owner);
     const directory = await accept(
       setupApp({ context, routes: remoteDevicesRoutes })(
@@ -2353,13 +2350,6 @@ describe("Native Computer Use session authentication", () => {
       [204],
     );
     const personal = await api.startComputerUseHost(recipient);
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...recipient, orgId: owner.orgId },
-      {
-        remoteDeviceLocalSync: true,
-      },
-    );
     signInDesktop(recipient);
     const sync = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDeviceSyncContract,

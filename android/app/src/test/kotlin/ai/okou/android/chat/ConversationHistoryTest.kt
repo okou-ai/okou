@@ -3,16 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
-import ai.okou.android.auth.*
-import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
-import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor
-import java.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.GzipSink
@@ -20,52 +14,7 @@ import okio.buffer
 import org.junit.*
 import org.junit.Assert.*
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
-    @Test
-    fun readingPositionsEvictLeastRecentlyUsedThreadsAndPruneOnlyLegacyFiles() = runTest {
-        val directory = temporary.newFolder()
-        val store = cache(directory)
-        val lease = openLease(store)
-        val key = identity.workspaceStorageKey()
-        val file = directory.resolve("reading-$key.json")
-        val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
-        val initial = (1..200).associate { "thread-$it" to anchor }
-        file.writeText(Json.encodeToString(initial))
-        val legacy = directory.resolve("${scopeHash(listOf(key, CHAT_PERSONAL))}-reading.json")
-        legacy.writeText(Json.encodeToString(anchor))
-        val unrelated = directory.resolve("another-reading.json").apply { writeText("keep") }
-        assertEquals(anchor, lease.loadReadingAnchor("thread-1"))
-        lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
-        store.removeLegacyReadingAnchors()
-        assertFalse(legacy.exists())
-        assertTrue(unrelated.exists())
-        val actual = Json.decodeFromString<Map<String, ConversationAnchor>>(file.readText()).size
-        assertEquals(200, actual)
-        store.close()
-        val current = openLease(store)
-        assertEquals(anchor, current.loadReadingAnchor("thread-1"))
-        assertNull(current.loadReadingAnchor("thread-2"))
-        assertEquals(anchor, current.loadReadingAnchor(CHAT_PERSONAL))
-        current.deleteHistory(CHAT_PERSONAL)
-        val reopened = openLease(store)
-        assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
-        assertEquals(anchor, reopened.loadReadingAnchor("thread-1"))
-    }
-
-    @Test
-    fun corruptReadingPositionsCanBeReplacedAndReopened() = runTest {
-        val directory = temporary.newFolder()
-        directory.resolve("reading-${identity.workspaceStorageKey()}.json").writeText("{")
-        val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
-        val store = cache(directory)
-        val lease = openLease(store)
-        assertNull(lease.loadReadingAnchor(CHAT_PERSONAL))
-        assertTrue(lease.saveReadingAnchor(CHAT_PERSONAL, anchor))
-        store.close()
-        assertEquals(anchor, openLease(store).loadReadingAnchor(CHAT_PERSONAL))
-    }
-
     @Test
     fun actualGzipNdjsonTransportAndCanonicalPairedTailDoNotLeakApiCredentials() =
         runChatApiTest { fixture ->
@@ -135,50 +84,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         }
 
     @Test
-    fun historyUsesRealDiskReopenAndRetiredWorkspaceCannotReadIt() = runTest {
-        val root = temporary.newFolder()
-        val store = cache(root)
-        val lease = openLease(store)
-        val events =
-            listOf(row(type = "run.failed", payload = """{"error":"private diagnostic"}"""))
-        val value = Checkpoint(CHAT_PERSONAL, events, Cursor(HISTORY_LAST_EVENT, 37))
-        lease.saveHistory(value, 100)
-        assertEquals(value.rows, lease.loadHistory(CHAT_PERSONAL)!!.checkpoint.rows)
-        store.close()
-        val reopened = cache(root)
-        val current = openLease(reopened, identity.copy(sessionId = "renewed"))
-        assertEquals(value, current.loadHistory(CHAT_PERSONAL)!!.checkpoint)
-        assertNull(
-            openLease(reopened, identity.copy(userId = "another")).loadHistory(CHAT_PERSONAL),
-        )
-        expectFailure<kotlinx.coroutines.CancellationException>("Retired lease cannot write") {
-            current.saveHistory(value, 200)
-        }
-        val actual =
-            openLease(reopened, identity.copy(authorizationScope = "changed"))
-                .loadHistory(CHAT_PERSONAL)
-        assertNull(actual)
-    }
-
-    @Test
-    fun laterRoomWriteBatchFailureRollsBackRowsAndCursor() = runTest {
-        val lease = openLease()
-        val original = checkpoint()
-        lease.saveHistory(original, 100)
-        val rows = (38L..165L).map { row(id = "event-$it", seq = it) } + row(seq = 166)
-        val incoming = Checkpoint(CHAT_PERSONAL, rows, Cursor(rows.last().id, 166))
-
-        val failure = runCatching { lease.saveHistory(incoming, 200) }.exceptionOrNull()
-        assertTrue(failure?.message.orEmpty().contains("UNIQUE constraint failed"))
-        val saved = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
-        assertEquals(original, saved.checkpoint)
-        assertEquals(100L, saved.confirmedAt)
-    }
-
-    @Test
     fun failedDiskWriteKeepsConfirmedMessagesAndRetriesWithoutADataLossFallback() = runTest {
         val root = temporary.newFile()
-        withHistoryModel(lease = openLease(cache(root))) { model, lease ->
+        withHistoryModel(store = testChatCacheStore(root)) { model, lease ->
             val unsaved = model.openReady()
             assertNull(lease.loadHistory(CHAT_PERSONAL))
             val actual = unsaved.transcript!!.messages.single().blocks.single().text

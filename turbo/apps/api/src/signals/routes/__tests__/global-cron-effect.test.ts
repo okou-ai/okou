@@ -2,7 +2,6 @@ import { toolConfirmation } from "./helpers/tool-confirmation";
 import { v5 as uuidv5 } from "uuid";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -799,13 +798,6 @@ describe("chat event snapshots", () => {
     owner: ApiTestUser,
     compact: () => Promise<unknown>,
   ) {
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      {
-        remoteDeviceLocalSync: true,
-      },
-    );
     const devices = createComputerUseBddApi(context);
     const client = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDeviceSyncContract,

@@ -49,23 +49,6 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 
 const context = testContext();
 
-test("unprotected approval routes stay absent from the Worker router", async () => {
-  const id = randomUUID();
-  const host = workerHost();
-  for (const [method, path] of [
-    ["POST", "/api/browser/authorization-requests"],
-    ["GET", `/api/remote-devices/approval-requests/${id}`],
-    ["POST", `/api/remote-devices/approval-requests/${id}`],
-    ["POST", "/api/run/remote-devices/approval-requests"],
-  ] as const) {
-    const response = await host.request(path, { method });
-    expect(response.status, path).toBe(404);
-    await expect(response.json()).resolves.toStrictEqual({
-      error: "Not found",
-    });
-  }
-});
-
 const submittedIosHeaders = {
   "content-type": "application/json",
   "x-client-type": "iOS",

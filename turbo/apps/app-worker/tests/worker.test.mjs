@@ -2653,9 +2653,21 @@ for (const method of ["GET", "HEAD"]) {
   }
   for (const path of [
     chatFormUrl({ confirmation: "member" }),
-    chatFormUrl({
-      source: "gmail",
-      requestedSchema: { properties: { approval_choice: { type: "string" } } },
+    ...[
+      "gmail",
+      "google-workspace-calendar-mcp",
+      "google-workspace-people-mcp",
+    ].flatMap((source) => {
+      return ["decision", "approval_choice"].map((field) => {
+        return chatFormUrl({
+          source,
+          message: "Review this request",
+          requestedSchema: {
+            type: "object",
+            properties: { [field]: { type: "string" } },
+          },
+        });
+      });
     }),
     "/remote/permissions/batch",
     "/connectors/github/authorize?threadId=ref",

@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   artifactSnapshot,
@@ -177,8 +178,8 @@ function workspacePage(
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [customConnector()] });
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -204,7 +205,7 @@ function workspacePage(
         },
         ...extraDevices,
       ],
-    });
+    };
   });
   const doc = artifact({
     id: documentId,
@@ -1075,8 +1076,8 @@ async function openDeviceUpdates() {
       ],
     };
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
     return respond(200, { desktop: "1.10.0", node: "1.11.0" });

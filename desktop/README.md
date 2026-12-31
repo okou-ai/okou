@@ -28,9 +28,11 @@ If the chat session ends, Desktop checks the native account and workspace
 before trying one fresh transfer. An expired native session returns to the
 welcome window. Choose **Sign in or sign up** to authenticate again.
 
-In the chat window, Command-W returns to the home page (`/`). On the home
-page, Command-W closes the window. The red close button works from any page.
-The File menu follows the same rule. The chat and native windows share one
+In the chat window, Command-W closes the active main tab and selects the tab
+to its right, or the one to its left if it was last in the row. Closing the
+only chat or project tab returns to Home (`/`). Command-W closes the window
+only when Home is the sole tab. The File menu follows the same rule.
+The red close button works from any page. The chat and native windows share one
 Dock entry, and macOS controls menu bar visibility in full screen. Command-Q,
 **Quit Okou** and Dock Quit all quit the entire app. Okou drains local work
 and stops Computer Use before exiting. Closing a viewer leaves independent

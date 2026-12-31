@@ -222,6 +222,7 @@ function openChat(config, reply, reportFailure) {
     win.setWindowButtonPosition(windowButtonPosition(contents.zoomFactor));
   }
   let wantsWindow = false;
+  let hideAfterFullScreen = false;
   let wantsSettings = false;
   let pendingThread;
   let deferredFailure;
@@ -277,6 +278,7 @@ function openChat(config, reply, reportFailure) {
   );
   const show = () => {
     if (!wantsWindow) return;
+    hideAfterFullScreen = false;
     if (deferredFailure) {
       const reason = deferredFailure;
       deferredFailure = undefined;
@@ -312,6 +314,15 @@ function openChat(config, reply, reportFailure) {
     wantsWindow = false;
     wantsSettings = false;
     pendingThread = undefined;
+    if (hideAfterFullScreen) return;
+    if (!win.isFullScreen()) return win.hide();
+    // Hiding a full-screen window directly leaves a black macOS Space.
+    hideAfterFullScreen = true;
+    win.setFullScreen(false);
+  });
+  win.on("leave-full-screen", () => {
+    if (!hideAfterFullScreen || exiting || win.isDestroyed()) return;
+    hideAfterFullScreen = false;
     win.hide();
   });
   let computer;
@@ -403,7 +414,7 @@ function openChat(config, reply, reportFailure) {
   navigate().catch((error) => {
     if (signInOrigin && error.code !== "ERR_ABORTED") finish("failed");
   });
-  return { receive, destroy };
+  return { receive, destroy, isHiding: () => hideAfterFullScreen };
 }
 
 async function smokeTest() {
@@ -501,6 +512,8 @@ async function startDesktop(connect) {
   app.on("activate", (_, hasVisibleWindows) => {
     if (
       !hasVisibleWindows ||
+      // A Dock click can arrive while the closing chat is still visible.
+      chat?.isHiding() ||
       BrowserWindow.getAllWindows().some((w) => w.isMinimized())
     )
       reopen();

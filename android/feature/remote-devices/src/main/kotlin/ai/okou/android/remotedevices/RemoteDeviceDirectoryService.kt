@@ -45,6 +45,7 @@ import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
+import java.text.Collator
 
 interface RemoteDeviceWorkspaceResources {
     suspend fun orgMembers(): List<WorkspaceMemberSummary>
@@ -264,7 +265,10 @@ fun RemoteDeviceSyncPageLive.devicesFor(rows: List<SavedComputer>): List<RemoteD
             )
             .toDetailItem()
     }
-    return mine + shared.map { it.toDetailItem() }
+    val names = Collator.getInstance()
+    return (mine + shared.map { it.toDetailItem() }).sortedWith(
+        compareBy(names) { device: RemoteDeviceItem -> device.displayName }.thenBy { it.id },
+    )
 }
 
 internal val RemoteDeviceDirectoryDevicesItem.isAndroidHost: Boolean

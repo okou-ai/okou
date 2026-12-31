@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   artifactSnapshot,
   serveArtifactDirectory,
@@ -7,7 +8,6 @@ import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-s
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 import type {
   ChatThreadSnapshotProjection,
@@ -311,10 +311,10 @@ test("shared computers rank alongside personal computers in the mention menu and
   const devices = [
     { displayName: "Plan shared Mac", kind: "desktop" as const },
     { displayName: "Team plan Mac", kind: "desktop" as const },
-    { displayName: "Plan laptop", kind: "standalone" as const },
-    { displayName: "Plan Pixel", kind: "android" as const },
-    { displayName: "Plan desktop", kind: "desktop" as const },
-    { displayName: "Plan fourth", kind: "desktop" as const },
+    { displayName: "Plan studio", kind: "standalone" as const },
+    { displayName: "Plan tablet", kind: "android" as const },
+    { displayName: "Plan workstation", kind: "desktop" as const },
+    { displayName: "Plan zoom", kind: "desktop" as const },
   ].map(({ displayName, kind }) => {
     const id = crypto.randomUUID();
     return {
@@ -333,8 +333,8 @@ test("shared computers rank alongside personal computers in the mention menu and
       ],
     };
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   const sent = context.mocks.deferred<{ userMessage?: UserMessageDocument }>();
   mockChatLifecycle(context, {
@@ -357,8 +357,8 @@ test("shared computers rank alongside personal computers in the mention menu and
     expect(choiceTitles(panel)).toStrictEqual([
       "Plan A",
       "Plan shared Mac",
-      "Plan laptop",
-      "Plan Pixel",
+      "Plan studio",
+      "Plan tablet",
       "Team plan",
     ]);
   });
