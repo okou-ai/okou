@@ -328,16 +328,61 @@ describe("response validation compatibility", () => {
   });
 });
 
-function dataRequest(path: string): ApiFetcherArgs {
+function dataRequest(
+  path: string,
+  route: ApiFetcherArgs["route"] = {
+    method: "GET",
+    path,
+    statuses: { 200: true },
+  },
+): ApiFetcherArgs {
   return {
     path,
-    method: "GET",
+    method: route.method,
     headers: new Headers(),
-    route: { method: "GET", path, statuses: { 200: true } },
+    route,
   };
 }
 
 describe("native fetch transport", () => {
+  it.each([
+    { payload: "", expected: undefined },
+    { payload: "null", expected: null },
+    { payload: '{"ok":true}', expected: { ok: true } },
+  ])(
+    "distinguishes an empty provider response from JSON values ($payload)",
+    async ({ payload, expected }) => {
+      const response = await trpcRestFetchApi(
+        dataRequest(
+          "data:application/json," + encodeURIComponent(payload),
+          connectorAccountsContract.proxy,
+        ),
+      );
+      expect(response.status).toBe(200);
+      expect(response.body).toStrictEqual(expected);
+    },
+  );
+
+  it("still rejects malformed provider JSON and empty JSON for a declared status", async () => {
+    await expect(
+      trpcRestFetchApi(
+        dataRequest(
+          "data:application/json,not-json",
+          connectorAccountsContract.proxy,
+        ),
+      ),
+    ).rejects.toThrow(SyntaxError);
+    await expect(
+      trpcRestFetchApi(
+        dataRequest("data:application/json,", {
+          method: "GET",
+          path: "/result",
+          statuses: { 200: true, default: true },
+        }),
+      ),
+    ).rejects.toThrow(SyntaxError);
+  });
+
   it.each([
     { type: "application/json", body: '{"value":12}', expected: { value: 12 } },
     { type: "text/plain", body: "plain text", expected: "plain text" },

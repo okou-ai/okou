@@ -95,10 +95,18 @@ function mergeHeaders(
   return headers;
 }
 
-function parseResponseBody(
+function responseStatusKey(route: ClientRoute, status: number) {
+  const statuses = "statuses" in route ? route.statuses : route.responses;
+  if (Object.hasOwn(statuses, status)) {
+    return status;
+  }
+  return Object.hasOwn(statuses, "default") ? "default" : undefined;
+}
+
+async function parseResponseBody(
   response: Response,
-  headers: ApiFetcherArgs["headers"],
-): Promise<unknown> | undefined {
+  { headers, route }: ApiFetcherArgs,
+): Promise<unknown> {
   if (
     response.status === 204 ||
     response.status === 205 ||
@@ -113,9 +121,15 @@ function parseResponseBody(
     contentType.split(";")[0] === "application/x-ndjson" &&
     new Headers(headers).get("accept") === "application/x-ndjson"
   ) {
-    return Promise.resolve(response.body);
+    return response.body;
   }
   if (contentType.includes("application/json")) {
+    // A provider can acknowledge a write with no body but still label it JSON.
+    // Explicit status contracts keep their normal JSON parsing requirements.
+    if (responseStatusKey(route, response.status) === "default") {
+      const text = await response.text();
+      return text === "" ? undefined : (JSON.parse(text) as unknown);
+    }
     return response.json();
   }
 
@@ -142,14 +156,9 @@ export async function trpcRestFetchApi(
     body:
       options.parseResponseBody === false
         ? undefined
-        : await parseResponseBody(response, args.headers),
+        : await parseResponseBody(response, args),
     headers: response.headers,
   };
-}
-
-function responseStatusIsKnown(route: ClientRoute, status: number): boolean {
-  const statuses = "statuses" in route ? route.statuses : route.responses;
-  return Object.hasOwn(statuses, status) || Object.hasOwn(statuses, "default");
 }
 
 function createClientMethod<R extends ClientRoute>(
@@ -186,7 +195,7 @@ function createClientMethod<R extends ClientRoute>(
 
     if (
       config.throwOnUnknownStatus &&
-      !responseStatusIsKnown(route, result.status)
+      responseStatusKey(route, result.status) === undefined
     ) {
       throw new Error(
         `Unknown response status ${result.status} for ${route.method} ${route.path}`,
