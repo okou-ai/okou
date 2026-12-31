@@ -44,7 +44,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
 import {
@@ -1930,6 +1930,96 @@ test("A local account manager checks setup by ID without reading the old members
   storage.close();
   expect(snapshot).toContain("Work identity");
   expect(snapshot).not.toMatch(/live-only-scope|tokenExpiresAt|Remote label/u);
+});
+
+function blockDirectoryStorage(operation: "open" | "readonly" | "readwrite") {
+  const interrupted = context.mocks.deferred<void>();
+  const database = "okou-member-connectors";
+  let blocked = true;
+  function interrupt() {
+    if (!interrupted.settled()) {
+      interrupted.resolve();
+    }
+  }
+  if (operation === "open") {
+    const open = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+      if (blocked && name === database) {
+        interrupt();
+        throw new DOMException("Storage unavailable", "InvalidStateError");
+      }
+      return open(name, version);
+    });
+  } else {
+    const transaction = IDBDatabase.prototype.transaction;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+      this: IDBDatabase,
+      ...args
+    ) {
+      const tx = transaction.apply(this, args);
+      if (this.name === database && tx.mode === operation && blocked) {
+        queueMicrotask(() => {
+          tx.abort();
+          interrupt();
+        });
+      }
+      return tx;
+    });
+  }
+  return async () => {
+    await interrupted.promise;
+    blocked = false;
+  };
+}
+
+test.each(["open", "readonly"] as const)(
+  "Reconnecting restores saved accounts after an interrupted IndexedDB %s",
+  async (operation) => {
+    const { options, server } = syncedDirectory("github");
+    const firstTab = createTestRuntime(context, {
+      preserveStorageOnDispose: true,
+    });
+    await setupPage({ ...options, context: firstTab });
+    await screen.findByText("Personal identity");
+    firstTab.dispose();
+    cleanup();
+
+    const reconnect = context.mocks.deferred<void>();
+    server.wait = reconnect.promise;
+    server.removed = true;
+    const restoreStorage = blockDirectoryStorage(operation);
+    await setupPage(options);
+    await restoreStorage();
+    window.dispatchEvent(new Event("online"));
+    await screen.findByText("Personal identity");
+    await expect(button("GitHub")).resolves.toHaveTextContent("+1");
+    reconnect.resolve();
+    await screen.findByText("Work identity");
+    expect(screen.queryByText("Personal identity")).not.toBeInTheDocument();
+    expect(server.cursors).toStrictEqual([
+      [undefined, undefined],
+      [2, 1],
+    ]);
+  },
+);
+
+test("An interrupted account and permission commit leaves both cursors available for reconnect", async () => {
+  const { options, server } = syncedDirectory("github");
+  await setupPage(options);
+  await screen.findByText("Personal identity");
+  const restoreStorage = blockDirectoryStorage("readwrite");
+  server.removed = true;
+  server.revoked = true;
+  window.dispatchEvent(new Event("online"));
+  await restoreStorage();
+  expect(screen.getByText("Personal identity")).toBeInTheDocument();
+  window.dispatchEvent(new Event("online"));
+  await screen.findByText("Work identity");
+  expect(server.cursors).toStrictEqual([
+    [undefined, undefined],
+    [2, 1],
+    [2, 1],
+  ]);
 });
 
 test("A reloaded sidebar restores both accounts before reconnecting and applies a deletion after storage eviction", async () => {
