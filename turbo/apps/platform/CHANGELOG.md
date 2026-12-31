@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.19.0](https://github.com/okou-ai/okou/compare/app-v1.18.1...app-v1.19.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show running and unread indicators on workspace chat tabs ([#61907](https://github.com/okou-ai/okou/issues/61907)) ([a6e62c7](https://github.com/okou-ai/okou/commit/a6e62c738e33a7eb25e21145c9375916ce718921))
+
+
+### Bug Fixes
+
+* **app:** restore device sessions with the panel lifecycle ([#61898](https://github.com/okou-ai/okou/issues/61898)) ([0d51c19](https://github.com/okou-ai/okou/commit/0d51c19aa536679a5e7379c508f72d7b9b39751d))
+* **app:** simplify agent sidebar rows and add device actions ([#61883](https://github.com/okou-ai/okou/issues/61883)) ([59c02c8](https://github.com/okou-ai/okou/commit/59c02c8740533dec1e01f8799709c3ff73e9fcc4))
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.0
+    * @okouai/core bumped to 8.1082.0
+    * @okouai/ui bumped to 1.42.2
+
 ## [1.18.1](https://github.com/okou-ai/okou/compare/app-v1.18.0...app-v1.18.1) (2026-12-31)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.156.3](https://github.com/okou-ai/okou/compare/ios-v0.156.2...ios-v0.156.3) (2026-12-31)
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
 ## [0.156.2](https://github.com/okou-ai/okou/compare/ios-v0.156.1...ios-v0.156.2) (2026-12-31)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.15...runner-executor-v0.39.16) (2026-12-31)
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
 ## [0.39.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.14...runner-executor-v0.39.15) (2026-12-31)
 
 

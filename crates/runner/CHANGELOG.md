@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.51](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.50...runner-rs-v0.288.51) (2026-12-31)
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.50](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.49...runner-rs-v0.288.50) (2026-12-31)
 
 ## [0.288.49](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.48...runner-rs-v0.288.49) (2026-12-31)
