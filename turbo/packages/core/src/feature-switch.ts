@@ -195,8 +195,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Include file format and run identifiers in request logs for newly uploaded agent artifacts.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
