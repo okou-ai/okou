@@ -283,11 +283,6 @@ const boundaryTestControls = [
     reason: "Scoped application clock control owned by one case.",
   },
   {
-    file: "src/signals/utils.ts",
-    exports: ["collectAllDetachedErrorsForTest"],
-    reason: "Detached-error ownership hooks for case teardown.",
-  },
-  {
     file: "src/signals/autonomy-budget-limit.ts",
     exports: ["updateMaxAutonomyBudgetForTest$"],
     reason:
@@ -685,10 +680,7 @@ export default [
             "createAppWithRoutes",
             // Workers passes its disconnect signal on the platform Request.
             "workerFetch",
-            "readTextLines",
-            "createDir",
             "remove",
-            "createTempFile",
             "exec",
           ],
         },

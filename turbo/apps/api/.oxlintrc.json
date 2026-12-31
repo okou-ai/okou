@@ -21,12 +21,8 @@
     {
       "files": [
         "eslint.config.mjs",
-        "router/worker.mjs",
-        "scripts/bench-p90-reporter.ts",
-        "src/index.ts",
         "src/worker.ts",
         "src/worker-unsupported-pg-native.ts",
-        "vite.config.ts",
         "vitest.cli-parity.config.ts",
         "vitest.config.ts"
       ],
@@ -35,7 +31,7 @@
       }
     },
     {
-      "files": ["**/__tests__/**/*.ts", "src/test/mocks/**/*.ts"],
+      "files": ["**/__tests__/**/*.ts"],
       "plugins": ["jest", "vitest"],
       "rules": {
         "no-restricted-imports": "allow",
@@ -84,14 +80,6 @@
         "jest/require-to-throw-message": "allow",
         "jest/no-conditional-expect": "allow",
         "vitest/no-conditional-expect": "allow"
-      }
-    },
-    {
-      "files": ["custom-eslint/**/*.*"],
-      "rules": {
-        "new-cap": "allow",
-        "max-lines-per-function": ["allow"],
-        "complexity": "allow"
       }
     }
   ],
