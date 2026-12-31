@@ -190,12 +190,16 @@ internal class DocumentTree(
 
     // A transfer resolves names from one complete listing. A partial page cannot establish
     // uniqueness. Scope every returned URI to this grant, just as for individual lookups.
-    fun transferChildren(parent: PhoneDocument): Map<String, PhoneDocument> =
+    fun transferChildren(
+        parent: PhoneDocument,
+        names: Set<String>? = null,
+    ): Map<String, PhoneDocument> =
         query(childrenUri(parent)) { cursor ->
             val limit = 65536
-            if (cursor.count > limit) throw IncompleteDirectory()
+            if (names == null && cursor.count > limit) throw IncompleteDirectory()
             val results = linkedMapOf<String, PhoneDocument>()
-            for (child in cursor.documents(limit + 1) { _, _ -> true }) {
+            val rows = cursor.documents(limit + 1) { name, _ -> names == null || name in names }
+            for (child in rows) {
                 if (child.uri == root || child.uri == parent.uri) throw SecurityException()
                 if (results.put(child.name, child) != null) throw AmbiguousDocument()
             }

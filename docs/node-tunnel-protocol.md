@@ -1135,16 +1135,19 @@ sequential sender can match a receiver's signatures in one forward pass.
 
 Derive a deterministic power-of-two block size from the basis length: start at
 1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
-to 4 MiB if needed so every basis has at most 65,536 blocks. A file signature
-encodes `[basis_size: u64][block_size: u32][block_count: u32]` (big-endian)
-followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
-`weak` is a 32-bit Adler-like rolling checksum and `strong` is the 64-bit
-XXH64 (seed 0, big-endian) block digest (reconstructed files and unchanged
-whole-file matches are still verified with a full 32-byte SHA-256 digest).
-The final block may be shorter than `block_size`. A one-byte tag identifies
-a missing basis (0), whole-file digest (1), blocks (2) or blocks with a
-whole-file digest (3). A missing basis after the reuse decision, such as
-a write-only or non-seekable handle, requests literal data.
+to 4 MiB if needed so every basis has at most 65,536 blocks. Each signature
+starts with a one-byte tag. All integers are big-endian.
+
+- Tag 0 has no body. A missing basis after the reuse decision, such as a
+  write-only or non-seekable handle, requests literal data.
+- Tag 1 carries `[basis_size: u16][SHA-256: 32 bytes]` for an equal-length
+  file smaller than 4 KiB.
+- Tags 2 and 3 carry `[basis_size: u64][block_size: u32][block_count: u32]`.
+  For equal lengths, tag 3 adds the 32-byte whole-file SHA-256 immediately
+  after this header. Both forms then carry `block_count` entries of
+  `[weak: u32][strong: 8 bytes]`. The weak checksum is Adler-like and the
+  strong digest is XXH64 (seed 0). The final block can be shorter than
+  `block_size`.
 
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
@@ -1201,7 +1204,8 @@ overwrite an edit made during negotiation. Inspect child destinations as their
 batches arrive.
 
 On Android the exact path names a shared folder or one of its descendants.
-Resolve opaque document IDs through complete sibling listings. Reject
+Look up the requested root by name and share one complete sibling listing
+for the children of each traversed directory. Reject
 ambiguous names, incomplete listings, symbolic links and unsupported
 replacements. A provider download offers up to 255 entries and one data
 batch per window. Stream listed lengths directly and verify the byte count
@@ -1317,8 +1321,8 @@ indices of regular files it needs, for example
 `{"copy":[0],"compare":[2],"reuse":[3]}`.
 Number only regular files in traversal order, starting over at each window.
 All lists must be strictly increasing, disjoint and in range. Omit `reuse`
-when empty; reject non-empty `reuse` if `Okou-Reuse: sha256` was not
-negotiated or for files below 4 KiB. Omitted files are skips. The quick check
+when empty. Reject non-empty `reuse` unless `Okou-Reuse: sha256` was
+negotiated. Omitted files are skips. The quick check
 skips only when size, whole seconds, and nonzero nanosecond fractions all
 match (assuming accurate timestamps; local version tokens guard against
 concurrent changes on one endpoint only). Matching whole-second stamps

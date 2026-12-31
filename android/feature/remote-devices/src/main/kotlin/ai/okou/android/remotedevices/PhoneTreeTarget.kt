@@ -42,7 +42,8 @@ internal class PhoneTreeTarget(
         val time: FileTime,
     )
 
-    private val base = Directory(tree.resolve(relative.dropLast(1)))
+    private val parentDocument = tree.resolve(relative.dropLast(1))
+    private val base = Directory(parentDocument)
     private val stack = ArrayDeque<Directory>()
     private val files = mutableListOf<Target>()
     private val parents = mutableListOf<Directory>()
@@ -51,7 +52,13 @@ internal class PhoneTreeTarget(
     private var large: PhoneUpload? = null
     private var data: ByteArray? = null
     private var first = true
-    private val root = if (relative.isEmpty()) base.document else find(base, relative.last())
+    // Only one name is needed outside the offered tree. Do not index the entire parent.
+    private val root =
+        if (relative.isEmpty()) parentDocument
+        else {
+            val name = relative.last()
+            tree.transferChildren(parentDocument, setOf(name))[name]
+        }
     private val rootDirectory =
         if (root?.directory == true) {
             if (relative.isEmpty()) base else Directory(root)
@@ -115,7 +122,10 @@ internal class PhoneTreeTarget(
             for (entry in entries) {
                 checkActive()
                 if (entry is JsonPrimitive) {
-                    stack.removeLast()
+                    // A pending file still needs its parent, but no further sibling lookups.
+                    val closed = stack.removeLast()
+                    closed.entries = null
+                    closed.names.clear()
                     continue
                 }
                 val directory = "directory" in entry.jsonObject
@@ -207,8 +217,10 @@ internal class PhoneTreeTarget(
                 }
             }
             // Resolve opaque IDs once for all new siblings, including empty directories.
-            val entries = tree.transferChildren(checkNotNull(parent.document))
-            parent.entries = entries
+            val document = checkNotNull(parent.document)
+            val entries =
+                if (parent in stack) tree.transferChildren(document).also { parent.entries = it }
+                else tree.transferChildren(document, parent.create.keys)
             for ((name, child) in parent.create) {
                 child.document =
                     entries[name]?.takeIf { it.directory } ?: throw IncompleteDirectory()
@@ -221,6 +233,9 @@ internal class PhoneTreeTarget(
     @Synchronized
     fun publish(copies: JsonArray, skips: JsonArray, touches: JsonArray, last: Boolean) {
         checkActive()
+        // A retained descriptor still resolves the old children after a directory move.
+        // Reopened parents compare identities in pin(). Writes verify location at publication.
+        if (skips.isNotEmpty() || files.isEmpty()) pinned?.verifyLocation()
         // A skip is valid only while the original local revision is still present.
         for (index in skips) {
             val target = files[index.jsonPrimitive.int]

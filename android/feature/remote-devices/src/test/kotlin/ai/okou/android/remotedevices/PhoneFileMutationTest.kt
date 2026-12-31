@@ -29,6 +29,7 @@ import org.robolectric.shadow.api.Shadow
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class PhoneFileMutationTest : PhoneFileFixture() {
     private var onDirectoryClosed: (() -> Unit)? = null
+    private var directoryLocation: (File) -> String = { it.path }
 
     @Test
     fun explicitChangesCheckBothSelectionsAndNeverMergeOrCrossVolumes() = runTest {
@@ -242,7 +243,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                         dir,
                         1L to dir.path.hashCode().toLong(),
                         AutoCloseable { onDirectoryClosed?.invoke() },
-                        { dir.path },
+                        { directoryLocation(dir) },
                     ) { from, to, mode ->
                         if (mode is PhoneMove.Upload && mode.expectedVersion != null) {
                             assertTrue(mode.overwrite)
@@ -331,6 +332,49 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             )
             upload.cancel()
         }
+
+    @Test
+    fun treeSkipRejectsAMovedParentEvenWhenThePinnedFileStillMatches() =
+        withWritableFolder { root, session, mount ->
+            val note = root.resolve("note").apply { writeText("keep") }
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount").status)
+            val entries =
+                """[{"directory":["",[0,0,0,493]]},{"file":["note",[4,1725000000,0,420]]},"leave"]"""
+            assertEquals(200, upload.prepareTree(entries).status)
+            // Like /proc/self/fd, the handle keeps working while readlink reports a new path.
+            directoryLocation = { root.resolveSibling("moved").path }
+            val conflict = upload.commitTree("[]", "[0]")
+            assertEquals(409, conflict.status)
+            assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
+            assertEquals("keep", note.readText())
+            upload.cancel()
+        }
+
+    @Test
+    fun treeUploadResolvesOnlyTheRequestedRootName() = withWritableFolder { root, session, mount ->
+        afterLocalListing = {
+            // Two unrelated documents have the same display name.
+            repeat(2) { index -> newRow().add("r/other$index").add("other").add("text/plain") }
+        }
+        val upload = session.transfer()
+        assertEquals(200, upload.open("treeUpload", "/$mount/note").status)
+        assertEquals(200, upload.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""").status)
+        assertEquals(200, upload.write("note".encodeToByteArray()))
+        assertEquals(200, upload.commitTree("[[0,4,null]]").status)
+        assertEquals("note", root.resolve("note").readText())
+        upload.cancel()
+        val folder = session.transfer()
+        assertEquals(200, folder.open("treeUpload", "/$mount/new").status)
+        val entries = """[{"directory":["",[0,0,0,493]]},"leave"]"""
+        assertEquals(200, folder.prepareTree(entries).status)
+        assertEquals(200, folder.commitTree("[]").status)
+        assertTrue(root.resolve("new").isDirectory)
+        folder.cancel()
+        val ambiguous = session.transfer()
+        assertEquals(409, ambiguous.open("treeUpload", "/$mount/other").status)
+        ambiguous.cancel()
+    }
 
     @Test
     fun treeBindsTheBasisAndDiscardsAnUncommittedStageOnRevocation() =
