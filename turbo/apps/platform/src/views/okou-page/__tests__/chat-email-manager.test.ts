@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import { mockReview } from "./chat-action-fixture.ts";
 import { openWorkspaceSkill } from "./sidebar-account-test-helpers.ts";
@@ -112,12 +113,7 @@ async function mount({
   }
   const mail = mailbox();
   const file = artifactSummary(id(77), "file", "missing-plan.md");
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: query.chatThreadId === left ? [file] : [],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [file], left);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(404, {
       error: {

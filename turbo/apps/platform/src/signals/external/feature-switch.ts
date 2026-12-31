@@ -84,9 +84,6 @@ export const connectorLocalSyncEnabled$ = computed((get) => {
 export const remoteDeviceLocalSyncEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.RemoteDeviceLocalSync];
 });
-export const artifactLocalSyncEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactLocalSync];
-});
 export const artifactOpenInGoogleDrive$ = computed((get) => {
   return get(loadedFeatureSwitches$)[
     FeatureSwitchKey.ArtifactOpenInGoogleDrive

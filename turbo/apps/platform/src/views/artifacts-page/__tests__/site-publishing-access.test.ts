@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -54,8 +56,8 @@ async function openSite(
     slug: last,
     url: link(last),
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [published], nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot([published]));
   });
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, data);

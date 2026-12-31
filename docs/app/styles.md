@@ -784,6 +784,12 @@ Keep keyboard navigation, selection, focus and dismissal with the owning
 control. Use form submission for forms and Tiptap or ProseMirror hooks for
 editor input. Scope shortcuts to their intended context.
 
+Register app-wide commands by action in `setupGlobalShortcut`. Declare editable
+defaults in `installedShortcutDefaults` and include them in Keyboard settings.
+Use `fixedShortcuts` or `numberedShortcutModifiers` for reserved actions and
+keep the preferences validator aware of their bindings. Resolve help and hints
+from the same definitions. Keep control-local keys with the control.
+
 Preserve modifier-key navigation and native link behavior. Cancel an event
 only where the action is owned. Explain changes to `preventDefault`,
 `stopPropagation`, explicit blur or focus restoration in code or the PR.
