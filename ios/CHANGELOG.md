@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.155.3](https://github.com/okou-ai/okou/compare/ios-v0.155.2...ios-v0.155.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
 ## [0.155.2](https://github.com/okou-ai/okou/compare/ios-v0.155.1...ios-v0.155.2) (2026-12-31)
 
 

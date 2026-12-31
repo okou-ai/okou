@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.78.4](https://github.com/okou-ai/okou/compare/cli-v11.78.3...cli-v11.78.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.138.2
+    * @okouai/core bumped to 8.1079.0
+    * @okouai/pi-agent-runtime bumped to 1.59.123
+
 ## [11.78.3](https://github.com/okou-ai/okou/compare/cli-v11.78.2...cli-v11.78.3) (2026-12-31)
 
 

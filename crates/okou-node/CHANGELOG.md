@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.3](https://github.com/okou-ai/okou/compare/okou-node-v1.58.2...okou-node-v1.58.3) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** pipeline reuse batches and reduce bulk overwrite publish overhead on linux svc:fs ([#61771](https://github.com/okou-ai/okou/issues/61771)) ([84b661a](https://github.com/okou-ai/okou/commit/84b661a120e02b3d48075e069907ded322a8280c))
+
 ## [1.58.2](https://github.com/okou-ai/okou/compare/okou-node-v1.58.1...okou-node-v1.58.2) (2026-12-31)
 
 

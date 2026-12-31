@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.242.3](https://github.com/okou-ai/okou/compare/android-v0.242.2...android-v0.242.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **android:** keep the glide to latest steady as replies change ([#61538](https://github.com/okou-ai/okou/issues/61538)) ([34d5e53](https://github.com/okou-ai/okou/commit/34d5e532b01bee85e3b98684d0d6086e4c422bad))
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.242.2](https://github.com/okou-ai/okou/compare/android-v0.242.1...android-v0.242.2) (2026-12-31)
 
 
