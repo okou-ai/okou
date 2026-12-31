@@ -3493,7 +3493,6 @@
     "noneShared": "No devices shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
-    "other": "Others",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
@@ -6454,7 +6453,6 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Carry a bright, subtle palette across every interface layer.",
           "options": {
             "berryBlush": "Berry blush",
             "blueHorizon": "Blue horizon",
@@ -6467,8 +6465,10 @@
           },
           "title": "Color theme"
         },
-        "description": "Choose how the interface looks.",
         "sectionTitle": "Appearance",
+        "terminal": {
+          "description": "The web terminal follows your color theme."
+        },
         "theme": {
           "dark": "Dark",
           "description": "Your preferred color scheme",
@@ -6575,6 +6575,7 @@
         "preparing": "Preparing hourly suggestions. You can turn this off at any time.",
         "title": "Suggestions"
       },
+      "regionTitle": "Language and time",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Press ⌘/Ctrl+Enter to send, Enter for new line",
@@ -6583,10 +6584,8 @@
         "title": "Send message with"
       },
       "timezone": {
-        "description": "Times shown to you and used for automation runs.",
         "rowDescription": "Okou uses this time zone during runs.",
         "rowTitle": "Time zone",
-        "sectionTitle": "Time zone",
         "zones": {
           "alaska": "Alaska Time (AKT)",
           "auckland": "New Zealand Time (NZST)",
@@ -7035,7 +7034,6 @@
       "myUsage": "My usage",
       "teamLoadError": "Could not load team usage.",
       "teamUsage": "Team usage",
-      "thread": "Thread",
       "unavailableThread": "Unavailable thread",
       "untitled": "(untitled)"
     },

@@ -1,5 +1,5 @@
 import type { BillingInvoicesResponse } from "@okouai/api-contracts/contracts/billing";
-import { LoadErrorRow } from "@okouai/ui";
+import { LoadErrorRow, surfaceVariants } from "@okouai/ui";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -146,11 +146,13 @@ export function OrgInvoicesTab() {
 
   if (invoicesLoadable.state === "hasError") {
     return (
-      <LoadErrorRow
-        message={t(($) => {
-          return $.billing.invoices.loadError;
-        })}
-      />
+      <div className={surfaceVariants({ className: "px-5 py-3.5" })}>
+        <LoadErrorRow
+          message={t(($) => {
+            return $.billing.invoices.loadError;
+          })}
+        />
+      </div>
     );
   }
 

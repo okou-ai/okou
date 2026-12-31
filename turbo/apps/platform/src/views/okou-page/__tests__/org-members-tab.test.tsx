@@ -19,7 +19,12 @@ import {
 import { cleanup, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import {
   createTestRuntime,
@@ -392,7 +397,7 @@ test.each([
       expect(dialog).not.toBeInTheDocument();
       expect(screen.queryAllByText(pending.email)).toHaveLength(acceptedRows);
       expect(
-        screen.queryAllByRole("group", { name: pending.email }),
+        screen.queryAllByRole("row", { name: pending.email }),
       ).toHaveLength(acceptedRows);
     });
     const toasts = document.querySelectorAll("[data-sonner-toast]");
@@ -446,7 +451,16 @@ function roleChanges() {
   });
 }
 function memberRow(email: string) {
-  return within(screen.getByRole("group", { name: email }));
+  return within(screen.getByRole("row", { name: email }));
+}
+/** The column itself; a narrow frame repeats its text under the email. */
+function memberCell(email: string, text: string) {
+  return queryAllByRoleFast(
+    "cell",
+    screen.getByRole("row", { name: email }),
+  ).find((cell) => {
+    return cell.textContent === text;
+  });
 }
 test("org-members-tab-019 Promoting Bob updates his row and reverses his available role action", async () => {
   roster();
@@ -458,7 +472,7 @@ test("org-members-tab-019 Promoting Bob updates his row and reverses his availab
     screen.findByText("Updated role for " + bob.email),
   ).resolves.toBeInTheDocument();
   await waitFor(() => {
-    return expect(memberRow(bob.email).getByText("Admin")).toBeInTheDocument();
+    return expect(memberCell(bob.email, "Admin")).toBeInTheDocument();
   });
   const updated = await openActions(bob.email);
   expect(within(updated.menu).getByText("Make member")).toBeInTheDocument();
@@ -579,8 +593,8 @@ test("org-members-tab-027 Alice relinquishes her own admin role after reviewing 
   cleanup();
   await visitPeople(dora, createTestRuntime(context));
   await screen.findByText(alice.email);
-  expect(memberRow(alice.email).getByText("Member")).toBeInTheDocument();
-  expect(memberRow(dora.email).getByText("Admin")).toBeInTheDocument();
+  expect(memberCell(alice.email, "Member")).toBeInTheDocument();
+  expect(memberCell(dora.email, "Admin")).toBeInTheDocument();
 });
 test("org-members-tab-018 Accept Carol into the workspace and reject Dan's remaining application", async () => {
   const carol = member("Carol"),
@@ -628,9 +642,7 @@ test("org-members-tab-018 Accept Carol into the workspace and reject Dan's remai
   await screen.findByText(carol.email);
   click(memberRow(carol.email).getByLabelText("Accept request"));
   await waitFor(() => {
-    return expect(
-      memberRow(carol.email).getByText("Member"),
-    ).toBeInTheDocument();
+    return expect(memberCell(carol.email, "Member")).toBeInTheDocument();
   });
   expect(screen.getAllByLabelText("Reject request")).toHaveLength(1);
   click(memberRow(dan.email).getByLabelText("Reject request"));
@@ -707,7 +719,7 @@ test("org-members-tab-003 An Atom grant leads through plan choice before member 
   });
   await people();
   await screen.findByText(alice.email);
-  expect(memberRow(alice.email).getByText("No package")).toBeInTheDocument();
+  expect(memberCell(alice.email, "No package")).toBeInTheDocument();
   const { menu } = await openActions(alice.email);
   click(within(menu).getByText("Configure member packages"));
   await expect(screen.findByText("Choose a plan")).resolves.toBeInTheDocument();

@@ -529,7 +529,8 @@ function SettingsDialogSession() {
   );
 }
 
-function SettingsDialogNavigation({
+/** On a phone the section list folds into one select. */
+function SettingsSectionPicker({
   groups,
   resolvedSection,
   showUsageDashboard,
@@ -558,45 +559,74 @@ function SettingsDialogNavigation({
   });
 
   return (
-    <>
-      <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-[hsl(var(--gray-0))]">
-        <Select
-          items={sectionItems}
-          value={resolvedSection}
-          onValueChange={(value, details) => {
-            const section = sectionItems.find((item) => {
-              return item.value === value;
-            });
-            if (!section) {
-              details.cancel();
-              return;
-            }
-            if (section.value !== resolvedSection) {
-              onSectionChange(section.value);
-            }
-          }}
+    <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-[hsl(var(--gray-0))]">
+      <Select
+        items={sectionItems}
+        value={resolvedSection}
+        onValueChange={(value, details) => {
+          const section = sectionItems.find((item) => {
+            return item.value === value;
+          });
+          if (!section) {
+            details.cancel();
+            return;
+          }
+          if (section.value !== resolvedSection) {
+            onSectionChange(section.value);
+          }
+        }}
+      >
+        <SelectTrigger
+          className="h-9 w-full"
+          aria-label={t(($) => {
+            return $.settings.dialog.sectionNavigation;
+          })}
         >
-          <SelectTrigger
-            className="h-9 w-full"
-            aria-label={t(($) => {
-              return $.settings.dialog.sectionNavigation;
-            })}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {sectionItems.map((item) => {
-              return (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      </div>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {sectionItems.map((item) => {
+            return (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
-      <nav className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]">
+function SettingsDialogNavigation({
+  groups,
+  resolvedSection,
+  showUsageDashboard,
+  onSectionChange,
+}: {
+  readonly groups: readonly SidebarGroup[];
+  readonly resolvedSection: SettingsSection;
+  readonly showUsageDashboard: boolean;
+  readonly onSectionChange: (section: SettingsSection) => void;
+}) {
+  return (
+    <>
+      <SettingsSectionPicker
+        groups={groups}
+        resolvedSection={resolvedSection}
+        showUsageDashboard={showUsageDashboard}
+        onSectionChange={onSectionChange}
+      />
+      <nav
+        data-slot="settings-navigation"
+        className="relative isolate hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))] [anchor-scope:--settings-section]"
+      >
+        {/* One selection travels between the rows, as it does in Tabs. Without
+            anchor positioning the current row keeps its own fill. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[anchor(top)] left-[anchor(left)] -z-10 hidden h-[anchor-size(height)] w-[anchor-size(width)] rounded-lg bg-state-selected [position-anchor:--settings-section] supports-[anchor-scope:--settings-section]:block motion-safe:transition-[top,height] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]"
+        />
         {groups.map((group) => {
           return (
             <div
@@ -624,10 +654,10 @@ function SettingsDialogNavigation({
                         onSectionChange(section);
                       }}
                       className={cn(
-                        "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:bg-state-hover focus-visible:outline-none",
+                        "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         wrapTitle && "h-auto min-h-8 py-1",
                         isActive
-                          ? "bg-state-selected text-foreground font-medium"
+                          ? "bg-state-selected font-medium text-foreground [anchor-name:--settings-section] supports-[anchor-scope:--settings-section]:bg-transparent"
                           : "text-sidebar-foreground hover:bg-state-hover",
                       )}
                     >
@@ -702,11 +732,17 @@ function SettingsDialog({
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
+        data-settings-dialog
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
         maxWidth={1200}
         height="fill"
+        // Open on the dialog itself: focusing the first section would paint it
+        // like a second selection next to the open one.
+        initialFocus={() => {
+          return document.querySelector<HTMLElement>("[data-settings-dialog]");
+        }}
         contentClassName="flex flex-col p-0 gap-0 overflow-hidden bg-card"
       >
         <DialogTitle className="sr-only">
@@ -731,36 +767,27 @@ function SettingsDialog({
           />
 
           <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
-            {resolvedSection !== "model" && (
-              <header className="shrink-0 px-4 sm:px-10 pt-6 sm:pt-8 pb-1">
-                <div
-                  className={cn(
-                    "flex min-h-7 items-center gap-2",
-                    (resolvedSection === "my-okou" ||
-                      resolvedSection === "tools" ||
-                      resolvedSection === "computers") &&
-                      "max-sm:hidden",
-                  )}
-                >
-                  <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
-                    {meta.title}
-                  </h2>
-                </div>
-                <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-                  {meta.description}
-                  {resolvedSection === "tools" && (
-                    <>
-                      {" "}
-                      <ToolUsageLink />
-                    </>
-                  )}
-                </p>
-              </header>
-            )}
+            <header className="shrink-0 px-4 sm:px-10 pt-6 sm:pt-8 pb-1">
+              {/* On a phone the section picker above already names the page. */}
+              <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
+                {meta.title}
+              </h2>
+              <p className="max-w-3xl sm:mt-1 text-sm text-muted-foreground">
+                {meta.description}
+                {resolvedSection === "tools" && (
+                  <>
+                    {" "}
+                    <ToolUsageLink />
+                  </>
+                )}
+              </p>
+            </header>
+            {/* A new section starts at its own top and arrives with one short
+                entrance. The header stays, so only the page content moves. */}
             <div
+              key={resolvedSection}
               className={cn(
-                "flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-10 [scrollbar-gutter:stable]",
-                resolvedSection === "model" && "pt-6 sm:pt-8",
+                "motion-safe:animate-template-page-in flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-10 [scrollbar-gutter:stable]",
                 (resolvedSection === "invoices" ||
                   resolvedSection === "people") &&
                   "flex min-h-0 flex-col overflow-hidden",

@@ -370,7 +370,8 @@ export function AutomationListIcon({
   size = "md",
 }: {
   readonly automation: WorkflowAutomationSummary;
-  readonly size?: "sm" | "md";
+  /** `row` is a plain glyph in a list row's icon slot; the others are tiles. */
+  readonly size?: "row" | "sm" | "md";
 }) {
   const Icon =
     automation.kind === "schedule"
@@ -389,6 +390,16 @@ export function AutomationListIcon({
         ? "bg-amber-50 text-amber-700"
         : "bg-emerald-50 text-emerald-700";
 
+  if (size === "row") {
+    return (
+      <span
+        className="flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+        aria-hidden="true"
+      >
+        <Icon size={18} />
+      </span>
+    );
+  }
   const compact = size === "sm";
   return (
     <span

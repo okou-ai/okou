@@ -9,12 +9,11 @@ import {
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { myOkouSuggestionsSignals } from "../../../../signals/okou-page/settings/proactive-preferences.ts";
-import { PreferenceCardRow } from "./preference-card-row.tsx";
+import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
 
 function preferenceStatusKey(
   value: ProactivePreferenceValue | undefined,
@@ -68,6 +67,7 @@ function MixedSuggestionsChoice({
     >
       <SelectTrigger
         variant="neutral"
+        size="sm"
         aria-describedby={descriptionId}
         aria-label={t(($) => {
           return $.settings.preferences.proactiveSuggestions.title;
@@ -117,14 +117,10 @@ export function ProactiveSuggestionsSettings() {
 
   return (
     <div
-      className="border-t border-t-gray-400 first:border-t-0"
+      className={SETTINGS_ROW_DIVIDER}
       data-testid="proactive-suggestions-preference"
     >
-      <PreferenceCardRow
-        icon={Sparkles}
-        grouped
-        inline
-        iconContainerClassName="h-10 w-10 rounded-xl bg-primary/10 text-brand-text"
+      <SettingsRow
         title={t(($) => {
           return $.settings.preferences.proactiveSuggestions.title;
         })}
@@ -148,6 +144,7 @@ export function ProactiveSuggestionsSettings() {
             />
           ) : (
             <Switch
+              size="compact"
               aria-describedby={descriptionId}
               aria-label={t(($) => {
                 return $.settings.preferences.proactiveSuggestions.title;
@@ -158,7 +155,7 @@ export function ProactiveSuggestionsSettings() {
             />
           )}
         </div>
-      </PreferenceCardRow>
+      </SettingsRow>
     </div>
   );
 }

@@ -3526,7 +3526,6 @@
     "noneShared": "Nessun dispositivo condiviso con te",
     "okou": "Computer Okou",
     "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
-    "other": "Altri",
     "others": "Altri membri",
     "plan": "Fino a {{slots}} computer Okou attivi",
     "purchase": "Esegui più attività in parallelo in questo spazio di lavoro. Fatturazione mensile.",
@@ -6504,7 +6503,6 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Applica una palette luminosa e delicata a ogni livello dell'interfaccia.",
           "options": {
             "berryBlush": "Rosa lampone",
             "blueHorizon": "Orizzonte blu",
@@ -6517,8 +6515,10 @@
           },
           "title": "Tema colore"
         },
-        "description": "Scegli l'aspetto dell'interfaccia.",
         "sectionTitle": "Aspetto",
+        "terminal": {
+          "description": "Il terminale web segue il tema colore."
+        },
         "theme": {
           "dark": "Scuro",
           "description": "La tua combinazione di colori preferita",
@@ -6625,6 +6625,7 @@
         "preparing": "Preparazione dei suggerimenti orari. Puoi disattivarli in qualsiasi momento.",
         "title": "Suggerimenti"
       },
+      "regionTitle": "Lingua e ora",
       "send": {
         "cmdEnter": "⌘ Invio",
         "cmdEnterDescription": "Premi ⌘/Ctrl+Invio per inviare, Invio per una nuova riga",
@@ -6633,10 +6634,8 @@
         "title": "Invia messaggio con"
       },
       "timezone": {
-        "description": "Orari mostrati e usati per le esecuzioni delle automazioni.",
         "rowDescription": "Okou usa questo fuso orario durante le esecuzioni.",
         "rowTitle": "Fuso orario",
-        "sectionTitle": "Fuso orario",
         "zones": {
           "alaska": "Orario dell'Alaska (AKT)",
           "auckland": "Ora della Nuova Zelanda (NZST)",
@@ -7086,7 +7085,6 @@
       "myUsage": "Il mio utilizzo",
       "teamLoadError": "Impossibile caricare l'utilizzo del team.",
       "teamUsage": "Utilizzo del team",
-      "thread": "Conversazione",
       "unavailableThread": "Conversazione non disponibile",
       "untitled": "(senza titolo)"
     },

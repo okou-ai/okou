@@ -25,12 +25,34 @@ type SegmentControlVariant = "default" | "plain";
 interface SegmentControlContextValue {
   size: SegmentControlSize;
   variant: SegmentControlVariant;
+  /** The selection is drawn once, by the control's indicator. */
+  indicator: boolean;
 }
 
 const SegmentControlContext = React.createContext<SegmentControlContextValue>({
   size: "default",
   variant: "default",
+  indicator: false,
 });
+
+/**
+ * One element travels between segments, the way `TabsList`'s indicator does,
+ * so choosing a segment slides the selection instead of cutting it across.
+ * Radio groups have no measured indicator, so CSS anchor positioning ties this
+ * one to the checked segment and `anchor-scope` keeps two controls apart. A
+ * browser without anchors hides it, and each checked segment keeps its fill.
+ */
+const segmentControlIndicatorVariants = cva(
+  "pointer-events-none absolute top-[anchor(top)] left-[anchor(left)] -z-10 hidden h-[anchor-size(height)] w-[anchor-size(width)] rounded-md [position-anchor:--segment-selected] supports-[anchor-scope:--segment-selected]:block motion-safe:transition-[left,top,width] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]",
+  {
+    variants: {
+      variant: {
+        default: "bg-segment-selected shadow-segment-selected",
+        plain: "bg-state-selected",
+      },
+    },
+  },
+);
 
 /**
  * The track carries the same heights and radius as the rest of the control
@@ -99,6 +121,10 @@ const segmentControlItemVariants = cva(
         // trackless segment needs no raised fill -- and no shadow with it.
         plain: "data-checked:bg-state-selected",
       },
+      indicator: {
+        true: "supports-[anchor-scope:--segment-selected]:data-checked:bg-transparent supports-[anchor-scope:--segment-selected]:data-checked:shadow-none data-checked:[anchor-name:--segment-selected]",
+        false: "",
+      },
     },
     defaultVariants: {
       size: "default",
@@ -114,21 +140,38 @@ interface SegmentControlProps<Value> extends Omit<
   className?: string;
   size?: SegmentControlSize;
   variant?: SegmentControlVariant;
+  /** Slide one selection between the segments instead of filling each one. */
+  indicator?: boolean;
 }
 
 function SegmentControl<Value>({
   className,
   size = "default",
   variant = "default",
+  indicator = false,
+  children,
   ...props
 }: SegmentControlProps<Value>) {
   return (
-    <SegmentControlContext value={{ size, variant }}>
+    <SegmentControlContext value={{ size, variant, indicator }}>
       <RadioGroupPrimitive
         data-slot="segment-control"
-        className={cn(segmentControlVariants({ size, variant }), className)}
+        className={cn(
+          segmentControlVariants({ size, variant }),
+          indicator && "relative isolate [anchor-scope:--segment-selected]",
+          className,
+        )}
         {...props}
-      />
+      >
+        {indicator && (
+          <span
+            aria-hidden="true"
+            data-slot="segment-control-indicator"
+            className={segmentControlIndicatorVariants({ variant })}
+          />
+        )}
+        {children}
+      </RadioGroupPrimitive>
     </SegmentControlContext>
   );
 }
@@ -145,12 +188,15 @@ function SegmentControlItem<Value>({
   className,
   ...props
 }: SegmentControlItemProps<Value>) {
-  const { size, variant } = React.useContext(SegmentControlContext);
+  const { size, variant, indicator } = React.useContext(SegmentControlContext);
 
   return (
     <RadioPrimitive.Root
       data-slot="segment-control-item"
-      className={cn(segmentControlItemVariants({ size, variant }), className)}
+      className={cn(
+        segmentControlItemVariants({ size, variant, indicator }),
+        className,
+      )}
       {...props}
     />
   );

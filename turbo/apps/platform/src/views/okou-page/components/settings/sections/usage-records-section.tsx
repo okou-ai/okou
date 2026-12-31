@@ -63,7 +63,7 @@ export function UsageRecordsSection() {
             setTab(value as CreditBalanceTab);
           }}
         >
-          <TabsList>
+          <TabsList indicator>
             <TabsTrigger value="mine">
               {t(($) => {
                 return $.usage.records.myUsage;

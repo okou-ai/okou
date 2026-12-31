@@ -3478,7 +3478,6 @@
     "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
-    "other": "Lainnya",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
@@ -6429,7 +6428,6 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
           "options": {
             "berryBlush": "Merah muda beri",
             "blueHorizon": "Cakrawala biru",
@@ -6442,8 +6440,10 @@
           },
           "title": "Tema warna"
         },
-        "description": "Pilih tampilan antarmuka.",
         "sectionTitle": "Tampilan",
+        "terminal": {
+          "description": "Terminal web mengikuti tema warna Anda."
+        },
         "theme": {
           "dark": "Gelap",
           "description": "Skema warna pilihan Anda",
@@ -6550,6 +6550,7 @@
         "preparing": "Menyiapkan saran per jam. Anda dapat menonaktifkannya kapan saja.",
         "title": "Saran"
       },
+      "regionTitle": "Bahasa dan waktu",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Tekan ⌘/Ctrl+Enter untuk mengirim, Enter untuk baris baru",
@@ -6558,10 +6559,8 @@
         "title": "Kirim pesan dengan"
       },
       "timezone": {
-        "description": "Waktu ditampilkan kepada Anda dan digunakan untuk eksekusi otomatis.",
         "rowDescription": "Okou menggunakan zona waktu ini saat menjalankan tugas.",
         "rowTitle": "Zona waktu",
-        "sectionTitle": "Zona Waktu",
         "zones": {
           "alaska": "Waktu Alaska (AKT)",
           "auckland": "Waktu Selandia Baru (NZST)",
@@ -7009,7 +7008,6 @@
       "myUsage": "Penggunaan saya",
       "teamLoadError": "Tidak dapat memuat penggunaan tim.",
       "teamUsage": "Penggunaan tim",
-      "thread": "Utas",
       "unavailableThread": "Utas tidak tersedia",
       "untitled": "(tanpa judul)"
     },

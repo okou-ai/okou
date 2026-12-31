@@ -38,18 +38,18 @@ import { auditActorText, auditOutcomeText } from "./audit-labels.ts";
 // plain header hover. The hairline takes its 1px whether or not it shows, so
 // opening a row never moves the rows around it.
 export const AUDIT_ROW_CLASS =
-  "rounded-xl transition-colors not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50 max-sm:not-first:before:mx-2.5 data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
+  "rounded-surface-compact transition-colors not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50 data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
 
 export const AUDIT_ROW_TRIGGER_CLASS =
-  "group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors not-data-panel-open:hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:gap-2.5 max-sm:px-2.5";
+  "group flex w-full items-center gap-3 rounded-surface-compact px-3 py-3 text-left outline-none transition-colors not-data-panel-open:hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
 
 export function AuditRowsSkeleton({ label }: { readonly label: string }) {
   return (
     <div role="status" aria-label={label}>
-      <div className="mb-3 flex h-5 items-center">
-        <Skeleton className="h-3.5 w-20" />
+      <div className="mb-3 flex min-h-8 items-end">
+        <Skeleton className="mb-1 h-4 w-36" />
       </div>
       <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
         {SKELETON_ROWS.map((index) => {
@@ -103,7 +103,7 @@ export function AuditStateSurface({
         <img src={image} alt="" className="mb-3 h-24 w-36 object-contain" />
       )}
       <h3 className="text-sm font-medium text-foreground">{title}</h3>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">
+      <p className="mt-1 max-w-md text-[13px] text-muted-foreground">
         {description}
       </p>
       {children}

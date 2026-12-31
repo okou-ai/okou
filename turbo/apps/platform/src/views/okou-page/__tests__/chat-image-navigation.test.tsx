@@ -1148,17 +1148,16 @@ test("Chat settings and the image toolbar share the preview choice across reload
   const { started, release, finished } = delaySidebarSave();
   await chatWithImageActions();
   const settings = await openChatSettings();
-  const choices = within(settings).getByRole("group", {
+  const choices = within(settings).getByRole("radiogroup", {
     name: "Image preview",
   });
-  expect(getNamedButton("Dialog", choices)).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  const sidebar = getNamedButton("Sidebar", choices);
+  expect(
+    within(choices).getByRole("radio", { name: "Dialog" }),
+  ).toHaveAttribute("aria-checked", "true");
+  const sidebar = within(choices).getByRole("radio", { name: "Sidebar" });
   click(sidebar);
   await started.promise;
-  expect(sidebar).toHaveAttribute("aria-pressed", "true");
+  expect(sidebar).toHaveAttribute("aria-checked", "true");
   click(getNamedButton("Close", settings));
 
   click(await screen.findByAltText("first.png"));
@@ -1175,10 +1174,9 @@ test("Chat settings and the image toolbar share the preview choice across reload
     path: "/chats/" + ATTACHMENT_THREAD_ID + "?settings=chat",
   });
   const restored = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(findNamedButton("Sidebar", restored)).resolves.toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(
+    within(restored).findByRole("radio", { name: "Sidebar" }),
+  ).resolves.toHaveAttribute("aria-checked", "true");
   click(getNamedButton("Close", restored));
   click(await findNamedButton("View image"));
   const preview = await screen.findByRole("dialog", {
@@ -1187,10 +1185,9 @@ test("Chat settings and the image toolbar share the preview choice across reload
   click(getNamedButton("Close artifact", preview));
 
   const reopened = await openChatSettings();
-  expect(getNamedButton("Dialog", reopened)).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  expect(
+    within(reopened).getByRole("radio", { name: "Dialog" }),
+  ).toHaveAttribute("aria-checked", "true");
 });
 
 test("Chat settings hide the image preview choice when the switch is off", async () => {
@@ -1200,7 +1197,9 @@ test("Chat settings hide the image preview choice when the switch is off", async
     featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
   });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(findNamedButton("Enter", settings)).resolves.toBeInTheDocument();
+  await expect(
+    within(settings).findByRole("radio", { name: "Enter" }),
+  ).resolves.toBeInTheDocument();
   expect(within(settings).queryByText("Image preview")).toBeNull();
 });
 

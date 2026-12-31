@@ -47,7 +47,7 @@ export function ChromeName({
   if (mac?.supportsInWindowSettings && draft?.profileId === profileId) {
     return (
       <form
-        className="flex flex-wrap items-center gap-2"
+        className="-mt-1 flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
         }}
@@ -58,7 +58,7 @@ export function ChromeName({
             event.currentTarget.select();
           }}
           aria-label={label}
-          className="min-w-28 flex-1"
+          className="h-8 min-w-28 max-w-72 flex-1"
           value={draft.name}
           onChange={(event) => {
             edit(profileId, event.target.value);
@@ -105,20 +105,20 @@ export function ChromeName({
     );
   }
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1">
       <span className="truncate" title={name}>
         {name}
       </span>
       {mac?.supportsInWindowSettings && (
         <IconButton
-          className="size-7 shrink-0"
+          className="-my-1 size-7 shrink-0 text-muted-foreground"
           aria-label={label}
           disabled={mac.busy}
           onClick={() => {
             edit(profileId, name);
           }}
         >
-          <Pencil size={15} />
+          <Pencil size={14} />
         </IconButton>
       )}
     </div>
@@ -182,7 +182,7 @@ export function ChromeGuide({
                 {t(($) => {
                   return $.thisMac.chromeOpen;
                 })}
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-1">
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-surface-compact bg-muted py-1 pr-1 pl-3">
                   <code className="mac-window:select-all">
                     {extensionsPage}
                   </code>

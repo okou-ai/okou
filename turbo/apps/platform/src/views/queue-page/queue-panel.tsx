@@ -635,6 +635,7 @@ export function ComputerCapacityDialog({
         render={
           <Button
             variant="neutral"
+            size="sm"
             disabled={!usage}
             className={!usage ? "invisible" : undefined}
           />
@@ -671,6 +672,7 @@ function ManageComputers() {
   return (
     <Button
       variant="neutral"
+      size="sm"
       onClick={() => {
         detach(open("computers", pageSignal), Reason.DomCallback);
       }}

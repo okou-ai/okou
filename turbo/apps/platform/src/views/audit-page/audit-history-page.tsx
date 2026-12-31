@@ -162,10 +162,11 @@ function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
   const pageSignal = useGet(pageSignal$);
   const openPlans = useSet(openSettingsBillingPlansDialog$);
   return (
-    <div className="@container mt-4">
+    <div className="@container mt-3">
       <div
         className={surfaceVariants({
-          className: "flex flex-col gap-3 p-4 @lg:flex-row @lg:items-center",
+          className:
+            "flex flex-col gap-3 px-5 py-4 @lg:flex-row @lg:items-center",
         })}
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -182,7 +183,7 @@ function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
                 return $.auditHistory.upgrade.title;
               })}
             </h3>
-            <p className="mt-0.5 text-sm text-muted-foreground">
+            <p className="mt-0.5 text-[13px] text-muted-foreground">
               {t(($) => {
                 return isAdmin
                   ? $.auditHistory.upgrade.description
@@ -194,6 +195,7 @@ function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
         {isAdmin && (
           <Button
             type="button"
+            size="sm"
             onClick={() => {
               detach(
                 openPlans("audit_upgrade", pageSignal),

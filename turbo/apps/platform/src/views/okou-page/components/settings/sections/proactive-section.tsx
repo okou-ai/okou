@@ -1,8 +1,8 @@
 import { SourceChoices } from "../../../for-you-sources.tsx";
-import { surfaceVariants } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { MorningBriefSettings } from "../morning-brief-settings.tsx";
 import { ProactiveSuggestionsSettings } from "../proactive-settings.tsx";
+import { SettingsGroup } from "../settings-list.tsx";
 
 export function ProactiveSection() {
   const { t } = useTranslation();
@@ -11,17 +11,15 @@ export function ProactiveSection() {
   });
 
   return (
-    <section className="flex flex-col gap-3" aria-label={title}>
-      <div className={surfaceVariants({ className: "overflow-hidden" })}>
-        <MorningBriefSettings />
-        <ProactiveSuggestionsSettings />
-        <SourceChoices />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.myOkou.proactiveSettings.sourcesHint;
-        })}
-      </p>
-    </section>
+    <SettingsGroup
+      label={title}
+      footer={t(($) => {
+        return $.myOkou.proactiveSettings.sourcesHint;
+      })}
+    >
+      <MorningBriefSettings />
+      <ProactiveSuggestionsSettings />
+      <SourceChoices />
+    </SettingsGroup>
   );
 }

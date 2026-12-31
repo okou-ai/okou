@@ -3478,7 +3478,6 @@
     "noneShared": "共有されたデバイスはありません",
     "okou": "Okou コンピューター",
     "one": "実行中のタスクごとに Okou コンピューターが 1 台必要です。終了したタスクは上限にカウントされません。",
-    "other": "ほかの人",
     "others": "他のメンバー",
     "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
     "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
@@ -6429,7 +6428,6 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "明るく淡いカラーパレットをインターフェース全体に反映します。",
           "options": {
             "berryBlush": "ベリーピンク",
             "blueHorizon": "青い地平線",
@@ -6442,8 +6440,10 @@
           },
           "title": "カラーテーマ"
         },
-        "description": "インターフェイスの外観を選択します。",
         "sectionTitle": "外観",
+        "terminal": {
+          "description": "Web ターミナルの配色はカラーテーマに従います。"
+        },
         "theme": {
           "dark": "暗い",
           "description": "お好みの配色",
@@ -6550,6 +6550,7 @@
         "preparing": "毎時間の提案を準備しています。いつでもオフにできます。",
         "title": "提案"
       },
+      "regionTitle": "言語と時刻",
       "send": {
         "cmdEnter": "⌘ 入力してください",
         "cmdEnterDescription": "⌘/Ctrl+Enter を押して送信し、Enter を押して改行します",
@@ -6558,10 +6559,8 @@
         "title": "メッセージを送信する"
       },
       "timezone": {
-        "description": "表示され、オートメーションの実行に使用される時間。",
         "rowDescription": "Okou は実行時にこのタイムゾーンを使用します。",
         "rowTitle": "タイムゾーン",
-        "sectionTitle": "タイムゾーン",
         "zones": {
           "alaska": "アラスカ時間 (AKT)",
           "auckland": "ニュージーランド時間 (NZST)",
@@ -7009,7 +7008,6 @@
       "myUsage": "自分の使用量",
       "teamLoadError": "チームの使用量を読み込めませんでした。",
       "teamUsage": "チームの使用量",
-      "thread": "スレッド",
       "unavailableThread": "利用できないスレッド",
       "untitled": "(無題)"
     },

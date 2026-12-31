@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
-import { Clock, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   userPreferences$,
   updateUserPreference$,
@@ -23,7 +23,7 @@ import {
   getTimezoneLabel,
 } from "../../../../signals/okou-page/cron.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { PreferenceCardRow } from "./preference-card-row.tsx";
+import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
 
 function useTimezoneNames(): Readonly<Record<string, string>> {
   const { t } = useTranslation();
@@ -134,7 +134,14 @@ export function TimezoneSettings() {
   };
 
   if (!preferences) {
-    return <Skeleton className="h-[76px] w-full rounded-xl" />;
+    return (
+      <SettingsRow
+        title={<Skeleton className="h-4 w-28" />}
+        description={<Skeleton className="h-3 w-48" />}
+      >
+        <Skeleton className="h-8 w-40 rounded-lg" />
+      </SettingsRow>
+    );
   }
 
   const timezoneOptions = (COMMON_TIMEZONES as readonly string[]).includes(
@@ -148,9 +155,9 @@ export function TimezoneSettings() {
   });
 
   return (
-    <Field.Root data-slot="timezone-setting" className="flex flex-col gap-3">
-      <PreferenceCardRow
-        icon={Clock}
+    <Field.Root data-slot="timezone-setting" className={SETTINGS_ROW_DIVIDER}>
+      <SettingsRow
+        below
         title={
           <Field.Label render={<span />} nativeLabel={false}>
             {t(($) => {
@@ -162,14 +169,14 @@ export function TimezoneSettings() {
           return $.settings.preferences.timezone.rowDescription;
         })}
       >
-        <div className="relative w-full shrink-0 sm:w-64">
+        <div className="relative min-w-0">
           <Select
             items={timezoneItems}
             value={currentTimezone}
             onValueChange={handleChange}
             disabled={loading}
           >
-            <SelectTrigger variant="neutral">
+            <SelectTrigger variant="neutral" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -191,7 +198,7 @@ export function TimezoneSettings() {
             </div>
           )}
         </div>
-      </PreferenceCardRow>
+      </SettingsRow>
     </Field.Root>
   );
 }
