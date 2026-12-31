@@ -1013,8 +1013,8 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   when the label needs an ellipsis.
   Use the quiet button's hover and press states for the other switches.
 - After a switch the new list fades in from the side the tab moved to. The
-  search row stays in place. A link, the browser history and reduced motion
-  show the list without movement.
+  search row stays in place. A link, a reopened sidebar and reduced motion show
+  the list without movement.
 - On desktop, use the toolbar **content** width. Below `@3xs` halve the gaps
   between the switches, keep the filter visible and use the header creation menu
   for devices and connectors. Mobile directories keep separate 44px actions next

@@ -166,11 +166,16 @@ export const sidebarSection$ = computed((get) => {
 const lastSidebarMove$ = state<SidebarMove | null>(null);
 
 // Which way the switch moved to reach the current section, so its list can
-// arrive from that side. A section restored by a link or the browser history
-// has no direction and simply appears.
+// arrive from that side. A section reached by a link has no direction and
+// simply appears.
 export const sidebarDirection$ = computed((get) => {
   const move = get(lastSidebarMove$);
   return move?.to === get(sidebarSection$) ? move.direction : null;
+});
+
+/** The move is over once the sidebar closes, so reopening does not repeat it. */
+export const endSidebarMove$ = command(({ set }) => {
+  set(lastSidebarMove$, null);
 });
 
 function pageParams(params: URLSearchParams, sidebar: boolean) {
