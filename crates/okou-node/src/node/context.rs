@@ -1,6 +1,6 @@
 //! Shared node state used by the HTTP services, tunnel sessions, and control.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -17,6 +17,12 @@ pub enum NodeKind {
     Desktop,
     Standalone,
     Sandbox,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SandboxStop {
+    RunExit,
+    HostFailure,
 }
 
 impl NodeKind {
@@ -118,7 +124,8 @@ pub struct NodeContext {
     pub(super) handlers: super::embedded::Handlers,
     // Connections can outlive their accept loop during relay credential renewal.
     pub(super) tunnel_tasks: TaskTracker,
-    pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
+    pub(super) thread_services: OnceLock<Arc<super::sandbox::Services>>,
+    pub(super) sandbox_stop: OnceLock<SandboxStop>,
     pub(super) chrome: super::chrome::Hub,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
@@ -198,6 +205,7 @@ impl NodeContext {
             handlers,
             tunnel_tasks: TaskTracker::new(),
             thread_services: Default::default(),
+            sandbox_stop: OnceLock::new(),
             chrome: Default::default(),
             kind: options.kind,
             desktop_version: options.desktop_version,

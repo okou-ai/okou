@@ -196,10 +196,12 @@ describe("createIrohWasmDialer", () => {
   it.each([
     ["node_shutdown", "openBiStream"],
     ["publication_withdrawn", "openBiStream"],
+    ["peer_closed", "openBiStream"],
     ["node_shutdown", "waitClosed"],
     ["publication_withdrawn", "waitClosed"],
+    ["peer_closed", "waitClosed"],
   ])(
-    "returns %s when %s settles first during control open",
+    "classifies %s when %s settles first during control open",
     async (cause, first) => {
       const conn = connection(makeMockBiStream([]).stream);
       conn.openBiStream = () => {
@@ -212,7 +214,12 @@ describe("createIrohWasmDialer", () => {
           return `iroh-wasm connection closed: ${cause}`;
         };
       }
-      await expect(connectBrowser(conn)).resolves.toBe(cause);
+      const result = connectBrowser(conn);
+      if (cause === "peer_closed") {
+        await expect(result).rejects.toBeInstanceOf(NodeTunnelError);
+      } else {
+        await expect(result).resolves.toBe(cause);
+      }
       expect(conn.close).toHaveBeenCalledTimes(1);
     },
   );

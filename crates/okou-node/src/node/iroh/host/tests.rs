@@ -4,12 +4,17 @@ use crate::node::{context::NodeContextOptions, iroh::TUNNEL_V3_ALPN, ticket::Tic
 use iroh::{EndpointAddr, endpoint::ConnectionError};
 use tokio::{net::UdpSocket, sync::Notify, time::timeout};
 
-enum Stop {
-    RunExit,
-    HostFailure,
+#[derive(Debug, Clone, Copy)]
+enum Stage {
+    Quic,
+    Control,
 }
 
-async fn sandbox_handshake_close(cause: Stop, refresh: bool) -> ConnectionError {
+async fn sandbox_handshake_close(
+    cause: SandboxStop,
+    refresh: bool,
+    stage: Stage,
+) -> ConnectionError {
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Sandbox,
         desktop_version: None,
@@ -43,7 +48,7 @@ async fn sandbox_handshake_close(cause: Stop, refresh: bool) -> ConnectionError 
     let shutdown = async {
         accepted.notified().await;
         if refresh {
-            // Replace the listener while its direct handshake is in flight.
+            // Replace the listener while it still owns this connection.
             host.refresh_pending = true;
             host.configure(
                 &["https://127.0.0.1:1".into()],
@@ -53,20 +58,28 @@ async fn sandbox_handshake_close(cause: Stop, refresh: bool) -> ConnectionError 
             .await
             .unwrap();
         }
-        if matches!(cause, Stop::RunExit) {
+        if cause == SandboxStop::RunExit {
             run_exit.cancel();
         }
+        ctx.sandbox_stop.set(cause).unwrap();
         ctx.shutdown();
         host.shutdown().await;
     };
     let dial = async {
         let conn = client.connect(target, TUNNEL_V3_ALPN).await.unwrap();
+        if matches!(stage, Stage::Control) {
+            // Wait for a QUIC acknowledgement without opening the control stream.
+            let mut probe = conn.open_uni().await.unwrap();
+            probe.finish().unwrap();
+            probe.stopped().await.unwrap();
+            accepted.notify_one();
+        }
         let reason = conn.closed().await;
         client.close().await;
         reason
     };
 
-    // Hold the first reply until shutdown starts, then forward normally.
+    // For a pending QUIC handshake, withhold the first reply until shutdown.
     let forward = async {
         tokio::pin!(dial);
         let mut buf = vec![0; 65535];
@@ -76,8 +89,10 @@ async fn sandbox_handshake_close(cause: Stop, refresh: bool) -> ConnectionError 
                 packet = relay.recv_from(&mut buf) => packet.unwrap(),
             };
             let dst = if src == server_addr {
-                accepted.notify_one();
-                ctx.shutdown.cancelled().await;
+                if matches!(stage, Stage::Quic) {
+                    accepted.notify_one();
+                    ctx.shutdown.cancelled().await;
+                }
                 client_addr
             } else {
                 server_addr
@@ -94,21 +109,35 @@ async fn sandbox_handshake_close(cause: Stop, refresh: bool) -> ConnectionError 
 
 #[tokio::test]
 async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
-    for refresh in [false, true] {
-        let reason = sandbox_handshake_close(Stop::RunExit, refresh).await;
+    for (refresh, stage) in [
+        (false, Stage::Quic),
+        (true, Stage::Quic),
+        (true, Stage::Control),
+    ] {
+        let reason = sandbox_handshake_close(SandboxStop::RunExit, refresh, stage).await;
         assert!(
             matches!(&reason, ConnectionError::ApplicationClosed(close)
                 if close.error_code.into_inner() == 403 && close.reason.as_ref() == b"shutdown"),
-            "refresh={refresh}: {reason:?}"
+            "refresh={refresh}, stage={stage:?}: {reason:?}"
         );
     }
 }
 
 #[tokio::test]
 async fn retired_listener_aborts_a_pending_handshake_on_host_failure() {
-    let reason = sandbox_handshake_close(Stop::HostFailure, true).await;
+    let reason = sandbox_handshake_close(SandboxStop::HostFailure, true, Stage::Quic).await;
     assert!(
         matches!(reason, ConnectionError::ConnectionClosed(_)),
+        "{reason:?}"
+    );
+}
+
+#[tokio::test]
+async fn host_failure_during_control_open_is_not_a_run_exit() {
+    let reason = sandbox_handshake_close(SandboxStop::HostFailure, true, Stage::Control).await;
+    assert!(
+        matches!(&reason, ConnectionError::ApplicationClosed(close)
+            if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"link closed"),
         "{reason:?}"
     );
 }

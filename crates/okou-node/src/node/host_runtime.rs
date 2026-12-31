@@ -6,7 +6,7 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    context::NodeContext,
+    context::{NodeContext, NodeKind, SandboxStop},
     iroh::{
         host::{HostEvent, IrohHost},
         identity::{IrohIdentity, IrohTransportRegistration as Transport},
@@ -132,6 +132,13 @@ pub(crate) async fn run<H: Host>(
         }
     };
     let teardown = async {
+        if context.kind == NodeKind::Sandbox {
+            // All listeners and publishers must see the same cause before drain wakes them.
+            context.sandbox_stop.get_or_init(|| match result {
+                Ok(()) => SandboxStop::RunExit,
+                Err(_) => SandboxStop::HostFailure,
+            });
+        }
         api.drain().await;
         context.shutdown();
         let shutdown_host = async {

@@ -11,7 +11,7 @@ use tokio_util::task::TaskTracker;
 
 use super::TUNNEL_V3_ALPN;
 use super::endpoint::describe_connection_path;
-use crate::node::context::{NodeContext, NodeKind};
+use crate::node::context::{NodeContext, SandboxStop};
 use crate::node::session;
 
 /// Handle to a running inbound `iroh` QUIC accept loop.
@@ -58,7 +58,6 @@ pub fn spawn_server(
     shutdown: CancellationToken,
 ) -> IrohServerHandle {
     let cancel = shutdown.child_token();
-    let run_exit = (ctx.kind == NodeKind::Sandbox).then_some(shutdown);
     let local_endpoint_id = endpoint.id().to_string();
     let loop_endpoint = endpoint.clone();
     let loop_cancel = cancel.clone();
@@ -77,7 +76,6 @@ pub fn spawn_server(
             };
 
             let ctx_conn = ctx.clone();
-            let run_exit = run_exit.clone();
             let endpoint = loop_endpoint.clone();
             let local_id = local_endpoint_id.clone();
             loop_connections.spawn(async move {
@@ -87,7 +85,7 @@ pub fn spawn_server(
                     _ = ctx_conn.shutdown.cancelled() => {
                         // QUIC strips the application reason before the handshake
                         // completes. Run exit keeps the endpoint alive to drain.
-                        if run_exit.is_some_and(|token| token.is_cancelled())
+                        if ctx_conn.sandbox_stop.get() == Some(&SandboxStop::RunExit)
                             && let Ok(conn) = handshake.await
                         {
                             conn.close(VarInt::from_u32(403), b"shutdown");

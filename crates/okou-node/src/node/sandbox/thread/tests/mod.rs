@@ -1,5 +1,6 @@
 use super::*;
 use crate::node::{
+    context::SandboxStop,
     frame::{ClientInfo, Control, OpenPayload, read_json, write_json},
     iroh::CONTROL_VERSION,
     iroh::{
@@ -335,16 +336,32 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     rejected(&readonly, "publication_stale").await;
     let pending = signed(&pair, &claims("svc:agent:context"));
     drop(context_owner);
+    let withdrawn = timeout(Duration::from_secs(3), d.connection().closed())
+        .await
+        .unwrap();
+    assert!(
+        matches!(withdrawn, iroh::endpoint::ConnectionError::ApplicationClosed(close)
+        if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"publication_withdrawn")
+    );
     rejected(&pending, "publication_unavailable").await;
     let mut wrong_run = claims("svc:agent:context");
     wrong_run["runId"] = json!(Uuid::new_v4());
     rejected(&signed(&pair, &wrong_run), "ticket_invalid").await;
     let _next_context = publish(&context_registration).unwrap();
     rejected(&pending, "publication_stale").await;
-    let _resumed = web(&signed(&pair, &claims("svc:agent:context")))
+    let resumed = web(&signed(&pair, &claims("svc:agent:context")))
         .await
         .unwrap();
     assert!(fresh.open_target(&tcp_open(port)).await.is_ok());
+    ctx.sandbox_stop.set(SandboxStop::HostFailure).unwrap();
+    services.stopped.cancel();
+    let failed = timeout(Duration::from_secs(3), resumed.connection().closed())
+        .await
+        .unwrap();
+    assert!(
+        matches!(failed, iroh::endpoint::ConnectionError::ApplicationClosed(close)
+        if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"link closed")
+    );
     ctx.shutdown();
     timeout(Duration::from_secs(3), fresh.connection().closed())
         .await

@@ -15,7 +15,7 @@ use super::endpoint::{
 };
 use super::identity::{IrohIdentity, IrohTransportRegistration, RelayStatus};
 use super::server::{IrohServerHandle, spawn_server};
-use crate::node::context::{NodeContext, NodeKind};
+use crate::node::context::{NodeContext, NodeKind, SandboxStop};
 
 #[cfg(test)]
 mod tests;
@@ -215,13 +215,11 @@ impl IrohHost {
     }
 
     pub(crate) async fn shutdown(self) {
-        // The Run owns the sandbox token and bounds its drain to one second.
-        // Cancelling it on host failure would also signal Run exit to retired listeners.
-        if self.node.kind != NodeKind::Sandbox {
-            self.shutdown.cancel();
-        } else if self.shutdown.is_cancelled() {
+        // Only Run exit has an outer one-second deadline for draining handshakes.
+        if self.node.sandbox_stop.get() == Some(&SandboxStop::RunExit) {
             return self.shutdown_and_wait().await;
         }
+        self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;
         if let Some(loopback) = self.loopback {
