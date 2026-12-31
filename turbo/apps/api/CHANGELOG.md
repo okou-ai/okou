@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.144.1](https://github.com/okou-ai/okou/compare/api-v3.144.0...api-v3.144.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** show device approval receipts in chat ([#61778](https://github.com/okou-ai/okou/issues/61778)) ([271e10a](https://github.com/okou-ai/okou/commit/271e10a7812f7356e465b99f05c67073eb091037))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.1
+    * @okouai/core bumped to 8.1078.1
+    * @okouai/db bumped to 3.66.4
+    * @okouai/pi-agent-runtime bumped to 1.59.122
+
 ## [3.144.0](https://github.com/okou-ai/okou/compare/api-v3.143.0...api-v3.144.0) (2026-12-31)
 
 

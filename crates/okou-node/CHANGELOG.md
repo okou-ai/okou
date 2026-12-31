@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.2](https://github.com/okou-ai/okou/compare/okou-node-v1.58.1...okou-node-v1.58.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** preserve sandbox shutdown during tunnel handshakes ([#61662](https://github.com/okou-ai/okou/issues/61662)) ([4f47b46](https://github.com/okou-ai/okou/commit/4f47b464685ae418504137d1231018704e238f40))
+
 ## [1.58.1](https://github.com/okou-ai/okou/compare/okou-node-v1.58.0...okou-node-v1.58.1) (2026-12-31)
 
 
