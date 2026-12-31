@@ -288,10 +288,7 @@ internal fun WorkspaceTwoPaneLayout(
             is WorkspacePaneEntry.Detail -> {
                 val detailContent = retainLivePageContent(active, detail)
                 CompositionLocalProvider(LocalWideDetailExpandHost provides expandHost) {
-                    if (ChatEntryProbe.detail == 0L) ChatEntryProbe.detail = System.nanoTime()
-                    val startCpu = android.os.Debug.threadCpuTimeNanos()
                     detailContent(Modifier.fillMaxSize())
-                    ChatEntryProbe.detailCpu += android.os.Debug.threadCpuTimeNanos() - startCpu
                 }
             }
         }
