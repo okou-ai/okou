@@ -1612,7 +1612,9 @@ window so the node can send `(403, shutdown)` before serving any requests.
 This also covers connections on a listener retired during relay credential
 renewal. If the host fails while the Run is still active, pending QUIC
 handshakes abort immediately. Connected peers see a link failure even
-when host teardown also withdraws the publisher.
+when host teardown also withdraws the publisher. If the Run socket
+fails to accept a connection, the node exits with an error after cleanup
+without waiting for the Guest to close the control pipe.
 
 The Guest kills the child if it has not exited after two seconds. A fresh instance
 and socket are created for every eligible Run, including reuse of a warm Guest.

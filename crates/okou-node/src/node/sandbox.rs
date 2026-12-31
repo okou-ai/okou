@@ -8,10 +8,15 @@ use super::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::{io, sync::Arc, time::Duration};
+use std::{
+    io,
+    os::fd::{AsFd, OwnedFd},
+    sync::Arc,
+    time::Duration,
+};
 pub(super) use thread::Services;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncWriteExt, Interest, unix::AsyncFd},
     net::{TcpStream, UnixListener, UnixStream},
     task::JoinSet,
     time::timeout,
@@ -246,6 +251,15 @@ impl Node {
     }
 }
 
+// A blocking stdin read keeps the runtime alive after accept fails until the
+// Guest closes its end. Watch the descriptor directly for both pipes and sockets.
+fn guest_control() -> io::Result<AsyncFd<OwnedFd>> {
+    let fd = io::stdin().as_fd().try_clone_to_owned()?;
+    rustix::io::ioctl_fionbio(&fd, true)?;
+    // SAFETY: AsyncFd owns the descriptor for the entire registration.
+    Ok(unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE)? })
+}
+
 pub async fn run(run_id: Uuid) -> Result<(), String> {
     let token = std::env::var("OKOU_TOKEN").map_err(|_| "Missing Run credential")?;
     let base =
@@ -270,12 +284,12 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         run_id,
         services,
     };
+    let stdin = guest_control().map_err(|_| "Guest control pipe failed")?;
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;
     let mut stdout = tokio::io::stdout();
     stdout.write_u8(1).await.map_err(|_| "Guest closed")?;
     stdout.flush().await.map_err(|_| "Guest closed")?;
-    let mut stdin = tokio::io::stdin();
     let node = Arc::new(node);
     let mut clients = JoinSet::new();
     {
@@ -287,10 +301,11 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         });
     }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));
-    let mut signal = [0];
     let result = loop {
         tokio::select! {
-            read = stdin.read(&mut signal) => break match read {
+            read = stdin.async_io(Interest::READABLE, |fd| {
+                rustix::io::read(fd, &mut [0_u8]).map_err(Into::into)
+            }) => break match read {
                 Ok(0) => Ok(()),
                 _ => Err("Guest control pipe failed"),
             },

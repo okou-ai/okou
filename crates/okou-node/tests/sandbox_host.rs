@@ -264,8 +264,9 @@ async fn fail_run_socket(
             && matches!(close.reason.as_ref(), b"" | b"link closed")),
         "{reason:?}"
     );
-    drop(node.stdin.take());
-    assert!(!node.wait().await.unwrap().success());
+    // Child::wait closes stdin unless we keep the Guest's end of the pipe.
+    let _guest = node.stdin.take().unwrap();
+    assert_eq!(node.wait().await.unwrap().code(), Some(1));
     assert!(!Path::new(path).exists());
 }
 
