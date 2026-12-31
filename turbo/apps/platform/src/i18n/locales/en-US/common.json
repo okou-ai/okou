@@ -3518,7 +3518,7 @@
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
     "queued": "Your task is queued and will start automatically when one is available.",
-    "reconnect": "Check that the device is awake, connected to the internet and running Okou.",
+    "reconnect": "Check that the device is awake, connected to the internet and running Okou. If the device is updating, it may take a few minutes to come back online.",
     "rule": "Each task uses one cloud computer until it finishes.",
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "settings": "Computers",
