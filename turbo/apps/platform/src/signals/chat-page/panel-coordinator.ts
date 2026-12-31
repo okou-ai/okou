@@ -1,6 +1,7 @@
+import type { NodeTool } from "../panel-routes.ts";
 import {
-  updatePanelParams$,
-  replacePanelParams$,
+  navigatePanel$,
+  updatePanelSearchParams$,
   panelRouteParams$,
   pathname$,
   panelQuery,
@@ -13,8 +14,8 @@ import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
-import { thisMac$ } from "../desktop-computer.ts";
-import { nodePanel, type NodeTab } from "../remote-node.ts";
+
+import { nodePanel } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
@@ -193,7 +194,7 @@ export const closeDeletedThreadArtifact$ = command(
 export const openThreadArtifacts$ = command(
   ({ set }, threadId: string | null) => {
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifacts",
         threadId: threadId || undefined,
@@ -206,36 +207,42 @@ export const expandWorkspacePanel$ = command(({ get, set }) => {
   set(prepareNarrowPanelScroll$);
   const params = new URLSearchParams(get(panelRouteParams$));
   params.delete("pnl_collapsed");
-  set(replacePanelParams$, params);
+  set(updatePanelSearchParams$, params);
 });
 
 export const openQueuePanel$ = command(({ set }) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "queue" }));
+  set(navigatePanel$, panelParams({ type: "queue" }));
 });
 
 export const openThreadComputers$ = command(
   ({ set }, threadId: string | null) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({ type: "computers", threadId: threadId ?? undefined }),
     );
   },
 );
 export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "automations", threadId }));
+  set(navigatePanel$, panelParams({ type: "automations", threadId }));
 });
 export const openThreadCatalogArtifact$ = command(
-  ({ set }, threadId: string, artifactId: string) => {
+  (
+    { set },
+    threadId: string,
+    artifactId: string,
+    previewKind: "image" | undefined,
+  ) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifact",
         threadId,
         artifactId,
+        previewKind,
       }),
     );
   },
@@ -257,7 +264,7 @@ export const navigateThreadMail$ = command(
       destination,
     );
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, params);
+    set(navigatePanel$, params);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
@@ -300,32 +307,36 @@ export const openThreadMailDraft$ = command(
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
-type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
+type RemoteTarget = {
+  type: NodeTool;
+  deviceId?: string;
+  connectionId: string;
+  projectId?: string;
+};
 
 export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   if (signal.aborted) {
     return;
   }
-  set(updatePanelParams$, new URLSearchParams());
+  set(navigatePanel$, new URLSearchParams());
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
 export const openThreadRemote$ = command(
-  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
+  ({ set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
-        type: target.type,
+        type: "node",
+        tool: target.type === "dashboard" ? undefined : target.type,
+        deviceId: target.deviceId,
         connectionId: target.connectionId,
         projectId: target.projectId,
         threadId,
       }),
     );
-    if (
-      (target.type === "desktop" || target.type === "terminal") &&
-      get(thisMac$) !== undefined
-    ) {
+    if (target.type === "desktop" || target.type === "terminal") {
       set(nodePanel.select$, target.type);
     }
   },
@@ -347,7 +358,7 @@ export const openProjectGit$ = command(({ get, set }, projectId: string) => {
 export const openThreadBrowserSession$ = command(
   ({ set }, threadId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, panelParams({ type: "browser", threadId }));
+    set(navigatePanel$, panelParams({ type: "browser", threadId }));
   },
 );
 
@@ -355,7 +366,13 @@ export const openThreadBrowserSession$ = command(
 export const openArtifactSidebar$ = command(
   (
     { get, set },
-    ref: { url?: string; file?: File; groupId?: string; threadId?: string },
+    ref: {
+      url?: string;
+      file?: File;
+      groupId?: string;
+      threadId?: string;
+      kind?: string;
+    },
   ): boolean => {
     if (ref.file || !ref.url) {
       return false;
@@ -373,7 +390,7 @@ export const openArtifactSidebar$ = command(
     }
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams(
         ref.groupId
           ? {
@@ -382,7 +399,12 @@ export const openArtifactSidebar$ = command(
               groupId: ref.groupId,
               imageId: galleryImageId(ref.url),
             }
-          : { type: "attachment", threadId, attachmentId },
+          : {
+              type: "attachment",
+              threadId,
+              attachmentId,
+              previewKind: ref.kind === "image" ? "image" : undefined,
+            },
       ),
     );
     return true;

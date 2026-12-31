@@ -1,6 +1,8 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import {
+  panelRouter,
+  panelSearchParams$,
+  updatePanelSearchParams$,
+} from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -8,7 +10,6 @@ import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
-import { panelSession$ } from "./panel-location.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
@@ -30,7 +31,7 @@ export const imageLocation$ = computed((get) => {
 export type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
 
 const readGalleryCandidates$ = command(
-  async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
+  async ({ set }, location: ImageLocation, signal: AbortSignal) => {
     const { threadId, groupId, imageId } = location;
     const range = {
       dataKey: { kind: "chat-event", threadId },
@@ -42,11 +43,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const mediaGalleryEnabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.ChatMediaGallery
-    ];
-    signal.throwIfAborted();
-    const cached = galleryCandidates(rows, groupId, mediaGalleryEnabled);
+    const cached = galleryCandidates(rows, groupId);
     if (cached.candidates.has(imageId)) {
       return cached;
     }
@@ -57,7 +54,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return galleryCandidates(rowsAfterSync, groupId, mediaGalleryEnabled);
+    return galleryCandidates(rowsAfterSync, groupId);
   },
 );
 
@@ -141,8 +138,8 @@ export type ImageGalleryThumbnails = NonNullable<
   ReturnType<typeof selectGalleryEntry>["thumbnails"]
 >;
 
-export const readImageOwner$ = command(({ get }) => {
-  return get(imageLocation$) ? get(panelSession$)?.signal : undefined;
+export const readImageOwner$ = command(({ get, set }) => {
+  return get(imageLocation$) ? set(panelRouter.readSignal$) : undefined;
 });
 export const selectGalleryImage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -200,6 +197,6 @@ export const navigateGallery$ = command(({ get, set }, imageId: string) => {
   if (imageId && imageId !== get(imageLocation$)?.imageId) {
     const next = new URLSearchParams(get(panelSearchParams$));
     next.set("pnl_imageId", imageId);
-    set(replacePanelParams$, next);
+    set(updatePanelSearchParams$, next);
   }
 });

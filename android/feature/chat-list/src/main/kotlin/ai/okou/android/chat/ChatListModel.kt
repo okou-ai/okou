@@ -83,7 +83,10 @@ internal class ChatReadIntent(
             (through != null && serverUnreadAt != null && serverUnreadAt > through)
 }
 
-internal data class ChatPinOrderLock(val projectId: String?, val blocksUnpin: Boolean)
+internal data class ChatPinOrderLock(val projectId: String?, val moveTargetId: String? = null) {
+    val blocksUnpin: Boolean
+        get() = moveTargetId != null
+}
 
 internal class ChatRowActionFailure(
     val action: ChatRowAction,
@@ -375,27 +378,79 @@ fun ChatListUiState.projectUnreadChatIds(
     unreadIds: Set<String> = unreadChatIds(),
 ): Set<String> {
     if (unreadIds.isEmpty()) return unreadIds
-    // While archiving, hide the summary until the Project stream supplies the cutoff.
-    val archivingId = projectList.archivingProjectId
-    if (archivingId == null && projects.none { it.lastArchivedAt != null }) return unreadIds
-    val cutoffs =
-        projects
-            .mapNotNull { project ->
-                project.lastArchivedAt?.let { project.id to chatTime(it) }
-            }
-            .toMap()
-    val unreadAt = displayUnreadAt.orEmpty()
-    return unreadIds.toMutableSet().apply {
-        for (thread in threads) {
-            if (thread.id !in this) continue
-            if (archivingId != null && thread.projectId == archivingId) {
-                remove(thread.id)
-                continue
-            }
-            val cutoff = cutoffs[thread.projectId] ?: continue
-            if (unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true) remove(thread.id)
+    val cutoffs = projectUnreadCutoffs()
+    if (projectList.archivingProjectId == null && cutoffs.isEmpty()) return unreadIds
+    val result = unreadIds.toMutableSet()
+    // Replay emits one row per ID. A retained unread also resolves a candidate.
+    var remaining = unreadIds.size
+    for (thread in threads) {
+        if (thread.id !in unreadIds) continue
+        if (!countsAsProjectUnread(thread, cutoffs[thread.projectId])) result.remove(thread.id)
+        if (--remaining == 0) break
+    }
+    return result
+}
+
+private fun ChatListUiState.projectUnreadCutoffs(): Map<String, Long> {
+    if (projects.none { it.lastArchivedAt != null }) return emptyMap()
+    return buildMap {
+        for (project in projects) {
+            project.lastArchivedAt?.let { put(project.id, chatTime(it)) }
         }
     }
+}
+
+private fun ChatListUiState.countsAsProjectUnread(
+    thread: ConfirmedChat?,
+    cutoff: Long?,
+): Boolean {
+    val projectId = thread?.projectId ?: return true
+    // While archiving, hide the summary until the Project stream supplies the cutoff.
+    if (projectId == projectList.archivingProjectId) return false
+    if (cutoff == null) return true
+    return displayUnreadAt?.get(thread.id)?.let { chatTime(it) > cutoff } == true
+}
+
+// A synchronized network rank scope stays usable across refreshes and retryable failures.
+private fun ChatListUiState.canOrderPins(projectId: String?, project: ConfirmedProject?): Boolean =
+    source == ChatListSource.Network &&
+        projectsSource != null &&
+        (projectId == null || project != null) &&
+        activePinOrderLocks.values.none { it.projectId == projectId }
+
+/** Resolve the menu selection against the current snapshot before claiming the project lock. */
+private fun ChatListUiState.pinOrderLock(index: Int, action: ChatRowAction): ChatPinOrderLock? {
+    val thread = threads[index]
+    val projectId = thread.projectId
+    val project = projectId?.let { id -> projects.firstOrNull { it.id == id } }
+    if (!canOrderPins(projectId, project)) return null
+    val cutoff =
+        if (filter == ChatListFilter.Unread) project?.lastArchivedAt?.let(::chatTime) else null
+    fun visible(row: ConfirmedChat) =
+        row.matchesFilter(filter, project?.archived == true) {
+            // Mirror unreadChatIds for this row without materializing the workspace's unread set.
+            val unread =
+                if (row.id in readIntents || row.id in automaticReadIntents) isUnread(row.id)
+                else displayUnreadAt?.containsKey(row.id) == true
+            unread && countsAsProjectUnread(row, cutoff)
+        }
+    if (!visible(thread)) return null
+    if (action == ChatRowAction.Pin) {
+        return if (thread.pinnedAt == null) ChatPinOrderLock(projectId) else null
+    }
+    if (thread.pinnedAt == null) return null
+    // Replay puts every pin first. Other projects and filtered pins can separate visible neighbors.
+    val step = if (action == ChatRowAction.MovePinUp) -1 else 1
+    var next = index + step
+    while (next in threads.indices) {
+        val row = threads[next]
+        if (row.pinnedAt == null) break
+        if (row.projectId == projectId && visible(row)) {
+            return ChatPinOrderLock(projectId, row.id)
+        }
+        next += step
+    }
+    return null
 }
 
 /**
@@ -413,14 +468,7 @@ fun ChatListUiState.rowActions(
         val pinReorderActive =
             activePinOrderLocks.values.any { it.projectId == thread.projectId && it.blocksUnpin }
         if (pinned && !pinReorderActive) add(ChatRowAction.Unpin)
-        // A synchronized network rank scope stays usable across refreshes and retryable failures.
-        if (
-            group != null &&
-                source == ChatListSource.Network &&
-                projectsSource != null &&
-                (group.projectId == null || group.project != null) &&
-                activePinOrderLocks.values.none { it.projectId == group.projectId }
-        ) {
+        if (group != null && canOrderPins(group.projectId, group.project)) {
             if (!pinned) add(ChatRowAction.Pin)
             else {
                 if (group.pinNeighbor(index, -1) != null) add(ChatRowAction.MovePinUp)
@@ -445,15 +493,19 @@ fun ChatListUiState.rowActions(
 fun ChatListUiState.canMarkAllRead(): Boolean {
     val unreadAt = indicators?.unreadAt ?: return false
     if (markingAllRead || unreadAt.isEmpty()) return false
-    val unread = projectUnreadChatIds()
+    val unread = unreadChatIds()
     if (unread.isEmpty()) return false
     val candidates = unreadAt.keys.filterTo(hashSetOf()) { it in unread }
     if (candidates.isEmpty()) return false
     val chats = findChatsByIds(threads, candidates)
+    val cutoffs = projectUnreadCutoffs()
     val archivedProjects = projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
     return candidates.any { id ->
         val chat = chats[id]
-        chat?.muted != true && chat?.hidden != true && chat?.projectId !in archivedProjects
+        chat?.muted != true &&
+            chat?.hidden != true &&
+            chat?.projectId !in archivedProjects &&
+            countsAsProjectUnread(chat, cutoffs[chat?.projectId])
     }
 }
 
@@ -845,8 +897,8 @@ class ChatListModel(
     ): Boolean {
         if (!current()) return false
         val state = mutable.value
-        val thread =
-            state.threads.firstOrNull { it.id == threadId && it.hidden != true } ?: return false
+        val index = state.threads.indexOfFirst { it.id == threadId && it.hidden != true }
+        val thread = state.threads.getOrNull(index) ?: return false
         if (threadId in state.pendingRowActions) return false
         if (
             action == ChatRowAction.Rename &&
@@ -854,11 +906,12 @@ class ChatListModel(
         )
             return false
         val movingProject = action == ChatRowAction.MoveProject
-        val pinGroup =
-            if (action.requiresPinGroup) chatListGroups(state).firstOrNull { thread in it.threads }
-            else null
-        val index = pinGroup?.threads?.indexOf(thread) ?: -1
-        if (action !in state.rowActions(thread, pinGroup, index)) return false
+        val pinOrderLock =
+            if (action.requiresPinGroup) state.pinOrderLock(index, action) ?: return false
+            else {
+                if (action !in state.rowActions(thread)) return false
+                null
+            }
         if (!action.updatesChat) {
             readMutations.submit(threadId, action, undoRequest, fromConversation)
             return true
@@ -883,15 +936,6 @@ class ChatListModel(
             else null
         val write =
             if (action == ChatRowAction.Unmute) readCoordinator.beginManualWrite(threadId) else null
-        val pinOrderLock =
-            when (action) {
-                ChatRowAction.Pin ->
-                    ChatPinOrderLock(checkNotNull(pinGroup).projectId, blocksUnpin = false)
-                ChatRowAction.MovePinUp,
-                ChatRowAction.MovePinDown ->
-                    ChatPinOrderLock(checkNotNull(pinGroup).projectId, blocksUnpin = true)
-                else -> null
-            }
         val projectMoveScope =
             if (movingProject) setOfNotNull(thread.projectId, value).takeIf { it.isNotEmpty() }
             else null
@@ -929,9 +973,8 @@ class ChatListModel(
                             threadId,
                             action,
                             value,
-                            pinGroup,
-                            index,
-                            state,
+                            pinOrderLock,
+                            state.threads,
                             renameEventId,
                         )
                     } catch (_: IllegalArgumentException) {

@@ -827,8 +827,9 @@ function withAppHeaders(response, requestUrl) {
     headers.set(name, value);
   }
   if (
+    requestUrl.pathname.startsWith("/actions/") ||
     hasPrefillContinuation(requestUrl) ||
-    /^\/connectors\/(?:[^/]+\/callback|oauth\/(?:return|confirm))\/?$/iu.test(
+    /^\/connectors\/(?:[^/]+\/callback|oauth\/return)\/?$/iu.test(
       requestUrl.pathname,
     ) ||
     requestUrl.pathname === "/integrations/lark/callback" ||

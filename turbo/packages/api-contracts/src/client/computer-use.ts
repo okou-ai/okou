@@ -2,42 +2,11 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
-  computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
   deviceNodeContract as OriginalDeviceNodeContract,
 } from "../contracts/computer-use";
 import type { ClientDescriptor } from "./types";
-
-export const computerUseAuthorizationRequestsContract: ClientDescriptor<
-  typeof OriginalComputerUseAuthorizationRequestsContract
-> = {
-  get: {
-    method: "GET",
-    path: "/api/computer-use/authorization-requests/:requestToken",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      404: true,
-      410: true,
-      503: true,
-    },
-  },
-  apply: {
-    method: "POST",
-    path: "/api/computer-use/authorization-requests/:requestToken/apply",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      410: true,
-      503: true,
-    },
-  },
-};
 
 export const computerUseHostsContract: ClientDescriptor<
   typeof OriginalComputerUseHostsContract

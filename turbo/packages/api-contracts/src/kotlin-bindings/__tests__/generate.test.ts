@@ -9,7 +9,6 @@ import {
 } from "zod";
 import {
   generatedKotlinArtifactsRelativeDirectory,
-  generatedKotlinBankingRelativeDirectory,
   generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
@@ -24,7 +23,6 @@ import {
   renderKotlinProductionFiles,
   renderKotlinTypes,
 } from "../generate";
-import { webFilesContract } from "../../contracts/web-files";
 import { mailContract } from "../../contracts/mail";
 import { androidPushRegistrationsContract } from "../../contracts/android-push-registrations";
 import { remoteDevicesContract } from "../../contracts/remote-devices";
@@ -40,24 +38,6 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("binds native banking status and mutations to the current workspace contract", () => {
-    const files = renderKotlinFiles();
-    const api = files.get("CanonicalApi.kt");
-    for (const path of [
-      "/api/banking/access-requests/current",
-      "/api/banking/workspace/connect-sessions",
-      "/api/banking/workspace/grant",
-      "/api/banking/workspace/grant/revoke",
-    ]) {
-      expect(api).toContain(path);
-    }
-    const models = files.get("ApiModels.kt");
-    expect(models).toContain("val `grant`: BankingWorkspaceStatusGrant?");
-    expect(models).toContain("val `repairRequired`: Boolean");
-    expect(models).toContain('SerialName("superseded")');
-    expect(models).toContain('SerialName("30d")');
-    expect(models).toContain("data object RevokeBankingGrantRequest");
-  });
   it("retains explicitly raw envelopes as JSON values inside typed responses", () => {
     const row = object({ id: string(), payload: object({ text: string() }) });
     const source = renderKotlinTypes([
@@ -174,29 +154,6 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(api).toContain("@Body body: DeleteProjectRequest");
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
-  });
-
-  it("checks the attachment input receipt separately from HTTP 200 requiring connection", () => {
-    const files = renderKotlinFiles();
-    expect(files.get("CanonicalApi.kt")).toContain(
-      '@POST("/api/web/chats/{threadId}/gmail-attachments/{sourceEventId}")',
-    );
-    expect(files.get("ApiModels.kt")).toContain(
-      "data class GmailAttachmentReceipt(",
-    );
-    expect(() => {
-      return renderKotlinFiles({
-        routes: [
-          {
-            name: "invalidReceipt",
-            request: "GmailAttachmentApproval",
-            response: "GmailAttachmentConnect",
-            alternateResponse: { status: 201, type: "GmailAttachmentConnect" },
-            route: webFilesContract.continueWithGmailAttachments,
-          },
-        ],
-      });
-    }).toThrow(/expected a canonical 201 response DTO/u);
   });
 
   it("keeps mixed success bodies status-discriminated and checks the 202 type", () => {
@@ -329,12 +286,6 @@ describe("selected Kotlin wire generation", () => {
     const artifactsModels = files.get(
       `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsModels.kt`,
     )!;
-    const bankingApi = files.get(
-      `${generatedKotlinBankingRelativeDirectory}/BankingApi.kt`,
-    )!;
-    const bankingModels = files.get(
-      `${generatedKotlinBankingRelativeDirectory}/BankingModels.kt`,
-    )!;
     const browserApi = files.get(
       `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,
     )!;
@@ -400,7 +351,7 @@ describe("selected Kotlin wire generation", () => {
       "package ai.okou.android.api.generated.artifacts",
     );
     expect(artifactsApi).toContain("interface ArtifactsApi {");
-    expect(artifactsApi).toContain('@GET("/api/artifacts/catalog")');
+    expect(artifactsApi).toContain('@GET("/api/artifacts/sync")');
     expect(artifactsApi).toContain(
       '@GET("/api/artifact-references/{reference}/download")',
     );
@@ -417,33 +368,9 @@ describe("selected Kotlin wire generation", () => {
       "import ai.okou.android.api.generated.CanonicalTrue",
     );
     expect(artifactsModels).toContain("sealed interface ArtifactDownload");
-    expect(artifactsModels).toContain("data class ArtifactCatalog(");
+    expect(artifactsModels).toContain("data class ArtifactSyncPage(");
     expect(artifactsModels).not.toContain("data object CanonicalTrue");
 
-    expect(bankingApi).toContain(
-      "package ai.okou.android.api.generated.banking",
-    );
-    expect(bankingApi).toContain("interface BankingApi {");
-    expect(bankingApi).toContain(
-      '@GET("/api/banking/access-requests/current")',
-    );
-    expect(bankingApi).toContain(
-      '@POST("/api/banking/workspace/connect-sessions")',
-    );
-    expect(bankingApi).toContain('@POST("/api/banking/workspace/grant")');
-    expect(bankingApi).toContain(
-      '@POST("/api/banking/workspace/grant/revoke")',
-    );
-    expect(bankingModels).toContain(
-      "package ai.okou.android.api.generated.banking",
-    );
-    expect(bankingModels).toContain("data class BankingWorkspaceStatus(");
-    expect(bankingModels).toContain(
-      "data class CreateBankingConnectSessionRequest(",
-    );
-    expect(bankingModels).toContain("data class BankingConnectSession(");
-    expect(bankingModels).toContain("data class SaveBankingGrantRequest(");
-    expect(bankingModels).toContain("data object RevokeBankingGrantRequest");
     expect(browserApi).toContain(
       "package ai.okou.android.api.generated.browser",
     );
@@ -466,12 +393,6 @@ describe("selected Kotlin wire generation", () => {
     expect(browserApi).toContain(
       '@GET("/api/chat-threads/{threadId}/browser")',
     );
-    expect(browserApi).toContain(
-      '@GET("/api/browser/authorization-requests/{requestToken}")',
-    );
-    expect(browserApi).toContain(
-      '@POST("/api/browser/authorization-requests/{requestToken}/apply")',
-    );
     expect(browserModels).toContain(
       "package ai.okou.android.api.generated.browser",
     );
@@ -481,8 +402,6 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(browserModels).toContain("data class BrowserSessionResponse(");
     expect(browserModels).toContain("data class BrowserSessionQuery(");
-    expect(browserModels).toContain("data class BrowserAuthorizationRequest(");
-    expect(browserModels).toContain("data class BrowserAuthorizationResult(");
     expect(browserModels).not.toContain("data object CanonicalTrue");
 
     expect(connectorsApi).toContain(
@@ -492,10 +411,6 @@ describe("selected Kotlin wire generation", () => {
     expect(connectorsApi).toContain('@GET("/api/connector-catalog/discovery")');
     expect(connectorsApi).toContain('@PUT("/api/connector-permissions")');
     expect(connectorsApi).toContain('@GET("/api/custom-connectors")');
-    expect(connectorsApi).toContain('@GET("/api/mcp-connectors/tools/form")');
-    expect(connectorsApi).toContain(
-      '@POST("/api/mcp-connectors/tools/answer")',
-    );
     expect(connectorsApi).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
@@ -512,15 +427,6 @@ describe("selected Kotlin wire generation", () => {
       "sealed interface CustomConnectorOauthStart",
     );
     expect(connectorsModels).toContain("data class ConnectorDiscovery(");
-    expect(connectorsModels).toContain("sealed interface McpToolConfirmation");
-    expect(connectorsModels).toContain("data class McpToolCallback(");
-    expect(connectorsModels).toContain("data class McpToolAnswerRequest(");
-    expect(connectorsModels).toContain(
-      "typealias McpToolConfirmationPayload = Map<String, JsonElement>",
-    );
-    expect(connectorsModels).toContain(
-      "typealias McpToolAnswerContent = Map<String, JsonElement>",
-    );
     expect(connectorsModels).not.toContain("data object CanonicalTrue");
 
     expect(mailApi).toContain("package ai.okou.android.api.generated.mail");
@@ -564,7 +470,6 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(remoteApi).toContain("interface RemoteDevicesApi {");
     expect(remoteApi).toContain('@GET("/api/remote-devices/directory")');
-    expect(remoteApi).toContain('@POST("/api/remote-devices/batch-approval")');
     expect(remoteApi).toContain(
       '@PUT("/api/remote-devices/{deviceId}/service-access")',
     );
@@ -682,8 +587,6 @@ describe("selected Kotlin wire generation", () => {
     );
 
     expect(coreApi).toContain('@GET("/api/web/file-url")');
-    expect(coreApi).toContain('@POST("/api/wallet/connect/status")');
-    expect(coreApi).toContain('@POST("/api/wallet/spend/status")');
     expect(coreApi).not.toContain("/api/user-preferences");
     expect(coreApi).not.toContain("/api/instructions");
     expect(coreApi).not.toContain("/api/v2/models");
@@ -732,7 +635,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
     expect(coreModels).not.toContain("data class SessionOutputDelta(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
-    expect(coreModels).not.toContain("data class ArtifactCatalog(");
+    expect(coreModels).not.toContain("data class ArtifactSyncPage(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");
     expect(coreModels).not.toContain("data class BankingWorkspaceStatus(");
     expect(coreModels).not.toContain(

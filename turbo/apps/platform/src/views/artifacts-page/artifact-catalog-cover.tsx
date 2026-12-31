@@ -3,7 +3,7 @@ import type {
   ArtifactCatalogKind,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { useLastLoadable } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 import {
   File,
   FileText,
@@ -150,7 +150,7 @@ export function ArtifactCatalogCover({
   readonly artifact: ArtifactSummary;
   readonly covers$: CatalogArtifact["covers$"];
 }) {
-  const covers = useLastLoadable(covers$);
+  const covers = useLoadable(covers$);
   const thumbnailUrl =
     covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   return (

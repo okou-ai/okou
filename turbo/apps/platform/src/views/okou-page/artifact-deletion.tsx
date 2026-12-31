@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps, ReactNode } from "react";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -77,7 +78,12 @@ export function ArtifactMoreMenu({
               type="button"
               variant="quiet"
               size="icon-sm"
-              iconSize={origin === "page" ? "md" : "sm"}
+              iconSize={
+                origin === "page" || origin === "workspace" ? "md" : "sm"
+              }
+              className={
+                origin === "workspace" ? SIDEBAR_MENU_REVEAL_CLASS : undefined
+              }
               highlightWhenOpen
             />
           }

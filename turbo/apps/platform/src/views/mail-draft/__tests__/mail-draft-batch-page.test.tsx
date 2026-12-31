@@ -1,3 +1,4 @@
+import { mockReview } from "../../okou-page/__tests__/chat-action-fixture.ts";
 import {
   mailContract,
   type MailDraft,
@@ -79,7 +80,7 @@ test("A stored batch link opens its ordered, case-normalized, deduplicated group
   ).toHaveLength(1);
   expect(panel.querySelector("review")).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
-  expect(location.pathname).toBe("/mail/drafts/batch");
+  expect(location.pathname).toBe(path);
   expect(location.search).toBe(new URL(path, location.origin).search);
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
@@ -413,7 +414,10 @@ test("A short link to an unavailable batch exposes no mail actions", async () =>
 
   await setupPage({
     context,
-    path: batchMailRefPath(batchId),
+    path: mockReview(context, {
+      actionType: "email.review",
+      arguments: { batchId },
+    }),
     host: "app.okou.ai",
     ...batchMailPageFixture(),
   });
@@ -487,7 +491,9 @@ test.each(invalidPaths)(
       ...batchMailPageFixture(),
     });
 
-    await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("That page isn't here."),
+    ).resolves.toBeInTheDocument();
     expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
     expect(screen.queryByText("Proposal 1")).toBeNull();
     expect(screen.queryByText("Proposal 2")).toBeNull();

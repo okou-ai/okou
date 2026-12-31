@@ -700,7 +700,18 @@ export interface WorkflowAutomationContext {
 
 export function workflowAutomationDisplayMessage(
   context: WorkflowAutomationContext,
+  asSkills: boolean,
 ): string {
+  if (asSkills && context.eventType === "manual") {
+    return "A manual run was requested.";
+  }
+  if (
+    asSkills &&
+    context.eventType === "schedule" &&
+    context.event.scheduleType === "cron"
+  ) {
+    return "The scheduled run started.";
+  }
   return DISPLAY_MESSAGE_RENDERERS[context.eventType](context.event);
 }
 

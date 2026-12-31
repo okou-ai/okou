@@ -759,6 +759,7 @@ const grantConnector$ = command(
     const createClient = get(apiClient$);
     const request = {
       params: { connectorSlug },
+      extraHeaders: connectorStartHeaders(),
       body: { account: options.account, authMethod },
     };
     const result =

@@ -1,6 +1,8 @@
 //! Local changes shared by native hosts and Android's pinned local directories.
 use super::{Conflict, Error, Result, WriteMode};
-use rustix::fs::{CWD, FileType, Mode, RenameFlags, fchmod, fstat, renameat, renameat_with};
+use rustix::fs::{
+    AtFlags, CWD, FileType, Mode, RenameFlags, fchmod, fstat, renameat, renameat_with, statat,
+};
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
@@ -42,7 +44,6 @@ impl From<&fs::Metadata> for FileVersion {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 impl From<&rustix::fs::Stat> for FileVersion {
     fn from(meta: &rustix::fs::Stat) -> Self {
         Self {
@@ -205,12 +206,12 @@ fn require_no_acl(acl: rustix::io::Result<usize>) -> Result<()> {
 
 /// Preserve ordinary permissions, never setuid/setgid. Changing owners or
 /// silently discarding access rules could make a private file readable.
-fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> Result<()> {
+fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat) -> Result<()> {
     let new = fstat(stage).map_err(io::Error::from)?;
     if FileType::from_raw_mode(new.st_mode) != FileType::RegularFile
-        || old.uid() != new.st_uid
-        || old.gid() != new.st_gid
-        || old.permissions().readonly()
+        || old.st_uid != new.st_uid
+        || old.st_gid != new.st_gid
+        || (old.st_mode & 0o222) == 0
     {
         return Err(Error::PermissionDenied);
     }
@@ -244,7 +245,7 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> 
             return Err(io::Error::last_os_error().into());
         }
     }
-    let mode = Mode::from_raw_mode((old.mode() & 0o777) as _);
+    let mode = Mode::from_raw_mode(old.st_mode & 0o777);
     if Mode::from_raw_mode(new.st_mode) != mode {
         fchmod(stage, mode).map_err(io::Error::from)?;
         let updated = fstat(stage).map_err(io::Error::from)?;
@@ -283,13 +284,13 @@ fn publish_entry(
         rename_exclusive(dir, source, destination)?;
         return Ok(());
     }
-    let meta = match fs::symlink_metadata(target) {
-        Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
-        Ok(meta) if !meta.is_file() => {
-            return Err(Error::BadRequest("Destination is not a regular file"));
-        }
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => match mode {
+    let meta = match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(meta) => match FileType::from_raw_mode(meta.st_mode) {
+            FileType::Directory => return Err(Error::IsDirectory),
+            FileType::RegularFile => meta,
+            _ => return Err(Error::BadRequest("Destination is not a regular file")),
+        },
+        Err(rustix::io::Errno::NOENT) => match mode {
             PublishTarget::IfToken(_) => {
                 return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
             }
@@ -307,18 +308,25 @@ fn publish_entry(
     preserve_access(target, file.as_fd(), &meta)?;
     let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
     match mode {
-        PublishTarget::IfToken(expected) => match fs::symlink_metadata(target) {
-            Ok(current) if current.is_file() && FileVersion::from(&current).token() == expected => {
+        PublishTarget::IfToken(expected) => {
+            match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(current)
+                    if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
+                        && FileVersion::from(&current).token() == expected => {}
+                Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
+                _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
             }
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-        },
+        }
         #[cfg(not(target_os = "android"))]
-        PublishTarget::IfVersion(expected) => match fs::symlink_metadata(target) {
-            Ok(current) if current.is_file() && &FileVersion::from(&current) == expected => {}
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-        },
+        PublishTarget::IfVersion(expected) => {
+            match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(current)
+                    if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
+                        && &FileVersion::from(&current) == expected => {}
+                Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
+                _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+            }
+        }
         PublishTarget::Replace | PublishTarget::Create => {}
     }
     renameat(dir, source, dir, destination)?;
@@ -371,4 +379,46 @@ pub(super) fn publish_tree(
         Some(expected) => PublishTarget::IfVersion(expected),
     };
     publish_entry(Some(directory), source, file, target, publish_mode)
+}
+
+/// Update `mtime` in place on an existing non-hardlinked regular file once its
+/// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
+#[cfg(not(target_os = "android"))]
+pub(super) fn update_tree_mtime(
+    directory: BorrowedFd<'_>,
+    leaf: &Path,
+    expected: &FileVersion,
+    modified: std::time::SystemTime,
+) -> Result<()> {
+    use rustix::fs::{OFlags, openat};
+    // Open, verify, and update under PUBLICATION; drop the guard before closing the fd.
+    let file = {
+        let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+        let file = match openat(
+            directory,
+            leaf,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(fd) => fs::File::from(fd),
+            Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP) => {
+                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let current = fstat(&file).map_err(io::Error::from)?;
+        if FileType::from_raw_mode(current.st_mode) != FileType::RegularFile
+            || &FileVersion::from(&current) != expected
+            || current.st_nlink != 1
+        {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        if (current.st_mode & 0o222) == 0 {
+            return Err(Error::PermissionDenied);
+        }
+        file.set_modified(modified)?;
+        file
+    };
+    drop(file);
+    Ok(())
 }

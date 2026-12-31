@@ -82,7 +82,10 @@ overrides:
   # Pi pins semver 7.8.5 (GHSA-rfgr-cjwv-66j6). Remove when Pi requires >=7.8.6.
   "@earendil-works/pi-coding-agent@1.5.2>semver": 7.8.6
   tmp: ">=0.2.6"
-  ws: ^8.23.0
+  ws: ^8.23.4
+  # Sentry requests glob 14, affected by GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3.
+  # Remove when the bundler plugin requires glob >=15.0.14.
+  "@sentry/bundler-plugins@11.18.0>glob": ^15.0.14
   # Solana's browser RPC client accepts this version. jayson 4.2/4.3 add
   # stream-json@1 (GHSA-528h-pc64-c93x), whose 3.x fix is not API-compatible.
   # Remove when jayson publishes a compatible parser update.

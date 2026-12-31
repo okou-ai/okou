@@ -147,7 +147,11 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
   );
 }
 
-export function ConnectorRecoveryPage() {
+export function ConnectorRecoveryPage({
+  approval = false,
+}: {
+  approval?: boolean;
+}) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const memberships = useOtherMemberships();
@@ -158,10 +162,12 @@ export function ConnectorRecoveryPage() {
       connectorSlug={null}
       connectorIcon={undefined}
       title={t(($) => {
-        return $.connectors.callback.failed;
+        return approval ? $.chat.approval.title : $.connectors.callback.failed;
       })}
       description={t(($) => {
-        return $.connectors.callback.oauthRecovery;
+        return approval
+          ? $.chat.approval.unavailable
+          : $.connectors.callback.oauthRecovery;
       })}
     >
       {memberships.length > 0 && (

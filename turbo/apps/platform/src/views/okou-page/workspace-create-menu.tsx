@@ -34,7 +34,7 @@ export function WorkspaceCreateMenu() {
   });
 
   return (
-    <div className="flex shrink-0 items-center rounded-lg border border-border bg-card">
+    <div className="flex shrink-0 items-center">
       <ShortcutTooltipGroup
         items={[
           {
@@ -51,7 +51,7 @@ export function WorkspaceCreateMenu() {
                     size: "icon-sm",
                     iconSize: "md",
                   }),
-                  "w-9 rounded-r-none text-foreground",
+                  "w-9",
                 )}
               >
                 <Edit aria-hidden />
@@ -60,7 +60,6 @@ export function WorkspaceCreateMenu() {
           },
         ]}
       />
-      <span className="h-4 border-l border-divider" />
       <Dialog>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -68,7 +67,8 @@ export function WorkspaceCreateMenu() {
               <Button
                 variant="quiet"
                 size="icon-sm"
-                className="w-6 rounded-l-none"
+                className="w-6"
+                highlightWhenOpen
                 aria-label={t(($) => {
                   return $.appShell.sidebar.workspace.createMenu;
                 })}

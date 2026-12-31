@@ -217,6 +217,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
         http.clone(),
         heartbeat::HeartbeatOptions::new(
             runtime.config.framework,
+            runtime.config.use_mock_codex,
             runtime.config.integration_heartbeat.clone(),
         ),
         heartbeat_status_tx,
@@ -253,6 +254,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
     // flush with output finalization. The EOF-consuming final flush runs below,
     // after background producers stop, so `/complete` logs still upload without
     // racing metrics or heartbeat writes.
+    let mut node_shutdown = cli::SandboxNodeShutdown::default();
     let (exit_code, hints) = execute(
         start,
         Some(heartbeat_status_rx),
@@ -261,18 +263,23 @@ async fn run(runtime: GuestRuntime) -> i32 {
             active_input: active_input.into_writer(),
             cli_cancellation,
         },
+        &mut node_shutdown,
         &runtime,
     )
     .await;
 
-    stop_background_and_flush_final_telemetry(
-        shutdown,
-        control_handle,
-        metrics_handle,
-        heartbeat_handle,
-        telemetry,
-    )
-    .await;
+    // Reap the Run's node alongside the final flush. A slow peer must
+    // never keep the sandbox out of the reuse pool.
+    tokio::join!(
+        node_shutdown.reap(),
+        stop_background_and_flush_final_telemetry(
+            shutdown,
+            control_handle,
+            metrics_handle,
+            heartbeat_handle,
+            telemetry,
+        ),
+    );
 
     if exit_code == 0 {
         log_info!(LOG_TAG, "✓ Sandbox finished successfully");
@@ -321,6 +328,7 @@ async fn execute(
     heartbeat_monitor: cli::HeartbeatMonitor,
     telemetry: &Telemetry,
     controls: ExecutionControls,
+    node_shutdown: &mut cli::SandboxNodeShutdown,
     runtime: &GuestRuntime,
 ) -> (i32, TerminalHints) {
     let ExecutionControls {
@@ -409,6 +417,7 @@ async fn execute(
         cli::CliExecutionControls::new(active_input, cli_cancellation, codex_startup.as_ref())
             .with_pi_startup(pi_startup.as_ref())
             .with_workload_containment(runtime.workload_containment.as_ref())
+            .with_node_shutdown(node_shutdown)
             .with_session_metadata_store(session_metadata.clone()),
         config,
         runtime_paths,

@@ -45,17 +45,14 @@ import { openClerkAccountSettings$ } from "../../signals/clerk-account-settings.
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import { refreshAccountMenuOnOpen$ } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  macWorkspaceTitlebar$,
-  type AccountAction,
-} from "../../signals/okou-page/nav.ts";
+import type { AccountAction } from "../../signals/okou-page/nav.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   openDefaultSettings$,
   openSettingsDialogAt$,
   type SettingsSection,
 } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   billingStatusAsync$,
@@ -126,7 +123,6 @@ function renderAccountTrigger(
   visible: boolean,
   avatarShape: "circle" | "square",
   expanded: boolean,
-  workspaceMenu: boolean,
 ) {
   const size = expanded ? "sm" : "md+";
   const avatar = visible ? (
@@ -153,7 +149,7 @@ function renderAccountTrigger(
           : "shrink-0 p-0"
       }
     >
-      {workspaceMenu ? (
+      {expanded ? (
         <span className="relative shrink-0">
           {avatar}
           <PendingInvitationsBadge />
@@ -592,7 +588,7 @@ export function useAccountActions(
 ) {
   const openSettings = useSet(openSettingsDialogAt$);
   const openDefaultSettings = useSet(openDefaultSettings$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openAccountSettings = useSet(openClerkAccountSettings$);
   const openClerkAddAccount = useSet(openClerkAddAccount$);
 
@@ -629,26 +625,26 @@ export function useAccountActions(
 
   const handleAddAccount = () => {
     detach(
-      openClerkAddAccount("/", pageSignal),
+      openClerkAddAccount("/", viewSignal),
       Reason.DomCallback,
       "open Clerk add account dialog",
     );
   };
 
   const openSettingsSection = (section: SettingsSection) => {
-    detach(openSettings(section, pageSignal), Reason.DomCallback);
+    detach(openSettings(section, viewSignal), Reason.DomCallback);
   };
 
   const handleOpenAccountSettings = () => {
     detach(
-      openAccountSettings(pageSignal),
+      openAccountSettings(viewSignal),
       Reason.DomCallback,
       "open Clerk account settings",
     );
   };
 
   const handleOpenSettings = () => {
-    detach(openDefaultSettings(pageSignal), Reason.DomCallback);
+    detach(openDefaultSettings(viewSignal), Reason.DomCallback);
   };
 
   const handleOpenCreditBalance = () => {
@@ -697,16 +693,15 @@ export function AccountDropdown({
     handleOpenModel,
   } = useAccountActions(profile, onAccountAction);
   const refreshAccountMenu = useSet(refreshAccountMenuOnOpen$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatarShape = "square";
-  const workspaceMenu = useGet(macWorkspaceTitlebar$) && expanded;
 
   const handleMenuOpenChange = (open: boolean) => {
     if (!open) {
       return;
     }
-    detach(refreshAccountMenu(pageSignal), Reason.DomCallback);
+    detach(refreshAccountMenu(viewSignal), Reason.DomCallback);
   };
 
   const subscriptionEntry = showSubscriptionEntry && (
@@ -725,7 +720,6 @@ export function AccountDropdown({
             accountVisible,
             avatarShape,
             expanded,
-            workspaceMenu,
           )}
         />
 
@@ -739,7 +733,7 @@ export function AccountDropdown({
             display={accountDisplay}
             visible={accountVisible}
           />
-          {workspaceMenu && <OrgSwitcher submenu />}
+          {expanded && <OrgSwitcher submenu />}
           <AccountUsageGroup
             onOpenCreditBalance={handleOpenCreditBalance}
             onOpenModel={handleOpenModel}

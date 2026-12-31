@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql, auditDetailsSql } from "./audit-event-sql";
 import {
   isFetchNetworkError,
@@ -685,6 +686,7 @@ export const persistConnectorRefresh$ = command(
       })
       .where(connectorRefreshRevisionCondition(args))
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         id: connectors.id,
         orgId: connectors.orgId,
         userId: connectors.userId,
@@ -767,6 +769,7 @@ export const markConnectorCredentialNeedsReconnectAfterRefreshFailure$ =
         })
         .where(connectorRefreshRevisionCondition(args))
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           id: connectors.id,
           auditEventId: connectorAccountAuditSql("account.reconnect_required", {
             details: auditDetailsSql({ reason: args.reconnectReason }),

@@ -146,6 +146,7 @@ async fn run_antigravity_acp(
         codex_startup: _,
         pi_startup: _,
         workload_containment,
+        node_shutdown: _,
         session_metadata,
         #[cfg(feature = "test-support")]
             codex_turn_start_gate: _,

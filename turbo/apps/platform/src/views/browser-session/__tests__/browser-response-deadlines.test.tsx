@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { click } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { isRecord } from "../../../signals/utils.ts";
@@ -935,22 +936,86 @@ test("A new-tab action reads the inventory after the outstanding version probe e
   expect(cdp.connections()).toBe(1);
 });
 
-test("Leaving the viewer retires two outstanding requests without closing its remote page", async () => {
-  const { cdp, openPage } = viewer();
-  const version = cdp.holdNext("Browser.getVersion");
-  const attachment = cdp.holdNext("Target.attachToBrowserTarget");
-  await openPage();
-  await Promise.all([version.received, attachment.received]);
+async function leaveViewer(cdp: ReturnType<typeof viewer>["cdp"]) {
   window.history.pushState({}, "", "/workflows");
   window.dispatchEvent(new PopStateEvent("popstate"));
   await screen.findByRole("heading", { name: "Workflows" });
   await waitFor(() => {
     return expect(cdp.activeConnections()).toBe(0);
   });
+}
+
+test("Leaving before the browser socket opens produces no error report", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const { cdp, openPage } = arrangeNativePage(context, {
+    targets: [original],
+    autoOpen: false,
+  });
+  await openPage();
+  await waitFor(() => {
+    expect(cdp.activeConnections()).toBe(1);
+  });
+  await leaveViewer(cdp);
+  expect(sentry.reports).toHaveLength(0);
+});
+
+test("Leaving during tab discovery cancels the pending lookup without an error report", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const { cdp, openPage } = viewer();
+  const lookup = cdp.holdNext("Target.getTargets");
+  await openPage();
+  await lookup.received;
+  await leaveViewer(cdp);
+  await lookup.release();
+  expect(sentry.reports).toHaveLength(0);
+});
+
+test("Leaving the viewer retires two outstanding requests without closing its remote page", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const { cdp, openPage } = viewer();
+  const version = cdp.holdNext("Browser.getVersion");
+  const attachment = cdp.holdNext("Target.attachToBrowserTarget");
+  await openPage();
+  await Promise.all([version.received, attachment.received]);
+  await leaveViewer(cdp);
   await attachment.release({ sessionId: "expired-owner" });
   await version.release({ product: "Local Browser" });
   expect(cdp.targets).toContainEqual(original);
   expect(screen.queryByLabelText("Remote browser input")).toBeNull();
+  expect(sentry.reports).toHaveLength(0);
+});
+
+test("A disconnect during latency sampling reports the original failure once recovery expires", async () => {
+  const advance = browserRecoveryClock(context.signal);
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const { cdp, openPage } = viewer();
+  const version = cdp.holdNext("Browser.getVersion");
+  await openPage();
+  await version.received;
+  await expectStreamingAt(original.url);
+  cdp.setAutoOpen(false);
+  cdp.disconnect({ code: 1006, wasClean: false });
+  await screen.findByText("Reconnecting…");
+  expect(sentry.reports).toHaveLength(0);
+  advance(180_001);
+  await waitFor(() => {
+    expect(sentry.reports).toMatchObject([
+      {
+        context: {
+          contexts: {
+            browser_connection: { source: "native-close", code: 1006 },
+            browser_recovery: { outcome: "exhausted" },
+          },
+        },
+      },
+    ]);
+  });
+  await version.release();
+  expect(sentry.reports).toHaveLength(1);
 });
 
 test("browser-response-deadlines-039 A manual reconnect after a silent hello opens a writable tab in the member's window", async () => {

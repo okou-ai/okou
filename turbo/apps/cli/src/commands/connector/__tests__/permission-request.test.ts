@@ -1,11 +1,9 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
-/**
- * Tests for okou connector permission-request command.
- *
- * The command only points users at the grant page after a URL diagnostic
- * confirms that the requested Okou permission is denied or requires approval.
- */
-
 import {
   connectorCheckTargetAwareUrlRequestSchema,
   type ConnectorCheckDiagnosticResult,
@@ -14,7 +12,6 @@ import {
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { server } from "../../../mocks/server";
 import {
   catalogItem,
@@ -27,6 +24,13 @@ import {
   stubCustomConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import { permissionRequestCommand } from "../permission-request";
+stubChatActions();
+/**
+ * Tests for okou connector permission-request command.
+ *
+ * The command only points users at the grant page after a URL diagnostic
+ * confirms that the requested Okou permission is denied or requires approval.
+ */
 
 const SLACK_READ_PERMISSION = "admin.conversations:read";
 const SLACK_READ_URL = "https://slack.com/api/admin.conversations.search";
@@ -334,7 +338,7 @@ describe("okou connector permission-request command", () => {
     ).rejects.toThrow("process.exit called");
     const output = mockConsoleError.mock.calls.flat().join("\n");
     expect(output).toContain(
-      `[Connect Feishu-Okou](https://app.okou.ai/connectors/${custom.slug}/connect)`,
+      `[Connect Feishu-Okou](https://app.okou.ai${actionPath})`,
     );
     expect(mockConsoleLog).not.toHaveBeenCalled();
     expect(mockExit).toHaveBeenCalledWith(1);
@@ -380,12 +384,20 @@ describe("okou connector permission-request command", () => {
       `You can allow the "${SLACK_READ_PERMISSION}" permission for your connector access`,
     );
     expect(logCalls).toContain("[Manage Slack permissions]");
-    expect(logCalls).toContain("/connectors/permissions?");
-    expect(logCalls).toContain("connectorSlug=slack");
-    expect(logCalls).toContain(
-      `permission=${encodeURIComponent(SLACK_READ_PERMISSION)}`,
-    );
-    expect(logCalls).toContain("action=allow");
+    expect(logCalls).toContain(actionPath);
+    expect(issuedActions).toEqual([
+      {
+        schemaVersion: 1,
+        request: {
+          actionType: "connector.permission",
+          arguments: {
+            items: [
+              { connectorSlug: "slack", permission: SLACK_READ_PERMISSION },
+            ],
+          },
+        },
+      },
+    ]);
     expect(logCalls).not.toContain("expiresIn=");
     expect(logCalls).not.toContain("Requested duration:");
     expect(logCalls).not.toContain("admin approval");
@@ -478,12 +490,12 @@ describe("okou connector permission-request command", () => {
         "--callback-prompt",
       );
       expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
-        "action=allow",
+        actionPath,
       );
     },
   );
 
-  it("includes the current thread and callback prompt in the Run member grant URL", async () => {
+  it("binds the callback server-side and keeps the grant URL opaque", async () => {
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
@@ -501,16 +513,21 @@ describe("okou connector permission-request command", () => {
     ]);
 
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(
-      Array.from(permissionActionUrl(logCalls).searchParams.entries()),
-    ).toStrictEqual([
-      ["orgId", "test-org"],
-      ["userId", "test-user"],
-      ["connectorSlug", "slack"],
-      ["permission", SLACK_READ_PERMISSION],
-      ["action", "allow"],
-      ["callbackPrompt", "Re-check permission & continue"],
-      ["threadId", CHAT_THREAD_ID],
+    expect(permissionActionUrl(logCalls).pathname).toBe(actionPath);
+    expect(permissionActionUrl(logCalls).search).toBe("");
+    expect(issuedActions).toEqual([
+      {
+        schemaVersion: 1,
+        resumePrompt: "Re-check permission & continue",
+        request: {
+          actionType: "connector.permission",
+          arguments: {
+            items: [
+              { connectorSlug: "slack", permission: SLACK_READ_PERMISSION },
+            ],
+          },
+        },
+      },
     ]);
     expect(logCalls).toContain("end the current turn");
     expect(logCalls).toContain("exact callback URL above verbatim");
@@ -538,9 +555,8 @@ describe("okou connector permission-request command", () => {
       ]);
 
       const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(
-        permissionActionUrl(output).searchParams.get("callbackPrompt"),
-      ).toBe(callbackPrompt);
+      expect(permissionActionUrl(output).search).toBe("");
+      expect(issuedActions[0]?.resumePrompt).toBe(callbackPrompt);
       expect(mockConsoleError).not.toHaveBeenCalled();
     },
   );
@@ -568,9 +584,7 @@ describe("okou connector permission-request command", () => {
       const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
       expect(errorOutput).toContain("--callback-prompt is too long");
       expect(errorOutput).toContain("concise and within 200 characters");
-      expect(errorOutput).toContain(
-        "long URLs that are difficult to recognize",
-      );
+      expect(errorOutput).toContain("Do not include secrets");
       expect(errorOutput).not.toContain(callbackPrompt);
       expect(mockExit).toHaveBeenCalledWith(1);
       expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
@@ -615,7 +629,7 @@ describe("okou connector permission-request command", () => {
       ),
     );
     expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
-      "action=allow",
+      actionPath,
     );
   });
 
@@ -650,9 +664,18 @@ describe("okou connector permission-request command", () => {
       "You can allow unknown endpoints for your connector access",
     );
     expect(logCalls).toContain("[Manage Cloudflare permissions]");
-    expect(logCalls).toContain("connectorSlug=cloudflare");
-    expect(logCalls).toContain("permission=__unknown__");
-    expect(logCalls).toContain("action=allow");
+    expect(logCalls).toContain(actionPath);
+    expect(issuedActions).toEqual([
+      {
+        schemaVersion: 1,
+        request: {
+          actionType: "connector.permission",
+          arguments: {
+            items: [{ connectorSlug: "cloudflare", permission: "__unknown__" }],
+          },
+        },
+      },
+    ]);
     expect(logCalls).not.toContain("expiresIn=");
   });
 
@@ -670,7 +693,7 @@ describe("okou connector permission-request command", () => {
     ]);
 
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain("/connectors/permissions?");
+    expect(logCalls).toContain(actionPath);
   });
 
   it("transforms www.okou.ai to app.okou.ai", async () => {
@@ -687,7 +710,7 @@ describe("okou connector permission-request command", () => {
     ]);
 
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain("https://app.okou.ai/connectors/permissions?");
+    expect(logCalls).toContain("https://app.okou.ai" + actionPath);
   });
 
   it("prints sensitive Slack user-token guidance for chat:write enable", async () => {
@@ -810,8 +833,20 @@ describe("okou connector permission-request command", () => {
 
       const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
       expect(logCalls).toContain(`[Manage ${label} permissions]`);
-      expect(logCalls).toContain("connectorSlug=server-only");
-      expect(logCalls).toContain("permission=records.read");
+      expect(logCalls).toContain(actionPath);
+      expect(issuedActions).toEqual([
+        {
+          schemaVersion: 1,
+          request: {
+            actionType: "connector.permission",
+            arguments: {
+              items: [
+                { connectorSlug: "server-only", permission: "records.read" },
+              ],
+            },
+          },
+        },
+      ]);
     },
   );
 

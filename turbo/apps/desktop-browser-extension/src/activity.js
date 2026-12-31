@@ -382,6 +382,8 @@ export function installActivity(key) {
   const edits = new WeakMap();
   const pendingFields = new Set();
   let focused;
+  let clickFocus;
+  let pendingClick;
   let inserting;
   let committing;
   function sensitive(field) {
@@ -427,9 +429,66 @@ export function installActivity(key) {
   function isToggle(field) {
     return field.matches("input[type=checkbox],input[type=radio]");
   }
-  function canLeave(next, backgroundOnly) {
+  function textField(field) {
+    return (
+      field.matches("input,textarea") &&
+      ["text", "search", "textarea"].includes(field.type)
+    );
+  }
+  function snapshot(field) {
+    return { field, type: field.type, form: field.form, value: field.value };
+  }
+  // A native button can focus a different control. Match the actual node
+  // after dispatch to its untouched default before the click. Never mark
+  // that default as written or allow the click to authorize typing.
+  function trackClick(id, control) {
+    pendingClick = undefined;
+    if (!document.hidden) return false;
+    const active = document.activeElement;
+    // Do not transfer an existing click's permission to a different field.
+    const target = control ?? clickFocus?.field;
+    const fields = target
+      ? [target]
+      : document.querySelectorAll('input[value]:not([value=""]),textarea');
+    let defaults;
+    for (const field of fields) {
+      if (field === active) {
+        if (clickFocus) defaults = new WeakMap([[field, clickFocus]]);
+        continue;
+      }
+      if (
+        !textField(field) ||
+        written.has(field) ||
+        editing(field) ||
+        sensitive(field) ||
+        !field.value ||
+        field.value !== field.defaultValue
+      )
+        continue;
+      defaults ??= new WeakMap();
+      defaults.set(field, snapshot(field));
+    }
+    if (!defaults) return false;
+    pendingClick = { id, defaults };
+    return true;
+  }
+  function finishClick(id) {
+    if (pendingClick?.id !== id) return;
+    clickFocus = pendingClick.defaults.get(document.activeElement);
+    pendingClick = undefined;
+  }
+  function canLeave(next, backgroundOnly, click = false) {
     if (!intact()) return false;
     const active = document.activeElement;
+    if (clickFocus?.field !== active) clickFocus = undefined;
+    if (click && clickFocus)
+      return (
+        backgroundOnly &&
+        document.hidden &&
+        unchanged(active, clickFocus) &&
+        active.defaultValue === clickFocus.value &&
+        !active.matches(":user-valid,:user-invalid")
+      );
     if (!active || active === next) return true;
     if (
       active.matches("input,textarea,select,iframe") ||
@@ -443,8 +502,7 @@ export function installActivity(key) {
       return (
         backgroundOnly &&
         document.hidden &&
-        active.matches("input,textarea") &&
-        ["text", "search", "textarea"].includes(active.type) &&
+        textField(active) &&
         active.value === "" &&
         active.defaultValue === "" &&
         !sensitive(active) &&
@@ -472,12 +530,7 @@ export function installActivity(key) {
     )
       return false;
     if (!focus) return true;
-    const edit = {
-      field,
-      type: field.type,
-      form: field.form,
-      value: field.value,
-    };
+    const edit = snapshot(field);
     field.focus({ preventScroll: true });
     if (
       document.activeElement !== field ||
@@ -553,7 +606,8 @@ export function installActivity(key) {
     pendingFields.add(field);
     if (!ready()) return false;
     written.add(field);
-    return !replace || commit(field);
+    // Blurring an editable combobox dismisses the results of this search.
+    return !replace || field.role === "combobox" || commit(field);
   }
   // Direct element actions and foreground edits must not move the real caret.
   let pendingEdit;
@@ -562,7 +616,179 @@ export function installActivity(key) {
       edits.get(field).value = value;
       pendingFields.add(field);
     }
-    pendingEdit = { ref: new WeakRef(field), type: field.type, needsChange };
+    pendingEdit = {
+      ref: new WeakRef(field),
+      type: field.type,
+      needsChange,
+      value,
+      form: field.form,
+    };
+  }
+
+  // A searchable list can live in a portal. Tie it to the exact edit that
+  // opened it, even when a new accessibility snapshot replaced the handles.
+  const choices = new WeakMap();
+  const owner = () => focused?.field ?? pendingEdit?.ref.deref();
+  function popup(field) {
+    if (
+      field !== owner() ||
+      !written.has(field) ||
+      !field.matches('input[role="combobox"][aria-expanded="true"]') ||
+      !unchanged(field, focused ?? pendingEdit) ||
+      !intact()
+    )
+      return;
+    const id =
+      field.getAttribute("aria-controls") || field.getAttribute("aria-owns");
+    const list = id && document.getElementById(id);
+    if (list?.role === "listbox") return list;
+  }
+  const label = (option) =>
+    (option.getAttribute("aria-label") || option.textContent).trim();
+  const enabled = (list, option) =>
+    list.contains(option) &&
+    option.role === "option" &&
+    !option.closest('[aria-disabled="true"],[inert]');
+  const visible = (el) =>
+    el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  function row(list, option, name) {
+    if (!name || !enabled(list, option) || label(option) !== name) return;
+    if (list.offsetWidth || list.offsetHeight) return option;
+
+    // Virtual lists expose a zero-size accessibility mirror beside the
+    // rendered rows. Match just one visible label inside this popup.
+    const root = list.nextElementSibling;
+    if (
+      !root ||
+      list.parentElement.matches("body,html,form") ||
+      list.parentElement.contains(owner())
+    )
+      return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let match;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      if (
+        node.data.trim() !== name ||
+        !el.checkVisibility({ visibilityProperty: true }) ||
+        !el.offsetWidth ||
+        !el.offsetHeight
+      )
+        continue;
+      if (
+        match ||
+        el.innerText.trim() !== name ||
+        el.closest(
+          'a,button,label,input,textarea,select,[inert],[aria-disabled="true"],[aria-hidden="true"],[role="button"],[role="link"],[role="listbox"]',
+        )
+      )
+        return;
+      match = el;
+    }
+    return match;
+  }
+  function rememberChoice(target, field, list, option, name) {
+    choices.set(target, {
+      field,
+      list,
+      option,
+      name,
+      query: field.value,
+      priorLabel: field.parentElement?.innerText.trim(),
+      priorText: field.ariaValueText,
+      selected: option.ariaSelected === "true",
+    });
+  }
+  function resolveOption(option, name) {
+    const field = owner();
+    if (field?.role !== "combobox" || field.ariaExpanded !== "true")
+      return null;
+    const list = popup(field);
+    if (!list) return;
+    const target = row(list, option, name);
+    if (!target) return;
+    if (!visible(target)) return "animating";
+    rememberChoice(target, field, list, option, name);
+    return target;
+  }
+  function canChoose(target) {
+    const choice = choices.get(target);
+    return (
+      !!choice &&
+      visible(target) &&
+      popup(choice.field) === choice.list &&
+      row(choice.list, choice.option, choice.name) === target
+    );
+  }
+  // A foreground fill is virtual. Only focus it for an explicit key when
+  // the document has no user caret, and recheck after any focus handlers.
+  function prepareChoiceKey(field, key) {
+    const list = popup(field);
+    if (!list || field.form || !textField(field) || !visible(field))
+      return false;
+    const active = () => {
+      const id = field.getAttribute("aria-activedescendant");
+      return id && document.getElementById(id);
+    };
+    const option = active();
+    const name = option && label(option);
+    if (key === "Enter" && (!name || !enabled(list, option))) return false;
+    if (!focused) {
+      if (
+        document.activeElement !== document.body ||
+        !document.getSelection()?.isCollapsed
+      )
+        return false;
+      field.focus({ preventScroll: true });
+      if (
+        document.activeElement !== field ||
+        popup(field) !== list ||
+        active() !== option ||
+        (option && (!enabled(list, option) || label(option) !== name))
+      )
+        return false;
+      focused = snapshot(field);
+      edits.set(field, focused);
+      pendingFields.add(field);
+      pendingEdit = undefined;
+    }
+    if (document.activeElement !== field || !field.matches(":focus"))
+      return false;
+    if (key === "Enter") rememberChoice(field, field, list, option, name);
+    return true;
+  }
+  function confirmChoice(target) {
+    const choice = choices.get(target);
+    choices.delete(target);
+    if (!choice) return false;
+    const { field, option, name, list } = choice;
+    if (
+      owner() !== field ||
+      !field.isConnected ||
+      edited.has(field) ||
+      sensitive(field)
+    )
+      return false;
+    const selected =
+      !choice.selected &&
+      list.isConnected &&
+      list.contains(option) &&
+      option.ariaSelected === "true" &&
+      label(option) === name;
+    // Closing a popup with the full search string still in the input is
+    // not evidence of a selection. Look for a change caused by this action.
+    const committed =
+      field.ariaExpanded === "false" &&
+      ((choice.query !== name && field.value === name) ||
+        (choice.priorText !== name && field.ariaValueText === name) ||
+        (choice.priorLabel !== name &&
+          field.parentElement?.innerText.trim() === name));
+    if (!selected && !committed) return false;
+    // The selection can replace or clear the query. Only accept that change
+    // after verifying the chosen label, never on a click receipt alone.
+    if (focused?.field === field) focused.value = field.value;
+    if (pendingEdit?.ref.deref() === field) pendingEdit = undefined;
+    return true;
   }
   function finishEdit(next) {
     if (
@@ -664,8 +890,14 @@ export function installActivity(key) {
     prepare,
     insert,
     canLeave,
+    trackClick,
+    finishClick,
     recordEdit,
     finishEdit,
+    resolveOption,
+    canChoose,
+    prepareChoiceKey,
+    confirmChoice,
     written,
     clicks,
     capture,
@@ -676,6 +908,7 @@ export function installActivity(key) {
     "visibilitychange",
     () => {
       activity.enterFocus = undefined;
+      clickFocus = pendingClick = undefined;
     },
     { signal },
   );
@@ -687,6 +920,7 @@ export function installActivity(key) {
         focused = undefined;
       }
       if (event.target === activity.enterFocus) activity.enterFocus = undefined;
+      if (event.target === clickFocus?.field) clickFocus = undefined;
     },
     { capture: true, signal },
   );

@@ -400,6 +400,7 @@ interface DesktopProps {
   readonly name: string;
   readonly signals: DesktopSignals;
   readonly embedded?: boolean;
+  readonly preview?: boolean;
   readonly onClose: () => void;
 }
 
@@ -521,11 +522,42 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
   );
 }
 
+function VisibilityNotice({ preview }: { readonly preview?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <Collapsible.Root defaultOpen>
+      <Collapsible.Panel
+        className={cn("flex justify-center", preview && "hidden")}
+      >
+        <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
+          {t(($) => {
+            return $.remoteDesktop.visibility;
+          })}
+          <Collapsible.Trigger
+            render={
+              <Button
+                variant="quiet"
+                size="icon-sm"
+                className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
+                aria-label={t(($) => {
+                  return $.browserViewer.dismiss;
+                })}
+              />
+            }
+          >
+            <X />
+          </Collapsible.Trigger>
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
 export function RemoteDesktop({
   connectionId,
   name,
   signals,
   embedded,
+  preview,
   onClose,
 }: DesktopProps) {
   const { t } = useTranslation();
@@ -607,29 +639,7 @@ export function RemoteDesktop({
           >
             {embedded &&
               (!catalog?.privacy || catalog.privacy.current === "off") && (
-                <Collapsible.Root defaultOpen>
-                  <Collapsible.Panel className="flex justify-center">
-                    <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
-                      {t(($) => {
-                        return $.remoteDesktop.visibility;
-                      })}
-                      <Collapsible.Trigger
-                        render={
-                          <Button
-                            variant="quiet"
-                            size="icon-sm"
-                            className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
-                            aria-label={t(($) => {
-                              return $.browserViewer.dismiss;
-                            })}
-                          />
-                        }
-                      >
-                        <X />
-                      </Collapsible.Trigger>
-                    </div>
-                  </Collapsible.Panel>
-                </Collapsible.Root>
+                <VisibilityNotice preview={preview} />
               )}
             {phase === "controlling" && <ClipboardBar signals={signals} />}
           </div>

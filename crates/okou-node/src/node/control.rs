@@ -140,13 +140,22 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut presence = None;
-    let mut catalog = None;
     let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
     let mut pending = std::collections::HashMap::new();
     let mut chrome = super::chrome::Host::default();
     let mut chrome_status = ctx.chrome.changed();
+    let (presence_tx, mut sessions) = tokio::sync::watch::channel(false);
+    let _observer = super::agent_presence::observe(ctx.clone(), move |present| {
+        presence_tx.send_replace(present);
+    });
     loop {
         let line = tokio::select! {
+            Ok(()) = sessions.changed() => {
+                let message = serde_json::json!({"type":"agentPresence","hasLocalAgentSession": *sessions.borrow_and_update()});
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             Ok(()) = chrome_status.changed() => {
                 let message = serde_json::json!({"type":"chromeProfiles","extension":chrome.active_id(),"profiles":ctx.chrome.profiles()});
                 stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
@@ -281,7 +290,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);
-                drop(catalog.replace(super::catalog::start(ctx.clone(), client.clone())));
                 ctx.set_v3(client);
                 requests = Some(rx);
                 pending.clear();

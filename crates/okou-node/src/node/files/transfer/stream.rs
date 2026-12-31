@@ -1,17 +1,12 @@
-//! Exactly the offered byte count, followed by permission to publish. A clean
-//! EOF alone cannot distinguish cancellation from a complete, stable source.
-use std::{io, path::Path};
+//! Streaming payload framing, digest comparison, and commit receipt handling.
+use std::io;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-use super::{
-    Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, block, frame, verify,
-    verify_version,
-};
-use crate::node::files::{Error, native::HostUpload};
+use super::{TransferError, Upload, block, frame};
 
 #[cfg(test)]
 mod tests;
@@ -20,10 +15,8 @@ pub(super) const BUFFER: usize = 256 * 1024;
 const CHUNK: usize = 1024 * 1024;
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
-// literal JSON string authorizes publication in okou-transfer/1.
+// literal JSON string authorizes publication in okou-tree/1.
 pub(super) const COMMIT: &str = "commit";
-const UNCHANGED: &str = "unchanged";
-const SOURCE_CHANGED: &str = "sourceChanged";
 pub(super) const COMMITTED: &str = "committed";
 
 #[derive(Serialize, Deserialize)]
@@ -79,111 +72,6 @@ pub(super) async fn destination_digest(
     Ok(Some(digest(&mut file, old.st_size as u64).await?))
 }
 
-pub(super) async fn receive_checked(
-    mut io: impl AsyncRead + AsyncWrite + Unpin,
-    dest: Destination,
-    host: Option<HostUpload>,
-    size: u64,
-    attributes: FileAttributes,
-) -> Result<Outcome, TransferError> {
-    let old = dest
-        .existing
-        .as_ref()
-        .ok_or(Error::BadRequest("Missing comparison file"))?;
-    let mut remote = [0; 32];
-    let local = {
-        // Keep the same read_exact future if the scan wins partway through
-        // the remote digest. Restarting it would lose the bytes already read.
-        let read = io.read_exact(&mut remote);
-        let scan = destination_digest(&dest.path, dest.existing.as_ref());
-        tokio::pin!(read, scan);
-        tokio::select! {
-            biased;
-            received = &mut read => {
-                received?;
-                scan_while_connected(&mut io, scan).await?
-            }
-            result = &mut scan => {
-                let hash = result?;
-                read.await?;
-                hash
-            }
-        }
-    };
-    if local == Some(remote) {
-        verify_version(old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
-        frame::write_json(&mut io, &true).await?;
-        // The digest may have been in flight while the source was replaced.
-        // A match alone cannot tell the downloader whether the sender agreed.
-        match frame::read_json::<String>(&mut io).await?.as_str() {
-            UNCHANGED => {}
-            SOURCE_CHANGED => {
-                return Err(Error::BadRequest("Source changed during comparison").into());
-            }
-            _ => return Err(Error::BadRequest("Invalid comparison completion").into()),
-        }
-        if host.is_none() {
-            // The local download destination must still be current after the reply.
-            verify_version(old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
-        }
-        return Ok(Outcome::Skipped);
-    }
-    frame::write_json(&mut io, &false).await?;
-    let stage = match dest.stage(host).await {
-        Ok(stage) => stage,
-        Err(err) => {
-            let failure = Receipt::Failure {
-                failed: err.details().1.into(),
-            };
-            frame::write_json(&mut io, &failure).await?;
-            return Err(err.into());
-        }
-    };
-    receive(io, stage, size, attributes).await?;
-    Ok(Outcome::Transferred(size))
-}
-
-async fn confirm_source(
-    writer: &mut (impl AsyncWrite + Unpin),
-    path: &Path,
-    meta: &std::fs::Metadata,
-) -> Result<(), TransferError> {
-    if let Err(error) = verify(path, meta).await {
-        frame::write_json(writer, &SOURCE_CHANGED).await?;
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-pub(super) async fn send(
-    mut io: impl AsyncRead + AsyncWrite + Unpin,
-    mut source: LocalFile,
-    path: &Path,
-    compare: bool,
-) -> Result<Outcome, TransferError> {
-    let size = source.meta.len();
-    if compare {
-        let hash = scan_while_connected(&mut io, digest(&mut source.file, size)).await?;
-        verify(path, &source.meta).await?;
-        io.write_all(&hash).await?;
-        io.flush().await?;
-        if frame::read_json::<bool>(&mut io).await? {
-            confirm_source(&mut io, path, &source.meta).await?;
-            frame::write_json(&mut io, &UNCHANGED).await?;
-            return Ok(Outcome::Skipped);
-        }
-        source.file.rewind().await?;
-    }
-    let (reader, mut writer) = tokio::io::split(io);
-    commit(reader, async {
-        copy(source.file, size, &mut writer).await?;
-        confirm_source(&mut writer, path, &source.meta).await?;
-        Ok(writer)
-    })
-    .await?;
-    Ok(Outcome::Transferred(size))
-}
-
 pub(super) async fn copy(
     file: tokio::fs::File,
     size: u64,
@@ -210,20 +98,28 @@ async fn send_chunks(
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
     let mut raw = vec![0; CHUNK];
+    let mut compressed = Vec::new();
     let mut encoder = zstd::bulk::Compressor::new(1)?;
     let mut payload = 0;
     while left > 0 {
         let len = left.min(CHUNK as u64);
-        let encoded;
-        (file, raw, encoder, encoded) = tokio::task::spawn_blocking(move || {
+        let compressed_len;
+        (file, raw, compressed, encoder, compressed_len) = tokio::task::spawn_blocking(move || {
             let (data, _) = raw.split_at_mut(len as usize);
             std::io::Read::read_exact(&mut file, data)?;
-            let encoded = compress_chunk(&mut encoder, data)?;
-            Ok::<_, io::Error>((file, raw, encoder, encoded))
+            let compressed_len = compress_chunk(&mut encoder, data, &mut compressed)?;
+            Ok::<_, io::Error>((file, raw, compressed, encoder, compressed_len))
         })
         .await
         .map_err(io::Error::other)??;
-        let data = encoded.as_deref().unwrap_or(raw.split_at(len as usize).0);
+        let data = match compressed_len {
+            Some(written) => compressed
+                .get(..written)
+                .ok_or_else(|| io::Error::other("Compressed transfer chunk unavailable"))?,
+            None => raw
+                .get(..len as usize)
+                .ok_or_else(|| io::Error::other("Raw transfer chunk unavailable"))?,
+        };
         if block::packed(len) {
             writer.write_u32(data.len() as u32).await?;
         }
@@ -237,17 +133,18 @@ async fn send_chunks(
 fn compress_chunk(
     encoder: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
-) -> io::Result<Option<Vec<u8>>> {
+    scratch: &mut Vec<u8>,
+) -> io::Result<Option<usize>> {
     if !block::packed(data.len() as u64) {
         return Ok(None);
     }
     // A noisy prefix only skips its own chunk on mixed files.
     if let Some(sample) = data.get(..16 * 1024)
-        && block::compress(encoder, sample)?.is_none()
+        && block::compress_to_scratch(encoder, sample, scratch)?.is_none()
     {
         return Ok(None);
     }
-    block::compress(encoder, data)
+    block::compress_to_scratch(encoder, data, scratch)
 }
 
 enum Phase {
@@ -369,30 +266,4 @@ pub(super) async fn final_receipt(io: &mut (impl AsyncWrite + Unpin)) {
     if let Err(error) = frame::write_json(io, &COMMITTED).await {
         tracing::warn!(%error, "Transfer published but could not deliver its receipt");
     }
-}
-
-pub(super) async fn receive(
-    mut io: impl AsyncRead + AsyncWrite + Unpin,
-    mut stage: Upload,
-    size: u64,
-    attributes: FileAttributes,
-) -> Result<(), TransferError> {
-    let result = async {
-        read_data(&mut io, &mut stage, size).await?;
-        match frame::read_json::<String>(&mut io).await?.as_str() {
-            COMMIT => stage.finish(Some(attributes)).await.map(|_| ()),
-            SOURCE_CHANGED => Err(Error::BadRequest("Source changed during transfer")),
-            _ => Err(Error::BadRequest("Invalid transfer completion")),
-        }
-    }
-    .await;
-    if let Err(err) = &result {
-        let failure = Receipt::Failure {
-            failed: err.details().1.into(),
-        };
-        let _ = frame::write_json(&mut io, &failure).await;
-    } else {
-        final_receipt(&mut io).await;
-    }
-    Ok(result?)
 }

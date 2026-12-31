@@ -1,6 +1,6 @@
 //! Shared node state used by the HTTP services, tunnel sessions, and control.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -17,6 +17,12 @@ pub enum NodeKind {
     Desktop,
     Standalone,
     Sandbox,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SandboxStop {
+    RunExit,
+    HostFailure,
 }
 
 impl NodeKind {
@@ -118,7 +124,7 @@ pub struct NodeContext {
     pub(super) handlers: super::embedded::Handlers,
     // Connections can outlive their accept loop during relay credential renewal.
     pub(super) tunnel_tasks: TaskTracker,
-    pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
+    pub(super) thread_services: OnceLock<Arc<super::sandbox::Services>>,
     pub(super) chrome: super::chrome::Hub,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
@@ -288,6 +294,10 @@ impl NodeContext {
             return Err(TicketError::Invalid);
         }
         Ok(claims)
+    }
+
+    pub(super) fn sandbox_stop(&self) -> Option<SandboxStop> {
+        self.thread_services.get()?.stop_reason.get().copied()
     }
 
     /// Token that is cancelled when access is revoked or the node shuts down.

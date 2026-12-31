@@ -53,6 +53,7 @@ const blockedLinks = [
 function chatPage(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const contents = new EventEmitter();
+  contents.getURL = () => contents.mainFrame.url;
   const start = () =>
     contents.emit("did-start-navigation", { isMainFrame: true });
   const commit = (status = 200) => {
@@ -61,17 +62,23 @@ function chatPage(t) {
     return { sender: contents, senderFrame: contents.mainFrame };
   };
   const failures = [];
+  const causes = [];
+  const retries = [];
   const page = watchChatPage(
     contents,
     origin,
     { userId: "user", orgId: "org" },
     () => {},
-    (reason) => failures.push(reason),
+    (reason, cause, retry) => {
+      failures.push(reason);
+      causes.push(cause);
+      if (retry) retries.push(retry);
+    },
   );
   start();
   const first = commit();
   assert.ok(page.verify(first, "user", "org"));
-  return { contents, page, start, commit, first, failures };
+  return { contents, page, start, commit, first, failures, causes, retries };
 }
 
 test("every full navigation gets its own verification deadline", (t) => {
@@ -86,7 +93,7 @@ test("every full navigation gets its own verification deadline", (t) => {
   start();
   assert.equal(page.ready(), false);
   assert.equal(page.verify(first, "user", "org"), false);
-  page.authFailed(first);
+  page.failed(first);
   t.mock.timers.tick(59_999);
   start();
   contents.emit("did-fail-load", {}, -3, "", origin, true);
@@ -94,15 +101,52 @@ test("every full navigation gets its own verification deadline", (t) => {
   const current = commit();
   contents.emit("did-finish-load");
   assert.equal(page.verify(first, "user", "org"), false);
-  page.authFailed(first);
+  page.failed(first);
   t.mock.timers.tick(59_999);
   assert.deepEqual(failures, []);
   t.mock.timers.tick(1);
   assert.equal(page.verify(current, "user", "org"), false);
-  page.authFailed(current);
+  page.failed(current);
   start();
   assert.equal(page.verify(commit(), "user", "org"), false);
   assert.deepEqual(failures, ["failed"]);
+});
+
+test("retry after a timeout still requires the original workspace", (t) => {
+  const { page, contents, start, commit, failures, retries } = chatPage(t);
+  const thread = origin + "/chats/current";
+  contents.mainFrame.url = thread;
+  start();
+  const expired = commit();
+  t.mock.timers.tick(60_000);
+  const destinations = [];
+  contents.loadURL = (url) => {
+    destinations.push(url);
+    start();
+  };
+  const retry = retries.shift();
+  assert.ok(retry);
+  retry();
+  assert.deepEqual(destinations, [thread]);
+  assert.equal(page.verify(expired, "user", "org"), false);
+  assert.equal(page.verify(commit(), "user", "other"), false);
+  assert.deepEqual(failures, ["failed", "auth-failed"]);
+  assert.equal(retries.length, 0);
+});
+
+test("a renderer exit on the offline page ends recovery", (t) => {
+  const { contents, start, commit, causes, retries } = chatPage(t);
+  start();
+  commit(503);
+  const retry = retries.shift();
+  assert.ok(retry);
+  start();
+  commit();
+  contents.emit("render-process-gone");
+  assert.deepEqual(causes, ["http=503", "renderer"]);
+  assert.equal(retries.length, 0);
+  contents.loadURL = () => assert.fail("A retired page cannot navigate");
+  retry();
 });
 
 test("verified reloads cancel the deadline and preserve auth recovery", (t) => {
@@ -112,9 +156,29 @@ test("verified reloads cancel the deadline and preserve auth recovery", (t) => {
   assert.ok(page.verify(current, "user", "org"));
   t.mock.timers.tick(60_000);
   assert.ok(page.ready());
-  page.authFailed(current);
+  page.failed(current);
   assert.equal(page.ready(), false);
   assert.deepEqual(failures, ["auth-failed"]);
+});
+
+test("a retired or stalled page cannot report a failure for its successor", (t) => {
+  const { contents, page, start, commit, failures } = chatPage(t);
+  start();
+  const pending = commit();
+  contents.emit("destroyed");
+  t.mock.timers.tick(60_000);
+  page.failed(pending);
+  assert.equal(page.verify(pending, "user", "org"), false);
+  assert.deepEqual(failures, []);
+});
+
+test("a missing entry script offers retry without refreshing credentials", (t) => {
+  const { page, start, commit, failures } = chatPage(t);
+  start();
+  const current = commit();
+  page.failed(current, "load");
+  assert.deepEqual(failures, ["failed"]);
+  assert.equal(page.verify(current, "user", "org"), false);
 });
 
 for (const [status, user, org] of [
@@ -127,9 +191,9 @@ for (const [status, user, org] of [
     start();
     assert.equal(page.verify(commit(status), user, org), false);
     assert.equal(page.ready(), false);
-    assert.deepEqual(failures, ["failed"]);
+    assert.deepEqual(failures, [status === 503 ? "failed" : "auth-failed"]);
     t.mock.timers.tick(60_000);
-    assert.deepEqual(failures, ["failed"]);
+    assert.deepEqual(failures, [status === 503 ? "failed" : "auth-failed"]);
   });
 }
 
@@ -289,7 +353,18 @@ test("the Clerk origin is navigable only within the initial handoff", () => {
     false,
   );
 });
-test("Command-W returns to home before a separate press closes chat", () => {
+test("Command-W closes a main tab even on Home and ignores held keys", () => {
+  const input = { type: "keyDown", meta: true, key: "w" };
+  for (const path of ["/chats/123?panel=files", "/projects/123", "/"]) {
+    const contents = { getURL: () => origin + path };
+    assert.equal(commandWAction(input, contents, origin, true), "closeTab");
+    assert.equal(
+      commandWAction({ ...input, isAutoRepeat: true }, contents, origin, true),
+      "ignore",
+    );
+  }
+});
+test("Without a closable tab Command-W returns home before a separate press closes chat", () => {
   const input = { type: "keyDown", meta: true, key: "w" };
   let url = origin + "/chats/123?panel=files#message";
   const contents = { getURL: () => url };
@@ -320,7 +395,7 @@ test("other shortcuts and the sign-in handoff keep their default behavior", () =
     );
   }
   const clerk = { getURL: () => "https://clerk.okou.ai/transfer" };
-  assert.equal(commandWAction(input, clerk, origin), null);
+  assert.equal(commandWAction(input, clerk, origin, true), null);
 });
 test("a different account or workspace cannot reuse this window", () => {
   const config = { userId: "u", orgId: "a" };
@@ -685,6 +760,7 @@ function chatWindow() {
   const sender = Object.assign(new EventEmitter(), {
     session,
     mainFrame,
+    ipc: { handle: (name, handler) => handlers.set(name, handler) },
     downloadURL: (url) => downloads.push(url),
   });
   const event = { sender, senderFrame: mainFrame };
@@ -694,7 +770,6 @@ function chatWindow() {
     origin,
     () => ready,
     {
-      ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
       Menu: {
         buildFromTemplate: (items) => ({
           popup: (options) => menus.push({ items, options }),

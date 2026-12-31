@@ -1,6 +1,6 @@
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
@@ -23,6 +23,7 @@ import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   chatRailNavigation$,
+  macWorkspaceTitlebar$,
   showChatListToggle$,
   sidebarWithPanel$,
   toggleSidebarOff$,
@@ -374,7 +375,7 @@ export function ThreeColumnChatListToggle({
   const onToggle = useSet(toggleSidebarOff$);
   const unified = useGet(desktopWorkspaceMode$);
   const Icon = unified ? PanelLeft : PanelLeftClose;
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
 
   return (
     <Button
@@ -652,7 +653,8 @@ export function SidebarChats() {
 export function SidebarReveal() {
   const { t } = useTranslation();
   const unified = useGet(desktopWorkspaceMode$);
-  const hidden = useGet(showChatListToggle$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
+  const hidden = useGet(showChatListToggle$) && !titlebar;
   const split = useGet(sidebarWithPanel$);
   if (!unified || (!hidden && !split)) {
     return null;
@@ -662,9 +664,12 @@ export function SidebarReveal() {
   });
   return (
     <div
+      data-sidebar-reveal=""
       className={cn(
         "mr-2 flex shrink-0 items-center gap-1",
         !hidden && "workspace-wide:hidden",
+        // Keep the create menu and title in place beside the pinned toggle.
+        split ? "workspace-wide:pl-9" : "pl-9",
       )}
     >
       {split && (
@@ -672,14 +677,6 @@ export function SidebarReveal() {
           hidden
           drawer
           className="workspace-wide:hidden"
-          showTooltip
-          aria-label={label}
-        />
-      )}
-      {hidden && (
-        <ThreeColumnChatListToggle
-          hidden
-          className={split ? "max-workspace-wide:hidden" : undefined}
           showTooltip
           aria-label={label}
         />

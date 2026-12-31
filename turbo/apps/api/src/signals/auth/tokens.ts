@@ -4,7 +4,6 @@ import {
   CAPABILITIES,
   Capability,
 } from "@okouai/api-contracts/contracts/capabilities";
-import { REMOTE_AGENT_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   workflowImportSourceSchema,
@@ -115,17 +114,6 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   capabilities: agentCapabilitiesSchema,
 });
 
-// A distinct signed scope lets a remote credential reach only explicitly
-// admitted device operations. It cannot satisfy Run or owner authentication.
-const remoteAgentSchema = jwtBaseSchema
-  .extend({
-    scope: literal("remote-agent"),
-    orgId: string().min(1),
-    capabilities: agentCapabilitiesSchema,
-    browserSessionId: uuid(),
-  })
-  .strict();
-
 const cliTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("cli"),
   orgId: string().min(1),
@@ -143,7 +131,6 @@ type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
-  | input<typeof remoteAgentSchema>
   | input<typeof cliTokenPayloadSchema>
   | input<typeof skillImportTokenPayloadSchema>;
 
@@ -337,43 +324,6 @@ export function verifyOkouToken(token: string): RunAgentClaims | null {
       ? { nodeAssignment: parsed.data.nodeAssignment }
       : {}),
     capabilities: parsed.data.capabilities,
-  };
-}
-
-export function verifyRemoteAgentToken(token: string) {
-  const parsed = remoteAgentSchema.safeParse(
-    verifyPrefixedToken(token, REMOTE_AGENT_TOKEN_PREFIX),
-  );
-  return parsed.success && parsed.data.exp > Math.floor(now() / 1000)
-    ? parsed.data
-    : null;
-}
-
-/** A first-party session delegates only device discovery, requests and
- * optionally dialing. No refresh, device administration or owner authority. */
-export function issueRemoteAgentSession(
-  owner: { userId: string; orgId: string },
-  connect: boolean,
-) {
-  const iat = Math.floor(now() / 1000);
-  const expiresAt = iat + 10 * 60;
-  const capabilities: Capability[] = ["computer-use:write"];
-  if (connect) {
-    capabilities.push("computer-use:shell:write");
-  }
-  return {
-    token:
-      REMOTE_AGENT_TOKEN_PREFIX +
-      signJwt({
-        scope: "remote-agent",
-        userId: owner.userId,
-        orgId: owner.orgId,
-        capabilities,
-        browserSessionId: randomUUID(),
-        iat,
-        exp: expiresAt,
-      }),
-    expiresAt,
   };
 }
 

@@ -58,8 +58,8 @@ class NativeChatListTest {
                 app.chatCache
                     .open(identity) { true }
                     .use { cache ->
-                        assertTrue(
-                            cache.save(
+                        assertNotNull(
+                            cache.saveWithEpoch(
                                 ChatCheckpoint(
                                     ChatArchive(emptyList()),
                                     ChatCursor(),
@@ -69,8 +69,8 @@ class NativeChatListTest {
                                 now,
                             ),
                         )
-                        assertTrue(
-                            cache.saveProjects(
+                        assertNotNull(
+                            cache.saveProjectsWithEpoch(
                                 ProjectCheckpoint(ProjectArchive(listOf(project), null, 0L)),
                                 now,
                             ),
@@ -130,6 +130,13 @@ class NativeChatListTest {
                 "Expected workspace search IME visibility to be false"
             }
             text(R.string.chat_search_recent)
+            chooseSearchType(ChatListR.string.chat_list_title)
+            chooseSearchType(R.string.chat_search_messages)
+            text(R.string.chat_search_messages_hint)
+            awaitIme(scenario, visible = true)
+            chooseSearchType(UiR.string.chat_search_all)
+            text(R.string.chat_search_recent)
+            awaitIme(scenario, visible = false)
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
 

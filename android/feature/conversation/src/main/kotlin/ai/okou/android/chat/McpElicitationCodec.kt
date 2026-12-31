@@ -18,62 +18,9 @@ data class ElicitationActionRequest(
     val encodedPayload: String,
 ) {
     val resourceKey: String
-        get() =
-            if (payload.requiresMemberConfirmation) {
-                val target = payload.grant?.let { "/${it.slug}/${it.toolName}" }.orEmpty()
-                "$ElicitationPath$requestId?confirmation=member$target&threadId=$threadId"
-            } else {
-                "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
-            }
+        get() = "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
 
     override fun toString() = "ElicitationActionRequest"
-}
-
-data class ElicitationToolGrant(val slug: String, val toolName: String)
-
-enum class ElicitationConfirmationSource {
-    Okou,
-    Provider,
-}
-
-data class ElicitationConfirmationCallback(val message: String, val refused: Boolean) {
-    override fun toString() = "ElicitationConfirmationCallback(refused=$refused)"
-}
-
-sealed interface ElicitationConfirmationForm<Payload> {
-    val payload: Payload
-
-    data class Pending<Payload>(
-        override val payload: Payload,
-        val token: String,
-        val source: ElicitationConfirmationSource,
-    ) : ElicitationConfirmationForm<Payload> {
-        override fun toString() = "ElicitationConfirmationForm.Pending(source=$source)"
-    }
-
-    data class Answered<Payload>(
-        override val payload: Payload,
-        val callback: ElicitationConfirmationCallback,
-    ) : ElicitationConfirmationForm<Payload> {
-        override fun toString() = "ElicitationConfirmationForm.Answered"
-    }
-}
-
-interface ElicitationConfirmationClient {
-    suspend fun readForm(
-        threadId: String,
-        requestId: String,
-    ): ElicitationConfirmationForm<McpElicitationPayload>
-
-    suspend fun reverify()
-
-    suspend fun answerForm(
-        threadId: String,
-        requestId: String,
-        token: String,
-        response: ElicitationResponse,
-        grant: ElicitationToolGrant?,
-    ): ElicitationConfirmationCallback
 }
 
 data class McpElicitationPayload(
@@ -81,9 +28,6 @@ data class McpElicitationPayload(
     val title: String?,
     val message: String,
     val schema: McpElicitationSchema,
-    val requiresMemberConfirmation: Boolean,
-    val toolContext: String? = null,
-    val grant: ElicitationToolGrant? = null,
 )
 
 data class McpElicitationSchema(
@@ -139,7 +83,7 @@ internal fun parseElicitationRequest(
     val envelope = parsePayloadActionUrl(raw, url, ElicitationPath, threadId) ?: return null
     val payload =
         try {
-            parsePayload(envelope.json)
+            parseElicitationPayload(envelope.json)
         } catch (_: IllegalArgumentException) {
             return null
         }
@@ -151,56 +95,13 @@ internal fun parseElicitationRequest(
     )
 }
 
-fun parseMemberConfirmationPayload(
-    payload: Map<String, JsonElement>,
-): McpElicitationPayload {
-    val json = JsonObject(payload)
-    require(
-        json.keys.all {
-            it in
-                setOf("v", "source", "title", "message", "requestedSchema", "toolContext", "grant")
-        },
-    )
-    val toolContext = json["toolContext"]?.stringValue()?.trimElicitation()?.ifEmpty { null }
-    return parseCommonPayload(json, requiresMemberConfirmation = true, toolContext = toolContext)
-        .copy(grant = json.memberGrant())
-}
-
-private val grantSlug = Regex("[a-z0-9][a-z0-9-]{0,63}")
-private val grantTool = Regex("[A-Za-z0-9_.-]{1,128}")
-
-private fun JsonObject.memberGrant(): ElicitationToolGrant? {
-    val target = get("grant")?.objectValue() ?: return null
-    require(target.keys == setOf("slug", "toolName"))
-    val slug = target["slug"].stringValue()
-    val toolName = target["toolName"].stringValue()
-    require(grantSlug.matches(slug) && grantTool.matches(toolName))
-    return ElicitationToolGrant(slug, toolName)
-}
-
-private fun parsePayload(payload: JsonObject): McpElicitationPayload {
-    if ("confirmation" in payload) {
-        require(payload.keys.all { it in setOf("v", "confirmation", "grant") })
-        require(
-            payload["v"].numberValue() == 1.0 && payload["confirmation"].stringValue() == "member",
-        )
-        return McpElicitationPayload(
-            source = null,
-            title = null,
-            message = "",
-            schema = McpElicitationSchema(emptyMap(), emptySet()),
-            requiresMemberConfirmation = true,
-            grant = payload.memberGrant(),
-        )
-    }
+fun parseElicitationPayload(payload: JsonObject): McpElicitationPayload {
     require(payload.keys.all { it in setOf("v", "source", "title", "message", "requestedSchema") })
-    return parseCommonPayload(payload, requiresMemberConfirmation = false, toolContext = null)
+    return parseCommonPayload(payload)
 }
 
 private fun parseCommonPayload(
     payload: JsonObject,
-    requiresMemberConfirmation: Boolean,
-    toolContext: String?,
 ): McpElicitationPayload {
     require(payload["v"].numberValue() == 1.0)
     val message = payload["message"].stringValue().trimElicitation()
@@ -210,8 +111,6 @@ private fun parseCommonPayload(
         title = payload.optionalText("title", 128),
         message = message,
         schema = parseSchema(payload["requestedSchema"].objectValue()),
-        requiresMemberConfirmation = requiresMemberConfirmation,
-        toolContext = toolContext,
     )
 }
 

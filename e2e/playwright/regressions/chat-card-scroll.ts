@@ -7,11 +7,10 @@ import { chromium, webkit, type Page } from "@playwright/test";
 // script only holds GET responses; it does not create messages or grant access.
 // pnpm exec tsx playwright/regressions/chat-card-scroll.ts \
 //   <app-origin> <api-origin> <thread-id> <storage-state.json> <output-dir> \
-//   <recovery|connector|mail|browser|banking|permission|elicitation|video> <card-count>
+//   <recovery|connector|mail|mail-approval|browser|banking|permission|elicitation|video> <card-count>
 // The chat must overflow by at least 240px and contain the selected card family.
 // For elicitation, use an unanswered form or one with a receipt outside the loaded transcript.
-
-// For video, enable chatMediaGallery and use a non-16:9 MP4 in the transcript.
+// For video, use a non-16:9 MP4 in the transcript.
 const scenarios = {
   video: {
     frame:
@@ -33,6 +32,16 @@ const scenarios = {
       '[data-testid="connector-action-card"], [data-testid="connector-action-card-shell"] [data-testid="unavailable-action-card"]',
     request:
       /^\/api\/connector-catalog\/(?!status$|discovery$|diagnostics$)[^/]+$/u,
+  },
+  // Use a thread whose action links all resolve to email reviews. Hold the
+  // initial type lookup so the comparison spans both reads, including the
+  // handoff from a generic request to a single draft or a batch.
+  "mail-approval": {
+    frame: '[data-testid="chat-action-card"]',
+    pending: '[data-testid="chat-action-card"][aria-busy="true"]',
+    ready:
+      '[data-testid="chat-action-card"] :is([data-mail-draft-status], [data-testid="mail-draft-batch-card-shell"])',
+    request: /^\/api\/chat\/actions\/[0-9a-f-]{36}$/u,
   },
   mail: {
     frame: '[data-testid="mail-draft-card-shell"]',
@@ -84,7 +93,23 @@ function measure(page: Page, selector: string) {
       clientHeight: scroll.clientHeight,
       frames: Array.from(document.querySelectorAll(frameSelector), (frame) => {
         const rect = frame.getBoundingClientRect();
-        return { top: rect.top, width: rect.width, height: rect.height };
+        const geometry = {
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+        };
+        if (!frame.matches('[data-testid="chat-action-card"]')) {
+          return geometry;
+        }
+        const style = getComputedStyle(frame);
+        return {
+          ...geometry,
+          border: style.border,
+          radius: style.borderRadius,
+          shadow: style.boxShadow,
+          background: style.backgroundColor,
+        };
       }),
     };
   }, selector);
@@ -185,12 +210,26 @@ async function main() {
                   // The transcript only remembers scrolling initiated by the reader.
                   const pane = page.locator("[data-scroll-container]");
                   await pane.hover();
+                  // WebKit animates wheel input. Capture the baseline only
+                  // after the reader's scroll has finished.
+                  const movement = await pane.evaluateHandle((element) => {
+                    const state = { finished: false };
+                    element.addEventListener(
+                      "scrollend",
+                      () => {
+                        state.finished = true;
+                      },
+                      { once: true },
+                    );
+                    return state;
+                  });
                   await page.mouse.wheel(0, -240);
-                  await page.waitForFunction(() => {
+                  await page.waitForFunction((state) => {
                     const scroll = document.querySelector(
                       "[data-scroll-container]",
                     );
                     return (
+                      state.finished &&
                       scroll &&
                       scroll.scrollHeight -
                         scroll.clientHeight -
@@ -198,7 +237,7 @@ async function main() {
                         10 &&
                       document.querySelector("[data-scroll-to-bottom]") !== null
                     );
-                  });
+                  }, movement);
                 }
                 await painted(page);
                 assert.equal(
@@ -297,7 +336,7 @@ async function main() {
                 assert.deepEqual(
                   after.frames,
                   before.frames,
-                  `${label}: cards moved or resized`,
+                  `${label}: card geometry or surface changed`,
                 );
                 const gap =
                   after.scrollHeight - after.clientHeight - after.scrollTop;

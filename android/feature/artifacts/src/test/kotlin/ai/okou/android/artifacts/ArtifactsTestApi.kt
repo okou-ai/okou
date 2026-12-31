@@ -1,7 +1,12 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.chat.*
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -25,7 +30,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.ByteString
@@ -45,12 +49,33 @@ private const val TEST_WEB_ORIGIN = "https://app.okou.ai"
 internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
     newFile(name).apply { writeText(content) }
 
-internal fun singleArtifactCatalogJson(
-    id: String,
-    title: String = "Artifact $id",
-    nextCursor: String? = null,
-): String =
-    """{"artifacts":[{"id":${JsonPrimitive(id)},"title":${JsonPrimitive(title)},"kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":${JsonPrimitive(nextCursor)}}"""
+internal suspend fun ArtifactsTestApi.installDirectory(
+    vararg rows: Pair<String, String>,
+    favoriteIds: List<String> = emptyList(),
+) {
+    val upserts = rows.map { (thread, artifact) ->
+        OkouJson.decodeFromString<ArtifactSyncPageUpsertsItem>(
+            """{"threadId":"$thread","artifact":$artifact}""",
+        )
+    }
+    val favorites =
+        ArtifactSyncPageFavorites(
+            true,
+            favoriteIds.size.toLong(),
+            false,
+            favoriteIds.map {
+                ArtifactSyncPageFavoritesUpsertsItem(it, "2026-11-20T12:00:00.000000Z")
+            },
+            emptyList(),
+        )
+    artifacts.installDirectory(
+        ArtifactSyncPage("me", "org", true, 1, false, upserts, emptyList(), favorites),
+    )
+}
+
+internal fun directoryFile(thread: String, id: String) =
+    thread to
+        """{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}"""
 
 internal class ArtifactCatalogOwners {
     private val store = ViewModelStore()
@@ -79,18 +104,6 @@ internal class RecordingResourceCache(private val trackRelated: Boolean) :
     private var storedRelated: ConfirmedRelatedChats? = null
     var storedWorkflows: ConfirmedWorkflowResources? = null
         private set
-
-    override suspend fun loadArtifactCatalog(threadId: String) = null
-
-    override suspend fun saveArtifactCatalog(
-        threadId: String,
-        snapshot: ConfirmedArtifactCatalog,
-        appendedTo: ConfirmedArtifactCatalog?,
-    ) = Unit
-
-    override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
-
-    override suspend fun invalidateArtifactCatalogs(ids: Set<String>) = Unit
 
     override suspend fun loadRelatedResources(threadId: String) = storedRelated
 
@@ -138,6 +151,7 @@ internal fun withArtifactCatalogModel(
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             ArtifactsTestApi(webOrigin).use { api ->
+                api.installDirectory()
                 configureApi(api)
                 val owners = ArtifactCatalogOwners()
                 val model =
@@ -267,8 +281,6 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                     }
                     val path = request.requestUrl?.encodedPath.orEmpty()
                     return when {
-                        path == "/api/artifacts/catalog" ->
-                            """{"artifacts":[],"nextCursor":null}""".toJsonResponse()
                         path.startsWith("/api/chat-threads/") &&
                             (path.endsWith("/relations/children") ||
                                 path.endsWith("/relations/communications")) ->

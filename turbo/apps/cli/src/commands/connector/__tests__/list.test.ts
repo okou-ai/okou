@@ -22,6 +22,7 @@ import {
 import {
   customConnector,
   customMcpConnector,
+  managedCustomConnector,
   stubCustomConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 
@@ -99,8 +100,9 @@ describe("okou connector list command", () => {
       expect(logCalls).toContain("(no saved accounts)");
     });
 
-    it("renders custom connectors using saved-account directory membership", async () => {
+    it("lists both ordinary and managed connectors with saved-account membership", async () => {
       const connectedCustom = customConnector();
+      const managed = managedCustomConnector("feishu");
       const missingCustom = customConnector({
         id: "44444444-4444-4444-8444-444444444444",
         slug: "_weather-api",
@@ -108,30 +110,33 @@ describe("okou connector list command", () => {
       });
       server.use(
         stubAvailableConnectors(["github"]),
-        stubCustomConnectors([connectedCustom, missingCustom]),
-        stubConnectedConnectors([], [connectedCustom]),
+        stubCustomConnectors([connectedCustom, managed, missingCustom]),
+        stubConnectedConnectors([], [connectedCustom, managed]),
       );
 
       await listCommand.parseAsync(["node", "cli"]);
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const connectedRow = lines.find((line) => {
-        return line.startsWith("_acme-search");
-      });
+      for (const connector of [connectedCustom, managed]) {
+        const connectedRow = lines.find((line) => {
+          return line.startsWith(connector.slug);
+        });
+        expect(connectedRow).toContain("saved accounts (inspect status)");
+      }
       const missingRow = lines.find((line) => {
         return line.startsWith("_weather-api");
       });
-      expect(connectedRow).toContain("saved accounts (inspect status)");
       expect(missingRow).toContain("(no saved accounts)");
     });
 
     it("emits current-context JSON with directory membership and no inferred account facts", async () => {
       const custom = customConnector();
       const mcp = customMcpConnector();
+      const teams = managedCustomConnector("teams");
       server.use(
-        stubConnectors(["github"]),
-        stubCustomConnectors([custom, mcp]),
-        stubConnectedConnectors(["github"], [mcp]),
+        stubAvailableConnectors(["github"]),
+        stubCustomConnectors([custom, teams, mcp]),
+        stubConnectedConnectors(["github"], [mcp, teams]),
       );
 
       await listCommand.parseAsync(["node", "cli", "--json"]);
@@ -154,6 +159,13 @@ describe("okou connector list command", () => {
               id: custom.id,
               connectorType: "custom-http",
               hasSavedAccounts: false,
+            }),
+            expect.objectContaining({
+              kind: "custom",
+              id: teams.id,
+              slug: teams.slug,
+              integrationManaged: true,
+              hasSavedAccounts: true,
             }),
             expect.objectContaining({
               kind: "custom",

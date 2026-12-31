@@ -22,11 +22,8 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 
-import {
-  remoteIdentity$,
-  agentCredential$,
-  sandboxActivity$,
-} from "../auth/remote";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { activeAgentRun$, sandboxActivity$ } from "../auth/remote";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
@@ -120,7 +117,7 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
-const features$ = createUserFeatureSwitchContext(remoteIdentity$);
+const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
 
 const resolveNodeAccess$ = command(
   async (
@@ -132,7 +129,7 @@ const resolveNodeAccess$ = command(
       | { kind: "dial" | "renew"; service: ComputerService; chrome: boolean }
       | { kind: "grant"; operation: "terminal" | "agent" | "desktop" },
   ): Promise<NodeAccess> => {
-    const auth = get(remoteIdentity$);
+    const auth = get(organizationAuthContext$);
     const params = {
       orgId: auth.orgId,
       userId: auth.userId,
@@ -151,8 +148,6 @@ const resolveNodeAccess$ = command(
               connectionId,
               terminal:
                 options.kind === "grant" && options.operation !== "desktop",
-              localAgent:
-                options.kind === "grant" && options.operation === "agent",
             },
             signal,
           )
@@ -163,7 +158,7 @@ const resolveNodeAccess$ = command(
               resolveGrantedNodeAccess$,
               {
                 ...params,
-                credentialActive: get(agentCredential$)?.active,
+                credentialActive: get(activeAgentRun$),
                 chrome,
                 service: options.service,
                 connectionId: connectionId.toLowerCase(),
@@ -298,7 +293,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
   }
   const { bridge } = body.data;
   const { hostId: connectionId } = bridge;
-  const auth = get(remoteIdentity$);
+  const auth = get(organizationAuthContext$);
   if (
     auth.tokenType !== "session" ||
     get(queryOf(nodeTunnelContract.connectV3)).service !== "control"
@@ -343,7 +338,7 @@ const deviceRoutes$ = command(
       }
       return { relayUrls: [], directAddrs: [] };
     }
-    const { userId, orgId, tokenType } = get(remoteIdentity$);
+    const { userId, orgId, tokenType } = get(organizationAuthContext$);
     const relay = await set(
       resolveIrohRelaySession$,
       { userId, orgId, targetRelayUrls: transport.relayUrls },
@@ -377,7 +372,10 @@ const requestedAccess$ = command(
       return { response: deviceAccessRequired };
     }
     if (
-      hasDisallowedBrowserServices(get(remoteIdentity$).tokenType, services)
+      hasDisallowedBrowserServices(
+        get(organizationAuthContext$).tokenType,
+        services,
+      )
     ) {
       return { response: servicesNotAllowed };
     }
@@ -398,16 +396,6 @@ const requestedAccess$ = command(
   },
 );
 
-function effectiveDeadline(
-  grant: number | undefined,
-  credential: number | undefined,
-) {
-  if (grant === undefined) {
-    return credential;
-  }
-  return credential === undefined ? grant : Math.min(grant, credential);
-}
-
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(connectV3Body$);
@@ -416,7 +404,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const auth = get(remoteIdentity$);
+  const auth = get(organizationAuthContext$);
   if (!("connectionId" in body.data)) {
     return deviceAccessRequired;
   }
@@ -466,11 +454,9 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return routes;
   }
   const managed = access.managed === true;
-  const { browserSessionId, expiresAt } = get(agentCredential$) ?? {};
   const thread =
     !managed && !renewEndpoint ? await get(sandboxActivity$) : null;
   signal.throwIfAborted();
-  const deadline = effectiveDeadline(access.accessDeadline, expiresAt);
 
   const { ticket, ticketExp } = signNodeTicket({
     nodeId: access.connectionId,
@@ -479,10 +465,11 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     scope: grantedServices,
     service,
-    browserSessionId,
+    browserSessionId:
+      auth.tokenType === "agent" ? auth.browserSessionId : undefined,
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
-    accessDeadline: deadline,
+    accessDeadline: access.accessDeadline,
     accessVersion: access.accessVersion,
     endpointId: targetEndpointId,
     bridge: bridgeNonce
@@ -523,7 +510,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const { connectionId, operation, sessionId } = body.data;
   const terminal = operation !== "desktop";
-  const auth = get(remoteIdentity$);
+  const auth = get(organizationAuthContext$);
   // Audit each interactive grant at issuance.
   const recordAccess = async (
     status: number,
@@ -606,8 +593,7 @@ const retiredPairStream$ = command(({ set }, _signal: AbortSignal) => {
 const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  accept: ["session", "agent", "remote-agent"],
-  remoteAgent: true,
+  accept: ["session", "agent"],
   agentAccess: "computer-use:shell:write",
 } as const;
 

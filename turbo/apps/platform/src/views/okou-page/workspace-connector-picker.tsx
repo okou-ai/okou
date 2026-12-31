@@ -10,7 +10,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { Plus, Search } from "lucide-react";
@@ -34,7 +33,7 @@ import {
   showMorePickerResults$,
 } from "../../signals/okou-page/workspace-connector-picker.ts";
 import { createSidebarConnector$ } from "../../signals/okou-page/workspace-directory.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { launchConnectorConnect } from "./components/settings/launch-connector-connect.ts";
 import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
@@ -43,6 +42,7 @@ import {
   useDirectoryCategories,
 } from "./connectors-page.tsx";
 import { SearchField } from "./search-field.tsx";
+import { DirectorySkeleton } from "./workspace-directory-row.tsx";
 
 function PickerResults() {
   const { t } = useTranslation();
@@ -53,7 +53,7 @@ function PickerResults() {
   const category = useGet(pickerCategory$);
   const limit = useGet(pickerLimit$);
   const more = useSet(showMorePickerResults$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting } =
     useBuiltinConnectorConnectHandlers();
@@ -67,7 +67,7 @@ function PickerResults() {
     );
   }
   if (catalog.state !== "hasData" || accounts.state !== "hasData") {
-    return <Skeleton className="h-14 rounded-lg" />;
+    return <DirectorySkeleton variant="picker" />;
   }
   const matches = catalog.data.connectors.filter((item) => {
     return (
@@ -163,7 +163,7 @@ function PickerBody() {
   const search = useSet(searchConnectorPicker$);
   const select = useSet(selectPickerCategory$);
   const create = useSet(createSidebarConnector$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const { categories, categoryCounts, active } = useDirectoryCategories(
     useLastLoadable(pickerCatalog$),
     category,
@@ -240,7 +240,7 @@ export function WorkspaceConnectorPicker({
     <Button
       variant="quiet"
       size="sm"
-      className="mt-2 justify-start gap-0 pl-0"
+      className="not-first:mt-2 justify-start gap-0 pl-0"
       aria-haspopup="dialog"
       onClick={open}
     >

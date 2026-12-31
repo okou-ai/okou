@@ -5,17 +5,15 @@ import { parseAccept } from "hono/utils/accept";
 import { httpError, providerUnavailable } from "../../lib/error";
 import { env } from "../../lib/env";
 import {
-  clerkMcpEnabled,
   DEBUG_MCP_RESOURCE,
   MCP_DEFAULT_SCOPES,
   mcpServerConfig,
 } from "../../lib/mcp-server-config";
 import { matchClerkMcpResource, serveClerkMcp } from "./clerk";
 
-export interface McpEndpoint {
+interface McpEndpoint {
   readonly resource: string;
   readonly issuer: string;
-  readonly metadataUrl: string;
   readonly requireResourceBinding: boolean;
 }
 
@@ -39,8 +37,6 @@ export function mcpEndpoint(
     resource,
     issuer: config.issuer,
     requireResourceBinding: resource !== config.resource,
-    metadataUrl: new URL("/.well-known/oauth-protected-resource/mcp", resource)
-      .href,
   };
 }
 
@@ -101,15 +97,11 @@ export function withClerkMcp(path: string, handler: Handler): Handler {
     return handler;
   }
   return async (context, next) => {
-    // Keep the setup page public across both OAuth modes. The site picks the locale.
+    context.header("Cache-Control", "no-store");
+    // The public setup page handles locale selection.
     if (!debug && isBrowserNavigation(context.req.raw)) {
-      context.header("Cache-Control", "no-store");
       return context.redirect(setupPage(context.req.url), 302);
     }
-    if (!clerkMcpEnabled()) {
-      return await handler(context, next);
-    }
-    context.header("Cache-Control", "no-store");
     const endpoint = debug
       ? {
           resource: DEBUG_MCP_RESOURCE,

@@ -17,7 +17,7 @@ import org.junit.Test
 
 internal class RemoteDeviceDirectoryPolicyTest {
     @Test
-    fun directoryAndApprovalsAgreeOnPoliciesAndKeepTheirOwnHostRules() = runTest {
+    fun directoryPreservesPoliciesAndHostTypes() = runTest {
         val owned = "11111111-1111-4111-8111-111111111111"
         val shared = "22222222-2222-4222-8222-222222222222"
         val withoutPolicies = "33333333-3333-4333-8333-333333333333"
@@ -51,19 +51,14 @@ internal class RemoteDeviceDirectoryPolicyTest {
             """
                 .trimIndent()
         withMockApiTransport { server, transport ->
-            repeat(2) { server.enqueueJson(response) }
+            server.enqueueJson(response)
             val directory = CanonicalRemoteDeviceDirectoryService(transport, {}, workspaceResources)
-            val actions = CanonicalRemoteDeviceActionService(transport) {}
             val devices = directory.listDevices().associateBy { it.id }
-            val approvals = actions.remoteDeviceDirectory().devices.associateBy { it.id }
 
             assertTrue(devices.getValue(phone).isAndroidHost)
             assertTrue(devices.getValue(shared).sharedWithMe)
             assertEquals("Team host", devices.getValue(shared).connections.single().displayName)
-            assertEquals(setOf(owned, shared, withoutPolicies, phone), approvals.keys)
-            assertEquals(listOf(host), approvals.getValue(owned).ownedDesktopHostIds)
-            assertTrue(approvals.getValue(shared).ownedDesktopHostIds.isEmpty())
-            assertEquals(listOf(phone), approvals.getValue(phone).ownedDesktopHostIds)
+            assertEquals(setOf(owned, shared, withoutPolicies, phone), devices.keys)
 
             val expectedValue =
                 listOf(
@@ -84,13 +79,6 @@ internal class RemoteDeviceDirectoryPolicyTest {
             assertTrue(devices.getValue(withoutPolicies).timedExpiries().isEmpty())
             assertNull(devices.getValue(withoutPolicies).services)
             assertNull(devices.getValue(withoutPolicies).resourcePolicy)
-            for ((id, entry) in approvals) {
-                val device = devices.getValue(id)
-                assertEquals(device.batchAccess, entry.batchAccess)
-                assertEquals(device.unifiedAccess, entry.unifiedAccess)
-                assertEquals(device.services, entry.services)
-                assertEquals(device.resourcePolicy, entry.resourcePolicy)
-            }
         }
     }
 

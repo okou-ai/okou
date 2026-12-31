@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.13](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.12...desktop-browser-extension-v0.3.13) (2026-12-31)
+
+
+### Bug Fixes
+
+* **browser:** select visible options in searchable chrome comboboxes ([#61672](https://github.com/okou-ai/okou/issues/61672)) ([1ea1e2c](https://github.com/okou-ai/okou/commit/1ea1e2c2c17a360e83f76abb23a17d93afd7b074))
+
+## [0.3.12](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.11...desktop-browser-extension-v0.3.12) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update ws and patch glob for sentry ([#61635](https://github.com/okou-ai/okou/issues/61635)) ([dd839ce](https://github.com/okou-ai/okou/commit/dd839ce134971be170c0dc0ceedf76119371afe1))
+
+## [0.3.11](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.10...desktop-browser-extension-v0.3.11) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** allow clicks past unchanged defaults in new background chrome tabs ([#61575](https://github.com/okou-ai/okou/issues/61575)) ([309bbe6](https://github.com/okou-ai/okou/commit/309bbe6e8fce1841e1334c0a0c2fdb21d2ff51d0))
+
 ## [0.3.10](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.9...desktop-browser-extension-v0.3.10) (2026-12-30)
 
 

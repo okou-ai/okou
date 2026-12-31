@@ -1,3 +1,4 @@
+import { chatActionsContract } from "../contracts/chat-actions";
 import {
   array,
   boolean,
@@ -100,6 +101,9 @@ import {
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
+import { connectorSyncContract } from "../contracts/connector-sync";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
+import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -108,7 +112,6 @@ import {
   artifactSummarySchema,
 } from "../contracts/artifact-catalog";
 import { artifactFavoritesContract } from "../contracts/artifact-favorites";
-import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -142,18 +145,9 @@ import {
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
-import {
-  browserAuthorizationRequestsContract,
-  browserContract,
-  browserSessionSchema,
-} from "../contracts/browser";
+import { browserContract, browserSessionSchema } from "../contracts/browser";
 import { browserUserActionsContract } from "../contracts/browser-user-actions";
-import { walletUserContract } from "../contracts/wallet";
-import { bankingWorkspaceContract } from "../contracts/banking";
-import {
-  mcpConnectorsContract,
-  toolConfirmationPayloadSchema,
-} from "../contracts/mcp-connectors";
+
 import {
   mailContract,
   mailDraftSchema,
@@ -195,7 +189,6 @@ export type KotlinApiDomain =
   | "common"
   | "core"
   | "artifacts"
-  | "banking"
   | "browser"
   | "connectors"
   | "mail"
@@ -354,13 +347,6 @@ const connectorBindings = [
     response: "ConnectorAccountPolicy",
     request: "ConnectorAccountPolicyRequest",
     route: chatConnectorAccessContract.updateAccountPolicy,
-  },
-  {
-    name: "approveConnectorAccount",
-    domain: "connectors",
-    response: "ConnectorAccountPolicy",
-    request: "ApproveConnectorAccountRequest",
-    route: chatConnectorAccessContract.approveAccount,
   },
   {
     name: "connectorPermissionGrants",
@@ -564,60 +550,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserUserActionsContract.cancel,
   },
   {
-    domain: "banking",
-    name: "bankingStatus",
-    response: "BankingWorkspaceStatus",
-    route: bankingWorkspaceContract.accessRequestStatus,
-  },
-  {
-    domain: "banking",
-    name: "createBankingConnectSession",
-    request: "CreateBankingConnectSessionRequest",
-    response: "BankingConnectSession",
-    route: bankingWorkspaceContract.createConnectSession,
-  },
-  {
-    domain: "banking",
-    name: "saveBankingGrant",
-    request: "SaveBankingGrantRequest",
-    response: "BankingWorkspaceStatus",
-    route: bankingWorkspaceContract.saveGrant,
-  },
-  {
-    domain: "banking",
-    name: "revokeBankingGrant",
-    request: "RevokeBankingGrantRequest",
-    response: "BankingWorkspaceStatus",
-    route: bankingWorkspaceContract.revokeGrant,
-  },
-  {
-    domain: "connectors",
-    name: "mcpToolForm",
-    response: "McpToolConfirmation",
-    route: mcpConnectorsContract.toolForm,
-  },
-  {
-    domain: "connectors",
-    name: "answerMcpToolForm",
-    request: "McpToolAnswerRequest",
-    response: "McpToolCallback",
-    route: mcpConnectorsContract.answerToolForm,
-  },
-  {
-    domain: "mail",
-    name: "gmailAttachmentAccess",
-    response: "GmailAttachmentAccess",
-    route: webFilesContract.gmailAttachmentAccess,
-  },
-  {
-    domain: "mail",
-    name: "continueWithGmailAttachments",
-    request: "GmailAttachmentApproval",
-    response: "GmailAttachmentConnect",
-    alternateResponse: { status: 201, type: "GmailAttachmentReceipt" },
-    route: webFilesContract.continueWithGmailAttachments,
-  },
-  {
     domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
@@ -690,31 +622,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "BrowserSessionResponse",
     route: browserContract.get,
   },
-  {
-    domain: "browser",
-    name: "browserAuthorizationRequest",
-    response: "BrowserAuthorizationRequest",
-    route: browserAuthorizationRequestsContract.get,
-  },
-  {
-    domain: "browser",
-    name: "applyBrowserAuthorizationRequest",
-    request: "ApplyBrowserAuthorizationRequest",
-    response: "BrowserAuthorizationResult",
-    route: browserAuthorizationRequestsContract.apply,
-  },
   ...connectorBindings,
   {
-    domain: "artifacts",
-    name: "artifactCatalog",
-    response: "ArtifactCatalog",
-    route: artifactCatalogContract.list,
+    domain: "connectors",
+    name: "syncConnectors",
+    response: "ConnectorSyncPage",
+    route: connectorSyncContract.read,
   },
   {
     domain: "artifacts",
-    name: "searchArtifactMentions",
-    response: "ArtifactMentionResults",
-    route: artifactMentionCandidatesContract.search,
+    name: "syncArtifacts",
+    response: "ArtifactSyncPage",
+    route: artifactSyncContract.read,
   },
   {
     domain: "artifacts",
@@ -894,19 +813,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "importedSkills",
     response: "ImportedSkills",
     route: skillImportSessionsContract.listSkills,
-  },
-  {
-    domain: "workflows",
-    name: "reviewGmailTrigger",
-    response: "GmailTriggerReview",
-    route: workflowAutomationsContract.reviewGmailTrigger,
-  },
-  {
-    domain: "workflows",
-    name: "confirmGmailTrigger",
-    request: "GmailTriggerConfirmation",
-    response: "GmailTriggerReceipt",
-    route: workflowAutomationsContract.confirmGmailTrigger,
   },
   {
     domain: "workflows",
@@ -1194,18 +1100,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: billingStatusContract.get,
   },
   {
-    name: "walletConnectStatus",
-    request: "WalletConnectStatusRequest",
-    response: "WalletConnectStatus",
-    route: walletUserContract.connectStatus,
-  },
-  {
-    name: "walletSpendStatus",
-    request: "WalletSpendStatusRequest",
-    response: "WalletSpendStatus",
-    route: walletUserContract.spendStatus,
-  },
-  {
     domain: "settings",
     name: "usagePackCredits",
     response: "UsagePackCredits",
@@ -1321,6 +1215,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: nodeTunnelContract.authorizeStream,
   },
   {
+    name: "getChatAction",
+    response: "ChatActionView",
+    route: chatActionsContract.get,
+  },
+  {
+    name: "decideChatAction",
+    request: "ChatActionDecision",
+    response: "ChatActionView",
+    route: chatActionsContract.decide,
+    alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
+    name: "syncRemoteDevices",
+    domain: "remote-devices",
+    response: "RemoteDeviceSyncPage",
+    route: remoteDeviceSyncContract.read,
+  },
+  {
     name: "remoteDeviceDirectory",
     domain: "remote-devices",
     response: "RemoteDeviceDirectory",
@@ -1358,13 +1270,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "SetRemoteDeviceSharingRequest",
     response: "Unit",
     route: remoteDevicesContract.setSharing,
-  },
-  {
-    name: "approveRemoteBatch",
-    domain: "remote-devices",
-    request: "ApproveRemoteBatchRequest",
-    response: "Unit",
-    route: remoteDevicesContract.approveBatch,
   },
   {
     name: "setRemoteDeviceServiceAccess",
@@ -2101,6 +2006,9 @@ const favoriteDetailBase = fileDetail
 
 const threadDraftFields = chatThreadByIdContract.patch.body.shape;
 
+const directoryDevice =
+  remoteDevicesContract.list.responses[200].shape.devices.element;
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
   ...customConnectorTypeBindings,
@@ -2132,71 +2040,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "browser",
     name: "BrowserUserActionApplyRequest",
     schema: browserUserActionsContract.apply.body,
-    direction: "input",
-  },
-  {
-    domain: "banking",
-    name: "BankingWorkspaceStatus",
-    schema: bankingWorkspaceContract.accessRequestStatus.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "banking",
-    name: "CreateBankingConnectSessionRequest",
-    schema: bankingWorkspaceContract.createConnectSession.body,
-    direction: "input",
-  },
-  {
-    domain: "banking",
-    name: "BankingConnectSession",
-    schema: bankingWorkspaceContract.createConnectSession.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "banking",
-    name: "SaveBankingGrantRequest",
-    schema: bankingWorkspaceContract.saveGrant.body,
-    direction: "input",
-  },
-  {
-    domain: "banking",
-    name: "RevokeBankingGrantRequest",
-    schema: bankingWorkspaceContract.revokeGrant.body,
-    direction: "input",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolConfirmationPayload",
-    schema: toolConfirmationPayloadSchema,
-    representation: "raw-object",
-    direction: "output",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolCallback",
-    schema: mcpConnectorsContract.answerToolForm.responses[200],
-    direction: "output",
-    reusableOutput: true,
-  },
-  {
-    domain: "connectors",
-    name: "McpToolConfirmation",
-    schema: mcpConnectorsContract.toolForm.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolAnswerContent",
-    schema:
-      mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
-        .content,
-    representation: "raw-object",
-    direction: "input",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolAnswerRequest",
-    schema: mcpConnectorsContract.answerToolForm.body,
     direction: "input",
   },
   {
@@ -2280,37 +2123,51 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "ChatActionView",
+    schema: chatActionsContract.get.responses[200],
+    direction: "output",
+    readSchema: chatActionsContract.get.responses[200]
+      .omit({ expiresAt: true })
+      .extend({
+        request: object({
+          actionType: string(),
+          arguments: object({
+            draftId: string().optional(),
+            batchId: string().optional(),
+          }).optional(),
+        }),
+        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
+          actions: array(
+            object({ id: string(), durations: array(string()).optional() }),
+          ),
+        }),
+      }),
+  },
+  {
+    name: "ChatActionFormContent",
+    schema:
+      chatActionsContract.decide.body.options[3].shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "ChatActionDecision",
+    schema: chatActionsContract.decide.body,
+    direction: "input",
+  },
+  {
+    name: "ChatActionHandoff",
+    schema: chatActionsContract.decide.responses[202],
+    direction: "output",
+  },
+  {
     domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
     readSchema: mailContract.getDraft.responses[200].omit({
       mailDraftUrl: true,
     }),
-    direction: "output",
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentAccess",
-    schema: webFilesContract.gmailAttachmentAccess.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentApproval",
-    schema: webFilesContract.continueWithGmailAttachments.body,
-    direction: "input",
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentConnect",
-    schema: webFilesContract.continueWithGmailAttachments.responses[200],
-    direction: "output",
-    reusableOutput: true,
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentReceipt",
-    schema: webFilesContract.continueWithGmailAttachments.responses[201],
     direction: "output",
   },
   {
@@ -2366,24 +2223,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     }),
     direction: "output",
   },
-  {
-    domain: "browser",
-    name: "BrowserAuthorizationRequest",
-    schema: browserAuthorizationRequestsContract.get.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "browser",
-    name: "ApplyBrowserAuthorizationRequest",
-    schema: browserAuthorizationRequestsContract.apply.body,
-    direction: "input",
-  },
-  {
-    domain: "browser",
-    name: "BrowserAuthorizationResult",
-    schema: browserAuthorizationRequestsContract.apply.responses[200],
-    direction: "output",
-  },
   ...new Map(
     connectorTypeBindings.map((binding) => {
       return [binding.name, binding] as const;
@@ -2397,15 +2236,15 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
-    domain: "artifacts",
-    name: "ArtifactCatalog",
-    schema: artifactCatalogContract.list.responses[200],
+    domain: "connectors",
+    name: "ConnectorSyncPage",
+    schema: connectorSyncContract.read.responses[200],
     direction: "output",
   },
   {
     domain: "artifacts",
-    name: "ArtifactMentionResults",
-    schema: artifactMentionCandidatesContract.search.responses[200],
+    name: "ArtifactSyncPage",
+    schema: artifactSyncContract.read.responses[200],
     direction: "output",
   },
   {
@@ -2588,24 +2427,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       "official",
       "workflow",
     ],
-  },
-  {
-    domain: "workflows",
-    name: "GmailTriggerReview",
-    schema: workflowAutomationsContract.reviewGmailTrigger.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "workflows",
-    name: "GmailTriggerConfirmation",
-    schema: workflowAutomationsContract.confirmGmailTrigger.body,
-    direction: "input",
-  },
-  {
-    domain: "workflows",
-    name: "GmailTriggerReceipt",
-    schema: workflowAutomationsContract.confirmGmailTrigger.responses[201],
-    direction: "output",
   },
   {
     domain: "workflows",
@@ -3142,26 +2963,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "WalletConnectStatusRequest",
-    schema: walletUserContract.connectStatus.body,
-    direction: "input",
-  },
-  {
-    name: "WalletConnectStatus",
-    schema: walletUserContract.connectStatus.responses[200],
-    direction: "output",
-  },
-  {
-    name: "WalletSpendStatusRequest",
-    schema: walletUserContract.spendStatus.body,
-    direction: "input",
-  },
-  {
-    name: "WalletSpendStatus",
-    schema: walletUserContract.spendStatus.responses[200],
-    direction: "output",
-  },
-  {
     domain: "settings",
     name: "UsagePackCredits",
     schema: billingUsagePackCreditsContract.get.responses[200],
@@ -3355,6 +3156,54 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RemoteDeviceDirectoryDevicesItemConnectionsItemKind",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.connections.element.shape.kind,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemSharing",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.sharing.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemServicesItem",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.services.unwrap().element,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemSoftware",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.software.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemResourcePolicy",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.resourcePolicy.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItem",
+    domain: "remote-devices",
+    schema: directoryDevice,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceSyncPage",
+    domain: "remote-devices",
+    schema: remoteDeviceSyncContract.read.responses[200],
+    direction: "output",
+  },
+  {
     name: "RemoteDeviceDirectory",
     domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
@@ -3382,12 +3231,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "SetRemoteDeviceSharingRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.setSharing.body,
-    direction: "input",
-  },
-  {
-    name: "ApproveRemoteBatchRequest",
-    domain: "remote-devices",
-    schema: remoteDevicesContract.approveBatch.body,
     direction: "input",
   },
   {

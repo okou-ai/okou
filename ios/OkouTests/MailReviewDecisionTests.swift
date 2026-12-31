@@ -25,21 +25,21 @@ final class MailReviewDecisionTests: XCTestCase {
     XCTAssertTrue(message.fixture.batchSendPayloads.isEmpty)
   }
 
-  func testAnUnrelatedOriginCannotOpenARealDraftReview() async throws {
+  func testUntrustedOrAmbiguousLinksCannotReadOrSendMail() async throws {
     let message = MailDraftMessageReview()
     defer { message.close() }
-    let source = "[Review](https://untrusted.invalid\(Mail.link()))"
-    let opened = try await message.open(source)
-    XCTAssertTrue(opened.isEmpty)
-    XCTAssertEqual(message.fixture.batchReadCount(), 0)
-    XCTAssertEqual(message.fixture.batchReviewCount(), 0)
-  }
-
-  func testConflictingBatchIdentifiersAreRejectedBeforeAnyEmailRead() throws {
-    let fixture = Mail()
-    let ambiguous = Mail.link() + "&batch=" + Mail.otherBatchID
-    XCTAssertNil(ChatMailDraftBatchAction(value: ambiguous, webURL: fixture.http.baseURL))
-    XCTAssertNotNil(ChatMailDraftBatchAction(value: Mail.link(), webURL: fixture.http.baseURL))
+    for destination in [
+      "https://untrusted.invalid\(Mail.link())", Mail.link() + "?batch=" + Mail.otherBatchID,
+      Mail.link() + "."
+    ] {
+      let opened = try await message.open("[Review](\(destination))")
+      XCTAssertTrue(opened.isEmpty, destination)
+    }
+    for id in [Mail.batchID, Mail.otherBatchID] {
+      XCTAssertEqual(message.fixture.batchReadCount(id), 0)
+      XCTAssertEqual(message.fixture.batchReviewCount(id), 0)
+    }
+    XCTAssertTrue(message.fixture.batchSendPayloads.isEmpty)
   }
 
   func testReadingOneMessageBodyDoesNotDemandEveryOtherBody() async throws {

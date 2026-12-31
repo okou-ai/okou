@@ -13,7 +13,7 @@ import {
   publishPresentationTemplatesChangedForOrgSafely$,
   publishPresentationTemplatesChangedForMemberSafely$,
 } from "../external/realtime";
-import { downloadS3BufferWithMaxBytes } from "../external/s3";
+import { downloadS3BufferWithMaxBytes$ } from "../external/s3";
 import { templateArtifactBucket } from "./private-artifact-storage.service";
 import {
   resolvePresentationTemplatePreviewPresignedUrls$,
@@ -223,7 +223,7 @@ type TemplatePackageResult =
  */
 export const loadTemplatePackage$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly upload: ResolvedUpload;
       readonly limits: TemplatePackageLimits;
@@ -237,13 +237,14 @@ export const loadTemplatePackage$ = command(
         message: `The package must be ${limits.maxBytes.toString()} bytes or smaller`,
       };
     }
-    const archive = await get(
-      downloadS3BufferWithMaxBytes(
-        upload.bucket,
-        upload.storageKey,
-        limits.maxBytes,
-        signal,
-      ),
+    const archive = await set(
+      downloadS3BufferWithMaxBytes$,
+      {
+        bucket: upload.bucket,
+        key: upload.storageKey,
+        maxBytes: limits.maxBytes,
+      },
+      signal,
     );
     signal.throwIfAborted();
     const decompressed = safeSync(() => {

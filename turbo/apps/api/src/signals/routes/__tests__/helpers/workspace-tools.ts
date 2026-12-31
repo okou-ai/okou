@@ -1,3 +1,7 @@
+import { toolConfirmation } from "./tool-confirmation";
+import { v5 as uuidv5 } from "uuid";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../../chat-actions";
 import {
   mcpConnectorsContract,
   type ToolRequest,
@@ -198,6 +202,24 @@ export function createWorkspaceToolsFixture(
     // Shared catalog tests finish the Run. Promotion tests own their entire database.
     if (standalone) {
       onTestFinished(async () => {
+        // Consume each server-queued approval in the still active fixture run.
+        const seen = new Set<string>();
+        for (;;) {
+          const { input } = await runs.nextSteerableInput(
+            execution.sandboxToken,
+            run.runId,
+          );
+          if (!input) {
+            break;
+          }
+          expect(seen.has(input.eventId)).toBeFalsy();
+          seen.add(input.eventId);
+          await runs.declareSteeredInput(
+            execution.sandboxToken,
+            run.runId,
+            input.eventId,
+          );
+        }
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId: run.runId, exitCode: 0, completion: {} },
           { authorization: "Bearer " + execution.sandboxToken },
@@ -319,28 +341,32 @@ export function createWorkspaceToolsFixture(
       options?: { verifyReplay: true },
     ) => {
       const query = { threadId: run.threadId, requestId };
-      const form = await accept(api.toolForm({ headers, query }), [200]);
-      if (!("token" in form.body)) {
-        throw new Error("Expected an unanswered tool request");
-      }
-      const body = {
-        ...query,
-        token: form.body.token,
-        grant: form.body.payload.grant,
-        answer: { action: "accept" as const, content },
-      };
-      const saved = await accept(api.answerToolForm({ headers, body }), [200]);
-      expect(saved.body.refused).toBe(content.approval_choice === "DENY_ONCE");
-      if (options?.verifyReplay) {
-        await accept(api.answerToolForm({ headers, body }), [404]);
-        // A lost reply or an interrupted Chat callback must not require a new answer.
-        const reopened = await accept(api.toolForm({ headers, query }), [200]);
-        expect(reopened.body).toStrictEqual({
-          payload: form.body.payload,
-          callback: saved.body,
+      const form = await accept(
+        toolConfirmation(context, headers, query.requestId),
+        [200],
+      );
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const token = form.body.token;
+      const submit = () => {
+        return actions.decide({
+          headers,
+          params: { actionId: uuidv5("mcp.elicitation", requestId) },
+          body: {
+            choice: "respond",
+            token,
+            answer: { action: "accept", content },
+          },
         });
+      };
+      const saved = await accept(submit(), [200]);
+      const refused = content.approval_choice === "DENY_ONCE";
+      expect(saved.body.status).toBe(refused ? "denied" : "approved");
+      if (options?.verifyReplay) {
+        expect((await accept(submit(), [200])).body).toStrictEqual(saved.body);
       }
-      return saved.body;
+      await accept(toolConfirmation(context, headers, requestId), [404]);
     };
     const resume = (requestId: string) => {
       return api.tools({

@@ -55,7 +55,11 @@ const directoryKeys = {
   workflows: workflowDirectoryKeys,
 } as const;
 
-export function legacyDirectoryParams(path: string, params: URLSearchParams) {
+export function legacyDirectoryParams(
+  path: string,
+  params: URLSearchParams,
+  asSkills: boolean,
+) {
   // The router also matches directory bookmarks with a trailing slash.
   const section = directorySection(path.replace(/\/$/, ""), params);
   if (!section) {
@@ -63,7 +67,7 @@ export function legacyDirectoryParams(path: string, params: URLSearchParams) {
   }
   // Do not carry another section's sb_* values or turn a stray prompt into
   // a prepared chat when resolving a bookmark.
-  const next = sectionParams(section);
+  const next = sectionParams(section, asSkills);
   const keys: Readonly<Record<string, string>> = directoryKeys[section];
   for (const [key, value] of params) {
     if (key.startsWith("pnl_") || key === "settings") {

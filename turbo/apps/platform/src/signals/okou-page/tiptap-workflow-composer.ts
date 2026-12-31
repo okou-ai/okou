@@ -1,4 +1,8 @@
 import {
+  createLocalAgentMentionNode,
+  type LocalAgentChip,
+} from "./composer-local-agent-mention-node.ts";
+import {
   createSocialImageChip,
   socialImageFromNode,
   type SocialImageChip,
@@ -100,6 +104,7 @@ import {
 } from "./workflow-composer-domain.ts";
 import {
   ARTIFACT_MENTION_NODE_NAME,
+  LOCAL_AGENT_MENTION_NODE_NAME,
   DEVICE_MENTION_NODE_NAME,
   PROJECT_MENTION_NODE_NAME,
   WORKSPACE_FILE_MENTION_NODE_NAME,
@@ -251,6 +256,7 @@ export interface WorkflowComposerSignals {
   readonly hasInput$: Computed<boolean>;
   readonly hasTemplateAttachment$: Computed<boolean>;
   readonly socialChips$: Computed<readonly SocialImageChip[]>;
+  readonly agentChips$: Computed<readonly LocalAgentChip[]>;
   readonly deviceChips$: Computed<readonly DeviceChip[]>;
   readonly templateRequests$: Computed<readonly GenerationTemplateRequest[]>;
   readonly activeSlashRange$: Computed<SlashWorkflowRange | null>;
@@ -1426,6 +1432,9 @@ function composerLeafText(node: ProseMirrorNode): string {
   if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
     return artifactMentionText(node);
   }
+  if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
+    return "@Agent";
+  }
   if (node.type.name === DEVICE_MENTION_NODE_NAME) {
     return `@${String(node.attrs.nameSnapshot)}`;
   }
@@ -1731,6 +1740,7 @@ function workflowHighlightStorage(editor: Editor): WorkflowHighlightStorage {
 
 interface WorkflowComposerRuntime {
   trackSocial(chip: SocialImageChip, mounted: boolean): void;
+  trackAgent(chip: LocalAgentChip, mounted: boolean): void;
   trackDevice(chip: DeviceChip, mounted: boolean): void;
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
@@ -1908,6 +1918,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createFeedbackItemNode(runtime),
       createComposerArtifactMentionNode(),
       createComposerProjectMentionNode(),
+      createLocalAgentMentionNode(runtime),
       createDeviceMentionNode(runtime),
       createWorkspaceFileMentionNode(),
       createWorkspaceSkillMentionNode(),
@@ -2345,6 +2356,7 @@ function createSuggestionMenuRefs(
 
 interface MountEditorOptions {
   socialChips$: State<readonly SocialImageChip[]>;
+  agentChips$: State<readonly LocalAgentChip[]>;
   deviceChips$: State<readonly DeviceChip[]>;
   editor: Editor;
   draft: DraftSignals;
@@ -2466,6 +2478,7 @@ function createMountNodeViews({
   draft,
   feedback,
   runtime,
+  agentChips$,
   deviceChips$,
   socialChips$,
 }: MountEditorOptions) {
@@ -2473,6 +2486,15 @@ function createMountNodeViews({
   return command(({ set }) => {
     runtime.trackSocial = (chip, mounted) => {
       set(socialChips$, (list) => {
+        return mounted
+          ? [...list, chip]
+          : list.filter((item) => {
+              return item !== chip;
+            });
+      });
+    };
+    runtime.trackAgent = (chip, mounted) => {
+      set(agentChips$, (list) => {
         return mounted
           ? [...list, chip]
           : list.filter((item) => {
@@ -2752,6 +2774,45 @@ function createClearSlashRangeCommand(
   });
 }
 
+function suggestionNode(row: ComposerChatThreadSuggestion): JSONContent {
+  switch (row.kind) {
+    case "local_agent": {
+      return {
+        type: LOCAL_AGENT_MENTION_NODE_NAME,
+        attrs: { connectionId: row.connectionId, instanceId: row.instanceId },
+      };
+    }
+    case "remote_device": {
+      return {
+        type: DEVICE_MENTION_NODE_NAME,
+        attrs: { deviceId: row.id, nameSnapshot: row.title },
+      };
+    }
+    case "workspace_file": {
+      return {
+        type: WORKSPACE_FILE_MENTION_NODE_NAME,
+        attrs: {
+          workspaceId: row.workspaceId,
+          path: row.path,
+          entryKind: row.entryKind,
+        },
+      };
+    }
+    case "artifact": {
+      return {
+        type: ARTIFACT_MENTION_NODE_NAME,
+        attrs: { artifactId: row.id, title: row.title },
+      };
+    }
+    case undefined: {
+      return {
+        type: CHAT_THREAD_MENTION_NODE_NAME,
+        attrs: { threadId: row.id, title: row.title },
+      };
+    }
+  }
+}
+
 function createInsertChatThreadCommand(
   editor: Editor,
   activeRange$: Computed<ChatThreadSuggestionRange | null>,
@@ -2767,31 +2828,7 @@ function createInsertChatThreadCommand(
     }
     const head = editor.state.selection.head;
     const from = head - (range.end - range.start);
-    const content: JSONContent[] = [
-      chatThread.kind === "remote_device"
-        ? {
-            type: DEVICE_MENTION_NODE_NAME,
-            attrs: { deviceId: chatThread.id, nameSnapshot: chatThread.title },
-          }
-        : chatThread.kind === "workspace_file"
-          ? {
-              type: WORKSPACE_FILE_MENTION_NODE_NAME,
-              attrs: {
-                workspaceId: chatThread.workspaceId,
-                path: chatThread.path,
-                entryKind: chatThread.entryKind,
-              },
-            }
-          : chatThread.kind === "artifact"
-            ? {
-                type: ARTIFACT_MENTION_NODE_NAME,
-                attrs: { artifactId: chatThread.id, title: chatThread.title },
-              }
-            : {
-                type: CHAT_THREAD_MENTION_NODE_NAME,
-                attrs: { threadId: chatThread.id, title: chatThread.title },
-              },
-    ];
+    const content: JSONContent[] = [suggestionNode(chatThread)];
     if (!textblock.value.slice(range.end).startsWith(" ")) {
       content.push({ type: "text", text: " " });
     }
@@ -3055,6 +3092,7 @@ function createInsertUserMessageCommand(editor: Editor, draft: DraftSignals) {
         part.type === "chat_thread" ||
         part.type === "artifact" ||
         part.type === "workspace_file" ||
+        part.type === "local_agent" ||
         part.type === "workspace_skill" ||
         part.type === "feedback" ||
         part.type === "template"
@@ -3113,6 +3151,7 @@ function createWorkflowComposerRuntime(
   return {
     trackSocial() {},
     trackDevice() {},
+    trackAgent() {},
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
     slashQueryChange(): void {},
@@ -3410,12 +3449,16 @@ function createHasInput(
 }
 
 function referenceChips(
+  agentChips$: State<readonly LocalAgentChip[]>,
   socialChips$: State<readonly SocialImageChip[]>,
   deviceChips$: State<readonly DeviceChip[]>,
 ) {
   return {
     socialChips$: computed((get) => {
       return get(socialChips$);
+    }),
+    agentChips$: computed((get) => {
+      return get(agentChips$);
     }),
     deviceChips$: computed((get) => {
       return get(deviceChips$);
@@ -3517,9 +3560,11 @@ export function createWorkflowComposerSignals(
     editor.commands.focus("end");
   });
   const socialChips$ = state<readonly SocialImageChip[]>([]);
+  const agentChips$ = state<readonly LocalAgentChip[]>([]);
   const deviceChips$ = state<readonly DeviceChip[]>([]);
   const setContainerRef$ = createMountEditorCommand({
     socialChips$,
+    agentChips$,
     deviceChips$,
     editor,
     draft,
@@ -3556,7 +3601,7 @@ export function createWorkflowComposerSignals(
     focus$,
     hasInput$: createHasInput(editor, draft, feedback, deviceChips$),
     hasTemplateAttachment$: templates.legacy.active$,
-    ...referenceChips(socialChips$, deviceChips$),
+    ...referenceChips(agentChips$, socialChips$, deviceChips$),
     templateRequests$: templates.selection.requests$,
     activeSlashRange$,
     activeChatThreadSuggestionRange$,

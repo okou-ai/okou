@@ -157,7 +157,7 @@ internal fun WorkspaceHubStandalone(
             if (changed) {
                 artifactReturnFocus.cancel()
                 artifactPosition.requestScrollToItem(0)
-                artifacts?.query(artifactsQuery, debounce = artifactsQuery.keyword.isNotEmpty())
+                artifacts?.query(artifactsQuery)
             }
         }
     }
@@ -269,7 +269,7 @@ internal fun WorkspaceHubStandalone(
             previousArtifactQuery = it
             artifactPage.filter = it.filter
             if (searchState.keyword != it.keyword) searchState.restoreQuery(it.keyword)
-            artifacts?.query(it, debounce = false)
+            artifacts?.query(it)
         }
         artifactReturnFocus.returningFrom(
             current,
@@ -517,7 +517,7 @@ internal fun WorkspaceHubStandalone(
                             artifactPage.filter = next
                             artifactReturnFocus.cancel()
                             artifactPosition.requestScrollToItem(0)
-                            artifacts?.query(Query(next, searchState.keyword), debounce = false)
+                            artifacts?.query(Query(next, searchState.keyword))
                         }
                     },
                     onSelectArtifactItem = { item, visit ->

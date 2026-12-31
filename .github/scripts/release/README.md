@@ -9,6 +9,7 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | Immutable App asset publication                | `publish-okou-app-assets.sh`                 |
 | Shared development R2 cache credentials        | `r2-cache-credentials.sh`                    |
 | Release PR refresh readiness check             | `check-release-refresh-ready.sh`             |
+| Deployment inputs for a release commit         | `resolve-release-inputs.py`                  |
 | Release PR gates                               | `pass-release-pr-ci-gates.sh`                |
 | Google Play internal testing release           | `upload-android-play.py`                     |
 | Browser extension publication                  | `publish-browser-extension.mjs`              |
@@ -37,6 +38,19 @@ or moving tools does not publish a release. Follow the
 [GitHub scripts standard](../../../docs/github-scripts.md) and
 [deployment compatibility](../../../docs/deployment-compatibility.md).
 
+## Retrying a partial release
+
+Use **Re-run failed jobs** on the original release workflow. The creation
+action reports only releases it created in that attempt. After creation
+succeeds, a separate read-only job compares the release commit's manifest
+with its first parent. It verifies every changed component's published
+GitHub release and tag commit before enabling deployment. Desktop promotion
+creates the additional `okou-desktop` distribution release later.
+
+If verification fails, check the reported tag and commit. Re-running failed
+jobs preserves the successful creation job's outputs even after the PR is
+tagged. A new run with no pending release PR has no creation result to reuse.
+
 ## Production rollback
 
 The [production floor](../../rollback-floors/production) is the commit of
@@ -53,3 +67,11 @@ the target's reader source with this revision. A new component-specific
 compatibility gate may still be needed between shared releases. The
 [Registry publication check](verify-registry-publisher-cutover.sh) has its
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
+
+The [UserArtifact API requirement](../../rollback-floors/user-artifact-api)
+applies only to the API target. Web and Android request a favorites checkpoint
+alongside the personal directory. They require API 3.142.0 or later, starting
+with [#61763](https://github.com/okou-ai/okou/pull/61763). Earlier writers
+capture favorite changes but cannot serve the requested replay. Keep the
+older list and status endpoints available for installed clients and the CLI.
+Retire this check once the shared floor includes the required API.

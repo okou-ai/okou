@@ -140,18 +140,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
     ): Response<ChatThreadMetadata>
 
-    @POST("/api/wallet/connect/status")
-    suspend fun `walletConnectStatus`(
-        @Header("Authorization") token: String,
-        @Body body: WalletConnectStatusRequest,
-    ): Response<WalletConnectStatus>
-
-    @POST("/api/wallet/spend/status")
-    suspend fun `walletSpendStatus`(
-        @Header("Authorization") token: String,
-        @Body body: WalletSpendStatusRequest,
-    ): Response<WalletSpendStatus>
-
     @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
 
     @POST("/api/chat-threads")
@@ -186,6 +174,20 @@ interface CanonicalApi {
         @Path("threadId") `pathThreadId`: String,
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
+
+    @GET("/api/chat/actions/{actionId}")
+    suspend fun `getChatAction`(
+        @Header("Authorization") token: String,
+        @Path("actionId") `pathActionId`: String,
+        @Query("details") `queryDetails`: String? = null,
+    ): Response<ChatActionView>
+
+    @POST("/api/chat/actions/{actionId}/decision")
+    suspend fun `decideChatAction`(
+        @Header("Authorization") token: String,
+        @Path("actionId") `pathActionId`: String,
+        @Body body: ChatActionDecision,
+    ): Response<JsonObject>
 
     @GET("/api/org/members")
     suspend fun `orgMembersWire`(

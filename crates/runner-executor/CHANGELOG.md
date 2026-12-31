@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.39.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.14...runner-executor-v0.39.15) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** skip real subscription requests for mock codex ([#61716](https://github.com/okou-ai/okou/issues/61716)) ([33d385f](https://github.com/okou-ai/okou/commit/33d385fd7d51514c9c2e648e326c7ef4d54bc4b3))
+
+## [0.39.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.13...runner-executor-v0.39.14) (2026-12-31)
+
+## [0.39.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.12...runner-executor-v0.39.13) (2026-12-30)
+
 ## [0.39.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.11...runner-executor-v0.39.12) (2026-12-30)
 
 

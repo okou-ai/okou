@@ -119,6 +119,48 @@ export default [
     ],
     rules: { "api/no-direct-chat-thread-write": "error" },
   },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    ignores: [
+      "src/migrations/1078_baseline.sql",
+      "src/migrations/1167_private_artifact_absolute_urls.sql",
+      "src/migrations/1185_attachments_are_not_catalog_artifacts.sql",
+      "src/migrations/1425_artifact_thread_catalog.sql",
+      "src/migrations/1483_repair_web_upload_artifact_threads.sql",
+      "src/migrations/1655_backfill_files_and_artifact_access.sql",
+      "src/migrations/1656_normalize_video_and_repoint_file_references.sql",
+      "src/migrations/1795_repair_hosted_edit_source_urls.sql",
+    ],
+    rules: { "api/no-direct-artifact-write": "error" },
+  },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    ignores: [
+      "src/migrations/1501_delete_builtin_connector_local_state.sql",
+      "src/migrations/1515_chat_connector_account_access.sql",
+      "src/migrations/1522_repair_deleted_chat_connector_accounts.sql",
+      "src/migrations/1604_member_run_provenance.sql",
+      "src/migrations/1639_connector_account_external_identity.sql",
+      "src/migrations/1663_member_policy_connector_deletion.sql",
+      "src/migrations/1665_retire_legacy_connector_account_eligibility.sql",
+      "src/migrations/1669_decouple_connector_default_eligibility.sql",
+      "src/migrations/1719_unified_access_audit.sql",
+      "src/migrations/1742_require_connector_deletion_audit.sql",
+      "src/migrations/1828_keep_confirmed_gmail_automation_mailbox.sql",
+    ],
+    rules: { "api/no-direct-connector-write": "error" },
+  },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    ignores: [
+      "src/migrations/1251_computer_use_commands_required_host_timeout.sql",
+      "src/migrations/1369_prepare_computer_use_host_token_retirement.sql",
+      "src/migrations/1641_remote_device_access.sql",
+      "src/migrations/1689_delete_revoked_desktop_hosts.sql",
+      "src/migrations/1826_computer_use_host_kind.sql",
+    ],
+    rules: { "api/no-direct-remote-device-write": "error" },
+  },
   // Public package entry points may aggregate implementation modules.
   {
     files: ["src/schema/*.ts"],

@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { changeThreadActivity } from "../../../mocks/mock-helpers.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
@@ -5,7 +6,6 @@ import {
   customConnector,
   mockSavedConnectorAccounts,
 } from "./connector-page-test-helpers.ts";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId as computer,
@@ -22,7 +22,10 @@ import type {
   LiveRunDiagnostics,
   RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import {
+  mockTunnelNode,
+  type PublicationRejection,
+} from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -904,9 +907,7 @@ test.each(dialFailures)(
 
 async function openStatistics(
   epochs: readonly string[],
-  rejections: readonly (
-    "publication_stale" | "publication_unavailable" | "shutdown"
-  )[],
+  rejections: readonly PublicationRejection[],
   changeRun = false,
 ) {
   const run = crypto.randomUUID();
@@ -958,14 +959,23 @@ test("a stale publication refreshes statistics without another event", async () 
   expect(traffic()).toStrictEqual({ discoveries: 2, hellos: 2, active: 1 });
 });
 
-test.each(["publication_unavailable", "shutdown"] as const)(
-  "later events skip a withdrawn publication after %s until the epoch changes",
+test.each([
+  "publication_unavailable",
+  "shutdown",
+  "publication_withdrawn",
+] as const)(
+  "after %s statistics skip another Run and the retired publication",
   async (reason) => {
     const sentry = context.mocks.sentry();
     setupSentryLogger();
     const network = context.mocks.browser.networkState(true);
-    const { panel, traffic } = await openStatistics(["a", "a", "b"], [reason]);
-    for (const discoveries of [1, 2]) {
+    // The first replacement grant belongs to another Run.
+    const { panel, traffic } = await openStatistics(
+      ["a", "b", "a", "b"],
+      [reason],
+      true,
+    );
+    for (const discoveries of [1, 2, 3]) {
       await waitFor(() => {
         expect(traffic()).toStrictEqual({ discoveries, hellos: 1, active: 0 });
       });
@@ -973,7 +983,7 @@ test.each(["publication_unavailable", "shutdown"] as const)(
       network.changeTo(true);
     }
     await panel.findByText("12.0 t/s");
-    expect(traffic()).toStrictEqual({ discoveries: 3, hellos: 2, active: 1 });
+    expect(traffic()).toStrictEqual({ discoveries: 4, hellos: 2, active: 1 });
     expect(sentry.reports).toStrictEqual([]);
   },
 );
@@ -1362,7 +1372,9 @@ async function openProgress(enabled: boolean) {
   return { panel, send: await stream.promise, update, user, node };
 }
 
-async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
+async function reconnectDiagnosticsAfter(
+  cause: "publication_withdrawn" | "timeout" | "crash",
+) {
   const sentry = context.mocks.sentry();
   initSentry();
   const network = context.mocks.browser.networkState(true);
@@ -1373,17 +1385,17 @@ async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
 
-  if (cause === "withdrawal") {
-    node.withdrawPublication();
-  } else {
+  if (cause === "crash") {
     node.crash();
+  } else {
+    node.closeTransport(cause);
   }
   await panel.findByText("Live updates paused");
   await rail.findByText("Live updates paused");
   expect(rail.getByText("Read source")).toBeInTheDocument();
   expect(panel.queryByText("10.0 t/s")).toBeNull();
   expect(node.activeConnections()).toBe(0);
-  expect(sentry.reports).toHaveLength(cause === "withdrawal" ? 0 : 1);
+  expect(sentry.reports).toHaveLength(cause === "crash" ? 1 : 0);
 
   mockNow(now() + 60_000, context.signal);
   network.changeTo(false);
@@ -1395,10 +1407,13 @@ async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
   return sentry;
 }
 
-test("a withdrawn diagnostics publication pauses live statistics quietly until reconnect", async () => {
-  const sentry = await reconnectDiagnosticsAfter("withdrawal");
-  expect(sentry.reports).toStrictEqual([]);
-});
+test.each(["publication_withdrawn", "timeout"] as const)(
+  "live statistics pause quietly and reconnect after a streaming %s",
+  async (cause) => {
+    const sentry = await reconnectDiagnosticsAfter(cause);
+    expect(sentry.reports).toStrictEqual([]);
+  },
+);
 
 test("a node crash pauses live statistics and reports the lost stream once", async () => {
   const sentry = await reconnectDiagnosticsAfter("crash");
@@ -1518,8 +1533,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [computer, crypto.randomUUID()].map((id) => {
         const displayName = id === computer ? "Build Mac" : "Other Mac";
         return {
@@ -1550,7 +1565,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
           ],
         };
       }),
-    });
+    };
   });
   const service = createChatRunFixtures(context).installRunChat({
     chatEvents: [
@@ -1648,7 +1663,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe(RUN_PATH);
   const params = new URLSearchParams(location.search);
-  expect(params.get("pnl_type")).toBe("dashboard");
+  expect(params.get("pnl_type")).toBe("node");
   expect(params.get("pnl_connectionId")).toBe(computer);
   expect(params.get("pnl_threadId")).toBe(RUN_THREAD_ID);
   service.completeRun();
@@ -1662,8 +1677,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
 test("side chat activity distinguishes an offline computer from a shared device and opens the shared dashboard", async () => {
   const run = crypto.randomUUID();
   const shared = crypto.randomUUID();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [computer, shared].map((id) => {
         const displayName = id === computer ? "Build Mac" : "Studio Mac";
         return {
@@ -1684,7 +1699,7 @@ test("side chat activity distinguishes an offline computer from a shared device 
           ],
         };
       }),
-    });
+    };
   });
   mockLiveDiagnostics(run, {
     panel: { connectors: [], connections: [computer, shared] },

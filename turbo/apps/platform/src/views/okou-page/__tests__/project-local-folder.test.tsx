@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
@@ -6,7 +7,6 @@ import {
   pureBrowserIrohDialer$,
   setPureBrowserIrohDialer$,
 } from "../../../signals/node-tunnel-transport.ts";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   mockChatEventRows,
@@ -58,9 +58,9 @@ function installDesktopDevice(options?: {
       (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
   };
   const kind = options?.kind ?? "desktop";
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+  mockDeviceDirectory(context, () => {
     const { expiresAt } = fileAccess;
-    return respond(200, {
+    return {
       devices: [
         {
           id: DEVICE_ID,
@@ -91,7 +91,7 @@ function installDesktopDevice(options?: {
           ],
         },
       ],
-    });
+    };
   });
   return fileAccess;
 }
@@ -546,8 +546,8 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
   });
   mockChatLifecycle(context, { threadId: thread.id });
   let expiresAt: string | null = null;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: DEVICE_ID,
@@ -572,7 +572,7 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -692,8 +692,8 @@ test("starts a project with a device folder from the new chat picker", async () 
 test.each(["ask", "deny"] as const)(
   "browses project folders when Agent file access is set to %s",
   async (action) => {
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id: DEVICE_ID,
@@ -717,7 +717,7 @@ test.each(["ask", "deny"] as const)(
             ],
           },
         ],
-      });
+      };
     });
     mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
     await projectEditor(context, [], { path: "chat" });
@@ -755,8 +755,8 @@ test.each(["project", "chat"])(
     };
     const thread = chatListThread(905, "Edit site", { projectId: local.id });
     mockChatLifecycle(context, { threadId: thread.id });
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id: DEVICE_ID,
@@ -775,7 +775,7 @@ test.each(["project", "chat"])(
             ],
           },
         ],
-      });
+      };
     });
     context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
       return respond(409, {
@@ -791,8 +791,8 @@ test.each(["project", "chat"])(
     );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
-      findFastControl("tab", "Build Mac · Dashboard", node),
-    ).resolves.toHaveAttribute("aria-selected", "true");
+      findFastControl("button", "Dashboard", node),
+    ).resolves.toBeInTheDocument();
     expect(location.pathname).toBe(path);
   },
 );
@@ -858,7 +858,7 @@ function findPatch(text: string) {
 }
 
 function projectPanel(id: string) {
-  return `?pnl_type=project&pnl_connectionId=${CONNECTION_ID}&pnl_projectId=${id}`;
+  return `?pnl_type=node&pnl_tool=project&pnl_connectionId=${CONNECTION_ID}&pnl_projectId=${id}`;
 }
 
 async function openGitReview(
@@ -945,7 +945,7 @@ test("the project menu lists only folders on this computer and discards the prev
   click(await findFastControl("button", /README.md/u));
   await screen.findByText("Site changes");
   const user = userEvent.setup();
-  const trigger = await findFastControl("tab", "Projects · Website");
+  const trigger = await findFastControl("button", "Website");
   trigger.focus();
   await user.keyboard("{Enter}");
   const menu = await screen.findByRole("menu");
@@ -1254,9 +1254,7 @@ test("a Git link over the artifact library resolves the project binding without 
     connectionId: CONNECTION_ID,
     path: HOME + "/dev/site",
   };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs({ path, query }) {
@@ -1446,6 +1444,7 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
 });
 
 test("a run finishing in an unopened chat refreshes the project panel and summary", async () => {
+  installDesktopDevice();
   showProjectRows();
   const local = {
     ...project("Docs"),
@@ -1513,6 +1512,7 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
 });
 
 test("message sync keeps the selected diff visible until the refreshed patch arrives", async () => {
+  installDesktopDevice();
   showProjectRows();
   const local = {
     ...project("Search"),

@@ -1,3 +1,5 @@
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
+import { PanelTabs } from "./panel-tabs.tsx";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -7,10 +9,8 @@ import type {
 } from "react";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
-import {
-  panelCollapsed$,
-  panelSession$,
-} from "../../signals/chat-page/panel-location.ts";
+import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
+import { panelRouter } from "../../signals/route.ts";
 import {
   useViewSignal,
   ViewLifetime,
@@ -33,6 +33,10 @@ import {
   workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import {
+  WorkspaceSidebarHeader,
+  WorkspaceSidebarToggle,
+} from "./workspace-sidebar.tsx";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
   CHAT_LIST_MAX_WIDTH,
@@ -165,6 +169,8 @@ function LeftResizeSeam() {
   const resizing = useGet(chatListResizing$);
   const handle = useResizeHandle(chatListResizeHandle);
   const hidden = useGet(storedChatListHidden$);
+  const unified = useGet(desktopWorkspaceMode$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   return (
     <ResizeSeam
       {...handle}
@@ -183,7 +189,14 @@ function LeftResizeSeam() {
       // It then spans only that edge's straight run: inset by the sheet's
       // corner radius at both ends, its line and target stop where the
       // corners begin to curve.
-      className="hidden md:block z-1 border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize group-data-[chat-list=collapsed]/workspace-sheet:border-l-0"
+      className={cn(
+        "hidden md:block z-1 group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize",
+        unified && !titlebar
+          ? // Two sheets have a gap instead of a line. The divider rests in
+            // the middle of it and spans the straight run of their edges.
+            "my-(--radius-2xl) -left-1 group-data-[chat-list=collapsed]/workspace-sheet:left-0"
+          : "border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:border-l-0",
+      )}
     />
   );
 }
@@ -206,6 +219,7 @@ function Sidebar({
   const { t } = useTranslation();
   const unified = useGet(desktopWorkspaceMode$);
   const open = useGet(sidebarDrawerOpen$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const setOpen = useSet(setSidebarDrawerOpen$);
   const mobile = useGet(mobileChatViewport$);
   const hidden = useGet(storedChatListHidden$) && !mobile;
@@ -215,6 +229,7 @@ function Sidebar({
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
+          data-workspace-sidebar-drawer=""
           side="left"
           className="gap-0 p-0 [&>[data-slot=sheet-close]]:hidden"
           style={{ width }}
@@ -234,10 +249,27 @@ function Sidebar({
       open={!hidden}
       className={cn(
         "min-h-0 shrink-0",
+        unified && "relative",
         directory ? "flex max-md:flex-1" : "hidden",
         unified && split ? "workspace-wide:flex" : "md:flex",
       )}
     >
+      {/* Keep the toggle outside the moving panes, even mid-transition.
+          On Mac the entire titlebar stays put. */}
+      {titlebar ? (
+        <WorkspaceSidebarHeader pinned hidden={hidden} />
+      ) : unified ? (
+        <WorkspaceSidebarToggle
+          hidden={hidden}
+          className={cn(
+            // The resize seam crosses this target while the sidebar folds.
+            "absolute left-2 top-3 z-2 mac-window:[app-region:no-drag]",
+            // Sharing and other replacement headers omit the reveal controls.
+            hidden &&
+              "hidden group-has-[[data-sidebar-reveal]]/workspace-sheet:inline-flex",
+          )}
+        />
+      ) : null}
       <Collapsible.Panel
         render={(props, state) => {
           return (
@@ -254,6 +286,9 @@ function Sidebar({
         inert={hidden}
         className={cn(
           "flex overflow-hidden w-full md:w-[var(--chat-list-width)] md:data-[starting-style]:w-0 md:data-[ending-style]:w-0",
+          // Keep the full-width list against the moving seam. Base UI resets
+          // justify-content for a frame when reopening mid-transition.
+          titlebar && "flex-row-reverse",
           resizing
             ? "transition-none"
             : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
@@ -296,27 +331,75 @@ interface FrameProps {
 // CSS owns layout, including the first paint. Keep the two breakpoints
 // aligned with threadPanelSplitQuery$ for scroll restoration and selection.
 function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
+  // macOS clips the window. A second set of corners would expose the
+  // workspace background at the edges, especially in full screen.
+  const framed = !titlebar;
+  // Beside the workspace sidebar the conversation is a sheet of its own.
+  const separate = framed && unified;
+  // The canvas spans both panes, so 100vw - 100cqw is the live sidebar width.
+  // Only the leading header needs to clear the Mac buttons as the list folds.
+  const canvas = cn(
+    separate ? "md:rounded-2xl" : framed && SHEET_PANE_CORNERS,
+    titlebar && "@container/workspace",
+  );
+  const frame = cn(canvas, separate && "md:border md:border-border");
+  const panelCorners =
+    framed &&
+    (unified
+      ? "md:rounded-r-2xl md:max-[838px]:rounded-l-2xl"
+      : "md:rounded-2xl xl:rounded-l-none");
   if (!open) {
     return {
-      chat: "md:rounded-r-2xl",
-      panel: "pointer-events-none w-0 flex-none basis-0",
+      frame,
+      chat: canvas,
+      panel: cn(panelCorners, "pointer-events-none w-0 flex-none basis-0"),
     };
   }
-  return unified
-    ? {
-        chat: "hidden min-[838px]:flex min-[838px]:basis-0 md:max-workspace-wide:rounded-l-2xl",
-        panel: cn(
-          "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border",
-          // When the panel replaces the chat, keep its toolbar below the
-          // window buttons. Otherwise only the leading chat needs the inset.
-          titlebar && "[--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
-        ),
-      }
-    : {
-        chat: "hidden xl:flex xl:basis-0",
-        panel:
-          "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border",
-      };
+  return {
+    frame,
+    chat: cn(
+      separate ? "md:rounded-l-2xl" : framed && SHEET_PANE_LEADING_CORNERS,
+      unified
+        ? "hidden min-[838px]:flex min-[838px]:basis-0"
+        : "hidden xl:flex xl:basis-0",
+    ),
+    panel: cn(
+      panelCorners,
+      unified
+        ? "flex-1 basis-0 min-[838px]:w-[var(--chat-thread-sidebar-width)] min-[838px]:flex-none min-[838px]:basis-[var(--chat-thread-sidebar-width)] min-[838px]:border-l min-[838px]:border-border"
+        : "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border",
+      // When the panel replaces the chat, keep its toolbar below the
+      // window buttons. Otherwise only the leading chat needs the inset.
+      titlebar &&
+        "[--mac-controls-overlap:0px] [--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
+    ),
+  };
+}
+
+function PanelContent({
+  panel,
+  showTabs,
+}: {
+  readonly panel: WorkspacePanel;
+  readonly showTabs: boolean;
+}) {
+  const unified = useGet(desktopWorkspaceMode$);
+  if (!unified) {
+    return panel.content;
+  }
+  return (
+    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {panel.content}
+      </div>
+      {showTabs && <PanelTabs />}
+      {showTabs && !panel.fullscreen && (
+        <div className="absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-0.5 border-b border-transparent mac-control:[app-region:no-drag]">
+          <WorkspacePanelToggle pressed />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function SplitPane({
@@ -328,11 +411,12 @@ function SplitPane({
 }: FrameProps) {
   const unified = useGet(desktopWorkspaceMode$);
   const titlebar = useGet(macWorkspaceTitlebar$);
-  const session = useGet(panelSession$);
+  const panelSignal = panelRouter.useSignal();
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
   const visible = panel.open && !collapsed;
   const open = visible && !panel.overlay;
+  const showTabs = unified && open;
   const panes = paneClasses(open, unified, titlebar);
   const { animateEntry = true, fullscreen } = panel;
   const width = useGet(workspacePanelWidth$);
@@ -349,7 +433,7 @@ function SplitPane({
   return (
     <div
       // Keep both canvas paints outside cn() so neither displaces the other.
-      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS} ${unified && open ? "md:max-workspace-wide:rounded-l-2xl" : ""}`}
+      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${panes.frame}`}
       style={style}
     >
       {header}
@@ -359,22 +443,17 @@ function SplitPane({
           !pwaNavigation && Boolean(sidebar) && LEFT_RESIZE_EDGE,
         )}
       >
-        <WorkspaceInset
-          surface="transparent"
-          className={cn(SHEET_PANE_LEADING_CORNERS, panes.chat)}
-        >
+        <WorkspaceInset surface="transparent" className={panes.chat}>
           {children}
         </WorkspaceInset>
         <div
           data-testid="chat-thread-sidebar-pane"
           data-sidebar-layout-owner="panel"
+          tabIndex={showTabs ? -1 : undefined}
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
           className={cn(
             // Stretch every panel across the slot, even when its contents are short.
             "min-h-0 min-w-0 flex-col overflow-hidden",
-            unified
-              ? "md:rounded-r-2xl md:max-[838px]:rounded-l-2xl"
-              : "md:rounded-2xl xl:rounded-l-none",
             collapsed ? "hidden" : "flex",
             pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
             transition,
@@ -384,15 +463,15 @@ function SplitPane({
           inert={collapsed}
           aria-hidden={!open}
         >
-          {session && !panel.overlay && (
-            <ViewLifetime value={session.signal}>
+          {panelSignal && !panel.overlay && (
+            <ViewLifetime value={panelSignal}>
               {open && <span ref={ready} hidden />}
-              {panel.content}
+              <PanelContent panel={panel} showTabs={showTabs} />
             </ViewLifetime>
           )}
         </div>
-        {session && visible && panel.overlay && (
-          <ViewLifetime value={session.signal}>
+        {panelSignal && visible && panel.overlay && (
+          <ViewLifetime value={panelSignal}>
             <span ref={ready} hidden />
             {panel.content}
           </ViewLifetime>
@@ -422,16 +501,21 @@ export function PageFrame(props: FrameProps) {
       data-directory={directory || undefined}
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className={cn(
-        unified && "md:ml-2",
-        // The leading toolbar takes over from the sidebar when it folds or
-        // becomes a drawer. Electron clears this inset in macOS fullscreen.
+        !titlebar && [
+          "md:my-2 md:mr-2",
+          unified ? "md:ml-2" : "md:rounded-2xl md:border md:border-border",
+        ],
+        // Every pane's header lines up with the 48px title bar.
+        titlebar && "[--panel-header-height:3rem]",
+        // A 32px toggle, 4px gap and 64px create menu stay outside the clipped list.
+        // Offset the drag region itself so Electron doesn't swallow their clicks.
         titlebar &&
-          collapsed &&
-          "[--mac-workspace-start:env(titlebar-area-x,0px)]",
+          "[--mac-controls-overlap:max(0.5rem,calc(max(0.75rem,env(titlebar-area-x,0px))+6.25rem+100cqw-100vw))]",
+        // The drawer has no pinned header. Its reveal button needs the native inset.
         titlebar &&
           split &&
-          "max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
-        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
+          "max-workspace-wide:[--mac-controls-overlap:0px] max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
+        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
       )}
     >
       {pwaNavigation && header}

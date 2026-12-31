@@ -123,17 +123,34 @@ function rejectDuplicates<T, K extends keyof T>(
   }
 }
 
-export const browserUserActionInputFieldCreateSchema = object({
+export const browserUserActionGroupedFieldKindSchema = zEnum([
+  "text",
+  "one_time_code",
+]);
+
+const backendNodeId = number().int().positive().safe();
+const inputFieldMetadata = object({
   key: fieldKeySchema,
   label: boundedNonblank(BROWSER_USER_ACTION_MAX_LABEL_LENGTH),
   description: string()
     .trim()
     .max(BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH)
     .optional(),
-  fieldKind: browserUserActionFieldKindSchema,
   required: boolean(),
-  backendNodeId: number().int().positive().safe(),
 }).strict();
+
+export const browserUserActionInputFieldCreateSchema = union([
+  inputFieldMetadata.extend({
+    fieldKind: browserUserActionFieldKindSchema,
+    backendNodeId,
+  }),
+  inputFieldMetadata.extend({
+    fieldKind: browserUserActionGroupedFieldKindSchema,
+    backendNodeIds: array(backendNodeId)
+      .min(2)
+      .max(BROWSER_USER_ACTION_MAX_FIELDS),
+  }),
+]);
 
 const inputCreateSchema = object({
   kind: literal("input"),
@@ -156,13 +173,21 @@ const inputCreateSchema = object({
       "Input field keys must be unique",
       context,
     );
-    rejectDuplicates(
-      value.fields,
-      "fields",
-      "backendNodeId",
-      "Input field backend node IDs must be unique",
-      context,
-    );
+    const ids = value.fields.flatMap((field) => {
+      return "backendNodeIds" in field
+        ? field.backendNodeIds
+        : [field.backendNodeId];
+    });
+    if (
+      ids.length > BROWSER_USER_ACTION_MAX_FIELDS ||
+      new Set(ids).size !== ids.length
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: `Request at most ${BROWSER_USER_ACTION_MAX_FIELDS} distinct controls`,
+        path: ["fields"],
+      });
+    }
   });
 
 export const browserUserActionCreateRequestSchema = inputCreateSchema;

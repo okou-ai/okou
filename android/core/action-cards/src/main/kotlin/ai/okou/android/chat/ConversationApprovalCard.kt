@@ -62,6 +62,7 @@ fun ConversationApprovalCard(
     focusRequester: FocusRequester? = null,
     enabled: Boolean = true,
     onOpen: (() -> Unit)? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
     sheet: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var showsDetails by rememberSavedBoolean()
@@ -83,6 +84,7 @@ fun ConversationApprovalCard(
                 .focusProperties { if (!interactive) canFocus = false },
         showsDisclosure = opens,
         wrapsDetails = wrapsDetails,
+        leadingIcon = leadingIcon,
         onClick =
             if (opens) {
                 {

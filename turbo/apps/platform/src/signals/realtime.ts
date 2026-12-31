@@ -590,7 +590,12 @@ function createSessionOutputSubscriptionChannel(
       }
       entry.callbacks.delete(callback);
       entry.channel.unsubscribe(topic, listener);
-      if (entry.callbacks.size > 0) {
+      // Detaching during attach rejects subscribe() with Ably 90000. Wait for
+      // the next channel state so a returning reader can reuse the attachment.
+      if (entry.callbacks.size === 0 && entry.channel.state === "attaching") {
+        await entry.channel.once();
+      }
+      if (entry.callbacks.size > 0 || entries.get(name) !== entry) {
         return;
       }
       // FAILED channels can be released directly. Ably rejects detach()
@@ -1127,7 +1132,7 @@ const internalSetAblyLoop$ = command(
 );
 
 /** Run existing synchronous invalidation commands for every notification. */
-const internalSetAblyInvalidationLoop$ = command(
+export const waitAblyInvalidationLoopUntil$ = command(
   async (
     { set },
     {
@@ -1188,7 +1193,7 @@ export const setAblyLoop$ = command(
 export const setAblyInvalidationLoop$ = command(
   ({ set }, args: SetAblyInvalidationLoopArgs, signal: AbortSignal): void => {
     detach(
-      set(internalSetAblyInvalidationLoop$, args, signal),
+      set(waitAblyInvalidationLoopUntil$, args, signal),
       Reason.Daemon,
       "ably subscription",
     );

@@ -99,19 +99,6 @@ class RealtimeTokenBridgeTest {
     }
 
     @Test
-    fun walletInvalidationRequiresTheActiveWorkspace() {
-        val json = GsonJsonObject().apply { addProperty("orgId", "workspace") }
-        for (data in listOf("""{"orgId":"workspace"}""", json)) assertEquals(
-            data.toString(),
-            ChatChanges(wallet = true),
-            walletChange(data, "workspace"),
-        )
-        assertNull(walletChange("""{"orgId":"other"}""", "workspace"))
-        assertNull(walletChange("""{"orgId":1}""", "1"))
-        assertNull(walletChange(null, "workspace"))
-    }
-
-    @Test
     fun browserEventsValidateAndNormalizePayloadThreadIds() {
         val json = GsonJsonObject().apply { addProperty("threadId", threadId.uppercase()) }
         val payload = """{"threadId":"${threadId.uppercase()}","operationId":"ignored"}"""
@@ -168,7 +155,6 @@ class RealtimeTokenBridgeTest {
         topic("connectorPermissionUpdated", ChatChanges(connectorPermissions = true))
         topic("billing:changed", ChatChanges(billing = true))
         topic("runModelsChanged", ChatChanges(runModels = true))
-        topic("bankingAccessChanged", ChatChanges(bankingAccess = true))
         topic("draftChanged:new", ChatChanges(draftTargets = setOf("new")))
         val ids = setOf(threadId)
         topic("draftChanged:$threadId", ChatChanges(draftTargets = ids))
@@ -200,7 +186,6 @@ class RealtimeTokenBridgeTest {
         val first = ChatChanges(browserSessionThreads = setOf(threadId))
         val second = ChatChanges(browserSessionThreads = setOf(otherThreadId))
         assertEquals(setOf(threadId, otherThreadId), (first + second).browserSessionThreads)
-        assertTrue((ChatChanges(bankingAccess = true) + ChatChanges(list = true)).bankingAccess)
         assertTrue((ChatChanges() + checkNotNull(chatChanges("runQueueChanged"))).runQueue)
         assertTrue(
             (ChatChanges() + checkNotNull(chatChanges("presentationTemplatesChanged"))).templates,

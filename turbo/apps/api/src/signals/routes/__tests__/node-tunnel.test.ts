@@ -73,183 +73,6 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it("approves, dials, renews and revokes a device for a standalone agent", async () => {
-    setupOkouRelayEnv();
-    const owner = member();
-    const installationId = randomUUID();
-    const { hostId, v3Channel } = await createComputerUseBddApi(
-      context,
-    ).startComputerUseHost(owner, {
-      installationId,
-      hostName: "Mac",
-      supportedCapabilities: serviceCapabilities(
-        "node.screen.v2",
-        "node.chrome.v2",
-      ),
-      irohTransport: makeIrohTransport(installationId).transport,
-    });
-    serveAblyPresence(context, v3Channel, owner.userId);
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.createAgentSession({ headers, body: { connect: true } }),
-      [404],
-    );
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteAgentSessions]: true,
-      [FeatureSwitchKey.OkouChromeExtension]: true,
-    });
-    const clerk = createRouteMocks(context).clerk;
-    clerk.session(owner.userId, owner.orgId);
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [{ organization: { id: owner.orgId }, role: "org:admin" }],
-      totalCount: 1,
-    });
-    const agent = async (connect: boolean) => {
-      const session = await accept(
-        remoteDevicesApi.createAgentSession({ headers, body: { connect } }),
-        [200],
-      );
-      return { authorization: "Bearer " + session.body.token };
-    };
-    const caller = await agent(true);
-    await accept(
-      remoteDevicesApi.createAgentSession({
-        headers: caller,
-        body: { connect: true },
-      }),
-      [401],
-    );
-    const directory = await accept(
-      remoteDevicesApi.listForAgent({ headers: caller, query: {} }),
-      [200],
-    );
-    expect(directory.body.devices).toMatchObject([
-      { id: hostId, accessAllowed: false },
-    ]);
-    const dial = (renewEndpoint?: string, credential = caller) => {
-      return nodeTunnelApi.connectV3({
-        headers: credential,
-        query: { service: "control", renewEndpoint },
-        body: { connectionId: hostId, services: ["svc:chrome"] },
-      });
-    };
-    await accept(dial(), [403]);
-    const items = JSON.stringify([
-      {
-        deviceId: hostId,
-        service: "control",
-        operations: ["exec", "fs", "desktop", "resources"],
-        reason: "Test the build",
-      },
-    ]);
-    const request = async () => {
-      const actionId = randomUUID();
-      await accept(
-        remoteDevicesApi.requestAccess({
-          headers: caller,
-          body: { actionId, items },
-        }),
-        [204],
-      );
-      return { actionId };
-    };
-    const denied = await request();
-    await accept(
-      remoteDevicesApi.decideAccess({
-        headers,
-        params: denied,
-        body: { action: "deny" },
-      }),
-      [204],
-    );
-    expect(
-      (
-        await accept(
-          remoteDevicesApi.accessRequest({ headers: caller, params: denied }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("denied");
-    const approve = { action: "approve", expiresIn: "1h" } as const;
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params: denied, body: approve }),
-      [404],
-    );
-    const params = await request();
-    const read = await accept(
-      remoteDevicesApi.accessRequest({ headers, params }),
-      [200],
-    );
-    expect(read.body).toStrictEqual({ ...params, items, status: "pending" });
-    const other = { ...member(), orgId: owner.orgId };
-    await updateFeatureSwitchesForUser(context, other, {
-      [FeatureSwitchKey.RemoteAgentSessions]: true,
-    });
-    await accept(remoteDevicesApi.accessRequest({ headers, params }), [404]);
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params, body: approve }),
-      [404],
-    );
-    clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.decideAccess({ headers: caller, params, body: approve }),
-      [401],
-    );
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params, body: approve }),
-      [204],
-    );
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params, body: approve }),
-      [404],
-    );
-    expect(
-      (
-        await accept(
-          remoteDevicesApi.accessRequest({ headers: caller, params }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("approved");
-    await accept(dial(undefined, await agent(false)), [401]);
-    const first = await accept(dial(), [200]);
-    const endpoint = first.body.target.endpointId;
-    const browserSession = (ticket: string) => {
-      return object({ chrome_run: string() }).parse(
-        decodeSegment(ticket.split(".")[1]),
-      ).chrome_run;
-    };
-    const session = browserSession(first.body.ticket);
-    await withMockNowForTest(now() + 601_000, async () => {
-      await accept(dial(endpoint), [401]);
-    });
-    const renewed = await accept(dial(endpoint), [200]);
-    expect(browserSession(renewed.body.ticket)).toBe(session);
-    expect(
-      browserSession(
-        (await accept(dial(undefined, await agent(true)), [200])).body.ticket,
-      ),
-    ).not.toBe(session);
-    await accept(
-      nodeTunnelApi.connectV3({
-        headers: caller,
-        query: { service: "network" },
-        body: { connectionId: hostId, services: ["tcp"] },
-      }),
-      [403],
-    );
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params: { deviceId: hostId },
-        body: { service: "control", action: "deny" },
-      }),
-      [204],
-    );
-    await accept(dial(endpoint), [403]);
-    await accept(dial(), [403]);
-  });
-
   it("limits Chrome discovery to enabled Desktop hosts with a live Control grant, including on renewal", async () => {
     setupOkouRelayEnv();
     const owner = member();
@@ -771,7 +594,7 @@ describe("node tunnel routes", () => {
   });
 
   it.each([true, false])(
-    "gates signed Agent grants on host capability even with the home list off (capable: %s)",
+    "binds a signed Agent request to the authorized terminal even with the home list off (legacy hints: %s)",
     async (capable) => {
       const owner = member();
       const installationId = randomUUID();
@@ -796,8 +619,7 @@ describe("node tunnel routes", () => {
           return item.id === current.hostId;
         });
       expect(host?.supportsTerminal).toBeTruthy();
-      expect(!!host?.supportsAgent).toBe(capable);
-      expect(!!host?.supportsAgentCatalog).toBe(capable);
+      expect(host?.supportsAgent).toBeTruthy();
       const sessionId = randomUUID();
       const authorize = (connectionId: string) => {
         return nodeTunnelApi.authorizeStream({
@@ -808,10 +630,6 @@ describe("node tunnel routes", () => {
       await updateFeatureSwitchesForUser(context, owner, {
         [FeatureSwitchKey.LocalCodingAgents]: false,
       });
-      if (!capable) {
-        await accept(authorize(current.hostId), [409]);
-        return;
-      }
       const grant = await accept(authorize(current.hostId), [200]);
       expect(decodeSegment(grant.body.ticket.split(".")[1])).toMatchObject({
         aud: current.hostId,

@@ -145,6 +145,17 @@ const ALL_CANONICAL_CONNECTOR_VARIANTS = [
     iconDataUrl: null,
     authMode: "automatic",
   },
+  {
+    ...BASE_CONNECTOR,
+    kind: "http",
+    prefixTemplates: ["https://graph.microsoft.com/v1.0/shares/"],
+    authMode: "oauth",
+    oauthConfig: { ...OAUTH_CONFIG_BASE, providerAdapter: "teams" },
+    connected: true,
+    connectedAccountId: "20000000-0000-4000-8000-000000000011",
+    missingRequiredFields: [],
+    configuredFieldKeys: [],
+  },
 ];
 
 function readSchemaFor(name: string) {
@@ -189,6 +200,12 @@ describe("custom connector Kotlin bindings", () => {
         return c.oauthConfig?.providerAdapter === "feishu";
       }),
     ).toHaveLength(2);
+    expect(projected.connectors).toContainEqual(
+      expect.objectContaining({
+        connected: true,
+        oauthConfig: expect.objectContaining({ providerAdapter: "teams" }),
+      }),
+    );
     expect(projected.connectors[1]?.kind).toBe("http");
     expect(projected.connectors[1]).toHaveProperty(
       "updatedAt",

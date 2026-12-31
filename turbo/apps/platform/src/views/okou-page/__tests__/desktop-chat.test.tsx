@@ -1,3 +1,7 @@
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
   readSingleRichClipboardWrite,
   readClipboardItemText,
@@ -88,7 +92,6 @@ test("the Mac window sends the selected workspace to its verified owner", async 
     return Promise.resolve();
   });
   const menu = await switchMenu();
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(false);
   expect(bridge.verify).toHaveBeenCalledWith("taylor", acme.id);
   click(await findFastControl("menuitem", design.name, menu));
   expect(bridge.manageAccount.mock.calls).toStrictEqual([
@@ -101,7 +104,7 @@ test("the Mac window sends the selected workspace to its verified owner", async 
   ).toBeInTheDocument();
 });
 
-test("the Mac workspace sidebar keeps the window buttons in place and switches workspaces from the account menu", async () => {
+test("the Mac workspace sidebar switches workspaces from the account menu after folding and reopening", async () => {
   const bridge = desktop();
   await directory(
     context,
@@ -110,10 +113,11 @@ test("the Mac workspace sidebar keeps the window buttons in place and switches w
     },
     { workspaceMode: true },
   );
-  click(await findFastControl("button", "Hide sidebar"));
-  click(await findFastControl("button", "Show sidebar"));
+  const toggle = await findFastControl("button", "Hide sidebar");
+  click(toggle);
+  const reveal = await findFastControl("button", "Show sidebar");
+  click(reveal);
   const account = await findFastControl("button", "Taylor");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   expect(screen.queryByLabelText("Switch workspace")).toBeNull();
   expect(
     within(account).getByTestId("pending-invitations-badge"),
@@ -143,7 +147,7 @@ test("Sign out from the avatar menu signs out the Mac instead of the embedded se
 
 test("connector recovery asks Desktop to manage the account only on a click", async () => {
   const bridge = desktop();
-  await setupPage({ context, path: "/connectors/oauth/confirm" });
+  await setupPage({ context, path: mockReview(context, null) });
   const button = await findButton("Switch account");
   expect(bridge.manageAccount).not.toHaveBeenCalled();
   click(button);
@@ -226,7 +230,7 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
   );
   await setupPage({
     context,
-    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+    path: mockAuthorization(context, attemptId),
   });
   await screen.findByText("Work GitHub");
   click(await findButton("Reconnect"));
@@ -270,7 +274,7 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
   );
   await setupPage({
     context,
-    path: `/connectors/oauth/confirm?attemptId=${attemptId}`,
+    path: mockAuthorization(context, attemptId),
   });
   click(await findButton("Connect"));
   await screen.findByRole("alert");
@@ -383,8 +387,8 @@ const localId = "b0000000-0000-4000-8000-000000000002";
 
 function computerWindow(initial: Partial<DesktopComputer> = {}) {
   const bridge = macComputer(initial);
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [localId, deviceId].map((id) => {
         const name = id === localId ? "My laptop" : "Build Mac";
         return {
@@ -408,7 +412,7 @@ function computerWindow(initial: Partial<DesktopComputer> = {}) {
           ],
         };
       }),
-    });
+    };
   });
   return bridge;
 }
@@ -486,6 +490,7 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
     }),
   ).toStrictEqual(["Personal", "App", "Workspace"]);
   const app = view.getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
   await expect(
     findFastControl("button", "General", app),
   ).resolves.toHaveAttribute("aria-current", "page");
@@ -713,8 +718,8 @@ test("Computer use offers only workspace durations and targets this Mac's direct
     settings: macSettings(),
   });
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -739,7 +744,7 @@ test("Computer use offers only workspace durations and targets this Mac's direct
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -806,7 +811,9 @@ test("a browser opening a local Mac settings link stays in personal preferences"
   await setupPage({ context, path: "/?settings=this-mac" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");
-  expect(within(settings).queryByRole("group", { name: "App" })).toBeNull();
+  const app = within(settings).getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
+  expect(queryFastControl("button", "General", app)).toBeNull();
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 
@@ -865,15 +872,18 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${localId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${localId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
-  await findFastControl("tab", "Agent", panel);
-  click(await findFastControl("tab", "Terminal", panel));
+  click(await findFastControl("button", "Dashboard", panel));
+  await findFastControl("menuitem", "Local agents");
+  click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
   expect(open).not.toHaveBeenCalled();
-  expect(queryFastControl("tab", "Desktop", panel)).not.toBeInTheDocument();
+  click(await findFastControl("button", "Terminal", panel));
+  expect(queryFastControl("menuitem", "New desktop")).toBeNull();
+  await userEvent.setup().keyboard("{Escape}");
   const before = location.href;
   click(await findFastControl("button", "Open in a new window", panel));
   expect(panel).toBeInTheDocument();
@@ -920,16 +930,18 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${deviceId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
-  await findFastControl("tab", "Agent", panel);
-  click(await findFastControl("tab", "Terminal", panel));
+  click(await findFastControl("button", "Dashboard", panel));
+  await findFastControl("menuitem", "Local agents");
+  click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
-  click(await findFastControl("tab", "Desktop", panel));
+  click(await findFastControl("button", "Terminal", panel));
+  click(await findFastControl("menuitem", "New desktop"));
   await within(panel).findByRole("region", { name: "Desktop" });
-  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("desktop");
+  expect(new URLSearchParams(location.search).get("pnl_tool")).toBe("desktop");
   expect(open).not.toHaveBeenCalled();
   const before = location.href;
   click(await findFastControl("button", "Open in a new window", panel));
@@ -950,7 +962,7 @@ test.each([
     });
     await setupPage({
       context,
-      path: `/computers?scope=remote-control&pnl_type=${type}&pnl_connectionId=${deviceId}`,
+      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_connectionId=${deviceId}`,
     });
     const button = await findFastControl("button", label);
     expect(verifySession).not.toHaveBeenCalled();
@@ -1333,10 +1345,19 @@ test("Mac file sharing opens the existing private access picker without creating
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, { shares: [], invitations: [] });
   });
+  const previewChoices: string[] = [];
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  context.mocks.api(userPreferencesContract.update, ({ body, respond }) => {
+    if (body.imagePreviewMode) {
+      previewChoices.push(body.imagePreviewMode);
+    }
+    return respond(200, defaultPreferences());
+  });
   await setupPage({
     context,
     host: "app.okou.ai",
     path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: true },
   });
   fireEvent.contextMenu(await findNamedLink("chart"));
   expect(show).toHaveBeenCalledWith(
@@ -1346,6 +1367,7 @@ test("Mac file sharing opens the existing private access picker without creating
   await expect(
     screen.findByRole("combobox", { name: "Who can access" }),
   ).resolves.toHaveTextContent("Invited people");
+  expect(previewChoices).toStrictEqual([]);
 });
 
 test("Mac Copy Message uses the same structured payload as the composer", async () => {

@@ -1,7 +1,8 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connected-connectors";
 import {
   CALLBACK_PROMPT_GUIDANCE,
-  connectorSetupAction,
+  connectorSetupLink,
   printConnectorSetup,
   connectorActionCallbackAvailable,
 } from "./action-url";
@@ -125,43 +126,48 @@ export function currentConnectorSearchAction(
     : connectAction(connector);
 }
 
-export function connectorSearchActionLinks(args: {
+export async function connectorSearchActionLinks(args: {
   readonly actions: readonly ConnectorSearchAction[];
   readonly origin: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }) {
-  return args.actions.map((action) => {
-    if (args.callbackPrompt !== undefined && !action.supportsCallback) {
-      throw new Error(
-        "This connector needs an account or access review in Connectors settings, which does not support --callback-prompt.",
-      );
-    }
-    const setup = action.supportsCallback
-      ? connectorSetupAction(
-          args.origin,
-          action.selector,
-          action.connectionId,
-          args.callbackPrompt,
-        )
-      : { url: new URL("/connectors", args.origin).toString() };
-    return {
-      label: action.label,
-      ...setup,
-      supportsCallback: action.supportsCallback,
-    };
-  });
+  return Promise.all(
+    args.actions.map(async (action) => {
+      if (args.callbackPrompt !== undefined && !action.supportsCallback) {
+        throw new Error(
+          "This connector needs an account or access review in Connectors settings, which does not support --callback-prompt.",
+        );
+      }
+      const setup = action.supportsCallback
+        ? await connectorSetupLink(
+            args.origin,
+            action.selector,
+            action.connectionId,
+            args.callbackPrompt,
+            args.approval,
+          )
+        : { url: new URL("/connectors", args.origin).toString() };
+      return {
+        label: action.label,
+        ...setup,
+        supportsCallback: action.supportsCallback,
+      };
+    }),
+  );
 }
 
-export function printConnectorSearchGuidance(args: {
+export async function printConnectorSearchGuidance(args: {
   readonly actions: readonly ConnectorSearchAction[];
   readonly origin: string;
   readonly runBound: boolean;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
-}): void {
+}): Promise<void> {
   if (args.actions.length === 0) {
     return;
   }
-  const links = connectorSearchActionLinks(args);
+  const links = await connectorSearchActionLinks(args);
 
   console.log("");
   console.log("Connection context:");

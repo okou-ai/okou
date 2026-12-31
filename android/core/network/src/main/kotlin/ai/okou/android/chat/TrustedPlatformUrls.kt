@@ -11,12 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 const val ElicitationPath = "/elicitation/"
 const val OptionsPath = "/options/"
 const val BankingAccessPath = "/banking/access"
-const val RemoteBatchPath = "/remote/permissions/batch"
-const val GmailAttachmentFragment = "gmail-attachment"
 val chatThreadPath = Regex("^/chats/([^/]+)/?$")
-
-private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
-private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
 
 data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
     val hasParentTraversal: Boolean
@@ -46,6 +41,17 @@ class PlatformUrlCandidate(
     val trustedUrl = parsed?.takeIf { trustedOrigin && !it.hasParentTraversal }?.url
 }
 
+private val chatActionPath =
+    Regex("/actions/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})")
+
+/** Only canonical links on the configured Web origin can become approvals. */
+fun PlatformUrlCandidate.chatActionId(): String? {
+    val url = trustedUrl ?: return null
+    val id = chatActionPath.matchEntire(url.encodedPath)?.groupValues?.get(1) ?: return null
+    val target = webOrigin.trimEnd('/') + url.encodedPath
+    return id.takeIf { value == url.encodedPath || value == target }
+}
+
 object TrustedPlatformUrls {
     private data class OriginDefaults(
         val webOrigin: String,
@@ -59,6 +65,7 @@ object TrustedPlatformUrls {
 
     val relativePrefixes =
         listOf(
+            "/actions/",
             "/chats/",
             "/connectors/",
             "/mail/drafts/",
@@ -258,21 +265,6 @@ private val relativeUrlHints =
 private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")
 
 fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
-
-fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
-    url.encodedPath.startsWith(DesktopShellAuthorizationPath) ||
-        url.encodedPath.startsWith(ComputerUseAuthorizationPath)
-
-fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
-    val path = url.encodedPath
-    if (path == RemoteBatchPath) return true
-    if (!chatThreadPath.matches(path)) return false
-    val params = url.withFormQuerySpaces().queryParameterNames
-    return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
-}
-
-fun isGmailAttachmentFragment(url: HttpUrl): Boolean =
-    url.encodedFragment == GmailAttachmentFragment
 
 private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
 private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")

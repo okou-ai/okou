@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.TestAuthentication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.isRetired
 import ai.okou.android.expectAfter
 import ai.okou.android.runStep
 import ai.okou.android.testOrganization
@@ -112,13 +113,13 @@ class WorkspacePreparationTest : SessionModelTestFixture() {
                 val replacement = model.readyWorkspace()
                 val lease = checkNotNull(model.workspaceCache)
                 assertTrue(resources.first().closed)
-                assertTrue(oldLease.retired)
+                assertTrue(oldLease.isRetired)
                 assertNotEquals(failed.opening?.identity, replacement.identity)
 
                 runStep { delayed.complete(Unit) }
                 assertSame(replacement, model.uiState.value.ready)
                 assertSame(lease, model.workspaceCache)
-                assertFalse(lease.retired)
+                assertFalse(lease.isRetired)
                 assertFalse(resources.last().closed)
             } finally {
                 delayed.complete(Unit)

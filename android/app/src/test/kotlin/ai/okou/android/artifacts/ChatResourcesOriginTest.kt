@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -18,6 +19,16 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
     private val relations = "/api/chat-threads/$CHAT_PERSONAL/relations"
     private val open = mutableStateOf(true)
     private val origin = "Source conversation"
+
+    private fun resourcesModel(
+        api: ChatListApiFixture,
+        cache: ArtifactCatalogCache? = null,
+    ): ArtifactCatalogModel {
+        runBlocking {
+            api.service.artifacts.refreshDirectory(api.identity.userId, api.identity.workspaceId)
+        }
+        return createModel(api, cache)
+    }
 
     private fun mountResources(
         model: ArtifactCatalogModel,
@@ -56,7 +67,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
     @Test
     fun originStaysHiddenAcrossHeldAndFailedReopenUntilRelatedAccessRecovers() =
         ChatListApiFixture().use { api ->
-            val model = createModel(api)
+            val model = resourcesModel(api)
             val denial = LatchGate()
             api.interceptCommandPath("$relations/communications") {
                 denial.hold(10)
@@ -111,7 +122,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
             val cache = RelatedResourcesTestCache { id, stored ->
                 if (id == CHAT_PERSONAL) loadRelated(stored) else stored
             }
-            val model = createModel(api, cache)
+            val model = resourcesModel(api, cache)
             fun setRelations(children: () -> MockResponse, communications: () -> MockResponse) {
                 api.commandResponse = { request ->
                     when (request.requestUrl?.encodedPath) {
@@ -126,8 +137,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
                     val other =
                         ArtifactQuery(chatThreadId = "10000000-1000-4000-8000-00000000000$index")
                     compose.runOnIdle {
-                        if (index == 0) model.setActive(true, other)
-                        else model.query(other, debounce = false)
+                        if (index == 0) model.setActive(true, other) else model.query(other)
                     }
                     waitMainIdle("evict related cache $index") {
                         val state = model.observeCatalog(other).value.relatedChats
@@ -261,7 +271,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
                 """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Peer","status":"$communication","sentCount":1,"receivedCount":0,"lastMessageAt":"$CHAT_DATE"}]}"""
                     .toJsonResponse()
             }
-            mountResources(createModel(api))
+            mountResources(resourcesModel(api))
             waitMainText("No chat resources yet")
             assertMissing(origin, "Origin", "Child", "Peer")
         }
@@ -273,18 +283,6 @@ private class RelatedResourcesTestCache(
     private val related = ConcurrentHashMap<String, ConfirmedRelatedChats>()
 
     fun peekRelated(threadId: String): ConfirmedRelatedChats? = related[threadId]
-
-    override suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? = null
-
-    override suspend fun saveArtifactCatalog(
-        threadId: String,
-        snapshot: ConfirmedArtifactCatalog,
-        appendedTo: ConfirmedArtifactCatalog?,
-    ) = Unit
-
-    override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
-
-    override suspend fun invalidateArtifactCatalogs(ids: Set<String>) = Unit
 
     override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
         onLoadRelated(threadId, related[threadId])

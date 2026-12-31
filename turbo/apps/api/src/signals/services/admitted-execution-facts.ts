@@ -22,17 +22,17 @@ export interface AdmittedExecutionFacts {
   readonly continueSession: boolean;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.SessionRestore]: boolean;
+    readonly [FeatureSwitchKey.SubscriptionUsageReminder]: boolean;
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.
     readonly agentLiveProgress: boolean;
   };
   readonly nodeAccess: boolean;
   readonly okouToken: string;
-  readonly workspaceMcpOnly?: boolean;
-  readonly driveMcpOnly?: boolean;
-  readonly slidesMcpOnly?: boolean;
-  readonly docsMcpOnly?: boolean;
-  readonly sheetsMcpOnly?: boolean;
+  readonly workflowAsSkills: boolean;
+  readonly workspaceMcpOnly: boolean;
+  readonly calendarMcpOnly?: boolean;
+  readonly contactsMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly realAgentInPreview: boolean | undefined;

@@ -1,7 +1,7 @@
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import type { ArtifactRef } from "./thread-panel.ts";
 import { panelParams } from "./panel-location.ts";
-import { updatePanelParams$ } from "../route.ts";
+import { navigatePanel$ } from "../route.ts";
 import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
 import { command, computed, state } from "ccstate";
 import { EXIT, visit } from "unist-util-visit";
@@ -27,7 +27,7 @@ export function diagramPreview(
   return command(({ set }) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "attachment",
         threadId,

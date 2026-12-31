@@ -1,8 +1,15 @@
+import {
+  workflowDetailRoutes,
+  workflowDetailTab,
+  type WorkflowDetailTab,
+} from "./workflow-detail-route.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { workflowDirectoryKeys } from "../okou-page/workspace-sidebar-mode.ts";
 import {
   newGmailTrigger,
   authorizeGmail$,
   gmailEnableTarget$,
+  closeGmailEnable$,
   selectGmailEnable$,
   type GmailSelection,
 } from "./gmail-trigger.ts";
@@ -15,6 +22,7 @@ import {
   workflowAutomationsContract,
 } from "@okouai/api-contracts/client/workflows";
 import type {
+  GmailTriggerQuery,
   GoogleCalendarAutomationEventConfig,
   GithubPullRequestAction,
   WorkflowDetailResponse,
@@ -33,19 +41,16 @@ import { activeRoute$ } from "../active-route.ts";
 import { locale$ } from "../locale.ts";
 import {
   detachedNavigateTo$,
+  panelSearchParams$,
   pathParams$,
   replacePathSilently$,
   replaceSearchParams$,
   searchParams$,
   sidebarSearchParams$,
   sidebarSection$,
-  replaceSidebarParams$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
-import {
-  isWorkflowDetailRouteKey,
-  ROUTES,
-  type RouteKey,
-} from "../route-paths.ts";
+import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
 import { ensureDraft$ } from "../chat-page/create-chat-thread.ts";
 import {
   reloadWorkflowData$,
@@ -56,11 +61,17 @@ import {
   prepareRecentWorkflowIds$,
   recordRecentWorkflowUse$,
 } from "../okou-page/recent-workflows.ts";
-import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
+import {
+  openSettingsBillingPlansDialog$,
+  settingsActiveSection$,
+} from "../okou-page/settings/settings-dialog.ts";
+import { settingsDialogSessionActive$ } from "../okou-page/settings/settings-dialog-session.ts";
+import {
+  setSettingsSkillsQuery$,
+  settingsSkillsQuery$,
+} from "../okou-page/settings/settings-skills-query.ts";
 
 type WorkflowDetailActionDialog = "copy" | "delete" | null;
-export type WorkflowDetailTab =
-  "automations" | "visualization" | "instructions" | "info";
 export type WorkflowFilter = "all" | "private" | "public";
 export type WorkflowAutomationFilter = "all" | "automated" | "without";
 export type WorkflowSortMode = "next-run" | "alphabetical" | "created";
@@ -144,24 +155,6 @@ export function isGoogleCalendarWorkflowAutomation(
   );
 }
 
-const WORKFLOW_DETAIL_TAB_ROUTES = {
-  automations: ROUTES.workflowDetailAutomations,
-  visualization: ROUTES.workflowDetailVisualization,
-  instructions: ROUTES.workflowDetailInstructions,
-  info: ROUTES.workflowDetailInfo,
-} as const satisfies Record<WorkflowDetailTab, (typeof ROUTES)[RouteKey]>;
-
-function workflowDetailTabFromRoute(route: RouteKey | null): WorkflowDetailTab {
-  const tabs: Readonly<Partial<Record<RouteKey, WorkflowDetailTab>>> = {
-    workflowDetail: "automations",
-    workflowDetailAutomations: "automations",
-    workflowDetailVisualization: "visualization",
-    workflowDetailInstructions: "instructions",
-    workflowDetailInfo: "info",
-  };
-  return (route ? tabs[route] : undefined) ?? "automations";
-}
-
 export type WorkflowCronFrequency =
   "every_day" | "every_weekday" | "every_week" | "every_month" | "custom";
 
@@ -199,10 +192,17 @@ interface WorkflowMetadataPatch {
   readonly description?: string;
 }
 
-/**
- * The workflow uuid for the active detail route, or null elsewhere.
- */
+export const workflowPanelId$ = computed((get) => {
+  const params = get(panelSearchParams$);
+  return get(workspaceModeEnabled$) && params.get("pnl_type") === "skill"
+    ? params.get("pnl_workflowId")
+    : null;
+});
 export const currentWorkflowId$ = computed((get): string | null => {
+  const panel = get(workflowPanelId$);
+  if (panel) {
+    return panel;
+  }
   const route = get(activeRoute$);
   if (!isWorkflowDetailRouteKey(route)) {
     return null;
@@ -270,19 +270,37 @@ export const setWorkflowDemoteConfirmOpen$ = command(
   },
 );
 
-// The legacy page and the sidebar share list behavior. Only the URL owner
-// changes, so editing a workflow filter never replaces a chat's query.
+const pageDirectoryKeys = {
+  q: "q",
+  filter: "filter",
+  automation: "automation",
+  sort: "sort",
+} as const;
+
+// The legacy page, the sidebar and Settings share list behavior. Only the
+// query owner changes, so editing a workflow filter never replaces a chat's
+// query. Settings covers the other two while it shows the list.
 const directoryQuery$ = computed((get) => {
+  if (
+    get(settingsDialogSessionActive$) &&
+    get(settingsActiveSection$) === "skills"
+  ) {
+    return {
+      params: get(settingsSkillsQuery$),
+      keys: pageDirectoryKeys,
+      replace$: setSettingsSkillsQuery$,
+    };
+  }
   if (get(sidebarSection$) === "workflows") {
     return {
       params: get(sidebarSearchParams$),
       keys: workflowDirectoryKeys,
-      replace$: replaceSidebarParams$,
+      replace$: updateSidebarSearchParams$,
     };
   }
   return {
     params: get(searchParams$),
-    keys: { q: "q", filter: "filter", automation: "automation", sort: "sort" },
+    keys: pageDirectoryKeys,
     replace$: replaceSearchParams$,
   };
 });
@@ -443,7 +461,7 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 });
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
-  set(selectGmailEnable$, null);
+  set(closeGmailEnable$, "detail");
   set(internalWorkflowDemoteConfirmOpen$, false);
   set(internalWorkflowAutomationPickerOpen$, false);
   set(internalWorkflowAutomationPickerCategory$, "schedule");
@@ -471,7 +489,11 @@ export const setWorkflowRecapStepsExpanded$ = command(
 );
 
 export const workflowDetailActiveTab$ = computed((get) => {
-  return workflowDetailTabFromRoute(get(activeRoute$));
+  if (get(workflowPanelId$)) {
+    return workflowDetailTab(get(panelSearchParams$).get("pnl_tab"));
+  }
+  const route = get(activeRoute$);
+  return workflowDetailTab(route ? ROUTES[route] : null);
 });
 
 export const setWorkflowDetailActiveTab$ = command(
@@ -480,7 +502,7 @@ export const setWorkflowDetailActiveTab$ = command(
     if (!workflowId) {
       return;
     }
-    set(replacePathSilently$, WORKFLOW_DETAIL_TAB_ROUTES[tab], { workflowId });
+    set(replacePathSilently$, workflowDetailRoutes[tab], { workflowId });
   },
 );
 
@@ -625,7 +647,9 @@ export const patchAutomationFormDraft$ = command(
 
 /** The supplementary file selected in the detail viewer, or null. */
 export const selectedWorkflowFilePath$ = computed((get) => {
-  return get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM);
+  return get(workflowPanelId$)
+    ? get(panelSearchParams$).get("pnl_file")
+    : get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM);
 });
 
 const internalWorkflowFileInput$ = state<HTMLInputElement | null>(null);
@@ -644,7 +668,9 @@ export const showWorkflowFilePicker$ = command(({ get }) => {
 });
 
 export const targetedWorkflowAutomationId$ = computed((get) => {
-  return get(searchParams$).get(WORKFLOW_AUTOMATION_TARGET_PARAM);
+  return get(workflowPanelId$)
+    ? get(panelSearchParams$).get("pnl_automationId")
+    : get(searchParams$).get(WORKFLOW_AUTOMATION_TARGET_PARAM);
 });
 
 export const scrollTargetedWorkflowAutomationIntoViewRef$ = onRef(
@@ -681,8 +707,27 @@ export const reloadWorkflows$ = command(({ set }) => {
   set(reloadWorkflowData$);
 });
 
+// A directory retry should leave a successful sibling list and open detail alone.
+const workflowsRetry$ = state(0);
+const automationsRetry$ = state(0);
+export const retryWorkflowDirectory$ = command(
+  ({ set }, failed: { workflows: boolean; automations: boolean }) => {
+    if (failed.workflows) {
+      set(workflowsRetry$, (version) => {
+        return version + 1;
+      });
+    }
+    if (failed.automations) {
+      set(automationsRetry$, (version) => {
+        return version + 1;
+      });
+    }
+  },
+);
+
 export const allVisibleWorkflows$ = computed(
   async (get): Promise<readonly WorkflowSummary[]> => {
+    get(workflowsRetry$);
     get(workflowReloadVersion$);
     const locale = get(locale$);
     const client = get(apiClient$)(workflowsCollectionContract);
@@ -701,6 +746,7 @@ export const allVisibleWorkflows$ = computed(
 
 export const allWorkflowAutomationEntries$ = computed(
   async (get): Promise<readonly WorkflowAutomationEntry[]> => {
+    get(automationsRetry$);
     get(workflowReloadVersion$);
     const locale = get(locale$);
 
@@ -1017,17 +1063,42 @@ export const saveWorkflowAutomation$ = command(
   },
 );
 
-export const setWorkflowAutomationEnabled$ = command(
+interface AutomationChange {
+  automationId: string;
+  enabled: boolean;
+  selection?: GmailSelection;
+}
+
+const changing$ = state<ReadonlySet<string>>(new Set());
+export const changingAutomations$ = computed((get) => {
+  return get(changing$);
+});
+
+const writeAutomation$ = command(
   async (
-    { get, set },
-    input: {
-      automationId: string;
-      enabled: boolean;
-      selection?: GmailSelection;
-    },
+    { get },
+    input: AutomationChange,
+    query: GmailTriggerQuery | undefined,
     signal: AbortSignal,
   ) => {
     const client = get(apiClient$)(workflowAutomationsContract);
+    const request = input.enabled
+      ? client.enable({
+          params: { id: input.automationId },
+          query,
+          fetchOptions: { signal },
+        })
+      : client.disable({
+          params: { id: input.automationId },
+          fetchOptions: { signal },
+        });
+    return await accept(request, [200, 402], signal);
+  },
+);
+
+// The same automation can be visible in the directory and detail at once.
+export const setWorkflowAutomationEnabled$ = command(
+  async ({ get, set }, input: AutomationChange, signal: AbortSignal) => {
     const target = input.selection ? get(gmailEnableTarget$) : null;
     if (input.selection && target?.automationId !== input.automationId) {
       return;
@@ -1039,17 +1110,24 @@ export const setWorkflowAutomationEnabled$ = command(
     if (query === null || (target && get(gmailEnableTarget$) !== target)) {
       return;
     }
-    const request = input.enabled
-      ? client.enable({
-          params: { id: input.automationId },
-          query,
-          fetchOptions: { signal },
-        })
-      : client.disable({
-          params: { id: input.automationId },
-          fetchOptions: { signal },
+    // Authorizing a mailbox can outlive a dismissed confirmation. Only
+    // lock other surfaces once the current confirmation starts the write.
+    const id = input.automationId;
+    if (get(changing$).has(id)) {
+      return;
+    }
+    set(changing$, (ids) => {
+      return new Set(ids).add(id);
+    });
+    const result = await set(writeAutomation$, input, query, signal).finally(
+      () => {
+        set(changing$, (ids) => {
+          const remaining = new Set(ids);
+          remaining.delete(id);
+          return remaining;
         });
-    const result = await accept(request, [200, 402]);
+      },
+    );
     signal.throwIfAborted();
     if (result.status === 402) {
       if (result.body.error.code === "TEAM_REQUIRED") {

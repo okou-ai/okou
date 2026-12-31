@@ -37,19 +37,28 @@ pub(crate) struct Native<'a> {
     pub labels: ActivityLabels,
 }
 
-static ACTIVE_UPLOADS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static ACTIVE_UPLOADS: Mutex<BTreeSet<uuid::Uuid>> = Mutex::new(BTreeSet::new());
 
-fn active_uploads() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+fn active_uploads() -> std::sync::MutexGuard<'static, BTreeSet<uuid::Uuid>> {
     ACTIVE_UPLOADS.lock().unwrap_or_else(|err| err.into_inner())
 }
 
-pub(crate) fn staging(name: &str) -> bool {
+fn staging_id(name: &str) -> Option<uuid::Uuid> {
     name.strip_prefix(".okou-tmp-")
-        .is_some_and(|id| id.len() == 36 && uuid::Uuid::try_parse(id).is_ok())
+        .filter(|id| id.len() == 36)
+        .and_then(|id| uuid::Uuid::try_parse(id).ok())
+}
+
+pub(crate) fn staging(name: &str) -> bool {
+    staging_id(name).is_some()
+}
+
+fn staging_name_for(id: uuid::Uuid) -> String {
+    format!(".okou-tmp-{id}")
 }
 
 fn staging_name() -> String {
-    format!(".okou-tmp-{}", uuid::Uuid::new_v4())
+    staging_name_for(uuid::Uuid::new_v4())
 }
 
 fn kind(file_type: fs::FileType) -> Kind {
@@ -273,8 +282,8 @@ fn remove_tree(
             if name == "." || name == ".." {
                 continue;
             }
-            if let Some(name) = name.to_str().filter(|n| staging(n)) {
-                return Err(Error::Conflict(if active_uploads().contains(name) {
+            if let Some(id) = name.to_str().and_then(staging_id) {
+                return Err(Error::Conflict(if active_uploads().contains(&id) {
                     Conflict::ActiveUpload
                 } else {
                     Conflict::StagingConflict
@@ -548,15 +557,55 @@ impl Reader for LocalFile {
 // writable until its last stage has been published or unlinked.
 pub(super) struct WriteDirectory {
     pub handle: fs::File,
+    dev: u64,
+    ino: u64,
     pending_mode: Option<Mode>,
 }
 
 impl WriteDirectory {
+    fn from_handle(handle: fs::File, pending_mode: Option<Mode>) -> io::Result<Self> {
+        let meta = rustix::fs::fstat(&handle)?;
+        Ok(Self {
+            handle,
+            dev: meta.st_dev as _,
+            ino: meta.st_ino as _,
+            pending_mode,
+        })
+    }
+
     pub fn pin(path: &Path) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self {
-            handle: pin_destination(path)?,
+        Ok(Arc::new(Self::from_handle(pin_destination(path)?, None)?))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn dev(&self) -> u64 {
+        self.dev
+    }
+
+    pub fn open_existing_child(&self, name: &OsStr) -> Result<Option<(Self, Stat)>> {
+        use rustix::{
+            fs::{OFlags, fstat, openat},
+            io::Errno,
+        };
+        let handle = match openat(
+            &self.handle,
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        ) {
+            Ok(fd) => fs::File::from(fd),
+            Err(Errno::NOENT) => return Ok(None),
+            Err(Errno::NOTDIR | Errno::LOOP) => return Err(Error::NotDirectory),
+            Err(err) => return Err(err.into()),
+        };
+        let meta = fstat(&handle)?;
+        let wd = Self {
+            handle,
+            dev: meta.st_dev as _,
+            ino: meta.st_ino as _,
             pending_mode: None,
-        }))
+        };
+        Ok(Some((wd, meta)))
     }
 
     pub fn open_child(&self, name: &OsStr, pending_mode: Option<Mode>) -> Result<Self> {
@@ -567,10 +616,7 @@ impl WriteDirectory {
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
             Mode::empty(),
         )?;
-        Ok(Self {
-            handle: handle.into(),
-            pending_mode,
-        })
+        Ok(Self::from_handle(handle.into(), pending_mode)?)
     }
 
     pub fn create_child(&self, name: &OsStr, mode: Mode) -> Result<Self> {
@@ -622,6 +668,7 @@ impl Drop for WriteDirectory {
 // Create and discard the temporary name in the same directory, even then.
 struct StagedFile {
     directory: Arc<WriteDirectory>,
+    id: uuid::Uuid,
     name: String,
     published: bool,
 }
@@ -630,8 +677,9 @@ impl StagedFile {
     fn create(directory: Arc<WriteDirectory>, mode: Mode) -> io::Result<(Self, fs::File)> {
         use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
-        let name = staging_name();
-        active_uploads().insert(name.clone());
+        let id = uuid::Uuid::new_v4();
+        let name = staging_name_for(id);
+        active_uploads().insert(id);
         let file = openat(
             &directory.handle,
             &name,
@@ -639,11 +687,12 @@ impl StagedFile {
             mode,
         )
         .inspect_err(|_| {
-            active_uploads().remove(&name);
+            active_uploads().remove(&id);
         })?;
         Ok((
             Self {
                 directory,
+                id,
                 name,
                 published: false,
             },
@@ -684,7 +733,7 @@ impl StagedFile {
         check_active(cancelled)?;
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
-        check_parent(target, &self.directory.handle)?;
+        check_parent(target, &self.directory)?;
         // As with PUT replacements, only grant access after syncing the bytes
         // and checking that the destination directory is still current.
         if matches!(mode, WriteMode::Create)
@@ -704,7 +753,7 @@ impl StagedFile {
         Ok(version)
     }
 
-    fn publish_tree(
+    fn publish_tree_synced(
         mut self,
         file: &fs::File,
         target: &Path,
@@ -713,16 +762,8 @@ impl StagedFile {
         creation_mask: Option<Mode>,
         cancelled: &CancellationToken,
     ) -> Result<()> {
-        file.set_modified(attributes.modified)?;
-        // On macOS, File::sync_all() calls F_FULLFSYNC (~3–4 ms/file). Tree waves
-        // flush each staged file to APFS with POSIX fsync before rename and issue
-        // one F_FULLFSYNC per destination volume before acknowledging the commit.
-        #[cfg(target_os = "macos")]
-        rustix::fs::fsync(file)?;
-        #[cfg(not(target_os = "macos"))]
-        file.sync_all()?;
         check_active(cancelled)?;
-        check_parent(target, &self.directory.handle)?;
+        check_parent(target, &self.directory)?;
         if existing.is_none() {
             if let Some(allowed) = creation_mask {
                 rustix::fs::fchmod(file, attributes.mode & allowed)?;
@@ -741,6 +782,26 @@ impl StagedFile {
         Ok(())
     }
 
+    fn publish_tree(
+        self,
+        file: &fs::File,
+        target: &Path,
+        existing: Option<&local::FileVersion>,
+        attributes: FileAttributes,
+        creation_mask: Option<Mode>,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        file.set_modified(attributes.modified)?;
+        // On macOS, File::sync_all() calls F_FULLFSYNC (~3–4 ms/file). Tree waves
+        // flush each staged file to APFS with POSIX fsync before rename and issue
+        // one F_FULLFSYNC per destination volume before acknowledging the commit.
+        #[cfg(target_os = "macos")]
+        rustix::fs::fsync(file)?;
+        #[cfg(not(target_os = "macos"))]
+        file.sync_all()?;
+        self.publish_tree_synced(file, target, existing, attributes, creation_mask, cancelled)
+    }
+
     fn publish_into(
         mut self,
         target_dir: &Arc<WriteDirectory>,
@@ -752,7 +813,7 @@ impl StagedFile {
         file.set_modified(attributes.modified)?;
         file.sync_all()?;
         check_active(cancelled)?;
-        check_parent(target, &target_dir.handle)?;
+        check_parent(target, target_dir)?;
         Self::apply_creation_mode(target_dir, file, attributes.mode)?;
         let name = target
             .file_name()
@@ -777,7 +838,7 @@ impl Drop for StagedFile {
                 rustix::fs::AtFlags::empty(),
             );
         }
-        active_uploads().remove(&self.name);
+        active_uploads().remove(&self.id);
     }
 }
 
@@ -830,12 +891,29 @@ pub(super) fn check_location(current: &fs::Metadata, pinned: &fs::Metadata) -> R
     Ok(())
 }
 
-pub(super) fn check_parent(target: &Path, directory: &fs::File) -> Result<()> {
+pub(super) fn stat_id(meta: &Stat) -> (u64, u64) {
+    (meta.st_dev as _, meta.st_ino as _)
+}
+
+pub(super) fn check_stat_location(current: &Stat, dev: u64, ino: u64) -> Result<()> {
+    if FileType::from_raw_mode(current.st_mode) != FileType::Directory
+        || stat_id(current) != (dev, ino)
+    {
+        return Err(Error::Conflict(Conflict::DirectoryChanged));
+    }
+    Ok(())
+}
+
+pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<()> {
     let parent = target
         .parent()
         .ok_or(Error::BadRequest("Expected a parent"))?;
     // Like pin_parent, resolve parent links but never follow the target itself.
-    check_location(&fs::metadata(parent)?, &directory.metadata()?)
+    let current = rustix::fs::stat(parent)?;
+    if (current.st_dev as u64, current.st_ino as u64) != (directory.dev, directory.ino) {
+        return Err(Error::Conflict(Conflict::DirectoryChanged));
+    }
+    Ok(())
 }
 
 pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
@@ -857,6 +935,7 @@ pub(super) struct Destination {
 }
 
 impl Destination {
+    #[cfg(test)]
     pub async fn inspect(path: PathBuf) -> Result<Self> {
         tokio::task::spawn_blocking(move || {
             let directory = WriteDirectory::pin(&path)?;
@@ -930,7 +1009,7 @@ impl Destination {
         use rustix::io::Errno;
         let dir = &self.directory.handle;
         check_active(cancelled)?;
-        check_parent(&self.path, dir)?;
+        check_parent(&self.path, &self.directory)?;
         let name = self.path.file_name().ok_or(Error::PermissionDenied)?;
         match linkat(&file, "", dir, name, AtFlags::EMPTY_PATH) {
             Ok(()) => Ok(true),
@@ -961,6 +1040,30 @@ impl Destination {
             cancelled,
         )?;
         Ok(())
+    }
+
+    pub(super) fn update_mtime(
+        self,
+        modified: std::time::SystemTime,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        check_active(cancelled)?;
+        check_parent(&self.path, &self.directory)?;
+        let existing = self
+            .existing
+            .as_ref()
+            .map(local::FileVersion::from)
+            .ok_or(Error::BadRequest("Cannot update mtime of a missing file"))?;
+        let leaf = self
+            .path
+            .file_name()
+            .ok_or(Error::BadRequest("Expected a file name"))?;
+        local::update_tree_mtime(
+            self.directory.handle.as_fd(),
+            Path::new(leaf),
+            &existing,
+            modified,
+        )
     }
 
     pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
@@ -1002,17 +1105,55 @@ pub(super) fn probe_creation_mask(
 
 #[cfg(target_os = "macos")]
 pub(super) fn sync_volumes(
-    directories: Vec<Arc<WriteDirectory>>,
+    directories: Vec<fs::File>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
     for dir in directories {
         check_active(cancelled)?;
-        dir.handle.sync_all()?;
+        dir.sync_all()?;
     }
     Ok(())
 }
 
 pub(super) type BufferedFile = (Destination, FileAttributes, Bytes);
+pub(super) type TouchFile = (Destination, std::time::SystemTime);
+
+pub(super) fn touch_group(
+    files: impl ExactSizeIterator<Item = TouchFile>,
+    cancelled: &CancellationToken,
+) -> Result<()> {
+    for (dest, modified) in files {
+        dest.update_mtime(modified, cancelled)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+enum StagedGroupItem {
+    Unnamed {
+        file: fs::File,
+        dest: Destination,
+        attrs: FileAttributes,
+        bytes: Bytes,
+    },
+    Named {
+        // Close the open write descriptor before StagedFile::drop unlinks it.
+        file: fs::File,
+        stage: StagedFile,
+        path: PathBuf,
+        existing: Option<local::FileVersion>,
+        attrs: FileAttributes,
+    },
+}
+
+#[cfg(target_os = "linux")]
+impl StagedGroupItem {
+    fn file(&self) -> &fs::File {
+        match self {
+            Self::Unnamed { file, .. } | Self::Named { file, .. } => file,
+        }
+    }
+}
 
 pub(super) fn publish_group(
     files: impl ExactSizeIterator<Item = BufferedFile>,
@@ -1020,35 +1161,84 @@ pub(super) fn publish_group(
     cancelled: &CancellationToken,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
-    let (mut staged, grouped) = (Vec::with_capacity(files.len()), files.len() > 1);
-    for (dest, attrs, bytes) in files {
-        check_active(cancelled)?;
-        #[cfg(target_os = "linux")]
-        if dest.existing.is_none()
-            && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
-        {
-            if grouped {
-                start_writeback(&file)?;
-            }
-            staged.push((file, dest, attrs, bytes));
-            continue;
-        }
-        dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
-    }
-    #[cfg(target_os = "linux")]
     {
-        // Finish the group's syncs before the links dirty the directory again.
-        for (file, ..) in &staged {
+        let grouped = files.len() > 1;
+        let mut staged = Vec::with_capacity(files.len());
+        for (dest, attrs, bytes) in files {
             check_active(cancelled)?;
-            file.sync_all()?;
+            let item = if dest.existing.is_none()
+                && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
+            {
+                StagedGroupItem::Unnamed {
+                    file,
+                    dest,
+                    attrs,
+                    bytes,
+                }
+            } else {
+                let existing = dest.existing.as_ref().map(local::FileVersion::from);
+                let (stage, mut file) =
+                    StagedFile::create(dest.directory, Mode::RUSR | Mode::WUSR)?;
+                std::io::Write::write_all(&mut file, &bytes)?;
+                file.set_modified(attrs.modified)?;
+                StagedGroupItem::Named {
+                    file,
+                    stage,
+                    path: dest.path,
+                    existing,
+                    attrs,
+                }
+            };
+            if grouped {
+                start_writeback(item.file())?;
+            }
+            staged.push(item);
         }
-        for (file, dest, attrs, bytes) in staged {
-            if !dest.link_unnamed(file, cancelled)? {
-                dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
+        // Finish the group's syncs before links or renames dirty the directories again.
+        for item in &staged {
+            check_active(cancelled)?;
+            item.file().sync_all()?;
+        }
+        for item in staged {
+            match item {
+                StagedGroupItem::Unnamed {
+                    file,
+                    dest,
+                    attrs,
+                    bytes,
+                } => {
+                    if !dest.link_unnamed(file, cancelled)? {
+                        dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
+                    }
+                }
+                StagedGroupItem::Named {
+                    file,
+                    stage,
+                    path,
+                    existing,
+                    attrs,
+                } => {
+                    stage.publish_tree_synced(
+                        &file,
+                        &path,
+                        existing.as_ref(),
+                        attrs,
+                        creation_mask,
+                        cancelled,
+                    )?;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(target_os = "linux"))]
+    {
+        for (dest, attrs, bytes) in files {
+            check_active(cancelled)?;
+            dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
+        }
+        Ok(())
+    }
 }
 
 impl Upload {
@@ -1254,7 +1444,7 @@ mod tests {
             }
             assert_eq!(error.response().status(), status);
         }
-        let stage = upload.stage.name.clone();
+        let stage = upload.stage.id;
         upload.commit().await.unwrap();
         assert!(!active_uploads().contains(&stage));
         assert_eq!(fs::read(work.join("note")).unwrap(), b"new");
@@ -1689,13 +1879,277 @@ mod tests {
         let path = dir.path().join("note");
         let wd = WriteDirectory::pin(&path).unwrap();
         let active = CancellationToken::new();
-        sync_volumes(vec![wd.clone()], &active).unwrap();
+        sync_volumes(vec![wd.handle.try_clone().unwrap()], &active).unwrap();
 
         let cancelled = CancellationToken::new();
         cancelled.cancel();
         assert!(matches!(
-            sync_volumes(vec![wd], &cancelled),
+            sync_volumes(vec![wd.handle.try_clone().unwrap()], &cancelled),
             Err(Error::PermissionDenied)
         ));
+    }
+
+    #[test]
+    fn check_stat_location_rejects_non_directory_even_with_matching_id() {
+        use rustix::fs::{AtFlags, CWD, statat};
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        let link = dir.path().join("link");
+        fs::create_dir(&sub).unwrap();
+        std::os::unix::fs::symlink(&sub, &link).unwrap();
+
+        let dir_stat = statat(CWD, &sub, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (dir_dev, dir_ino) = stat_id(&dir_stat);
+        assert!(check_stat_location(&dir_stat, dir_dev, dir_ino).is_ok());
+
+        let link_stat = statat(CWD, &link, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (link_dev, link_ino) = stat_id(&link_stat);
+        assert!(matches!(
+            check_stat_location(&link_stat, link_dev, link_ino),
+            Err(Error::Conflict(Conflict::DirectoryChanged))
+        ));
+    }
+
+    #[test]
+    fn publish_group_handles_mixed_new_and_existing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing_a = dir.path().join("existing-a");
+        let existing_b = dir.path().join("existing-b");
+        let new_a = dir.path().join("new-a");
+        let new_b = dir.path().join("new-b");
+        fs::write(&existing_a, b"old-a").unwrap();
+        fs::set_permissions(&existing_a, fs::Permissions::from_mode(0o750)).unwrap();
+        fs::write(&existing_b, b"old-b").unwrap();
+        fs::set_permissions(&existing_b, fs::Permissions::from_mode(0o640)).unwrap();
+
+        let wd = WriteDirectory::pin(&existing_a).unwrap();
+        let cancelled = CancellationToken::new();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_100);
+        let batch = vec![
+            (
+                Destination::inspect_in(existing_a.clone(), wd.clone()).unwrap(),
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"updated-a"),
+            ),
+            (
+                Destination::inspect_in(new_a.clone(), wd.clone()).unwrap(),
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"created-a"),
+            ),
+            (
+                Destination::inspect_in(existing_b.clone(), wd.clone()).unwrap(),
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o600),
+                },
+                Bytes::from_static(b"updated-b"),
+            ),
+            (
+                Destination::inspect_in(new_b.clone(), wd).unwrap(),
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o755),
+                },
+                Bytes::from_static(b"created-b"),
+            ),
+        ];
+        publish_group(batch.into_iter(), None, &cancelled).unwrap();
+
+        assert_eq!(fs::read(&existing_a).unwrap(), b"updated-a");
+        assert_eq!(existing_a.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(fs::read(&existing_b).unwrap(), b"updated-b");
+        assert_eq!(existing_b.metadata().unwrap().mode() & 0o777, 0o640);
+        assert_eq!(fs::read(&new_a).unwrap(), b"created-a");
+        assert_eq!(fs::read(&new_b).unwrap(), b"created-b");
+        assert_eq!(existing_a.metadata().unwrap().modified().unwrap(), modified);
+        assert_eq!(new_a.metadata().unwrap().modified().unwrap(), modified);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn publish_group_cleans_up_unpublished_stages_on_mid_group_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("batch");
+        fs::create_dir(&sub).unwrap();
+        let first = sub.join("01-first");
+        let stale = sub.join("02-stale");
+        let readonly = sub.join("03-readonly");
+        let trailing = sub.join("04-trailing");
+        fs::write(&first, b"v1-first").unwrap();
+        fs::write(&stale, b"v1-stale").unwrap();
+        fs::write(&readonly, b"v1-ro").unwrap();
+        fs::set_permissions(&readonly, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::write(&trailing, b"v1-trailing").unwrap();
+
+        let wd = WriteDirectory::pin(&first).unwrap();
+        let cancelled = CancellationToken::new();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_200);
+        let d_first = Destination::inspect_in(first.clone(), wd.clone()).unwrap();
+        let d_stale = Destination::inspect_in(stale.clone(), wd.clone()).unwrap();
+        let d_trailing = Destination::inspect_in(trailing.clone(), wd.clone()).unwrap();
+
+        // Mutate `stale` after inspection so Phase 3 rejects it with VersionMismatch.
+        fs::write(&stale, b"competing-writer").unwrap();
+        let err = publish_group(
+            vec![
+                (
+                    d_first,
+                    FileAttributes {
+                        modified,
+                        mode: Mode::from_raw_mode(0o644),
+                    },
+                    Bytes::from_static(b"v2-first"),
+                ),
+                (
+                    d_stale,
+                    FileAttributes {
+                        modified,
+                        mode: Mode::from_raw_mode(0o644),
+                    },
+                    Bytes::from_static(b"v2-stale"),
+                ),
+                (
+                    d_trailing,
+                    FileAttributes {
+                        modified,
+                        mode: Mode::from_raw_mode(0o644),
+                    },
+                    Bytes::from_static(b"v2-trailing"),
+                ),
+            ]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::PreconditionFailed(Conflict::VersionMismatch)
+        ));
+        assert_eq!(fs::read(&stale).unwrap(), b"competing-writer");
+        assert_eq!(fs::read(&trailing).unwrap(), b"v1-trailing");
+        assert_eq!(fs::read_dir(&sub).unwrap().count(), 4);
+
+        // Read-only existing target must also be rejected cleanly without leaking stages.
+        let d_ro = Destination::inspect_in(readonly.clone(), wd.clone()).unwrap();
+        let d_trailing_2 = Destination::inspect_in(trailing.clone(), wd).unwrap();
+        let err = publish_group(
+            vec![
+                (
+                    d_ro,
+                    FileAttributes {
+                        modified,
+                        mode: Mode::from_raw_mode(0o644),
+                    },
+                    Bytes::from_static(b"v2-ro"),
+                ),
+                (
+                    d_trailing_2,
+                    FileAttributes {
+                        modified,
+                        mode: Mode::from_raw_mode(0o644),
+                    },
+                    Bytes::from_static(b"v3-trailing"),
+                ),
+            ]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::PermissionDenied));
+        assert_eq!(fs::read(&readonly).unwrap(), b"v1-ro");
+        assert_eq!(fs::read(&trailing).unwrap(), b"v1-trailing");
+        assert_eq!(fs::read_dir(&sub).unwrap().count(), 4);
+
+        // Restore mode and confirm remove_tree sees no lingering or active staging files.
+        fs::set_permissions(&readonly, fs::Permissions::from_mode(0o600)).unwrap();
+        remove_tree(&sub, None, &cancelled, || {}).unwrap();
+        assert!(!sub.exists());
+    }
+
+    #[test]
+    fn publish_group_honors_cancellation_without_partial_writes_or_leaked_stages() {
+        struct CancelAfterFirst {
+            items: std::vec::IntoIter<BufferedFile>,
+            cancelled: CancellationToken,
+            yielded: usize,
+        }
+
+        impl Iterator for CancelAfterFirst {
+            type Item = BufferedFile;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                if self.yielded == 1 {
+                    self.cancelled.cancel();
+                }
+                self.yielded += 1;
+                self.items.next()
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                self.items.size_hint()
+            }
+        }
+
+        impl ExactSizeIterator for CancelAfterFirst {}
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("cancel");
+        fs::create_dir(&sub).unwrap();
+        let existing = sub.join("existing");
+        let fresh = sub.join("fresh");
+        fs::write(&existing, b"keep-me").unwrap();
+        fs::set_permissions(&existing, fs::Permissions::from_mode(0o750)).unwrap();
+        let wd = WriteDirectory::pin(&existing).unwrap();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_300);
+
+        let cancelled = CancellationToken::new();
+        let items = vec![
+            (
+                Destination::inspect_in(existing.clone(), wd.clone()).unwrap(),
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"should-not-publish"),
+            ),
+            (
+                Destination::inspect_in(fresh.clone(), wd).unwrap(),
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"should-not-create"),
+            ),
+        ];
+        // Cancels after item 0 is staged into a StagedFile on Linux, exercising
+        // mid-group cancellation cleanup before Phase 2/3 publish.
+        let err = publish_group(
+            CancelAfterFirst {
+                items: items.into_iter(),
+                cancelled: cancelled.clone(),
+                yielded: 0,
+            },
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::PermissionDenied));
+        #[cfg(target_os = "linux")]
+        assert_eq!(fs::read(&existing).unwrap(), b"keep-me");
+        assert_eq!(existing.metadata().unwrap().mode() & 0o777, 0o750);
+        assert!(!fresh.exists());
+        assert_eq!(fs::read_dir(&sub).unwrap().count(), 1);
+        let active = CancellationToken::new();
+        remove_tree(&sub, None, &active, || {}).unwrap();
+        assert!(!sub.exists());
     }
 }

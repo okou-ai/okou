@@ -4,32 +4,38 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
 import ai.okou.android.designsystem.components.identity.okouAvatarInitial
+import android.util.LruCache
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
-import coil3.compose.rememberAsyncImagePainter
+import coil3.compose.asPainter
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.size.Precision
+import coil3.size.Scale
+import java.lang.ref.WeakReference
 import java.security.MessageDigest
 import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal const val MAX_CUSTOM_CONNECTOR_ICON_BYTES = 131_072
 private const val MAX_CUSTOM_CONNECTOR_ICON_BASE64_CHARS =
@@ -94,7 +100,7 @@ internal fun customConnectorMonogram(displayName: String): String =
         ?: okouAvatarInitial(displayName)
         ?: "?"
 
-private fun customConnectorIconCacheKey(bytes: ByteArray): String {
+private fun customConnectorIconCacheKey(bytes: ByteArray, edge: Int): MemoryCache.Key {
     val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
     val hex = StringBuilder(digest.size * 2)
     for (byte in digest) {
@@ -102,7 +108,47 @@ private fun customConnectorIconCacheKey(bytes: ByteArray): String {
         hex.append("0123456789abcdef"[value ushr 4])
         hex.append("0123456789abcdef"[value and 0x0F])
     }
-    return "custom-connector-icon:$hex"
+    return MemoryCache.Key("custom-connector-icon:$hex:$edge")
+}
+
+// A remounted row can draw a Coil hit immediately without hashing the data URL on main.
+// Keep neither the source payload nor a second copy of the image alive.
+private class RecentIcon(val source: WeakReference<String>, val key: MemoryCache.Key)
+
+private val recentIcons by lazy { LruCache<Pair<String, Int>, RecentIcon>(64) }
+
+@Composable
+private fun rememberCustomConnectorPainter(id: String, dataUrl: String, size: Dp): Painter? {
+    val context = LocalPlatformContext.current
+    val loader = context.imageLoader
+    val edge = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
+    val state =
+        remember(loader, id, dataUrl, edge) {
+            val recent = recentIcons.get(id to edge)?.takeIf { it.source.get() == dataUrl }
+            mutableStateOf(recent?.let { loader.memoryCache?.get(it.key)?.image })
+        }
+    val image = state.value
+    if (image != null) return remember(context, image) { image.asPainter(context) }
+
+    LaunchedEffect(state) {
+        state.value =
+            withContext(Dispatchers.Default) {
+                val bytes = decodeCustomConnectorIconPng(dataUrl) ?: return@withContext null
+                val key = customConnectorIconCacheKey(bytes, edge)
+                val request =
+                    ImageRequest.Builder(context)
+                        .data(bytes)
+                        .size(edge)
+                        .scale(Scale.FIT)
+                        .precision(Precision.INEXACT)
+                        .memoryCacheKey(key)
+                        .build()
+                val result = loader.execute(request) as? SuccessResult ?: return@withContext null
+                recentIcons.put(id to edge, RecentIcon(WeakReference(dataUrl), key))
+                result.image
+            }
+    }
+    return null
 }
 
 @Composable
@@ -113,47 +159,20 @@ fun CustomConnectorMark(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val pngBytes = remember(iconDataUrl) { decodeCustomConnectorIconPng(iconDataUrl) }
-    if (pngBytes == null) {
+    val painter = iconDataUrl?.let { rememberCustomConnectorPainter(id, it, size) }
+    if (painter == null) {
         CustomConnectorMonogram(id, displayName, size, modifier)
-        return
-    }
-    val cacheKey = remember(pngBytes) { customConnectorIconCacheKey(pngBytes) }
-    key(cacheKey) {
-        val context = LocalPlatformContext.current
-        val edge = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
-        val request =
-            remember(context, cacheKey, edge) {
-                ImageRequest.Builder(context)
-                    .data(pngBytes)
-                    .size(edge)
-                    .memoryCacheKey(cacheKey)
-                    .build()
-            }
-        val painter = rememberAsyncImagePainter(request)
-        val loadState by painter.state.collectAsStateWithLifecycle()
-        if (loadState is AsyncImagePainter.State.Error) {
-            CustomConnectorMonogram(id, displayName, size, modifier)
-        } else {
-            val loaded = loadState is AsyncImagePainter.State.Success
-            Box(modifier.size(size), contentAlignment = Alignment.Center) {
-                if (!loaded) {
-                    CustomConnectorMonogram(id, displayName, size)
-                }
-                Image(
-                    painter = painter,
-                    contentDescription = null,
-                    modifier =
-                        Modifier.size(size)
-                            .clip(RoundedCornerShape(6.dp))
-                            .then(
-                                if (loaded) Modifier.testTag("custom-connector-icon-image")
-                                else Modifier,
-                            ),
-                    contentScale = ContentScale.Fit,
-                )
-            }
-        }
+    } else {
+        Image(
+            painter = painter,
+            contentDescription = null,
+            modifier =
+                modifier
+                    .size(size)
+                    .clip(RoundedCornerShape(6.dp))
+                    .testTag("custom-connector-icon-image"),
+            contentScale = ContentScale.Fit,
+        )
     }
 }
 

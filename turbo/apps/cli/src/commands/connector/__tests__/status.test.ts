@@ -1,3 +1,7 @@
+import {
+  actionPath,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 /**
  * Tests for okou connector status command
@@ -23,6 +27,8 @@ import {
   stubConnectorCatalog,
   stubConnectorCatalogDetail,
 } from "../../__tests__/helpers/connector-catalog";
+
+stubChatActions();
 
 const githubAccount = {
   authMethod: "oauth",
@@ -117,7 +123,7 @@ describe("okou connector status command", () => {
       const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
       expect(logCalls).toContain("not connected");
       expect(logCalls).toContain("[Connect github](");
-      expect(logCalls).toContain("/connectors/github/connect");
+      expect(logCalls).toContain(actionPath);
       expect(logCalls).not.toContain("Authorized:");
       expect(logCalls).not.toContain("Diagnose it with");
       expect(logCalls).not.toContain("okou connector check");

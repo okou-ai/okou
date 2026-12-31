@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   remoteDevicesContract,
   type RemoteDeviceConnectionKind,
@@ -321,9 +322,18 @@ function directoryDevice(
   };
 }
 
+function servePersonalComputer() {
+  context.mocks.api(
+    remoteDevicesContract.hasPersonalComputer,
+    ({ respond }) => {
+      return respond(200, { hasComputer: true });
+    },
+  );
+}
+
 function serveDevices(...devices: RemoteDeviceWireItem[]) {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
 }
 
@@ -401,6 +411,7 @@ async function finishWithComputer(computer: RemoteDeviceWireItem) {
   newcomer();
   const events = context.mocks.posthog().events;
   serveDevices(computer);
+  servePersonalComputer();
   await setupPage({ context, path });
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Continue"));
@@ -567,7 +578,7 @@ test("only linking a personal computer after skipping setup enables the shortcut
       context.mocks.ably.hasSubscription("remoteDevicesChanged"),
     ).toBeTruthy();
   });
-  serveDevices(directoryDevice("Linux workstation", "standalone"));
+  servePersonalComputer();
   context.mocks.ably.trigger("remoteDevicesChanged");
   await expect(findAction("button", "Choose a folder")).resolves.toBeVisible();
   await expect(

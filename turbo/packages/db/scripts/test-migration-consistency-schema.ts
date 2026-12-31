@@ -37,12 +37,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { validateFeedItemStorage } from "./test-feed-item-storage-permanent";
-import { validateFeishuConnectionOwnershipMigration } from "./test-feishu-connection-ownership-migration";
 import { validateUserNotificationStorage } from "./test-user-notification-storage-permanent";
 import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
 import { validateStripeInvoicePaidRetirement } from "./test-stripe-invoice-paid-retirement";
 import { validateManagedDataRetirement } from "./test-managed-data-retirement";
-import { migrationTimestamp } from "./migration-timestamp";
 import { validateWorkflowAttachmentDeletion } from "./test-workflow-attachment-deletion";
 import { validateConnectorSkillBundleSchema } from "./test-connector-skill-bundle-schema";
 import {
@@ -1197,6 +1195,24 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${workflowDeletion}`,
   );
+  const remoteDeviceMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/remote-device-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${remoteDeviceMutation}`,
+  );
+  const artifactMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/artifact-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `
+--> statement-breakpoint
+${artifactMutation}`,
+  );
   const chatThreadDeletion = await fs.readFile(
     path.join(PACKAGE_DIR, "src/functions/delete-chat-thread-content.sql"),
     "utf-8",
@@ -1237,6 +1253,14 @@ async function generateFreshMigrations(): Promise<void> {
   await fs.appendFile(
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${usagePackPendingSnapshot}`,
+  );
+  const connectorMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/connector-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${connectorMutation}`,
   );
   const builtinConnectorDeletion = await fs.readFile(
     path.join(
@@ -1479,6 +1503,16 @@ async function assertCanonicalIntegrationIdentitySchema(
     }),
   );
 
+  const feishuOwner = await client.query(`
+    SELECT is_nullable, column_default
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'feishu_org_connections'
+      AND column_name = 'org_id'
+  `);
+  assert.deepEqual(feishuOwner.rows, [
+    { is_nullable: "NO", column_default: null },
+  ]);
+
   await client.query("SET search_path TO public, pg_catalog");
   const indexes = await client.query<{
     definition: string;
@@ -1553,6 +1587,86 @@ const EXPECTED_PERMANENT_TRIGGERS: readonly PermanentTrigger[] = [];
 const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   {
     schemaName: "public",
+    functionName: "connector_directory_row",
+    identityArguments: "r connectors",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "002a093d50e016816e8f03722caac986",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_mutation",
+    identityArguments: "r connectors, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "4aaed8f076d47a205094168f6d95f90b",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_permission_directory_row",
+    identityArguments: "r connector_permission_grants",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "e1c4efe893491b6883054dbdebdef511",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_permission_mutation",
+    identityArguments: "r connector_permission_grants, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "1cd591ed74f06583b066998cb355e708",
+  },
+  {
+    schemaName: "public",
+    functionName: "remote_device_directory_row",
+    identityArguments: "h computer_use_hosts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "9a8a6b3f72adea4246ef8b5d45f9892a",
+  },
+  {
+    schemaName: "public",
+    functionName: "remote_device_mutation",
+    identityArguments: "h computer_use_hosts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "e1f14fcbbcc87ee26df5685e87c0692b",
+  },
+  {
+    schemaName: "public",
+    functionName: "artifact_mutation",
+    identityArguments: "a artifacts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "da3b2976ba1fb5407c5a4375be394400",
+  },
+  {
+    schemaName: "public",
+    functionName: "artifact_directory_row",
+    identityArguments: "a artifacts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "6e43b1bd249e25bad4d7c6d3968885d5",
+  },
+  {
+    schemaName: "public",
     functionName: "append_audit_event",
     identityArguments: "event jsonb",
     kind: "f",
@@ -1579,7 +1693,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "ca5dcac2141313416c69b4c58eed930b",
+    bodyHash: "1f8539e7f196597946f6111882708c70",
   },
   {
     schemaName: "public",
@@ -1610,7 +1724,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "0e33c7b6ac7a931796e2cd486a4f1e4d",
+    bodyHash: "41959f4c525c442437cdb10c3aa805fa",
   },
   {
     schemaName: "public",
@@ -2819,10 +2933,6 @@ async function main(): Promise<void> {
     console.log("=== Phase 2: Test existing migrations ===\n");
     await createDatabase(TEST_DB_1);
     const dbUrl1 = createTestDbUrl(TEST_DB_1);
-    await validateFeishuConnectionOwnershipMigration(
-      dbUrl1,
-      await migrationTimestamp("1740_require_feishu_connection_org"),
-    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -2898,6 +3008,7 @@ async function main(): Promise<void> {
     const dbUrl2 = createTestDbUrl(TEST_DB_2);
     await runMigrations(dbUrl2);
     console.log("   ✅ Fresh migrations applied successfully\n");
+    await validateCanonicalIntegrationIdentitySchema(dbUrl2);
     await validatePermanentTriggerAndFunctionInventory(dbUrl2);
     await validatePermanentBuiltInModelKeyState(dbUrl2);
     await validatePermanentDiscordFoundation(dbUrl2);

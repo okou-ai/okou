@@ -3,35 +3,49 @@ import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
 import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
+  type SidebarNavigationDirection,
   sidebarSections,
   desktopWorkspaceMode$,
 } from "./workspace-sidebar-mode.ts";
 import {
   sidebarSection$,
-  togglePanelPin$,
-  replaceSidebarSection$,
+  navigateSidebar$,
   detachedNavigateTo$,
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
+import { chatListBindings$ } from "../chat-page/chat-list-bindings.ts";
+import {
+  selectAdjacentArtifact$,
+  selectAdjacentAgent$,
+  selectAdjacentDevice$,
+} from "./workspace-directory.ts";
 import { ROUTES } from "../route-paths.ts";
 import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import {
-  type GlobalShortcutBindings,
+  type NumberedShortcutBinding,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
 import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
-  canTogglePanelPin$,
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
+import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
+import {
+  canUseMainTabs$,
+  closeMainTab$,
+  desktopMenuTabs$,
+  switchMainTab$,
+} from "../chat-page/main-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   hasDrawerTrigger,
+  sidebarNavigationTarget$,
+  sidebarDrawerOpen$,
   showChatSidebar$,
   chatRailNavigation$,
   desktopChatList$,
@@ -56,6 +70,45 @@ function sessionOwnsKeyboard(event: KeyboardEvent) {
   );
 }
 
+const moveSidebarSelection$ = command(
+  async (
+    { get, set },
+    direction: SidebarNavigationDirection,
+    signal: AbortSignal,
+  ) => {
+    const section = get(sidebarNavigationTarget$);
+    if (!section) {
+      return;
+    }
+    if (
+      get(desktopWorkspaceMode$) &&
+      get(storedChatListHidden$) &&
+      !get(sidebarDrawerOpen$)
+    ) {
+      set(showChatSidebar$, signal);
+      await waitForBrowserPaint(signal);
+      signal.throwIfAborted();
+      if (get(sidebarNavigationTarget$) !== section) {
+        return;
+      }
+    }
+    switch (section) {
+      case "chats": {
+        return set(get(chatListBindings$).navigate$, direction, signal);
+      }
+      case "agents": {
+        return set(selectAdjacentAgent$, direction);
+      }
+      case "devices": {
+        return set(selectAdjacentDevice$, direction);
+      }
+      case "artifacts": {
+        return set(selectAdjacentArtifact$, direction);
+      }
+    }
+  },
+);
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
@@ -65,27 +118,65 @@ export const setupChatListShortcut$ = command(
         shouldHandleShortcutPress(event)
       );
     };
-    const sectionBindings: GlobalShortcutBindings = {};
+    const canSwitchFromEditor = (event: KeyboardEvent) => {
+      return canSwitch(event) && !sessionOwnsKeyboard(event);
+    };
+    const sidebarMovement = {
+      allowInEditableTarget: true,
+      allowedDialog: "[data-workspace-sidebar-drawer]",
+      shouldHandle: (event: KeyboardEvent) => {
+        return (
+          get(sidebarNavigationTarget$) !== null &&
+          (!get(desktopWorkspaceMode$) ||
+            (!sessionOwnsKeyboard(event) &&
+              !document.querySelector('[role="menu"][data-open]')))
+        );
+      },
+    };
+    const sectionBindings: NumberedShortcutBinding[] = [];
     for (const [index, section] of sidebarSections.entries()) {
       const { alt, desktop } = sidebarSectionShortcuts(index);
       const run = () => {
-        set(replaceSidebarSection$, section);
+        set(navigateSidebar$, section);
         set(showChatSidebar$, signal);
       };
-      sectionBindings[alt] = { shouldHandle: canSwitch, run };
+      sectionBindings.push({ action: alt, shouldHandle: canSwitch, run });
       if (desktop) {
-        sectionBindings[desktop] = {
+        sectionBindings.push({
+          action: desktop,
           allowInEditableTarget: true,
-          shouldHandle: (event) => {
-            return canSwitch(event) && !sessionOwnsKeyboard(event);
-          },
+          shouldHandle: canSwitchFromEditor,
           run,
-        };
+        });
       }
     }
+    const mainTabMovement = {
+      allowInEditableTarget: true,
+      shouldHandle: (event: KeyboardEvent) => {
+        return canSwitchFromEditor(event) && get(canUseMainTabs$);
+      },
+    };
+    const panelTabMovement = {
+      allowInEditableTarget: true,
+      shouldHandle: (event: KeyboardEvent) => {
+        return canSwitchFromEditor(event) && get(canToggleWorkspacePanel$);
+      },
+    };
     setupGlobalShortcut(
       {
-        ...sectionBindings,
+        numbered: sectionBindings,
+        previousThread: {
+          ...sidebarMovement,
+          run: () => {
+            return set(moveSidebarSelection$, "prev", signal);
+          },
+        },
+        nextThread: {
+          ...sidebarMovement,
+          run: () => {
+            return set(moveSidebarSelection$, "next", signal);
+          },
+        },
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
@@ -102,6 +193,30 @@ export const setupChatListShortcut$ = command(
             );
             search?.focus();
             search?.select();
+          },
+        },
+        switchToPreviousTab: {
+          ...mainTabMovement,
+          run: () => {
+            return set(switchMainTab$, "prev", signal);
+          },
+        },
+        switchToNextTab: {
+          ...mainTabMovement,
+          run: () => {
+            return set(switchMainTab$, "next", signal);
+          },
+        },
+        switchToPreviousPanel: {
+          ...panelTabMovement,
+          run: () => {
+            return set(switchPanelTab$, "prev", signal);
+          },
+        },
+        switchToNextPanel: {
+          ...panelTabMovement,
+          run: () => {
+            return set(switchPanelTab$, "next", signal);
           },
         },
         toggleChatList: {
@@ -127,6 +242,14 @@ export const setupChatListShortcut$ = command(
 export const setupGlobalKeyboardShortcuts$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const actions = {
+      closeTab: async () => {
+        const pending = get(desktopMenuTabs$);
+        const selection = await pending;
+        signal.throwIfAborted();
+        if (selection && pending === get(desktopMenuTabs$)) {
+          set(closeMainTab$, selection, selection.active.id);
+        }
+      },
       newChat: () => {
         if (get(mobileChatViewport$)) {
           set(navigateToNewChat$, signal);
@@ -184,20 +307,6 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             return set(toggleWorkspacePanel$, signal);
-          },
-        },
-        togglePanelPin: {
-          allowInEditableTarget: true,
-          shouldHandle: (event) => {
-            return (
-              shouldHandleShortcutPress(event) &&
-              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
-              !sessionOwnsKeyboard(event) &&
-              get(canTogglePanelPin$)
-            );
-          },
-          run: () => {
-            set(togglePanelPin$);
           },
         },
         newChat: {

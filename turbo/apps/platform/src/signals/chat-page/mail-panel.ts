@@ -1,5 +1,5 @@
 import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
-import { updatePanelParams$ } from "../route.ts";
+import { navigatePanel$ } from "../route.ts";
 import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -228,11 +228,8 @@ export const selectMailPanel$ = command(
     }
     if (location.view === "detail") {
       const { mailDraftId } = location;
-      const href = "/mail/drafts/" + mailDraftId;
       const draft = set(resources.drafts.register$, {
         mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
       });
       if (switching) {
         set(draft.reloadDraft$);
@@ -249,7 +246,7 @@ export const backLinkRef$ = onRef(
   }),
 );
 export const closeMailPanel$ = command(({ set }) => {
-  set(updatePanelParams$, new URLSearchParams());
+  set(navigatePanel$, new URLSearchParams());
 });
 export const deleteMailDraft$ = command(
   async (

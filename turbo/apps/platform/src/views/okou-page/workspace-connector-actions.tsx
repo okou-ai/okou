@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import type { ReactNode } from "react";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
@@ -11,13 +12,16 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { CircleAlert, Ellipsis } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { builtinPollingOAuthDeviceAuthSlug$ } from "../../signals/okou-page/settings/connectors.ts";
 import { DirectoryRow } from "./workspace-directory-row.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
-import { directoryAccounts$ } from "../../signals/okou-page/workspace-directory.ts";
+import {
+  directoryAccounts$,
+  builtinDirectoryAccounts$,
+} from "../../signals/okou-page/workspace-directory.ts";
 import {
   manageWorkspaceConnector$,
   manageWorkspaceCustomConnector$,
@@ -32,7 +36,11 @@ import { useCustomConnectorAccountConnect } from "./components/settings/custom-c
 function AccountSummary({ target }: { readonly target: string }) {
   const { t } = useTranslation();
   const label = useConnectorAccountLabel();
-  const accounts = useLastResolved(directoryAccounts$)?.get(target);
+  const accounts = useLastResolved(
+    target.startsWith("builtin:")
+      ? builtinDirectoryAccounts$
+      : directoryAccounts$,
+  )?.get(target);
   return accounts?.[0] ? (
     <span className="flex min-w-0 items-center gap-1">
       <span className="truncate">{label(accounts[0])}</span>
@@ -66,6 +74,8 @@ function ConnectorMenu({
           <Button
             variant="quiet"
             size="icon-sm"
+            iconSize="md"
+            className={SIDEBAR_MENU_REVEAL_CLASS}
             highlightWhenOpen
             aria-label={t(
               ($) => {
@@ -89,7 +99,7 @@ export function BuiltinConnectorRow({
   readonly connector: PlatformConnectorCatalogStatusItem;
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const permissions = useSet(manageWorkspacePermissions$);
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting, reconnect } =
@@ -175,7 +185,7 @@ export function CustomConnectorRow({
   readonly saved: boolean | undefined;
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const manage = useSet(manageWorkspaceCustomConnector$);
   const { launch, connecting } = useCustomConnectorAccountConnect();
   const canEdit = canEditCustomConnector(connector);

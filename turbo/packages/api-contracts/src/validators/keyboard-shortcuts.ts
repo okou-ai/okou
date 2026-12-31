@@ -12,7 +12,10 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
-  togglePanelPin: "mod+alt+s",
+  switchToPreviousTab: "mod+shift+[",
+  switchToNextTab: "mod+shift+]",
+  switchToPreviousPanel: "",
+  switchToNextPanel: "",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",
@@ -41,11 +44,12 @@ export type ShortcutPlatform = zInfer<typeof platformSchema>;
 export const bindingSchema = string()
   .max(48)
   .regex(
-    /^(?:(?:mod\+(?:ctrl\+)?(?:alt\+)?|ctrl\+(?:alt\+)?|alt\+)(?:shift\+)?(?:[a-z0-9/]|arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))|shift\+\/|f(?:[1-9]|1[0-9]|2[0-4]))$/u,
+    /^(?:(?:mod\+(?:ctrl\+)?(?:alt\+)?|ctrl\+(?:alt\+)?|alt\+)(?:shift\+)?(?:[a-z0-9/]|\[|\]|arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))|shift\+\/|f(?:[1-9]|1[0-9]|2[0-4]))$/u,
   );
 
 const overridesSchema = partialRecord(
-  zEnum(shortcutActions),
+  // Older installed clients can still send their saved pin binding.
+  zEnum([...shortcutActions, "togglePanelPin"] as const),
   bindingSchema.nullable(),
 );
 export type ShortcutOverrides = zInfer<typeof overridesSchema>;
@@ -60,6 +64,9 @@ export function shortcutConflict(
   binding: string,
   overrides: ShortcutOverrides,
 ) {
+  if (!binding) {
+    return;
+  }
   return shortcutActions.find((other) => {
     const current =
       overrides[other] === undefined
@@ -69,15 +76,46 @@ export function shortcutConflict(
   });
 }
 
+// Installed clients could free a panel shortcut and assign its bracket to
+// another action. Keep those profiles editable and give explicit bindings priority.
+export function currentShortcutOverrides(overrides: ShortcutOverrides) {
+  const { togglePanelPin: _retired, ...current } = overrides;
+  for (const [panel, tab] of [
+    ["switchToPreviousPanel", "switchToPreviousTab"],
+    ["switchToNextPanel", "switchToNextTab"],
+  ] as const) {
+    const binding = installedShortcutDefaults[tab];
+    if (
+      current[panel] !== undefined &&
+      current[panel] !== binding &&
+      current[tab] === undefined &&
+      shortcutConflict(tab, binding, current)
+    ) {
+      current[tab] = null;
+    }
+    if (current[panel] === null) {
+      delete current[panel];
+    }
+  }
+  return current;
+}
+
+// These actions share the global dispatcher but never enter saved overrides.
+export const fixedShortcuts = {
+  scrollTop: "mod+arrowup",
+  scrollBottom: "mod+arrowdown",
+  previousThread: "mod+shift+arrowup",
+  nextThread: "mod+shift+arrowdown",
+  voiceInput: "mod+shift+e",
+  changeIcon: "shift+f2",
+} as const;
+
+const fixedBindings = new Set<string>(Object.values(fixedShortcuts));
+
 export function reservedShortcut(platform: ShortcutPlatform, binding: string) {
-  // Fixed chat navigation, voice, emoji, numbered rows and native menu commands.
   return (
+    fixedBindings.has(binding) ||
     [
-      "mod+arrowup",
-      "mod+arrowdown",
-      "mod+shift+arrowup",
-      "mod+shift+arrowdown",
-      "mod+shift+e",
       "mod+w",
       "mod+q",
       "mod+r",
@@ -101,6 +139,7 @@ export const shortcutUpdateSchema = object({
   platform: platformSchema,
   overrides: overridesSchema,
 }).refine(({ platform, overrides }) => {
+  const current = currentShortcutOverrides(overrides);
   return shortcutActions.every((action) => {
     const binding = overrides[action];
     return (
@@ -109,7 +148,7 @@ export const shortcutUpdateSchema = object({
       (binding !== installedShortcutDefaults[action] &&
         (platform === "mac" || !binding.includes("ctrl+")) &&
         !reservedShortcut(platform, binding) &&
-        !shortcutConflict(action, binding, overrides))
+        !shortcutConflict(action, binding, current))
     );
   });
 });

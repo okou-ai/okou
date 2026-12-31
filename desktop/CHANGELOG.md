@@ -1,5 +1,105 @@
 # Changelog
 
+## [1.71.3](https://github.com/okou-ai/okou/compare/desktop-v1.71.2...desktop-v1.71.3) (2026-12-31)
+
+
+### Refactoring
+
+* use the existing iroh agent stream for session discovery ([#61761](https://github.com/okou-ai/okou/issues/61761)) ([095cc82](https://github.com/okou-ai/okou/commit/095cc8285d8d01d916e69d12e47948bd16c04568))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.71.2](https://github.com/okou-ai/okou/compare/desktop-v1.71.1...desktop-v1.71.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** close the active main tab with command-w ([#61760](https://github.com/okou-ai/okou/issues/61760)) ([8b6c3d5](https://github.com/okou-ai/okou/commit/8b6c3d55f8dc52005d1cc393afd3011a0e8afbc4))
+* **desktop:** exit macOS full screen before hiding chat ([#61754](https://github.com/okou-ai/okou/issues/61754)) ([6897418](https://github.com/okou-ai/okou/commit/68974180603dd351e809f07b74fa0a138a252130))
+
+## [1.71.1](https://github.com/okou-ai/okou/compare/desktop-v1.71.0...desktop-v1.71.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** keep mac window controls in place during reload ([#61742](https://github.com/okou-ai/okou/issues/61742)) ([4686186](https://github.com/okou-ai/okou/commit/46861861e826a160af404c99077892d565419985))
+
+## [1.71.0](https://github.com/okou-ai/okou/compare/desktop-v1.70.8...desktop-v1.71.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.8](https://github.com/okou-ai/okou/compare/desktop-v1.70.7...desktop-v1.70.8) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** disable sentry app hang tracking ([#61656](https://github.com/okou-ai/okou/issues/61656)) ([470ef11](https://github.com/okou-ai/okou/commit/470ef11e3bc8e0e0d04b2111e5f4e51093cc6380))
+* **desktop:** keep chat open when a refresh fails ([#61667](https://github.com/okou-ai/okou/issues/61667)) ([ea4ef8a](https://github.com/okou-ai/okou/commit/ea4ef8a4dae8be0b9987c99501e9fcce829919fe))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.7](https://github.com/okou-ai/okou/compare/desktop-v1.70.6...desktop-v1.70.7) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.6](https://github.com/okou-ai/okou/compare/desktop-v1.70.5...desktop-v1.70.6) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.5](https://github.com/okou-ai/okou/compare/desktop-v1.70.4...desktop-v1.70.5) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** run okou in a single electron application ([#61524](https://github.com/okou-ai/okou/issues/61524)) ([e3bc7a9](https://github.com/okou-ai/okou/commit/e3bc7a9619c6726d42ce0ed64fa5c7222effec24))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.4](https://github.com/okou-ai/okou/compare/desktop-v1.70.3...desktop-v1.70.4) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.3](https://github.com/okou-ai/okou/compare/desktop-v1.70.2...desktop-v1.70.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** remove the extra frame and tighten the mac workspace title bar ([#61509](https://github.com/okou-ai/okou/issues/61509)) ([c88e1f4](https://github.com/okou-ai/okou/commit/c88e1f433d5b8fdeb80ca1ce3c0a0f55050b5751))
+
+## [1.70.2](https://github.com/okou-ai/okou/compare/desktop-v1.70.1...desktop-v1.70.2) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** extract native services into a swift library ([#61454](https://github.com/okou-ai/okou/issues/61454)) ([0312b85](https://github.com/okou-ai/okou/commit/0312b8587e5bb6862862b692e746807a7772befa))
+
+## [1.70.1](https://github.com/okou-ai/okou/compare/desktop-v1.70.0...desktop-v1.70.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.70.0](https://github.com/okou-ai/okou/compare/desktop-v1.69.1...desktop-v1.70.0) (2026-12-30)
 
 

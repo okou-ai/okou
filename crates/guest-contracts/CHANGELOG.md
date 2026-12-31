@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.9](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.8...guest-contracts-v0.52.9) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** skip real subscription requests for mock codex ([#61716](https://github.com/okou-ai/okou/issues/61716)) ([33d385f](https://github.com/okou-ai/okou/commit/33d385fd7d51514c9c2e648e326c7ef4d54bc4b3))
+
 ## [0.52.8](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.7...guest-contracts-v0.52.8) (2026-12-30)
 
 

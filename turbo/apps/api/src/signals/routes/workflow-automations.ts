@@ -1,3 +1,4 @@
+import { completeGmailAction$ } from "../services/gmail-actions";
 import { pinGmailAutomations$ } from "../services/gmail-automation-account.service";
 import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
 import {
@@ -18,6 +19,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { workflowRoute, workflowAsSkills$ } from "./workflow-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import {
@@ -47,12 +49,6 @@ import {
 } from "../services/workflow-automation.service";
 import { runOwnedWorkflowAutomationNow$ } from "../services/workflow-automation-manual-run.service";
 import type { RouteEntry, SignalRouteHandler } from "../route-entry";
-
-const workflowAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  agentAccess: true,
-} as const;
 
 function memberFromAuth(auth: {
   readonly userId: string;
@@ -324,7 +320,29 @@ const confirmGmailTrigger$ = command(
     if (!card || card.preview.sourceUrl !== choice.data.sourceUrl) {
       return notFound("Gmail trigger unavailable");
     }
+    const asSkills = await get(workflowAsSkills$);
+    signal.throwIfAborted();
+    const complete = () => {
+      return set(
+        completeGmailAction$,
+        card.action,
+        card.id,
+        {
+          version: 1,
+          parts: [
+            {
+              type: "text",
+              text: `Gmail trigger ${card.id} was created. Verify with okou ${asSkills ? "skill" : "workflow"} automation show ${card.id}. Do not create another trigger.`,
+            },
+          ],
+        },
+        signal,
+      );
+    };
     if (card.preview.created) {
+      if (!(await complete())) {
+        return conflict("Cannot continue this chat");
+      }
       return {
         status: 201 as const,
         body: { id: card.id, mailbox: card.preview.mailbox },
@@ -361,6 +379,9 @@ const confirmGmailTrigger$ = command(
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return automationErrorResponse(result);
+    }
+    if (result.summary.id !== card.id || !(await complete())) {
+      return conflict("Cannot continue this chat");
     }
     return {
       status: 201 as const,
@@ -596,18 +617,18 @@ const workflowAutomationRouteHandlers: Readonly<
   gmailMailboxes: authRoute(gmailSessionAuth, gmailMailboxes$),
   reviewGmailTrigger: authRoute(gmailSessionAuth, reviewGmailTrigger$),
   confirmGmailTrigger: authRoute(gmailSessionAuth, confirmGmailTrigger$),
-  createForMailbox: authRoute(workflowAuth, automationCreation(true)),
-  listWorkspace: authRoute(workflowAuth, listWorkspaceAutomationsInner$),
-  listForChatThread: authRoute(workflowAuth, listChatThreadAutomationsInner$),
-  list: authRoute(workflowAuth, listAutomationsInner$),
-  create: authRoute(workflowAuth, automationCreation(false)),
-  get: authRoute(workflowAuth, getAutomationInner$),
-  update: authRoute(workflowAuth, updateAutomationInner$),
-  delete: authRoute(workflowAuth, deleteAutomationInner$),
-  enable: authRoute(workflowAuth, enableAutomationInner$),
-  disable: authRoute(workflowAuth, disableAutomationInner$),
-  run: authRoute(workflowAuth, runAutomationInner$),
-  revealWebhookSecret: authRoute(workflowAuth, revealWebhookSecretInner$),
+  createForMailbox: workflowRoute(automationCreation(true)),
+  listWorkspace: workflowRoute(listWorkspaceAutomationsInner$),
+  listForChatThread: workflowRoute(listChatThreadAutomationsInner$),
+  list: workflowRoute(listAutomationsInner$),
+  create: workflowRoute(automationCreation(false)),
+  get: workflowRoute(getAutomationInner$),
+  update: workflowRoute(updateAutomationInner$),
+  delete: workflowRoute(deleteAutomationInner$),
+  enable: workflowRoute(enableAutomationInner$),
+  disable: workflowRoute(disableAutomationInner$),
+  run: workflowRoute(runAutomationInner$),
+  revealWebhookSecret: workflowRoute(revealWebhookSecretInner$),
 };
 
 export const workflowAutomationsRoutes: readonly RouteEntry[] = [

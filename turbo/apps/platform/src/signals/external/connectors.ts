@@ -1,3 +1,5 @@
+import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
+import { localConnectorAccounts$ } from "../connector-directory.ts";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
@@ -10,7 +12,7 @@ import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   reloadUserConnectedConnectors$,
-  userConnectedConnectors$,
+  savedBuiltinSlugs$,
 } from "../okou-page/connector-overview.ts";
 import { builtinConnectorAccountProjectionVersion$ } from "../okou-page/connector-account-projection.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
@@ -101,15 +103,36 @@ export function withBuiltinConnectorDefaults<
   return computed(async (get) => {
     get(builtinConnectorsReloadVersion$);
     const accounts = get(apiClient$)(connectorAccountsContract);
-    const [items, membership] = await Promise.all([
+    const [items, saved, local] = await Promise.all([
       get(items$),
-      get(userConnectedConnectors$),
+      get(savedBuiltinSlugs$),
+      get(localConnectorAccounts$),
     ]);
-    const saved = new Set(
-      membership.builtinConnectors.map((connector) => {
-        return connector.slug;
-      }),
-    );
+    if (local) {
+      const visible = new Set(
+        items.map((item) => {
+          return item.slug;
+        }),
+      );
+      const defaults = local.filter((row) => {
+        return row.isDefault && visible.has(row.connectorSlug);
+      });
+      const checked = await inspectBuiltinAccounts(get(apiClient$), defaults);
+      if (checked) {
+        const bySlug = new Map(
+          defaults.map((row) => {
+            return [row.connectorSlug, checked.get(row.id)];
+          }),
+        );
+        return items.flatMap((item) => {
+          const account = bySlug.get(item.slug);
+          if (!account && saved.has(item.slug)) {
+            return [];
+          }
+          return [withMemberAccount(item, account ?? null)];
+        });
+      }
+    }
     const projected = await Promise.all(
       items.map(async (connector) => {
         if (!saved.has(connector.slug)) {

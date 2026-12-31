@@ -117,11 +117,7 @@ class MessageArtifactCoversTest {
             covers.observe(request).first { it.filename == "report.pdf" }
             assertEquals("report.pdf", directory.inlineImages.covers.get(request).filename)
 
-            api.onPath("/api/artifacts/catalog") { MockResponse().setResponseCode(403) }
-            directory.setActive(true)
-            directory.observeCatalog(ArtifactQuery()).first {
-                it.failedRead == ArtifactCatalogFailure.Denied
-            }
+            directory.evictDeniedCatalogs()
             assertNull(covers.get(request).filename)
             assertNull(covers.get(request).sizeBytes)
 
@@ -768,9 +764,6 @@ class MessageArtifactCoversTest {
                     pngResponse(coverBytes)
                 }
                 "/covers/keep-del.png" -> pngResponse(coverBytes)
-                "/api/artifacts/catalog" ->
-                    """{"artifacts":[$catalogSummary],"nextCursor":null}""".toJsonResponse()
-                "/api/artifact-favorites/status" -> """{"favorites":{}}""".toJsonResponse()
                 "/api/artifacts/catalog/$targetId" ->
                     if (req.method == "DELETE") """{"deleted":true}""".toJsonResponse()
                     else MockResponse().setResponseCode(404)
@@ -778,6 +771,7 @@ class MessageArtifactCoversTest {
             }
         }
 
+        api.installDirectory(TEST_CHAT_PERSONAL to catalogSummary)
         val covers = chat.inlineImages.covers
         val otherReq = MessageCoverRequest("chat-a", otherLink, maxWidth = 640)
         val readyOther = covers.observe(otherReq).first { it.status == MessageCoverStatus.Ready }

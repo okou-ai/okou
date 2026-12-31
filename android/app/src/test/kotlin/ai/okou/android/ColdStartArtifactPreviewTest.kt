@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.*
 import java.time.*
 import java.util.concurrent.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -68,17 +69,23 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             val fixture = ArtifactApiFixture(api)
             fixture.favoriteIds = setOf(fixture.checklist.id, fixture.summary.id)
             fixture.install()
+            // The standalone model has no workspace observer to publish directory changes.
+            fun refreshDirectory() = runBlocking {
+                api.service.artifacts.refreshDirectory(
+                    api.identity.userId,
+                    api.identity.workspaceId,
+                )
+            }
+            refreshDirectory()
             val model = artifactOwner(api)
             val ime = TestImeController()
             val query = ime.composeArtifactQuery(model, "Favorites", fixture.checklist.title, "bu")
 
             fixture.removedCatalogIds = setOf(fixture.checklist.id)
-            compose.runOnIdle {
-                model.pause()
-                model.resume()
-            }
+            refreshDirectory()
+            compose.runOnIdle { model.directoryChanged() }
 
-            waitSearchText("Unavailable")
+            waitGone(hasText(fixture.checklist.title))
             assertMissingThenDisplayed(text(fixture.checklist.title), text(fixture.summary.title))
             query.assertTextContains("bu").assertIsFocused()
         }

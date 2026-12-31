@@ -19,7 +19,6 @@
     <string name="artifact_favorite">お気に入りに追加</string>
     <string name="artifact_unfavorite">お気に入りから削除</string>
     <string name="artifact_favorites_empty">お気に入りはまだありません</string>
-    <string name="artifact_unavailable">利用できません</string>
     <string name="artifact_actions">成果物の操作</string>
     <string name="artifact_actions_failed">成果物へのアクセス権を確認できませんでした。</string>
     <string name="artifact_favorite_failed">お気に入りを更新できませんでした。</string>

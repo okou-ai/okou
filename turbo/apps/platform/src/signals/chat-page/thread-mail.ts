@@ -20,7 +20,7 @@ import { ApiError } from "../../lib/api-error.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
-import { replacePanelParams$, panelSearchParams$ } from "../route.ts";
+import { updatePanelSearchParams$, panelSearchParams$ } from "../route.ts";
 import {
   gmailReviewId,
   type MailDraftCardSignalsRegistry,
@@ -394,11 +394,8 @@ const registerBatchDrafts$ = command(
   ) => {
     // A selection from the thread-wide list can include drafts with no mounted card.
     const drafts = mails.map(({ mailDraftId }) => {
-      const href = `/mail/drafts/${mailDraftId}`;
       return set(registry.register$, {
         mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
       });
     });
     set(registry.subscribe$, ownerSignal);
@@ -746,7 +743,7 @@ function createMailLocationSignals(threadId: string) {
     } else {
       params.delete("pnl_mailQuery");
     }
-    set(replacePanelParams$, params);
+    set(updatePanelSearchParams$, params);
   });
   const setFilter$ = command(({ get, set }, filter: ThreadMailFilter) => {
     const params = threadMailParams(get(panelSearchParams$), threadId, {
@@ -757,7 +754,7 @@ function createMailLocationSignals(threadId: string) {
     } else {
       params.set("pnl_mailFilter", filter);
     }
-    set(replacePanelParams$, params);
+    set(updatePanelSearchParams$, params);
   });
   const close$ = command(({ set }, signal: AbortSignal) => {
     set(closeThreadMailLocation$, threadId, signal);

@@ -735,8 +735,11 @@ extension ChatComposerContent {
         if editor.workflows.query != nil {
           content = .workflows(editor.workflows)
         } else if editor.mentionQuery != nil, let mentionSource {
+          let source = mentionSource.rankingArtifacts(
+            models?.snapshot.switches?.isEnabled("artifactMentionRanking") == true)
           let devices = writesDirection ? nil : composerComputers
-          content = .mentions(draftState, mentionSource, devices)
+          content = .mentions(
+            draftState, source, devices, modelSelection?.models.artifactDirectory)
         } else {
           return nil
         }

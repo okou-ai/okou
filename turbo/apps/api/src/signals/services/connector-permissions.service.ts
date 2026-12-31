@@ -194,7 +194,7 @@ interface PermissionRules {
   canEditPersonal?: (name: string) => boolean;
 }
 
-const builtinPermissionRules$ = command(
+export const builtinPermissionRules$ = command(
   async (
     { get },
     owner: ConnectorAccessOwner,

@@ -2,15 +2,21 @@
 //! Unix socket. Thread nodes share a single endpoint for the entire Run.
 mod thread;
 use super::{
+    context::SandboxStop,
     frame::{Control, OpenPayload, read_json, write_json},
     policy::SessionPolicy,
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::{io, sync::Arc, time::Duration};
+use std::{
+    io,
+    os::fd::{AsFd, OwnedFd},
+    sync::Arc,
+    time::Duration,
+};
 pub(super) use thread::Services;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncWriteExt, Interest, unix::AsyncFd},
     net::{TcpStream, UnixListener, UnixStream},
     task::JoinSet,
     time::timeout,
@@ -245,6 +251,15 @@ impl Node {
     }
 }
 
+// A blocking stdin read keeps the runtime alive after accept fails until the
+// Guest closes its end. Watch the descriptor directly for both pipes and sockets.
+fn guest_control() -> io::Result<AsyncFd<OwnedFd>> {
+    let fd = io::stdin().as_fd().try_clone_to_owned()?;
+    rustix::io::ioctl_fionbio(&fd, true)?;
+    // SAFETY: AsyncFd owns the descriptor for the entire registration.
+    Ok(unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE)? })
+}
+
 pub async fn run(run_id: Uuid) -> Result<(), String> {
     let token = std::env::var("OKOU_TOKEN").map_err(|_| "Missing Run credential")?;
     let base =
@@ -269,12 +284,12 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         run_id,
         services,
     };
+    let stdin = guest_control().map_err(|_| "Guest control pipe failed")?;
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;
     let mut stdout = tokio::io::stdout();
     stdout.write_u8(1).await.map_err(|_| "Guest closed")?;
     stdout.flush().await.map_err(|_| "Guest closed")?;
-    let mut stdin = tokio::io::stdin();
     let node = Arc::new(node);
     let mut clients = JoinSet::new();
     {
@@ -286,30 +301,42 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         });
     }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));
-    loop {
+    let result = loop {
         tokio::select! {
-            _=stdin.read_u8()=>break,
-            Some(_)=clients.join_next()=>{},
-            result=listener.accept(),if clients.len()<64=>{
-                let Ok((control,_))=result else {break;};
-                let node=node.clone();
-                let publisher=publisher.clone();
+            read = stdin.async_io(Interest::READABLE, |fd| {
+                rustix::io::read(fd, &mut [0_u8]).map_err(Into::into)
+            }) => break match read {
+                Ok(0) => Ok(()),
+                _ => Err("Guest control pipe failed"),
+            },
+            Some(_) = clients.join_next() => {},
+            result = listener.accept(), if clients.len() < 64 => {
+                let Ok((control, _)) = result else { break Err("Cannot accept Run connection") };
+                let node = node.clone();
+                let publisher = publisher.clone();
                 clients.spawn(async move {
-                    if let Err(message)=node.handle(control,publisher).await {tracing::warn!(%message,"Sandbox connection stopped");}
+                    if let Err(message) = node.handle(control, publisher).await {
+                        tracing::warn!(%message, "Sandbox connection stopped");
+                    }
                 });
             }
         }
-    }
-    node.services.stopped.cancel();
+    };
+    node.services.stop(match result {
+        Ok(()) => SandboxStop::RunExit,
+        Err(_) => SandboxStop::HostFailure,
+    });
     node.shutdown.cancel();
-    // The Guest waits two seconds. Run finalization clears any remaining transport.
+    // The Guest can reap us as soon as finalization finishes. Retire the
+    // local socket before waiting for remote peers or the unregister response.
+    drop(listener);
+    let _ = tokio::fs::remove_file(&path).await;
     let _ = timeout(Duration::from_secs(1), async {
         while clients.join_next().await.is_some() {}
     })
     .await;
     clients.shutdown().await;
-    let _ = tokio::fs::remove_file(&path).await;
-    Ok(())
+    result.map_err(String::from)
 }
 
 #[cfg(test)]

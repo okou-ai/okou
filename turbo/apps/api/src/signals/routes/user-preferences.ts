@@ -72,6 +72,13 @@ const updateUserPreferencesInner$ = command(
       return body.response;
     }
 
+    if (body.data.imagePreviewMode !== undefined) {
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.ImagePreviewMode, switches)) {
+        return badRequestMessage("Image preview mode is not enabled");
+      }
+    }
     if (body.data.shortcuts !== undefined) {
       if (auth.tokenType !== "session") {
         return badRequestMessage("Keyboard shortcuts require a human session");

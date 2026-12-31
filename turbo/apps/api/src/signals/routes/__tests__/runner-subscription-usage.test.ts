@@ -1,8 +1,11 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { runInnerVoiceContract } from "@okouai/api-contracts/contracts/runners";
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract,
@@ -39,6 +42,7 @@ import {
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { runInnerVoiceRoutes } from "../run-inner-voice";
 import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -85,11 +89,23 @@ const routes = Object.freeze([
   ...meThirdPartySubscriptionsListRoutes,
   ...meModelProviderAccountRoutes,
   ...meModelProvidersUpsertRoutes,
+  ...runInnerVoiceRoutes,
   ...webhooksSubscriptionUsageRoutes,
 ]);
 
 function app() {
   return setupApp({ context, routes });
+}
+
+async function subscriptionReminder(execution: { sandboxToken: string }) {
+  const response = await accept(
+    app()(runInnerVoiceContract).subscriptionUsage({
+      headers: { authorization: `Bearer ${execution.sandboxToken}` },
+      body: {},
+    }),
+    [200],
+  );
+  return response.body.prompt;
 }
 
 async function heartbeat(
@@ -356,6 +372,41 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     };
     return { actor, accountId: providerId, runId, execution, publish };
   }
+
+  it("only steers below a live shared quota threshold without reserving a refresh", async () => {
+    const start = Date.UTC(2030, 6, 1);
+    mockNow(start);
+    const run = await startClaudeRun();
+    expect(run.execution.featureFlags?.subscriptionUsageReminder).toBeTruthy();
+    await expect(subscriptionReminder(run.execution)).resolves.toBeNull();
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+    await run.publish({
+      five_hour: { utilization: 95 },
+      seven_day: { utilization: 99 },
+      seven_day_opus: { utilization: 100 },
+    });
+    await expect(subscriptionReminder(run.execution)).resolves.toBeNull();
+
+    mockNow(start + FIVE_MINUTES_MS);
+    await run.publish({
+      seven_day: {
+        utilization: 99.5,
+        resets_at: new Date(start + 2 * FIVE_MINUTES_MS).toISOString(),
+      },
+    });
+    const prompt = await subscriptionReminder(run.execution);
+    expect(prompt).toMatch(/^Okou Inner Voice\./u);
+    expect(prompt).toContain("Wrap up now");
+    expect(prompt).toContain("summarize");
+    mockNow(start + 2 * FIVE_MINUTES_MS);
+    await expect(subscriptionReminder(run.execution)).resolves.toBeNull();
+
+    await run.publish({ five_hour: { utilization: 95.1 } });
+    await expect(subscriptionReminder(run.execution)).resolves.toBe(prompt);
+  });
 
   it("keeps Claude bindings without an external account ID private", async () => {
     mockNow(Date.UTC(2030, 6, 1));
@@ -645,6 +696,18 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     return { ...run, actor, id };
   }
 
+  it("omits Guest subscription checks when the member disables reminders", async () => {
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    await createCodexAccount(actor, randomUUID());
+    await setFeatureSwitches(actor, {
+      [FeatureSwitchKey.SubscriptionUsageReminder]: false,
+    });
+    const run = await launchCodexRun(actor, tokens, "No quota reminders");
+    expect(
+      run.execution.featureFlags?.subscriptionUsageReminder,
+    ).toBeUndefined();
+  });
+
   it("shares one first grant and snapshot across organizations while isolating credentials", async () => {
     const start = Date.UTC(2030, 6, 6);
     mockNow(start);
@@ -742,6 +805,75 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
   });
 
+  it("binds a chat reset to one provider receipt across concurrent decisions", async () => {
+    const run = await startWorkspaceRun(randomUUID());
+    await heartbeat(run);
+    await publishUsage(run.execution.firewallToken, {
+      accountId: run.id,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now(), fiveHourUsed: 100 }),
+    });
+    let consumed = 0;
+    server.use(
+      http.post(DIRECT_CONSUME_URL, () => {
+        consumed++;
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(run.actor.userId, run.actor.orgId, "org:admin");
+    const actions = setupApp({ context, routes: chatActionsRoutes })(
+      chatActionsContract,
+    );
+    const created = await accept(
+      actions.create({
+        headers: userHeaders,
+        body: {
+          schemaVersion: 1,
+          request: {
+            actionType: "subscription.reset",
+            arguments: { accountId: run.id },
+          },
+        },
+      }),
+      [201],
+    );
+    const params = { actionId: created.body.actionId };
+    const read = await accept(
+      actions.get({ headers: userHeaders, params }),
+      [200],
+    );
+    expect(read.body.dialog.reviewRequired).toBeTruthy();
+    expect(read.body.dialog.details).toStrictEqual(
+      expect.arrayContaining([
+        memberEmail,
+        "Remaining resets: 2",
+        "5h remaining: 0%",
+        "Weekly remaining: 70%",
+      ]),
+    );
+    expect(read.body.dialog.details.join(" ")).not.toContain(run.id);
+    expect(consumed).toBe(0);
+    const decide = () => {
+      return accept(
+        actions.decide({
+          headers: userHeaders,
+          params,
+          body: { choice: "approve" },
+        }),
+        [200, 409],
+      );
+    };
+    await Promise.all([decide(), decide()]);
+    expect((await decide()).body).toMatchObject({
+      status: "completed",
+      continued: false,
+      dialog: { title: "Codex usage reset", actions: [] },
+    });
+    expect(consumed).toBe(1);
+  });
+
   it("isolates grants, reports, cooldowns and resets between members of one workspace", async () => {
     const start = Date.UTC(2030, 6, 6);
     mockNow(start);
@@ -769,6 +901,10 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await report(first, 100, 3);
     mockNow(start + 1000);
     await report(second, 25, 9);
+    await expect(subscriptionReminder(first.execution)).resolves.toContain(
+      "Wrap up now",
+    );
+    await expect(subscriptionReminder(second.execution)).resolves.toBeNull();
     await expect(
       listSubscription(first.actor, first.id),
     ).resolves.toMatchObject({
@@ -806,6 +942,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       subscriptionUsage: null,
       subscriptionNextResetAt: null,
     });
+    await expect(subscriptionReminder(first.execution)).resolves.toBeNull();
     await expect(
       listSubscription(second.actor, second.id),
     ).resolves.toMatchObject({
@@ -1999,10 +2136,15 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
             baseMs: now(),
             planType: "plus",
             fiveHourUsed: 33,
+            weeklyUsed: 100,
           }),
         }),
       ).resolves.toStrictEqual({ status: "published" });
 
+      await expect(subscriptionReminder(execution)).resolves.toContain(
+        "Wrap up now",
+      );
+      await expect(subscriptionReminder(onB.execution)).resolves.toBeNull();
       await expect(
         listSubscription(actor, accountA.providerId, true),
       ).resolves.toMatchObject({
@@ -2028,6 +2170,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       tokens.delete(runId);
 
       mockNow(start + 2000);
+      await expect(subscriptionReminder(execution)).resolves.toBeNull();
       await expect(
         publishUsage(execution.firewallToken, {
           ...validBody,

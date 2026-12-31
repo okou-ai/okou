@@ -18,7 +18,7 @@ import {
   MAX_SLACK_FILE_SIZE_BYTES,
 } from "../external/slack-file-fetcher";
 import {
-  downloadS3BufferWithMaxBytes,
+  downloadS3BufferWithMaxBytes$,
   generatePresignedPutUrl,
   s3MetadataHeaders,
   s3ObjectHead,
@@ -758,7 +758,7 @@ export type FinalizedPublishedImFileResult =
 
 const downloadAndVerifyPublishedImBytes$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly bucket: string;
       readonly record: PrivateArtifactRecord;
@@ -782,13 +782,10 @@ const downloadAndVerifyPublishedImBytes$ = command(
       };
     }
     const downloaded = await settle(
-      get(
-        downloadS3BufferWithMaxBytes(
-          args.bucket,
-          args.record.key,
-          args.maxBytes,
-          signal,
-        ),
+      set(
+        downloadS3BufferWithMaxBytes$,
+        { bucket: args.bucket, key: args.record.key, maxBytes: args.maxBytes },
+        signal,
       ),
       signal,
     );

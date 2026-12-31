@@ -12,7 +12,6 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -76,6 +75,7 @@ data class CustomConnectorQueryInjection(
 enum class CustomConnectorOauthProviderAdapter {
     @SerialName("standard") STANDARD,
     @SerialName("feishu") FEISHU,
+    @SerialName("teams") TEAMS,
 }
 
 @Serializable
@@ -169,6 +169,7 @@ data class CustomConnectorQueryInjectionInput(
 enum class CustomConnectorOauthProviderAdapterInput {
     @SerialName("standard") STANDARD,
     @SerialName("feishu") FEISHU,
+    @SerialName("teams") TEAMS,
 }
 
 @Serializable
@@ -896,165 +897,6 @@ data class CustomConnectorValues(
     val `connectionId`: String,
 )
 
-typealias McpToolConfirmationPayload = Map<String, JsonElement>
-
-@Serializable
-data class McpToolCallback(
-    val `message`: String,
-    val `refused`: Boolean,
-)
-
-@Serializable(with = McpToolConfirmationSerializer::class) sealed interface McpToolConfirmation
-
-@Serializable
-enum class McpToolConfirmationVariant1Source {
-    @SerialName("okou") OKOU,
-    @SerialName("provider") PROVIDER,
-}
-
-@Serializable
-data class McpToolConfirmationVariant1(
-    val `payload`: Map<String, JsonElement>,
-    val `token`: String,
-    val `source`: McpToolConfirmationVariant1Source,
-) : McpToolConfirmation
-
-@Serializable
-data class McpToolConfirmationVariant2(
-    val `payload`: Map<String, JsonElement>,
-    val `callback`: McpToolCallback,
-) : McpToolConfirmation
-
-object McpToolConfirmationSerializer : KSerializer<McpToolConfirmation> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.connectors.McpToolConfirmation")
-
-    override fun deserialize(decoder: Decoder): McpToolConfirmation {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("Expected JSON object for McpToolConfirmation")
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for McpToolConfirmation")
-        val matches = listOf(value.containsKey("token"), value.containsKey("callback"))
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous McpToolConfirmation variant")
-        return when (matches.indexOf(true)) {
-            0 -> input.json.decodeFromJsonElement(McpToolConfirmationVariant1.serializer(), value)
-            1 -> input.json.decodeFromJsonElement(McpToolConfirmationVariant2.serializer(), value)
-            else -> throw SerializationException("Unknown McpToolConfirmation variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: McpToolConfirmation) {
-        when (value) {
-            is McpToolConfirmationVariant1 ->
-                encoder.encodeSerializableValue(McpToolConfirmationVariant1.serializer(), value)
-            is McpToolConfirmationVariant2 ->
-                encoder.encodeSerializableValue(McpToolConfirmationVariant2.serializer(), value)
-        }
-    }
-}
-
-typealias McpToolAnswerContent = Map<String, JsonElement>
-
-@Serializable
-data class McpToolAnswerRequestGrant(
-    val `slug`: String,
-    val `toolName`: String,
-)
-
-@Serializable(with = McpToolAnswerRequestAnswerSerializer::class)
-sealed interface McpToolAnswerRequestAnswer
-
-@Serializable
-enum class McpToolAnswerRequestAnswerVariant1Action {
-    @SerialName("accept") ACCEPT,
-}
-
-@Serializable
-data class McpToolAnswerRequestAnswerVariant1(
-    val `action`: McpToolAnswerRequestAnswerVariant1Action,
-    val `content`: Map<String, JsonElement>,
-) : McpToolAnswerRequestAnswer
-
-@Serializable
-enum class McpToolAnswerRequestAnswerVariant2Action {
-    @SerialName("decline") DECLINE,
-    @SerialName("cancel") CANCEL,
-}
-
-@Serializable
-data class McpToolAnswerRequestAnswerVariant2(
-    val `action`: McpToolAnswerRequestAnswerVariant2Action,
-) : McpToolAnswerRequestAnswer
-
-object McpToolAnswerRequestAnswerSerializer : KSerializer<McpToolAnswerRequestAnswer> {
-    override val descriptor =
-        buildClassSerialDescriptor(
-            "ai.okou.android.api.generated.connectors.McpToolAnswerRequestAnswer",
-        )
-
-    override fun deserialize(decoder: Decoder): McpToolAnswerRequestAnswer {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for McpToolAnswerRequestAnswer",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for McpToolAnswerRequestAnswer")
-        val matches =
-            listOf(
-                (value["action"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("accept")
-                } == true,
-                (value["action"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("decline", "cancel")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous McpToolAnswerRequestAnswer variant")
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    McpToolAnswerRequestAnswerVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    McpToolAnswerRequestAnswerVariant2.serializer(),
-                    value,
-                )
-            else -> throw SerializationException("Unknown McpToolAnswerRequestAnswer variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: McpToolAnswerRequestAnswer) {
-        when (value) {
-            is McpToolAnswerRequestAnswerVariant1 ->
-                encoder.encodeSerializableValue(
-                    McpToolAnswerRequestAnswerVariant1.serializer(),
-                    value,
-                )
-            is McpToolAnswerRequestAnswerVariant2 ->
-                encoder.encodeSerializableValue(
-                    McpToolAnswerRequestAnswerVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-data class McpToolAnswerRequest(
-    val `requestId`: String,
-    val `threadId`: String,
-    val `token`: String,
-    val `grant`: McpToolAnswerRequestGrant? = null,
-    val `answer`: McpToolAnswerRequestAnswer,
-)
-
 @Serializable
 data class ConnectorDiscoveryConnectorsItemIcon(
     val `url`: String,
@@ -1444,6 +1286,7 @@ data class ConnectorOverviewItem(
     val `label`: String,
     val `icon`: ConnectorOverviewItemIcon?,
     val `hasPermissions`: Boolean,
+    val `integrationManaged`: Boolean? = null,
     val `accounts`: List<ConnectorOverviewItemAccountsItem>,
 )
 
@@ -1568,108 +1411,6 @@ enum class ConnectorAccountPolicyRequestPolicy {
 data class ConnectorAccountPolicyRequest(
     val `target`: ConnectorAccountPolicyRequestTarget,
     val `policy`: ConnectorAccountPolicyRequestPolicy,
-)
-
-@Serializable(with = ApproveConnectorAccountRequestTargetSerializer::class)
-sealed interface ApproveConnectorAccountRequestTarget
-
-@Serializable
-enum class ApproveConnectorAccountRequestTargetVariant1Kind {
-    @SerialName("builtin") BUILTIN,
-}
-
-@Serializable
-data class ApproveConnectorAccountRequestTargetVariant1(
-    val `kind`: ApproveConnectorAccountRequestTargetVariant1Kind,
-    val `connectorSlug`: String,
-) : ApproveConnectorAccountRequestTarget
-
-@Serializable
-enum class ApproveConnectorAccountRequestTargetVariant2Kind {
-    @SerialName("custom") CUSTOM,
-}
-
-@Serializable
-data class ApproveConnectorAccountRequestTargetVariant2(
-    val `kind`: ApproveConnectorAccountRequestTargetVariant2Kind,
-    val `customConnectorId`: String,
-) : ApproveConnectorAccountRequestTarget
-
-object ApproveConnectorAccountRequestTargetSerializer :
-    KSerializer<ApproveConnectorAccountRequestTarget> {
-    override val descriptor =
-        buildClassSerialDescriptor(
-            "ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTarget",
-        )
-
-    override fun deserialize(decoder: Decoder): ApproveConnectorAccountRequestTarget {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ApproveConnectorAccountRequestTarget",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException(
-                    "Expected object for ApproveConnectorAccountRequestTarget",
-                )
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("builtin")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("custom")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException(
-                "Unknown or ambiguous ApproveConnectorAccountRequestTarget variant",
-            )
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ApproveConnectorAccountRequestTargetVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ApproveConnectorAccountRequestTargetVariant2.serializer(),
-                    value,
-                )
-            else ->
-                throw SerializationException("Unknown ApproveConnectorAccountRequestTarget variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ApproveConnectorAccountRequestTarget) {
-        when (value) {
-            is ApproveConnectorAccountRequestTargetVariant1 ->
-                encoder.encodeSerializableValue(
-                    ApproveConnectorAccountRequestTargetVariant1.serializer(),
-                    value,
-                )
-            is ApproveConnectorAccountRequestTargetVariant2 ->
-                encoder.encodeSerializableValue(
-                    ApproveConnectorAccountRequestTargetVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-enum class ApproveConnectorAccountRequestExpiresIn {
-    @SerialName("1h") VALUE_1H,
-    @SerialName("24h") VALUE_24H,
-    @SerialName("7d") VALUE_7D,
-    @SerialName("always") ALWAYS,
-}
-
-@Serializable
-data class ApproveConnectorAccountRequest(
-    val `target`: ApproveConnectorAccountRequestTarget,
-    val `expiresIn`: ApproveConnectorAccountRequestExpiresIn? = null,
 )
 
 @Serializable(with = ConnectorPermissionGrantsTargetSerializer::class)
@@ -2467,6 +2208,13 @@ enum class ConnectorAccountInspectionResultsItemVariant1ReconnectReason {
 }
 
 @Serializable
+data class ConnectorAccountInspectionResultsItemVariant1Setup(
+    val `scopeMismatch`: Boolean? = null,
+    val `tokenExpiresAt`: String?,
+    val `oauthScopes`: List<String>?,
+)
+
+@Serializable
 data class ConnectorAccountInspectionResultsItemVariant1(
     val `missingRequiredFields`: List<String>,
     val `configuredFieldKeys`: List<String>,
@@ -2481,6 +2229,7 @@ data class ConnectorAccountInspectionResultsItemVariant1(
     val `connectionStatus`: ConnectorAccountInspectionResultsItemVariant1ConnectionStatus,
     val `reconnectReason`: ConnectorAccountInspectionResultsItemVariant1ReconnectReason?,
     val `supportsReconnectCard`: CanonicalTrue? = null,
+    val `setup`: ConnectorAccountInspectionResultsItemVariant1Setup? = null,
 ) : ConnectorAccountInspectionResultsItem
 
 @Serializable
@@ -4439,6 +4188,63 @@ data class ConnectorExternalCompleteRequest(
     val `code`: String,
 )
 
+@Serializable
+data class ConnectorSyncPageAccountsUpsertsItem(
+    val `id`: String,
+    val `connectorSlug`: String,
+    val `displayName`: String?,
+    val `externalEmail`: String?,
+    val `externalUsername`: String?,
+    val `externalId`: String?,
+    val `authMethod`: String,
+    val `isDefault`: Boolean,
+    val `chatAccessAllowed`: Boolean,
+    val `chatAccessExpiresAt`: String?,
+    val `needsReconnect`: Boolean,
+    val `reconnectReason`: String?,
+    val `createdAt`: String,
+    val `updatedAt`: String,
+)
+
+@Serializable
+data class ConnectorSyncPageAccounts(
+    val `throughSeq`: Long,
+    val `reset`: Boolean,
+    val `deletes`: List<String>,
+    val `upserts`: List<ConnectorSyncPageAccountsUpsertsItem>,
+)
+
+@Serializable
+enum class ConnectorSyncPagePermissionsUpsertsItemAction {
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ConnectorSyncPagePermissionsUpsertsItem(
+    val `id`: String,
+    val `connectorSlug`: String,
+    val `permission`: String,
+    val `action`: ConnectorSyncPagePermissionsUpsertsItemAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+data class ConnectorSyncPagePermissions(
+    val `throughSeq`: Long,
+    val `reset`: Boolean,
+    val `deletes`: List<String>,
+    val `upserts`: List<ConnectorSyncPagePermissionsUpsertsItem>,
+)
+
+@Serializable
+data class ConnectorSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `accounts`: ConnectorSyncPageAccounts,
+    val `permissions`: ConnectorSyncPagePermissions,
+)
+
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)
 sealed interface ConnectorAccountPoliciesQuery
 
@@ -4758,8 +4564,14 @@ enum class ConnectorAccountInspectQueryIncludeReconnectAction {
 }
 
 @Serializable
+enum class ConnectorAccountInspectQueryIncludeSetup {
+    @SerialName("true") TRUE,
+}
+
+@Serializable
 data class ConnectorAccountInspectQuery(
     val `includeReconnectAction`: ConnectorAccountInspectQueryIncludeReconnectAction? = null,
+    val `includeSetup`: ConnectorAccountInspectQueryIncludeSetup? = null,
 )
 
 @Serializable(with = ConnectorAccountImpactQuerySerializer::class)

@@ -77,6 +77,16 @@ decision. A failed check blocks continuation. On access loss remove account
 details and form fields immediately, keeping only controls to finish or cancel
 pending verification. Restored access requires a fresh action.
 
+For `connector.authorize`, show **Connect account** with **Connect** in the
+standard approval card. Use the pending request verified for the current user
+and workspace to identify the built-in or custom connector. Fall back to the
+link glyph when its logo is unavailable. Preserve written account instructions
+above the card, including standalone Markdown labels. Omit the bare URL.
+
+Open the original `/actions/:actionId` for review. Opening it grants no access.
+A default account cannot satisfy an add or reconnect request. Only a matching
+provider receipt completes the action. Disable expired or unavailable requests.
+
 ### Member access and firewall permissions
 
 For member access identify service, account and workspace scope. Offer

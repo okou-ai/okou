@@ -1,5 +1,4 @@
-import { searchParams$ } from "../route.ts";
-import { setupAgentCatalog$ } from "../agent-catalog.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { thisMac$ } from "../desktop-computer.ts";
 import { agentConnection$, standaloneAgent } from "../remote-agent.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
@@ -24,16 +23,15 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
       set(standaloneTerminal.open$, terminal, signal);
     }
   } else if (agent) {
-    if (get(searchParams$).has("agentRef")) {
-      set(setupAgentCatalog$, signal, agent);
-    }
     set(standaloneAgent.reconnect$, agent, signal);
   }
 });
 
 export const setupConnectorsPage$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(subscribeBuiltinConnectorChanges$, signal);
+  async ({ get, set }, signal: AbortSignal) => {
+    if (!get(workspaceModeEnabled$)) {
+      set(subscribeBuiltinConnectorChanges$, signal);
+    }
     const customInitialization = set(openLinkedCustomConnector$, signal);
     set(showConnectors$, signal);
     set(
@@ -49,12 +47,9 @@ export const setupConnectorsPage$ = command(
 );
 
 export const setupComputersPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ set }, signal: AbortSignal) => {
     set(reloadComputerReleases$);
     set(showConnectors$, signal);
-    if (!get(agentConnection$) && !get(terminalConnection$)) {
-      set(setupAgentCatalog$, signal);
-    }
     set(
       updateDocumentTitle$,
       i18n.t(($) => {

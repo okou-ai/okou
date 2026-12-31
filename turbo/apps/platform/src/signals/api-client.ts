@@ -13,6 +13,7 @@ import {
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
+import { pushSubscriptionsContract } from "@okouai/api-contracts/client/push-subscriptions";
 import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
 import type {
   ClientRoute,
@@ -60,7 +61,7 @@ const recoverableQueries: readonly ClientRoute[] = Object.freeze([
   workflowsCollectionContract.composer,
   modelsV2Contract.list,
 ]);
-const recoverableReads: readonly ClientRoute[] = Object.freeze([
+const recoverableRequests: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.snapshot,
   chatThreadsContract.events,
   chatThreadEventsContract.rows,
@@ -71,6 +72,8 @@ const recoverableReads: readonly ClientRoute[] = Object.freeze([
   workflowsCollectionContract.recent,
   chatThreadDraftContract.get,
   composerDraftContract.get,
+  // Registration upserts the same endpoint for the same session owner.
+  pushSubscriptionsContract.register,
 ]);
 
 function createRequestAuth(
@@ -168,7 +171,7 @@ export const apiClient$ = computed((get) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
       trackExpiry,
-      recoverableReads,
+      recoverableRequests,
       recoverableQueries,
       getAuth: createRequestAuth(clerk, readToken, options),
       getTokenGuard: options?.getTokenGuard,

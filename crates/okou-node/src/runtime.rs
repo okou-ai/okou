@@ -108,10 +108,6 @@ pub async fn run_node_service(
     };
     #[cfg(not(bundled_agent_tools))]
     let installed = true;
-    if installed && crate::node::agent_tools::tools().is_some() {
-        capabilities.push("node.agent.v1".into());
-        capabilities.push("node.agent.catalog.v1".into());
-    }
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.home_dir, &options.config_path, exe)
     {
@@ -129,9 +125,7 @@ pub async fn run_node_service(
         accessibility: false,
         screen_recording: false,
     };
-    let (local, latest) = watch::channel((capabilities, permissions));
-    #[cfg(not(target_os = "macos"))]
-    drop(local);
+    let (local, latest) = watch::channel((capabilities, permissions, false));
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let diagnostics = Arc::new(crate::doctor::Diagnostics {
         desktop: false,
@@ -149,7 +143,7 @@ pub async fn run_node_service(
             Ok(observer) => {
                 let (checks, requests) = tokio::sync::mpsc::channel(1);
                 let monitor = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(
-                    monitor_screen(native_screen.clone(), local, observer, requests),
+                    monitor_screen(native_screen.clone(), local.clone(), observer, requests),
                 ));
                 // Subscribe before sampling and include the first result in registration.
                 if let Err(error) = crate::doctor::mac::recheck(&checks).await {
@@ -191,6 +185,16 @@ pub async fn run_node_service(
                 return Err(Failure::other(error));
             }
         };
+        let _sessions = installed.then(|| {
+            let local = local.clone();
+            crate::node::agent_presence::observe(node.clone(), move |present| {
+                local.send_if_modified(|state| {
+                    let changed = state.2 != present;
+                    state.2 = present;
+                    changed
+                });
+            })
+        });
         let device = Device {
             api: api.clone(),
             node: node.clone(),
@@ -365,8 +369,8 @@ fn wrap_token_authority_watch(
 
 impl Device<'_> {
     // The request queue is best effort and can overflow during a burst of
-    // messages. Observe the same attachment as the catalog independently of
-    // that queue and of in-flight access checks.
+    // messages. Observe presence independently of that queue and of
+    // in-flight access checks.
     async fn watch_service_presence(
         &self,
         mut presence: watch::Receiver<bool>,
@@ -409,7 +413,6 @@ impl Device<'_> {
     {
         let (client, mut requests) = v3_presence::Client::new();
         self.node.set_v3(client.clone());
-        let _catalog = crate::node::catalog::start(self.node.clone(), client.clone());
         let update_requested = Arc::new(tokio::sync::Notify::new());
         let listen_stop = stop.child_token();
         let service_mode = self.recovery.is_some();
@@ -472,13 +475,9 @@ impl Device<'_> {
                             }
                         }
                     }
-                    "v3-access" | "agent-catalog" => match self
+                    "v3-access" => match self
                         .api
-                        .v3_access(
-                            &grant.connection_id,
-                            &grant.endpoint_id,
-                            request.route == "agent-catalog",
-                        )
+                        .v3_access(&grant.connection_id, &grant.endpoint_id)
                         .await
                     {
                         Ok(response) => {
@@ -520,7 +519,7 @@ impl Device<'_> {
 
 impl Host for Device<'_> {
     type Grant = DeviceGrant;
-    type State = (Vec<String>, HostPermissions);
+    type State = (Vec<String>, HostPermissions, bool);
     type Error = Failure;
 
     async fn register(
@@ -529,6 +528,7 @@ impl Host for Device<'_> {
         state: &Self::State,
     ) -> Result<Registration<DeviceGrant>, Failure> {
         let body = HostRegisterBody {
+            has_local_agent_session: Some(state.2),
             installation_id: self.options.installation_id.clone(),
             host_name: self.options.host_name.clone(),
             app_version: NODE_VERSION.to_string(),
@@ -578,6 +578,7 @@ impl Host for Device<'_> {
         state: &Self::State,
     ) -> Result<Relays, Failure> {
         let body = HostRuntimeBody {
+            has_local_agent_session: state.2,
             connection_id: grant.connection_id.clone(),
             installation_id: self.options.installation_id.clone(),
             endpoint_id: grant.endpoint_id.clone(),
@@ -671,7 +672,7 @@ impl Host for Device<'_> {
 #[cfg(target_os = "macos")]
 async fn monitor_screen(
     native_screen: watch::Sender<bool>,
-    state: watch::Sender<(Vec<String>, HostPermissions)>,
+    state: watch::Sender<(Vec<String>, HostPermissions, bool)>,
     mut observer: tokio::process::Child,
     mut requests: tokio::sync::mpsc::Receiver<crate::doctor::mac::ScreenRequest>,
 ) {
@@ -682,7 +683,7 @@ async fn monitor_screen(
     };
     let publish = |screen: &Screen| {
         screen.update(&native_screen);
-        state.send_if_modified(|(caps, permissions)| {
+        state.send_if_modified(|(caps, permissions, _)| {
             let before = caps.iter().any(|key| key == "node.screen.v2");
             let next = HostPermissions {
                 accessibility: screen.accessibility,
@@ -859,6 +860,7 @@ mod tests {
                 accessibility: false,
                 screen_recording: false,
             },
+            false,
         );
         let grant = DeviceGrant {
             connection_id: "host".into(),
@@ -964,6 +966,7 @@ mod tests {
                 accessibility: false,
                 screen_recording: false,
             },
+            false,
         ));
         let failure = host_runtime::run(
             &device,

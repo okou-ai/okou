@@ -1,0 +1,19 @@
+<resources>
+    <string name="chat_approval_title">Demande d’autorisation</string>
+    <string name="chat_approval_loading">Chargement…</string>
+    <string name="chat_approval_review">Vérifier</string>
+    <string name="chat_approval_allow">Autoriser</string>
+    <string name="chat_approval_deny">Refuser</string>
+    <string name="chat_approval_approved">Autorisée</string>
+    <string name="chat_approval_denied">Refusée</string>
+    <string name="chat_approval_expired">Expirée</string>
+    <string name="chat_approval_completed">Terminée</string>
+    <string name="chat_approval_cancelled">Annulée</string>
+    <string name="chat_approval_unavailable">Demande indisponible.</string>
+    <string name="chat_approval_failed">Échec de l’envoi. Réessayez.</string>
+    <string name="chat_approval_changed">Options modifiées. Vérifiez-les.</string>
+    <string name="chat_approval_queued">Tâche en attente</string>
+    <string name="chat_approval_details">Détails</string>
+    <string name="chat_approval_more">Afficher plus</string>
+    <string name="chat_approval_less">Afficher moins</string>
+</resources>

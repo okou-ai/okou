@@ -6,7 +6,11 @@ import {
   PopoverTrigger,
 } from "@okouai/ui";
 import { AlertCircle, Info } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type {
+  ComponentProps,
+  ComponentPropsWithoutRef,
+  ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { ChatCard } from "./chat-card.tsx";
@@ -102,7 +106,7 @@ function ChatActionCardLine({
   readonly children: ReactNode;
 }) {
   return (
-    <div
+    <span
       className={cn(
         "flex min-w-0 items-start text-sm leading-5",
         details ? "gap-0.5" : "gap-1.5",
@@ -116,6 +120,7 @@ function ChatActionCardLine({
         />
       )}
       <span
+        data-chat-summary=""
         role={error ? "alert" : undefined}
         className={cn("min-w-0", alone && !details ? ALONE_CLASS : "truncate")}
         title={typeof children === "string" ? children : undefined}
@@ -123,7 +128,7 @@ function ChatActionCardLine({
         {children}
       </span>
       {details && <ChatActionCardDetails>{details}</ChatActionCardDetails>}
-    </div>
+    </span>
   );
 }
 
@@ -151,6 +156,7 @@ export function ChatActionCardFacts({
  * answered must leave the request readable, there or in `details`.
  */
 export function ChatActionCardBody({
+  as: Tag = "div",
   icon,
   title,
   description,
@@ -159,7 +165,9 @@ export function ChatActionCardBody({
   className,
   children,
   ...props
-}: Omit<ComponentProps<"div">, "title"> & {
+}: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
+  /** Use phrasing content inside a full-card button. */
+  readonly as?: "div" | "span";
   /** Drawn at 22px inside the shared tile. */
   readonly icon: ReactNode;
   readonly title: ReactNode;
@@ -170,22 +178,23 @@ export function ChatActionCardBody({
   readonly children?: ReactNode;
 }) {
   return (
-    <div
+    <Tag
       {...props}
       className={cn(
         "flex h-full w-full min-w-0 flex-col justify-between gap-3 p-4 text-left @[640px]:flex-row @[640px]:items-center",
         className,
       )}
     >
-      <div className="flex min-w-0 items-start gap-3 @[640px]:flex-1">
+      <Tag className="flex min-w-0 items-start gap-3 @[640px]:flex-1">
         <ChatActionCardIcon>{icon}</ChatActionCardIcon>
-        <div className="min-w-0 flex-1 mac-window:select-text">
-          <div
-            className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
+        <Tag className="min-w-0 flex-1 mac-window:select-text">
+          <Tag
+            data-chat-summary=""
+            className="block truncate text-[0.9375rem] font-medium leading-5 text-foreground"
             title={typeof title === "string" ? title : undefined}
           >
             {title}
-          </div>
+          </Tag>
           <ChatActionCardLine
             alone={!children}
             details={details}
@@ -193,13 +202,50 @@ export function ChatActionCardBody({
           >
             {error || description}
           </ChatActionCardLine>
-        </div>
-      </div>
+        </Tag>
+      </Tag>
       {children && (
-        <div className="flex min-h-9 min-w-0 shrink-0 items-center justify-end gap-2 @[640px]:max-w-3/5">
+        <Tag className="flex min-h-9 min-w-0 shrink-0 items-center justify-end gap-2 @[640px]:max-w-3/5">
           {children}
-        </div>
+        </Tag>
       )}
-    </div>
+    </Tag>
+  );
+}
+
+// A batch review keeps its native button while loading, so its placeholders
+// also need to be valid phrasing content.
+export function ChatActionCardSkeleton({
+  testId,
+}: {
+  readonly testId?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ChatActionCardBody
+      as="span"
+      data-testid={testId}
+      aria-busy="true"
+      icon={
+        <span className="size-[22px] rounded bg-skeleton motion-safe:animate-skeleton-pulse" />
+      }
+      title={
+        <span className="flex h-5 items-center">
+          <span className="h-3 w-2/3 rounded bg-skeleton motion-safe:animate-skeleton-pulse" />
+        </span>
+      }
+      description={
+        <span role="status">
+          <span className="sr-only">
+            {t(($) => {
+              return $.chat.approval.loading;
+            })}
+          </span>
+          <span className="my-1 block h-3 w-32 max-w-full rounded bg-skeleton motion-safe:animate-skeleton-pulse" />
+        </span>
+      }
+    >
+      <span className="h-5 w-16 rounded-full bg-skeleton motion-safe:animate-skeleton-pulse" />
+    </ChatActionCardBody>
   );
 }

@@ -39,12 +39,10 @@ function quotedMediaTray(): HTMLElement | null {
 
 function installMediaConversation({
   markdown,
-  gallery = true,
   quote = true,
   onSendRequest,
 }: {
   readonly markdown: string;
-  readonly gallery?: boolean;
   readonly quote?: boolean;
   readonly onSendRequest?: (body: {
     readonly userMessage?: UserMessageDocument;
@@ -66,7 +64,6 @@ function installMediaConversation({
     path: RUN_PATH,
     host: "app.okou.ai",
     featureSwitches: {
-      [FeatureSwitchKey.ChatMediaGallery]: gallery,
       [FeatureSwitchKey.ChatMediaQuote]: quote,
     },
   });
@@ -221,10 +218,9 @@ test.each([
   },
 );
 
-test("chat-media-quote-003 standalone markdown image exposes quote when gallery is off and coexists with text quote", async () => {
+test("chat-media-quote-003 a standalone image quote coexists with a text quote", async () => {
   const passage = "Compare the warm light on the horizon.";
   await installMediaConversation({
-    gallery: false,
     markdown: [passage, `![Night Sail](${imagePrefix}sail.png)`].join("\n\n"),
   });
 

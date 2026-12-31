@@ -693,7 +693,7 @@ assert.equal(await copperCallback.text(), "");
 
 for (const path of [
   "/connectors/oauth/return",
-  "/connectors/oauth/confirm?attemptId=opaque",
+  "/actions/12345678-aaaa-4444-bbbb-123456789abc",
   "/connectors/github/callback",
   "/integrations/lark/callback",
 ]) {
@@ -2612,4 +2612,5 @@ for (const scenario of [
     assert.equal(passthrough.headers.get("Location"), null, passthroughUrl);
   }
 }
+
 console.log("okou app worker tests passed");

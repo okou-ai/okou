@@ -1,3 +1,4 @@
+import { revealViewTab$ } from "../../signals/view-router.ts";
 import type { ReactNode } from "react";
 import {
   PanelHeader,
@@ -30,10 +31,7 @@ import {
   terminalDevice,
 } from "../../signals/remote-device-directory.ts";
 import { usedPercent } from "../../signals/node-resources.ts";
-import {
-  revealSession$,
-  standaloneResources,
-} from "../../signals/terminal-stream.ts";
+import { standaloneResources } from "../../signals/terminal-stream.ts";
 import { RemotePanelActions } from "./remote-desktop.tsx";
 import { transferRate } from "./node-resources.tsx";
 
@@ -150,7 +148,7 @@ function SessionTabs({
   createLabel,
   chooseLabel,
 }: SessionHeaderProps) {
-  const reveal = useSet(revealSession$);
+  const reveal = useSet(revealViewTab$);
   return (
     <>
       <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">

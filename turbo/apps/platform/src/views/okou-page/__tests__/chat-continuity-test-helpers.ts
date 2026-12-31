@@ -66,7 +66,6 @@ interface ContinuityWorkspace {
   };
   readonly draftPatches: ContinuityDraftPatch[];
   readonly eventRowQueries: ContinuityEventRowQuery[];
-  readonly setDraft: (threadId: string, draft: ChatThreadDraft) => void;
   readonly setChatEventRows: (rows: readonly ChatEventRow[]) => void;
 }
 
@@ -359,9 +358,6 @@ export function installContinuityWorkspace(
     },
     draftPatches,
     eventRowQueries,
-    setDraft(threadId, draft) {
-      drafts.set(threadId, draft);
-    },
     setChatEventRows(rows) {
       chatEventRows = [...rows];
     },

@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import type { ConnectorProviderQuery } from "./connector-oauth-return.service";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import {
@@ -846,6 +847,7 @@ const markReconnect$ = command(
       })
       .where(eq(connectors.id, connectorId))
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         auditEventId: connectorAccountAuditSql("account.reconnect_required").as(
           "audit_event_id",
         ),
@@ -904,6 +906,7 @@ const publishRefreshedAutomaticCredential$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         id: connectors.id,
         orgId: connectors.orgId,
         userId: connectors.userId,

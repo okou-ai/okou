@@ -2,8 +2,9 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import ai.okou.android.chat.*
-import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.*
+import ai.okou.android.settings.EnabledFeatureSwitches
+import ai.okou.android.settings.WorkspaceSettingsService
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -13,71 +14,39 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
-    private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+    private val calendar = "读取日历与日程"
     private val jobs = mutableListOf<Job>()
-
-    @Test
-    fun editorAndCardsRefreshEachOtherWithoutReadingBackTheirOwnWrites() =
-        workspaceTest { session, _, api ->
-            val (editor, cards) = session.readyWorkspace().openPermissions()
-            val beforeSave = api.firewallReads.size
-            editor.editPermissions(listOf(calendar.name), ConnectorFirewallChoice.Deny)
-            editor.savePermissions()
-            cards.awaitCalendar(false)
-            assertEquals(beforeSave + 1, api.firewallReads.size)
-
-            api.authorizeGmail()
-            api.firewallWriteStatusForSlug = { if (it == "gmail") 503 else null }
-            cards.activate("batch", request(calendar, Permission("gmail", "读取邮件")))
-            val batch = cards.entries.awaitConnectorPhase("batch", Phase.Ready)
-            val beforeApply = api.firewallReads.size
-            cards.confirmPolicy("batch", batch)
-            cards.entries.awaitConnectorPhase("batch", Phase.ApplyFailed)
-            editor.awaitCalendar(true)
-            runStep { cards.awaitCalendar(true) }
-            val failed = cards.entries.value.getValue("batch")
-            assertEquals(Phase.ApplyFailed, failed.phase)
-            assertEquals(PermissionDuration.Hour, failed.selectedDuration)
-            assertEquals(beforeApply + 2, api.firewallReads.size)
-        }
 
     @Test
     fun cachedStartupRefreshesOncePerRemoteChangeAndStopsOnWorkspaceSwitch() =
         workspaceTest { session, resources, api ->
             val first = session.readyWorkspace()
             val realtime = resources.single().realtime
-            val (editor, cards) = first.openPermissions()
+            val editor = first.openPermissions()
             val initial = api.firewallReads.size
-            api.setFirewallGrant(calendar.slug, calendar.name, "deny")
+            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
             realtime.invalidate(ChatChanges(connectorPermissions = true))
             editor.awaitCalendar(false)
-            cards.awaitCalendar(false)
-            assertEquals(initial + 2, api.firewallReads.size)
+            assertEquals(initial + 1, api.firewallReads.size)
 
-            api.setFirewallGrant(calendar.slug, calendar.name, "allow")
+            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
             realtime.invalidate(ChatChanges(resync = true))
             editor.awaitCalendar(true)
-            cards.awaitCalendar(true)
-            assertEquals(initial + 4, api.firewallReads.size)
+            assertEquals(initial + 2, api.firewallReads.size)
 
             runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val second = session.readyWorkspace()
             assertEquals("org-b", second.identity.workspaceId)
-            val (nextEditor, nextCards) = second.openPermissions()
+            runStep { second.updates.foreground(true) }
+            val nextEditor = second.openPermissions()
             val afterSwitch = api.firewallReads.size
-            api.setFirewallGrant(calendar.slug, calendar.name, "deny")
+            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
             realtime.invalidate()
-            first.entries.connectorPermissions.editorSaved()
-            runStep { first.entries.connectorPermissions.cardApplied("batch") }
+            runStep {}
             assertEquals(afterSwitch, api.firewallReads.size)
-            assertFalse(nextCards.entries.value.getValue("calendar").needsPolicyChange)
-
-            // Both notifications arrive before either listener runs. Each skips a different echo.
-            second.entries.connectorPermissions.cardApplied("calendar")
-            second.entries.connectorPermissions.editorSaved()
+            resources.last().realtime.invalidate(ChatChanges(connectorPermissions = true))
             nextEditor.awaitCalendar(false)
-            nextCards.awaitCalendar(false)
-            assertEquals(afterSwitch + 2, api.firewallReads.size)
+            assertEquals(afterSwitch + 1, api.firewallReads.size)
         }
 
     private fun workspaceTest(
@@ -86,10 +55,18 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
         val verification = CompletableDeferred<Unit>()
         val auth = memberAuth().apply { refreshAction = { verification.await() } }
         ConnectorApiFixture().use { api ->
-            api.setFirewallGrant(calendar.slug, calendar.name, "allow")
+            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
             check(
                 auth,
-                configure = { it.connectors = api.service },
+                configure = { resource ->
+                    resource.connectors = api.service
+                    // These tests count legacy grant reads with local sync disabled.
+                    resource.settings =
+                        object : WorkspaceSettingsService by resource.settings {
+                            override suspend fun featureSwitches() =
+                                EnabledFeatureSwitches(emptyList())
+                        }
+                },
                 extraScopes = { jobs },
             ) { session, resources ->
                 runCurrent()
@@ -103,44 +80,20 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
         }
     }
 
-    private suspend fun ReadyWorkspace.openPermissions():
-        Pair<ConnectorModel, ConnectorPolicyApprovalStore> {
+    private suspend fun ReadyWorkspace.openPermissions(): ConnectorModel {
         val editor = checkNotNull(connectors)
-        val registry = checkNotNull(actionCards)
         jobs += editor.viewModelScope.coroutineContext.job
-        jobs += registry.viewModelScope.coroutineContext.job
-        val cards = checkNotNull(registry.connectors).policy
         editor.setOpen(true, loadBrowse = false)
-        editor.select(ConnectorTarget.Builtin(calendar.slug))
+        editor.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
         editor.showPermissions()
-        cards.activate("calendar", request(calendar))
         editor.awaitCalendar(true)
-        cards.awaitCalendar(true)
-        return editor to cards
+        return editor
     }
-
-    private fun request(vararg items: Permission) =
-        ConnectorConversationRequest(
-            "01a24a49-3810-796a-a869-67ff8a19c3ee",
-            null,
-            ConnectorConversationAction.Permissions(
-                items.toList(),
-                allow = true,
-                duration = PermissionDuration.Hour,
-                batch = items.size > 1,
-            ),
-        )
 
     private suspend fun ConnectorModel.awaitCalendar(allowed: Boolean) {
         uiState.first {
             it.permissions.data != null &&
-                it.confirmedPermissionGrants?.get(calendar.name)?.allowed == allowed
-        }
-    }
-
-    private suspend fun ConnectorPolicyApprovalStore.awaitCalendar(allowed: Boolean) {
-        entries.awaitConnectorEntry("calendar") {
-            it.phase == Phase.Ready && it.permissions.single().allowed == allowed
+                it.confirmedPermissionGrants?.get(calendar)?.allowed == allowed
         }
     }
 }

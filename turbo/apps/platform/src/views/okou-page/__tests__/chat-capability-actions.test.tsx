@@ -1,3 +1,4 @@
+import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -176,7 +177,7 @@ test("chat-capability-feedback-submission-001 sending a quoted correction clears
 test("chat-capability-mail-feedback-001 sending a draft quote keeps its mail source and comment together", async () => {
   const id = crypto.randomUUID(),
     run = crypto.randomUUID(),
-    url = "https://app.okou.ai/mail/drafts/" + id;
+    url = mailUrl(context, id);
   const passage = "launch review to Monday morning",
     comment = "Rewrite this as a clear scheduling request";
   const sent = context.mocks.deferred<UserMessageDocument | undefined>();

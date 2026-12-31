@@ -1,11 +1,11 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { uuid } from "zod";
-import { CONNECTOR_PERMISSION_PATHS } from "@okouai/core/integration-routes";
-import { getCurrentMember } from "../../lib/api/domains/auth";
+import type { UserPermissionGrantBatchItem } from "@okouai/api-contracts/validators/user-permission-grants";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { getOkouChatThreadId } from "../../lib/okou-env";
-import { getPlatformOrigin } from "../../lib/platform-url";
 
-import { finalizeActionUrl } from "./action-url";
+import { resolveActionCallback } from "./action-url";
 
 const chatThreadIdSchema = uuid();
 
@@ -16,32 +16,18 @@ export function currentPermissionCallbackThread(): string | undefined {
     : undefined;
 }
 
-export function finalizePermissionActionUrl(
-  actionUrl: URL,
+export async function permissionActionUrl(
+  items: UserPermissionGrantBatchItem[],
   callbackPrompt: string | undefined,
-): string {
-  return finalizeActionUrl(
-    actionUrl,
+  approval?: ApprovalPresentation,
+) {
+  const callback = resolveActionCallback(
     callbackPrompt,
     currentPermissionCallbackThread,
   );
-}
-
-export async function permissionActionUrl(
-  kind: keyof typeof CONNECTOR_PERMISSION_PATHS,
-): Promise<URL> {
-  const member = decodeSandboxTokenPayload() ?? (await getCurrentMember());
-  if (!member.orgId || !member.userId) {
-    throw new Error(
-      "A workspace member is required to request connector permissions.",
-    );
-  }
-
-  const url = new URL(
-    CONNECTOR_PERMISSION_PATHS[kind],
-    await getPlatformOrigin(),
+  return requestChatAction(
+    { actionType: "connector.permission", arguments: { items } },
+    callback?.prompt,
+    approval,
   );
-  url.searchParams.set("orgId", member.orgId);
-  url.searchParams.set("userId", member.userId);
-  return url;
 }

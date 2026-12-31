@@ -2,7 +2,8 @@ import { command, computed } from "ccstate";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 
 import { notFound } from "../../lib/error";
-import { remoteIdentity$, agentCredential$ } from "../auth/remote";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { activeAgentRun$ } from "../auth/remote";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import {
@@ -13,11 +14,11 @@ import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import type { RouteEntry } from "../route-entry";
 
 const hostOwner$ = computed((get) => {
-  const auth = get(remoteIdentity$);
+  const auth = get(organizationAuthContext$);
   return {
     orgId: auth.orgId,
     userId: auth.userId,
-    credentialActive: get(agentCredential$)?.active,
+    credentialActive: get(activeAgentRun$),
   };
 });
 
@@ -42,15 +43,10 @@ const hostReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : notFound("Computer-use host not found");
 });
 
-const computerUseAuthOptions = {
+const computerUseHostListAuthOptions = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-} as const;
-
-const computerUseHostListAuthOptions = {
-  ...computerUseAuthOptions,
   agentAccess: "computer-use:write",
-  remoteAgent: true,
 } as const;
 
 export const computerUseRoutes: readonly RouteEntry[] = [

@@ -618,7 +618,7 @@ async function resolveTeamsGraphFileUrl(
       "GET",
       url,
       { [access.firewall.name]: access.policy },
-      { status: "present", value: "microsoft-365" },
+      { status: "present", value: access.firewall.name },
     ).kind !== "allow"
   ) {
     return teamsApiError(404, "Microsoft Teams file unavailable");

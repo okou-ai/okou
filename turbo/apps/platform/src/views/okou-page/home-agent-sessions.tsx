@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
@@ -42,7 +42,7 @@ export function HomeAgentSessions({
 
 function SessionList({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
-  const directory = useLastResolved(homeCatalog$);
+  const directory = useGet(homeCatalog$);
   const query = useGet(catalogQuery$);
   const search = useSet(setCatalogSearch$);
   if (!directory) {
@@ -180,7 +180,6 @@ function SessionRows({
               <button
                 type="button"
                 key={row.key}
-                disabled={row.renewing}
                 className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-hidden"
                 onClick={() => {
                   open(row);

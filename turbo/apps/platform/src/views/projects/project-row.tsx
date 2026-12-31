@@ -1,3 +1,4 @@
+import { useMainTabLink } from "../okou-page/use-main-tab-link.ts";
 import { ProjectIcon } from "./project-icon.tsx";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -68,6 +69,10 @@ import {
 } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectedProjectId$ } from "../../signals/projects/project-navigation.ts";
+import {
+  sidebarRowClass,
+  SIDEBAR_ICON_SLOT_CLASS,
+} from "../okou-page/sidebar-surface.ts";
 import { Link } from "../router/link.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -361,6 +366,7 @@ function ProjectActions({
   active: boolean;
 }) {
   const { t } = useTranslation();
+  const openTab = useMainTabLink({ type: "project", projectId: project.id });
   const label = t(
     ($) => {
       return $.projects.openHome;
@@ -378,6 +384,7 @@ function ProjectActions({
         render={
           <Link
             pathname="/projects/:projectId"
+            onClick={openTab}
             options={{ pathParams: { projectId: project.id } }}
             aria-label={label}
             aria-current={active ? "page" : undefined}
@@ -450,8 +457,8 @@ function ProjectTrigger({
         detach(toggle(project.id, signal), Reason.DomCallback);
       }}
       className={cn(
-        "group/project-fold col-start-1 row-start-1 flex min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        layout === "list" ? "h-14 gap-2 text-base leading-5" : "h-8",
+        "group/project-fold col-start-1 row-start-1 flex h-full min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        layout === "list" && "gap-2 text-base leading-5",
         touch
           ? "pr-24"
           : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-has-[a:focus-visible]/project:pr-18",
@@ -461,8 +468,8 @@ function ProjectTrigger({
       <span
         aria-hidden="true"
         className={cn(
-          "flex shrink-0 items-center justify-center",
-          layout === "list" ? "w-10 pl-3 pr-1" : "w-8 px-1",
+          SIDEBAR_ICON_SLOT_CLASS,
+          layout === "list" ? "w-10 pl-3 pr-1" : "px-1",
         )}
       >
         <span className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden">
@@ -506,8 +513,9 @@ export function ProjectRow({
   return (
     <div
       className={cn(
-        "group/project grid min-w-0 grid-cols-[minmax(0,1fr)] items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
-        active ? "bg-state-selected" : "hover:bg-state-hover",
+        sidebarRowClass(active),
+        "group/project grid grid-cols-[minmax(0,1fr)]",
+        layout === "list" && "h-14",
       )}
     >
       <ProjectTrigger

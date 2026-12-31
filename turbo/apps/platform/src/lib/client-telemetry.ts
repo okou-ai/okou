@@ -27,7 +27,8 @@ interface ClientTelemetryMeasurement {
   readonly startedAtMonotonic: number;
 }
 
-export type IndexedDbDatabase = "chat" | "voice_drafts" | "response_feedback";
+export type IndexedDbDatabase =
+  "chat" | "voice_drafts" | "response_feedback" | "panel_tabs" | "main_tabs";
 
 interface IndexedDbOpenTelemetry {
   readonly event_name: "indexeddb.open";

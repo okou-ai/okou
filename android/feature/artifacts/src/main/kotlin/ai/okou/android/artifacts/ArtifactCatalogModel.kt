@@ -34,7 +34,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,8 +41,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-const val ArtifactCatalogSearchDebounceMillis = 250L
 
 data class ArtifactPreviewState(
     val id: String,
@@ -310,13 +307,6 @@ private constructor(
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private val catalogRefresh = PendingArtifactRefresh()
-    private val catalogWrites =
-        ResourceWriteQueue(
-            viewModelScope,
-            ::isAuthorized,
-            { cleared },
-            "Could not update the confirmed chat artifact catalog",
-        )
     private val relatedWrites =
         ResourceWriteQueue(
             viewModelScope,
@@ -568,7 +558,7 @@ private constructor(
     private fun startCatalogReads(currentQuery: ArtifactQuery) {
         if (foreground) thumbnailRevision++
         if (currentQuery != activeCatalogState.query) {
-            query(currentQuery, debounce = false)
+            query(currentQuery)
         } else if (foreground) {
             readCatalog(append = activeCatalogState.failedRead == ArtifactCatalogFailure.More)
             refreshRelatedChats()
@@ -705,7 +695,7 @@ private constructor(
         }
     }
 
-    fun query(next: ArtifactQuery, debounce: Boolean) {
+    fun query(next: ArtifactQuery) {
         if (next == activeCatalogState.query) return
         cancelCatalogRead()
         relatedRefresh.cancel()
@@ -728,7 +718,7 @@ private constructor(
                 workflows = cachedWorkflows,
             )
         }
-        readCatalog(debounce = debounce)
+        readCatalog()
         refreshRelatedChats()
         refreshWorkflows()
     }
@@ -782,8 +772,7 @@ private constructor(
 
     internal fun favoriteChanged(id: String, added: Boolean) {
         if (added) {
-            // A new relation changes ordering and may match any keyword. Only the server
-            // knows its timestamp and the file name used for search.
+            // A new relation changes ordering and may match any keyword.
             catalogs.keys.removeAll { it.filter == ArtifactFilter.Favorites }
         } else {
             updateRows(setOf(id), removeFavorite = true)
@@ -794,15 +783,11 @@ private constructor(
         catalogObservers.syncAll()
     }
 
-    internal fun invalidateArtifacts(
-        ids: Set<String>,
-        restart: Boolean = true,
-    ) {
+    internal fun invalidateArtifacts(ids: Set<String>) {
         updateRows(ids, removeFavorite = false)
         evictThumbnails(ids)
         previewStore.evictArtifacts(ids)
-        cache?.let { store -> catalogWrites.withdraw { store.invalidateArtifactCatalogs(ids) } }
-        if (restart && catalogJob?.isActive == true) readCatalog()
+        if (catalogJob?.isActive == true) readCatalog()
         syncAll()
         search?.artifactsUnavailable(ids)
     }
@@ -812,15 +797,7 @@ private constructor(
             val favorites = query.filter == ArtifactFilter.Favorites
             if (removeFavorite && !favorites) return this
             if (page.items.none { it.id in ids }) return this
-            val items =
-                page.items.mapNotNull {
-                    when {
-                        it.id !in ids -> it
-                        favorites && !removeFavorite && query.keyword.isBlank() ->
-                            unavailableFavorite(it.id, it.listedAt)
-                        else -> null
-                    }
-                }
+            val items = page.items.filterNot { it.id in ids }
             return copy(page = page.copy(items = items))
         }
         catalogs.replaceAll { query, cached ->
@@ -1265,7 +1242,12 @@ private constructor(
             null
         }
 
-    private fun readCatalog(append: Boolean = false, debounce: Boolean = false) {
+    fun directoryChanged() {
+        actions.directoryChanged()
+        readCatalog()
+    }
+
+    private fun readCatalog(append: Boolean = false) {
         val current = activeCatalogState
         if (!isAuthorized() || !catalogVisible || !foreground) return
         val query = current.query
@@ -1299,47 +1281,17 @@ private constructor(
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
             if (!isAuthorized()) return@launch
-            var base = current.catalog
-            if (base == null && threadId != null && cache != null) {
-                base = restoreCatalog(threadId)
-                currentCoroutineContext().ensureActive()
-                if (!isAuthorized()) return@launch
-                if (base != null) {
-                    catalogs.remember(
-                        query,
-                        CachedCatalog(base, snapshotClock.markNow()),
-                        8,
-                        retain = {
-                            previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it)
-                        },
-                    )
-                    updateCatalog {
-                        it.copy(
-                            catalog = base,
-                            reading = catalogRead(append, threadId, base, startedAt),
-                        )
-                    }
-                }
-            }
             try {
-                val targetSize = if (append) 0 else base?.page?.items?.size ?: 0
+                val targetSize = if (append) 0 else current.catalog?.page?.items?.size ?: 0
                 val fresh = loadPages(query, cursor, targetSize, stopBefore = failedCursor)
                 val snapshot =
                     if (append) {
-                        // Reading Favorites can redact a row in the confirmed prefix.
                         val confirmed = checkNotNull(activeCatalogState.catalog)
                         confirmed.copy(page = confirmed.page.append(fresh))
                     } else ConfirmedArtifactCatalog(fresh, wallMillis())
                 currentCoroutineContext().ensureActive()
                 if (!isAuthorized()) return@launch
-                if (threadId != null && cache != null) {
-                    val appendedTo = base.takeIf { append }
-                    catalogWrites.save(threadId) {
-                        cache.saveArtifactCatalog(threadId, snapshot, appendedTo)
-                    }
-                }
                 val cachedAt =
                     if (append) catalogs[query]?.cachedAt ?: snapshotClock.markNow()
                     else snapshotClock.markNow()
@@ -1366,7 +1318,7 @@ private constructor(
                     catalogObservers.sync(query)
                 }
                 if (!append) search?.catalogRefreshed(query)
-                actions.pageLoaded(fresh, query.filter == ArtifactFilter.Favorites)
+                actions.pageLoaded(fresh)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1497,20 +1449,7 @@ private constructor(
 
     private fun deleteCachedResources(threadId: String?) {
         val store = cache ?: return
-        catalogWrites.withdraw(threadId) { store.deleteArtifactCatalog(threadId) }
         relatedWrites.withdraw(threadId) { store.deleteRelatedResources(threadId) }
-    }
-
-    private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
-        return try {
-            catalogWrites.await(threadId)
-            cache?.loadArtifactCatalog(threadId)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            Log.w("ArtifactCatalog", "Could not read the confirmed chat artifact catalog")
-            null
-        }
     }
 
     internal suspend fun readPage(
@@ -1528,11 +1467,6 @@ private constructor(
             }
         currentCoroutineContext().ensureActive()
         if (!isAuthorized()) throw CancellationException()
-        // A preview can page independently and a later page in a catalog refresh can fail.
-        // Revoke access as soon as this response confirms it.
-        if (query.filter == ArtifactFilter.Favorites) {
-            actions.invalidateUnavailableFavorites(page, refreshed = if (forPreview) null else this)
-        }
         return page
     }
 
@@ -1550,7 +1484,6 @@ private constructor(
             val page = readPage(query, next, forPreview = false)
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
-            // A filtered Favorites page can lose matches without moving its cursor.
             if (next == null || next == stopBefore || items.size >= maxOf(1, targetSize)) break
         }
         return ArtifactPage(items.values.toList(), next)

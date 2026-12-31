@@ -1,9 +1,12 @@
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import { HttpResponse } from "msw";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import userEvent from "@testing-library/user-event";
 import {
@@ -128,18 +131,14 @@ function watchGalleryReads() {
       hasMore: false,
     });
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   return requests;
 }
 
 test("a cold gallery link loads the selected upload and its neighbor without mounting Chat", async () => {
   const groupId = crypto.randomUUID();
   twoImageChat(groupId);
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const params = new URLSearchParams({
     pnl_type: "image",
     pnl_threadId: ATTACHMENT_THREAD_ID,
@@ -201,9 +200,7 @@ test("a failed gallery catch-up settles to unavailable instead of staying busy",
       { status: 500 },
     );
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const path =
     "/artifacts?pnl_type=image&pnl_threadId=" +
     ATTACHMENT_THREAD_ID +
@@ -891,6 +888,25 @@ function privateArtwork() {
       });
     },
   );
+  context.mocks.api(
+    artifactLibraryPreviewsContract.resolve,
+    async ({ body, respond }) => {
+      expect(body.expected).toStrictEqual([
+        { id: artifactId, url: locationUrl },
+      ]);
+      await reply.promise;
+      return respond(200, {
+        previews: [
+          {
+            artifactId,
+            url: authorized,
+            contentType: "image/png",
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
+      });
+    },
+  );
   return { asked, reply };
 }
 
@@ -1064,10 +1080,7 @@ async function chatWithImageActions(
   await setupPage({
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
-    featureSwitches: {
-      [FeatureSwitchKey.ChatMediaGallery]: true,
-      ...overrides,
-    },
+    featureSwitches: overrides,
   });
   return await screen.findByAltText("first.png");
 }
@@ -1121,8 +1134,91 @@ test("The chat panel toggle leaves image dialogs dismissible", async () => {
   expect(dialog).not.toBeInTheDocument();
 });
 
-test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
+async function openChatSettings() {
+  click(await screen.findByLabelText("Test User"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(getNamedButton("Chat", settings));
+  await within(settings).findByRole("heading", { name: "Chat" });
+  return settings;
+}
+
+test("Chat settings and the image toolbar share the preview choice across reloads", async () => {
+  const { started, release, finished } = delaySidebarSave();
   await chatWithImageActions();
+  const settings = await openChatSettings();
+  const choices = within(settings).getByRole("group", {
+    name: "Image preview",
+  });
+  expect(getNamedButton("Dialog", choices)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const sidebar = getNamedButton("Sidebar", choices);
+  click(sidebar);
+  await started.promise;
+  expect(sidebar).toHaveAttribute("aria-pressed", "true");
+  click(getNamedButton("Close", settings));
+
+  click(await screen.findByAltText("first.png"));
+  await screen.findByRole("group", { name: "first.png preview" });
+  expect(
+    screen.queryByRole("dialog", { name: "first.png preview" }),
+  ).toBeNull();
+  release.resolve();
+  await finished.promise;
+  cleanup();
+
+  await setupPage({
+    context: createTestRuntime(context),
+    path: "/chats/" + ATTACHMENT_THREAD_ID + "?settings=chat",
+  });
+  const restored = await screen.findByRole("dialog", { name: "Settings" });
+  await expect(findNamedButton("Sidebar", restored)).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(getNamedButton("Close", restored));
+  click(await findNamedButton("View image"));
+  const preview = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  click(getNamedButton("Close artifact", preview));
+
+  const reopened = await openChatSettings();
+  expect(getNamedButton("Dialog", reopened)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("Chat settings hide the image preview choice when the switch is off", async () => {
+  await setupPage({
+    context,
+    path: "/?settings=chat",
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
+  });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await expect(findNamedButton("Enter", settings)).resolves.toBeInTheDocument();
+  expect(within(settings).queryByText("Image preview")).toBeNull();
+});
+
+test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
+  context.mocks.data.userPreferences({ imagePreviewMode: "sidebar" });
+  const first = await chatWithImageActions();
+  click(first);
+  const sidebarPreview = await screen.findByTestId("artifact-sidebar");
+  await within(sidebarPreview).findByRole("group", {
+    name: "first.png preview",
+  });
+  expect(
+    screen.queryByRole("dialog", { name: "first.png preview" }),
+  ).toBeNull();
+  click(await findNamedButton("Close artifact", sidebarPreview));
+  await waitFor(() => {
+    expect(sidebarPreview).not.toBeInTheDocument();
+  });
   click(await findNamedButton("View image"));
   const dialog = await screen.findByRole("dialog", {
     name: "first.png preview",
@@ -1159,17 +1255,60 @@ test("the gallery and library share the dialog choice across page reloads while 
   ).toBeNull();
 });
 
-test("the gallery and library share the sidebar choice across page reloads while enabled", async () => {
+function delaySidebarSave() {
+  const prefs = {
+    ...defaultPreferences(),
+    timezone: "UTC",
+    locale: "en-US" as const,
+  };
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const finished = context.mocks.deferred<void>();
+  const saved = context.mocks.deferred<void>();
+  context.mocks.api(userPreferencesContract.get, ({ respond }) => {
+    return respond(200, prefs);
+  });
+  context.mocks.api(
+    userPreferencesContract.update,
+    async ({ body, respond, withSignal }) => {
+      if (body.imagePreviewMode === "sidebar") {
+        started.resolve();
+        await withSignal(release.promise)
+          .then(() => {
+            Object.assign(prefs, body);
+          })
+          .finally(() => {
+            finished.resolve();
+          });
+      } else {
+        Object.assign(prefs, body);
+        if (body.imagePreviewMode === "dialog") {
+          saved.resolve();
+        }
+      }
+      return respond(200, prefs);
+    },
+  );
+  return { started, release, finished, saved, prefs };
+}
+
+test("a sidebar choice survives leaving chat for the library during the save", async () => {
+  privateArtwork().reply.resolve();
+  const { started, release, finished } = delaySidebarSave();
   await chatWithImageActions();
   click(await findNamedButton("Open in sidebar"));
   await screen.findByRole("group", { name: "first.png preview" });
+  await started.promise;
   click(await findNamedButton("Close artifact"));
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   });
+  click(await findFastControl("link", "Artifacts"));
+  await screen.findByText(title);
+  release.resolve();
+  await finished.promise;
   cleanup();
 
-  privateArtwork().reply.resolve();
   const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
   await setupPage({
     context: createTestRuntime(context),
@@ -1179,6 +1318,24 @@ test("the gallery and library share the sidebar choice across page reloads while
   expect(
     screen.queryByRole("dialog", { name: filename + " preview" }),
   ).toBeNull();
+});
+
+test("a slow sidebar save leaves the latest dialog choice visible and persisted", async () => {
+  const { started, release, saved, prefs } = delaySidebarSave();
+  await chatWithImageActions();
+  click(await findNamedButton("Open in sidebar"));
+  await started.promise;
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  await within(sidebar).findByRole("group", { name: "first.png preview" });
+  click(await findNamedButton("Close artifact", sidebar));
+  click(await findNamedButton("View image"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  release.resolve();
+  await saved.promise;
+  expect(prefs.imagePreviewMode).toBe("dialog");
+  expect(dialog).toBeInTheDocument();
 });
 
 test("keyboard enlargement focuses the image, supports arrows and returns focus on Escape", async () => {
@@ -1670,11 +1827,14 @@ test("assistant BMP images display the original in the thread and lightbox", asy
   });
 });
 
-test("inline artifact images navigate within a folded assistant run while external images open in a new tab", async () => {
+test("folded replies include external previews in gallery order and keep ordinary links separate", async () => {
   const first = artifactFile("step-one.png", { contentType: "image/png" });
   const second = artifactFile("step-two.png", { contentType: "image/png" });
   const externalImage = "https://outside.example.org/banner.png";
   const externalLink = "https://outside.example.org/diagram.png";
+  context.mocks.http.get(externalImage, () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
   mockAttachmentChat(context, {
     chatEvents: [
       {
@@ -1714,17 +1874,11 @@ test("inline artifact images navigate within a folded assistant run while extern
 
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
 
-  const externalImg = await waitFor(() => {
-    const img = document.querySelector<HTMLImageElement>(
-      `[data-role="assistant"] img[alt="external banner"]`,
-    );
-    expect(img).toBeInTheDocument();
-    return img!;
-  });
-  const externalAnchor = externalImg.closest("a");
+  click(await findNamedButton("3 / 3 · external banner"));
+  const externalAnchor = await findNamedLink("Preview external banner");
   expect(externalAnchor).toHaveAttribute("href", externalImage);
   expect(externalAnchor).toHaveAttribute("target", "_blank");
-  expect(externalAnchor?.getAttribute("rel")?.split(" ")).toStrictEqual(
+  expect(externalAnchor.getAttribute("rel")?.split(" ")).toStrictEqual(
     expect.arrayContaining(["noopener", "noreferrer"]),
   );
 
@@ -1735,33 +1889,25 @@ test("inline artifact images navigate within a folded assistant run while extern
     expect.arrayContaining(["noopener", "noreferrer"]),
   );
 
-  // Clicking external images or image links must not open the artifact sidebar.
-  const preventNative = (event: MouseEvent) => {
+  remoteLink.addEventListener("click", (event) => {
     event.preventDefault();
-  };
-  externalAnchor!.addEventListener("click", preventNative);
-  remoteLink.addEventListener("click", preventNative);
-  click(externalAnchor!);
+  });
   click(remoteLink);
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 
-  const firstInline = await waitFor(() => {
-    const img = document.querySelector<HTMLImageElement>(
-      `[data-role="assistant"] img[alt="first shot"]`,
-    );
-    expect(img).toBeInTheDocument();
-    return img!;
-  });
-  click(firstInline.closest("a, button") ?? firstInline);
+  click(getNamedButton("1 / 3 · first shot"));
+  click(await findNamedLink("Preview first shot"));
 
   const sidebar = await screen.findByTestId("artifact-sidebar");
   const firstPreview = await within(sidebar).findByRole("group", {
     name: "step-one.png preview",
   });
   await expect(
-    findNamedButton("1 / 2 · step-one.png", sidebar),
+    findNamedButton("1 / 3 · step-one.png", sidebar),
   ).resolves.toHaveAttribute("aria-pressed", "true");
-  expect(getNamedButton("2 / 2 · step-two.png", sidebar)).toBeEnabled();
+  expect(getNamedButton("2 / 3 · step-two.png", sidebar)).toBeEnabled();
+
+  expect(getNamedButton("3 / 3 · banner.png", sidebar)).toBeEnabled();
 
   firstPreview.focus();
   await userEvent.keyboard("{ArrowRight}");
@@ -1769,11 +1915,11 @@ test("inline artifact images navigate within a folded assistant run while extern
     name: "step-two.png preview",
   });
   expect(secondPreview).toBeVisible();
-  expect(getNamedButton("2 / 2 · step-two.png", sidebar)).toHaveAttribute(
+  expect(getNamedButton("2 / 3 · step-two.png", sidebar)).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  expect(getNamedButton("1 / 2 · step-one.png", sidebar)).toBeEnabled();
+  expect(getNamedButton("1 / 3 · step-one.png", sidebar)).toBeEnabled();
 
   await userEvent.keyboard("{ArrowLeft}");
   await expect(

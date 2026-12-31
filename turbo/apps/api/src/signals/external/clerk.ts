@@ -224,15 +224,12 @@ export function isClerkOAuthAccessToken(token: string): boolean {
 /** Use the signed OAuth claims because the provider's reduced token wrapper omits the organization. */
 export async function verifyClerkOAuthAccessToken(
   token: string,
-  config: {
-    readonly resource: string;
-    readonly requireResourceBinding?: boolean;
-  },
+  resource: string,
 ): Promise<ClerkOAuthIdentity | undefined> {
   const verified = await settle(
     verifyToken(token, {
       secretKey: env("CLERK_SECRET_KEY"),
-      audience: config.resource,
+      audience: resource,
       headerType: ["at+jwt", "application/at+jwt"],
     }),
   );
@@ -245,23 +242,6 @@ export async function verifyClerkOAuthAccessToken(
     }
     // Key-service and configuration failures do not mean invalid credentials.
     throw new ClerkOAuthVerificationUnavailableError();
-  }
-  // Clerk accepts omitted audiences for legacy clients. A delegated identity
-  // check must only accept grants addressed exclusively to its own resource.
-  if (config.requireResourceBinding) {
-    const issuer = env("MCP_OAUTH_ISSUER");
-    if (!issuer) {
-      throw new ClerkOAuthVerificationUnavailableError();
-    }
-    const { aud, iss } = verified.value;
-    const audiences = Array.isArray(aud) ? aud : [aud];
-    if (
-      iss !== issuer ||
-      audiences.length !== 1 ||
-      audiences[0] !== config.resource
-    ) {
-      return undefined;
-    }
   }
   const parsed = oauthClaimsSchema.safeParse(verified.value);
   if (!parsed.success) {
@@ -597,6 +577,26 @@ async function readClerkAuthorityResource(
     );
   }
   return await response.json();
+}
+
+const oauthApplicationListSchema = object({
+  data: array(object({ client_id: string(), name: string() })),
+});
+
+export async function clerkOAuthApplicationName(
+  clientId: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const query = new URLSearchParams({ name_query: clientId });
+  const result = await readClerkAuthorityResource(
+    `oauth_applications?${query}`,
+    signal,
+  );
+  signal.throwIfAborted();
+  // Clerk also matches substrings of the name. Only an exact ID identifies the client.
+  return oauthApplicationListSchema.parse(result).data.find((app) => {
+    return app.client_id === clientId;
+  })?.name;
 }
 
 const invitationAuthoritySchema = object({

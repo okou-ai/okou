@@ -5,7 +5,6 @@ import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-pr
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import {
   mockedClerk,
@@ -652,44 +651,6 @@ test("bootstrap-feature-switch-002 Workspace features release the page and the f
   await guide.promise;
   expect(held).toMatchObject({ loading: true, root: false, editions: [] });
   expect(editions).toStrictEqual([featureGuidesContract.current.path]);
-});
-
-test("authentication-startup-013 An old onboarding response cannot redirect the member after the active workspace changes", async () => {
-  const clerk = context.mocks.clerk();
-  const held = context.mocks.deferred<void>(),
-    release = context.mocks.deferred<void>();
-  const identities: string[] = [];
-  context.mocks.api(
-    onboardingStatusContract.getStatus,
-    async ({ respond, request }) => {
-      identities.push(new URL(request.url).pathname);
-      if (!held.settled()) {
-        held.resolve();
-      }
-      await release.promise;
-      return respond(200, {
-        needsOnboarding: true,
-        onboardingComplete: false,
-        isAdmin: true,
-        hasOrg: true,
-      });
-    },
-  );
-  const page = await startPage(workspace);
-  await held.promise;
-  clerk.organization({
-    activeOrg: { id: "org_current", name: "Current workspace" },
-    memberships: [{ id: "org_current" }],
-  });
-  release.resolve();
-  await page.ready;
-  await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
-  ).resolves.toBeVisible();
-  expect(identities).toStrictEqual([onboardingStatusContract.getStatus.path]);
-  await waitFor(() => {
-    return expect(location.pathname).toBe("/workflows");
-  });
 });
 
 test("bootstrap-feature-switch-001 Workspace features stay private while the signed-out member sees sign-in", async () => {

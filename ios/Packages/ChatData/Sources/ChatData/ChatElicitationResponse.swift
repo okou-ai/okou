@@ -42,14 +42,13 @@ extension ChatElicitation {
     return Validation(issues: issues, content: content)
   }
 
-  /// Workspace decisions and authenticated tool confirmations keep their own approval UI.
   public var isChatQuestion: Bool {
-    guard !requiresMemberConfirmation, !fields.isEmpty else { return false }
+    guard !fields.isEmpty else { return false }
     guard let source, fields.contains(where: { $0.id == "decision" || $0.id == "approval_choice" })
     else { return true }
     return source.wholeMatch(
       of:
-        #/gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
+        #/gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets|calendar|people)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
     ) == nil
   }
 
@@ -99,7 +98,6 @@ extension ChatElicitation {
 
   /// Only explicit submission includes content, even if a provider's selected value is "deny".
   public func response(_ action: Action, values: [String: Input]) throws -> String {
-    guard !requiresMemberConfirmation else { throw Issue.invalid }
     let subject = (title ?? source ?? "form request").formSummary
     var wire: [String: Value] = [
       "elicitationId": .string(requestID), "action": .string(action.rawValue)

@@ -328,6 +328,10 @@ internal constructor(
         visibleType.value = null
     }
 
+    fun directoryChanged() {
+        catalogRefreshed(ArtifactQuery(keyword = mutable.value.keyword))
+    }
+
     override fun catalogRefreshed(query: ArtifactQuery) {
         val keyword = mutable.value.keyword
         if (query != ArtifactQuery(keyword = keyword) || WorkspaceSearchType.Artifacts !in searches)

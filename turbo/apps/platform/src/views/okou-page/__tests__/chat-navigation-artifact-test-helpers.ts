@@ -1,8 +1,8 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { mockMessageArtifactDetails } from "./chat-attachment-test-helpers.ts";
 import { catalogFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
   artifactCatalogContract,
-  type ArtifactCatalogListQuery,
   type ArtifactDetail,
   type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -188,7 +188,6 @@ interface MockArtifactConversationOptions {
   readonly getDetail?: (artifactId: string) => ArtifactDetail | null;
   readonly onDetailQuery?: (chatThreadId: string | undefined) => void;
   readonly activeRunIds?: readonly string[];
-  readonly onCatalogList?: (query: ArtifactCatalogListQuery) => void;
 }
 
 export function mockArtifactConversation(
@@ -202,13 +201,11 @@ export function mockArtifactConversation(
     activeRunIds: options.activeRunIds ? [...options.activeRunIds] : undefined,
   });
 
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    options.onCatalogList?.(query);
-    return respond(200, {
-      artifacts: [...options.catalog],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(
+    context,
+    options.catalog,
+    NAVIGATION_ARTIFACT_THREAD_ID,
+  );
   context.mocks.api(
     artifactCatalogContract.get,
     ({ params, query, respond }) => {

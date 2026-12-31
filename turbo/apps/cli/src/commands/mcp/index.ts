@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
@@ -24,7 +26,6 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-tool-errors";
 import {
   MCP_ELICITATION_MAX_SOURCE_LENGTH,
-  buildElicitationActionUrl,
   mcpElicitationActionSchema,
   normalizeRequestedSchema,
   truncateUtf16Safe,
@@ -50,7 +51,10 @@ import {
 } from "../../lib/api/core/client-factory";
 import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
-import { getPlatformOrigin } from "../../lib/platform-url";
+import {
+  requestChatAction,
+  trustedActionUrl,
+} from "../../lib/api/domains/chat-actions";
 import {
   formatLinkInstruction,
   printLinkInstruction,
@@ -84,6 +88,7 @@ interface ServerOptions extends JsonOptions {
 }
 
 interface CallOptions extends ServerOptions {
+  approval?: ApprovalPresentation;
   readonly input?: string;
   readonly inputFile?: string;
   readonly uploadFile?: string;
@@ -286,13 +291,13 @@ async function emitPendingElicitation(
     readonly connector: McpConnector;
     readonly toolName: string;
     readonly input: JSONObject;
+    readonly approval?: ApprovalPresentation;
     readonly elicitation: McpPendingFormElicitation;
     readonly jsonOutput: boolean;
   },
   signal: AbortSignal,
 ): Promise<void> {
-  const threadId = resolveCurrentChatThreadId();
-  const origin = await getPlatformOrigin();
+  resolveCurrentChatThreadId();
   const requestId = randomUUID();
   const rawSource = args.connector.displayName.trim() || args.connector.slug;
   const source = truncateUtf16Safe(
@@ -302,21 +307,6 @@ async function emitPendingElicitation(
   const normalizedSchema = normalizeRequestedSchema(
     args.elicitation.requestedSchema,
   );
-  const actionUrl = buildElicitationActionUrl({
-    origin,
-    requestId,
-    threadId,
-    payload: {
-      v: 1,
-      source,
-      ...(args.elicitation.title !== undefined
-        ? { title: args.elicitation.title }
-        : {}),
-      message: args.elicitation.message,
-      requestedSchema: normalizedSchema,
-    },
-  });
-
   const api = initClient(mcpConnectorsContract, await getClientConfig());
   const saved = await api.createElicitation({
     fetchOptions: { signal },
@@ -336,6 +326,26 @@ async function emitPendingElicitation(
   if (saved.status !== 201) {
     handleError(saved, "Unable to save the pending MCP form");
   }
+
+  const actionUrl = await requestChatAction(
+    {
+      actionType: "mcp.elicitation",
+      arguments: {
+        elicitationId: requestId,
+        payload: {
+          v: 1,
+          source,
+          ...(args.elicitation.title !== undefined
+            ? { title: args.elicitation.title }
+            : {}),
+          message: args.elicitation.message,
+          requestedSchema: normalizedSchema,
+        },
+      },
+    },
+    undefined,
+    args.approval,
+  );
 
   const selector = args.connector.server
     ? " --server " + shellQuoteArg(args.connector.server)
@@ -437,6 +447,8 @@ async function runAccountTool(request: ToolRequest, signal: AbortSignal) {
     const { code, message } = response.body.error;
     throw new McpCallFailure("client", code, message, false);
   }
+  if (response.body.kind === "approval")
+    await trustedActionUrl(response.body.actionUrl);
   return response.body;
 }
 
@@ -451,6 +463,7 @@ function showApproval(result: ToolResult, options: CallOptions) {
   }
   if (result.kind !== "approval")
     throw new Error("Unexpected tool confirmation response");
+
   if (options.json) {
     console.log(
       JSON.stringify({
@@ -828,6 +841,7 @@ export function createMcpCallCommand(
 
   return new Command()
     .name("call")
+    .addOption(approvalOption("mcp.elicitation"))
     .description("Call one tool on an authorized MCP connector")
     .argument(
       "<selector>",
@@ -933,6 +947,7 @@ export function createMcpCallCommand(
                   toolName,
                   input: result.value.input,
                   elicitation: result.value.elicitation,
+                  approval: options.approval,
                   jsonOutput: Boolean(options.json),
                 },
                 signal,

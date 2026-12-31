@@ -1,3 +1,8 @@
+import {
+  retiredIosApprovals,
+  retiredIosWalletPolls,
+} from "../contracts/retired-ios-approvals";
+import { chatActionsContract } from "../contracts/chat-actions";
 import { array } from "zod";
 import { builtinTemplatesContract } from "../contracts/builtin-templates";
 import { userTemplatesContract } from "../contracts/user-templates";
@@ -6,15 +11,14 @@ import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
 import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { artifactReferencesContract } from "../contracts/artifact-references";
+import { connectorSyncContract } from "../contracts/connector-sync";
+import { artifactSyncContract } from "../contracts/artifact-sync";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
   billingStatusContract,
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
-import {
-  browserAuthorizationRequestsContract,
-  browserContract,
-} from "../contracts/browser";
+import { browserContract } from "../contracts/browser";
 import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { chatEventsContract } from "../contracts/chat-event-send";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
@@ -49,10 +53,7 @@ import {
 import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
-import {
-  computerUseAuthorizationRequestsContract,
-  computerUseHostsContract,
-} from "../contracts/computer-use";
+import { computerUseHostsContract } from "../contracts/computer-use";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
@@ -73,12 +74,9 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "../contracts/custom-connectors";
-import { desktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { mailContract } from "../contracts/mail";
-import { mcpConnectorsContract } from "../contracts/mcp-connectors";
-import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
+
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
-import { sshAuthorizationContract } from "../contracts/ssh-authorization";
 import { featureSwitchesContract } from "../contracts/feature-switches";
 import { hostContract } from "../contracts/host";
 import { iosNotificationsContract } from "../contracts/ios-notifications";
@@ -95,16 +93,16 @@ import {
 } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { projectsContract } from "../contracts/projects";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 import { remotesContract } from "../contracts/remotes";
 import { runModelsMainContract } from "../contracts/run-models";
-import { runConnectorAccountsContract } from "../contracts/run-connector-accounts";
+
 import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 import { uploadsContract } from "../contracts/uploads";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
-import { vncAuthorizationContract } from "../contracts/vnc-authorization";
 import { vncConnectionsContract } from "../contracts/vnc-connections";
-import { walletUserContract } from "../contracts/wallet";
+
 import { webFilesContract } from "../contracts/web-files";
 import { voiceIoQuotaContract } from "../contracts/voice-io-quota";
 import { voiceIoTranscribeContract } from "../contracts/voice-io-transcribe";
@@ -152,6 +150,8 @@ export const iosClientContracts: readonly {
   { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },
   { id: "ios.composerDraftContract.get", route: composerDraftContract.get },
   { id: "ios.composerDraftContract.patch", route: composerDraftContract.patch },
+  // Installed iOS builds still decode the empty catalog and mention lists.
+  // Keep both contracts until the supported floors require directory readers.
   {
     id: "ios.artifactCatalogContract.list",
     route: artifactCatalogContract.list,
@@ -168,6 +168,8 @@ export const iosClientContracts: readonly {
     id: "ios.artifactReferencesContract.resolve",
     route: artifactReferencesContract.resolve,
   },
+  { id: "ios.connectorSyncContract.read", route: connectorSyncContract.read },
+  { id: "ios.artifactSyncContract.read", route: artifactSyncContract.read },
   { id: "ios.feedContract.reflection", route: feedContract.reflection },
   { id: "ios.feedContract.summary", route: feedContract.summary },
   { id: "ios.feedContract.list", route: feedContract.list },
@@ -189,24 +191,8 @@ export const iosClientContracts: readonly {
     route: billingUsagePackCreditsContract.get,
   },
   {
-    id: "ios.browserAuthorizationRequestsContract.get",
-    route: browserAuthorizationRequestsContract.get,
-  },
-  {
-    id: "ios.browserAuthorizationRequestsContract.apply",
-    route: browserAuthorizationRequestsContract.apply,
-  },
-  {
     id: "ios.computerUseHostsContract.get",
     route: computerUseHostsContract.get,
-  },
-  {
-    id: "ios.computerUseAuthorizationRequestsContract.get",
-    route: computerUseAuthorizationRequestsContract.get,
-  },
-  {
-    id: "ios.computerUseAuthorizationRequestsContract.apply",
-    route: computerUseAuthorizationRequestsContract.apply,
   },
   {
     id: "ios.chatConnectorAccessContract.accountDefaults",
@@ -223,10 +209,6 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatConnectorAccessContract.memberOverview",
     route: chatConnectorAccessContract.memberOverview,
-  },
-  {
-    id: "ios.chatConnectorAccessContract.approveAccount",
-    route: chatConnectorAccessContract.approveAccount,
   },
   { id: "ios.chatInputStatusContract.get", route: chatInputStatusContract.get },
   {
@@ -468,20 +450,6 @@ export const iosClientContracts: readonly {
     route: connectorPermissionsContract.apply,
   },
   {
-    id: "ios.mcpConnectorsContract.toolForm",
-    route: mcpConnectorsContract.toolForm,
-  },
-  {
-    id: "ios.mcpConnectorsContract.answerToolForm",
-    route: {
-      ...mcpConnectorsContract.answerToolForm,
-      // Native fields submit only validated scalars and string lists.
-      body: mcpConnectorsContract.answerToolForm.body.extend({
-        answer: mcpElicitationConsumedSchema.shape.answer,
-      }),
-    },
-  },
-  {
     id: "ios.connectorCatalogContract.discovery",
     route: connectorCatalogContract.discovery,
   },
@@ -637,6 +605,18 @@ export const iosClientContracts: readonly {
   { id: "ios.projectsContract.delete", route: projectsContract.delete },
   { id: "ios.projectsContract.membership", route: projectsContract.membership },
   {
+    id: "ios.chatActionsContract.get",
+    route: chatActionsContract.get,
+  },
+  {
+    id: "ios.chatActionsContract.decide",
+    route: chatActionsContract.decide,
+  },
+  {
+    id: "ios.remoteDeviceSyncContract.read",
+    route: remoteDeviceSyncContract.read,
+  },
+  {
     id: "ios.remoteDevicesContract.directory",
     route: remoteDevicesContract.list,
   },
@@ -649,10 +629,6 @@ export const iosClientContracts: readonly {
     route: remoteDevicesContract.delete,
   },
   {
-    id: "ios.remoteDevicesContract.approveBatch",
-    route: remoteDevicesContract.approveBatch,
-  },
-  {
     id: "ios.remoteDevicesContract.setServiceAccess",
     route: remoteDevicesContract.setServiceAccess,
   },
@@ -660,20 +636,8 @@ export const iosClientContracts: readonly {
     id: "ios.remoteDevicesContract.setAccess",
     route: remoteDevicesContract.setAccess,
   },
-  {
-    id: "ios.remoteDevicesContract.approveConnection",
-    route: remoteDevicesContract.approveConnection,
-  },
   { id: "ios.remotesContract.overview", route: remotesContract.overview },
   { id: "ios.runModelsMainContract.list", route: runModelsMainContract.list },
-  {
-    id: "ios.runConnectorAccountsContract.approve",
-    route: runConnectorAccountsContract.approve,
-  },
-  {
-    id: "ios.runConnectorAccountsContract.approveMember",
-    route: runConnectorAccountsContract.approveMember,
-  },
   {
     id: "ios.thirdPartySubscriptionsMainContract.list",
     route: thirdPartySubscriptionsMainContract.list,
@@ -741,34 +705,6 @@ export const iosClientContracts: readonly {
     route: workflowsCollectionContract.importRecent,
   },
   { id: "ios.workflowsDetailContract.get", route: workflowsDetailContract.get },
-  {
-    id: "ios.sshAuthorizationContract.get",
-    route: sshAuthorizationContract.get,
-  },
-  {
-    id: "ios.sshAuthorizationContract.approve",
-    route: sshAuthorizationContract.approve,
-  },
-  {
-    id: "ios.sshAuthorizationContract.revoke",
-    route: sshAuthorizationContract.revoke,
-  },
-  {
-    id: "ios.desktopShellAuthorizationContract.get",
-    route: desktopShellAuthorizationContract.get,
-  },
-  {
-    id: "ios.desktopShellAuthorizationContract.approve",
-    route: desktopShellAuthorizationContract.approve,
-  },
-  {
-    id: "ios.desktopShellAuthorizationContract.deny",
-    route: desktopShellAuthorizationContract.deny,
-  },
-  {
-    id: "ios.desktopShellAuthorizationContract.revoke",
-    route: desktopShellAuthorizationContract.revoke,
-  },
   { id: "ios.mailContract.getBatch", route: mailContract.getBatch },
   { id: "ios.mailContract.reviewBatch", route: mailContract.reviewBatch },
   { id: "ios.mailContract.getDraft", route: mailContract.getDraft },
@@ -841,37 +777,27 @@ export const iosClientContracts: readonly {
     id: "ios.personalSubscriptionsContract.get",
     route: personalSubscriptionsContract.get,
   },
-  {
-    id: "ios.vncAuthorizationContract.get",
-    route: vncAuthorizationContract.get,
-  },
-  {
-    id: "ios.vncAuthorizationContract.approve",
-    route: vncAuthorizationContract.approve,
-  },
-  {
-    id: "ios.vncAuthorizationContract.revoke",
-    route: vncAuthorizationContract.revoke,
-  },
-  {
-    id: "ios.walletUserContract.connectStatus",
-    route: walletUserContract.connectStatus,
-  },
-  {
-    id: "ios.walletUserContract.spendStatus",
-    route: walletUserContract.spendStatus,
-  },
 ];
 
-export const iosRouteBindings: readonly RuntimeApiRouteBinding[] =
-  iosClientContracts.map(({ id, route }) => {
-    return {
-      id,
-      owner: "ios",
-      // The global compatibility middleware can answer 426 before route matching.
-      route: {
-        ...route,
-        responses: { ...route.responses, 426: iosUpgradeRequiredSchema },
-      },
-    };
-  });
+function iosBinding({
+  id,
+  route,
+}: (typeof iosClientContracts)[number]): RuntimeApiRouteBinding {
+  return {
+    id,
+    owner: "ios",
+    // The global compatibility middleware can answer 426 before route matching.
+    route: {
+      ...route,
+      responses: { ...route.responses, 426: iosUpgradeRequiredSchema },
+    },
+  };
+}
+
+// Only current operations feed Swift fixtures and call-site validation.
+export const iosRouteBindings = iosClientContracts.map(iosBinding);
+export const installedIosRouteBindings = [
+  ...iosRouteBindings,
+  ...retiredIosApprovals.map(iosBinding),
+  ...retiredIosWalletPolls.map(iosBinding),
+];

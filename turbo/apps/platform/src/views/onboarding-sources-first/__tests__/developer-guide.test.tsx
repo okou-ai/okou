@@ -3,10 +3,10 @@ import {
   computerUseHostsContract,
   computerUseHostSchema,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -37,8 +37,8 @@ function computer() {
   const id = crypto.randomUUID();
   const displayName = "Studio Mac";
   let online = false;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id,
@@ -57,7 +57,7 @@ function computer() {
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(computerUseHostsContract.get, ({ respond }) => {
     const lastSeenAt = "2026-11-03T16:30:00Z";
@@ -213,8 +213,8 @@ test("returning to the role picker leaves Work available", async () => {
   await expect(screen.findByText("Work")).resolves.toBeInTheDocument();
 });
 test("an empty directory offers setup and a way to finish later without claiming a connection", async () => {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [] };
   });
   await start(
     "/onboarding/experience?flow=developer&devGoal=remote&devStage=target",
@@ -327,8 +327,8 @@ test("pairing an example only previews the selected client's task and leaves the
 });
 
 test("the phone pairing demo previews sample sessions without completing setup", async () => {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [] };
   });
   await start(
     "/onboarding/experience?flow=developer&devGoal=phone&devStage=target",

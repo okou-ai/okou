@@ -11,12 +11,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.*
-import androidx.room.Room
-import androidx.sqlite.*
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.*
 
@@ -83,7 +78,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
 ) {
     val cacheDir = Files.createTempDirectory("$prefix-cache").toFile()
     val journalDir = Files.createTempDirectory("$prefix-journal").toFile()
-    val cacheStore = ChatCacheStore(activity, cacheDir)
+    val cacheStore = testChatCacheStore(cacheDir)
     val journalStore = ComposerJournalStore(activity, journalDir)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val owners = ViewModelStore()
@@ -137,7 +132,13 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         )
                         .also { owners.put("controls", it) }
                 val recovery =
-                    AssistantRecoveryModel(api.service, activeHistory, controls, { true }, {})
+                    AssistantRecoveryModel(
+                            api.service.settings,
+                            activeHistory,
+                            controls,
+                            { true },
+                            {},
+                        )
                         .also { owners.put("recovery", it) }
                 val composer =
                     ChatComposerModel(
@@ -206,44 +207,6 @@ internal fun revokedInputHistoryEvent(requestId: String, threadId: String): Hist
         payload = "null",
         revoke = requestId,
     )
-
-internal fun interceptingSqliteDriver(
-    onPrepare: (SQLiteConnection, String) -> SQLiteStatement,
-): SQLiteDriver {
-    val native = BundledSQLiteDriver()
-    return object : SQLiteDriver by native {
-        override fun open(fileName: String): SQLiteConnection {
-            val connection = native.open(fileName)
-            return object : SQLiteConnection by connection {
-                override fun prepare(sql: String): SQLiteStatement = onPrepare(connection, sql)
-            }
-        }
-    }
-}
-
-internal fun chatCacheStoreWithDriver(
-    root: File,
-    driver: SQLiteDriver,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
-): ChatCacheStore =
-    ChatCacheStore(root, dispatcher) { file ->
-        Room.databaseBuilder(
-                ApplicationProvider.getApplicationContext(),
-                ChatCacheDatabase::class.java,
-                file.path,
-            )
-            .setDriver(driver)
-            .setQueryCoroutineContext(dispatcher)
-            .build()
-    }
-
-internal suspend inline fun ChatCacheStore.useCache(block: (ChatCacheStore) -> Unit) {
-    try {
-        block(this)
-    } finally {
-        withContext(NonCancellable) { close() }
-    }
-}
 
 internal fun directHistoryService(
     onFollowup: (() -> ConversationFollowup)? = null,

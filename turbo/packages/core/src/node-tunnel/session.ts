@@ -1,4 +1,5 @@
 import { MAX_STREAMS, IROH_CONTROL_VERSION } from "./protocol";
+import { underReadBytes } from "./v3/mux";
 import { wasmCause, wasmStreamCause, type WasmCause } from "./wasm-error";
 
 export type NodeKind = "desktop" | "standalone" | "android" | "sandbox";
@@ -20,7 +21,6 @@ const fsFeatures = new Set([
   "mkdirParents",
   "removeRecursive",
   "renameOverwrite",
-  "transfer",
   "tree",
 ]);
 
@@ -55,9 +55,17 @@ export class NodeTunnelError extends Error {
 }
 
 // A peer error frame with the same code is still a protocol refusal.
-export class NodeShutdownError extends NodeTunnelError {
-  constructor(request: "hello" | "reauth") {
-    super("node_shutdown", `Node shut down during ${request}`);
+export class NodeControlClosedError extends NodeTunnelError {
+  constructor(
+    override readonly code: "node_shutdown" | "publication_withdrawn",
+    request: "hello" | "reauth",
+  ) {
+    super(
+      code,
+      code === "node_shutdown"
+        ? `Node shut down during ${request}`
+        : "Publication withdrawn during hello",
+    );
   }
 }
 
@@ -268,10 +276,20 @@ function handshakeClosed(
   return new NodeTunnelError("handshake_closed", `${event} ${stage}`);
 }
 
+function helloClose(cause: WasmCause | undefined) {
+  if (cause === "node_shutdown" || cause === "publication_withdrawn") {
+    return new NodeControlClosedError(cause, "hello");
+  }
+  return undefined;
+}
+
 function controlOpenError(error: unknown) {
   // WASM openBiStream can reject before waitClosed resolves.
   if (error instanceof Error) return error;
-  if (wasmCause("open_bi failed", error) === "peer_aborted") {
+  const cause = wasmCause("open_bi failed", error);
+  const closed = helloClose(cause);
+  if (closed) return closed;
+  if (cause === "peer_aborted") {
     return handshakeClosed(true, "while opening the control stream");
   }
   return new NodeTunnelError(
@@ -281,6 +299,12 @@ function controlOpenError(error: unknown) {
 }
 
 export interface StreamChannel {
+  /** Stop prefetching without discarding a control frame already received. */
+  readonly readAhead?: {
+    /** Undefined while open, null on FIN, otherwise the terminal error. */
+    readonly end: unknown;
+    finish(error: Error): void;
+  };
   readControl(): Promise<Record<string, unknown> | null>;
   readHeader(): Promise<Record<string, unknown>>;
   sendHeader(value: unknown): Promise<void>;
@@ -307,7 +331,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private abortOpen?: (error: Error) => void;
   private pending?: PendingControl;
   private draining = false;
-  private starting = true;
+  private phase: "opening" | "hello" | "ready" = "opening";
   private shutdown?: { reason: string; error?: Error };
   private control!: StreamChannel;
 
@@ -342,25 +366,34 @@ class TunnelSessionImpl implements NodeTunnelSession {
     source: { link: string } | { control: string },
   ) {
     if (this.shutdown) return;
-    // The control read or write can observe shutdown before waitClosed.
-    if (this.pending && cause === "node_shutdown") {
-      const error = new NodeShutdownError(this.starting ? "hello" : "reauth");
-      this.close(error.message, "abort", error);
-      this.control.abort(error);
-      return;
-    }
-    if (this.starting && "link" in source) {
-      const openFailure = this.abortOpen && this.link.openFailure;
-      const stage = this.abortOpen
-        ? "while opening the control stream"
-        : this.pending
-          ? "while awaiting welcome"
-          : "after welcome, before session handoff";
+    if (this.phase === "opening") {
       this.close(
         "handshake failed",
         "abort",
-        openFailure ?? handshakeClosed(cause === "peer_aborted", stage),
+        this.link.openFailure ??
+          helloClose(cause) ??
+          handshakeClosed(
+            cause === "peer_aborted",
+            "while opening the control stream",
+          ),
       );
+      return;
+    }
+    if (this.phase === "hello") {
+      const error = this.helloFailure(cause, source);
+      // A normal rejection also closes the link after sending the reply.
+      // Drain buffered frames before settling a pending hello.
+      if ("link" in source && this.pending && this.control.readAhead) {
+        this.control.readAhead.finish(error);
+      } else {
+        this.close("handshake failed", "abort", error);
+      }
+      return;
+    }
+    if (this.pending && cause === "node_shutdown") {
+      const error = new NodeControlClosedError(cause, "reauth");
+      this.close(error.message, "abort", error);
+      this.control.abort(error);
       return;
     }
     const message =
@@ -371,10 +404,37 @@ class TunnelSessionImpl implements NodeTunnelSession {
           : "Tunnel link closed after startup";
     // After handoff, a new stream can race the disconnect.
     const error =
-      !this.starting && !this.pending && cause
+      !this.pending && cause
         ? new NodeTransportClosedError(message, cause)
         : undefined;
     this.close(message, "abort", error);
+  }
+
+  private helloFailure(
+    cause: WasmCause | undefined,
+    source: { link: string } | { control: string },
+  ) {
+    const closed = helloClose(cause);
+    if (closed) return closed;
+    if ("control" in source)
+      return new NodeTunnelError("internal", source.control);
+    return handshakeClosed(
+      cause === "peer_aborted",
+      this.pending
+        ? "while awaiting welcome"
+        : "after welcome, before session handoff",
+    );
+  }
+
+  private controlFailure(reason: unknown) {
+    if (
+      reason instanceof NodeTunnelError &&
+      reason === this.control.readAhead?.end
+    )
+      return reason;
+    return this.helloFailure(wasmStreamCause(reason), {
+      control: "Control stream closed",
+    });
   }
 
   private throwIfClosed() {
@@ -390,14 +450,32 @@ class TunnelSessionImpl implements NodeTunnelSession {
   handoff(signal: AbortSignal): NodeTunnelSession {
     this.throwIfClosed();
     signal.throwIfAborted();
-    this.starting = false;
+    const end = this.control.readAhead?.end;
+    if (end !== undefined) throw this.controlFailure(end);
+    this.phase = "ready";
     return this;
+  }
+
+  private onControlEnd(reason: unknown) {
+    if (this.phase !== "hello") {
+      this.transportClosed(wasmStreamCause(reason), {
+        control: "Control stream closed",
+      });
+      return;
+    }
+    // A link close can arrive after FIN while the decoder is still reading
+    // the final frame. Only an incomplete or absent reply needs that cause.
+    const cause =
+      reason === null || underReadBytes(reason) !== undefined
+        ? this.control.readAhead?.end
+        : reason;
+    this.close("Control stream closed", "abort", this.controlFailure(cause));
   }
 
   private async receiveControl(): Promise<void> {
     while (!this.shutdown) {
       const message = await this.control.readControl();
-      if (!message) return this.close("Control stream closed", "abort");
+      if (!message) return this.onControlEnd(null);
       if (message.type === "goaway") this.draining = true;
       else if (message.type === "homeRelay" && this.networkStats) {
         // Notifications never consume a pending handshake or reauth response.
@@ -423,6 +501,13 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     const reply = this.nextControl();
     void this.control.sendHeader(value).catch((reason: unknown) => {
+      if (
+        this.phase === "hello" &&
+        (reason instanceof NodeTunnelError ||
+          wasmCause("stream read error", reason)) &&
+        this.control.readAhead?.end === reason
+      )
+        return;
       this.transportClosed(wasmStreamCause(reason), {
         control: "Control write failed",
       });
@@ -462,10 +547,9 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
     this.throwIfClosed();
     signal.throwIfAborted();
+    this.phase = "hello";
     void this.receiveControl().catch((reason: unknown) => {
-      this.transportClosed(wasmStreamCause(reason), {
-        control: "Control stream closed",
-      });
+      this.onControlEnd(reason);
     });
     const message = await this.request({
       type: "hello",
@@ -570,6 +654,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
     // The owner can close during reauth. A pending reply alone does not
     // mean the session failed and interrupted the other streams.
     this.link.close(reason, mode);
+    // A FIN only releases the receive half. No caller owns a failed hello.
+    if (this.phase === "hello") this.control.abort(error ?? new Error(reason));
   }
 
   private nextControl(): Promise<Record<string, unknown>> {

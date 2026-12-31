@@ -1,7 +1,6 @@
 import { catalogFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import type {
   PublicConnectorCatalogAuthMethodDetail,
-  PublicConnectorCatalogPermissionDetail,
   PublicConnectorCatalogStatusItem,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import type {
@@ -9,10 +8,6 @@ import type {
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import type { BuiltinConnectorResponse } from "@okouai/api-contracts/contracts/connector-schemas";
-
-import { RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
-
-const APP_ORIGIN = "https://app.okou.ai";
 
 export const CONNECTOR_CONNECTION_ID = "e0000000-0000-4000-a000-000000000901";
 
@@ -118,55 +113,5 @@ export function connectedConnectorResponse(args: {
     tokenExpiresAt: null,
     createdAt: "2026-08-01T08:00:00.000Z",
     updatedAt: args.updatedAt ?? "2026-08-01T09:00:00.000Z",
-  };
-}
-
-export function connectorActionUrl(args: {
-  readonly slug: string;
-  readonly callbackPrompt?: string;
-  readonly action?: "authorize" | "connect";
-}): string {
-  const action =
-    args.action ?? (args.slug.startsWith("_") ? "connect" : "authorize");
-  const url = new URL(`/connectors/${args.slug}/${action}`, APP_ORIGIN);
-  url.searchParams.set("threadId", RUN_THREAD_ID);
-  if (args.callbackPrompt) {
-    url.searchParams.set("callbackPrompt", args.callbackPrompt);
-  }
-  return url.href;
-}
-
-export function bankingActionUrl(args: {
-  readonly reason: string;
-  readonly callbackPrompt: string;
-}): string {
-  const url = new URL("/banking/access", APP_ORIGIN);
-  url.searchParams.set("reason", args.reason);
-  url.searchParams.set("threadId", RUN_THREAD_ID);
-  url.searchParams.set("callbackPrompt", args.callbackPrompt);
-  return url.href;
-}
-
-export function permissionMetadata(args: {
-  readonly connectorSlug: ConnectorSlug;
-  readonly label: string;
-  readonly permissions: readonly string[];
-}): PublicConnectorCatalogPermissionDetail {
-  return {
-    connectorSlug: args.connectorSlug,
-    label: args.label,
-    icon: {
-      url: `https://icons.example.test/${args.connectorSlug}.svg`,
-      invertInDarkMode: false,
-    },
-    permissionCount: args.permissions.length,
-    permissions: args.permissions.map((name) => {
-      return { name, description: `Use ${name}.` };
-    }),
-    categories: null,
-    defaultPolicy: {
-      permissionDefault: "ask",
-      unknownPolicy: "ask",
-    },
   };
 }

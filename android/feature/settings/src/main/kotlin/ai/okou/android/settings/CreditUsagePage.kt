@@ -9,6 +9,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SettingsDetailRow
@@ -73,7 +74,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -246,7 +246,7 @@ internal fun CreditUsageContent(
                 .coerceAtLeast(1.0)
         }
     val teamTotal = remember(teamMembers) { teamMembers.sumOf { it.creditsCharged } }
-    LazySettingsPage(list, progress) {
+    LazySettingsPage(list, progress = progress) {
         item(key = "controls") {
             SettingsPageColumn(Modifier.padding(bottom = 24.dp)) {
                 SettingsDetailStatus(
@@ -537,13 +537,16 @@ private fun CreditUsageStatus(
     when {
         read.value == null && (startupReadFailed || read.unavailable) -> SettingsReadError()
         read.value == null ->
-            CreditUsageSkeleton(
+            OkouSkeletonGroup(
                 visible =
                     rememberContentPresentationSkeleton(
                         read.initialReadStartedAt,
                         preparing = waitingForWorkspace,
                     ),
-            )
+                loadingLabel = stringResource(R.string.settings_refreshing_credit_usage),
+            ) { modifier ->
+                CreditUsageSkeleton(modifier)
+            }
         !mine && range == ModelUsageRange.BillingPeriod && state.teamData.value?.period == null ->
             CreditUsageEmptyState(
                 title = stringResource(R.string.settings_credit_usage_no_billing_period_title),
@@ -964,13 +967,10 @@ private fun CreditUsageBreakdownSheet(
 }
 
 @Composable
-private fun CreditUsageSkeleton(visible: Boolean) {
-    val loadingLabel = stringResource(R.string.settings_refreshing_credit_usage)
+private fun CreditUsageSkeleton(modifier: Modifier) {
     val typography = MaterialTheme.typography
-    val semantics =
-        if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
     SettingsGroup {
-        Column(Modifier.fillMaxWidth().alpha(if (visible) 1f else 0f).then(semantics)) {
+        Column(modifier.fillMaxWidth()) {
             // The summary's three lines and its legend, then the rows' own graphic, lines and bar.
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),

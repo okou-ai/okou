@@ -1,11 +1,37 @@
 "use strict";
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
+
+// Only the local retry document can send this action. It has no Web API.
+if (process.isMainFrame && location.protocol === "data:") {
+  window.addEventListener("click", (event) => {
+    if (event.isTrusted && event.target instanceof HTMLButtonElement)
+      ipcRenderer.send("chat:retry");
+  });
+}
 
 // The initial Clerk navigation, child windows and embedded content have no bridge.
 if (
   process.isMainFrame &&
   process.argv.includes("--okou-origin=" + location.origin)
 ) {
+  // A visible window survives a refresh. Do not paint the new document
+  // until the main process has checked its frame, account and workspace.
+  const cover = webFrame.insertCSS("html { display: none !important }", {
+    cssOrigin: "user",
+  });
+  // A missing entry module still counts as a successful HTML navigation.
+  document.addEventListener(
+    "error",
+    ({ target }) => {
+      if (
+        target instanceof HTMLScriptElement &&
+        target.type === "module" &&
+        !target.async
+      )
+        ipcRenderer.send("chat:failed", "load");
+    },
+    true,
+  );
   // Only a real context click in this frame can request one native popup.
   let contextClick;
   let settingsClick;
@@ -155,14 +181,19 @@ if (
 
   let menuCommand;
   let newProject = false;
+  let canCloseTab = false;
   let chatList = null;
   const menuState = () =>
-    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList, newProject);
+    ipcRenderer.send(
+      "chat:menu-state",
+      !!menuCommand,
+      chatList,
+      newProject,
+      canCloseTab,
+    );
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
-    setWorkspaceTitlebar: (enabled) =>
-      ipcRenderer.send("chat:workspace-titlebar", enabled),
     onWindowVisibilityChange: (listener) => {
       visibilityListeners.add(listener);
       listener(windowVisible);
@@ -183,6 +214,11 @@ if (
         chatList = state;
         menuState();
       },
+      setCanCloseTab: (enabled) => {
+        if (canCloseTab === enabled) return;
+        canCloseTab = enabled;
+        menuState();
+      },
     },
     contextMenu: async (actions, file) => {
       if (!contextClick?.deref()?.eventPhase) return;
@@ -196,14 +232,17 @@ if (
       };
     },
     usePreviewGateway: process.argv.includes("--okou-preview-gateway"),
-    verify: (userId, orgId) =>
-      ipcRenderer.invoke(
+    verify: async (userId, orgId) => {
+      const verified = await ipcRenderer.invoke(
         "chat:verify",
         userId,
         orgId,
         document.querySelector('meta[name="okou-app-version"]')?.content,
-      ),
-    failed: () => ipcRenderer.send("chat:failed"),
+      );
+      if (verified) webFrame.removeInsertedCSS(cover);
+      return verified;
+    },
+    failed: (reason) => ipcRenderer.send("chat:failed", reason),
     manageAccount: (action, organizationId) => {
       if (action === undefined) {
         ipcRenderer.send("chat:open", "settings");

@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
-import { http, HttpResponse, passthrough } from "msw";
+import { http, HttpResponse } from "msw";
 import { channel } from "node:diagnostics_channel";
 import { expect, onTestFinished, test } from "vitest";
 
@@ -35,19 +35,137 @@ import {
   workerHost,
 } from "./worker-host";
 import { testContext } from "./test-context";
-import { compileTestWorker } from "../../scripts/worker-test-runtime.mjs";
-import { apiTestEnvironment } from "./test-environment";
-import type { StorageBindings } from "../lib/request-runtime";
-import { createComputerUseBddApi } from "../signals/routes/__tests__/helpers/api-bdd-computer-use";
-import { publicPlanLifecycle } from "../signals/routes/__tests__/helpers/public-plan-lifecycle";
-import { makeIrohTransport } from "../signals/routes/__tests__/helpers/iroh-host";
-import { updateFeatureSwitchesForUser } from "../signals/routes/__tests__/helpers/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
-import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 const context = testContext();
+
+const submittedIosHeaders = {
+  "content-type": "application/json",
+  "x-client-type": "iOS",
+  "x-client-version": "0.105.0",
+  "x-client-distribution": "app-store",
+  authorization: "Bearer clerk-session",
+} as const;
+
+test("retired iOS approvals fail without a business database or realtime publication", async () => {
+  const missing = new URL(localHyperdrive().connectionString);
+  missing.pathname = `/missing_${randomUUID()}`;
+  mockEnv("DATABASE_URL", missing.toString());
+  const publications = captureAblyPublications(context);
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+  );
+  const host = workerHost();
+  const id = randomUUID();
+  const target = { kind: "builtin", connectorSlug: "openai" };
+  const account = { target, connectionId: id };
+  const routes = [
+    ["GET", `/api/browser/authorization-requests/${id}`],
+    ["POST", `/api/browser/authorization-requests/${id}/apply`, {}],
+    ["POST", `/api/connector-account-access/${id}/approve`, { target }],
+    ["GET", `/api/computer-use/authorization-requests/${id}`],
+    [
+      "POST",
+      `/api/computer-use/authorization-requests/${id}/apply`,
+      { computerUseHostId: id },
+    ],
+    ["GET", `/api/computer-use/shell/authorizations/${id}`],
+    ["POST", `/api/computer-use/shell/authorizations/${id}/approve`, {}],
+    ["POST", `/api/computer-use/shell/authorizations/${id}/deny`, {}],
+    ["POST", `/api/computer-use/shell/authorizations/${id}/revoke`, {}],
+    ["GET", `/api/mcp-connectors/tools/form?requestId=${id}&threadId=${id}`],
+    [
+      "POST",
+      "/api/mcp-connectors/tools/answer",
+      {
+        requestId: id,
+        threadId: id,
+        token: id,
+        answer: { action: "accept", content: {} },
+      },
+    ],
+    [
+      "POST",
+      "/api/remote-devices/batch-approval",
+      {
+        actionId: id,
+        threadId: id,
+        items: "device",
+        callbackPrompt: "Continue",
+        expiresIn: "1h",
+      },
+    ],
+    [
+      "POST",
+      `/api/chat-threads/${id}/remote-connection-approval`,
+      { deviceId: id },
+    ],
+    ["POST", `/api/chat-threads/${id}/connector-account-approval`, account],
+    [
+      "POST",
+      `/api/chat-threads/${id}/member-connector-account-approval`,
+      account,
+    ],
+    ["GET", `/api/ssh/authorizations/${id}`],
+    ["POST", `/api/ssh/authorizations/${id}/approve`, {}],
+    ["POST", `/api/ssh/authorizations/${id}/revoke`, {}],
+    ["GET", `/api/vnc/authorizations/${id}`],
+    ["POST", `/api/vnc/authorizations/${id}/approve`, {}],
+    ["POST", `/api/vnc/authorizations/${id}/revoke`, {}],
+    [
+      "POST",
+      "/api/wallet/spend/status",
+      { threadId: id, approvalUrl: "https://example.invalid/approval" },
+    ],
+    ["POST", "/api/wallet/connect/status", { state: "a".repeat(43) }],
+  ] as const;
+  for (const [method, path, body] of routes) {
+    const response = await host.request(path, {
+      method,
+      headers: submittedIosHeaders,
+      body: JSON.stringify(body),
+    });
+    const wallet = path.startsWith("/api/wallet/");
+    expect(response.status, path).toBe(wallet ? 403 : 404);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    await expect(response.json()).resolves.toStrictEqual({
+      error: wallet
+        ? { code: "FORBIDDEN", message: "Wallet approval unavailable" }
+        : { code: "NOT_FOUND", message: "Approval not found" },
+    });
+  }
+  expect(publications).toStrictEqual([]);
+});
+
+test("retired iOS routes still require an organization session and valid inputs", async () => {
+  const host = workerHost();
+  const path = "/api/wallet/connect/status";
+  const request = {
+    method: "POST",
+    headers: submittedIosHeaders,
+    body: JSON.stringify({ state: "a".repeat(43) }),
+  };
+  const anonymous = await host.request(path, {
+    method: "POST",
+    body: request.body,
+  });
+  expect(anonymous.status).toBe(401);
+  await anonymous.arrayBuffer();
+  const { clerk } = createRouteMocks(context);
+  clerk.session(`user_${randomUUID()}`, null);
+  const noOrg = await host.request(path, request);
+  expect(noOrg.status).toBe(401);
+  await noOrg.arrayBuffer();
+  clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
+  const invalid = await host.request(path, { ...request, body: "{}" });
+  expect(invalid.status).toBe(400);
+  await invalid.arrayBuffer();
+  const form = await host.request("/api/mcp-connectors/tools/form", {
+    headers: submittedIosHeaders,
+  });
+  expect(form.status).toBe(400);
+  await form.arrayBuffer();
+});
 
 test("worker-lifecycle-001 serves DB-backed foreground writes through response EOF and a subsequent Worker request", async () => {
   const member = {
@@ -141,174 +259,6 @@ test("worker-lifecycle-011 keeps database checkout failures private on reads and
   }
 });
 
-test("admits only the owner's capable computers to the Agent directory with the home list off", async () => {
-  const { user: member } = createBddApi(context);
-  const owner = { ...member(), orgId: `org_${randomUUID()}` };
-  const headers = { authorization: "Bearer clerk-session" };
-  const hosts = createComputerUseBddApi(context);
-  const register = async (
-    user: ReturnType<typeof member>,
-    catalog: boolean,
-    installationId = randomUUID(),
-  ) => {
-    const { connection } = await hosts.startComputerUseHost(user, {
-      installationId,
-      supportedCapabilities: [
-        NODE_TUNNEL_V3_CAPABILITY,
-        "node.v3.presence.v1",
-        "node.service.v1",
-        "node.resources.v1",
-        "node.terminal.v1",
-        "node.agent.v1",
-        ...(catalog ? ["node.agent.catalog.v1"] : []),
-      ],
-      irohTransport: makeIrohTransport(installationId).transport,
-    });
-    return connection;
-  };
-  await publicPlanLifecycle(context, owner).update("active");
-  const installation = randomUUID();
-  const { hostId: capable } = await register(owner, true, installation);
-  const { hostId: legacy } = await register(owner, false);
-  const { hostId: other } = await register(member(), true);
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.LocalCodingAgents]: false,
-  });
-  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-  const build = await compileTestWorker(
-    'export { AgentCatalogRelay } from "./src/lib/agent-catalog-relay"; export default {};',
-  );
-  const database = new URL(env("DATABASE_URL"));
-  database.password ||= "postgres";
-  const worker = build({
-    name: "agent-catalog",
-    hyperdrives: { HYPERDRIVE: database.href },
-    bindings: {
-      ...apiTestEnvironment,
-      DATABASE_URL: "postgres://localhost/vm0_test",
-    },
-    durableObjects: {
-      AGENT_CATALOG: { className: "AgentCatalogRelay", useSQLite: true },
-    },
-  });
-  onTestFinished(() => {
-    return worker.dispose();
-  });
-  const agentCatalog = await worker.getDurableObjectNamespace("AGENT_CATALOG");
-  const host = workerHost({
-    agentCatalog: agentCatalog as unknown as StorageBindings["AGENT_CATALOG"],
-  });
-  const route = remoteDevicesContract.agentCatalog;
-  const subscribe = (connections: string[], server = host) => {
-    return server.request(route.path, {
-      method: route.method,
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ connections }),
-    });
-  };
-  const unavailable = await subscribe([capable], workerHost());
-  expect(unavailable.status).toBe(503);
-  const result = await subscribe([legacy, capable, other]);
-  expect(result.status).toBe(200);
-  const body = route.responses[200].parse(await result.json());
-  expect(body.connections).toStrictEqual([capable]);
-  // Miniflare upgrades sockets through its local platform proxy.
-  server.use(
-    http.get(
-      /^http:\/\/127\.0\.0\.1:\d+\/cdn-cgi\/local\/platform-proxy$/u,
-      () => {
-        return passthrough();
-      },
-    ),
-  );
-  const id = agentCatalog.idFromString(
-    body.url.slice(body.url.lastIndexOf("/") + 1),
-  );
-  async function connect(key: string) {
-    const response = await agentCatalog
-      .get(id)
-      .fetch("https://catalog.internal/live", {
-        headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": key },
-      });
-    const socket = response.webSocket;
-    if (!socket) {
-      throw new Error("Expected a directory subscription");
-    }
-    const messages = new ReadableStream<unknown>({
-      start(controller) {
-        socket.addEventListener("message", ({ data }) => {
-          controller.enqueue(JSON.parse(String(data)));
-        });
-      },
-    }).getReader();
-    socket.accept();
-    return { socket, messages };
-  }
-  const { socket, messages } = await connect(body.key);
-  const offline = { from: capable, online: false };
-  expect((await messages.read()).value).toMatchObject(offline);
-  // A manual retry must settle even when there is no host to reply.
-  socket.send(JSON.stringify({ to: capable, box: "subscription" }));
-  expect((await messages.read()).value).toMatchObject(offline);
-  const rejected = await subscribe([legacy, other]);
-  expect(rejected.status).toBe(400);
-
-  // The already-open Home page must receive the new registration without
-  // requesting another viewer ticket or refreshing the device list.
-  const access = computerUseSessionHostsContract.v3Access;
-  const requestCatalog = (endpointId: string) => {
-    return host.request(access.path.replace(":hostId", capable), {
-      method: access.method,
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ endpointId, catalog: true }),
-    });
-  };
-  const { endpointId: originalEndpoint } = await register(
-    owner,
-    true,
-    installation,
-  );
-  const original = await requestCatalog(originalEndpoint);
-  expect(original.status).toBe(200);
-  const oldLease = access.responses[200].parse(await original.json()).catalog;
-  if (!oldLease) {
-    throw new Error("Expected a host ticket before restart");
-  }
-  const restarted = await register(owner, true, installation);
-  expect((await requestCatalog(originalEndpoint)).status).toBe(409);
-  const grant = await requestCatalog(restarted.endpointId);
-  expect(grant.status).toBe(200);
-  const { catalog } = access.responses[200].parse(await grant.json());
-  if (!catalog) {
-    throw new Error("Expected a host ticket");
-  }
-  const computer = await connect(catalog.key);
-  const late = await agentCatalog
-    .get(id)
-    .fetch("https://catalog.internal/live", {
-      headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": oldLease.key },
-    });
-  expect(late.status).toBe(409);
-  expect((await messages.read()).value).toMatchObject({
-    from: capable,
-    online: true,
-  });
-  socket.send(JSON.stringify({ to: capable, box: "subscribe" }));
-  const request = (await computer.messages.read()).value;
-  if (!request || typeof request !== "object" || !("from" in request)) {
-    throw new Error("Expected a viewer subscription");
-  }
-  computer.socket.send(
-    JSON.stringify({ to: request.from, box: "new snapshot" }),
-  );
-  expect((await messages.read()).value).toMatchObject({
-    from: capable,
-    box: "new snapshot",
-  });
-  computer.socket.close(1000);
-  socket.close(1000);
-});
-
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
   const apns = createApnsProvider(context);
   const directRequests: string[] = [];
@@ -389,19 +339,14 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
   expect(directRequests).toStrictEqual([]);
 });
 
-// Chat delivery invalidates indicators. Settlement refreshes authorization cards.
+// Chat delivery invalidates indicators.
 function captureTerminalSignals(onDelivery?: () => Promise<void>) {
   const signals: string[] = [];
   captureAblyPublications(context, {
     onPublish({ name }) {
-      if (
-        name === "chatIndicatorsChanged" ||
-        name === "desktopShellAuthorizationChanged"
-      ) {
+      if (name === "chatIndicatorsChanged") {
         signals.push(name);
-        if (name === "chatIndicatorsChanged") {
-          return onDelivery?.();
-        }
+        return onDelivery?.();
       }
     },
   });
@@ -674,10 +619,7 @@ test("worker-lifecycle-009 holds the completion response until delivery and sett
   run.trackedEntry.done = true;
   expect(first).toBe("delivery");
   expect(receipt.status).toBe(200);
-  expect(signals).toStrictEqual([
-    "chatIndicatorsChanged",
-    "desktopShellAuthorizationChanged",
-  ]);
+  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
@@ -711,10 +653,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
     }),
   );
   run.trackedEntry.done = true;
-  expect(signals).toStrictEqual([
-    "chatIndicatorsChanged",
-    "desktopShellAuthorizationChanged",
-  ]);
+  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,

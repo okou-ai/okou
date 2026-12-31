@@ -50,7 +50,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @Test
     fun tapsOnTheClipSurviveBothTheWorkflowSaveAndItsConfirmation() {
         val chart = "/artifacts/frames0001.png"
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
         val saved = projectEvents(recapEvent(3, run = "run")).messages.single()
         withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
             tapClipAndAppend(saved)
@@ -65,11 +65,13 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
+    fun escapedDestinationsKeepDistinctInlineLinkLabels() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
         withReply("Preparing", "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)") {
-            partialText("Again").performFirstLinkClick()
+            val paragraph = partialText("Again")
+            val text = paragraph.textLayoutResult().layoutInput.text.text
+            paragraph.performFirstLinkClick { text.substring(it.start, it.end) == "Again" }
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)
             assertEquals("Again", visit.entries.first().description)
@@ -93,7 +95,6 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         earlier: String,
         latest: String,
         streaming: Boolean = false,
-        mediaGalleryEnabled: Boolean = false,
     ) {
         replies =
             listOf(reply("earlier", earlier), reply("latest", latest).copy(streaming = streaming))
@@ -114,7 +115,6 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                                     threadId = "thread",
                                     images = images,
                                     openPreview = { visit, key -> opened = visit to key },
-                                    mediaGalleryEnabled = mediaGalleryEnabled,
                                 )
                                 .toConversationPresentation(),
                         links =

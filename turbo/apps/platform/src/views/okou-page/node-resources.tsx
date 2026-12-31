@@ -67,22 +67,10 @@ function UsageMeter({
   );
 }
 
-export function ResourceDetails({
-  data,
-  name,
-}: {
-  readonly data: ResourceSample;
-  readonly name: string;
-}) {
+export function ResourceDetails({ data }: { readonly data: ResourceSample }) {
   const { t } = useTranslation();
-  const system = [data.os, data.host === name ? null : data.host]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <>
-      <p className="truncate text-muted-foreground" title={system}>
-        {system}
-      </p>
       <Card className="grid gap-5 p-4 @sm:p-5">
         <UsageMeter
           icon={Cpu}

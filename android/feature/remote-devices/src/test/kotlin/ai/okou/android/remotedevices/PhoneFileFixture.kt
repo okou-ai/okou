@@ -1,6 +1,8 @@
 package ai.okou.android.remotedevices
 
+import android.content.ContentResolver
 import android.content.Intent
+import android.content.UriPermission
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
 import android.net.Uri
@@ -23,7 +25,27 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
+
+@Implements(ContentResolver::class)
+class CountingDocumentResolver : ShadowContentResolver() {
+    var queries = 0
+    var afterRelease: ((Uri, Int) -> Unit)? = null
+
+    @Implementation
+    override fun getPersistedUriPermissions(): List<UriPermission> {
+        queries++
+        return super.getPersistedUriPermissions()
+    }
+
+    @Implementation
+    override fun releasePersistableUriPermission(uri: Uri, modeFlags: Int) {
+        super.releasePersistableUriPermission(uri, modeFlags)
+        afterRelease?.invoke(uri, modeFlags)
+    }
+}
 
 internal abstract class PhoneFileFixture {
     protected val context = RuntimeEnvironment.getApplication()

@@ -16,18 +16,11 @@ struct MessageActionContext: Hashable, Sendable {
 
   let threadID: String
   let isStreaming: Bool
-  let mediaGalleryEnabled: Bool
-  let attachmentEventID: String?
   let separatesQuestions: Bool
 
-  init(
-    threadID: String, isStreaming: Bool = false, mediaGalleryEnabled: Bool = false,
-    attachmentEventID: String? = nil, separatesQuestions: Bool = false
-  ) {
+  init(threadID: String, isStreaming: Bool = false, separatesQuestions: Bool = false) {
     self.threadID = threadID
     self.isStreaming = isStreaming
-    self.mediaGalleryEnabled = mediaGalleryEnabled
-    self.attachmentEventID = attachmentEventID
     self.separatesQuestions = separatesQuestions
   }
 }
@@ -37,8 +30,6 @@ struct MessageBodyView: View, Equatable {
   let baseURL: URL
   let markdown: MessageMarkdownCache
   let actionContext: MessageActionContext?
-  let connectorActions: ConnectorActionStore?
-  let permissionActions: PermissionActionRegistry?
   let approvals: ApprovalCardRegistry?
   let artifacts: MessageArtifactStore?
   let artifactGroup: MessageArtifactGroup?
@@ -58,8 +49,8 @@ struct MessageBodyView: View, Equatable {
 
   init(
     text: String, baseURL: URL, markdown: MessageMarkdownCache,
-    actionContext: MessageActionContext? = nil, connectorActions: ConnectorActionStore? = nil,
-    permissionActions: PermissionActionRegistry? = nil, approvals: ApprovalCardRegistry? = nil,
+    actionContext: MessageActionContext? = nil,
+    approvals: ApprovalCardRegistry? = nil,
     artifacts: MessageArtifactStore? = nil, artifactGroup: MessageArtifactGroup? = nil,
     loadsActions: Bool = false, loadsDiagrams: Bool = true, leadingProseInset: CGFloat = 0
   ) {
@@ -67,8 +58,6 @@ struct MessageBodyView: View, Equatable {
     self.baseURL = baseURL
     self.markdown = markdown
     self.actionContext = actionContext
-    self.connectorActions = connectorActions
-    self.permissionActions = permissionActions
     self.approvals = approvals
     self.artifacts = artifacts
     self.artifactGroup = artifactGroup
@@ -76,8 +65,8 @@ struct MessageBodyView: View, Equatable {
     self.loadsDiagrams = loadsDiagrams
     self.leadingProseInset = leadingProseInset
     let context = MessageRenderPlan.Context(
-      webURL: baseURL, action: connectorActions == nil ? nil : actionContext,
-      permissionMember: permissionActions?.member, artifacts: artifacts)
+      webURL: baseURL, action: actionContext,
+      artifacts: artifacts)
     let request = Request(source: text, context: context)
     self.request = request
     // A reconfigured host can keep its old State. Supply this request's plan as input too.
@@ -88,8 +77,8 @@ struct MessageBodyView: View, Equatable {
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.text == rhs.text && lhs.baseURL == rhs.baseURL && lhs.markdown === rhs.markdown
-      && lhs.actionContext == rhs.actionContext && lhs.connectorActions === rhs.connectorActions
-      && lhs.permissionActions === rhs.permissionActions && lhs.approvals === rhs.approvals
+      && lhs.actionContext == rhs.actionContext
+      && lhs.approvals === rhs.approvals
       && lhs.artifacts === rhs.artifacts && lhs.artifactGroup == rhs.artifactGroup
       && lhs.loadsActions == rhs.loadsActions
       && lhs.loadsDiagrams == rhs.loadsDiagrams
@@ -217,55 +206,12 @@ private struct MessageRenderUnitView: View {
       .id(timeFormat)
       .padding(.leading, message.leadingProseInset)
       .environment(\.assistantProseLeadingInset, message.leadingProseInset)
-    case .connector(let action):
-      if let store = message.connectorActions {
-        ConnectorActionCard(action: action, store: store, loadsState: message.loadsActions)
-      }
-    case .permission(let action):
-      if let store = message.permissionActions {
-        PermissionActionCard(store: store.card(action), loadsState: message.loadsActions)
-      }
-    case .permissionBatch(let action):
-      if let store = message.permissionActions {
-        PermissionBatchCard(store: store.card(action), loadsState: message.loadsActions)
-      }
-    case .unavailablePermission:
-      ChatCardHeader(
-        title: String(localized: "Permission request unavailable"), icon: "shield-alert"
-      ) {
-        EmptyView()
-      }
-      .padding(.horizontal, OkouSpace.lg)
-      .padding(.vertical, OkouSpace.md)
-      .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
-      .modifier(ChatCardSurface())
-    case .gmailAttachment(let request):
-      if let approvals = message.approvals, let connectors = message.connectorActions,
-        let store = approvals.gmailAttachment(request, connectors: connectors)
-      {
-        GmailAttachmentCard(store: store, loadsState: message.loadsActions)
-          .id(ObjectIdentifier(store))
-      }
-    case .mailDraft(let id):
+    case .chatAction(let id, let url):
       if let approvals = message.approvals {
-        MailDraftCard(
-          store: approvals.mailDraft(id),
-          loadsState: message.loadsActions)
-      }
-    case .mailDraftBatch(let action):
-      if let approvals = message.approvals {
-        MailDraftBatchEntry(
-          action: action, approvals: approvals, loadsState: message.loadsActions
-        )
-        .id(action.batchID)
-        .id(ObjectIdentifier(approvals))
-      } else {
-        MailDraftBatchWebLink(action: action)
-      }
-    case .computerAuthorization(let action):
-      if let approvals = message.approvals {
-        ComputerAuthorizationCard(
-          store: approvals.computer(action), loadsState: message.loadsActions)
+        ChatApprovalCard(
+          api: approvals.chatAction(id: id), url: url, loadsState: message.loadsActions,
+          approvals: approvals
+        ).id(id).id(ObjectIdentifier(approvals))
       }
     case .browserSession(let action):
       if let approvals = message.approvals {
@@ -288,26 +234,9 @@ private struct MessageRenderUnitView: View {
       } else {
         ElicitationUnavailableCard()
       }
-    case .bankingAction(let action):
-      if let approvals = message.approvals {
-        BankingActionCard(store: approvals.banking(action), loadsState: message.loadsActions)
-      }
-    case .walletAction(let action):
-      if let approvals = message.approvals {
-        WalletActionCard(store: approvals.wallet(action), loadsState: message.loadsActions)
-      }
-    case .subscriptionReset(let action):
-      if let approvals = message.approvals {
-        SubscriptionResetCard(
-          store: approvals.subscriptionReset(action), loadsState: message.loadsActions)
-      }
     case .planUpgrade(let action):
       if let approvals = message.approvals {
         PlanUpgradeCard(store: approvals.planUpgrade(action), loadsState: message.loadsActions)
-      }
-    case .remoteDeviceApproval(let action):
-      if let card = message.approvals?.remoteDevice(action) {
-        RemoteDeviceApprovalCard(store: card, loadsState: message.loadsActions)
       }
     case .result(let card):
       if let viewer = message.artifacts {

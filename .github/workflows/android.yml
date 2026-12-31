@@ -395,7 +395,6 @@ jobs:
           android/core/action-cards/build/test-results/testDebugUnitTest
           android/core/api/build/test-results/test
           android/core/api-artifacts/build/test-results/test
-          android/core/api-banking/build/test-results/test
           android/core/api-browser/build/test-results/test
           android/core/api-common/build/test-results/test
           android/core/api-connectors/build/test-results/test
@@ -406,6 +405,7 @@ jobs:
           android/core/api-workflows/build/test-results/test
           android/core/auth/build/test-results/testDebugUnitTest
           android/core/chat/build/test-results/test
+          android/core/chat-cache/build/test-results/testDebugUnitTest
           android/core/markdown/build/test-results/testDebugUnitTest
           android/core/media/build/test-results/testDebugUnitTest
           android/core/network/build/test-results/test

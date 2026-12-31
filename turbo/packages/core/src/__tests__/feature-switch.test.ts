@@ -23,10 +23,8 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
-    FeatureSwitchKey.GoogleDocsOAuthRemediation,
-    FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+    FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+    FeatureSwitchKey.GoogleContactsOAuthRemediation,
   ])("keeps %s off for staff until explicitly enabled", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     expect(
@@ -38,17 +36,11 @@ describe("isFeatureEnabled", () => {
       ...staff,
       overrides: { [key]: true },
     });
-    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    expect(states[FeatureSwitchKey.GoogleCalendarOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleCalendarOAuthRemediation,
     );
-    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
-    );
-    expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
-    );
-    expect(states[FeatureSwitchKey.GoogleSheetsOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+    expect(states[FeatureSwitchKey.GoogleContactsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleContactsOAuthRemediation,
     );
   });
 
@@ -60,15 +52,15 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
-    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.SessionRestore,
+    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
-    FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
+    FeatureSwitchKey.ArtifactMentionRanking,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopComputers,
@@ -96,8 +88,12 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.UnifiedBuildHome, "released"],
     [FeatureSwitchKey.GooglePostmasterConnector, "released"],
     [FeatureSwitchKey.ImagePreviewMode, "released"],
+    [FeatureSwitchKey.QwenImage35, "released"],
+    [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
+    [FeatureSwitchKey.RemoteDeviceLocalSync, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -119,9 +115,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
-    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.ChallengeTemplates,
     FeatureSwitchKey.DeveloperTaskOnboarding,
   ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
@@ -355,6 +349,9 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(
+      "beta",
+    );
   });
 });
 
