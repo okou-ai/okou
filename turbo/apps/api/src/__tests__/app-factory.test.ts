@@ -269,7 +269,7 @@ describe("createApp", () => {
   });
 
   describe("iOS client compatibility", () => {
-    it.each(["0.49.0", "0.105.0", "0.138.0"])(
+    it.each(["0.49.0", "0.105.0", "0.139.0", "0.152.0"])(
       "app-factory-047 requires an update for TestFlight %s before matching GET /health",
       async (version) => {
         const request = setupRawAppRequest({ context, routes: healthRoutes });
@@ -290,14 +290,15 @@ describe("createApp", () => {
             code: "IOS_UPDATE_REQUIRED",
             message: "Update Okou in TestFlight to continue.",
           },
-          minimumSupportedVersion: "0.139.0",
+          minimumSupportedVersion: "0.153.0",
         });
       },
     );
 
     it.each([
-      ["testflight", "0.139.0"],
+      ["testflight", "0.153.0"],
       ["app-store", "0.104.0"],
+      ["app-store", "0.105.0"],
       ["unknown", "0.104.0"],
     ])(
       "allows iOS distribution %s at version %s",

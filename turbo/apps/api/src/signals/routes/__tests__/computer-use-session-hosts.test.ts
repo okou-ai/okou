@@ -2692,7 +2692,7 @@ describe("Native Computer Use session authentication", () => {
 
   const installedIOS = {
     "X-Client-Type": "iOS",
-    "X-Client-Version": "0.139.0",
+    "X-Client-Version": "0.153.0",
     "X-Client-Distribution": "testflight",
   };
 
