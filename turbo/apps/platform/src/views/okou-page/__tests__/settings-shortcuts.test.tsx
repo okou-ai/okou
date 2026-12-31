@@ -369,3 +369,26 @@ test("a saved panel toggle still works alongside a legacy binding", async () => 
     findAction("button", "Toggle right panel"),
   ).resolves.toHaveAttribute("aria-pressed", "true");
 });
+
+test("panel fullscreen shortcut defaults to Mod+Alt+E and can be remapped in Keyboard settings", async () => {
+  const settings = await openShortcuts(
+    true,
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  const view = within(settings);
+  const row = view.getByText("Toggle panel fullscreen").closest("button");
+  expect(row).toHaveTextContent("⌘⌥E");
+  click(row!);
+  const recorder = await screen.findByRole("textbox", {
+    name: "Press a new shortcut",
+  });
+  const user = userEvent.setup({ delay: null });
+  expect(recorder).toHaveFocus();
+  await user.keyboard("{Meta>}{Alt>}z{/Alt}{/Meta}");
+  click(getAction("button", "Save"));
+  await waitFor(() => {
+    expect(
+      view.getByText("Toggle panel fullscreen").closest("button"),
+    ).toHaveTextContent("⌘⌥Z");
+  });
+});

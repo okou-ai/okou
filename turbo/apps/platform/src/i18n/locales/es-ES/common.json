@@ -124,6 +124,7 @@
         "switchToPreviousPanel": "Panel anterior",
         "switchToPreviousTab": "Pestaña anterior",
         "togglePanel": "Mostrar u ocultar el panel derecho",
+        "togglePanelFullscreen": "Alternar pantalla completa del panel",
         "togglePin": "Fijar / desfijar chat",
         "toggleSidebar": "Mostrar u ocultar la barra lateral"
       },

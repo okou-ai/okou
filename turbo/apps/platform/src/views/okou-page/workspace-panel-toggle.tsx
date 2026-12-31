@@ -74,9 +74,13 @@ export function WorkspacePanelFullscreen(
   props: ComponentProps<typeof SidebarFullscreenAction>,
 ) {
   const controls = useGet(panelControls$);
+  const shortcuts = useGet(shortcuts$);
   return (
     <PanelControlPortal container={controls}>
-      <SidebarFullscreenAction {...props} />
+      <SidebarFullscreenAction
+        shortcut={shortcuts.togglePanelFullscreen}
+        {...props}
+      />
     </PanelControlPortal>
   );
 }

@@ -114,9 +114,10 @@ class FullscreenPanelPortal extends Component<
       <Panel
         render={<Surface />}
         {...props}
+        data-panel-fullscreen={fullscreen ? "" : undefined}
         className={cn(
           fullscreen &&
-            "fixed inset-0 z-40 h-viewport max-h-viewport min-h-viewport p-safe mac-window:[app-region:no-drag]",
+            "fixed inset-0 z-40 h-viewport max-h-viewport min-h-viewport p-safe mac-window:pt-0 mac-window:[app-region:no-drag] mac-window:[&_[data-slot=panel-header]]:pl-[max(1rem,env(titlebar-area-x,0px))]",
           className,
         )}
       >

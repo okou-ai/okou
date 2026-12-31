@@ -227,7 +227,7 @@ export function PanelFullscreen({
   ...props
 }: ControlProps & { fullscreen: boolean }) {
   return (
-    <PanelAction data-slot="panel-fullscreen" {...props}>
+    <PanelAction {...props} data-slot="panel-fullscreen">
       {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
     </PanelAction>
   );

@@ -89,6 +89,7 @@ import {
 } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
 import sidebarStyles from "./project-row-fixture.css?inline";
+import fullscreenStyles from "./terminal-stream-fixture.css?inline";
 import {
   customConnector,
   customConnectorAccount,
@@ -3615,4 +3616,151 @@ test("chat metadata refresh keeps the second page of artifacts available", async
     selector: '[data-testid="chat-thread-header-title"]',
   });
   await expect(button("Earlier.txt")).resolves.toBeInTheDocument();
+});
+
+test("Fullscreen artifact panel aligns with the Mac titlebar and clears traffic lights horizontally", async () => {
+  desktop();
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+
+  const sheet = document.createElement("style");
+  sheet.textContent =
+    ":root { --sat: 46px; }\n" +
+    fullscreenStyles
+      .replaceAll(/max\(1rem,\s*env\(titlebar-area-x,[^)]+\)\)/gu, "86px")
+      .replaceAll(/env\(titlebar-area-height,[^)]+\)/gu, "46px")
+      .replaceAll(/env\(safe-area-inset-\w+,[^)]+\)/gu, "0px");
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
+  document.documentElement.dataset.macTitlebar = "";
+  try {
+    const enter = await findFastControl("button", "Enter fullscreen", panel());
+    click(enter);
+    await findFastControl("button", "Exit fullscreen", panel());
+    const surface = panel().querySelector<HTMLElement>(
+      "[data-panel-fullscreen]",
+    );
+    const header = surface?.querySelector<HTMLElement>(
+      '[data-slot="panel-header"]',
+    );
+    const controls = panel().querySelector<HTMLElement>(
+      "[data-panel-controls]",
+    );
+    expect(surface).not.toBeNull();
+    expect(header).not.toBeNull();
+    expect(controls).not.toBeNull();
+    expect(getComputedStyle(surface!).paddingTop || "0px").toBe("0px");
+    expect(getComputedStyle(header!).paddingLeft || "0px").toBe("86px");
+    expect(getComputedStyle(controls!).top || "0px").toBe("0px");
+  } finally {
+    delete document.documentElement.dataset.macTitlebar;
+  }
+});
+
+test("Fullscreen artifact panel preserves top safe-area inset outside the Mac titlebar", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+
+  const sheet = document.createElement("style");
+  sheet.textContent =
+    ":root { --sat: 46px; }\n" +
+    fullscreenStyles
+      .replaceAll(/max\(1rem,\s*env\(titlebar-area-x,[^)]+\)\)/gu, "86px")
+      .replaceAll(/env\(titlebar-area-height,[^)]+\)/gu, "46px")
+      .replaceAll(/env\(safe-area-inset-\w+,[^)]+\)/gu, "0px");
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
+  click(await findFastControl("button", "Enter fullscreen", panel()));
+  await findFastControl("button", "Exit fullscreen", panel());
+  const surface = panel().querySelector<HTMLElement>("[data-panel-fullscreen]");
+  const controls = panel().querySelector<HTMLElement>("[data-panel-controls]");
+  expect(surface).not.toBeNull();
+  expect(controls).not.toBeNull();
+  expect(getComputedStyle(surface!).paddingTop).toBe("46px");
+  expect(getComputedStyle(controls!).top).toBe("46px");
+});
+
+test("Mod+Alt+E toggles panel fullscreen from the composer, respects ownership, and updates from Settings", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  desktop();
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+
+  const enter = await findFastControl("button", "Enter fullscreen", panel());
+  expect(enter).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+Alt+E Control+Alt+E",
+  );
+
+  // macOS Option+E can emit a dead-key / accent character while keeping Code KeyE.
+  const composer = await findComposerEditor();
+  composer.focus();
+  fireEvent.keyDown(composer, {
+    key: "´",
+    code: "KeyE",
+    metaKey: true,
+    altKey: true,
+  });
+  await findFastControl("button", "Exit fullscreen", panel());
+  expect(panel().querySelector("[data-panel-fullscreen]")).not.toBeNull();
+
+  // Pressing again restores the split panel.
+  fireEvent.keyDown(document.body, {
+    key: "´",
+    code: "KeyE",
+    metaKey: true,
+    altKey: true,
+  });
+  await findFastControl("button", "Enter fullscreen", panel());
+  expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
+
+  // Keyboard help lists the active panel fullscreen binding.
+  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
+  const help = within(
+    await screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
+  );
+  expect(
+    help.getByText("Toggle panel fullscreen").parentElement,
+  ).toHaveTextContent("⌘⌥e");
+  // An open dialog prevents the shortcut from toggling the panel behind it.
+  fireEvent.keyDown(document.body, {
+    key: "e",
+    code: "KeyE",
+    metaKey: true,
+    altKey: true,
+  });
+  expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("dialog", { name: "Keyboard Shortcuts" }),
+    ).toBeNull();
+  });
+
+  // A collapsed panel or non-fullscreen panel ignores the shortcut.
+  click(await button("Toggle right panel"));
+  fireEvent.keyDown(document.body, {
+    key: "e",
+    code: "KeyE",
+    metaKey: true,
+    altKey: true,
+  });
+  expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
 });

@@ -1,6 +1,7 @@
 import { useGet } from "ccstate-react";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
-import { PanelFullscreen } from "@okouai/ui";
+import { PanelFullscreen, ShortcutTooltipGroup } from "@okouai/ui";
+import type { ShortcutHint } from "../../lib/global-keyboard-shortcuts.ts";
 
 import { useTranslation } from "react-i18next";
 
@@ -9,11 +10,13 @@ export function SidebarFullscreenAction({
   testId,
   fullscreen,
   onToggleFullscreen,
+  shortcut,
 }: {
   alwaysVisible?: boolean;
   testId?: string;
   fullscreen: boolean;
   onToggleFullscreen: () => void;
+  shortcut?: ShortcutHint;
 }) {
   const { t } = useTranslation();
   const unified = useGet(desktopWorkspaceMode$);
@@ -24,19 +27,42 @@ export function SidebarFullscreenAction({
     : t(($) => {
         return $.artifacts.actions.enterFullscreen;
       });
-  return (
-    <PanelFullscreen
-      fullscreen={fullscreen}
-      onClick={onToggleFullscreen}
-      aria-label={label}
-      data-testid={testId}
-      className={
-        alwaysVisible || fullscreen
-          ? undefined
-          : unified
-            ? "hidden min-[838px]:inline-flex"
-            : "hidden xl:inline-flex"
-      }
+  const visibility =
+    alwaysVisible || fullscreen
+      ? undefined
+      : unified
+        ? "hidden min-[838px]:inline-flex"
+        : "hidden xl:inline-flex";
+  if (!shortcut) {
+    return (
+      <PanelFullscreen
+        fullscreen={fullscreen}
+        onClick={onToggleFullscreen}
+        aria-label={label}
+        data-testid={testId}
+        className={visibility}
+      />
+    );
+  }
+  const control = (
+    <ShortcutTooltipGroup
+      items={[
+        {
+          key: "panel-fullscreen",
+          shortcut: shortcut.binding,
+          trigger: (
+            <PanelFullscreen
+              showTooltip={false}
+              fullscreen={fullscreen}
+              onClick={onToggleFullscreen}
+              aria-label={label}
+              aria-keyshortcuts={shortcut.ariaKeyShortcuts}
+              data-testid={testId}
+            />
+          ),
+        },
+      ]}
     />
   );
+  return <span className={visibility ?? "contents"}>{control}</span>;
 }

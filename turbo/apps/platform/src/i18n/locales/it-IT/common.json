@@ -124,6 +124,7 @@
         "switchToPreviousPanel": "Pannello precedente",
         "switchToPreviousTab": "Scheda precedente",
         "togglePanel": "Mostra o nascondi il pannello destro",
+        "togglePanelFullscreen": "Attiva o disattiva schermo intero del pannello",
         "togglePin": "Fissa / rimuovi dai fissati la chat",
         "toggleSidebar": "Attiva/disattiva la barra laterale"
       },

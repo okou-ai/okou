@@ -52,6 +52,7 @@ type ShortcutLabelId =
   | "switchToNextPanel"
   | "switchToPreviousPanel"
   | "togglePanel"
+  | "togglePanelFullscreen"
   | "toggleSidebar"
   | "togglePin"
   | "unreadOnly"
@@ -81,6 +82,10 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
   {
     key: "toggleWorkspacePanel",
     labelId: "togglePanel",
+  },
+  {
+    key: "togglePanelFullscreen",
+    labelId: "togglePanelFullscreen",
   },
   { key: "switchToPreviousTab", labelId: "switchToPreviousTab" },
   { key: "switchToNextTab", labelId: "switchToNextTab" },
@@ -319,6 +324,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    togglePanelFullscreen: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelFullscreen;
+    }),
     toggleSidebar: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
     }),
@@ -382,7 +390,10 @@ function localizeShortcutSections(
           ) {
             return context.canUseMainTabs;
           }
-          if (shortcut.labelId === "togglePanel") {
+          if (
+            shortcut.labelId === "togglePanel" ||
+            shortcut.labelId === "togglePanelFullscreen"
+          ) {
             return context.canTogglePanel;
           }
           if (

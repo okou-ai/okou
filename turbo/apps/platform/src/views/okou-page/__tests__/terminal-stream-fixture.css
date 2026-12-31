@@ -5,3 +5,7 @@
 @source "../remote-terminal.tsx";
 @source "../remote-viewport.tsx";
 @source "../device-dashboard.tsx";
+@source "../workspace-device-controls.tsx";
+@source "../panel-tab-row.tsx";
+@source "../../../../../../packages/ui/src/components/ui/fullscreen-panel.tsx";
+@source "../../../../../../packages/ui/src/components/ui/panel.tsx";

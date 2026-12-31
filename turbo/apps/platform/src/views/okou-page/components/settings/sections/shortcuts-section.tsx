@@ -487,6 +487,7 @@ function useShortcutGroups() {
         "searchWorkspace",
         "toggleChatList",
         "toggleWorkspacePanel",
+        "togglePanelFullscreen",
         "switchToPreviousTab",
         "switchToNextTab",
         "switchToPreviousPanel",
