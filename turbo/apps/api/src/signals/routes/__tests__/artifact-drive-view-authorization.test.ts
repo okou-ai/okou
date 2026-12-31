@@ -635,7 +635,7 @@ test("stops before Drive when private file metadata fails and accepts a later ex
 
 async function workspaceDriveSave(bytes = "Date,Cost\nApril,5\n") {
   const actor = bdd.user();
-  installSharedThreadStorage(context);
+  installArtifactStorageHttp(context);
   await connections.updateFeatureSwitches(actor, {
     _googleDriveOAuthRemediation: true,
   });
