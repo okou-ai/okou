@@ -61,7 +61,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.RemoteDeviceLocalSync,
-    FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ArtifactMentionRanking,
     FeatureSwitchKey.ImageModelGuidance,
@@ -94,6 +93,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.QwenImage35, "released"],
     [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
