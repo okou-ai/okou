@@ -213,6 +213,12 @@ describe("chat thread lifecycle", () => {
       parts: [
         { type: "text" as const, text: "Draft launch notes" },
         {
+          type: "file" as const,
+          fileId: attachment.id,
+          filenameSnapshot: attachment.filename,
+          contentType: attachment.contentType,
+        },
+        {
           type: "chat_thread" as const,
           threadId: created.id,
           titleSnapshot: "Launch notes",

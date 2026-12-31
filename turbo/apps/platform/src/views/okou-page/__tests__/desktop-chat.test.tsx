@@ -1,5 +1,6 @@
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
@@ -344,10 +345,10 @@ test("a pending draft holds the Mac refresh until the server acknowledges it", a
   const bridge = desktop();
   const received = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(composerDraftContract.patch, async ({ respond }) => {
+  context.mocks.api(composerDraftContract.sync, async ({ body, respond }) => {
     received.resolve();
     await release.promise;
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();

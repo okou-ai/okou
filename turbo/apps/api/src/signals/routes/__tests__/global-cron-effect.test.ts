@@ -5551,18 +5551,26 @@ describe("Morning Brief dispatch", () => {
       const drafts = setupApp({ context, routes: chatThreadRoutes })(
         chatThreadDraftContract,
       );
+      const initialDraft = await accept(
+        drafts.readComposer({
+          headers,
+          params: { id: added.id },
+        }),
+        [200],
+      );
       await accept(
-        drafts.saveComposer({
+        drafts.syncComposer({
           headers,
           params: { id: added.id },
           body: {
+            sync: initialDraft.body.sync,
             draftUserMessage: {
               version: 1,
               parts: [{ type: "text", text: "Continue writing" }],
             },
           },
         }),
-        [204],
+        [200],
       );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);

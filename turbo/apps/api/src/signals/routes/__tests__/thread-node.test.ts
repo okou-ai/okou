@@ -401,7 +401,6 @@ describe("Thread node admission", () => {
           : { userId: actor.userId },
       );
       await runs.grantProEntitlement(caller);
-      await setPeerServices(caller, true);
       const peer = await start(caller);
       context.mocks.ably.presenceGet.mockResolvedValue({
         items: [{ clientId: caller.userId, data: currentHost }],
@@ -423,7 +422,6 @@ describe("Thread node admission", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: actor.userId, data: currentHost }],
     });
-    await setPeerServices(actor, true);
     for (const target of ["svc:fs", "svc:exec", "svc:network"] as const) {
       await accept(node.dial(session, target), [404]);
       await accept(node.dial(node.headers, target), [404]);

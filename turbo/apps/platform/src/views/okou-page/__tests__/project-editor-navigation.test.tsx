@@ -1,4 +1,5 @@
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import { DEFAULT_DRAFT_SYNC } from "../../../mocks/handlers/api-chat-threads.ts";
 import {
   projectsContract,
   type Project,
@@ -640,7 +641,11 @@ async function openProjectForArchiveShortcut(current: Project, other: Project) {
     return respond(200, { events: [], hasMore: false });
   });
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, { draftUserMessage: null, draftAttachments: null });
+    return respond(200, {
+      draftUserMessage: null,
+      draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
+    });
   });
   await setupPage({
     context,

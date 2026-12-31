@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
@@ -322,12 +323,14 @@ test("Thread startup syncs events without waiting for realtime", async () => {
       path: `/chats/${thread.id}`,
     });
     await realtimeTokenStarted.promise;
-    await page.ready;
+    await page.content;
     expect(queryBootstrapSkeleton()).toHaveAttribute("aria-hidden", "true");
     await expect(
       screen.findByText("1 event waiting"),
     ).resolves.toBeInTheDocument();
     expect(eventRowsCalls).toBe(1);
+    realtimeTokenGate.resolve();
+    await page.ready;
   } finally {
     if (!realtimeTokenGate.settled()) {
       realtimeTokenGate.resolve();
@@ -335,7 +338,7 @@ test("Thread startup syncs events without waiting for realtime", async () => {
   }
 });
 
-test("Home startup syncs Projects without waiting for realtime and loads the composer draft in parallel", async () => {
+test("Home startup syncs Projects without waiting for realtime and loads the composer draft after realtime connects", async () => {
   const workspace = fixture();
   const realtimeTokenStarted = context.mocks.deferred<void>();
   const realtimeTokenGate = context.mocks.deferred<void>();
@@ -361,13 +364,14 @@ test("Home startup syncs Projects without waiting for realtime and loads the com
     return respond(200, { events: [], hasMore: false });
   });
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftUserMessage: {
-        version: 1,
-        parts: [{ type: "text", text: "Saved home draft" }],
+        version: 1 as const,
+        parts: [{ type: "text" as const, text: "Saved home draft" }],
       },
       draftAttachments: null,
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
 
   try {
@@ -380,14 +384,15 @@ test("Home startup syncs Projects without waiting for realtime and loads the com
       realtimeTokenStarted.promise,
       projectEventsStarted.promise,
     ]);
+    projectEventsGate.resolve();
+    await expect(screen.findByText("Launch")).resolves.toBeInTheDocument();
+    expect(projectEventsCalls).toBe(1);
+
+    realtimeTokenGate.resolve();
     await expect(
       screen.findByText("Saved home draft"),
     ).resolves.toBeInTheDocument();
-
-    projectEventsGate.resolve();
     await page.ready;
-    expect(screen.getByText("Launch")).toBeInTheDocument();
-    expect(projectEventsCalls).toBe(1);
   } finally {
     if (!projectEventsGate.settled()) {
       projectEventsGate.resolve();

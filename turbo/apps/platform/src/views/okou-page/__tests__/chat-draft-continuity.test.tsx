@@ -5,13 +5,16 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
-  chatThreadByIdContract,
   chatThreadsContract,
   chatEventsContract,
   chatThreadDraftContract,
   chatThreadRenameContract,
   type ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  DEFAULT_DRAFT_SYNC,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import {
   startPage,
   click,
@@ -148,7 +151,7 @@ test("Editing a side chat leaves the main chat's pending draft save intact", asy
   const release = context.mocks.deferred<void>();
   const committed = new Map<string, string>();
   context.mocks.api(
-    chatThreadByIdContract.patch,
+    chatThreadDraftContract.sync,
     async ({ body, params, request, respond }) => {
       if (params.id === main.id) {
         pending.resolve();
@@ -157,7 +160,7 @@ test("Editing a side chat leaves the main chat's pending draft save intact", asy
       if (!request.signal.aborted) {
         committed.set(params.id, draftPlainText(body.draftUserMessage));
       }
-      return respond(204);
+      return respond(200, nextDraftReceipt(body.sync, body.sent));
     },
   );
   await setupPage({
@@ -477,9 +480,9 @@ test("chat-continuity-drafts-002 local edits survive a late server draft with te
     });
   };
   await fill(editor, fresh);
-  await expectSaved(fresh);
   release.resolve();
   await answered.promise;
+  await expectSaved(fresh);
   expect(editor.textContent).toBe(fresh);
   await userEvent.setup({ delay: null }).paste("!");
   await expectSaved(fresh + "!");
@@ -569,16 +572,19 @@ async function newChat() {
   let server: ComposerDraftResponse = {
     draftUserMessage: null,
     draftAttachments: null,
+    sync: DEFAULT_DRAFT_SYNC,
   };
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, server);
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
+    const receipt = nextDraftReceipt(body.sync, body.sent);
     server = {
       ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
+      sync: receipt.sync,
     };
-    return respond(204);
+    return respond(200, receipt);
   });
   await setupPage({ context, path: "/" });
   return {
@@ -598,7 +604,7 @@ test("chat-whitespace-drafts-003 meaningful whitespace is preserved until the me
   await fill(editor, "  \t");
   await userEvent.keyboard("{Shift>}{Enter}{Enter}{/Shift}");
   await waitFor(() => {
-    expect(saved()).toStrictEqual({
+    expect(saved()).toMatchObject({
       draftUserMessage: null,
       draftAttachments: null,
     });
@@ -670,9 +676,9 @@ test("A missing workspace attachment is skipped locally until the user edits the
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, textContinuityDraft("Review the brief", [missing]));
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     firstSave.resolve(body);
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
 
   await setupPage({ context, path: "/", ...workspace.pageOptions });
@@ -704,9 +710,9 @@ test("Adding text to a file-only workspace draft keeps the referenced files in m
       draftAttachments: [notes, continuityAttachment(765, 3, "old.txt"), brief],
     });
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saved.resolve(body);
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
 
   await setupPage({ context, path: "/", ...workspace.pageOptions });
@@ -731,14 +737,14 @@ test("The member workspace saves a blank draft after whitespace-only input", asy
   const saved = context.mocks.deferred<ComposerDraftResponse>();
   const blank = { draftUserMessage: null, draftAttachments: null };
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, blank);
+    return respond(200, { ...blank, sync: DEFAULT_DRAFT_SYNC });
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saved.resolve({
       ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     });
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
@@ -768,7 +774,11 @@ test("The edited draft stays visible when the cancelled save returns late", asyn
       return respond(204);
     },
   );
-  await setupPage({ context, path: "/" });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
+  });
   const editor = await findComposerEditor();
   await fill(editor, "old");
   const signal = await prior.promise;

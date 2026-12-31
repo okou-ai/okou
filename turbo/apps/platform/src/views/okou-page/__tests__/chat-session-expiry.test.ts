@@ -3,10 +3,11 @@ import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-
 import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import {
   chatEventsContract,
-  chatThreadByIdContract,
+  chatThreadDraftContract,
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { act, screen, waitFor } from "@testing-library/react";
@@ -592,16 +593,16 @@ test.each([true, false])(
         return denied(pushExpired);
       },
     );
-    context.mocks.http.patch(
-      "*" + chatThreadByIdContract.patch.path,
+    context.mocks.http.put(
+      "*" + chatThreadDraftContract.sync.path,
       async ({ request }) => {
-        const { draftUserMessage } = chatThreadByIdContract.patch.body.parse(
+        const body = chatThreadDraftContract.sync.body.parse(
           await request.json(),
         );
         // Let the first message save and clear before failing the next draft.
-        if (pushTokens.length > 0 && draftUserMessage !== null) {
+        if (pushTokens.length > 0 && body.draftUserMessage !== null) {
           saves.push({
-            text: draftPlainText(draftUserMessage),
+            text: draftPlainText(body.draftUserMessage),
             token: request.headers.get("authorization"),
           });
           if (saves.length === 1) {
@@ -609,7 +610,9 @@ test.each([true, false])(
             return denied();
           }
         }
-        return new HttpResponse(null, { status: 204 });
+        return HttpResponse.json(nextDraftReceipt(body.sync, body.sent), {
+          status: 200,
+        });
       },
     );
     await setupPage({ context, path: RUN_PATH });
@@ -861,15 +864,19 @@ test("a failed SDK refresh preserves the original denial and a later session upd
 test("an expired draft save preserves the editor and only a new edit issues another save", async () => {
   conversation();
   const writes: string[] = [];
-  context.mocks.http.patch(
-    "*" + chatThreadByIdContract.patch.path,
+  context.mocks.http.put(
+    "*" + chatThreadDraftContract.sync.path,
     async ({ request }) => {
-      writes.push(await request.text());
+      const raw = await request.text();
+      writes.push(raw);
       if (writes.length === 1) {
         mockedClerk.sessionGetToken.mockResolvedValue("renewed");
         return denied();
       }
-      return new HttpResponse(null, { status: 204 });
+      const body = chatThreadDraftContract.sync.body.parse(JSON.parse(raw));
+      return HttpResponse.json(nextDraftReceipt(body.sync, body.sent), {
+        status: 200,
+      });
     },
   );
   await setupPage({ context, path: RUN_PATH });

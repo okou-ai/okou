@@ -102,6 +102,9 @@ async function draftThreadIds(member: Member): Promise<string[]> {
 describe("thread drafts", () => {
   it("chat-thread-draft-store-001 saves, replaces and clears a draft with its attachment and preset", async () => {
     const owner = newMember();
+    await updateFeatureSwitchesForUser(context, owner, {
+      realtimeDrafts: false,
+    });
     const threadId = await createThread(owner);
 
     await expect(readDraft(owner, threadId)).resolves.toMatchObject({
@@ -224,7 +227,7 @@ describe("thread drafts", () => {
         [400],
       );
     }
-    expect((await accept(readDraft(owner, id), [200])).body).toStrictEqual(
+    expect((await accept(readDraft(owner, id), [200])).body).toMatchObject(
       body,
     );
   });
@@ -232,6 +235,12 @@ describe("thread drafts", () => {
   it("chat-thread-draft-store-004 keeps drafts separate per thread and per member", async () => {
     const owner = newMember();
     const peer = newMember(owner.orgId);
+    await updateFeatureSwitchesForUser(context, owner, {
+      realtimeDrafts: false,
+    });
+    await updateFeatureSwitchesForUser(context, peer, {
+      realtimeDrafts: false,
+    });
     const clearedThreadId = await createThread(owner);
     const savedThreadId = await createThread(owner);
 
@@ -277,6 +286,12 @@ describe("thread drafts", () => {
   it("chat-thread-draft-store-006 hides another member's private thread from draft writes", async () => {
     const owner = newMember();
     const peer = newMember(owner.orgId);
+    await updateFeatureSwitchesForUser(context, owner, {
+      realtimeDrafts: false,
+    });
+    await updateFeatureSwitchesForUser(context, peer, {
+      realtimeDrafts: false,
+    });
     const threadId = await createThread(owner);
     await accept(
       saveDraft(owner, threadId, {
@@ -303,6 +318,9 @@ describe("thread drafts", () => {
 
   it("chat-thread-draft-store-008 removes the draft together with its deleted thread", async () => {
     const owner = newMember();
+    await updateFeatureSwitchesForUser(context, owner, {
+      realtimeDrafts: false,
+    });
     const threadId = await createThread(owner);
     await accept(
       saveDraft(owner, threadId, {
@@ -342,6 +360,9 @@ describe("thread drafts", () => {
 describe("sends and drafts", () => {
   it("chat-thread-draft-store-010 keeps the saved draft after a send until the client clears it", async () => {
     const owner = newMember();
+    await updateFeatureSwitchesForUser(context, owner, {
+      realtimeDrafts: false,
+    });
     const threadId = await createThread(owner);
     const attachment = {
       id: randomUUID(),
@@ -405,7 +426,6 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   const member = newMember();
   const id = await createThread(member);
   const other = await createThread(member);
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
   const initial = (await accept(readDraft(member, id), [200])).body;
   const attachment = {
     id: randomUUID(),
@@ -468,7 +488,6 @@ test("concurrent thread edits retain inline references, attachment metadata and 
 test("an independent follow-up cannot merge away a completed edit of the rejected draft", async () => {
   const member = newMember();
   const id = await createThread(member);
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
   const initial = (await accept(readDraft(member, id), [200])).body;
   const original = await accept(
     syncDraft(member, id, {
@@ -503,7 +522,6 @@ test("an independent follow-up cannot merge away a completed edit of the rejecte
 test("an uncontested replacement is saved once and remains editable in the same epoch", async () => {
   const member = newMember();
   const id = await createThread(member);
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
   const initial = (await accept(readDraft(member, id), [200])).body;
   const original = await accept(
     syncDraft(member, id, {
@@ -546,7 +564,6 @@ test("an uncontested replacement is saved once and remains editable in the same 
 test("a delayed delivery clears only the submitted version of a private draft", async () => {
   const member = newMember();
   const id = await createThread(member);
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
   const initial = (await accept(readDraft(member, id), [200])).body;
   const document = textDocument("Please check this again");
   const saved = await accept(
@@ -589,7 +606,6 @@ test("a delayed delivery clears only the submitted version of a private draft", 
 test("a send clears the last autosave and a repeated receipt preserves the next thread draft", async () => {
   const member = newMember();
   const id = await createThread(member);
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
   const { sync } = (await accept(readDraft(member, id), [200])).body;
   const receipt = { sync, draftUserMessage: null, sent: true };
   await accept(

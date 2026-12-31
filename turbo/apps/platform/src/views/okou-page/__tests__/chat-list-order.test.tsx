@@ -1,4 +1,5 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -282,13 +283,14 @@ test("chat-list-event-order-003 retains pin-time ordering when activity reorders
 const savedDraft = "Continue the saved shipment review";
 function offerServerDraft() {
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftAttachments: null,
       draftUserMessage: {
-        version: 1,
-        parts: [{ type: "text", text: savedDraft }],
+        version: 1 as const,
+        parts: [{ type: "text" as const, text: savedDraft }],
       },
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
 }
 

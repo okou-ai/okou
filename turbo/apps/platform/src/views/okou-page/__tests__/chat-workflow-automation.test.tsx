@@ -3,6 +3,7 @@ import {
   type ChatThreadWorkflowAutomation,
   workflowsCollectionContract,
 } from "@okouai/api-contracts/contracts/workflows";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
@@ -531,10 +532,11 @@ function restore(
   parts: NonNullable<ChatThreadDraft["draftUserMessage"]>["parts"],
 ) {
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      draftUserMessage: { version: 1, parts },
+    const draft = {
+      draftUserMessage: { version: 1 as const, parts },
       draftAttachments: null,
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
 }
 

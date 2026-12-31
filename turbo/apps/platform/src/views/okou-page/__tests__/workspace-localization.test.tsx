@@ -1,4 +1,5 @@
 import { waitFor, screen, within } from "@testing-library/react";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { expect, test } from "vitest";
 import {
   click,
@@ -114,10 +115,14 @@ test("Closing translated Settings preserves the conversation and unsent draft", 
   });
   // The draft was written earlier and has not been sent.
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      draftUserMessage: { version: 1, parts: [{ type: "text", text: DRAFT }] },
+    const draft = {
+      draftUserMessage: {
+        version: 1 as const,
+        parts: [{ type: "text" as const, text: DRAFT }],
+      },
       draftAttachments: [],
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({
     context,

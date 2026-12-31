@@ -1,6 +1,5 @@
 import { gunzipSync } from "node:zlib";
 import {
-  chatThreadByIdContract,
   chatThreadDraftContract,
   chatThreadsContract,
   type UserMessageInputDocument,
@@ -528,17 +527,23 @@ describe("private Projects", () => {
       member.orgRole,
     );
 
+    const initialThreadDraft = await accept(
+      setupApp({ context, routes: chatThreadDraftGetRoutes })(
+        chatThreadDraftContract,
+      ).get({ headers, params: { id: thread.id } }),
+      [200],
+    );
     const savedThread = await accept(
       setupApp({ context, routes: chatThreadPatchRoutes })(
-        chatThreadByIdContract,
-      ).patch({
+        chatThreadDraftContract,
+      ).sync({
         headers,
         params: { id: thread.id },
-        body: { draftUserMessage },
+        body: { sync: initialThreadDraft.body.sync, draftUserMessage },
       }),
-      [204],
+      [200],
     );
-    expect(savedThread.status).toBe(204);
+    expect(savedThread.status).toBe(200);
     const threadDraft = await accept(
       setupApp({ context, routes: chatThreadDraftGetRoutes })(
         chatThreadDraftContract,
@@ -550,11 +555,15 @@ describe("private Projects", () => {
     const composer = setupApp({ context, routes: composerDraftRoutes })(
       composerDraftContract,
     );
+    const initialComposerDraft = await accept(composer.get({ headers }), [200]);
     const savedComposer = await accept(
-      composer.patch({ headers, body: { draftUserMessage } }),
-      [204],
+      composer.sync({
+        headers,
+        body: { sync: initialComposerDraft.body.sync, draftUserMessage },
+      }),
+      [200],
     );
-    expect(savedComposer.status).toBe(204);
+    expect(savedComposer.status).toBe(200);
     const composerDraft = await accept(composer.get({ headers }), [200]);
     expect(composerDraft.body.draftUserMessage).toStrictEqual(draftUserMessage);
   });

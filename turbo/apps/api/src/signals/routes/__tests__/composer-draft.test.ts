@@ -100,33 +100,44 @@ test("composer-draft-002 stores, replaces and clears the member's composer draft
     ],
   };
 
+  const initial = (await readDraft(member)).body.sync;
   await accept(
-    saveDraft(member, {
+    syncDraft(member, {
+      sync: initial,
       draftUserMessage: document,
       draftAttachments: [attachment],
     }),
-    [204],
+    [200],
   );
 
   const ordinary = await readDraft(member);
-  expect(ordinary.body).toStrictEqual({
+  expect(ordinary.body).toMatchObject({
     draftUserMessage: document,
     draftAttachments: [attachment],
   });
 
   await accept(
-    saveDraft(member, { draftUserMessage: textDocument("Just text now") }),
-    [204],
+    syncDraft(member, {
+      sync: ordinary.body.sync,
+      draftUserMessage: textDocument("Just text now"),
+    }),
+    [200],
   );
   const replaced = await readDraft(member);
-  expect(replaced.body).toStrictEqual({
+  expect(replaced.body).toMatchObject({
     draftUserMessage: textDocument("Just text now"),
     draftAttachments: null,
   });
 
-  await accept(saveDraft(member, { draftUserMessage: null }), [204]);
+  await accept(
+    syncDraft(member, {
+      sync: replaced.body.sync,
+      draftUserMessage: null,
+    }),
+    [200],
+  );
   const cleared = await readDraft(member);
-  expect(cleared.body).toStrictEqual({
+  expect(cleared.body).toMatchObject({
     draftUserMessage: null,
     draftAttachments: null,
   });
@@ -134,13 +145,18 @@ test("composer-draft-002 stores, replaces and clears the member's composer draft
 
 test("composer-draft-003 rejects attachments without a message and keeps the saved draft", async () => {
   const member = newMember();
-  await accept(
-    saveDraft(member, { draftUserMessage: textDocument("Keep me") }),
-    [204],
+  const initial = (await readDraft(member)).body.sync;
+  const saved = await accept(
+    syncDraft(member, {
+      sync: initial,
+      draftUserMessage: textDocument("Keep me"),
+    }),
+    [200],
   );
 
   await accept(
-    saveDraft(member, {
+    syncDraft(member, {
+      sync: saved.body.sync,
       draftUserMessage: null,
       draftAttachments: [
         {
@@ -156,7 +172,7 @@ test("composer-draft-003 rejects attachments without a message and keeps the sav
   );
 
   const readback = await readDraft(member);
-  expect(readback.body).toStrictEqual({
+  expect(readback.body).toMatchObject({
     draftUserMessage: textDocument("Keep me"),
     draftAttachments: null,
   });
@@ -165,31 +181,36 @@ test("composer-draft-003 rejects attachments without a message and keeps the sav
 test("composer-draft-005 keeps each member's draft private within one workspace", async () => {
   const first = newMember();
   const second = newMember(first.orgId);
+  const firstInitial = (await readDraft(first)).body.sync;
   await accept(
-    saveDraft(first, { draftUserMessage: textDocument("First member draft") }),
-    [204],
+    syncDraft(first, {
+      sync: firstInitial,
+      draftUserMessage: textDocument("First member draft"),
+    }),
+    [200],
   );
 
   const initial = await readDraft(second);
-  expect(initial.body).toStrictEqual({
+  expect(initial.body).toMatchObject({
     draftUserMessage: null,
     draftAttachments: null,
   });
 
   await accept(
-    saveDraft(second, {
+    syncDraft(second, {
+      sync: initial.body.sync,
       draftUserMessage: textDocument("Second member draft"),
     }),
-    [204],
+    [200],
   );
 
   const firstRead = await readDraft(first);
   const secondRead = await readDraft(second);
-  expect(firstRead.body).toStrictEqual({
+  expect(firstRead.body).toMatchObject({
     draftUserMessage: textDocument("First member draft"),
     draftAttachments: null,
   });
-  expect(secondRead.body).toStrictEqual({
+  expect(secondRead.body).toMatchObject({
     draftUserMessage: textDocument("Second member draft"),
     draftAttachments: null,
   });
@@ -203,8 +224,10 @@ test("draft reads expose the computer label and identity in text spans and feedb
     deviceId,
     nameSnapshot: "Studio Mac",
   };
+  const initial = (await readDraft(member)).body.sync;
   await accept(
-    saveDraft(member, {
+    syncDraft(member, {
+      sync: initial,
       draftUserMessage: {
         version: 1,
         parts: [
@@ -215,7 +238,7 @@ test("draft reads expose the computer label and identity in text spans and feedb
       },
       draftAttachments: null,
     }),
-    [204],
+    [200],
   );
   const text = { type: "text", text: "@Studio Mac", remoteDeviceId: deviceId };
   expect((await readDraft(member)).body.draftUserMessage?.parts).toStrictEqual([
@@ -234,6 +257,9 @@ function syncDraft(
 
 test("realtime composer merges edits from the same rich draft and fences pre-send snapshots", async () => {
   const member = newMember();
+  await updateFeatureSwitchesForUser(context, member, {
+    realtimeDrafts: false,
+  });
   await accept(
     saveDraft(member, { draftUserMessage: textDocument("明天🍵开会") }),
     [204],
@@ -324,6 +350,9 @@ test("realtime composer merges a note from a saved draft across upload layouts a
     note: [artifact],
   };
   const draftAttachments = [attachment];
+  await updateFeatureSwitchesForUser(context, member, {
+    realtimeDrafts: false,
+  });
   await accept(
     saveDraft(member, {
       draftUserMessage: { version: 1, parts: [quote, file] },
@@ -356,12 +385,10 @@ test("realtime composer merges a note from a saved draft across upload layouts a
   expect(saved.draftAttachments).toStrictEqual(draftAttachments);
 });
 
-test("an alpha draft cannot be overwritten through the legacy or another member's baseline", async () => {
+test("a realtime draft cannot be overwritten through the legacy or another member's baseline", async () => {
   const alice = newMember();
   const bob = newMember(alice.orgId);
-  await updateFeatureSwitchesForUser(context, alice, { realtimeDrafts: true });
   const sync = (await readDraft(alice)).body.sync;
-  await updateFeatureSwitchesForUser(context, bob, { realtimeDrafts: true });
   await accept(
     syncDraft(bob, { sync, draftUserMessage: textDocument("foreign") }),
     [400],

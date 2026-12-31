@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import {
   chatThreadDraftContract,
   type UserMessageDocument,
@@ -278,19 +279,20 @@ test("a restored image-only draft can remove the chip without leaving a copy in 
     chatEvents: completedConversation("Choose a photo"),
   });
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftUserMessage: {
-        version: 1,
+        version: 1 as const,
         parts: [
           {
-            type: "feedback",
+            type: "feedback" as const,
             quote: `![Cove](<${imagePrefix}cove.png>)`,
             note: [],
           },
         ],
       },
       draftAttachments: [],
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({
     context,
