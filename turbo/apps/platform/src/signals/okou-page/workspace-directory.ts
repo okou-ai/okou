@@ -52,8 +52,42 @@ import {
 } from "./settings/custom-connectors.ts";
 import {
   desktopWorkspaceMode$,
+  type SidebarNavigationDirection,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
+
+// Follow the rendered filter and group order, skipping headers and row menus.
+// The open panel marks its row with aria-current. Keep focus in the editor.
+function selectDirectoryRow(
+  section: "devices" | "artifacts",
+  direction: SidebarNavigationDirection,
+) {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
+    ),
+  );
+  const current = rows.findIndex((row) => {
+    return row.getAttribute("aria-current") === "true";
+  });
+  const step = direction === "next" ? 1 : -1;
+  const target =
+    current === -1 ? rows.at(step === 1 ? 0 : -1) : rows[current + step];
+  target?.scrollIntoView({ block: "nearest" });
+  target?.click();
+}
+
+export const selectAdjacentDevice$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("devices", direction);
+  },
+);
+
+export const selectAdjacentArtifact$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("artifacts", direction);
+  },
+);
 
 export const directoryFilters = {
   connectors: ["all", "connected", "attention", "custom"],

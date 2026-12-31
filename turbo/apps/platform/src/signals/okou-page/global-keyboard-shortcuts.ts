@@ -1,6 +1,9 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
-import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
+import {
+  sidebarItemShortcuts,
+  sidebarSectionShortcuts,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
@@ -13,10 +16,16 @@ import {
   detachedNavigateTo$,
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
+import { chatListBindings$ } from "../chat-page/chat-list-bindings.ts";
+import {
+  selectAdjacentArtifact$,
+  selectAdjacentDevice$,
+} from "./workspace-directory.ts";
 import { ROUTES } from "../route-paths.ts";
 import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import {
+  type GlobalShortcutBinding,
   type GlobalShortcutBindings,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
@@ -32,6 +41,8 @@ import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   hasDrawerTrigger,
+  sidebarNavigationTarget$,
+  sidebarDrawerOpen$,
   showChatSidebar$,
   chatRailNavigation$,
   desktopChatList$,
@@ -65,6 +76,48 @@ export const setupChatListShortcut$ = command(
         shouldHandleShortcutPress(event)
       );
     };
+    const move: GlobalShortcutBinding = {
+      allowInEditableTarget: true,
+      allowedDialog: "[data-workspace-sidebar-drawer]",
+      shouldHandle: (event) => {
+        return (
+          get(sidebarNavigationTarget$) !== null &&
+          (!get(desktopWorkspaceMode$) ||
+            (!sessionOwnsKeyboard(event) &&
+              !document.querySelector('[role="menu"][data-open]')))
+        );
+      },
+      run: async (event) => {
+        const section = get(sidebarNavigationTarget$);
+        if (!section) {
+          return;
+        }
+        if (
+          get(desktopWorkspaceMode$) &&
+          get(storedChatListHidden$) &&
+          !get(sidebarDrawerOpen$)
+        ) {
+          set(showChatSidebar$, signal);
+          await waitForBrowserPaint(signal);
+          signal.throwIfAborted();
+          if (get(sidebarNavigationTarget$) !== section) {
+            return;
+          }
+        }
+        const direction = event.key === "ArrowUp" ? "prev" : "next";
+        switch (section) {
+          case "chats": {
+            return set(get(chatListBindings$).navigate$, direction, signal);
+          }
+          case "devices": {
+            return set(selectAdjacentDevice$, direction);
+          }
+          case "artifacts": {
+            return set(selectAdjacentArtifact$, direction);
+          }
+        }
+      },
+    };
     const sectionBindings: GlobalShortcutBindings = {};
     for (const [index, section] of sidebarSections.entries()) {
       const { alt, desktop } = sidebarSectionShortcuts(index);
@@ -86,6 +139,8 @@ export const setupChatListShortcut$ = command(
     setupGlobalShortcut(
       {
         ...sectionBindings,
+        [sidebarItemShortcuts.previous]: move,
+        [sidebarItemShortcuts.next]: move,
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
