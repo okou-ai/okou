@@ -70,7 +70,7 @@ type Change =
   | { readonly type: "move"; readonly from: string; readonly to: string };
 
 interface TabUpdate extends TabList {
-  readonly write?: Promise<void | TabList>;
+  readonly write?: Promise<Pick<TabList, "tabs">>;
 }
 
 interface Session {
@@ -152,17 +152,9 @@ function moveTab(tabs: MainTab[], from: string, to: string) {
 
 async function readTabs(
   identity: Promise<{ userId: string; orgId: string } | null>,
-  session: Session | null,
-  change: Change,
+  list: Promise<TabList> | undefined,
 ) {
-  // Selection and explicit opens can project the next strip immediately.
-  // A replacement, deletion or reorder needs the committed slot list.
-  const independent =
-    change.type === "select" || (change.type === "visit" && change.beside);
-  const [identityResult, result] = await Promise.allSettled([
-    identity,
-    independent ? session?.list : session?.pending,
-  ]);
+  const [identityResult, result] = await Promise.allSettled([identity, list]);
   if (identityResult.status === "rejected") {
     throw identityResult.reason;
   }
@@ -177,6 +169,12 @@ async function readTabs(
   return { owner, tabs, slotId: previous?.slotId };
 }
 
+// Only a selection or explicit open can render before prior writes finish.
+// Replacement, close and reorder need the committed slots.
+function canProject(change: Change) {
+  return change.type === "select" || (change.type === "visit" && change.beside);
+}
+
 // The page router owns the destination. Only the slot and its order are local.
 // Bind the workspace before awaiting any earlier write, just like panel tabs.
 async function changeTabs(
@@ -184,9 +182,17 @@ async function changeTabs(
   session: Session | null,
   change: Change,
 ): Promise<TabUpdate> {
-  const { owner, tabs, slotId } = await readTabs(identity, session, change);
+  const project = canProject(change);
+  const { owner, tabs, slotId } = await readTabs(
+    identity,
+    project ? session?.list : session?.pending,
+  );
+  // Serialize explicit opens against the saved list, including after a
+  // failed write. The projection may include slots that were never saved.
+  const pending =
+    project && session ? readTabs(identity, session.pending) : undefined;
   if (change.type === "select") {
-    return { tabs, slotId: change.id, write: session?.pending };
+    return { tabs, slotId: change.id, write: pending };
   }
   if (change.type === "close") {
     await store.write(owner, change.id, null);
@@ -212,7 +218,7 @@ async function changeTabs(
     return samePage(tab.page, page);
   });
   if (existing && (!beside || page.type !== "home")) {
-    return { tabs, slotId: existing.id, write: session?.pending };
+    return { tabs, slotId: existing.id, write: pending };
   }
   const index = beside
     ? -1
@@ -222,10 +228,10 @@ async function changeTabs(
   const active = { id: tabs[index]?.id ?? crypto.randomUUID(), page };
   tabs[index === -1 ? tabs.length : index] = active;
   async function save() {
-    if (beside && session) {
-      await session.pending;
-    }
+    const prior = await pending;
     await store.write(owner, active.id, active);
+    prior?.tabs.push(active);
+    return { tabs: prior?.tabs ?? tabs };
   }
   return { tabs, slotId: active.id, write: save() };
 }
@@ -234,8 +240,7 @@ async function changeTabs(
 // list so a failed write takes the existing re-read path.
 async function commitTabs(update: Promise<TabUpdate>): Promise<TabList> {
   const { tabs, slotId, write } = await update;
-  await write;
-  return { tabs, slotId };
+  return { tabs: write ? (await write).tabs : tabs, slotId };
 }
 
 const change$ = command(

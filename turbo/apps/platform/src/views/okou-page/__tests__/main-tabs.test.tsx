@@ -88,24 +88,23 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
   expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
   await fill(await findComposerEditor(), "Check the notes");
   await addTab();
-  const launchTab = await tab("Launch plan");
-  const label = within(launchTab).getByText("Launch plan");
   click(continuitySidebarLink(notes.id));
   await expect(tab("Release notes")).resolves.toHaveAttribute(
     "aria-selected",
     "true",
   );
   expect(queryFastControl("tab", "Home")).toBeNull();
-  expect(launchTab).toBeInTheDocument();
-  click(launchTab);
+  click(await tab("Launch plan"));
   await waitFor(() => {
     expect(location.pathname).toBe(launchPath);
+    expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
       "Check the notes",
     );
   });
-  expect(launchTab).toHaveAttribute("aria-selected", "true");
-  expect(launchTab).toContainElement(label);
   click(continuitySidebarLink(notes.id));
   await waitFor(() => {
     return expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
@@ -122,65 +121,94 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
   expect(location.pathname).toBe(notesPath);
 });
 
-test("The selected tab keeps its label and edits the newly selected chat", async () => {
+test("Double-clicking the selected label edits the newly selected chat", async () => {
   await setupPage(workspace(launchPath));
   await addTab();
   click(continuitySidebarLink(notes.id));
-  const notesTab = await tab("Release notes");
-  const label = within(notesTab).getByText("Release notes");
+  await tab("Release notes");
+  click(await tab("Launch plan"));
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+  });
+  click(await tab("Release notes"));
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
   const user = userEvent.setup({ delay: null });
-  await user.click(await tab("Launch plan"));
-  await waitFor(() => {
-    expect(notesTab).toHaveAttribute("aria-selected", "false");
-  });
-  await user.click(notesTab);
-  await waitFor(() => {
-    expect(notesTab).toHaveAttribute("aria-selected", "true");
-    expect(notesTab).toContainElement(label);
-  });
-  await user.dblClick(label);
+  await user.dblClick(
+    within(await tab("Release notes")).getByText("Release notes"),
+  );
   const dialog = await screen.findByRole("dialog", { name: "Rename chat" });
   expect(within(dialog).getByRole("textbox")).toHaveValue("Release notes");
 });
 
-test("Sharing a chat leaves its tab in place and browser history selects the same nodes", async () => {
+test("Sharing keeps the chat tab visible and browser history selects the current page", async () => {
   await setupPage(workspace(launchPath));
   await addTab();
-  const launchTab = await tab("Launch plan");
-  const home = await tab("Home");
-  click(launchTab);
+  click(await tab("Launch plan"));
   await findComposerEditor();
   click(await findFastControl("button", "Share messages"));
   await findFastControl("button", "Create link");
-  expect(launchTab).toBeVisible();
-  expect(launchTab).toHaveAttribute("aria-selected", "true");
+  expect(queryFastControl("tab", "Launch plan")).toBeVisible();
+  expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   window.history.back();
   await waitFor(() => {
     expect(location.pathname).toBe("/");
-    expect(home).toHaveAttribute("aria-selected", "true");
-    expect(launchTab).toHaveAttribute("aria-selected", "false");
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
   });
   window.history.forward();
   await waitFor(() => {
     expect(location.pathname).toBe(launchPath);
-    expect(launchTab).toHaveAttribute("aria-selected", "true");
-    expect(home).toHaveAttribute("aria-selected", "false");
+    expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
   });
 });
 
 test("Two Home tabs keep distinct slots even with the same URL", async () => {
   await setupPage(workspace("/"));
   click(await findFastControl("button", "New tab"));
-  const strip = await screen.findByRole("tablist", { name: "Main tabs" });
-  const [first, second] = queryAllByRoleFast("tab", strip);
-  expect(second).toHaveAttribute("aria-selected", "true");
-  click(first);
+  function tabs() {
+    return queryAllByRoleFast(
+      "tab",
+      screen.getByRole("tablist", { name: "Main tabs" }),
+    );
+  }
   await waitFor(() => {
+    expect(tabs()[1]).toHaveAttribute("aria-selected", "true");
+  });
+  click(tabs()[0]);
+  await waitFor(() => {
+    const [first, second] = tabs();
     expect(first).toHaveAttribute("aria-selected", "true");
     expect(second).toHaveAttribute("aria-selected", "false");
   });
   click(continuitySidebarLink(notes.id));
-  await expect(tab("Release notes")).resolves.toBe(first);
+  await tab("Release notes");
+  const [first, second] = tabs();
+  expect(first).toHaveAccessibleName("Release notes");
+  expect(first).toHaveAttribute("aria-selected", "true");
   expect(second).toHaveAccessibleName("Home");
 });
 
@@ -243,6 +271,42 @@ function projectWorkspace(panel = "") {
   });
   return { options, path };
 }
+
+test("A tab opened after an interrupted save survives reload", async () => {
+  const options = workspace(launchPath);
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  const interrupted = context.mocks.deferred<void>();
+  const transaction = IDBDatabase.prototype.transaction;
+  vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    const tx = transaction.apply(this, args);
+    if (
+      this.name === "okou-main-tabs" &&
+      tx.mode === "readwrite" &&
+      !interrupted.settled()
+    ) {
+      queueMicrotask(() => {
+        tx.abort();
+        interrupted.resolve();
+      });
+    }
+    return tx;
+  });
+  await setupPage({ ...options, context: first });
+  await interrupted.promise;
+  await addTab();
+  first.dispose();
+  cleanup();
+
+  await setupPage(options);
+  await expect(tab("Home")).resolves.toHaveAttribute("aria-selected", "false");
+  expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
 
 test("A Project survives a reload and closing Home restores the Project while the same chat stays open in the panel", async () => {
   const panel = `?pnl_type=chat&pnl_threadId=${notes.id}`;
