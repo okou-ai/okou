@@ -2815,13 +2815,17 @@ function RunWorkSectionRow({
 }) {
   const collapsible = stepCount > 0;
   const showModel = modelName !== undefined;
+  const { avatarColumn, modelAvatar } = useGet(chatReplyLayout$);
+  const repeatsAvatar = avatarColumn && modelAvatar && modelIcon !== undefined;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-        {modelIcon ?? <Hourglass aria-hidden />}
-      </span>
+      {!repeatsAvatar && (
+        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+          {modelIcon ?? <Hourglass aria-hidden />}
+        </span>
+      )}
       <span
         className={cn(
           "min-w-0",
