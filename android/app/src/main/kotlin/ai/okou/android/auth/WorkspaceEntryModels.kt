@@ -241,7 +241,6 @@ internal fun ViewModelStore.workspaceEntries(
                 onFailure,
             ) {
                 connectors.directoryChanged()
-                connectorPermissions.directoryChanged()
             }
         }
     }

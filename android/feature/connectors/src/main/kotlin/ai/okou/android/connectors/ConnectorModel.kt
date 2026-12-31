@@ -102,6 +102,7 @@ class ConnectorModel(
             val target = mutableState.value.target
             if (target is ConnectorTarget.Builtin) refreshAccounts(target, invalidate = true)
         }
+        permissions.invalidate()
     }
 
     private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
