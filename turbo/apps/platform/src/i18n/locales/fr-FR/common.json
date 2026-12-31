@@ -4960,7 +4960,6 @@
       "noResults": "Aucune session correspondante",
       "offline": "Hors ligne",
       "pending": "{{n}} à traiter",
-      "retry": "Réessayer",
       "search": "Rechercher une session, un ordinateur, un dossier ou un outil",
       "syncing": "Synchronisation…",
       "title": "Sessions d’agent",

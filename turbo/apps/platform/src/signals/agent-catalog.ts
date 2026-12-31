@@ -27,7 +27,7 @@ type Host = {
   name: string;
   reading: readonly AgentSummary[] | "subscribing" | "disconnected" | "verify";
 };
-type HostRow = AgentSummary & {
+export type AgentSessionRow = AgentSummary & {
   deviceId: string;
   computer: string;
   key: string;
@@ -91,7 +91,7 @@ export const holdCatalogOrder$ = command(
 );
 
 export function rankSessions(
-  rows: readonly HostRow[],
+  rows: readonly AgentSessionRow[],
   held: readonly string[],
 ) {
   const order = new Map(
@@ -99,7 +99,7 @@ export function rankSessions(
       return [key, i];
     }),
   );
-  const rank = (row: HostRow) => {
+  const rank = (row: AgentSessionRow) => {
     const n = priority.indexOf(row.state);
     return n === -1 ? priority.length : n;
   };
@@ -150,13 +150,13 @@ export const agentNames = Object.freeze({
   antigravity: "Antigravity",
 });
 
-export function agentSearchText(row: HostRow) {
+export function agentSearchText(row: AgentSessionRow) {
   return [row.name, row.computer, row.folderLabel, agentNames[row.agent]]
     .join("\n")
     .toLowerCase();
 }
 
-function matchesAgent(row: HostRow, search: string) {
+function matchesAgent(row: AgentSessionRow, search: string) {
   return agentSearchText(row).includes(search);
 }
 
@@ -216,7 +216,7 @@ export type HomeDirectory = NonNullable<
 >;
 
 export const openCatalogSession$ = command(
-  ({ get, set }, row: Pick<HostRow, "deviceId" | "name">) => {
+  ({ get, set }, row: Pick<AgentSessionRow, "deviceId" | "name">) => {
     const current = get(panelSearchParams$);
     set(
       navigatePanel$,
@@ -375,6 +375,11 @@ const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
     const previous = next.get(id);
     if (previous && name !== null) {
       set(previous.rename$, name);
+      // A fresh host update can restore a lost stream. Leave live and
+      // in-flight subscriptions, including verification, alone.
+      if (get(previous.host$).reading === "disconnected") {
+        set(startComputer$, previous);
+      }
       continue;
     }
     if (previous) {
@@ -469,14 +474,14 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   );
 });
 
-export const retryCatalog$ = command(
-  async ({ get, set }, host: string, verify: boolean, signal: AbortSignal) => {
-    if (verify && !(await set(reverify$, signal))) {
+export const verifyCatalog$ = command(
+  async ({ get, set }, host: string, signal: AbortSignal) => {
+    if (!(await set(reverify$, signal))) {
       return;
     }
     signal.throwIfAborted();
     const computer = get(computers$).get(host);
-    if (computer) {
+    if (computer && get(computer.host$).reading === "verify") {
       set(startComputer$, computer);
     }
   },

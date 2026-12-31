@@ -4902,7 +4902,6 @@
       "noResults": "没有匹配的会话",
       "offline": "离线",
       "pending": "{{n}} 个待处理",
-      "retry": "重试",
       "search": "搜索会话、电脑、目录或工具",
       "syncing": "同步中…",
       "title": "Agent 会话",

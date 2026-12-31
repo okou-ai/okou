@@ -1,11 +1,20 @@
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, PanelRightOpen, RotateCw } from "lucide-react";
+import {
+  Bot,
+  CircleAlert,
+  Ellipsis,
+  PanelRightOpen,
+  ShieldCheck,
+} from "lucide-react";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Button,
+  cn,
+  RunningIndicator,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
@@ -13,6 +22,13 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@okouai/ui";
+import { NodeActions } from "./remote-node-actions.tsx";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
+import {
+  remoteDeviceDirectory$,
+  terminalDevice,
+} from "../../signals/remote-device-directory.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { AgentStatus } from "./agent-status.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
@@ -22,8 +38,27 @@ import {
   catalogHosts,
   catalogComputers$,
   openCatalogSession$,
-  retryCatalog$,
+  type AgentSessionRow,
+  verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
+
+// The popup is portaled outside the sidebar's autocapture boundary.
+function AgentMenuContent({
+  children,
+  className,
+}: {
+  readonly children: ReactNode;
+  readonly className: string;
+}) {
+  return (
+    <DropdownMenuContent
+      align="end"
+      className={cn("ph-no-capture max-w-[var(--available-width)]", className)}
+    >
+      {children}
+    </DropdownMenuContent>
+  );
+}
 
 export function AgentSessionMenu({
   device,
@@ -56,10 +91,7 @@ export function AgentSessionMenu({
       >
         <Bot aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="ph-no-capture w-72 max-w-[var(--available-width)]"
-      >
+      <AgentMenuContent className="w-72">
         {hosts.map((host) => {
           return (
             <AgentSessionGroup
@@ -70,7 +102,7 @@ export function AgentSessionMenu({
             />
           );
         })}
-      </DropdownMenuContent>
+      </AgentMenuContent>
     </DropdownMenu>
   );
 }
@@ -95,7 +127,7 @@ function AgentSessionGroup({
 }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const [, retry] = useLoadableSet(retryCatalog$);
+  const [, verify] = useLoadableSet(verifyCatalog$);
   const open = useSet(openCatalogSession$);
   const panel = useSet(openThreadRemote$);
   const { reading, sessions } = useComputerSessions(id);
@@ -135,17 +167,22 @@ function AgentSessionGroup({
           })}
         </DropdownMenuItem>
       )}
-      {(reading === "disconnected" || reading === "verify") && (
+      {reading === "disconnected" && !offline && (
+        <DropdownMenuItem disabled>
+          {t(($) => {
+            return $.localAgent.home.failed;
+          })}
+        </DropdownMenuItem>
+      )}
+      {reading === "verify" && (
         <DropdownMenuItem
           onClick={() => {
-            detach(retry(id, reading === "verify", signal), Reason.DomCallback);
+            detach(verify(id, signal), Reason.DomCallback);
           }}
         >
-          <RotateCw />
+          <ShieldCheck />
           {t(($) => {
-            return reading === "verify"
-              ? $.localAgent.home.verify
-              : $.localAgent.home.retry;
+            return $.localAgent.home.verify;
           })}
         </DropdownMenuItem>
       )}
@@ -157,5 +194,130 @@ function AgentSessionGroup({
         </DropdownMenuItem>
       )}
     </DropdownMenuGroup>
+  );
+}
+
+export function AgentRowMenu({
+  session,
+  threadId,
+}: {
+  readonly session: AgentSessionRow;
+  readonly threadId?: string;
+}) {
+  const { t } = useTranslation();
+  const indicator =
+    session.state === "working" ? (
+      <RunningIndicator />
+    ) : session.state === "blocked" || session.state === "error" ? (
+      <CircleAlert
+        className={
+          session.state === "error"
+            ? "text-destructive"
+            : "text-amber-700 dark:text-amber-400"
+        }
+      />
+    ) : null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="quiet"
+            size="icon-sm"
+            iconSize="md"
+            highlightWhenOpen
+            className={cn(
+              "group/agent-menu shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0",
+              !indicator && SIDEBAR_MENU_REVEAL_CLASS,
+            )}
+            aria-label={t(
+              ($) => {
+                return $.appShell.sidebar.workspace.more;
+              },
+              { name: session.name + " · " + session.computer },
+            )}
+          />
+        }
+      >
+        {indicator && (
+          <span
+            aria-hidden
+            className="flex group-hover:hidden group-focus-visible/agent-menu:hidden group-data-[popup-open]/agent-menu:hidden"
+          >
+            {indicator}
+          </span>
+        )}
+        <Ellipsis
+          aria-hidden
+          className={
+            indicator
+              ? "hidden group-hover:block group-focus-visible/agent-menu:block group-data-[popup-open]/agent-menu:block"
+              : undefined
+          }
+        />
+      </DropdownMenuTrigger>
+      <AgentMenuContent className="w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>
+            <span className="flex items-center gap-2">
+              <span
+                dir="auto"
+                className="min-w-0 flex-1 wrap-anywhere text-sm text-foreground"
+              >
+                {session.computer}
+              </span>
+              <AgentStatus session={session} />
+            </span>
+            {session.folderLabel && (
+              <span dir="auto" className="block wrap-anywhere">
+                {session.folderLabel}
+              </span>
+            )}
+          </DropdownMenuLabel>
+          <AgentDeviceActions deviceId={session.deviceId} threadId={threadId} />
+        </DropdownMenuGroup>
+      </AgentMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// Resolve capabilities only inside the open menu. Listing sessions needs
+// only the lightweight Agent host index, even with many computers.
+function AgentDeviceActions({
+  deviceId,
+  threadId,
+}: {
+  readonly deviceId: string;
+  readonly threadId?: string;
+}) {
+  const directory = useLoadable(remoteDeviceDirectory$);
+  const time = useDeviceAccessTime();
+  const open = useSet(openThreadRemote$);
+  if (directory.state !== "hasData") {
+    return null;
+  }
+  const { device, connection, agent } = terminalDevice(
+    directory.data,
+    deviceId,
+  );
+  if (!device || device.sharedWithMe || !connection || !agent) {
+    return null;
+  }
+  return (
+    <NodeActions device={device} connection={connection} time={time}>
+      {(type, Icon, label) => {
+        return (
+          <DropdownMenuItem
+            key={type}
+            onClick={() => {
+              open(threadId, { type, deviceId });
+            }}
+          >
+            <Icon aria-hidden />
+            {label}
+          </DropdownMenuItem>
+        );
+      }}
+    </NodeActions>
   );
 }
