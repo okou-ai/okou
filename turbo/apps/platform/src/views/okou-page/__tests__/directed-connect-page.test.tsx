@@ -560,9 +560,7 @@ test("The expired GitHub OAuth account offers reconnection without switching to 
   });
   completed.resolve();
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
-  await waitFor(() => {
-    return expect(screen.getByText("Connected")).toBeInTheDocument();
-  });
+  await screen.findByText("GitHub connected");
   authWindow.close();
 });
 
@@ -601,6 +599,24 @@ test("Reopening a manual custom directed-connect dialog clears unsaved credentia
     throw new Error("Missing reopened custom connector secret input");
   }
   expect(secondInput).toHaveValue("");
+});
+
+test("The member can return to the original chat without starting a connection", async () => {
+  accounts(() => {
+    return [];
+  });
+  githubMethods();
+  const popup = context.mocks.browser.open(null);
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation("List my repositories."),
+  });
+  await enter("github");
+  await screen.findByRole("heading", { name: "Connect GitHub" });
+  expect(getConnectorAction("button", "Connect")).toBeEnabled();
+  click(getConnectorAction("link", "Return to Okou"));
+  await screen.findByText("List my repositories.");
+  expect(location.pathname).toBe(RUN_PATH);
+  expect(popup.calls).toHaveLength(0);
 });
 
 test("A connected account without a source chat can return to the Okou home page", async () => {
@@ -670,7 +686,10 @@ test("An exact expired account link identifies Personal without claiming success
   await screen.findByText("Personal");
   expect(screen.getByText("Reconnect required")).toBeInTheDocument();
   expect(screen.queryByText("GitHub connected")).toBeNull();
-  expect(screen.queryByText("Connected")).toBeNull();
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
 });
 
 test("A missing exact account has a recovery link", async () => {
@@ -680,6 +699,10 @@ test("A missing exact account has a recovery link", async () => {
   githubMethods();
   await enter("github", crypto.randomUUID());
   await screen.findByText("Manage accounts", { selector: "a" });
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
   expect(screen.queryByText("Reconnect")).toBeNull();
 });
 

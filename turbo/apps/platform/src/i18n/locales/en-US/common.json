@@ -3921,7 +3921,6 @@
     "directed": {
       "connectDocumentTitle": "Connect {{connector}}",
       "connected": "{{connector}} connected",
-      "needsConnector": "{{assistantName}} needs {{connector}} to proceed",
       "reconnecting": "Reconnecting..."
     },
     "expiration": {

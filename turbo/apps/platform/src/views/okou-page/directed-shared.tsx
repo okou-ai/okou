@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { buttonVariants } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { Link } from "../router/link.tsx";
@@ -40,7 +40,10 @@ export function StandaloneLayout({ children }: { children: ReactNode }) {
 
 export function ProductBrandMarkLink() {
   return (
-    <Link pathname="/connectors" className="no-underline text-foreground">
+    <Link
+      pathname="/connectors"
+      className="block transition-opacity hover:opacity-75 focus-visible:opacity-75"
+    >
       <ProductBrandMark size="compact" />
     </Link>
   );
@@ -48,16 +51,19 @@ export function ProductBrandMarkLink() {
 
 export function ConnectorReturnLink({
   threadId,
+  secondary = false,
 }: {
   readonly threadId: string | null;
+  readonly secondary?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <Link
       pathname={threadId ? ROUTES.chat : ROUTES.home}
       options={threadId ? { pathParams: { threadId } } : undefined}
-      className={buttonVariants()}
+      className={buttonVariants({ variant: secondary ? "quiet" : "default" })}
     >
+      {secondary && <ArrowLeft aria-hidden />}
       {t(($) => {
         return $.connectors.actions.returnToOkou;
       })}
@@ -80,45 +86,5 @@ export function DirectedActionError({
     <p role="alert" className="text-sm text-destructive">
       {String(loadable.error)}
     </p>
-  );
-}
-
-export function DirectedCardShell({
-  icon,
-  title,
-  description,
-  isLoading,
-  children,
-}: {
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly description: string;
-  readonly isLoading: boolean;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="fixed inset-0 flex h-viewport flex-col items-center overflow-y-auto pt-safe-offset-8 pr-safe-offset-6 pb-safe-offset-8 pl-safe-offset-6">
-      <div className="my-auto flex w-[430px] max-w-full shrink-0 flex-col items-center gap-12 rounded-[20px] border border-border bg-background px-6 py-12 text-center">
-        <ProductBrandMarkLink />
-        <div className="flex w-full flex-col gap-4">
-          <div className="flex flex-col items-center gap-2.5">
-            {isLoading ? (
-              <Loader2 size={20} className="animate-spin" />
-            ) : (
-              <>
-                <h1 className="text-lg font-medium text-foreground">{title}</h1>
-                <div className="flex items-center justify-center rounded-[10px] bg-muted p-2.5">
-                  {icon}
-                </div>
-                <p className="w-60 max-w-full text-sm text-muted-foreground">
-                  {description}
-                </p>
-              </>
-            )}
-          </div>
-          {!isLoading && children}
-        </div>
-      </div>
-    </div>
   );
 }

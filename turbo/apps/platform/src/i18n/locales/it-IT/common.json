@@ -3957,7 +3957,6 @@
     "directed": {
       "connectDocumentTitle": "Connetti {{connector}}",
       "connected": "{{connector}} connesso",
-      "needsConnector": "{{assistantName}} necessita di {{connector}} per procedere",
       "reconnecting": "Riconnessione..."
     },
     "expiration": {

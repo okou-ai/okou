@@ -3902,9 +3902,8 @@
       }
     },
     "directed": {
-      "connectDocumentTitle": "连接{{connector}}",
-      "connected": "{{connector}}已连接",
-      "needsConnector": "{{assistantName}}需要{{connector}}才能继续",
+      "connectDocumentTitle": "连接 {{connector}}",
+      "connected": "已连接 {{connector}}",
       "reconnecting": "正在重新连接…"
     },
     "expiration": {

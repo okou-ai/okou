@@ -3904,7 +3904,6 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} を接続します",
       "connected": "{{connector}} が接続されました",
-      "needsConnector": "{{assistantName}} を続行するには {{connector}} が必要です",
       "reconnecting": "再接続中..."
     },
     "expiration": {

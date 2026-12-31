@@ -3904,7 +3904,6 @@
     "directed": {
       "connectDocumentTitle": "Hubungkan {{connector}}",
       "connected": "{{connector}} terhubung",
-      "needsConnector": "{{assistantName}} membutuhkan {{connector}} untuk melanjutkan",
       "reconnecting": "Menyambungkan ulang..."
     },
     "expiration": {

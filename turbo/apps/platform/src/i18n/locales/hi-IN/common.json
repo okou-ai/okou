@@ -3921,7 +3921,6 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} कनेक्ट करें",
       "connected": "{{connector}} कनेक्ट हुआ",
-      "needsConnector": "{{assistantName}} को आगे बढ़ने के लिए {{connector}} की आवश्यकता है",
       "reconnecting": "पुनः कनेक्ट हो रहा है..."
     },
     "expiration": {
