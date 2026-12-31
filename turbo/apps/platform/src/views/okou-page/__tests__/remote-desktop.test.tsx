@@ -2233,7 +2233,7 @@ function catalogRelay(...connections: string[]) {
     setActive(ids: string[]) {
       active = ids;
       sequence++;
-      context.mocks.ably.trigger("computerUseHostsChanged");
+      context.mocks.ably.trigger("localAgentHostsChanged");
     },
     connected(id: string) {
       return sockets.get(id)?.readyState === Socket.OPEN;
@@ -2807,6 +2807,55 @@ test("home merges computers, updates status and opens only the selected Agent in
   await viewer.update(3, { kind: "status", instanceId, state: "done" });
   await findFastControl("button", /two.*Build Mac.*Ready/);
   expect(queryFastControl("button", /two.*Desk/, catalog)).toBeNull();
+});
+
+test("Home discovers the first and last Agent sessions without listing all devices", async () => {
+  const id = crypto.randomUUID();
+  const relay = catalogRelay(id);
+  relay.setActive([]);
+  let directoryReads = 0;
+  let computerChecks = 0;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    directoryReads++;
+    return respond(200, { devices: [] });
+  });
+  context.mocks.api(
+    remoteDevicesContract.hasPersonalComputer,
+    ({ respond }) => {
+      computerChecks++;
+      return respond(200, { hasComputer: true });
+    },
+  );
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.WorkspaceMode]: true,
+      [FeatureSwitchKey.LocalCodingAgents]: false,
+    },
+  });
+  await findFastControl("button", "Choose a folder");
+  click(await findFastControl("button", "Agent"));
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("localAgentHostsChanged"),
+    ).toBeTruthy();
+  });
+  const initialChecks = computerChecks;
+  relay.setActive([id]);
+  await findFastControl("button", "Build Mac Pair browser");
+  relay.setActive([]);
+  await waitFor(() => {
+    expect(queryFastControl("button", "Build Mac Pair browser")).toBeNull();
+  });
+  expect(computerChecks).toBe(initialChecks);
+  expect(directoryReads).toBe(0);
+  expect(relay.admissions).toStrictEqual([]);
 });
 
 test("pairing an idle device waits for a session event before opening a viewer", async () => {

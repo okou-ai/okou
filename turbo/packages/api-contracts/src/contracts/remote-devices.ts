@@ -164,6 +164,12 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
   },
+  hasPersonalComputer: {
+    method: "GET",
+    path: "/api/remote-devices/personal-computer",
+    headers: authHeadersSchema,
+    responses: { ...errors, 200: object({ hasComputer: boolean() }) },
+  },
   agentHosts: {
     method: "GET",
     path: "/api/remote-devices/agent-catalog/hosts",

@@ -193,7 +193,17 @@ function sameIrohTransport(
   left: ComputerUseIrohTransport | null | undefined,
   right: ComputerUseIrohTransport | null | undefined,
 ): boolean {
-  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  // PostgreSQL jsonb reorders object keys. Compare the route itself so
+  // re-sending it with session presence does not invalidate all devices.
+  if (!left || !right) {
+    return !left && !right;
+  }
+  return (
+    left.endpointId === right.endpointId &&
+    left.endpointRegistration === right.endpointRegistration &&
+    sameStringArray(left.relayUrls, right.relayUrls) &&
+    sameStringArray(left.directAddrs, right.directAddrs)
+  );
 }
 
 function verifyHostIrohTransport(
@@ -417,8 +427,17 @@ const publishComputerUseHostsChanged$ = command(
       readonly userId: string;
       readonly orgId: string;
     },
+    profileChanged = true,
   ): Promise<void> => {
-    await set(publishMemberSignal$, owner, COMPUTER_USE_HOSTS_CHANGED_TOPIC);
+    // A profile update wakes both readers, even when it includes a session
+    // change. A first or last session alone only affects Agent discovery.
+    await set(
+      publishMemberSignal$,
+      owner,
+      profileChanged
+        ? COMPUTER_USE_HOSTS_CHANGED_TOPIC
+        : "localAgentHostsChanged",
+    );
   },
 );
 
@@ -1084,7 +1103,7 @@ export const syncComputerUseHostState$ = command(
     );
     signal.throwIfAborted();
     if (updated) {
-      await set(publishComputerUseHostsChanged$, host);
+      await set(publishComputerUseHostsChanged$, host, profileChanged);
       signal.throwIfAborted();
     }
     return { status: "ok", connectionId: host.id };

@@ -18,6 +18,17 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
+  hasPersonalComputer: {
+    method: "GET",
+    path: "/api/remote-devices/personal-computer",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   agentHosts: {
     method: "GET",
     path: "/api/remote-devices/agent-catalog/hosts",

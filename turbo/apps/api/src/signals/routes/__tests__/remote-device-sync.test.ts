@@ -4,11 +4,17 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { accept, testContext } from "../../../__tests__/test-context";
+import {
+  accept,
+  androidClientCompatibility,
+  testContext,
+} from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
+import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -36,6 +42,113 @@ async function read(actor: ApiTestUser, since?: number) {
 }
 
 describe("Personal remote device directory", () => {
+  it("counts only the current member's registered computers, even offline", async () => {
+    setupOkouRelayEnv();
+    androidClientCompatibility.minimumSupportedVersion = "0.191.0";
+    const bdd = createBddApi(context);
+    const owner = bdd.user();
+    const api = createComputerUseBddApi(context);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const hasComputer = async (actor: ApiTestUser) => {
+      const { body } = await accept(
+        devices.hasPersonalComputer({ headers: headers(actor) }),
+        [200],
+      );
+      return body;
+    };
+    const installationId = randomUUID();
+    await api.startComputerUseHost(owner, {
+      installationId,
+      hostKind: "android",
+      appVersion: "0.191.0",
+      osVersion: "Android 17",
+      permissions: { accessibility: false, screenRecording: false },
+      irohTransport: {
+        ...makeIrohTransport(installationId).transport,
+        directAddrs: [],
+      },
+    });
+    await expect(hasComputer(owner)).resolves.toStrictEqual({
+      hasComputer: false,
+    });
+    const { connection, hostId } = await api.startComputerUseHost(owner);
+    await api.stopComputerUseHost(connection);
+    await expect(hasComputer(owner)).resolves.toStrictEqual({
+      hasComputer: true,
+    });
+    await expect(
+      hasComputer(bdd.user({ orgId: owner.orgId })),
+    ).resolves.toStrictEqual({ hasComputer: false });
+    await expect(
+      hasComputer(bdd.user({ userId: owner.userId })),
+    ).resolves.toStrictEqual({ hasComputer: false });
+    await accept(
+      devices.delete({ headers: headers(owner), params: { deviceId: hostId } }),
+      [204],
+    );
+    await expect(hasComputer(owner)).resolves.toStrictEqual({
+      hasComputer: false,
+    });
+  });
+
+  it("only invalidates Agent discovery for isolated first and last sessions", async () => {
+    const owner = createBddApi(context).user();
+    const api = createComputerUseBddApi(context);
+    const installationId = randomUUID();
+    const transport = {
+      installationId,
+      irohTransport: makeIrohTransport(installationId).transport,
+    };
+    const { connection } = await api.startComputerUseHost(owner, transport);
+    const notices = (topic: string) => {
+      return publishedChannelMessages(context.mocks, topic);
+    };
+    const directory = notices("computerUseHostsChanged");
+    const notice = {
+      channel: `user-org:${owner.userId}:${owner.orgId}:member`,
+      payload: null,
+    };
+    await api.syncComputerUseHostState(connection, {
+      ...transport,
+      hasLocalAgentSession: true,
+    });
+    expect(notices("localAgentHostsChanged")).toStrictEqual([notice]);
+    await api.syncComputerUseHostState(connection, {
+      ...transport,
+      hasLocalAgentSession: true,
+    });
+    await api.syncComputerUseHostState(connection, {
+      ...transport,
+      hasLocalAgentSession: false,
+    });
+    expect(notices("localAgentHostsChanged")).toStrictEqual([notice, notice]);
+    expect(notices("computerUseHostsChanged")).toStrictEqual(directory);
+
+    await api.syncComputerUseHostState(connection, {
+      ...transport,
+      hostName: "Renamed",
+      hasLocalAgentSession: true,
+    });
+    expect(notices("computerUseHostsChanged")).toStrictEqual([
+      ...directory,
+      notice,
+    ]);
+    await api.syncComputerUseHostState(connection, {
+      ...transport,
+      hostName: "Renamed",
+      irohTransport: { ...transport.irohTransport, directAddrs: [] },
+      hasLocalAgentSession: false,
+    });
+    expect(notices("computerUseHostsChanged")).toStrictEqual([
+      ...directory,
+      notice,
+      notice,
+    ]);
+    expect(notices("localAgentHostsChanged")).toStrictEqual([notice, notice]);
+  });
+
   it("discovers only personal computers with live sessions and replays the first and last transitions", async () => {
     const bdd = createBddApi(context);
     const owner = bdd.user();

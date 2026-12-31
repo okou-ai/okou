@@ -3,10 +3,8 @@ import { useLastResolved, useSet } from "ccstate-react";
 import { AtSign, Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import {
-  onboardingComputer$,
-  activateBuildAction$,
-} from "../../signals/onboarding/onboarding-computer.ts";
+import { activateBuildAction$ } from "../../signals/onboarding/onboarding-computer.ts";
+import { hasPersonalComputer$ } from "../../signals/remote-device-directory.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { MacSetupButton } from "./mac-setup-button.tsx";
 
@@ -20,11 +18,11 @@ export function BuildActions({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const device = useLastResolved(onboardingComputer$);
+  const hasComputer = useLastResolved(hasPersonalComputer$);
   const activate = useSet(activateBuildAction$);
   return (
     <div className="mt-auto flex max-w-full flex-wrap gap-1.5 pt-4 @2xl:[&>button]:px-2.5">
-      {device ? (
+      {hasComputer ? (
         <>
           <Button
             size="sm"

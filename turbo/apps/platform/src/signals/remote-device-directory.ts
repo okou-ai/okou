@@ -41,6 +41,19 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
+export const hasPersonalComputer$ = computed(async (get) => {
+  const session = get(authenticatedSessionKey$);
+  get(directoryRevision$);
+  if (!session) {
+    return false;
+  }
+  const { body } = await accept(
+    get(apiClient$)(remoteDevicesContract).hasPersonalComputer(),
+    [200],
+  );
+  return body.hasComputer;
+});
+
 export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(directoryRevision$);

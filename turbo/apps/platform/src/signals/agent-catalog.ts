@@ -849,6 +849,16 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
       scope: "member",
       topic: "computerUseHostsChanged",
       invalidations: [refreshLocalAgents$],
+    },
+    signal,
+  );
+  // Both topics advance the same device cursor. Reconcile only once.
+  set(
+    setAblyInvalidationLoop$,
+    {
+      scope: "member",
+      topic: "localAgentHostsChanged",
+      invalidations: [refreshLocalAgents$],
       reconcile: true,
     },
     signal,

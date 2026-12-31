@@ -397,6 +397,9 @@ export const apiConnectorsHandlers = [
       customConnectors: [],
     });
   }),
+  mockApi(remoteDevicesContract.hasPersonalComputer, ({ respond }) => {
+    return respond(200, { hasComputer: false });
+  }),
   mockApi(remoteDevicesContract.agentHosts, ({ respond }) => {
     return respond(200, {
       throughSeq: 0,
