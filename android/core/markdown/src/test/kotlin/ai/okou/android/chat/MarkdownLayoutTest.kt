@@ -234,7 +234,7 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun extendingAGalleryBelowTheReaderKeepsOtherGalleriesRecycled() {
+    fun resizingTheViewportAndExtendingAGalleryKeepDistantGalleriesRecycled() {
         val lines = (1..40).joinToString("\n\n") { "Line $it" }
         val blocks =
             markdownBlocks(
@@ -248,39 +248,51 @@ class MarkdownLayoutTest {
         }
         val lake = gallery(40, "Lake")
         var hill by mutableStateOf(gallery(42, "Hill"))
+        var viewport by mutableStateOf(96.dp)
         var lakeCompositions = 0
         val position = LazyListState()
         compose.setContent {
             OkouTheme {
-                val height = with(LocalDensity.current) { 96.dp.roundToPx() }
-                LazyColumn(Modifier.height(96.dp), state = position, reverseLayout = true) {
-                    item {
-                        MarkdownBlocks(
-                            blocks,
-                            MaterialTheme.typography.bodyLarge,
-                            "gallery",
-                            embeds =
-                                MarkdownEmbedSlots(
-                                    media = mapOf(lake, hill),
-                                    renderMedia = { items ->
-                                        if (items.first().label == "Lake")
-                                            SideEffect { lakeCompositions++ }
-                                        Spacer(Modifier.fillMaxWidth().height((40 * items.size).dp))
-                                    },
-                                ),
-                            measureFromEnd = {
-                                MarkdownDemand.Viewport(
-                                    height,
-                                    position.firstVisibleItemScrollOffset,
-                                )
-                            },
-                        )
+                val height = with(LocalDensity.current) { viewport.roundToPx() }
+                val scroll = remember(height) { MarkdownScrollAhead(height) }
+                CompositionLocalProvider(LocalMarkdownScrollAhead provides scroll) {
+                    LazyColumn(Modifier.height(viewport), state = position, reverseLayout = true) {
+                        item {
+                            MarkdownBlocks(
+                                blocks,
+                                MaterialTheme.typography.bodyLarge,
+                                "gallery",
+                                embeds =
+                                    MarkdownEmbedSlots(
+                                        media = mapOf(lake, hill),
+                                        renderMedia = { items ->
+                                            if (items.first().label == "Lake")
+                                                SideEffect { lakeCompositions++ }
+                                            Spacer(
+                                                Modifier.fillMaxWidth()
+                                                    .height((40 * items.size).dp),
+                                            )
+                                        },
+                                    ),
+                                measureFromEnd = {
+                                    MarkdownDemand.Viewport(
+                                        height,
+                                        position.firstVisibleItemScrollOffset,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
         val screen = compose.runOnIdle { position.layoutInfo.viewportSize.height }
         compose.runOnIdle { position.requestScrollToItem(0, 6 * screen) }
+        val compositions = compose.runOnIdle { lakeCompositions }
+        assertTrue(compositions > 0)
+        // Hiding the keyboard grows the viewport without changing the column width.
+        compose.runOnIdle { viewport = 160.dp }
+        compose.runOnIdle { assertEquals(compositions, lakeCompositions) }
         val anchor =
             compose
                 .onAllNodes(hasText("Line ", substring = true))
@@ -290,8 +302,6 @@ class MarkdownLayoutTest {
                 .first()
                 .text
         val before = compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top
-        val compositions = compose.runOnIdle { lakeCompositions }
-        assertTrue(compositions > 0)
         compose.runOnIdle { hill = gallery(42, "Hill", "Peak") }
         assertEquals(before - 40.dp, compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top)
         compose.runOnIdle { assertEquals(compositions, lakeCompositions) }

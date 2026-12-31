@@ -230,14 +230,13 @@ internal fun MarkdownLayout(
         return
     }
     val scroll = LocalMarkdownScrollAhead.current
-    // A resize invalidates the pixel distances but a pending pin still needs the
-    // same first block. Keep that index separate from the measured heights.
+    // The scroll connection changes with viewport height. A taller or shorter
+    // viewport changes which blocks we need, but their measured heights still apply.
     val heights =
         remember(
             LocalDensity.current,
             LocalLayoutDirection.current,
             style,
-            scroll,
             embeds.renderMedia != null,
             embeds.renderCard != null,
             embeds.renderImage != null,
