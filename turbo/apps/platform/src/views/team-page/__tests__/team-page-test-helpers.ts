@@ -5,10 +5,6 @@ import {
   connectorFixtureAccount,
 } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
-import {
-  isIntegrationManagedCustomConnector,
-  type CustomConnectorResponse,
-} from "@okouai/api-contracts/contracts/custom-connectors";
 import type {
   PublicConnectorCatalogPermissionDetail,
   PublicConnectorCatalogStatusItem,
@@ -21,12 +17,9 @@ export function catalogConnectorFixture(
   slug: ConnectorSlug,
   label: string,
   options: {
-    readonly externalUsername?: string;
-    readonly hasPermissions?: boolean;
     readonly permissionCount?: number;
   } = {},
 ): PublicConnectorCatalogStatusItem {
-  const hasPermissions = options.hasPermissions ?? true;
   return catalogFixture({
     slug,
     label,
@@ -50,8 +43,8 @@ export function catalogConnectorFixture(
       },
     ],
     permissionSummary: {
-      hasPermissions,
-      permissionCount: options.permissionCount ?? (hasPermissions ? 1 : 0),
+      hasPermissions: true,
+      permissionCount: options.permissionCount ?? 1,
       hasCategories: false,
       hasDefaultPolicyOverrides: false,
     },
@@ -60,7 +53,7 @@ export function catalogConnectorFixture(
     account: {
       id: crypto.randomUUID(),
       authMethod: "oauth",
-      externalUsername: options.externalUsername ?? null,
+      externalUsername: null,
       externalEmail: null,
       reconnectReason: null,
       connectionStatus: "connected",
@@ -75,8 +68,6 @@ export function mockConnectorOverview(
   testContextValue: TestContext,
   connectors: readonly PublicConnectorCatalogStatusItem[],
   options: {
-    readonly customConnectors?: readonly CustomConnectorResponse[];
-    readonly connectedCustomConnectorIds?: readonly string[];
     readonly readGrants?: () => PermissionDirectoryRow[];
   } = {},
 ): void {
@@ -106,24 +97,7 @@ export function mockConnectorOverview(
               hasPermissions: connector.permissionSummary.hasPermissions,
             };
           }),
-        customConnectors: (options.customConnectors ?? [])
-          .filter((connector) => {
-            return options.connectedCustomConnectorIds
-              ? options.connectedCustomConnectorIds.includes(connector.id)
-              : isIntegrationManagedCustomConnector(connector)
-                ? connector.connected
-                : connectorFixtureAccount(connector) !== undefined;
-          })
-          .map((connector) => {
-            return {
-              id: connector.id,
-              slug: connector.slug,
-              displayName: connector.displayName,
-              permissionBundleRef: connector.permissionBundleRef ?? null,
-              integrationManaged:
-                isIntegrationManagedCustomConnector(connector),
-            };
-          }),
+        customConnectors: [],
       });
     },
   );
@@ -137,7 +111,6 @@ export function permissionMetadataFixture(
     readonly categories?: Record<string, string> | null;
     readonly displayOrder?: readonly string[];
     readonly permissionDefault?: "allow" | "ask" | "deny";
-    readonly permissionOverrides?: Record<string, string[]>;
     readonly unknownPolicy?: "allow" | "ask" | "deny";
   } = {},
 ): PublicConnectorCatalogPermissionDetail {
@@ -162,9 +135,6 @@ export function permissionMetadataFixture(
           },
     defaultPolicy: {
       permissionDefault: options.permissionDefault ?? "deny",
-      ...(options.permissionOverrides
-        ? { permissionOverrides: options.permissionOverrides }
-        : {}),
       unknownPolicy: options.unknownPolicy ?? "deny",
     },
   };

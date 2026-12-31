@@ -85,10 +85,9 @@ export function getWorkHistoryToggle(
 
 export function findWorkHistoryToggle(
   state: "collapsed" | "expanded",
-  container: ParentNode = document.body,
 ): Promise<HTMLElement> {
   return waitFor(() => {
-    return getWorkHistoryToggle(state, container);
+    return getWorkHistoryToggle(state);
   });
 }
 
@@ -299,9 +298,13 @@ export function usageEvent(args: {
 export function creditUsage(
   totalCredits: number,
   breakdown: ChatEventUsagePayload["breakdown"],
-  settledAt = "2026-08-01T10:01:00.000Z",
 ): ChatEventUsagePayload {
-  return { version: 1, totalCredits, settledAt, breakdown };
+  return {
+    version: 1,
+    totalCredits,
+    settledAt: "2026-08-01T10:01:00.000Z",
+    breakdown,
+  };
 }
 
 export function expectTextOrder(...texts: readonly string[]): void {

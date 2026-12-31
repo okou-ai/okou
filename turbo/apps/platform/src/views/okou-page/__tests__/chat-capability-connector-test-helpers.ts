@@ -3,18 +3,13 @@ import type {
   PublicConnectorCatalogAuthMethodDetail,
   PublicConnectorCatalogStatusItem,
 } from "@okouai/api-contracts/contracts/connector-catalog";
-import type {
-  ConnectorAuthMethodId,
-  ConnectorSlug,
-} from "@okouai/api-contracts/contracts/connector-identity";
+import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 
 const CONNECTOR_CONNECTION_ID = "e0000000-0000-4000-a000-000000000901";
 
-export function browserAuthMethod(
-  id: ConnectorAuthMethodId = "oauth",
-): PublicConnectorCatalogAuthMethodDetail {
+export function browserAuthMethod(): PublicConnectorCatalogAuthMethodDetail {
   return {
-    id,
+    id: "oauth",
     label: "Provider sign-in",
     description: "Sign in with the provider to continue.",
     grantKind: "auth-code",
@@ -24,11 +19,9 @@ export function browserAuthMethod(
   };
 }
 
-export function noAuthMethod(
-  id: ConnectorAuthMethodId = "public",
-): PublicConnectorCatalogAuthMethodDetail {
+export function noAuthMethod(): PublicConnectorCatalogAuthMethodDetail {
   return {
-    id,
+    id: "public",
     label: "No authorization",
     description: "Enable this connector without an account.",
     grantKind: "none",
@@ -45,7 +38,6 @@ export function catalogConnector(args: {
   readonly hasAccount?: boolean;
   readonly reconnectRequired?: boolean;
   readonly connectionId?: string;
-  readonly tokenExpiresAt?: string | null;
 }): PublicConnectorCatalogStatusItem {
   const hasAccount = args.hasAccount ?? false;
   const reconnectRequired = args.reconnectRequired ?? false;
@@ -82,7 +74,7 @@ export function catalogConnector(args: {
           connectionStatus: reconnectRequired
             ? "reconnect-required"
             : "connected",
-          tokenExpiresAt: args.tokenExpiresAt ?? null,
+          tokenExpiresAt: null,
         }
       : undefined,
   });

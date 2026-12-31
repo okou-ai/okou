@@ -68,13 +68,8 @@ export function completedConversation(
   ];
 }
 
-function textNodeContaining(
-  text: string,
-  occurrence = 0,
-  container: ParentNode = document.body,
-): Text {
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  const matches: Text[] = [];
+function textNodeContaining(text: string): Text {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (
       node instanceof Text &&
@@ -83,14 +78,10 @@ function textNodeContaining(
         '[data-role="assistant"], [data-feedback-source]',
       )
     ) {
-      matches.push(node);
+      return node;
     }
   }
-  const match = matches[occurrence];
-  if (!match) {
-    throw new Error(`Selectable text ${text} was not found`);
-  }
-  return match;
+  throw new Error(`Selectable text ${text} was not found`);
 }
 
 function visibleSelectionRange(
@@ -130,25 +121,19 @@ function visibleSelectionRange(
   return range;
 }
 
-export function setPassageSelection(
-  passage: string,
-  occurrence = 0,
-  interaction: "mouse" | "native" = "mouse",
-): void {
-  const node = textNodeContaining(passage, occurrence);
+export function setPassageSelection(passage: string): void {
+  const node = textNodeContaining(passage);
   const start = node.data.indexOf(passage);
   const target = node.parentElement;
   if (!target) {
     throw new Error("Selectable passage has no element target");
   }
-  if (interaction === "mouse") {
-    fireEvent.pointerDown(target, {
-      button: 0,
-      isPrimary: true,
-      pointerId: 1,
-      pointerType: "mouse",
-    });
-  }
+  fireEvent.pointerDown(target, {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+  });
   const range = visibleSelectionRange(
     node,
     start,
@@ -161,28 +146,21 @@ export function setPassageSelection(
   }
   selection.removeAllRanges();
   selection.addRange(range);
-  if (interaction === "mouse") {
-    fireEvent(document, new Event("selectionchange"));
-    fireEvent.pointerUp(target, {
-      button: 0,
-      isPrimary: true,
-      pointerId: 1,
-      pointerType: "mouse",
-    });
-    // A drag that selects a passage ends in a click, and the browser dispatches
-    // it after pointerup captures the passage. Omitting it hides every way the
-    // toolbar can be dismissed by the gesture that created it.
-    fireEvent.click(target, { button: 0 });
-  } else {
-    fireEvent(document, new Event("selectionchange"));
-  }
+  fireEvent(document, new Event("selectionchange"));
+  fireEvent.pointerUp(target, {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+  });
+  // A drag that selects a passage ends in a click, and the browser dispatches
+  // it after pointerup captures the passage. Omitting it hides every way the
+  // toolbar can be dismissed by the gesture that created it.
+  fireEvent.click(target, { button: 0 });
 }
 
-export async function selectPassage(
-  passage: string,
-  occurrence = 0,
-): Promise<void> {
-  setPassageSelection(passage, occurrence);
+export async function selectPassage(passage: string): Promise<void> {
+  setPassageSelection(passage);
   await findButton("Quote");
 }
 

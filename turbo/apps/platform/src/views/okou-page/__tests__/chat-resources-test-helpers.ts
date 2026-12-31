@@ -101,7 +101,7 @@ export async function setupOverflowResources(
     readonly mock?: (catalog: readonly ArtifactSummary[]) => void;
   } = {},
 ) {
-  const media = context.mocks.browser.matchMedia(true);
+  context.mocks.browser.matchMedia(true);
   context.mocks.data.userPreferences({
     timezone: "Etc/UTC",
     locale: "en-US",
@@ -180,5 +180,5 @@ export async function setupOverflowResources(
   });
   const panel = await openResources();
   await within(panel).findByText("report-1.pdf");
-  return { panel, media };
+  return { panel };
 }
