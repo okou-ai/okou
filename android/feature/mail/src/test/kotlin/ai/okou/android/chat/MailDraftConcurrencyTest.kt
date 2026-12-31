@@ -767,7 +767,7 @@ class MailDraftConcurrencyTest {
     @Test
     fun writeTakingOverAnActiveReadPreservesAnAlreadyQueuedChange() = mailTest {
         activate(firstMailId)
-        withHeldRead({ model.refresh(firstMailId) }) {
+        withHeldRead({ model.onDraftChanged(firstMailId) }) {
             step { fixture.emitDraftChange(firstMailId) }
             step { model.delete(firstMailId, fixture[firstMailId]) }
         }
@@ -780,7 +780,7 @@ class MailDraftConcurrencyTest {
     @Test
     fun deniedPreflightDropsTheChangeTransferredFromAnInterruptedRead() = mailTest {
         activate(firstMailId)
-        withHeldRead({ model.refresh(firstMailId) }) {
+        withHeldRead({ model.onDraftChanged(firstMailId) }) {
             step { fixture.emitDraftChange(firstMailId) }
             fixture.readFailure = httpError(404)
             step { model.delete(firstMailId, fixture[firstMailId]) }

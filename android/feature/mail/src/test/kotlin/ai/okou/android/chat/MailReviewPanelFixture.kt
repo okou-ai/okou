@@ -393,7 +393,7 @@ abstract class MailReviewPanelFixture {
 
         fun replaceFirstDraft(draft: MailDraft) {
             drafts[firstMailId] = draft
-            model.refresh(firstMailId)
+            model.onDraftChanged(firstMailId)
         }
 
         fun makeFirstBatchMemberUnavailable() {

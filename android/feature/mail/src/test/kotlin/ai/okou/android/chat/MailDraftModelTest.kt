@@ -72,7 +72,7 @@ class MailDraftModelTest {
             fixture[firstMailId] = it.copy(status = Status.QUEUED)
             throw lostResponse()
         }
-        model.refresh(firstMailId)
+        model.onDraftChanged(firstMailId)
         idle { model.send(firstMailId, reviewed) }
         assertEquals(listOf(firstMailId), fixture.sends)
         assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
@@ -1975,8 +1975,8 @@ class MailDraftBulkModelTest {
             // bulk send.
             fixture[secondMailId] = gmailFirst
             fixture[thirdMailId] = gmailSecond
-            model.refresh(secondMailId)
-            idle { model.refresh(thirdMailId) }
+            model.onDraftChanged(secondMailId)
+            idle { model.onDraftChanged(thirdMailId) }
             assertNoReads {
                 fixture.onSendBatch = { throw httpError(429, retryAfter = 15) }
                 sendBatch(secondMailId, thirdMailId)
@@ -2520,7 +2520,7 @@ internal class MailTestScope(
         model.deactivate(ids.toList())
     }
 
-    suspend fun refreshIdle(id: String) = idle { model.refresh(id) }
+    suspend fun refreshIdle(id: String) = idle { model.onDraftChanged(id) }
 
     suspend fun sendCurrent(id: String) = idle { model.send(id, fixture[id]) }
 

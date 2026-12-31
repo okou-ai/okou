@@ -213,9 +213,7 @@ internal fun MailReconnectAuthorizationHost(
         authorization,
         request.slug,
         request.connectionId,
-        close = {
-            if (model.closeReconnect(request.draftId)) model.refresh(request.draftId)
-        },
+        close = { model.dismissReconnectSheet(request.draftId) },
         presented = request.presented,
     )
 }
