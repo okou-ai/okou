@@ -189,30 +189,22 @@ private fun Node.detachDefinition() {
     }
 }
 
-/** Use the same block tree for rendering, Copy, Find and source-based table/code lookup. */
-internal fun Node.detachFootnoteDefinitions(): DefinitionMap<FootnoteDefinition> {
+internal class FootnoteCollector : AbstractVisitor() {
     val definitions = DefinitionMap(FootnoteDefinition::class.java)
-    accept(
-        object : AbstractVisitor() {
-            override fun visit(node: LinkReferenceDefinition) {
-                // Links already have their destinations. Drop nested declarations in both
-                // the body and the notes, keeping top-level block indices stable.
-                if (node.parent !is Document) node.detachDefinition()
-            }
 
-            override fun visit(node: CustomBlock) {
-                visitChildren(node)
-                if (node is FootnoteDefinition) {
-                    if (node.hasReadableBlocks()) {
-                        definitions.putIfAbsent(node.label, node)
-                    }
-                    node.detachDefinition()
-                }
-            }
-        },
-    )
+    override fun visit(node: LinkReferenceDefinition) {
+        // Links already have their destinations. Drop nested declarations in both
+        // the body and the notes, keeping top-level block indices stable.
+        if (node.parent !is Document) node.detachDefinition()
+    }
 
-    return definitions
+    override fun visit(node: CustomBlock) {
+        visitChildren(node)
+        if (node is FootnoteDefinition) {
+            if (node.hasReadableBlocks()) definitions.putIfAbsent(node.label, node)
+            node.detachDefinition()
+        }
+    }
 }
 
 internal fun Node.resolveFootnotes(definitions: DefinitionMap<FootnoteDefinition>) {

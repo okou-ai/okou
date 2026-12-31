@@ -1,5 +1,10 @@
 package ai.okou.android.chat
 
+import org.commonmark.ext.footnotes.FootnoteDefinition
+import org.commonmark.ext.gfm.tables.TableBlock
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.gfm.tables.internal.TableBlockParser
+import org.commonmark.internal.BlockStartImpl
 import org.commonmark.internal.DocumentBlockParser
 import org.commonmark.internal.HtmlBlockParser
 import org.commonmark.internal.ListBlockParser
@@ -16,6 +21,7 @@ import org.commonmark.node.Paragraph
 import org.commonmark.node.SourceSpan
 import org.commonmark.node.Text
 import org.commonmark.parser.InlineParser
+import org.commonmark.parser.Parser
 import org.commonmark.parser.SourceLine
 import org.commonmark.parser.SourceLines
 import org.commonmark.parser.block.AbstractBlockParser
@@ -38,6 +44,9 @@ internal class MarkdownSummary(val label: Text, val disclosure: MarkdownDisclosu
 }
 
 private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
+private val HtmlInline.disclosureName: String?
+    get() = disclosureTag.matchAt(literal, 0)?.value
+
 private val openingTag =
     Regex(
         """<details(?:\s+(open)(?:\s*=\s*(?:"[^"]*"|'[^']*'|open))?)?\s*>\s*""",
@@ -106,6 +115,31 @@ internal class DisclosureBoundaries(private val source: String) {
         parser.parse(SourceLines.of(suffix), block)
     }
 
+    // Footnote paragraphs may continue lazily onto the next line. Respect code
+    // spans and escapes by considering only tags parsed directly in the note.
+    fun noteCloser(note: FootnoteDefinition): Int? {
+        if (replay) return null
+        var nested = 0
+        for (block in generateSequence(note.firstChild) { it.next }) {
+            if (block !is Paragraph && block !is Heading) continue
+            for (tag in generateSequence(block.firstChild) { it.next }) {
+                if (tag !is HtmlInline) continue
+                if (tag.disclosureName.equals("<details", ignoreCase = true)) nested++
+                if (!closingTag.matches(tag.literal)) continue
+                if (nested > 0) {
+                    nested--
+                    continue
+                }
+                val span = tag.sourceSpans.singleOrNull() ?: continue
+                val end = span.inputIndex + span.length
+                val next = Characters.skipSpaceTab(source, end, source.length)
+                if (next == source.length || source[next] == '\n' || source[next] == '\r')
+                    return span.inputIndex
+            }
+        }
+        return null
+    }
+
     // A bare reference destination can absorb the tag and take the next quoted
     // line as its title. Locate the address in the source to respect escapes.
     fun definitionCloser(block: LinkReferenceDefinition): Int? {
@@ -165,6 +199,51 @@ internal class DisclosureBoundaries(private val source: String) {
     }
 }
 
+// A table discards extra cells and can continue on the following line, including
+// the next summary if it contains a pipe. Isolate the suffix before either happens.
+internal class DisclosureTables(private val boundaries: DisclosureBoundaries) :
+    Parser.ParserExtension, BlockParserFactory {
+    private val tables = TableBlockParser.Factory(TablesExtension.DEFAULT_MAX_CELLS)
+
+    override fun extend(builder: Parser.Builder) {
+        builder.customBlockParserFactory(this)
+    }
+
+    override fun tryStart(state: ParserState, matched: MatchedBlockParser): BlockStart? {
+        val start = tables.tryStart(state, matched) as? BlockStartImpl ?: return BlockStart.none()
+        if (matched.matchedBlockParser.block.parent !is Document) return start
+        if (closer(matched.paragraphLines.lines.last()) != null) return BlockStart.none()
+        val table = start.blockParsers.single()
+        val parser =
+            object : BlockParser by table {
+                private var ended = false
+
+                override fun addLine(line: SourceLine) {
+                    val column = closer(line) ?: return table.addLine(line)
+                    ended = true
+                    table.addLine(line.substring(0, column))
+                }
+
+                override fun tryContinue(state: ParserState): BlockContinue? =
+                    if (ended) BlockContinue.none() else table.tryContinue(state)
+
+                override fun canHaveLazyContinuationLines() =
+                    !ended && table.canHaveLazyContinuationLines()
+
+                override fun parseInlines(inlineParser: InlineParser) {
+                    table.parseInlines(inlineParser)
+                    if (ended) boundaries.parseSuffix(block, inlineParser)
+                }
+            }
+        return BlockStart.of(parser).atIndex(start.newIndex).replaceParagraphLines(1)
+    }
+
+    private fun closer(line: SourceLine): Int? =
+        line.content.trailingCloser()?.also {
+            boundaries.consider(checkNotNull(line.sourceSpan).inputIndex + it)
+        }
+}
+
 // Remain literal HTML until both ends and a label have been found at document level.
 private class DisclosureLine(
     val line: SourceSpan,
@@ -207,7 +286,13 @@ internal class DisclosureBlockFactory(
     // Only a real inline tag at the end of a top-level block can close the section.
     fun finishBlock(tag: HtmlInline): Boolean {
         val block = tag.parent
-        if (block !is Paragraph && block !is Heading && block !is MarkdownMathBlock) return false
+        if (
+            block !is Paragraph &&
+                block !is Heading &&
+                block !is MarkdownMathBlock &&
+                block !is TableBlock
+        )
+            return false
         if (block.parent !is Document) return false
         val end = tag.sourceSpans.singleOrNull() ?: return false
         val line = block.sourceSpans.first { it.lineIndex == end.lineIndex }
@@ -355,19 +440,9 @@ internal class DisclosureBlockFactory(
     }
 }
 
-// Keep body blocks as siblings. Find, Copy and the code reader address the same blocks
-// whether or not the reader has expanded the summary.
-internal fun Node.resolveDisclosures(factory: DisclosureBlockFactory) {
-    val resolver = DisclosureResolver(factory)
-    var child = firstChild
-    while (child != null) {
-        val block = child
-        child = block.next
-        resolver.accept(block)
-    }
-}
-
-private class DisclosureResolver(private val factory: DisclosureBlockFactory) : AbstractVisitor() {
+// Keep body blocks as siblings. Count only the blocks still present after
+// detaching definitions, but let the original note end a disclosure.
+internal class DisclosureResolver(private val factory: DisclosureBlockFactory) : AbstractVisitor() {
     private var depth = 0
     private var opener: DisclosureLine? = null
     private var header: DisclosureLine? = null
@@ -375,7 +450,10 @@ private class DisclosureResolver(private val factory: DisclosureBlockFactory) : 
 
     fun accept(line: Node) {
         if (line !is DisclosureLine) {
-            if (depth > 0) {
+            if (depth == 0) return
+            if (line is FootnoteDefinition) {
+                factory.boundaries.noteCloser(line)?.let { close(line, it) }
+            } else if (line.parent != null) {
                 bodySize++
                 line.accept(this)
             }
@@ -409,7 +487,7 @@ private class DisclosureResolver(private val factory: DisclosureBlockFactory) : 
         // A paragraph can extend past a confirmed closer. Only a wrapper at
         // the start of a literal line can open another group from depth zero.
         if (depth == 0 && node.parent !is LiteralInlines) return
-        val tag = disclosureTag.matchAt(node.literal, 0)?.value ?: return
+        val tag = node.disclosureName ?: return
         when {
             tag.equals("<details", ignoreCase = true) -> open(null)
             tag.equals("</details", ignoreCase = true) -> close(node)

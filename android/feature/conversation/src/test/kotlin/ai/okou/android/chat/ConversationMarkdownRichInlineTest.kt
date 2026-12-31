@@ -77,6 +77,21 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun copyAndFindKeepTextAfterATableAndAnUnusedNote() {
+        val source =
+            "<details><summary>Files</summary>\nFile | Size\n--- | ---\nAPK | 12</details>\n" +
+                "Keep | this | visible\n" +
+                "<details><summary>Build</summary>\nReady\n\n[^n]: Note</details>\nAfter"
+        assertCopy(
+            "Files\n\nFile\tSize\nAPK\t12\n\nKeep | this | visible\n\nBuild\n\nReady\n\nAfter",
+            source,
+        )
+        val results = passages(source)
+        assertEquals(MarkdownFindPassage(2, "Keep | this | visible"), results[2])
+        assertEquals(MarkdownFindPassage(5, "After"), results.last())
+    }
+
+    @Test
     fun separatePriceLabelsCannotTurnTheInterveningParagraphIntoMath() {
         val source =
             "<details><summary>Lunch</summary>\n$$\n</details>\nAfter\n" +

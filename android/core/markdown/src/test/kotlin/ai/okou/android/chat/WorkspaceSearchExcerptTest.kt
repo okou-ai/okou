@@ -13,6 +13,74 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
+    fun textAfterAFootnoteDefinitionStaysOutsideTheSectionAndTheNote() {
+        for (reference in listOf("", "[^apk]")) {
+            val source =
+                "<details><summary>Build</summary>\nReady$reference\n\n" +
+                    "[^apk]: Package</details>\nKeep this line visible.\n" +
+                    "<details><summary>Next</summary>Done</details>"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            val start = source.indexOf("Keep")
+            assertEquals("2", document.workspaceSearchReadingBlock(start until start + 4)?.first)
+            assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+            assertEquals("Next", (document.markdownBlockAt("3") as MarkdownSummary).label.literal)
+            assertExcerpt(source, "Keep", "Keep this line visible.", 0)
+            if (reference.isNotEmpty()) assertExcerpt(source, "Package", "Package", 0)
+        }
+    }
+
+    @Test
+    fun examplesInNotesAndTablesCannotCloseTheSection() {
+        val examples =
+            listOf(
+                "A[^n]\n\n[^n]: Use <details>Example</details>",
+                "A[^n]\n\n[^n]: Use <details class='sample'>Example</details>",
+                "A[^n]\n\n[^n]: `Text</details>\nstill code`",
+                "A[^n]\n\n[^n]: Text \\</details>",
+                "File | Size\n--- | ---\nAPK | `</details>`",
+                "File | Size\n--- | ---\nAPK | \\</details>",
+            )
+        for (example in examples) {
+            val source = "<details><summary>Info</summary>\n$example\n\nInside\n</details>\nAfter"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            assertEquals(source, 2, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+            assertExcerpt(source, "After", "After", 0)
+        }
+    }
+
+    @Test
+    fun aDividerAfterTheCloserCannotTurnTheBodyIntoATableHeader() {
+        val source = "<details><summary>Info</summary>\nFile | Size</details>\n--- | ---\nAfter"
+        assertExcerpt(source, "Size", "File | Size", 7)
+        assertExcerpt(source, "After", "--- | --- After", 10)
+    }
+
+    @Test
+    fun aTableCannotConsumeTheParagraphAfterTheCloser() {
+        val first = "<details><summary>Build</summary>\n| File | Status |\n| --- | --- |\n"
+        for (last in listOf("| APK | Ready |", "| APK | Ready")) {
+            val source =
+                "$first$last</details>\nKeep | this | visible\n" +
+                    "<details><summary>Next</summary>Done</details>"
+            assertExcerpt(source, "Ready", "Ready", 0)
+            assertExcerpt(source, "visible", "Keep | this | visible", 14)
+            assertExcerpt(source, "Next", "Next", 0)
+            val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+        }
+    }
+
+    @Test
+    fun consecutiveTablesKeepSeparateControlsAndSearchTargets() {
+        val first = "<details><summary>One</summary>File | Size\n--- | ---\nAPK | 12</details>"
+        val second = "<details><summary>Two</summary>File | Size\n--- | ---\nAAB | 10</details>"
+        val source = "$first\n$second\nAfter"
+        assertExcerpt(source, "Two", "Two", 0)
+        assertExcerpt(source, "AAB", "AAB", 0)
+        assertExcerpt(source, "After", "After", 0)
+    }
+
+    @Test
     fun aQuotedLineAfterTheCloserCannotBecomeALinkTitle() {
         val start = "<details><summary>Build</summary>\n[Download][apk]\n\n"
         val address = "[apk]: https://example.com/app.apk"

@@ -72,10 +72,17 @@ internal class CachedCjkMarkdownParsers(
             .build()
     }
 
-    private fun builder(sourceSpans: IncludeSourceSpans = includeSourceSpans): Parser.Builder =
-        Parser.builder().extensions(extensions).includeSourceSpans(sourceSpans).also {
+    private fun builder(
+        sourceSpans: IncludeSourceSpans = includeSourceSpans,
+        boundaries: DisclosureBoundaries? = null,
+    ): Parser.Builder {
+        val active =
+            if (boundaries == null || boundaries.replay) extensions
+            else extensions.map { if (it is TablesExtension) DisclosureTables(boundaries) else it }
+        return Parser.builder().extensions(active).includeSourceSpans(sourceSpans).also {
             if (normalizeInlineHtml) it.customBlockParserFactory(ConversationLineBreakBlockFactory)
         }
+    }
 
     fun parse(
         source: String,
@@ -102,7 +109,7 @@ internal class CachedCjkMarkdownParsers(
         fun parserFor(input: String, disclosures: DisclosureBlockFactory?) =
             when {
                 parseMath || links != null || checkLabels || disclosures != null ->
-                    builder(spans)
+                    builder(spans, boundaries)
                         .apply {
                             if (disclosures != null) customBlockParserFactory(disclosures)
                             if (parseMath) supportMath(input, boundaries)
@@ -124,11 +131,19 @@ internal class CachedCjkMarkdownParsers(
             }
             if (mathTableEscapes) restoreMathTableSource(document, source)
             if (parseHtml) normalizeSafeInlineHtml(document)
-            // Count only rendered blocks, then number notes only in accepted Markdown.
-            val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
-            if (disclosures != null) document.resolveDisclosures(disclosures)
-            if (definitions != null && boundaries?.needsReplay != true)
-                document.resolveFootnotes(definitions)
+            if (disclosures == null && !parseNotes) return document
+            val resolver = disclosures?.let { DisclosureResolver(it) }
+            val notes = if (parseNotes) FootnoteCollector() else null
+            // Keep the original order even when a definition removes its whole block.
+            var child = document.firstChild
+            while (child != null) {
+                val block = child
+                child = block.next
+                if (notes != null) block.accept(notes)
+                resolver?.accept(block)
+            }
+            if (notes != null && boundaries?.needsReplay != true)
+                document.resolveFootnotes(notes.definitions)
             return document
         }
 
