@@ -145,13 +145,14 @@ class CaptureScenario {
 
     private fun NativeCaseScope.captureTrace(block: () -> Unit) {
         val file = "/data/misc/perfetto-traces/entry-${UUID.randomUUID()}.perfetto-trace"
-        val (out, input) = instrumentation.uiAutomation.executeShellCommandRw("sh")
-        ParcelFileDescriptor.AutoCloseInputStream(out).use { result ->
-            val control = ParcelFileDescriptor.AutoCloseOutputStream(input)
-            try {
-                control.write(
-                    ("""
-                    perfetto --txt -c - -o $file <<'CONFIG' >&2 &
+        val automation = instrumentation.uiAutomation
+        val (out, input) =
+            automation.executeShellCommandRw("perfetto --background-wait --txt -c - -o $file")
+        val pid =
+            ParcelFileDescriptor.AutoCloseInputStream(out).bufferedReader().use { result ->
+                ParcelFileDescriptor.AutoCloseOutputStream(input).use { control ->
+                    control.write(
+                        """
                     buffers { size_kb: 32768 fill_policy: RING_BUFFER }
                     duration_ms: 120000
                     data_sources { config { name: "android.surfaceflinger.frametimeline" } }
@@ -163,18 +164,31 @@ class CaptureScenario {
                       atrace_categories: "input"
                       atrace_categories: "dalvik"
                     } } }
-                    CONFIG
-                    trap 'kill -INT $! && wait $!; cat $file; rm -f $file' EXIT
                     """
-                            .trimIndent() + "\n")
-                        .toByteArray(),
-                )
-                check(device.waitCondition { Trace.isEnabled() }) { "Trace did not start" }
-                block()
-            } finally {
-                control.close()
-                TestStorage().openOutputFile("entry.perfetto-trace").use { result.copyTo(it) }
+                            .trimIndent()
+                            .toByteArray(),
+                    )
+                }
+                result.readText().trim().toInt()
             }
+        try {
+            check(device.waitCondition { Trace.isEnabled() }) { "Trace did not start" }
+            block()
+        } finally {
+            device.executeShellCommand("kill -TERM $pid")
+            check(
+                device.waitCondition {
+                    pid.toString() !in
+                        device.executeShellCommand("pidof perfetto").trim().split(" ")
+                },
+            )
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("cat $file"))
+                .use { result ->
+                    TestStorage().openOutputFile("entry.perfetto-trace").use {
+                        check(result.copyTo(it) > 0)
+                    }
+                }
+            device.executeShellCommand("rm -f $file")
         }
     }
 }
