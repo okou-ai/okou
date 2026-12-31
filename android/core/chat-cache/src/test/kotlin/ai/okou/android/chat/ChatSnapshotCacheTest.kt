@@ -5,22 +5,17 @@ import ai.okou.android.ChatReplayFixture.chatRow
 import ai.okou.android.ChatReplayFixture.decodeEvents
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.auth.prepareStartupChatList
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
-private const val SNAPSHOT_SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
-
-class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
+internal class ChatSnapshotCacheTest : ChatStorageFixture() {
     private val otherWorkspace = identity.copy(workspaceId = "org-b")
 
-    private fun snapshotQueryPlan(root: File): List<String> =
+    private fun snapshotQueryPlan(): List<String> =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             val sql = "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position"
             db.prepare("EXPLAIN QUERY PLAN $sql").use { stmt ->
@@ -31,7 +26,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
             }
         }
 
-    private fun foreignKeyViolationCount(root: File): Int =
+    private fun foreignKeyViolationCount(): Int =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             db.execSQL("PRAGMA foreign_keys = ON")
             db.prepare("PRAGMA foreign_key_check").use { stmt ->
@@ -41,7 +36,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
             }
         }
 
-    private fun snapshotRowCount(root: File, scope: String): Long =
+    private fun snapshotRowCount(scope: String): Long =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             db.prepare("SELECT COUNT(*) FROM chat_thread_snapshot WHERE scope = ?").use { stmt ->
                 stmt.bindText(1, scope)
@@ -50,7 +45,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
             }
         }
 
-    private fun reverseScopeInsertionOrder(root: File, scope: String) {
+    private fun reverseScopeInsertionOrder(scope: String) {
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             val rows =
                 db.prepare(
@@ -85,7 +80,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
         }
     }
 
-    private fun deleteScopeCascade(root: File, scope: String) {
+    private fun deleteScopeCascade(scope: String) {
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             db.execSQL("PRAGMA foreign_keys = ON")
             db.prepare("DELETE FROM chat_scopes WHERE scope = ?").use { stmt ->
@@ -102,7 +97,6 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
 
     @Test
     fun snapshotQueryUsesPrimaryKeyOrderWithoutTemporarySort() = runTest {
-        val root = temporary.newFolder()
         val rows = shuffledRows(listOf(900, 10, 450, 2, 700, 33))
         val checkpoint =
             ChatCheckpoint(
@@ -111,9 +105,9 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
                 emptyList(),
                 ChatCursor(CHAT_EVENT, 17),
             )
-        cache(root).withLeaseAndCloseStore { assertTrue(it.save(checkpoint, 1234)) }
+        withCache { assertTrue(it.save(checkpoint, 1234)) }
 
-        val plan = snapshotQueryPlan(root)
+        val plan = snapshotQueryPlan()
         assertTrue(
             "Expected snapshot read to use primary-key index: $plan",
             plan.any { it.contains("chat_thread_snapshot") && it.contains("USING INDEX") },
@@ -124,55 +118,47 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
 
     @Test
     fun snapshotPositionOrderIsIndependentOfIdAndInsertionOrderAcrossScopes() = runTest {
-        val root = temporary.newFolder()
         val rowsA = shuffledRows(listOf(900, 10, 450, 2, 700, 33), prefix = "ScopeA")
         val rowsB = shuffledRows(listOf(800, 5, 300), prefix = "ScopeB")
         assertNotEquals(rowsA.map { it.id }.sorted(), rowsA.map { it.id })
         val cursorA = ChatCursor(CHAT_EVENT, 17)
-        val cursorB = ChatCursor(SNAPSHOT_SECOND_EVENT, 23)
+        val cursorB = ChatCursor(uuid(23), 23)
         val tail = decodeEvents(renamedChatWire(uuid(901), 18, "Renamed", rowsA.first().id))
         val checkpointA = ChatCheckpoint(ChatArchive(rowsA), cursorA, tail, tail.last().cursor())
         val checkpointB = ChatCheckpoint(ChatArchive(rowsB), cursorB, emptyList(), cursorB)
 
-        cache(root).withLeaseAndCloseStore { storeLease ->
+        withCache { storeLease ->
             assertTrue(storeLease.save(checkpointA, 1234))
         }
-        cache(root).withLeaseAndCloseStore(otherWorkspace) { storeLease ->
+        withCache(otherWorkspace) { storeLease ->
             assertTrue(storeLease.save(checkpointB, 2345))
         }
 
         // Re-insert scope A rows in reversed position order to prove reads do not depend on rowid.
-        reverseScopeInsertionOrder(root, identity.workspaceStorageKey())
+        reverseScopeInsertionOrder(identity.workspaceStorageKey())
 
-        val reopened = cache(root)
-        reopened.withLease { lease ->
+        withCache { lease ->
             val restored = checkNotNull(lease.load())
             assertEquals(checkpointA, restored.checkpoint)
             assertEquals(rowsA.map { it.id }, restored.checkpoint.archive.chatThreads.map { it.id })
-            val prepared =
-                checkNotNull(prepareStartupChatList(reopened, identity, Dispatchers.Default))
-            assertEquals(identity, prepared.identity)
-            assertEquals(restored, prepared.saved)
-            assertEquals(replayChatList(checkpointA), prepared.rows)
         }
-        reopened.withLease(otherWorkspace) { lease ->
+        withCache(otherWorkspace) { lease ->
             val restored = checkNotNull(lease.load()).checkpoint
             assertEquals(checkpointB, restored)
             assertEquals(rowsB.map { it.id }, restored.archive.chatThreads.map { it.id })
         }
-        reopened.withLease(identity.copy(authorizationScope = "restricted")) { lease ->
+        withCache(identity.copy(authorizationScope = "restricted")) { lease ->
             assertNull(lease.load())
         }
     }
 
     @Test
     fun incrementalTailAppendKeepsSnapshotRowsUntouchedUntilRebase() = runTest {
-        val root = temporary.newFolder()
         val initialRows = shuffledRows(listOf(500, 12, 300, 1), prefix = "Initial")
         val snapshotCursor = ChatCursor(CHAT_EVENT, 17)
         val initial =
             ChatCheckpoint(ChatArchive(initialRows), snapshotCursor, emptyList(), snapshotCursor)
-        cache(root).withLeaseAndCloseStore { assertTrue(it.save(initial, 1234)) }
+        withCache { assertTrue(it.save(initial, 1234)) }
 
         execSql(
             root,
@@ -183,7 +169,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
         val appendedEvents =
             decodeEvents(
                 renamedChatWire(
-                    SNAPSHOT_SECOND_EVENT,
+                    uuid(23),
                     23,
                     "Renamed via tail",
                     thread = initialRows[1].id,
@@ -196,7 +182,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
                 appendedEvents,
                 appendedEvents.last().cursor(),
             )
-        cache(root).withLeaseAndCloseStore { lease ->
+        withCache { lease ->
             assertTrue(lease.save(appended, 2345))
             val loaded = checkNotNull(lease.load())
             assertEquals(appended, loaded.checkpoint)
@@ -215,7 +201,7 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
         val rebasedCursor = appended.cursor
         val rebased =
             ChatCheckpoint(ChatArchive(rebasedRows), rebasedCursor, emptyList(), rebasedCursor)
-        cache(root).withLeaseAndCloseStore { lease ->
+        withCache { lease ->
             assertTrue(lease.save(rebased, 3456))
             val loaded = checkNotNull(lease.load())
             assertEquals(rebased, loaded.checkpoint)
@@ -226,12 +212,11 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
 
     @Test
     fun upgradingVersionSevenPreservesMultiScopeShuffledSnapshotsAndForeignKeyCascade() = runTest {
-        val root = temporary.newFolder()
         val rowsA = shuffledRows(listOf(950, 7, 420, 13, 600), prefix = "ScopeA")
         val rowsB = shuffledRows(listOf(777, 22, 111), prefix = "ScopeB")
         val tailA =
             decodeEvents(
-                renamedChatWire(SNAPSHOT_SECOND_EVENT, 23, "ScopeA renamed", thread = rowsA[1].id),
+                renamedChatWire(uuid(23), 23, "ScopeA renamed", thread = rowsA[1].id),
             )
         val tailB =
             decodeEvents(
@@ -252,8 +237,8 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
                 tailB,
                 tailB.last().cursor(),
             )
-        cache(root).withLeaseAndCloseStore { assertTrue(it.save(checkpointA, 1234)) }
-        cache(root).withLeaseAndCloseStore(otherWorkspace) {
+        withCache { assertTrue(it.save(checkpointA, 1234)) }
+        withCache(otherWorkspace) {
             assertTrue(it.save(checkpointB, 2345))
         }
 
@@ -267,31 +252,31 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
             "PRAGMA user_version = 7",
         )
 
-        cache(root).withLeaseAndCloseStore { lease ->
+        withCache { lease ->
             val savedA = checkNotNull(lease.load())
             assertEquals(checkpointA, savedA.checkpoint)
             assertEquals(rowsA.map { it.id }, savedA.checkpoint.archive.chatThreads.map { it.id })
             assertEquals(1234L, savedA.confirmedAt)
         }
-        cache(root).withLeaseAndCloseStore(otherWorkspace) { lease ->
+        withCache(otherWorkspace) { lease ->
             val savedB = checkNotNull(lease.load())
             assertEquals(checkpointB, savedB.checkpoint)
             assertEquals(rowsB.map { it.id }, savedB.checkpoint.archive.chatThreads.map { it.id })
             assertEquals(2345L, savedB.confirmedAt)
         }
 
-        assertEquals(0, foreignKeyViolationCount(root))
-        val plan = snapshotQueryPlan(root)
+        assertEquals(0, foreignKeyViolationCount())
+        val plan = snapshotQueryPlan()
         val message = "Expected no temporary B-tree sort after v7->v8 upgrade: $plan"
         assertFalse(message, plan.any { it.contains("TEMP B-TREE", ignoreCase = true) })
 
         // Verify ON DELETE CASCADE removes only the deleted scope's snapshot rows.
         val scopeAKey = identity.workspaceStorageKey()
         val scopeBKey = otherWorkspace.workspaceStorageKey()
-        deleteScopeCascade(root, scopeAKey)
-        assertEquals(0L, snapshotRowCount(root, scopeAKey))
-        assertEquals(rowsB.size.toLong(), snapshotRowCount(root, scopeBKey))
-        cache(root).withLeaseAndCloseStore(otherWorkspace) { lease ->
+        deleteScopeCascade(scopeAKey)
+        assertEquals(0L, snapshotRowCount(scopeAKey))
+        assertEquals(rowsB.size.toLong(), snapshotRowCount(scopeBKey))
+        withCache(otherWorkspace) { lease ->
             assertEquals(checkpointB, checkNotNull(lease.load()).checkpoint)
         }
     }

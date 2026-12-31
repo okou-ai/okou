@@ -18,9 +18,6 @@ internal suspend fun HistoryModel.awaitPhase(
     phase: HistoryPhase,
 ): ConversationUiState = uiState.first { it.phase == phase }
 
-internal suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
-    historyBaselines(listOf(threadId)).getValue(threadId)
-
 internal suspend fun HistoryModel.denyWarmRead(baseline: HistoryWarmBaseline) =
     forgetWarmedHistory(baseline, httpError(403))
 
