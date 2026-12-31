@@ -88,7 +88,13 @@ const confirmedImageModel$ = state<{
 // cached until the session or the requested model revision actually changes.
 const requestedUserModels$ = computed(async (get) => {
   get(internalReloadUserModels$);
-  const result = await accept(get(apiClient$)(modelsV2Contract).list(), [200]);
+  // Bypass Chromium's HTTP cache lock so a save doesn't wait for other tabs' push refreshes.
+  const result = await accept(
+    get(apiClient$)(modelsV2Contract).list({
+      fetchOptions: { cache: "no-store" },
+    }),
+    [200],
+  );
   return result.body;
 });
 
