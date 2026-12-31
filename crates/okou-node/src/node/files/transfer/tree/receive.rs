@@ -1548,7 +1548,12 @@ enum Prefetched {
     Copy(Bytes, u64),
 }
 
-fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<(PathBuf, Stat, u64)>> {
+async fn scan_packed_reuse_sigs(
+    io: &mut (impl AsyncRead + Unpin),
+    batch: &[CopyFile],
+    budget: ReuseBudget,
+    basis_cache: &mut Vec<u8>,
+) -> Result<PreparedReuseSigs, TransferError> {
     let mut specs = Vec::new();
     for file in batch {
         if file.reuse {
@@ -1558,7 +1563,12 @@ fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<(PathBuf, Stat, 
             specs.push((file.path.clone(), old, file.size));
         }
     }
-    Ok(specs)
+    stream::scan_while_connected(io, async {
+        prepare_packed_reuse_sigs(specs, budget, std::mem::take(basis_cache))
+            .await
+            .map_err(TransferError::from)
+    })
+    .await
 }
 
 fn prepare_sig_shard(
@@ -2257,14 +2267,8 @@ impl Prepared {
                             }
                         }
                     } else if has_reuse {
-                        let basis_specs = collect_basis_specs(&batch)?;
-                        let cache = std::mem::take(basis_cache);
-                        let prepared = stream::scan_while_connected(io, async {
-                            prepare_packed_reuse_sigs(basis_specs, budget, cache)
-                                .await
-                                .map_err(TransferError::from)
-                        })
-                        .await?;
+                        let prepared =
+                            scan_packed_reuse_sigs(io, &batch, budget, basis_cache).await?;
                         delta::write_signature_frame(io, &prepared.raw_sigs, sig_compressor)
                             .await?;
                         let (raw_len, wire_len) =
@@ -2355,124 +2359,77 @@ impl Prepared {
                     // but may already be done by the time the delta arrives.
                     let writing = AtomicBool::new(commit.pending.has_writes());
                     let reuse_budget = || budget.during_publish(writing.load(Ordering::Relaxed));
-                    let next_specs = collect_basis_specs(&next_batch);
-                    let cache = std::mem::take(basis_cache);
+                    let publish = async {
+                        commit.publish(caches, stats).await?;
+                        writing.store(false, Ordering::Relaxed);
+                        Ok::<_, TransferError>(())
+                    };
+                    tokio::pin!(publish);
+
+                    // Until we send the signature the sender must wait. Stop the
+                    // scan on disconnect without cancelling the authorized commit.
+                    let (mut prepared, pending) = {
+                        let scan =
+                            scan_packed_reuse_sigs(io, &next_batch, reuse_budget(), basis_cache);
+                        tokio::pin!(scan);
+                        tokio::select! {
+                            result = &mut publish => {
+                                result?;
+                                (scan.await, None)
+                            }
+                            result = &mut scan => (result, Some(publish)),
+                        }
+                    };
+                    let finish = async {
+                        if let Some(publish) = pending {
+                            publish.await?;
+                        }
+                        Ok::<_, TransferError>(())
+                    };
+                    if let Ok(sigs) = &mut prepared {
+                        let raw = std::mem::take(&mut sigs.raw_sigs);
+                        if let Err(err) =
+                            delta::write_signature_frame(io, &raw, sig_compressor).await
+                        {
+                            finish.await?;
+                            return Err(err.into());
+                        }
+                    }
+
+                    // A failed scan or payload must not supersede the earlier
+                    // receipt. Read ahead only after the signature frame is sent.
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
-                    let (sig_tx, sig_rx) = tokio::sync::oneshot::channel::<PreparedReuseSigs>();
-                    enum ReuseCommit {
-                        Sent,
-                        SigFailed(TransferError),
-                    }
-                    let (commit_outcome, received) = tokio::try_join!(
+                    let receive = async {
+                        let prepared = prepared?;
+                        let (raw_len, wire_len) =
+                            delta::read_packed_reuse_wire(&mut reader, decoder).await?;
+                        let (ops, used_cache) = apply_packed_reuse(
+                            next_batch,
+                            prepared,
+                            raw_len,
+                            wire_len,
+                            decoder,
+                            reuse_budget(),
+                        )
+                        .await?;
+                        Ok::<_, TransferError>((ops, wire_len as u64, used_cache))
+                    };
+                    let ((), received) = tokio::try_join!(
                         async {
-                            let specs = match next_specs {
-                                Ok(specs) => specs,
-                                Err(err) => {
-                                    drop(sig_tx);
-                                    commit.publish(caches, stats).await?;
-                                    frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                                    return Ok(ReuseCommit::SigFailed(err.into()));
-                                }
-                            };
-                            let publish = async {
-                                let result = commit.publish(caches, stats).await;
-                                writing.store(false, Ordering::Relaxed);
-                                result
-                            };
-                            let sig_gen = prepare_packed_reuse_sigs(specs, reuse_budget(), cache);
-                            tokio::pin!(publish);
-                            tokio::pin!(sig_gen);
-                            tokio::select! {
-                                pub_res = &mut publish => {
-                                    pub_res?;
-                                    match sig_gen.await {
-                                        Ok(mut prepared) => {
-                                            let raw_sigs = std::mem::take(&mut prepared.raw_sigs);
-                                            delta::write_signature_frame(
-                                                &mut writer,
-                                                &raw_sigs,
-                                                sig_compressor,
-                                            )
-                                            .await?;
-                                            let _ = sig_tx.send(prepared);
-                                            frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                                            Ok::<_, TransferError>(ReuseCommit::Sent)
-                                        }
-                                        Err(sig_err) => {
-                                            drop(sig_tx);
-                                            frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                                            Ok(ReuseCommit::SigFailed(sig_err.into()))
-                                        }
-                                    }
-                                }
-                                sig_res = &mut sig_gen => {
-                                    match sig_res {
-                                        Ok(mut prepared) => {
-                                            let raw_sigs = std::mem::take(&mut prepared.raw_sigs);
-                                            delta::write_signature_frame(
-                                                &mut writer,
-                                                &raw_sigs,
-                                                sig_compressor,
-                                            )
-                                            .await?;
-                                            let _ = sig_tx.send(prepared);
-                                            publish.await?;
-                                            frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                                            Ok(ReuseCommit::Sent)
-                                        }
-                                        Err(sig_err) => {
-                                            drop(sig_tx);
-                                            publish.await?;
-                                            frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                                            Ok(ReuseCommit::SigFailed(sig_err.into()))
-                                        }
-                                    }
-                                }
-                            }
+                            finish.await?;
+                            frame::write_json(&mut writer, &stream::COMMITTED).await?;
+                            Ok::<_, TransferError>(())
                         },
-                        async {
-                            let Ok(prepared) = sig_rx.await else {
-                                return Ok::<_, TransferError>(None);
-                            };
-                            let res = async {
-                                let (raw_len, wire_len) =
-                                    delta::read_packed_reuse_wire(&mut reader, decoder).await?;
-                                let (ops, used_cache) = apply_packed_reuse(
-                                    next_batch,
-                                    prepared,
-                                    raw_len,
-                                    wire_len,
-                                    decoder,
-                                    reuse_budget(),
-                                )
-                                .await?;
-                                Ok::<_, TransferError>((ops, wire_len as u64, used_cache))
-                            }
-                            .await;
-                            Ok(Some(res))
-                        }
+                        async { Ok::<_, TransferError>(receive.await) }
                     )?;
-                    match commit_outcome {
-                        ReuseCommit::Sent => {
-                            let (ops, wire_len, used_cache) = match received {
-                                Some(res) => res?,
-                                None => {
-                                    return Err(Error::Internal(
-                                        "Missing prefetched packed reuse payload".into(),
-                                    )
-                                    .into());
-                                }
-                            };
-                            *basis_cache = used_cache;
-                            current = Some(NextBatch::ReadyReuse {
-                                ops,
-                                count: next_count,
-                                size: next_size,
-                                wire_len,
-                            });
-                        }
-                        ReuseCommit::SigFailed(sig_err) => return Err(sig_err),
-                    }
+                    let (ops, wire_len, used_cache) = received?;
+                    *basis_cache = used_cache;
+                    current = Some(NextBatch::ReadyReuse {
+                        ops,
+                        count: next_count,
+                        size: next_size,
+                        wire_len,
+                    });
                 } else {
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
                     // Receiving a block never authorizes its publication. Finish

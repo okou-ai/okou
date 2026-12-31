@@ -4368,6 +4368,62 @@ async fn tree_reuse_pipelined_multi_batch_transitions_and_cache_overflow_over_sm
 }
 
 #[tokio::test]
+async fn tree_reuse_disconnect_during_prefetch_preserves_the_previous_commit() {
+    use tokio::io::AsyncReadExt;
+
+    let first = vec![b'a'; 5 * 1024 * 1024];
+    let encoded = zstd::bulk::compress(&first, 1).unwrap();
+    let size = 4 * 1024 * 1024;
+    for before_signature in [true, false] {
+        let dst = tempfile::tempdir().unwrap();
+        for name in ["second", "third"] {
+            fs::File::create(dst.path().join(name))
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+        }
+        let dest = Target::pin(dst.path().to_path_buf()).await.unwrap();
+        let (mut peer, io) = duplex(16);
+        let sender = async {
+            let entries = vec![
+                dir(),
+                stamped_file("first", first.len() as u64, 1710000000, 12),
+                stamped_file("second", size, 1710000000, 12),
+                stamped_file("third", size, 1710000000, 12),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let requests: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(requests, json!({"copy":[0],"compare":[],"reuse":[1,2]}));
+            peer.write_u32(encoded.len() as u32).await.unwrap();
+            peer.write_all(&encoded).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            if before_signature {
+                // No next payload can arrive. Keep reading the earlier receipt.
+                peer.shutdown().await.unwrap();
+                let reply = delta::read_signature_frame_or_receipt(&mut peer, &mut None)
+                    .await
+                    .unwrap();
+                assert!(
+                    matches!(reply, delta::SignatureOrReceipt::Committed),
+                    "sent a prefetched signature after the sender disconnected"
+                );
+            } else {
+                // The frame cannot fit, so disconnect while it is being written.
+                assert!(peer.read_u32().await.unwrap() > 16);
+            }
+            drop(peer);
+        };
+        let (result, ()) = tokio::join!(
+            receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+            sender
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(dst.path().join("first")).unwrap(), first);
+    }
+}
+
+#[tokio::test]
 async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
     use std::time::Duration;
     use tokio::io::AsyncReadExt;
