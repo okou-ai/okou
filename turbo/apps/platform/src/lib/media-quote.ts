@@ -14,7 +14,7 @@ const QUOTE_THUMBNAIL_SIZE = { width: 96, height: 96 } as const;
 
 // Use ordinary Markdown in the existing quote field. Older clients and the
 // model can read it without needing a second message or attachment format.
-export function formatMediaQuote({ kind, label, url }: MediaQuote): string {
+function formatMediaQuote({ kind, label, url }: MediaQuote): string {
   const fallback = URL.canParse(url) ? new URL(url).hostname : url;
   const title = label.replace(/[[\]\\\r\n]/gu, " ").trim() || fallback;
   return `${kind === "image" ? "!" : ""}[${title}](<${url}>)`;

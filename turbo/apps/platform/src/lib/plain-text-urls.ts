@@ -1,7 +1,7 @@
 import anchorme from "anchorme";
 
 /** A stretch of user-authored text, or a URL inside it. */
-export type PlainTextSegment =
+type PlainTextSegment =
   | { readonly type: "text"; readonly value: string }
   | { readonly type: "url"; readonly value: string };
 

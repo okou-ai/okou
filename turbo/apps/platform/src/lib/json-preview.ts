@@ -18,7 +18,7 @@ export interface JsonPreviewNode {
   readonly children: readonly JsonPreviewNode[];
 }
 
-export type JsonPreviewModel =
+type JsonPreviewModel =
   | { readonly status: "ready"; readonly root: JsonPreviewNode }
   | {
       readonly status: "source";
