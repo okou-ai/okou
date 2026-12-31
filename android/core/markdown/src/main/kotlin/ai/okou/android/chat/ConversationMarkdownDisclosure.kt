@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import org.commonmark.internal.DocumentBlockParser
+import org.commonmark.internal.HtmlBlockParser
 import org.commonmark.internal.ListBlockParser
 import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
@@ -17,6 +18,7 @@ import org.commonmark.parser.InlineParser
 import org.commonmark.parser.SourceLines
 import org.commonmark.parser.block.AbstractBlockParser
 import org.commonmark.parser.block.BlockContinue
+import org.commonmark.parser.block.BlockParser
 import org.commonmark.parser.block.BlockParserFactory
 import org.commonmark.parser.block.BlockStart
 import org.commonmark.parser.block.MatchedBlockParser
@@ -41,6 +43,12 @@ private val openingTag =
     )
 private val summaryTag = Regex("""<summary\s*>([^<]+)</summary\s*>""", RegexOption.IGNORE_CASE)
 private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
+
+private val htmlBoundary =
+    Regex(
+        """^[ \t]*$|^ {0,3}${disclosureTag.pattern}|${closingTag.pattern}[ \t]*$""",
+        disclosureTag.options + RegexOption.MULTILINE,
+    )
 
 private val nextWrapper = Regex("""[\r\n] {0,3}${disclosureTag.pattern}""", disclosureTag.options)
 
@@ -68,9 +76,17 @@ private open class LiteralLineParser(private val node: HtmlBlock) : AbstractBloc
     override fun tryContinue(state: ParserState): BlockContinue? = BlockContinue.none()
 }
 
+private fun MatchedBlockParser.withParser(parser: BlockParser) =
+    object : MatchedBlockParser by this {
+        override fun getMatchedBlockParser() = parser
+    }
+
 // One instance per document. Only CommonMark knows which lines can start blocks.
 internal class DisclosureBlockFactory(private val source: String) : BlockParserFactory {
-    private val unpairedBodies = mutableSetOf<Int>()
+    private val htmlBlocks = HtmlBlockParser.Factory()
+    private var inlineHtmlThrough = -1
+    private val unpairedMarkers = mutableSetOf<Int>()
+    private val htmlBoundaries = mutableSetOf<Int>()
     private val pairedLines = mutableSetOf<Int>()
     private val inlineClosers = mutableListOf<Int>()
     private val splitTextLines = mutableSetOf<Int>()
@@ -85,7 +101,13 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
     fun confirm(line: SourceSpan) {
         if (replay) return
         pairedLines.add(line.lineIndex + addedLinesBefore(line.inputIndex))
-        unpairedBodies.remove(line.inputIndex)
+        confirmMarker(line.inputIndex)
+    }
+
+    private fun confirmMarker(offset: Int) {
+        unpairedMarkers.remove(offset)
+        // A later real marker can follow a literal one inside code.
+        if (inlineHtmlThrough >= 0) htmlBoundaries.add(offset)
     }
 
     // Only a real inline tag at the end of a top-level text line can close the section.
@@ -97,6 +119,7 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
         val line = block.sourceSpans.first { it.lineIndex == end.lineIndex }
         val rest = source.subSequence(end.inputIndex + end.length, line.inputIndex + line.length)
         if (rest.isNotBlank()) return false
+        confirmMarker(end.inputIndex)
         // Letter-led lines cannot start blocks. A list detected below still
         // needs the explicit split so the replay sees an ordinary list start.
         if (
@@ -130,9 +153,10 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
     // opening '<' of each inline closer so all input offsets remain unchanged.
     fun prepareReparse(): String? {
         if (replay) return null
-        if (unpairedBodies.isEmpty() && inlineClosers.isEmpty() && listClosers.isEmpty())
+        if (unpairedMarkers.isEmpty() && inlineClosers.isEmpty() && listClosers.isEmpty())
             return null
         replay = true
+        inlineHtmlThrough = -1
         if (inlineClosers.isEmpty()) return source
         val input = StringBuilder(source)
         for (offset in inlineClosers) input[offset] = '\n'
@@ -173,10 +197,7 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
         val start = text.lastIndexOf('<')
         if (start < 0 || !closingTag.matches(text.subSequence(start, text.length)))
             return BlockStart.none()
-        val root =
-            object : MatchedBlockParser by matched {
-                override fun getMatchedBlockParser() = DocumentBlockParser()
-            }
+        val root = matched.withParser(DocumentBlockParser())
         val list = ListBlockParser.Factory().tryStart(state, root) ?: return BlockStart.none()
         val end = checkNotNull(last.sourceSpan).inputIndex + start
         if (checkBeforeList) {
@@ -200,6 +221,28 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
                 }
             }
         }
+    }
+
+    // CommonMark lets a standalone inline tag (type 7) start an HTML block only
+    // outside a paragraph. Ask its parser so raw blocks and comments stay literal.
+    private fun htmlStart(state: ParserState, matched: MatchedBlockParser): BlockStart? {
+        val html = htmlBlocks.tryStart(state, matched) ?: return BlockStart.none()
+        val paragraph = ParagraphParser()
+        if (htmlBlocks.tryStart(state, matched.withParser(paragraph)) != null) return html
+
+        // A type 7 block takes everything up to the next blank line. If that
+        // includes a disclosure marker, let the paragraph parser see it instead.
+        val line = checkNotNull(state.line.sourceSpan)
+        if (line.inputIndex > inlineHtmlThrough) {
+            val boundary =
+                htmlBoundary.findAll(source, line.inputIndex + line.length).firstOrNull {
+                    !replay || it.value.isBlank() || it.range.first in htmlBoundaries
+                } ?: return html
+            if (boundary.value.isBlank()) return html
+            inlineHtmlThrough = boundary.range.first
+            if (!replay) unpairedMarkers.add(inlineHtmlThrough)
+        }
+        return BlockStart.of(paragraph).atIndex(state.nextNonSpaceIndex)
     }
 
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
@@ -231,6 +274,8 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
             // A new HTML block would consume subsequent sections up to a blank line.
             if (replay && lineStart + state.index in splitTextLines && matched !is Paragraph)
                 return BlockStart.of(ParagraphParser()).atIndex(start)
+            if (matched !is Paragraph && (state.index == 0 || matched is DisclosureLine))
+                return htmlStart(state, matchedBlockParser)
             return BlockStart.none()
         }
         // Isolate even unsupported wrappers. Their real tags still affect nesting, and
@@ -261,7 +306,7 @@ internal class DisclosureBlockFactory(private val source: String) : BlockParserF
         val hasTail = !closes && bodyStart < literal.length
         val startsBody = state.index == 0 && label != null && hasTail
         if (state.index == 0) checkBeforeList = label != null && !closes
-        if (startsBody) unpairedBodies.add(lineStart)
+        if (startsBody) unpairedMarkers.add(lineStart)
         return BlockStart.of(
                 object : LiteralLineParser(node) {
                     override fun isContainer() = startsBody

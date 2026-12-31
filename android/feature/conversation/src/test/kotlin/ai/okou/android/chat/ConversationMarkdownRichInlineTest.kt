@@ -67,19 +67,21 @@ class ConversationMarkdownRichInlineTest {
 
     @Test
     fun aStandaloneHtmlTagBeforeTheCloserStaysLiteralAndDoesNotSwallowTheNextSection() {
-        val source =
-            "<details><summary>Check</summary><img src=\"a.png\"></details>\n" +
-                "**After**\n<details><summary>Next</summary>Done</details>"
         val expected = listOf("Check", "<img src=\"a.png\">", "After", "Next", "Done")
-        assertCopy(expected.joinToString("\n\n"), source)
-        assertEquals(expected, passages(source).map { it.text })
-        val blocks = markdownBlocks(source, foldSections = true)
-        for (index in listOf(0, 3)) {
-            val summary = blocks[index] as MarkdownBlock.Paragraph
-            assertEquals(
-                MarkdownDisclosure(initiallyOpen = false, bodySize = 1),
-                summary.disclosure,
-            )
+        val next = "**After**\n<details><summary>Next</summary>Done</details>"
+        for (gap in listOf("", "\n")) {
+            val source =
+                "<details><summary>Check</summary>$gap<img src=\"a.png\">$gap</details>\n$next"
+            assertCopy(expected.joinToString("\n\n"), source)
+            assertEquals(expected, passages(source).map { it.text })
+            val blocks = markdownBlocks(source, foldSections = true)
+            for (index in listOf(0, 3)) {
+                val summary = blocks[index] as MarkdownBlock.Paragraph
+                assertEquals(
+                    MarkdownDisclosure(initiallyOpen = false, bodySize = 1),
+                    summary.disclosure,
+                )
+            }
         }
     }
 

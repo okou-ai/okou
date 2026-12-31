@@ -13,6 +13,28 @@ import org.junit.Test
 
 class MarkdownDisclosureTest {
     @Test
+    fun rawHtmlExamplesKeepTheirOwnDisclosureTagsLiteral() {
+        val sample = "<details><summary>Example</summary>Code</details>"
+        val next = "<details><summary>Next</summary>Ready</details>"
+        val div = "<div>\n$sample\n</div>"
+        val span = "<span>\n![Example](image.png)\n~~~\n$sample\n~~~"
+        for (example in listOf(div, span)) {
+            val outside = parseHistoryMarkdownDocument("$example\n\n$next")
+            assertEquals(example, (outside.firstChild as HtmlBlock).literal)
+            assertTrue(outside.markdownImages().none())
+            assertEquals("Next", (outside.firstChild.next as MarkdownSummary).label.literal)
+        }
+
+        for (example in listOf("<pre>\n</details>\n</pre>", "<!--\n</details>\n-->")) {
+            val source = "<details><summary>Check</summary>\n$example\n</details>\n$next"
+            val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            assertEquals(example, (summary.next as HtmlBlock).literal)
+            assertEquals("Next", (summary.next.next as MarkdownSummary).label.literal)
+        }
+    }
+
+    @Test
     fun fencedClosersStayInCodeAndTheFollowingParagraphKeepsItsSourceLocation() {
         val source =
             "Before\n<details open>\n<summary>校验信息</summary>\n" +

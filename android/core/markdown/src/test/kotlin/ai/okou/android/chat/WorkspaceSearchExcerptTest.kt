@@ -13,12 +13,23 @@ class WorkspaceSearchExcerptTest {
 
     @Test
     fun inlineHtmlAtTheEndOfADisclosureKeepsTheNextSearchTargetsSeparate() {
+        val start = "<details><summary>Example</summary>"
+        val after = "<kbd>\n**After**\n</kbd>\n<details><summary>Next</summary>Done</details>"
+        for (gap in listOf("", "\r\n")) {
+            val source = "$start<img src=\"a.png\">$gap</details>\n$after"
+            assertExcerpt(source, "a.png", "<img src=\"a.png\">", 10)
+            assertExcerpt(source, "After", " After", 1)
+            assertExcerpt(source, "Next", "Next", 0)
+        }
+    }
+
+    @Test
+    fun aClosingTagInCodeCannotBlockTheActualEndAfterAnInlineTag() {
         val source =
-            "<details><summary>Example</summary><img src=\"a.png\"></details>\n" +
-                "<kbd>\n**After**\n</kbd>\n<details><summary>Next</summary>Done</details>"
-        assertExcerpt(source, "a.png", "<img src=\"a.png\">", 10)
-        assertExcerpt(source, "After", " After", 1)
-        assertExcerpt(source, "Next", "Next", 0)
+            "<details><summary>Check</summary>\n<img src=\"a.png\">\n" +
+                "~~~html\n</details>\n~~~\n</details>\n**After**"
+        assertEquals("</details>\n", conversationMarkdownCode(source, "2")?.text)
+        assertExcerpt(source, "After", "After", 0)
     }
 
     @Test
