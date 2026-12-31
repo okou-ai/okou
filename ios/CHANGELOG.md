@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.149.0](https://github.com/okou-ai/okou/compare/ios-v0.148.0...ios-v0.149.0) (2026-12-31)
+
+
+### Features
+
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
 ## [0.148.0](https://github.com/okou-ai/okou/compare/ios-v0.147.1...ios-v0.148.0) (2026-12-30)
 
 

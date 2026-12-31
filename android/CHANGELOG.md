@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.236.0](https://github.com/okou-ai/okou/compare/android-v0.235.1...android-v0.236.0) (2026-12-31)
+
+
+### Features
+
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+
+### Refactoring
+
+* **android:** separate automatic workspace entry decisions from session effects ([#61643](https://github.com/okou-ai/okou/issues/61643)) ([84d626c](https://github.com/okou-ai/okou/commit/84d626c98474d327e7ea99c85afcbaea334feb4b))
+
 ## [0.235.1](https://github.com/okou-ai/okou/compare/android-v0.235.0...android-v0.235.1) (2026-12-31)
 
 

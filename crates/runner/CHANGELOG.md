@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.36](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.35...runner-rs-v0.288.36) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** preserve claude code turns across session backup pruning ([#61511](https://github.com/okou-ai/okou/issues/61511)) ([30c8436](https://github.com/okou-ai/okou/commit/30c843685177903b4dde70cdbea8da4c6f4dbc99))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.35](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.34...runner-rs-v0.288.35) (2026-12-31)
 
 ### Release Dependencies
