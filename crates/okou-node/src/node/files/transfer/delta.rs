@@ -327,18 +327,30 @@ fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
 pub(super) async fn write_signature_frame(
     writer: &mut (impl AsyncWrite + Unpin),
     raw: &[u8],
+    compressor: &mut Option<zstd::bulk::Compressor<'static>>,
 ) -> files::Result<()> {
     if raw.is_empty() || raw.len() > MAX_SIG_FRAME {
         return Err(Error::BadRequest("Invalid delta signature frame length"));
     }
     let compressed = if raw.len() >= 1024 {
         let owned = raw.to_vec();
-        tokio::task::spawn_blocking(move || {
-            let mut encoder = zstd::bulk::Compressor::new(-1)?;
-            block::compress(&mut encoder, &owned)
+        let mut encoder = compressor.take();
+        let (encoded, returned) = tokio::task::spawn_blocking(move || {
+            let enc = match &mut encoder {
+                Some(enc) => enc,
+                None => encoder.insert(zstd::bulk::Compressor::new(-1)?),
+            };
+            let mut scratch = Vec::new();
+            let encoded = block::compress_to_scratch(enc, &owned, &mut scratch)?.map(|written| {
+                scratch.truncate(written);
+                scratch
+            });
+            Ok::<_, io::Error>((encoded, encoder))
         })
         .await
-        .map_err(io::Error::other)??
+        .map_err(io::Error::other)??;
+        *compressor = returned;
+        encoded
     } else {
         None
     };
@@ -353,6 +365,7 @@ pub(super) async fn write_signature_frame(
 /// Read one signature frame or a `Receipt::Failure` JSON frame sent by the receiver.
 pub(super) async fn read_signature_frame(
     reader: &mut (impl AsyncRead + Unpin),
+    decompressor: &mut Option<zstd::bulk::Decompressor<'static>>,
 ) -> Result<Vec<u8>, TransferError> {
     let body = frame::read_bytes(reader, 4 + MAX_SIG_FRAME).await?;
     if body.first() == Some(&b'{') {
@@ -386,9 +399,18 @@ pub(super) async fn read_signature_frame(
         return Ok(wire.to_vec());
     }
     let wire = wire.to_vec();
-    let decoded = tokio::task::spawn_blocking(move || zstd::bulk::decompress(&wire, raw_len))
-        .await
-        .map_err(io::Error::other)??;
+    let mut dec = decompressor.take();
+    let (decoded, returned) = tokio::task::spawn_blocking(move || {
+        let d = match &mut dec {
+            Some(d) => d,
+            None => dec.insert(zstd::bulk::Decompressor::new()?),
+        };
+        let decoded = d.decompress(&wire, raw_len)?;
+        Ok::<_, io::Error>((decoded, dec))
+    })
+    .await
+    .map_err(io::Error::other)??;
+    *decompressor = returned;
     if decoded.len() != raw_len {
         return Err(Error::BadRequest("Incorrect delta signature length").into());
     }
@@ -611,17 +633,25 @@ impl OpWriter {
     }
 }
 
-/// Encode delta ops and the 32-byte end-to-end SHA-256 of an in-memory source
-/// slice (used for `<= 8 MiB` packed tree batches).
-pub(super) fn encode_slice(source: &[u8], sig: Signature) -> (Vec<u8>, [u8; DIGEST_LEN]) {
+/// Append delta ops for an in-memory source slice directly into `out` and
+/// return the 32-byte end-to-end SHA-256 of `source`.
+pub(super) fn encode_slice_into(
+    source: &[u8],
+    sig: Signature,
+    out: &mut Vec<u8>,
+) -> [u8; DIGEST_LEN] {
     let mut digest = Context::new(&SHA256);
     digest.update(source);
     let final_digest = finish_digest(digest);
 
-    let mut ops = OpWriter::new(256);
+    let mut ops = OpWriter {
+        buf: std::mem::take(out),
+        pending_copy: None,
+    };
     if sig.is_empty() {
         ops.push_literal(source);
-        return (ops.finish(), final_digest);
+        *out = ops.finish();
+        return final_digest;
     }
 
     let index = DeltaIndex::new(sig);
@@ -678,7 +708,17 @@ pub(super) fn encode_slice(source: &[u8], sig: Signature) -> (Vec<u8>, [u8; DIGE
             ops.push_literal(lit);
         }
     }
-    (ops.finish(), final_digest)
+    *out = ops.finish();
+    final_digest
+}
+
+/// Encode delta ops and the 32-byte end-to-end SHA-256 of an in-memory source
+/// slice (convenience wrapper for unit tests).
+#[cfg(test)]
+pub(super) fn encode_slice(source: &[u8], sig: Signature) -> (Vec<u8>, [u8; DIGEST_LEN]) {
+    let mut out = Vec::with_capacity(256);
+    let digest = encode_slice_into(source, sig, &mut out);
+    (out, digest)
 }
 
 /// Stream a chunked Zstd-if-smaller delta stream followed by `raw_len == 0` and
@@ -695,6 +735,7 @@ pub(super) async fn send_stream(
         index: DeltaIndex,
         digest: Context,
         encoder: zstd::bulk::Compressor<'static>,
+        compressed: Vec<u8>,
         cancelled: CancellationToken,
         buf: Vec<u8>,
         valid: usize,
@@ -721,7 +762,7 @@ pub(super) async fn send_stream(
         fn flush_chunk(&mut self) -> io::Result<(Vec<u8>, usize)> {
             let raw = self.ops.take_chunk();
             let raw_len = raw.len();
-            let wire = compress_delta_chunk(&mut self.encoder, &raw)?;
+            let wire = compress_delta_chunk(&mut self.encoder, &raw, &mut self.compressed)?;
             Ok((wire.unwrap_or(raw), raw_len))
         }
 
@@ -772,7 +813,7 @@ pub(super) async fn send_stream(
                 ops.push_literal(&raw_lit);
                 let raw = ops.finish();
                 let raw_len = raw.len();
-                let wire = compress_delta_chunk(&mut self.encoder, &raw)?;
+                let wire = compress_delta_chunk(&mut self.encoder, &raw, &mut self.compressed)?;
                 if self.remaining == 0 {
                     self.done = true;
                 }
@@ -799,7 +840,7 @@ pub(super) async fn send_stream(
                         return Ok(None);
                     }
                     let raw_len = raw.len();
-                    let wire = compress_delta_chunk(&mut self.encoder, &raw)?;
+                    let wire = compress_delta_chunk(&mut self.encoder, &raw, &mut self.compressed)?;
                     return Ok(Some((wire.unwrap_or(raw), raw_len)));
                 }
 
@@ -904,6 +945,7 @@ pub(super) async fn send_stream(
         index: DeltaIndex::new(sig),
         digest: Context::new(&SHA256),
         encoder: zstd::bulk::Compressor::new(1)?,
+        compressed: Vec::new(),
         cancelled,
         buf: vec![0u8; buf_cap],
         valid: 0,
@@ -942,32 +984,32 @@ pub(super) async fn send_stream(
 fn compress_delta_chunk(
     encoder: &mut zstd::bulk::Compressor<'_>,
     raw: &[u8],
+    scratch: &mut Vec<u8>,
 ) -> io::Result<Option<Vec<u8>>> {
     if raw.len() < 128 {
         return Ok(None);
     }
     // Skip compressing incompressible literal runs quickly.
     if let Some(sample) = raw.get(..16 * 1024)
-        && block::compress(encoder, sample)?.is_none()
+        && block::compress_to_scratch(encoder, sample, scratch)?.is_none()
     {
         return Ok(None);
     }
-    block::compress(encoder, raw)
+    block::compress_into(encoder, raw, scratch)
 }
 
-/// Apply delta ops in memory against a lazily opened basis file (used for
-/// `<= 8 MiB` packed tree batches). Opens the basis only if `ops` actually
-/// references a valid block range; verifies bounds, length, and SHA-256.
-pub(super) fn apply_buffered(
+/// Apply delta ops directly into `out` against a lazily opened basis file
+/// (used for `<= 8 MiB` packed tree batches). Opens the basis only if `ops`
+/// actually references a valid block range; verifies bounds, length, and SHA-256.
+pub(super) fn apply_buffered_into(
     mut ops: &[u8],
     sig: &Signature,
     mut open_basis: impl FnMut() -> files::Result<fs::File>,
     expected_size: u64,
     expected_digest: &[u8; DIGEST_LEN],
-) -> files::Result<(Vec<u8>, Option<fs::File>)> {
-    let target_len = usize::try_from(expected_size)
-        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-    let mut out = Vec::with_capacity(target_len);
+    out: &mut Vec<u8>,
+) -> files::Result<Option<fs::File>> {
+    let base_len = out.len();
     let mut digest = Context::new(&SHA256);
     let mut basis: Option<fs::File> = None;
     let mut basis_pos: Option<u64> = None;
@@ -983,7 +1025,8 @@ pub(super) fn apply_buffered(
                 let start = read_u32_be(args, 0)?;
                 let count = read_u32_be(args, 4)?;
                 let (offset, len) = sig.block_range(start, count)?;
-                let new_len = (out.len() as u64)
+                let produced = (out.len() - base_len) as u64;
+                let new_len = produced
                     .checked_add(len)
                     .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
                 if new_len > expected_size {
@@ -1010,7 +1053,8 @@ pub(super) fn apply_buffered(
                 if len == 0 || len > MAX_LITERAL_OP {
                     return Err(Error::BadRequest("Invalid delta literal length"));
                 }
-                let new_len = (out.len() as u64)
+                let produced = (out.len() - base_len) as u64;
+                let new_len = produced
                     .checked_add(len as u64)
                     .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
                 if new_len > expected_size {
@@ -1024,12 +1068,34 @@ pub(super) fn apply_buffered(
         }
     }
 
-    if out.len() as u64 != expected_size {
+    if (out.len() - base_len) as u64 != expected_size {
         return Err(Error::BadRequest("Reconstructed file length mismatch"));
     }
     if &finish_digest(digest) != expected_digest {
         return Err(Error::BadRequest("Reconstructed file digest mismatch"));
     }
+    Ok(basis)
+}
+
+#[cfg(test)]
+pub(super) fn apply_buffered(
+    ops: &[u8],
+    sig: &Signature,
+    open_basis: impl FnMut() -> files::Result<fs::File>,
+    expected_size: u64,
+    expected_digest: &[u8; DIGEST_LEN],
+) -> files::Result<(Vec<u8>, Option<fs::File>)> {
+    let target_len = usize::try_from(expected_size)
+        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+    let mut out = Vec::with_capacity(target_len);
+    let basis = apply_buffered_into(
+        ops,
+        sig,
+        open_basis,
+        expected_size,
+        expected_digest,
+        &mut out,
+    )?;
     Ok((out, basis))
 }
 
@@ -1563,13 +1629,32 @@ mod tests {
         let mut raw = Vec::new();
         sig.encode_into(&mut raw);
 
-        let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
-        let (w_res, r_res) = tokio::join!(
-            write_signature_frame(&mut writer, &raw),
-            read_signature_frame(&mut reader),
-        );
-        w_res.unwrap();
-        assert_eq!(r_res.unwrap(), raw);
+        // Include both incompressible (unique block hashes) and compressible
+        // (repeated block hashes) signatures to exercise both wire paths and
+        // confirm both codecs are initialized and reused across frames.
+        let repeated = vec![b'r'; 256 * 1024];
+        let rep_sig = Signature::from_reader(
+            &mut Cursor::new(repeated.as_slice()),
+            repeated.len() as u64,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let mut rep_raw = Vec::new();
+        rep_sig.encode_into(&mut rep_raw);
+
+        let mut compressor = None;
+        let mut decompressor = None;
+        for payload in [&raw, &rep_raw, &rep_raw] {
+            let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
+            let (w_res, r_res) = tokio::join!(
+                write_signature_frame(&mut writer, payload, &mut compressor),
+                read_signature_frame(&mut reader, &mut decompressor),
+            );
+            w_res.unwrap();
+            assert_eq!(r_res.unwrap(), *payload);
+        }
+        assert!(compressor.is_some());
+        assert!(decompressor.is_some());
 
         // Standard Receipt::Failure JSON frame propagates cleanly through read_signature_frame.
         let (mut writer, mut reader) = tokio::io::duplex(4096);
@@ -1579,7 +1664,7 @@ mod tests {
         };
         let (w_res, r_res) = tokio::join!(
             frame::write_json(&mut writer, &receipt),
-            read_signature_frame(&mut reader),
+            read_signature_frame(&mut reader, &mut decompressor),
         );
         w_res.unwrap();
         assert!(matches!(
@@ -1594,12 +1679,37 @@ mod tests {
         };
         let (w_res, r_res) = tokio::join!(
             frame::write_json(&mut writer, &bad_receipt),
-            read_signature_frame(&mut reader),
+            read_signature_frame(&mut reader, &mut decompressor),
         );
         w_res.unwrap();
         assert!(matches!(
             r_res,
             Err(TransferError::Rejected(msg)) if msg.contains("Invalid delta failure frame")
         ));
+    }
+
+    #[test]
+    fn encode_slice_into_appends_to_reused_buffer() {
+        let basis = deterministic_bytes(32 * 1024, 17);
+        let mut target = basis.clone();
+        target[8192..12288].fill(0x5A);
+
+        let sig = Signature::from_reader(
+            &mut Cursor::new(basis.as_slice()),
+            basis.len() as u64,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+
+        let (expected_ops, expected_digest) = encode_slice(&target, sig.clone());
+        let mut shared = Vec::with_capacity(64 * 1024);
+        shared.extend_from_slice(b"hdr!");
+        let cap_before = shared.capacity();
+        let digest = encode_slice_into(&target, sig, &mut shared);
+
+        assert_eq!(digest, expected_digest);
+        assert_eq!(&shared[..4], b"hdr!");
+        assert_eq!(&shared[4..], expected_ops.as_slice());
+        assert_eq!(shared.capacity(), cap_before);
     }
 }

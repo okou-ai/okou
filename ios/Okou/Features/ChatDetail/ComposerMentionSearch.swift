@@ -14,7 +14,7 @@ final class ComposerMentionSearch {
 
   struct ArtifactRequest: Equatable, Sendable {
     let keyword: String
-    let threads: [ChatThread]
+    let source: ComposerMentionSource
     let directory: WorkspaceArtifactDirectory
   }
 
@@ -57,11 +57,10 @@ final class ComposerMentionSearch {
   private static func searchArtifacts(
     _ request: ArtifactRequest, local: ArtifactIndex
   ) -> [ComposerMentionSuggestion] {
-    var visible: [String: String] = [:]
-    for thread in request.threads where !thread.isHidden {
-      visible[thread.id] = thread.title
-    }
-    let results = local.mentions(keyword: request.keyword, visibleThreads: visible)
+    let source = request.source
+    let results = local.mentions(
+      keyword: request.keyword, threads: source.threads, ranked: source.rankArtifacts,
+      threadID: source.threadID, projectID: source.projectID)
     return results.map {
       ComposerMentionSuggestion(
         referenceID: $0.id, title: $0.title, kind: .artifact, detail: $0.sourceChatThread.title)

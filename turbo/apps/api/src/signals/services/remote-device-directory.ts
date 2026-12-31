@@ -26,7 +26,10 @@ import {
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
-import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { settle } from "../utils";
 import {
   computerUseHostAvailability$,
@@ -394,9 +397,11 @@ function directoryDevice(
   };
 }
 
-function directoryFields(includeStatus: boolean) {
+function directoryFields(includeStatus: boolean, liveOnly: boolean) {
   return {
     ...connectionFields(),
+    // The live wire projection omits both names. Do not read them from hosts.
+    ...(liveOnly ? { displayName: sql`''`.mapWith(pgTextDecoder) } : {}),
     hostKind: computerUseHosts.hostKind,
     permissions: computerUseHosts.permissions,
     lastSeenAt: computerUseHosts.lastSeenAt,
@@ -420,6 +425,7 @@ export const readRemoteDeviceDirectory$ = command(
         }
       | undefined,
     signal: AbortSignal,
+    liveOnly?: boolean,
   ): Promise<RemoteDirectoryDevice[]> => {
     const { active: agentGuard, inspect } = agent ?? {};
     const db = get(db$);
@@ -460,7 +466,7 @@ export const readRemoteDeviceDirectory$ = command(
     const includeStatus = inspect !== undefined;
     const rows = await db
       .select({
-        ...directoryFields(includeStatus),
+        ...directoryFields(includeStatus, liveOnly === true),
         ...accessFields(owner, agentGuard),
       })
       .from(computerUseHosts)

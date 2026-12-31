@@ -94,6 +94,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ArtifactMentionRanking]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Suggest only presentations, websites, documents and spreadsheets in @ mentions. Prefer the current chat, then its project, then recently updated items.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.QwenImage35]: {
     maintainer: "bingjie@okou.ai",
     description:

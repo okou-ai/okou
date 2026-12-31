@@ -409,6 +409,8 @@ function composerWorkflowSignals(
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
   workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
+  activeProject$: Computed<Project | null>,
+  threadId: string | undefined,
 ): ComposerSuggestionSignals {
   const agents$ = createLocalAgentSuggestions(
     composer.activeChatThreadSuggestionRange$,
@@ -461,6 +463,8 @@ function composerSuggestionSignals(
     computers$,
     artifacts$: createArtifactSuggestions(
       composer.activeChatThreadSuggestionRange$,
+      activeProject$,
+      threadId,
     ),
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
@@ -676,7 +680,12 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
-    suggestion: composerSuggestionSignals(workflowComposer, workspaceFiles),
+    suggestion: composerSuggestionSignals(
+      workflowComposer,
+      workspaceFiles,
+      activeProject$,
+      options.threadId,
+    ),
     draft: draftSignals,
     model: {
       ...ui.model,
