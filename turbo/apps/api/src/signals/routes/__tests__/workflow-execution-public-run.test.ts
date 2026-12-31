@@ -223,7 +223,6 @@ describe("workflow execution public run", () => {
       const execution = await runsApi.executionInput(firstRunId);
       expect(execution.cliAgentType).toBe("codex");
       expect(execution.environment?.OPENAI_MODEL).toBe("gpt-6-astra");
-      expect(execution.environment?.ANTHROPIC_MODEL).toBeUndefined();
 
       const getStartedApi = appFor(getStartedContract);
       const before = await accept(

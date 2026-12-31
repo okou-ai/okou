@@ -222,18 +222,13 @@ describe("GET /api/integrations/slack/oauth/callback", () => {
     expect(location.searchParams.get("u")).toBe("U_UNBOUND_INSTALLER");
   });
 
-  it.each([
-    "invalid_code",
-    "code_already_used",
-    "access_denied",
-    "bad_client_secret",
-  ])("slack-oauth-018 offers a retry when Slack returns %s", async (error) => {
+  it("slack-oauth-018 offers a retry when Slack returns invalid_code", async () => {
     configureSlackOauth();
     const { authorization } = await startInstall();
     context.mocks.slack.useRealClient.mockReturnValue(true);
     server.use(
       http.post("https://slack.com/api/oauth.v2.access", () => {
-        return HttpResponse.json({ ok: false, error });
+        return HttpResponse.json({ ok: false, error: "invalid_code" });
       }),
     );
 

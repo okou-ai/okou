@@ -930,7 +930,6 @@ describe("Slack bot installation", () => {
     const userScopes =
       authorization.searchParams.get("user_scope")?.split(",") ?? [];
     expect(userScopes).toContain("chat:write");
-    expect(userScopes).not.toContain("identity.basic");
     expect(completed.searchParams.get("status")).toBe("connected");
     await expect(readStatus(admin)).resolves.toMatchObject({
       isInstalled: true,

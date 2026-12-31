@@ -608,7 +608,7 @@ describe("node tunnel routes", () => {
   });
 
   it.each([true, false])(
-    "binds a signed Agent request to the authorized terminal even with the home list off (legacy hints: %s)",
+    "binds a signed Agent request to the authorized terminal (legacy hints: %s)",
     async (capable) => {
       const owner = member();
       const installationId = randomUUID();
@@ -641,9 +641,6 @@ describe("node tunnel routes", () => {
           body: { deviceId, sessionId, operation: "agent" },
         });
       };
-      await updateFeatureSwitchesForUser(context, owner, {
-        [FeatureSwitchKey.LocalCodingAgents]: false,
-      });
       const grant = await accept(authorize(current.hostId), [200]);
       expect(decodeSegment(grant.body.ticket.split(".")[1])).toMatchObject({
         aud: current.hostId,

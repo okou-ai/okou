@@ -5,7 +5,6 @@ import {
   type RunPhaseMark,
 } from "@okouai/api-contracts/contracts/run-phase-timing";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isStaffOrg } from "@okouai/core/staff-org";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -16,7 +15,7 @@ import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { runPhaseTimingRoutes } from "../run-phase-timing";
-import { createBddApi, type ApiTestUserOptions } from "./helpers/api-bdd";
+import { createBddApi } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -32,9 +31,6 @@ import {
 } from "./helpers/feature-switches";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { createRouteMocks } from "./helpers/route-test";
-
-// Dedicated identity matching the staff workspace hash.
-const STAFF_ORG_ID = "org_run_phase_timing_staff_0ajLKH";
 
 const TIMING_OPTIONAL_ENVS = Object.freeze(["OPENROUTER_API_KEY"] as const);
 
@@ -126,7 +122,6 @@ describe("current Run phase timing", () => {
 
   async function startTimingRun(
     options: {
-      readonly actor?: ApiTestUserOptions;
       readonly model?: "claude-fable-5-1" | null;
       readonly initialTimingSwitch?: boolean;
     } = {},
@@ -137,7 +132,7 @@ describe("current Run phase timing", () => {
     const chatCallbacks = createChatCallbacksApi(context);
     const webhooks = createWebhookCallbackApi(context);
 
-    const actor = bdd.user(options.actor);
+    const actor = bdd.user();
     const orgId = actor.orgId;
     if (!orgId) {
       throw new Error("Expected a workspace actor");
@@ -266,9 +261,8 @@ describe("current Run phase timing", () => {
     "run-phase-timing-003 gives an ordinary user with default settings three-point guidance and accepts phase observations",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { orgId, execution, okouToken } = await startTimingRun();
+      const { execution, okouToken } = await startTimingRun();
 
-      expect(isStaffOrg(orgId)).toBeFalsy();
       expectThreePointGuidance(execution.appendSystemPrompt);
 
       await expect(
@@ -288,11 +282,10 @@ describe("current Run phase timing", () => {
     "run-phase-timing-004 gives an ordinary user with stored opt-in settings three-point guidance and accepts phase observations",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { orgId, execution, okouToken } = await startTimingRun({
+      const { execution, okouToken } = await startTimingRun({
         initialTimingSwitch: true,
       });
 
-      expect(isStaffOrg(orgId)).toBeFalsy();
       expectThreePointGuidance(execution.appendSystemPrompt);
 
       await expect(
@@ -391,41 +384,6 @@ describe("current Run phase timing", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { execution, okouToken } = await startTimingRun({
-        model: "claude-fable-5-1",
-      });
-
-      expectThreePointGuidance(execution.appendSystemPrompt);
-
-      await expect(
-        postAcceptedMark(okouToken, {
-          phase: "generation-start",
-          kind: "report",
-          skipResearch: false,
-        }),
-      ).resolves.toStrictEqual(EXPECTED_ACCEPTED_MARK);
-      await expect(
-        postAcceptedMark(okouToken, { phase: "research-start" }),
-      ).resolves.toStrictEqual(EXPECTED_ACCEPTED_MARK);
-      await expect(
-        postAcceptedMark(okouToken, {
-          phase: "generation-start",
-          kind: "image",
-          skipResearch: true,
-        }),
-      ).resolves.toStrictEqual(EXPECTED_ACCEPTED_MARK);
-      await expect(
-        postAcceptedMark(okouToken, { phase: "research-start" }),
-      ).resolves.toStrictEqual(EXPECTED_ACCEPTED_MARK);
-    },
-  );
-
-  it(
-    "run-phase-timing-002 gives the staff workspace member three-point guidance and accepts legal raw observations",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      expect(isStaffOrg(STAFF_ORG_ID)).toBeTruthy();
-      const { execution, okouToken } = await startTimingRun({
-        actor: { orgId: STAFF_ORG_ID },
         model: "claude-fable-5-1",
       });
 

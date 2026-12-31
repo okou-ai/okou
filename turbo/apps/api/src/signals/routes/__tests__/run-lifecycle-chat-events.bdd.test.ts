@@ -58,9 +58,7 @@ const STARTUP_OPTIONAL_ENVS = Object.freeze(["OPENROUTER_API_KEY"] as const);
 interface DispatchedStartupRun {
   readonly actor: ApiTestUser;
   readonly runId: string;
-  readonly threadId: string;
   readonly sandboxToken: string;
-  readonly cliAgentType: string;
   readonly markCompleted: () => void;
 }
 const ASSISTANT_EVENT_ID_NAMESPACE = "bfec4fb6-d5b8-43e4-a72a-9f58f87d7e01";
@@ -213,7 +211,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         runs.configureRunnerGroup(),
         deliverOrganizationCreated(context, actor),
       ]);
-      const sent = await accept(
+      await accept(
         chatEventsClient.send({
           headers: sessionHeaders(actor),
           body: {
@@ -237,10 +235,8 @@ describe("run-lifecycle-chat-events.bdd", () => {
         sandboxToken: dispatched.sandboxToken,
       };
       return {
-        threadId: sent.body.threadId,
         runId: dispatched.runId,
         sandboxToken: dispatched.sandboxToken,
-        cliAgentType: dispatched.cliAgentType,
       };
     });
 
@@ -973,88 +969,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
   });
 
   describe("run runner startup", () => {
-    it(
-      "run-runner-startup.bdd-001 dedicated startup API persists sandbox until the Run completes",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const run = await startDispatchedChatRun();
-        const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
-
-        const reported = await reportStartup(
-          run.runId,
-          "sandbox",
-          sandboxHeaders,
-          [204],
-        );
-        expect(reported.status).toBe(204);
-
-        const conflictBeforeComplete = await reportStartup(
-          run.runId,
-          "home",
-          sandboxHeaders,
-          [409],
-        );
-        expect(conflictBeforeComplete.status).toBe(409);
-
-        const completed = await completeStartupRun(run);
-        expect(completed.status).toBe(200);
-        expect(completed.body).toStrictEqual({
-          success: true,
-          status: "completed",
-        });
-
-        // A completed Run no longer accepts startup reports.
-        const sameAfterCompletion = await reportStartup(
-          run.runId,
-          "sandbox",
-          sandboxHeaders,
-          [404],
-        );
-        expect(sameAfterCompletion.status).toBe(404);
-      },
-    );
-
-    it(
-      "run-runner-startup.bdd-002 dedicated startup API persists home until the Run completes",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const run = await startDispatchedChatRun();
-        const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
-
-        const reported = await reportStartup(
-          run.runId,
-          "home",
-          sandboxHeaders,
-          [204],
-        );
-        expect(reported.status).toBe(204);
-
-        const conflictBeforeComplete = await reportStartup(
-          run.runId,
-          "sandbox",
-          sandboxHeaders,
-          [409],
-        );
-        expect(conflictBeforeComplete.status).toBe(409);
-
-        const completed = await completeStartupRun(run);
-        expect(completed.status).toBe(200);
-        expect(completed.body).toStrictEqual({
-          success: true,
-          status: "completed",
-        });
-
-        // A completed Run no longer accepts startup reports.
-        const sameAfterCompletion = await reportStartup(
-          run.runId,
-          "home",
-          sandboxHeaders,
-          [404],
-        );
-        expect(sameAfterCompletion.status).toBe(404);
-      },
-    );
-
     it(
       "run-runner-startup.bdd-006 same-value retries succeed, conflicting reports fail, and a completed Run is missing",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

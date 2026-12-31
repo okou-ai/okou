@@ -234,8 +234,6 @@ function heartbeatPayload(args: {
   readonly runnerHostname: string;
   readonly group: string;
   readonly snapshotGeneration?: number;
-  readonly snapshotSequence?: number;
-  readonly maxConcurrent?: number;
   readonly admittableProfiles?: readonly string[];
 }): RunnerHeartbeatBody {
   return {
@@ -243,10 +241,10 @@ function heartbeatPayload(args: {
     runnerHostname: args.runnerHostname,
     group: args.group,
     snapshotGeneration: args.snapshotGeneration ?? 1,
-    snapshotSequence: args.snapshotSequence ?? 1,
+    snapshotSequence: 1,
     totalVcpu: 16,
     totalMemoryMb: 32_768,
-    maxConcurrent: args.maxConcurrent ?? 4,
+    maxConcurrent: 4,
     allocatedVcpu: 0,
     allocatedMemoryMb: 0,
     runningCount: 0,

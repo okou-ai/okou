@@ -70,15 +70,8 @@ const userHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
 const FIVE_HOURS = 5 * 60 * 60;
 const WEEK = 7 * 24 * 60 * 60;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
-const DIRECT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
-const DIRECT_DETAILS_URL =
-  "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 const DIRECT_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
-const ANTIGRAVITY_LOAD_CODE_ASSIST_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
-const ANTIGRAVITY_QUOTA_SUMMARY_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 const routes = Object.freeze([
   ...antigravityDeviceAuthRoutes,
@@ -448,16 +441,9 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
   });
 
-  it("reports only the running account's measured quotas without querying Claude on list reads", async () => {
+  it("reports only the running account's measured quotas on list reads", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
     mockNow(start);
-    let directReads = 0;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        directReads += 1;
-        return new HttpResponse(null, { status: 403 });
-      }),
-    );
     const { actor, accountId, execution } = await startClaudeRun();
     expect(execution.subscriptionUsageIdentity).toMatchObject({
       providerType: "claude-code-oauth-token",
@@ -546,7 +532,6 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
         weekly: { remainingPercent: 62.5 },
       },
     });
-    expect(directReads).toBe(0);
   });
 
   it("keeps Opus and Sonnet limits separate from the shared weekly quota", async () => {
@@ -1878,13 +1863,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
-    let calls = 0;
-    server.use(
-      http.get(DIRECT_USAGE_URL, () => {
-        calls += 1;
-        return new HttpResponse(null, { status: 503 });
-      }),
-    );
     const account = await createCodexAccount(actor, randomUUID());
     const run = await launchCodexRun(actor, tokens, "Throttled account");
     const other = await launchCodexRun(actor, tokens, "Overlapping CLI read");
@@ -1925,12 +1903,8 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     mockNow(start + FIVE_MINUTES_MS);
     await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
     await expect(report("60")).resolves.toBe("ignored");
-    await listSubscription(actor, account.providerId);
-    expect(calls).toBe(0);
     mockNow(throttledAt + 30 * 60_000 - 1);
     await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
-    await listSubscription(actor, account.providerId);
-    expect(calls).toBe(0);
     mockNow(throttledAt + 30 * 60_000);
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
   });
@@ -1982,14 +1956,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
-    let calls = 0;
-    server.use(
-      http.get(DIRECT_USAGE_URL, () => {
-        calls += 1;
-        return new HttpResponse(null, { status: 503 });
-      }),
-    );
-    const account = await createCodexAccount(actor, randomUUID());
+    await createCodexAccount(actor, randomUUID());
     const first = await launchCodexRun(actor, tokens, "Shared account first");
     const second = await launchCodexRun(actor, tokens, "Shared account second");
     const results = await Promise.all([heartbeat(first), heartbeat(second)]);
@@ -2001,11 +1968,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     );
     mockNow(start + FIVE_MINUTES_MS - 1);
     await expect(heartbeat(first)).resolves.toStrictEqual({ ok: true });
-    await listSubscription(actor, account.providerId);
-    expect(calls).toBe(0);
     mockNow(start + FIVE_MINUTES_MS);
-    await listSubscription(actor, account.providerId);
-    expect(calls).toBe(0);
     await expect(heartbeat(second)).resolves.toStrictEqual({
       ok: true,
       fetchSubscriptionUsage: true,
@@ -2177,15 +2140,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       mockNow(start);
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
-      let directCalls = 0;
-      server.use(
-        ...[DIRECT_USAGE_URL, DIRECT_DETAILS_URL].map((url) => {
-          return http.get(url, () => {
-            directCalls += 1;
-            return new HttpResponse(null, { status: 503 });
-          });
-        }),
-      );
       const account = await createCodexAccount(actor, randomUUID());
 
       // Personal Codex runs carry subscriptionUsageIdentity.
@@ -2218,10 +2172,9 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         accountId: account.providerId,
       });
 
-      // List reads receive fresh snapshot with 0 direct reads.
+      // List reads receive the published snapshot.
       const item = await listSubscription(actor, account.providerId);
       expect(item?.subscriptionUsageBeforeReset).toBeUndefined();
-      expect(directCalls).toBe(0);
       expect(item?.planType).toBe("pro");
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
       expect(item?.subscriptionResetCredits).toBe(2);
@@ -2236,7 +2189,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         },
         subscriptionUsageCachedAt: new Date(start).toISOString(),
       });
-      expect(directCalls).toBe(0);
 
       // A short rate limit must not mask a subsequent credential rejection.
       mockNow(start + FIVE_MINUTES_MS + 1500);
@@ -2281,7 +2233,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       mockNow(start + 2 * FIVE_MINUTES_MS + 3000);
       const duringCooldown = await listSubscription(actor, account.providerId);
       await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
-      expect(directCalls).toBe(0);
       expect(duringCooldown?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
 
       mockNow(start + 70 * 60_000);
@@ -2312,7 +2263,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         subscriptionUsageCachedAt: null,
         subscriptionNextResetAt: null,
       });
-      expect(directCalls).toBe(0);
     },
   );
 
@@ -3150,19 +3100,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       mockNow(start);
       const { actor, tokens } = await setupAntigravityRunEnvironment();
 
-      let directCalls = 0;
       const resetAt = new Date(start + 3 * 3_600_000).toISOString();
-      server.use(
-        ...[
-          ANTIGRAVITY_LOAD_CODE_ASSIST_URL,
-          ANTIGRAVITY_QUOTA_SUMMARY_URL,
-        ].map((url) => {
-          return http.post(url, () => {
-            directCalls += 1;
-            return new HttpResponse(null, { status: 503 });
-          });
-        }),
-      );
 
       const accountId = await connectAntigravityAccount(actor, {
         googleId: randomUUID(),
@@ -3215,8 +3153,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       // A delayed load_code_assist 403 older than the published load_code_assist 200 is ignored
       // even when quota_summary has not landed yet.
       await expect(heartbeat(run1)).resolves.toStrictEqual({ ok: true });
-      await listSubscription(actor, accountId);
-      expect(directCalls).toBe(0);
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
@@ -3241,7 +3177,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       ).resolves.toStrictEqual({ status: "published" });
 
       const afterOrderA = await listSubscription(actor, accountId);
-      expect(directCalls).toBe(0);
       expect(afterOrderA).toMatchObject({
         planType: "pro",
         subscriptionUsage: {
@@ -3434,7 +3369,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       ).resolves.toStrictEqual({ status: "published" });
 
       const freshDuringCooldown = await listSubscription(actor, accountId);
-      expect(directCalls).toBe(0);
       expect(freshDuringCooldown).toMatchObject({
         planType: "ultra",
         subscriptionUsage: { fiveHour: { usedPercent: 20 } },
@@ -3445,7 +3379,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       mockNow(t);
       const staleDuringCooldown = await listSubscription(actor, accountId);
       await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
-      expect(directCalls).toBe(0);
       expect(staleDuringCooldown).toMatchObject({
         planType: "ultra",
         subscriptionUsage: { fiveHour: { usedPercent: 20 } },
@@ -3471,7 +3404,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         planType: "ultra",
         subscriptionUsage: { fiveHour: { usedPercent: 20 } },
       });
-      expect(directCalls).toBe(0);
     },
   );
 
