@@ -1,5 +1,4 @@
 import { resetSignal } from "./utils.ts";
-import { currentCatalogTarget$ } from "./agent-catalog.ts";
 import {
   agentChannel,
   type AgentAction,
@@ -41,22 +40,24 @@ interface Dialog {
   readonly kind: "new" | "end";
   readonly agent?: Agent;
 }
-type Action = Exclude<
-  AgentAction,
-  { type: "list" | "install" | "attachExact" }
->;
+type Action = Exclude<AgentAction, { type: "list" | "install" }>;
 type Installation = { agent: Agent; status: "pending" | "failed" };
 
-function createSelection(standalone: boolean) {
+function createSelection(standalone: boolean, catalog$: State<Catalog>) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
+  const reference$ = computed((get) => {
+    return get(params$).get(standalone ? "agentRef" : "pnl_agentRef");
+  });
   const session$ = computed((get) => {
     if (!standalone && get(params$).get("pnl_tool") !== "agent") {
       return undefined;
     }
-    const target = get(currentCatalogTarget$);
-    if (target !== undefined) {
-      return target?.name;
+    const instance = get(reference$);
+    if (instance !== null) {
+      return get(catalog$).sessions.find((row) => {
+        return row.instanceId === instance && row.state !== "ended";
+      })?.name;
     }
     return get(params$).get(key) ?? undefined;
   });
@@ -77,7 +78,7 @@ function createSelection(standalone: boolean) {
     set(standalone ? replaceSearchParams$ : updatePanelSearchParams$, params);
   });
 
-  return { session$, select$ };
+  return { session$, select$, reference$ };
 }
 type Catalog = AgentCatalog & { latency?: number };
 
@@ -254,8 +255,11 @@ export function createAgentPanel(
   location: "sidebar" | "standalone",
   projectCwd$?: Computed<string | undefined>,
 ) {
-  const { session$, select$ } = createSelection(location === "standalone");
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
+  const { session$, select$, reference$ } = createSelection(
+    location === "standalone",
+    catalog$,
+  );
   const phase$ = state<Phase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
@@ -271,12 +275,11 @@ export function createAgentPanel(
   // The URL selects a session. Only its snapshot can arm the keyboard.
   const attach$ = command(({ get, set }) => {
     const { sessions } = get(catalog.view$);
-    const target = get(currentCatalogTarget$);
-    if (target === null) {
+    const requested = get(session$);
+    if (get(reference$) !== null && !requested) {
       set(phase$, "unavailable");
       return;
     }
-    const requested = get(session$);
     if (location === "sidebar" && !requested) {
       set(phase$, "empty");
       return;
@@ -291,17 +294,11 @@ export function createAgentPanel(
     }
     set(phase$, "pending");
     set(select$, session.name);
-    set(
-      input.send$,
-      target
-        ? {
-            type: "attachExact",
-            name: target.name,
-            instanceId: target.instanceId,
-            permit: target.permit,
-          }
-        : { type: "attach", name: session.name },
-    );
+    set(input.send$, {
+      type: "attach",
+      name: session.name,
+      instanceId: session.instanceId,
+    });
   });
 
   const action$ = command(({ get, set }, action: Action) => {
@@ -322,7 +319,7 @@ export function createAgentPanel(
   const clearSelection$ = command(
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
-      if (get(currentCatalogTarget$) === undefined) {
+      if (get(reference$) === null) {
         set(select$, undefined);
       }
       if (get(dialog.dialog$)?.kind === "end") {
@@ -361,7 +358,7 @@ export function createAgentPanel(
       };
     }),
     ...dialog,
-    sync$: agentSync(connection, phase$, session$, attach$),
+    sync$: agentSync(connection, phase$, session$, reference$, attach$),
     action$,
   });
 }
@@ -370,6 +367,7 @@ function agentSync(
   connection: ReturnType<typeof createTerminalStream>,
   phase$: State<Phase>,
   session$: Computed<string | undefined>,
+  reference$: Computed<string | null>,
   attach$: Command<void, []>,
 ) {
   return command(
@@ -383,7 +381,7 @@ function agentSync(
       if (
         !get(connection.opened$) ||
         (!passive && get(phase$) === "denied" && selectionChanged) ||
-        (selectionChanged && get(currentCatalogTarget$) !== undefined)
+        (selectionChanged && get(reference$) !== null)
       ) {
         set(connection.open$, connectionId, signal, passive);
         return;

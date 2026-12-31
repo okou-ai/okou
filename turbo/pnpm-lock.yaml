@@ -789,9 +789,6 @@ importers:
       '@formatjs/intl-segmenter':
         specifier: 12.3.1
         version: 12.3.1
-      '@hpke/core':
-        specifier: 1.10.1
-        version: 1.10.1
       '@noble/hashes':
         specifier: 1.8.0
         version: 1.8.0
@@ -3034,14 +3031,6 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
-
-  '@hpke/common@1.13.0':
-    resolution: {integrity: sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA==}
-    engines: {node: '>=16.0.0'}
-
-  '@hpke/core@1.10.1':
-    resolution: {integrity: sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg==}
-    engines: {node: '>=16.0.0'}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -11139,12 +11128,6 @@ snapshots:
   '@hono/node-server@2.1.6(hono@4.13.27)':
     dependencies:
       hono: 4.13.27
-
-  '@hpke/common@1.13.0': {}
-
-  '@hpke/core@1.10.1':
-    dependencies:
-      '@hpke/common': 1.13.0
 
   '@humanfs/core@0.19.2':
     dependencies:
