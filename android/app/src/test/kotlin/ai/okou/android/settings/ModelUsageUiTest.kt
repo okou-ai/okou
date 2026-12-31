@@ -28,13 +28,14 @@ open class ModelUsageApplication : TestOkouApplication() {
         }
 
     override fun onCreate() {
-        val service =
-            object : WorkspaceSession by transport.service {
+        val settings = transport.service.settings
+        chatService = transport.service
+        settingsService =
+            object : WorkspaceSettingsService by settings {
                 override suspend fun orgMembers(): List<WorkspaceMemberProfile> =
-                    transport.service.orgMembers().also { orgMembersCompleted.incrementAndGet() }
+                    settings.orgMembers().also { orgMembersCompleted.incrementAndGet() }
             }
-        chatService = service
-        recoveryService = service
+        recoveryService = settings
         initialPreferences = testPreferences().copy(timezone = "Asia/Tokyo")
         super.onCreate()
     }

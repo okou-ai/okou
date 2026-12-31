@@ -1600,7 +1600,7 @@ class SessionModel(
             )
         val preferences =
             store.workspacePreferences(
-                owner,
+                owner.memberPreferences,
                 metadata.preferences,
                 pendingPreferences[opened.identity.userId to opened.identity.workspaceId],
                 foreground.value,

@@ -137,7 +137,13 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         )
                         .also { owners.put("controls", it) }
                 val recovery =
-                    AssistantRecoveryModel(api.service, activeHistory, controls, { true }, {})
+                    AssistantRecoveryModel(
+                            api.service.settings,
+                            activeHistory,
+                            controls,
+                            { true },
+                            {},
+                        )
                         .also { owners.put("recovery", it) }
                 val composer =
                     ChatComposerModel(
