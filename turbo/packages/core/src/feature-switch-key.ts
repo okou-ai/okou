@@ -22,6 +22,7 @@ export enum FeatureSwitchKey {
   ImageModelGuidance = "imageModelGuidance",
   ChallengeTemplates = "challengeTemplates",
   DesktopWebChat = "desktopWebChat",
+  SandboxPeerServices = "sandboxPeerServices",
   DesktopComputers = "desktopComputers",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",

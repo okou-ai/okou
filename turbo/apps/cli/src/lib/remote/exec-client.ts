@@ -11,9 +11,13 @@ import {
   type DaemonRequest,
 } from "./daemon";
 
-export interface RemoteExecOptions {
-  readonly deviceId: string;
-  readonly service?: "control" | "shared-control";
+export type RemoteExecOptions = (
+  | {
+      readonly deviceId: string;
+      readonly service?: "control" | "shared-control";
+    }
+  | { readonly threadId: string }
+) & {
   readonly command: string;
   readonly cwd?: string;
   readonly reason?: string;
@@ -22,7 +26,7 @@ export interface RemoteExecOptions {
   readonly maxTransferBytes?: number;
   readonly outFile?: string;
   readonly socketPath?: string;
-}
+};
 
 export interface RemoteExecOutcome {
   readonly exitCode: number;
@@ -106,7 +110,9 @@ export async function runDesktopRemoteExec(
     options.maxTransferBytes ?? previewBytes ?? DEFAULT_TRANSFER_MAX_BYTES;
   const sockPath =
     options.socketPath ??
-    (await ensureRemoteDaemon(options.deviceId, options.service ?? "control"));
+    (await ("threadId" in options
+      ? ensureRemoteDaemon(options.threadId, "thread-exec")
+      : ensureRemoteDaemon(options.deviceId, options.service ?? "control")));
 
   const stdoutPreview: Buffer[] = [];
   const stderrPreview: Buffer[] = [];

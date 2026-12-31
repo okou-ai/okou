@@ -153,14 +153,11 @@ impl Services {
         Ok(owner.clone())
     }
 
-    pub(in crate::node) fn tcp(&self, host: &str, port: u16) -> Option<Arc<Local>> {
-        if host != "127.0.0.1" {
-            return None;
-        }
+    pub(in crate::node) fn published_port(&self, port: u16) -> Option<Arc<Local>> {
         self.local
             .lock()
             .ok()?
-            .get(&format!("tcp://{host}:{port}"))
+            .get(&format!("tcp://127.0.0.1:{port}"))
             .cloned()
     }
 
@@ -336,6 +333,7 @@ impl Host for ThreadHost {
         _: &(),
     ) -> Result<host_runtime::Registration<String>, HostFailure> {
         let services = &self.node.services;
+        let home = crate::config::home_dir().map_err(|_| HostFailure::new("home"))?;
         let registered = self.node.write_transport("register", transport).await?;
         let thread_id = services.dispatch.chat_thread_id;
         let ctx = NodeContext::new(NodeContextOptions {
@@ -345,7 +343,7 @@ impl Host for ThreadHost {
                 format!("{}/api/node-tunnel/keys", self.node.base),
                 parse_key_set(&registered.keys),
             ),
-            directories: Arc::new(DirectoryBrowser::new("/".into())),
+            directories: Arc::new(DirectoryBrowser::new(home)),
             node_id: Some(thread_id.to_string()),
         });
         ctx.thread_services

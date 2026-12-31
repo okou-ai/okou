@@ -22,7 +22,7 @@ import {
   type Socket,
 } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { openCliTunnel, type CliTunnel } from "./tunnel";
+import { openCliTunnel, openThreadTunnel, type CliTunnel } from "./tunnel";
 import {
   handleTunnelExecRequest,
   handleTunnelRsyncRequest,
@@ -43,10 +43,15 @@ const DAEMON_SERVICES = {
   rsync: ["svc:exec"],
 } satisfies Record<string, NodeTunnelService[]>;
 
-type DaemonService = keyof typeof DAEMON_SERVICES;
+// Keep the peer sockets distinct even when a Thread and a device share an ID.
+type DaemonService = keyof typeof DAEMON_SERVICES | "thread-exec" | "thread-fs";
 
 function isDaemonService(value: string): value is DaemonService {
-  return Object.hasOwn(DAEMON_SERVICES, value);
+  return (
+    value === "thread-exec" ||
+    value === "thread-fs" ||
+    Object.hasOwn(DAEMON_SERVICES, value)
+  );
 }
 
 const TREE_PROTOCOL = "okou-tree/1";
@@ -282,9 +287,16 @@ export async function serveRemoteDaemon(
   tunnel: CliTunnel,
   service: DaemonService,
 ): Promise<RemoteDaemonHandle> {
-  // A control timeout behind bulk data would abort every admitted transfer.
-  // Let the original ticket expire and drain these daemons instead.
-  if (service === "fs" || service === "rsync") tunnel.stopRenewal();
+  // Drain bulk transfers on expiry and avoid renewing peer access in the
+  // background after a command. Already admitted jobs keep their streams.
+  if (
+    service === "fs" ||
+    service === "rsync" ||
+    service === "thread-fs" ||
+    service === "thread-exec"
+  ) {
+    tunnel.stopRenewal();
+  }
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
@@ -334,7 +346,7 @@ export async function serveRemoteDaemon(
           socket.end();
           return;
         }
-        if (service === "fs") {
+        if (service === "fs" || service === "thread-fs") {
           if (
             req.type !== "tree" ||
             req.protocol !== TREE_PROTOCOL ||
@@ -474,12 +486,18 @@ export async function runRemoteDaemonProcess(
   };
 
   if (!isDaemonService(service)) throw new Error("Invalid daemon service");
-  const tunnel = await openCliTunnel({
-    deviceId,
-    service: service === "network" ? "network" : "control",
-    services: DAEMON_SERVICES[service],
-    log,
-  });
+  const tunnel =
+    service === "thread-exec" || service === "thread-fs"
+      ? await openThreadTunnel(
+          deviceId,
+          service === "thread-exec" ? "svc:exec" : "svc:fs",
+        )
+      : await openCliTunnel({
+          deviceId,
+          service: service === "network" ? "network" : "control",
+          services: DAEMON_SERVICES[service],
+          log,
+        });
   const handle = await serveRemoteDaemon(deviceId, tunnel, service);
   const stopTunnel = () => {
     tunnel.close("Remote daemon terminated");

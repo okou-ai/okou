@@ -268,10 +268,35 @@ const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: token };
 });
 
+function threadGrant(
+  target: ThreadNodeConnectRequest["target"],
+  epoch: string,
+  direct: boolean,
+) {
+  switch (target) {
+    case "svc:fs":
+    case "svc:exec": {
+      return { service: "control", scope: [target] } as const;
+    }
+    case "svc:network": {
+      return {
+        service: "network",
+        scope: ["tcp"],
+        directLoopback: direct ? true : undefined,
+      } as const;
+    }
+    case "svc:agent":
+    case "svc:agent:context": {
+      return { epoch, scope: [target] } as const;
+    }
+  }
+}
+
 export const connectThreadNode$ = command(
   async (
     { get, set },
     request: ThreadNodeConnectRequest,
+    direct: boolean,
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
@@ -377,9 +402,7 @@ export const connectThreadNode$ = command(
       orgId,
       userId,
       endpointId,
-      ...(request.target === "svc:network"
-        ? ({ service: "network", scope: ["tcp"] } as const)
-        : ({ epoch, scope: [request.target] } as const)),
+      ...threadGrant(request.target, epoch, direct),
       maxTtlSeconds: 60,
     });
     return {

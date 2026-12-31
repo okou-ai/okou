@@ -620,7 +620,22 @@ const connectThread$ = authRoute(
     if (!("threadId" in body.data)) {
       return notFound("No matching Thread node");
     }
-    return set(connectThreadNode$, body.data, signal);
+    const auth = get(organizationAuthContext$);
+    const control =
+      body.data.target === "svc:fs" || body.data.target === "svc:exec";
+    const direct =
+      (control || body.data.target === "svc:network") &&
+      auth.tokenType === "agent" &&
+      auth.capabilities.includes("computer-use:shell:write") &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SandboxPeerServices,
+        await get(features$),
+      );
+    signal.throwIfAborted();
+    if (control && !direct) {
+      return notFound("No matching Thread node");
+    }
+    return set(connectThreadNode$, body.data, direct, signal);
   }),
 );
 const connect$ = command(({ get, set }, signal: AbortSignal) => {

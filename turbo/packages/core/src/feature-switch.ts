@@ -190,6 +190,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.SandboxPeerServices]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Allow your running sandboxes to exchange files, run commands and connect to local ports in your other active chats.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
     description:

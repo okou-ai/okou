@@ -156,13 +156,22 @@ export function signNodeTicket(
         readonly service: "network";
         readonly runId: string;
         readonly scope: readonly ["tcp"];
+        readonly directLoopback: true | undefined;
+      }
+    | {
+        readonly service: "control";
+        readonly runId: string;
+        readonly scope: readonly ["svc:fs" | "svc:exec"];
       }
     | {
         readonly service?: never;
         readonly runId: string;
         readonly epoch: string;
         readonly scope: readonly [
-          Exclude<ThreadNodeConnectRequest["target"], "svc:network">,
+          Extract<
+            ThreadNodeConnectRequest["target"],
+            "svc:agent" | "svc:agent:context"
+          >,
         ];
       }
   ),
@@ -207,7 +216,10 @@ export function signNodeTicket(
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
     eid: params.endpointId,
-    ...(params.service === "control" &&
+    directLoopback:
+      "directLoopback" in params ? params.directLoopback : undefined,
+    ...(!("runId" in params) &&
+    params.service === "control" &&
     params.scope.includes("svc:chrome") &&
     params.browserSessionId
       ? { chrome_run: params.browserSessionId }
