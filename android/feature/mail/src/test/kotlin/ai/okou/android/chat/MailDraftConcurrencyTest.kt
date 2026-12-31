@@ -8,16 +8,16 @@ import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 
-class MailRefreshConcurrencyTest {
-    private fun MailTestScope.beforeEachRead(action: suspend (Int) -> Unit) {
-        fixture.beforeRead = { action(fixture.reads.size) }
-        fixture.beforeBatch = { action(fixture.batchReads.size) }
-    }
+private fun MailTestScope.beforeEachRead(action: suspend (Int) -> Unit) {
+    fixture.beforeRead = { action(fixture.reads.size) }
+    fixture.beforeBatch = { action(fixture.batchReads.size) }
+}
 
-    private suspend fun MailTestScope.resync() = step {
-        fixture.changes.emit(ChatChanges(resync = true))
-    }
+private suspend fun MailTestScope.resync() = step {
+    fixture.changes.emit(ChatChanges(resync = true))
+}
 
+class MailRetryPauseTest {
     private fun MailTestScope.resumeReads(refresh: Boolean) {
         model.observeDraftsResumed(listOf(firstMailId), refresh)
         model.observeBatchResumed(mailBatchId, refresh)
@@ -137,7 +137,9 @@ class MailRefreshConcurrencyTest {
         assertTrue(model.isBatchUnavailable(mailBatchId))
         assertNull(model.batches.value[mailBatchId]?.batch)
     }
+}
 
+class MailRefreshConcurrencyTest {
     @Test
     fun retryAbsorbsResyncAndMemberChangesDuringBackoff() = mailTest {
         beforeEachRead { if (it == 1) throw ApiFailure.Network(IOException()) }
