@@ -61,10 +61,11 @@ check after site rejection.
 
 ## MCP form elicitation requests
 
-For a tool request reached through a [chat approval](conversation-approvals.md#review-from-a-chat-link),
+For a tool form reached through a [chat approval](conversation-approvals.md#review-from-a-chat-link),
 `Review` opens the verified form on the web. The server records the response
-and queues the result. Ordinary chat questions use the inline or sheet
-controls below.
+and queues the result. [One-time Google Workspace operations](conversation-approvals.md#one-time-workspace-operations)
+have their own confirmation and receipt. Ordinary chat questions use the
+inline or sheet controls below.
 
 Show the supplied title, source and message. Load the signed-in member's form on
 entry unless the chat already records the answer. Expired or mismatched requests

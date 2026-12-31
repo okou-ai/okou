@@ -9,6 +9,12 @@ Keep written instructions and meaningful link labels above the card. Omit
 the bare address. Show the agent’s task context separately. Only the verified
 request determines the account, scope and choices.
 
+For [one-time Google Workspace operations](#one-time-workspace-operations)
+and [Gmail requests](#gmail-requests), verify the exact link on its own
+line in the completed reply from the run that requested access. Accept
+a bare link or the destination of a standalone Markdown link. Keep
+examples in code, quotes, lists and tables out of review.
+
 For a pending request on Android or iOS, use the first matching path below.
 Apply [distribution restrictions](#billing-and-link-wallet-handoffs) before
 offering financial controls. The iOS labels in the feature sections apply
@@ -24,9 +30,9 @@ to a verified chat request.
    unresolved error. `Allow` approves directly. `Details` opens the sheet.
 3. **Review in chat.** For other native decisions, open the
    [approval sheet](conversation-cards.md#approval-sheet) before confirmation.
-   Show the full reason and scope. Keep group headings and counts visible,
-   let users expand each group and offer `Show more` and `Show less` for
-   shortened lists. Offer `Deny` only when supplied.
+   Show the full reason and scope. Keep group headings and counts visible.
+   Let users expand each group, reveal all items in a shortened list and
+   return to the preview. Offer `Deny` only when supplied.
 4. **Review on the web.** If the sheet offers no native approval, show
    the verified details and `Review`. Open the original request through
    the chat’s [browser](../shared/layout-and-navigation.md#external-links).
@@ -183,7 +189,23 @@ read-only, hide the duration picker and offer destructive `Revoke` beside
 
 ## Google approvals
 
-For a Google Workspace tool request, `Review` opens the verified tool form
+### One-time Workspace operations
+
+For a single operation such as restoring a file from Drive trash, `Review`
+opens the original web request. Show the Google account, operation, targets
+and warnings. `Allow` authorizes that operation once. If sign-in is needed,
+explain before `Connect and allow` that completing sign-in with the matching
+account also runs the operation. Cancelling sign-in leaves the request
+pending. `Deny` ends the request without continuing the chat.
+
+`Approved` alone does not confirm that Google completed the operation.
+Only after Google confirms success can the server queue the result for
+the original task. If the outcome is unclear, check Google and never
+repeat the request from the card.
+
+### Tool permission forms
+
+For a Google Workspace permission request, `Review` opens the verified form
 on the web. Show the account, requested operation, recipients and policy
 warnings before confirmation. For Gmail use the logo and a short question
 such as `Allow Okou to read this conversation?` Preserve the subject and
@@ -206,11 +228,8 @@ For a decision while sending or discarding a reviewed draft, stay in
 ## Gmail requests
 
 A recurring trigger and one-run file access require separate, enabled
-requests in a writable chat. Verify the exact link on its own line in the
-completed reply from the run that requested access, either bare or as the
-destination of a standalone Markdown link. Keep examples in code, quotes,
-lists and tables out of review. Recheck on return, resync and changes to
-Gmail access.
+requests in a writable chat. Check the [original link](#review-from-a-chat-link)
+and recheck on return, resync and changes to Gmail access.
 
 Show the verified summary in chat. `Review` opens the corresponding web
 page. Neither opening the page nor choosing a mailbox grants access.
