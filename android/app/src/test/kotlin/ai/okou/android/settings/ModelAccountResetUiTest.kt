@@ -33,6 +33,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>(extraBufferCapacity = 1)
     private var accounts = emptyList<SubItem>()
     private val resets = mutableListOf<String>()
+    private var pageKey by mutableIntStateOf(0)
 
     @Test
     @KeyboardInput
@@ -51,7 +52,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 compose.runWithManualClock {
                     model.refresh(intermediate)
                     model.refresh(original)
-                    if (clickBeforeNextFrame) compose.runOnUiThread { staleClick() }
+                    if (clickBeforeNextFrame) compose.runOnUiThread { assertTrue(staleClick()) }
                 }
                 warning.assertDoesNotExist()
                 reset.assertIsFocused()
@@ -62,9 +63,13 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             checkRecovery(original.copy(accountEmail = "new@example.test"))
             checkRecovery(null, clickBeforeNextFrame = true)
 
-            reset.clickAndExpect { warning.assertIsDisplayed() }
+            reset.press(Key.Enter)
+            warning.assertIsDisplayed()
+            compose.runOnIdle { pageKey++ }
+            warning.assertIsDisplayed()
             model.refresh(original.copy(accountEmail = "new@example.test"))
             warning.assertDoesNotExist()
+            reset.assertIsFocused()
             model.refresh(original)
             warning.assertDoesNotExist()
             reset.clickAndExpect {
@@ -187,12 +192,14 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 compose.setContent {
                     OkouTheme {
                         Column(Modifier.width(360.dp)) {
-                            WorkspaceSettingsDataPage(
-                                SettingsDestination.ModelAccounts,
-                                "Test workspace",
-                                model,
-                                800.dp,
-                            )
+                            key(pageKey) {
+                                WorkspaceSettingsDataPage(
+                                    SettingsDestination.ModelAccounts,
+                                    "Test workspace",
+                                    model,
+                                    800.dp,
+                                )
+                            }
                         }
                     }
                 }

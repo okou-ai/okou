@@ -5,6 +5,7 @@ import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -40,7 +41,6 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberModalOpener
-import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsRowRipple
@@ -740,7 +740,9 @@ internal fun ColumnScope.ModelAccounts(
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
     val accountPromptOpen = accountPrompt != null
     val resetDialogAccountId = (accountPrompt as? AccountPrompt.Reset)?.account?.id
-    var pendingResetFocusAccountId by rememberPendingInteraction<String>(Unit)
+    // The model can retain the dialog while a configuration change recreates this page.
+    var pendingResetFocusAccountId by
+        remember(LocalDestinationInteractive.current) { mutableStateOf(resetDialogAccountId) }
     if (
         pendingResetFocusAccountId != null &&
             accounts.orEmpty().none { it.id == pendingResetFocusAccountId }
