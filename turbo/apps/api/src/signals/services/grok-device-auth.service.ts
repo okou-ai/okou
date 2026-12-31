@@ -11,7 +11,7 @@ import {
 import { now } from "../../lib/time";
 import { db$ } from "../external/db";
 import { settle } from "../utils";
-import { userFeatureSwitchContext } from "./feature-switches.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { pollGrokCode, requestGrokCode } from "./grok-oauth";
 import {
   connectedPersonalAccounts,
@@ -115,7 +115,7 @@ function pending(interval: number) {
 
 export const completeGrokDeviceAuth$ = command(
   async (
-    { get, set },
+    { set },
     member: Member,
     sessionToken: string,
     signal: AbortSignal,
@@ -184,8 +184,11 @@ export const completeGrokDeviceAuth$ = command(
         : badRequestMessage("Grok sign-in ended");
     }
 
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(member.orgId, member.userId),
+    const featureSwitchContext = await set(
+      loadUserFeatureSwitchContext$,
+      member.orgId,
+      member.userId,
+      signal,
     );
     signal.throwIfAborted();
     const stored = await settle(

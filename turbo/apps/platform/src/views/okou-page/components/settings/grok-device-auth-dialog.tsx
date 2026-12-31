@@ -7,7 +7,7 @@ import {
   Skeleton,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   closeGrokDialog$,
@@ -24,7 +24,7 @@ export function GrokDeviceAuthDialog() {
   const { t } = useTranslation();
   const dialog = useGet(grokDialog$);
   const flow = useGet(grokFlow$);
-  const operation = useLoadable(grokOperation$);
+  const operationState = useLoadableState(grokOperation$);
   const close = useSet(closeGrokDialog$);
   const retry = useSet(startGrokSignIn$);
   const pageSignal = useGet(pageSignal$);
@@ -55,7 +55,7 @@ export function GrokDeviceAuthDialog() {
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        {operation.state === "hasError" || flow.status === "error" ? (
+        {operationState === "hasError" || flow.status === "error" ? (
           <>
             <p role="alert" className="text-sm text-destructive">
               {flow.status === "error"

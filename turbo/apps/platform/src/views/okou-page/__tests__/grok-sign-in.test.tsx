@@ -2,6 +2,7 @@ import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-dev
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -146,4 +147,47 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
   await waitFor(() => {
     expect(screen.queryByRole("region", { name: "Grok" })).toBeNull();
   });
+});
+
+test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subsequent denial", async () => {
+  let attempt = 0;
+  const polls: unknown[] = [];
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    attempt += 1;
+    return respond(200, {
+      sessionToken: `session-${attempt}`,
+      browserUrl,
+      verificationCode: `CODE-${attempt}`,
+      expiresIn: 120,
+      interval: 5,
+    });
+  });
+  context.mocks.http.post(
+    "*/api/model-providers/grok/device-auth/sessions/complete",
+    async ({ request }) => {
+      polls.push(await request.json());
+      if (polls.length === 1) {
+        return HttpResponse.json(
+          { error: { code: "INTERNAL_ERROR", message: "Upstream error" } },
+          { status: 500 },
+        );
+      }
+      return HttpResponse.json(
+        { error: { code: "BAD_REQUEST", message: "Grok sign-in was denied" } },
+        { status: 400 },
+      );
+    },
+  );
+  await openModels(true);
+  click((await providerGroup("Grok")).button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
+    "Connection failed. Start again to retry.",
+  );
+  click(getAction("button", "Connect Grok", dialog));
+  await within(dialog).findByText("Grok sign-in was denied");
+  expect(polls).toStrictEqual([
+    { sessionToken: "session-1" },
+    { sessionToken: "session-2" },
+  ]);
 });

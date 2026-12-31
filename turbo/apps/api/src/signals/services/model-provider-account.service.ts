@@ -48,6 +48,7 @@ import {
   type SummaryUsageFields,
 } from "./subscription-usage-storage";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
@@ -1217,7 +1218,6 @@ interface PersonalAccountDisconnection {
   readonly orgId: string;
   readonly userId: string;
   readonly selection: PersonalAccountDisconnectSelection;
-  readonly featureSwitchContext: FeatureSwitchContext;
 }
 
 function disconnectionIdentityValues(
@@ -1440,10 +1440,20 @@ export const disconnectPersonalModelProviderAccounts$ = command(
       return notFound("Resource not found");
     }
     const providerId = first.modelProviderId;
-    const identities =
-      first.type === CLAUDE_CODE_TYPE
-        ? await set(prepareClaudeAccountIdentities$, args, signal)
-        : null;
+    let identities = null;
+    if (first.type === CLAUDE_CODE_TYPE) {
+      const featureSwitchContext = await set(
+        loadUserFeatureSwitchContext$,
+        args.orgId,
+        args.userId,
+        signal,
+      );
+      identities = await set(
+        prepareClaudeAccountIdentities$,
+        { ...args, featureSwitchContext },
+        signal,
+      );
+    }
     signal.throwIfAborted();
     const result = await set(
       commitPersonalAccountDisconnection$,

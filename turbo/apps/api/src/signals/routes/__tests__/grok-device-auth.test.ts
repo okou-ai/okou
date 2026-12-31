@@ -16,6 +16,7 @@ import {
 } from "../me-model-providers-list";
 import { createDeferredPromise } from "../../utils";
 import { grokDeviceAuthRoutes } from "../model-provider-device-auth";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -234,11 +235,18 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
   );
   expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
   await fixture.connect("second", second.id);
+  const publications = captureAblyPublications(context);
   await accept(
     fixture.api.disconnect({ headers, params: { id: second.id } }),
     [204],
   );
   expect((await fixture.list()).grokAccounts).toStrictEqual([first]);
+  expect(publications).toStrictEqual([
+    {
+      channel: `user-org:${fixture.member.userId}:${fixture.member.orgId}:member`,
+      name: "runModelsChanged",
+    },
+  ]);
   await accept(
     fixture.api.start({
       headers,

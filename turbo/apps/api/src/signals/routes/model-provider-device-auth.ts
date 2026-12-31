@@ -12,6 +12,7 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   activateAccountRow$,
@@ -21,10 +22,7 @@ import {
   startGrokDeviceAuth$,
   completeGrokDeviceAuth$,
 } from "../services/grok-device-auth.service";
-import {
-  loadUserFeatureSwitchContext$,
-  userFeatureSwitchContext,
-} from "../services/feature-switches.service";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import {
   type DeviceCompletion,
   startDeviceAuth$,
@@ -276,21 +274,17 @@ const activateGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
 const disconnectGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { orgId, userId } = get(organizationAuthContext$);
   const { id } = get(pathParamsOf(grokDeviceAuthContract.disconnect));
-  const featureSwitchContext = await get(
-    userFeatureSwitchContext(orgId, userId),
-  );
-  signal.throwIfAborted();
   const error = await set(
     disconnectPersonalModelProviderAccounts$,
-    {
-      orgId,
-      userId,
-      selection: { kind: "grok", id },
-      featureSwitchContext,
-    },
+    { orgId, userId, selection: { kind: "grok", id } },
     signal,
   );
-  return error ?? { status: 204 as const, body: undefined };
+  if (error) {
+    return error;
+  }
+  await set(publishPersonalModelProvidersChangedSafely$, { orgId, userId });
+  signal.throwIfAborted();
+  return { status: 204 as const, body: undefined };
 });
 
 export const grokDeviceAuthRoutes: readonly RouteEntry[] = [
