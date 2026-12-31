@@ -24,9 +24,11 @@ iOS also promotes links in ordinary prose, leaving code and tables intact.
 - A batch uses a provider tile or `mail` for mixed or unknown providers.
   Pair the title with `Review 1 draft` or `Review N drafts` while all are
   drafts. Then show sent, queued and [bounced](#delivery-failures) counts.
-  Let progress wrap under the title. Android uses `X of Y sent` and
+  On Android put the email count below the title and keep progress on a
+  horizontally scrollable line in the [action row](conversation-cards.md#conversation-action-cards).
+  Use that row for single-draft status or a timeout retry. Show `X of Y sent` and
   `Queued to send` when all are queued. Otherwise show `N queued` for
-  queued mail. iOS joins nonzero `N sent`, `M queued` and `K not sent`
+  queued mail. On iOS let progress wrap under the title and join nonzero `N sent`, `M queued` and `K not sent`
   counts, adding the total when those counts leave messages unaccounted for.
 - A confirmed unavailable batch returns to an ordinary link on Android.
   On iOS distinguish `Email batch unavailable` from a failed read with

@@ -29,6 +29,10 @@ to a verified chat request.
 2. **Inline decision.** Show `Details` and `Allow` only when the request
    offers native approval, requires no further review and has no groups or
    unresolved error. `Allow` approves directly. `Details` opens the sheet.
+   On Android keep these targets separate. Show them only if the title,
+   scope, buttons and duration selector fit in full at the current width and
+   text size. Otherwise keep the card height and open the full review in
+   the sheet when tapped.
 3. **Review in chat.** For other native decisions, open the
    [approval sheet](conversation-cards.md#approval-sheet) before confirmation.
    Show the full reason and scope. Keep group headings and counts visible.

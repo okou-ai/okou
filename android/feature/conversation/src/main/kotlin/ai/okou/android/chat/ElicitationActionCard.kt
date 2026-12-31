@@ -11,9 +11,12 @@ import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,37 +34,42 @@ fun ElicitationActionCard(
 ) {
     val builtIn = LocalConversationBuiltInCards.current
     val model = builtIn?.elicitationActions
-    if (builtIn == null || model == null) {
-        ConversationActionWithoutModel(modifier)
-        return
-    }
-    val state = model.activeCard(request)
-    val entry = state.entry
-    if (state.isUnavailable) {
-        ConversationUnavailableActionCard(modifier)
-        return
-    }
-    val questionLabels = chatAnswerLabels()
+    val state = model?.activeCard(request)
+    val entry = state?.entry ?: FollowupState.Idle
+    val replacement =
+        when {
+            state == null -> preparingAction
+            state.isUnavailable -> unavailableAction
+            else -> null
+        }
     val sending = entry == FollowupState.Sending
     val payload = request.payload
     val title = payload.title ?: stringResource(R.string.elicitation_answer)
-    val showInput = !entry.isReceipt && !state.isCheckingStatus
-    val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
+    val checking = state?.isCheckingStatus == true
+    val actionsEnabled = replacement == null && state?.editor == null && entry.canSend && !checking
     val note =
-        if (entry == FollowupState.Idle && state.readStatus == ElicitationReadStatus.LoadFailed)
+        if (entry == FollowupState.Idle && state?.readStatus == ElicitationReadStatus.LoadFailed)
             ActionStatusNote(R.string.options_action_read_failed)
         else elicitationNote(entry)
     val formPayload = payload.takeIf {
         it.schema.fields.isNotEmpty() && it.schema.inlineChoice == null
     }
-    val focus =
-        rememberCardOverlayFocus(
-            builtIn.overlays,
-            request,
-            busy = sending || state.editor != null,
-            enabled = actionsEnabled,
-        )
     if (formPayload != null) {
+        if (builtIn == null || model == null || state == null) {
+            ConversationActionWithoutModel(modifier)
+            return
+        }
+        if (state.isUnavailable) {
+            ConversationUnavailableActionCard(modifier)
+            return
+        }
+        val focus =
+            rememberCardOverlayFocus(
+                builtIn.overlays,
+                request,
+                busy = sending || state.editor != null,
+                enabled = actionsEnabled,
+            )
         ElicitationFormCard(
             request,
             formPayload,
@@ -75,57 +83,68 @@ fun ElicitationActionCard(
         )
         return
     }
-    val actions: @Composable () -> Unit = {
+    val feedback: (@Composable () -> Unit)? =
         when {
-            state.isCheckingStatus || entry.isReceipt -> Unit
-            else ->
-                InlineElicitationActions(
-                    request,
-                    payload,
-                    model,
-                    state,
-                    questionLabels,
-                    actionsEnabled,
-                )
-        }
-    }
-    ChatActionCard(
-        modifier.conversationFrame().testTag("elicitation-action-card"),
-        information = {
-            Column {
-                ChatCardHeader(title, UiR.drawable.okou_ic_description) {
-                    payload.source?.let { Text(it) }
-                    Text(payload.message)
-                }
-                val choice = payload.schema.inlineChoice
-                if (showInput && choice != null) {
-                    ElicitationActionField(
-                        key = choice.key,
-                        field = choice.value,
-                        value = state.inlineDraft[choice.key],
-                        text = null,
-                        writeIn = state.inlineWriteIn,
-                        required = true,
-                        enabled = actionsEnabled,
-                        issue = null,
-                        change = { value -> model.selectInlineChoice(request, value) },
-                        toggleOption = { _, _ -> },
-                        modifier = Modifier.padding(top = OkouSpace.sm),
-                    )
-                }
-                if (state.isCheckingStatus) {
-                    ConversationActionSkeleton(
-                        readScope = request.receiptKey,
-                        testTag = "elicitation-action-loading",
-                        topPadding = OkouSpace.sm,
-                    )
-                } else if (!sending || !pendingActionShown(state)) {
-                    note?.let { ConversationActionNote(it) }
+            checking -> {
+                { ConversationActionSkeleton(request.receiptKey, "elicitation-action-loading") }
+            }
+            entry.isReceipt -> {
+                {
+                    Box(Modifier.verticalScroll(rememberScrollState())) {
+                        note?.let { ConversationActionNote(it) }
+                    }
                 }
             }
-        },
-        actions = actions,
-    )
+            else -> null
+        }
+    ConversationCardSlot(replacement, modifier.conversationFrame()) {
+        ChatActionCard(
+            Modifier.testTag("elicitation-action-card"),
+            information = {
+                Column {
+                    ChatCardHeader(title, UiR.drawable.okou_ic_description) {
+                        payload.source?.let { Text(it) }
+                        Text(payload.message)
+                    }
+                    val choice = payload.schema.inlineChoice
+                    if (choice != null) {
+                        ElicitationActionField(
+                            key = choice.key,
+                            field = choice.value,
+                            value = state?.inlineDraft?.get(choice.key),
+                            text = null,
+                            writeIn = state?.inlineWriteIn,
+                            reserveWriteIn = payload.isChatQuestion,
+                            required = true,
+                            enabled = actionsEnabled,
+                            issue = null,
+                            change = { value -> model?.selectInlineChoice(request, value) },
+                            toggleOption = { _, _ -> },
+                            modifier = Modifier.measureOnlyIf(checking).padding(top = OkouSpace.sm),
+                        )
+                    }
+                    CardFeedback(
+                        note?.takeUnless {
+                            entry.isReceipt ||
+                                (sending && state != null && pendingActionShown(state))
+                        },
+                    )
+                }
+            },
+            actions = {
+                ConversationCardSlot(feedback) {
+                    InlineElicitationActions(
+                        request,
+                        payload,
+                        model,
+                        state,
+                        chatAnswerLabels(),
+                        actionsEnabled,
+                    )
+                }
+            },
+        )
+    }
 }
 
 /** A form is one line in the transcript; its questions and every answer to it are in its sheet. */
@@ -193,15 +212,15 @@ private fun pendingActionShown(state: ElicitationCardState): Boolean =
 private fun InlineElicitationActions(
     request: ElicitationActionRequest,
     payload: McpElicitationPayload,
-    model: ElicitationActionModel,
-    state: ElicitationCardState,
+    model: ElicitationActionModel?,
+    state: ElicitationCardState?,
     labels: ChatQuestionAnswerLabels,
     enabled: Boolean,
 ) {
-    val sending = state.entry == FollowupState.Sending
-    val submitPending = sending && state.pendingAction == ElicitationPendingAction.Submit
-    val declinePending = sending && state.pendingAction == ElicitationPendingAction.Decline
-    val cancelPending = sending && state.pendingAction == ElicitationPendingAction.Cancel
+    val sending = state?.entry == FollowupState.Sending
+    val submitPending = sending && state?.pendingAction == ElicitationPendingAction.Submit
+    val declinePending = sending && state?.pendingAction == ElicitationPendingAction.Decline
+    val cancelPending = sending && state?.pendingAction == ElicitationPendingAction.Cancel
     val submittingLabel = stringResource(UiR.string.okou_action_submitting)
     val primaryLabel =
         stringResource(
@@ -218,18 +237,18 @@ private fun InlineElicitationActions(
     ChatCardActions(Modifier.fillMaxWidth()) {
         OkouActionButton(
             label = if (submitPending) submittingLabel else primaryLabel,
-            onClick = { model.submit(request, labels = labels) },
+            onClick = { model?.submit(request, labels = labels) },
             enabled =
                 enabled &&
                     (payload.schema.inlineChoice == null ||
-                        state.inlineDraft.isNotEmpty() ||
-                        state.inlineWriteIn?.hasAnswer == true),
+                        state?.inlineDraft?.isNotEmpty() == true ||
+                        state?.inlineWriteIn?.hasAnswer == true),
             layoutLabels = listOf(primaryLabel, submittingLabel),
             pending = submitPending,
         )
         OkouActionButton(
             label = if (declinePending) submittingLabel else declineLabel,
-            onClick = { model.decline(request, labels = labels) },
+            onClick = { model?.decline(request, labels = labels) },
             enabled = enabled,
             treatment = OkouActionTreatment.Outline,
             layoutLabels = listOf(declineLabel, submittingLabel),
@@ -237,7 +256,7 @@ private fun InlineElicitationActions(
         )
         OkouActionButton(
             label = if (cancelPending) submittingLabel else cancelLabel,
-            onClick = { model.cancelRequest(request, labels) },
+            onClick = { model?.cancelRequest(request, labels) },
             enabled = enabled,
             treatment = OkouActionTreatment.Text,
             layoutLabels = listOf(cancelLabel, submittingLabel),

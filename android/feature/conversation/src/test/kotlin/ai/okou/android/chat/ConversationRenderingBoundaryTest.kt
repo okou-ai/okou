@@ -3,13 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.ActivityFileFixture
 import ai.okou.android.OkouTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -56,20 +60,31 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
     @Test
     fun confirmingAnOptionSubmitsTheSelectedRequest() {
         val optionsJson =
-            """{"title":"Pick cadence","options":[{"id":"daily","label":"Daily","preview":"Run daily"},{"id":"weekly","label":"Weekly","preview":"Run weekly"}],"actions":[{"type":"confirm","label":"Confirm"}]}"""
+            """{"title":"Pick cadence","options":[{"id":"daily","label":"Daily","preview":"Run daily"},{"id":"weekly","label":"Weekly","preview":"Run weekly\n\nReview the report.\n\nPrepare the next section.\n\nSend the summary."}],"actions":[{"type":"confirm","label":"Confirm"}]}"""
         val optionsRequest = checkNotNull(parseOptionsFence(optionsJson, threadId, "msg-opt/0", 0))
         setCards {
             Column(Modifier.width(360.dp)) {
                 OptionsActionCard(optionsRequest)
+                Spacer(Modifier.height(8.dp).testTag("after-options"))
             }
         }
 
         val selector = hasTestTag("options-action-selector") and hasClickAction()
         compose.waitUntil(5_000) { compose.onAllNodes(selector).fetchSemanticsNodes().isNotEmpty() }
+        val next = compose.onNodeWithTag("after-options")
+        val before = next.getUnclippedBoundsInRoot().top
         compose.onNode(selector).performClick()
         compose.onNode(hasText("Weekly")).assertIsDisplayed().performClick()
+        assertEquals(before, next.getUnclippedBoundsInRoot().top)
         compose.onNodeWithTag("options-action-confirm").performClick()
-        compose.waitUntil(5_000) { continuation.writes.isNotEmpty() }
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(hasTestTag("options-action-confirmed"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(before, next.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithTag("options-action-confirm").assertDoesNotExist()
         assertEquals(
             optionsRequest.requestId,
             continuation.writes.single { it.userMessage != null }.actionId,

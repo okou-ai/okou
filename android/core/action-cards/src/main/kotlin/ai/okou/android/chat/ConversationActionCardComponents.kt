@@ -8,6 +8,7 @@ import ai.okou.android.designsystem.components.content.ChatCardActions
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
+import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.components.content.ChatCardSurface
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -129,19 +130,23 @@ fun ConversationActionCard(
 
 @Composable
 fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
-    ConversationActionCard(
-        title = R.string.conversation_action_unavailable_title,
-        modifier = modifier,
-        description = R.string.conversation_action_unavailable_description,
-        testTag = "conversation_unavailable_action_card",
+    ChatCardSummary(
+        title = stringResource(R.string.conversation_action_unavailable_title),
+        modifier = modifier.conversationFrame().testTag("conversation_unavailable_action_card"),
+        subtitle = null,
+        status = stringResource(R.string.conversation_action_unavailable_description),
         icon = UiR.drawable.okou_ic_circle_alert,
+        showsDisclosure = false,
     )
 }
 
 @Composable
 fun ConversationActionWithoutModel(modifier: Modifier) {
     if (LocalConversationCardModelsPending.current) {
-        ConversationActionCard(title = null, modifier = modifier) {
+        ConversationActionCard(
+            title = null,
+            modifier = modifier.height(ChatCardDefaults.summaryHeight()),
+        ) {
             ConversationActionSkeleton(Unit, "conversation-action-model-skeleton")
         }
     } else {

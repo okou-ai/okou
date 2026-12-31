@@ -242,6 +242,7 @@ abstract class MailReviewPanelFixture {
                     if (fixture.showConversation) {
                         MailReviewCard(
                             review = Link.Single(firstMailId),
+                            modifier = Modifier.testTag("single-review-frame"),
                             model = fixture.model,
                             canOpen = true,
                             onOpen = { openReview(Link.Single(firstMailId), "card-single") },

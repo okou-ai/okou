@@ -87,6 +87,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -182,6 +183,7 @@ fun OkouOutlinedSelectionField(
     enabled: Boolean = true,
     icon: Int = R.drawable.okou_ic_expand_more,
     isError: Boolean = false,
+    singleLine: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -224,7 +226,13 @@ fun OkouOutlinedSelectionField(
                     },
                 contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
             ) {
-                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    value,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.size(8.dp))
                 Icon(
                     painterResource(icon),

@@ -232,7 +232,6 @@ internal fun AssistantRecoveryPanel(
             }
         }
         if (data != null) {
-            RecoveryInformation(data)
             val showInlineActions = data.classification.canContinue && showActions
             val inlineProgressButtonShown =
                 showInlineActions &&
@@ -346,6 +345,7 @@ internal fun AssistantRecoveryPanel(
                         )
                     }
                 }
+            RecoveryInformation(data)
         }
     }
 }

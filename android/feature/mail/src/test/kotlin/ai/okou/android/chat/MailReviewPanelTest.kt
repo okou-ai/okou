@@ -17,6 +17,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     fun batchCardOffersOneReviewActionUntilSendingStarts() =
         withMailFixture(configure = { it.includeUnavailable = false }) { fixture ->
             waitDisplayed(campaignCard and hasText("Review 2 drafts"))
+            val size = node(campaignCard).getUnclippedBoundsInRoot()
             node(campaignCard and hasText("0 of 2 sent")).assertDoesNotExist()
             onIdle {
                 assertTrue(fixture.batchReviewStreams.isEmpty())
@@ -24,6 +25,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 fixture.resync()
             }
             waitDisplayed(campaignCard and hasText("1 of 2 sent"))
+            assertEquals(size, node(campaignCard).getUnclippedBoundsInRoot())
             node(campaignCard and hasText("Review 2 drafts")).assertDoesNotExist()
             node(campaignCard).performClick()
             waitText("Quarterly follow-up")
@@ -139,6 +141,35 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun gmailReadRetryKeepsItsFrameAndDoesNotSend() {
+        withMailFixture(
+            standalone = true,
+            readFailure =
+                httpError(
+                    409,
+                    "GMAIL_DRAFT_READ_TIMEOUT",
+                    message = "Gmail took too long to respond.",
+                ),
+        ) { fixture ->
+            val retry = hasTestTag("mail-review-timeout-retry")
+            waitDisplayed(retry)
+            val frame = compose.onNodeWithTag("single-review-frame")
+            val size = frame.getUnclippedBoundsInRoot()
+            onIdle { fixture.readFailure = null }
+            node(retry).performClick()
+            waitDisplayed(mailCard and hasText(mailDraft().subject))
+            node(retry).assertDoesNotExist()
+            assertEquals(size, frame.getUnclippedBoundsInRoot())
+            assertPanelClosed()
+            onIdle {
+                assertTrue(fixture.sends.isEmpty())
+                assertEquals(0, fixture.deletes)
+            }
+        }
+    }
+
+    @Test
     fun unavailableSingleDraftCardHasNoActionAndCcBccDraftShowsBothRecipients() {
         val draft =
             mailDraft()
@@ -151,9 +182,12 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             waitText("Cc cc@example.com · Bcc bcc@example.com +1")
             val card = compose.onNodeWithTag("mail-review-card")
             card.assertHasClickAction()
+            val size = card.getUnclippedBoundsInRoot()
             onIdle { fixture.makeFirstBatchMemberUnavailable() }
             waitText("Email draft unavailable")
             card.assertHasNoClickAction()
+            assertEquals(size, card.getUnclippedBoundsInRoot())
+            assertTextNotShown("Cc cc@example.com · Bcc bcc@example.com +1")
             assertPanelClosed()
         }
     }

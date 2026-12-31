@@ -75,7 +75,7 @@ internal fun ExternalConversationCard(
             val service = LocalConversationActionCards.current?.approvals
             if (service != null)
                 ApprovalCard(action, service, modifier, links, cardFocusKey, inlineText)
-            else ConversationActionWithoutModel(modifier)
+            else ConversationActionWithoutModel(modifier.conversationRequestSize())
         }
         is FinancialAction -> action.Content(messageBlock, modifier)
         is ExternalConversationActionBlock.BrowserSession ->

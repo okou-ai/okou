@@ -3,12 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.connectors.ConnectorService
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
@@ -46,11 +51,14 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
                     rememberConversationInteraction(thread, 0, null) { activeThread == thread }
                 val host = remember(source) { ApprovalReviewHost(source, SnackbarHostState()) }
                 CompositionLocalProvider(LocalApprovalReviewHost provides host) {
-                    ActionCardMarkdown(
-                        "/actions/$id",
-                        ConversationActionContext(thread),
-                        links = actions,
-                    )
+                    Column {
+                        ActionCardMarkdown(
+                            "/actions/$id",
+                            ConversationActionContext(thread),
+                            links = actions,
+                        )
+                        Spacer(Modifier.size(8.dp).testTag("after-request"))
+                    }
                 }
             },
         ) {
@@ -66,6 +74,35 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         render(transport, actions)
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
+    }
+
+    private val quickReset =
+        view("subscription.reset", """[{"id":"approve"},{"id":"deny"}]""")
+            .replace(""""reviewRequired":true""", """"reviewRequired":false""")
+
+    @Test
+    fun inlineResetAndReceiptLeaveTheNextMessageInPlace() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(quickReset, view("subscription.reset", "[]", "completed"))
+            render(transport)
+            val next = compose.onNodeWithTag("after-request")
+            val before = next.getUnclippedBoundsInRoot().top
+            compose.onNodeWithText("Use 1 reset credit").performClick()
+            compose.waitForCardText("Completed")
+            assertEquals(before, next.getUnclippedBoundsInRoot().top)
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
+    fun truncatedScopeRequiresReviewBeforeApproval() = withMockApiTransport { server, transport ->
+        val scope = "Check before continuing".repeat(12)
+        server.enqueueJson(quickReset.replace("Check before continuing", scope))
+        render(transport)
+        compose.onNodeWithText("Use 1 reset credit").assertDoesNotExist()
+        compose.onNodeWithTag("chat-action-card").performClick()
+        compose.waitForCardText("Only this account")
+        compose.onNodeWithText("Use 1 reset credit").assertIsEnabled()
+        assertEquals(1, server.requestCount)
     }
 
     private val grouped =
