@@ -241,7 +241,6 @@ export default [
       "src/**/*.test.{ts,tsx}",
       "src/**/*.spec.{ts,tsx}",
       "src/**/test-context.{ts,tsx}",
-      "src/signals/fetch.ts",
     ],
     rules: {
       "okou/no-abort-signal-in-object-params": "error",
