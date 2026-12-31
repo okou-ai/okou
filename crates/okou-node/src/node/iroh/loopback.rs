@@ -481,8 +481,7 @@ mod tests {
                 ws.send(Message::text(request.to_string())).await.unwrap();
             } else {
                 // The browser is still waiting for the API to issue a ticket.
-                tokio::time::pause();
-                tokio::time::advance(HANDSHAKE).await;
+                raw_http_test_support::clock::advance_timer_phase(HANDSHAKE).await;
             }
             ws.next().await.unwrap().unwrap()
         };
