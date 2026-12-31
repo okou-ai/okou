@@ -424,14 +424,7 @@ impl Backend for Native<'_> {
 
     async fn search(self, path: String, query: String, limit: usize) -> Result<Value> {
         let root = resolve(&self.ctx.directories, &path)?;
-        // Stat can succeed after directory read access is revoked. Check the
-        // same access as list before serving even a warm search, without walking it.
-        tokio::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY)
-            .open(&root)
-            .await?;
-        let result = self.ctx.fs_index.search(&root, &query, limit).await;
+        let result = self.ctx.fs_index.search(&root, &query, limit).await?;
         serde_json::to_value(result).map_err(|err| Error::Internal(err.to_string()))
     }
 
@@ -1405,6 +1398,14 @@ mod tests {
 
         upload("~/a/.gitignore", b"note\n").await;
         assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
+
+        // A deployment can switch the workspace link between two releases.
+        fs::create_dir_all(home.join("next/sub")).unwrap();
+        std::os::unix::fs::symlink(home.join("next"), home.join("switch")).unwrap();
+        fs::rename(home.join("switch"), home.join("alias")).unwrap();
+        upload("~/next/sub/new-note", b"").await;
+        assert_eq!(search("~/alias/sub").await[0]["path"], "new-note");
+
         upload("~/b/another-note", b"").await;
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
 

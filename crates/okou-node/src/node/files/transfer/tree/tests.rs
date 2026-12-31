@@ -136,6 +136,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             .index
             .search(&path, "fresh", 10)
             .await
+            .unwrap()
             .items
             .is_empty()
     );
@@ -152,7 +153,16 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "committed"
         );
-        assert_eq!(caches.index.search(&path, "fresh", 10).await.items.len(), 1);
+        assert_eq!(
+            caches
+                .index
+                .search(&path, "fresh", 10)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
         send_entries(&mut peer, &vec![file("old"), json!("leave")]).await;
         let _: Value = frame::read_json(&mut peer).await.unwrap();
         peer.write_all(b"two").await.unwrap();
@@ -472,6 +482,7 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
             .index
             .search(path, "fresh", 10)
             .await
+            .unwrap()
             .items
             .is_empty()
     );
@@ -489,7 +500,16 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
         assert_eq!(reply["failed"]["partial"], true);
         assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
         assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
-        assert_eq!(caches.index.search(path, "fresh", 10).await.items.len(), 1);
+        assert_eq!(
+            caches
+                .index
+                .search(path, "fresh", 10)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
     };
     let dest = Target::pin(path.to_owned()).await.unwrap();
     let (result, ()) = tokio::join!(

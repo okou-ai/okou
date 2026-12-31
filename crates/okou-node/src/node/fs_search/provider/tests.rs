@@ -38,7 +38,8 @@ async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
     }
     let native = Arc::new(WorkspaceFileIndex::default())
         .search(root, "", 10)
-        .await;
+        .await
+        .unwrap();
     assert_eq!(paths(&native), ["note"]);
     assert!(native.truncated);
     let provider = ProviderIndex::new(2)
@@ -143,7 +144,11 @@ async fn provider_matches_native_walk_and_ranking_across_queries() {
                 || Ok(()),
             )
             .unwrap();
-        assert_eq!(actual, native.search(root, query, limit).await, "{query}");
+        assert_eq!(
+            actual,
+            native.search(root, query, limit).await.unwrap(),
+            "{query}"
+        );
         if query.is_empty() {
             assert_eq!(
                 paths(&actual),

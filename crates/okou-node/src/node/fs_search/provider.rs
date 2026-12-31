@@ -156,7 +156,7 @@ impl ProviderIndex {
                 cache.invalidate();
                 *revision = scope.revision;
             }
-            cache.lookup(root, Instant::now(), None)
+            cache.lookup(root, None, Instant::now(), None)
         };
         let (snapshot, publish) = match lookup {
             Lookup::Hit(snapshot) => (snapshot, None),

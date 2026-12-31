@@ -6,7 +6,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
 use std::ffi::OsString;
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use tokio::sync::Mutex;
 use walkdir::WalkDir;
 
@@ -74,12 +74,18 @@ impl WorkspaceFileIndex {
         });
     }
 
-    pub async fn search(self: &Arc<Self>, root: &Path, query: &str, limit: usize) -> SearchResult {
-        // Use the same path that passed the workspace access check. Lexically
-        // folding a parent component in HOME can cross a directory link.
+    pub async fn search(
+        self: &Arc<Self>,
+        root: &Path,
+        query: &str,
+        limit: usize,
+    ) -> io::Result<SearchResult> {
+        let path = root.to_owned();
+        let directory = tokio::task::spawn_blocking(move || open_workspace(&path)).await??;
         let limit = limit.clamp(1, 100);
         let lookup = self.cache.lock().await.lookup(
             root,
+            Some(directory),
             Instant::now(),
             Some(&mut |scan_id| {
                 let index = self.clone();
@@ -93,13 +99,13 @@ impl WorkspaceFileIndex {
             Lookup::Hit(snapshot) => snapshot,
             Lookup::Miss(scan_id) => self.rebuild(root, scan_id).await,
         };
-        rank(
+        Ok(rank(
             &snapshot.items,
             snapshot.truncated,
             query,
             limit,
             &HashMap::new(),
-        )
+        ))
     }
 
     async fn rebuild(&self, root: &Path, scan_id: u64) -> Arc<Snapshot> {
@@ -110,6 +116,17 @@ impl WorkspaceFileIndex {
             .publish(root, scan_id, snapshot.clone());
         snapshot
     }
+}
+
+// Opening the directory checks live read access even on a hit. Use the same
+// descriptor to detect a retargeted workspace link without walking the path again.
+fn open_workspace(root: &Path) -> io::Result<(u64, u64)> {
+    let meta = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY)
+        .open(root)?
+        .metadata()?;
+    Ok((meta.dev(), meta.ino()))
 }
 
 async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
@@ -226,8 +243,6 @@ fn rule_type(path: &Path, deps: &mut Dependencies) -> io::Result<Option<FileType
 }
 
 fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleError> {
-    use std::os::unix::fs::OpenOptionsExt;
-
     if kind.is_dir() {
         return Err(RuleError::Unreadable);
     }
@@ -412,24 +427,30 @@ mod tests {
         std::fs::write(root.join("old.txt"), "").unwrap();
 
         // Pause the first real scan at the publication boundary.
-        let Lookup::Miss(first) = index.cache.lock().await.lookup(root, Instant::now(), None)
+        let directory = open_workspace(root).unwrap();
+        let Lookup::Miss(first) =
+            index
+                .cache
+                .lock()
+                .await
+                .lookup(root, Some(directory), Instant::now(), None)
         else {
             panic!("expected a cold workspace");
         };
         let old = scan(root, index.max_files).await;
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        let newer = index.search(root, "", 10).await;
+        let newer = index.search(root, "", 10).await.unwrap();
         assert_eq!(newer.items, [item("new.txt", "file")]);
 
         index.cache.lock().await.publish(root, first, old);
         // A cold rescan would see this additional file.
         std::fs::write(root.join("later.txt"), "").unwrap();
-        assert_eq!(index.search(root, "", 10).await, newer);
+        assert_eq!(index.search(root, "", 10).await.unwrap(), newer);
     }
 
     async fn begin_refresh(index: &Arc<WorkspaceFileIndex>, root: &Path) -> u64 {
         std::fs::write(root.join("old.txt"), "").unwrap();
-        index.search(root, "", 10).await;
+        index.search(root, "", 10).await.unwrap();
         // Keep the entry stale for subsequent real searches as well.
         let mut cache = index.cache.lock().await;
         let entry = cache.entries.get_mut(root).unwrap();
@@ -437,7 +458,13 @@ mod tests {
             .unwrap()
             .built_at -= STALE_AFTER + Duration::from_secs(1);
         let mut refresh = None;
-        cache.lookup(root, Instant::now(), Some(&mut |id| refresh = Some(id)));
+        let directory = entry.directory;
+        cache.lookup(
+            root,
+            directory,
+            Instant::now(),
+            Some(&mut |id| refresh = Some(id)),
+        );
         refresh.expect("expected a background refresh")
     }
 
@@ -468,7 +495,7 @@ mod tests {
         commit_upload(&index, other.path(), "upload", "").await;
         index.cache.lock().await.publish(root, refresh, fresh);
         assert_eq!(
-            index.search(root, "", 10).await.items,
+            index.search(root, "", 10).await.unwrap().items,
             [item("new.txt", "file")]
         );
     }
@@ -488,7 +515,7 @@ mod tests {
         commit_upload(&index, &sub, ".ignore", "note").await;
         index.cache.lock().await.publish(root, refresh, old);
         assert_eq!(
-            index.search(root, "", 10).await.items,
+            index.search(root, "", 10).await.unwrap().items,
             [item("old.txt", "file")]
         );
     }
@@ -503,16 +530,39 @@ mod tests {
         let old = scan(root, index.max_files).await;
         std::fs::write(other.path().join("other.txt"), "").unwrap();
         assert_eq!(
-            index.search(other.path(), "", 10).await.items,
+            index.search(other.path(), "", 10).await.unwrap().items,
             [item("other.txt", "file")]
         );
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        let newer = index.search(root, "", 10).await;
+        let newer = index.search(root, "", 10).await.unwrap();
         assert_eq!(newer.items, [item("new.txt", "file")]);
 
         index.cache.lock().await.publish(root, first, old);
         std::fs::write(root.join("later.txt"), "").unwrap();
-        assert_eq!(index.search(root, "", 10).await, newer);
+        assert_eq!(index.search(root, "", 10).await.unwrap(), newer);
+    }
+
+    #[tokio::test]
+    async fn replacing_a_workspace_reuses_its_slot_and_rejects_the_old_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::new(10, 2));
+        let warm = index.search(other.path(), "", 10).await.unwrap();
+        let refresh = begin_refresh(&index, &root).await;
+        let old = scan(&root, index.max_files).await;
+
+        // The older independent entry would see this file if it lost its slot.
+        std::fs::write(other.path().join("later.txt"), "").unwrap();
+        std::fs::rename(&root, dir.path().join("old")).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("new.txt"), "").unwrap();
+        let current = index.search(&root, "", 10).await.unwrap();
+        assert_eq!(current.items, [item("new.txt", "file")]);
+        index.cache.lock().await.publish(&root, refresh, old);
+        assert_eq!(index.search(&root, "", 10).await.unwrap(), current);
+        assert_eq!(index.search(other.path(), "", 10).await.unwrap(), warm);
     }
 
     #[tokio::test]
@@ -523,11 +573,11 @@ mod tests {
         let index = Arc::new(WorkspaceFileIndex::default());
         let refresh = begin_refresh(&index, root).await;
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        index.search(other.path(), "", 10).await;
+        index.search(other.path(), "", 10).await.unwrap();
         index.rebuild(root, refresh).await;
         std::fs::write(root.join("later.txt"), "").unwrap();
         assert_eq!(
-            index.search(root, "", 10).await.items,
+            index.search(root, "", 10).await.unwrap().items,
             [item("new.txt", "file")]
         );
     }
@@ -595,7 +645,7 @@ mod tests {
         )
         .unwrap();
         let index = Arc::new(WorkspaceFileIndex::new(100, 5));
-        let result = index.search(dir.path(), "", 100).await;
+        let result = index.search(dir.path(), "", 100).await.unwrap();
         assert!(result.truncated);
         assert_eq!(
             result.items,
@@ -606,7 +656,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            index.search(dir.path(), "中测", 10).await.items,
+            index.search(dir.path(), "中测", 10).await.unwrap().items,
             vec![item("中文测试.md", "file")]
         );
     }
@@ -619,7 +669,10 @@ mod tests {
         std::fs::write(actual.join("note"), "").unwrap();
         std::os::unix::fs::symlink(actual.join("nested"), dir.path().join("link")).unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let result = index.search(&dir.path().join("link/.."), "note", 10).await;
+        let result = index
+            .search(&dir.path().join("link/.."), "note", 10)
+            .await
+            .unwrap();
         assert_eq!(result.items, [item("note", "file")]);
     }
 
@@ -637,7 +690,7 @@ mod tests {
         for (name, target, expected) in [("root", &project, "src/note"), ("nested", &src, "note")] {
             let link = dir.path().join(name);
             symlink(target, &link).unwrap();
-            let result = index.search(&link, "note", 10).await;
+            let result = index.search(&link, "note", 10).await.unwrap();
             assert_eq!(result.items, [item(expected, "file")]);
             assert!(result.truncated, "{name}: {result:?}");
         }
@@ -645,7 +698,7 @@ mod tests {
         std::fs::create_dir(&clean).unwrap();
         let link = project.join("outside");
         symlink(clean, &link).unwrap();
-        assert!(!index.search(&link, "", 10).await.truncated);
+        assert!(!index.search(&link, "", 10).await.unwrap().truncated);
     }
 
     #[test]
@@ -810,7 +863,7 @@ mod tests {
         for (rules, partial) in [(b"*.log\n".as_slice(), false), (b"\xff\n*.log\n", true)] {
             fs::write(&exclude, rules).unwrap();
             let index = Arc::new(WorkspaceFileIndex::default());
-            let result = index.search(&src, "", 10).await;
+            let result = index.search(&src, "", 10).await.unwrap();
             assert_eq!(result.items, [item("note", "file")]);
             assert_eq!(result.truncated, partial);
         }
@@ -821,7 +874,7 @@ mod tests {
             fs::remove_file(&path).unwrap();
             symlink(&socket, &path).unwrap();
             let index = Arc::new(WorkspaceFileIndex::default());
-            let result = index.search(&project, "", 10).await;
+            let result = index.search(&project, "", 10).await.unwrap();
             assert!(
                 result.items.is_empty() && result.truncated,
                 "{path:?}: {result:?}"
@@ -846,11 +899,11 @@ mod tests {
         let _listener = UnixListener::bind(&socket).unwrap();
         symlink(&socket, project.join(".gitignore")).unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let result = index.search(root, "", 10).await;
+        let result = index.search(root, "", 10).await.unwrap();
         assert_eq!(result.items, [item("visible", "file")]);
         assert!(result.truncated);
         for workspace in [&project, &src] {
-            let result = index.search(workspace, "", 10).await;
+            let result = index.search(workspace, "", 10).await.unwrap();
             assert!(result.items.is_empty() && result.truncated, "{result:?}");
         }
     }
@@ -866,11 +919,11 @@ mod tests {
 
         std::fs::write(root.join(".ignore"), b"\xff\nsecond\n").unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let result = index.search(root, "", 10).await;
+        let result = index.search(root, "", 10).await.unwrap();
         assert_eq!(result.items, [item("first", "file")]);
         assert!(result.truncated);
         std::fs::remove_file(root.join(".ignore")).unwrap();
-        let cached = index.search(root, "second", 1).await;
+        let cached = index.search(root, "second", 1).await.unwrap();
         assert!(cached.items.is_empty() && cached.truncated);
     }
 

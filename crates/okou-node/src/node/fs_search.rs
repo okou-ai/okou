@@ -63,6 +63,9 @@ impl Snapshot {
 }
 
 struct Entry {
+    // A native path can point at a new directory between requests. Providers
+    // validate the selection revision instead.
+    directory: Option<(u64, u64)>,
     snapshot: Option<Arc<Snapshot>>,
     last_accessed: Instant,
     // Starts at admission and advances on publication or refresh ownership.
@@ -93,11 +96,14 @@ impl Cache {
     fn lookup(
         &mut self,
         root: &Path,
+        directory: Option<(u64, u64)>,
         now: Instant,
         refresh: Option<&mut dyn FnMut(u64)>,
     ) -> Lookup {
         self.sequence += 1;
-        if let Some(entry) = self.entries.get_mut(root) {
+        if let Some(entry) = self.entries.get_mut(root)
+            && entry.directory == directory
+        {
             entry.last_accessed = now;
             let Some(snapshot) = &entry.snapshot else {
                 // Overlapping cold scans can each answer their own request.
@@ -119,6 +125,7 @@ impl Cache {
 
         // Reserve before scanning so eviction also invalidates in-flight work.
         if self.entries.len() >= self.max_cached
+            && !self.entries.contains_key(root)
             && let Some(victim) = self
                 .entries
                 .iter()
@@ -130,6 +137,7 @@ impl Cache {
         self.entries.insert(
             root.to_path_buf(),
             Entry {
+                directory,
                 snapshot: None,
                 last_accessed: now,
                 min_scan: self.sequence,
