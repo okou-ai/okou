@@ -89,7 +89,11 @@ fun ConversationRequestCard(
                 trailing = {
                     if (onOpen != null)
                         ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
-                    else Spacer(Modifier.width(OkouIconSize.inline + OkouSpace.two))
+                    else
+                        Spacer(
+                            Modifier.padding(start = ChatCardDefaults.trailingIconInset)
+                                .width(OkouIconSize.inline),
+                        )
                 },
             ) {
                 if (loading != null) loading()

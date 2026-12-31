@@ -69,6 +69,7 @@ object ChatCardDefaults {
     val glyphGap = OkouSpace.ten
     val detailGap = OkouSpace.two
     val trailingGap = OkouSpace.md
+    val trailingIconInset = trailingGap - glyphGap
 
     /** iOS `ChatActionCard`: actions beside the information from 608 dp of content width. */
     val wideContentWidth = 608.dp
@@ -97,13 +98,14 @@ object ChatCardDefaults {
     fun summaryHeight(): Dp =
         with(LocalDensity.current) {
             // Round each line up independently, as Compose does for its paragraph bounds.
-            fun line(style: TextStyle) = ceil(messageLineHeight(style).toPx()).toDp()
+            fun line(style: TextStyle) = ceil(messageLineHeight(style).toPx()).toInt()
             maxOf(
                 OkouControl.minimumTarget,
-                OkouSpace.md * 2 +
-                    line(titleStyle()) +
-                    detailGap +
-                    line(detailStyle()) * detailLines(),
+                (OkouSpace.md.roundToPx() * 2 +
+                        line(titleStyle()) +
+                        detailGap.roundToPx() +
+                        line(detailStyle()) * detailLines())
+                    .toDp(),
             )
         }
 
@@ -112,7 +114,9 @@ object ChatCardDefaults {
         with(LocalDensity.current) {
             maxOf(
                 OkouControl.minimumTarget,
-                messageLineHeight(detailStyle()) + OkouSpace.sm * 2,
+                (ceil(messageLineHeight(detailStyle()).toPx()).toInt() +
+                        OkouSpace.sm.roundToPx() * 2)
+                    .toDp(),
             )
         }
 

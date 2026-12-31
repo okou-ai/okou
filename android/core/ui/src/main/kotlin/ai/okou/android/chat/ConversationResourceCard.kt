@@ -134,7 +134,7 @@ fun ConversationResourceCardTitle(text: String) {
 @Composable
 fun ConversationResourceCardTrailingIcon(@DrawableRes icon: Int, size: Dp = OkouIconSize.inline) {
     OkouRowChevron(
-        Modifier.padding(start = ChatCardDefaults.trailingGap - ChatCardDefaults.glyphGap)
+        Modifier.padding(start = ChatCardDefaults.trailingIconInset)
             .size(size)
             .testTag("resource-card-trailing-icon"),
         icon = icon,

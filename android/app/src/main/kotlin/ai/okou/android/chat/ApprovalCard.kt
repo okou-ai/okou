@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,8 +72,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -237,7 +236,7 @@ private fun ApprovalCardContent(
         val quick =
             canQuickApprove &&
                 quickApprovalFits(
-                    maxWidth,
+                    constraints.maxWidth,
                     title,
                     description,
                     details,
@@ -402,7 +401,7 @@ private fun ApprovalCardContent(
 /** Never put a one-tap decision below an ellipsis or a clipped duration. */
 @Composable
 private fun quickApprovalFits(
-    width: Dp,
+    widthPx: Int,
     title: String,
     description: String,
     details: String,
@@ -411,12 +410,15 @@ private fun quickApprovalFits(
 ): Boolean {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val available = width - OkouSpace.lg * 2
+    // The header rounds each inset, icon and Row gap separately, including the chevron inset.
+    val available = widthPx - with(density) { OkouSpace.lg.roundToPx() * 2 }
     val textWidth =
-        available -
-            OkouIconSize.inline * 2 -
-            ChatCardDefaults.glyphGap -
-            ChatCardDefaults.trailingGap
+        with(density) {
+            available -
+                OkouIconSize.inline.roundToPx() * 2 -
+                ChatCardDefaults.glyphGap.roundToPx() * 2 -
+                ChatCardDefaults.trailingIconInset.roundToPx()
+        }
     val buttonStyle = ChatCardDefaults.detailStyle().copy(fontWeight = FontWeight.Medium)
     fun fits(text: String, style: TextStyle, lines: Int): Boolean {
         // Match the actual summary. A single ellipsized line can still fit its layout bounds.
@@ -426,21 +428,18 @@ private fun quickApprovalFits(
                 style,
                 maxLines = lines,
                 overflow = TextOverflow.Ellipsis,
-                constraints =
-                    Constraints(
-                        maxWidth = with(density) { textWidth.roundToPx().coerceAtLeast(0) },
-                    ),
+                constraints = Constraints(maxWidth = textWidth.coerceAtLeast(0)),
             )
         return !layout.hasVisualOverflow && !layout.isLineEllipsized(layout.lineCount - 1)
     }
-    fun buttonWidth(text: String): Dp =
+    fun buttonWidth(text: String): Int =
         with(density) {
             maxOf(
-                OkouControl.minimumTarget,
-                measurer.measure(text, buttonStyle).size.width.toDp() + OkouSpace.md * 2,
+                ButtonDefaults.MinWidth.roundToPx(),
+                measurer.measure(text, buttonStyle).size.width + OkouSpace.md.roundToPx() * 2,
             )
         }
-    val menu = if (durationMenu) OkouControl.minimumTarget else 0.dp
+    val menu = if (durationMenu) with(density) { OkouControl.minimumTarget.roundToPx() } else 0
     return fits(title, ChatCardDefaults.titleStyle(), 1) &&
         fits(description, ChatCardDefaults.detailStyle(), ChatCardDefaults.detailLines()) &&
         buttonWidth(details) + buttonWidth(allow) + menu <= available

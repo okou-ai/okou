@@ -6,6 +6,7 @@ import ai.okou.android.connectors.ConnectorService
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
@@ -111,6 +113,43 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         compose.onApprovalText("Use 1 reset credit").assertIsEnabled()
         assertEquals(1, server.requestCount)
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-440dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onePixelOfTruncationRequiresReviewAtFractionalDensity() =
+        withMockApiTransport { server, transport ->
+            val scope = "Check the account before use"
+            server.enqueueJson(quickReset.replace("Check before continuing", scope))
+            val width = mutableStateOf(320.dp)
+            val action = ExternalConversationActionBlock.Approval("/actions/$id", id, thread)
+            val service = ApprovalService(transport) { error("Unexpected verification") }
+            compose.renderConversationCard(
+                content = {
+                    ApprovalCard(action, service, Modifier.width(width.value), null, "card") {}
+                },
+            ) {
+                ConversationActionCardStores()
+            }
+            compose.waitForCardText("Use 1 reset credit")
+            val summary = compose.onNodeWithText(scope, useUnmergedTree = true)
+            val full = summary.textLayoutResult()
+            assertFalse(full.isLineEllipsized(0))
+
+            // Use the rendered line and its actual constraints, independent of the card's fit
+            // check.
+            val lineWidth = ceil(full.getLineRight(0)).toInt()
+            with(full.layoutInput.density) {
+                val unused = full.layoutInput.constraints.maxWidth - lineWidth
+                width.value = (width.value.roundToPx() - unused - 1).toDp()
+            }
+
+            assertTrue(summary.textLayoutResult().isLineEllipsized(0))
+            compose.onNodeWithText("Use 1 reset credit").assertDoesNotExist()
+            compose.onNodeWithTag("chat-action-card").performClick()
+            compose.onApprovalText("Use 1 reset credit").assertIsEnabled()
+            assertEquals(1, server.requestCount)
+        }
 
     private val grouped =
         view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
