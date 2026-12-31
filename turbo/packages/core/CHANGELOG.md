@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1074.0](https://github.com/okou-ai/okou/compare/core-v8.1073.0...core-v8.1074.0) (2026-12-31)
+
+
+### Features
+
+* **app:** enable the campaign category in create by default ([#61719](https://github.com/okou-ai/okou/issues/61719)) ([0170896](https://github.com/okou-ai/okou/commit/0170896273a2615a03731757da2aefe902f86a82))
+* rank local artifact mentions by chat, project and recent edits ([#61708](https://github.com/okou-ai/okou/issues/61708)) ([3ad9622](https://github.com/okou-ai/okou/commit/3ad96220b33e4d2f3808f65b5607941ecc7f6606))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.1
+
 ## [8.1073.0](https://github.com/okou-ai/okou/compare/core-v8.1072.0...core-v8.1073.0) (2026-12-31)
 
 
