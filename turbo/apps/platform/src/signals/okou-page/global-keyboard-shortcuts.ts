@@ -7,6 +7,7 @@ import {
 } from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
+  type SidebarNavigationDirection,
   sidebarSections,
   desktopWorkspaceMode$,
 } from "./workspace-sidebar-mode.ts";
@@ -69,6 +70,42 @@ function sessionOwnsKeyboard(event: KeyboardEvent) {
   );
 }
 
+const moveSidebarSelection$ = command(
+  async (
+    { get, set },
+    direction: SidebarNavigationDirection,
+    signal: AbortSignal,
+  ) => {
+    const section = get(sidebarNavigationTarget$);
+    if (!section) {
+      return;
+    }
+    if (
+      get(desktopWorkspaceMode$) &&
+      get(storedChatListHidden$) &&
+      !get(sidebarDrawerOpen$)
+    ) {
+      set(showChatSidebar$, signal);
+      await waitForBrowserPaint(signal);
+      signal.throwIfAborted();
+      if (get(sidebarNavigationTarget$) !== section) {
+        return;
+      }
+    }
+    switch (section) {
+      case "chats": {
+        return set(get(chatListBindings$).navigate$, direction, signal);
+      }
+      case "devices": {
+        return set(selectAdjacentDevice$, direction);
+      }
+      case "artifacts": {
+        return set(selectAdjacentArtifact$, direction);
+      }
+    }
+  },
+);
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
@@ -89,35 +126,9 @@ export const setupChatListShortcut$ = command(
               !document.querySelector('[role="menu"][data-open]')))
         );
       },
-      run: async (event) => {
-        const section = get(sidebarNavigationTarget$);
-        if (!section) {
-          return;
-        }
-        if (
-          get(desktopWorkspaceMode$) &&
-          get(storedChatListHidden$) &&
-          !get(sidebarDrawerOpen$)
-        ) {
-          set(showChatSidebar$, signal);
-          await waitForBrowserPaint(signal);
-          signal.throwIfAborted();
-          if (get(sidebarNavigationTarget$) !== section) {
-            return;
-          }
-        }
+      run: (event) => {
         const direction = event.key === "ArrowUp" ? "prev" : "next";
-        switch (section) {
-          case "chats": {
-            return set(get(chatListBindings$).navigate$, direction, signal);
-          }
-          case "devices": {
-            return set(selectAdjacentDevice$, direction);
-          }
-          case "artifacts": {
-            return set(selectAdjacentArtifact$, direction);
-          }
-        }
+        return set(moveSidebarSelection$, direction, signal);
       },
     };
     const sectionBindings: GlobalShortcutBindings = {};
