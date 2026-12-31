@@ -1,49 +1,96 @@
 import { uploadsContract } from "@okouai/api-contracts/client/uploads";
+import {
+  MAX_TOTAL_AUDIO_BYTES,
+  MAX_VOICE_CLIPS,
+} from "@okouai/api-contracts/contracts/voice-clips";
 import type { ApiClientFactory } from "../api-client.ts";
+import {
+  readVoiceDraftChunks,
+  type VoiceDraftRecordingRecord,
+} from "../external/voice-draft-store.ts";
 import { createDeferredPromise, detach, Reason } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
-import { isNetworkRequestError } from "../../lib/network-error.ts";
+import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "./voice-draft-pcm.ts";
 
 const batchSize = 250; // Five seconds of 20 ms packets.
+const packetsPerSecond = 50;
+const opus = Object.freeze({
+  codec: "opus",
+  sampleRate: VOICE_DRAFT_PCM_SAMPLE_RATE,
+  numberOfChannels: 1,
+  bitrate: 32_000,
+  bitrateMode: "constant",
+  opus: { frameDuration: 1_000_000 / packetsPerSecond },
+} satisfies AudioEncoderConfig);
 
-// A single outstanding PATCH owns the front of the queue. In particular,
-// don't drop a batch if its response was lost just before Send.
-function createPacketQueue(
-  recordingId: string,
-  createClient: ApiClientFactory,
-  signal: AbortSignal,
-) {
+// Each independent ten-minute clip fits the existing PATCH, Opus and R2
+// limits. At 32 kbps CBR each packet is 80 bytes. Reserve two more bytes
+// per packet for Ogg lacing and page headers, plus headers and a tail per clip.
+const clipSamples = 600 * VOICE_DRAFT_PCM_SAMPLE_RATE;
+const packetSamples = VOICE_DRAFT_PCM_SAMPLE_RATE / packetsPerSecond;
+const packetBytes = opus.bitrate / 8 / packetsPerSecond + 2;
+const clipOverheadBytes = 256;
+export const MAX_STREAM_SAMPLES = Math.min(
+  MAX_VOICE_CLIPS * clipSamples,
+  Math.floor(
+    (MAX_TOTAL_AUDIO_BYTES - MAX_VOICE_CLIPS * clipOverheadBytes) / packetBytes,
+  ) * packetSamples,
+);
+
+function createClip(createClient: ApiClientFactory, signal: AbortSignal) {
+  const recordingId = crypto.randomUUID();
   const client = createClient(uploadsContract);
   const packets: string[] = [];
   let offset = 0;
+  let samples = 0;
   let started = false;
-  let staging = true;
   let unavailable = false;
   let receipt: string | undefined;
-  let pending: Promise<void> | undefined;
+  const encoder = new AudioEncoder({
+    output(chunk) {
+      const bytes = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(bytes);
+      packets.push(btoa(String.fromCharCode(...bytes)));
+    },
+    error() {
+      unavailable = true;
+    },
+  });
+  encoder.configure(opus);
+  function close() {
+    signal.removeEventListener("abort", close);
+    if (encoder.state !== "closed") {
+      encoder.close();
+    }
+  }
+  signal.addEventListener("abort", close, { once: true });
 
-  async function append(owner: AbortSignal, samples?: number) {
+  async function append(owner: AbortSignal, final: boolean, sending: boolean) {
+    owner.throwIfAborted();
     const batch = packets.slice(0, batchSize);
     started = true;
     const response = await accept(
       client.voice({
-        body: { recordingId, offset, packets: batch, samples },
+        body: {
+          recordingId,
+          offset,
+          packets: batch,
+          samples: final ? samples : undefined,
+        },
         fetchOptions: { signal: owner },
       }),
       [200, 409, 503],
       owner,
-      { showErrorToast: !staging },
+      { showErrorToast: sending },
     );
     owner.throwIfAborted();
-    // The prefix expired or this deployment has no native R2 binding.
-    // The PCM draft is still complete and can use the ordinary upload.
     if (response.status !== 200) {
       unavailable = true;
       return;
     }
     if (
       response.body.offset !== offset + batch.length ||
-      (samples !== undefined && !response.body.fileId)
+      (final && !response.body.fileId)
     ) {
       throw new Error("Incomplete voice upload");
     }
@@ -52,50 +99,47 @@ function createPacketQueue(
     receipt = response.body.fileId;
   }
 
-  async function stage() {
-    while (staging && !unavailable && packets.length >= batchSize) {
-      await append(signal);
-    }
-    pending = undefined;
-  }
-
   return {
-    push(chunk: EncodedAudioChunk) {
-      if (signal.aborted || unavailable) {
-        return;
-      }
-      const bytes = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(bytes);
-      packets.push(btoa(String.fromCharCode(...bytes)));
-      if (!pending && staging && packets.length >= batchSize) {
-        const drain = createDeferredPromise<void>(
-          { rejection: "owner" },
-          signal,
-        );
-        pending = drain.promise;
-        drain.resolve(stage());
+    get samples() {
+      return samples;
+    },
+    get unavailable() {
+      return unavailable;
+    },
+    encode(data: Float32Array<ArrayBuffer>) {
+      const frame = new AudioData({
+        format: "f32",
+        sampleRate: opus.sampleRate,
+        numberOfChannels: 1,
+        numberOfFrames: data.length,
+        timestamp: Math.round((samples * 1_000_000) / opus.sampleRate),
+        data,
+      });
+      encoder.encode(frame);
+      frame.close();
+      samples += data.length;
+    },
+    async seal() {
+      if (encoder.state !== "closed") {
+        using _encoder = { [Symbol.dispose]: close };
+        await encoder.flush();
       }
     },
-    stopStaging() {
-      staging = false;
-    },
-    get pending() {
-      return pending;
-    },
-    async finish(samples: number, owner: AbortSignal) {
-      if (receipt) {
-        return receipt;
+    async stage(owner: AbortSignal, sending: boolean) {
+      // A sealed clip retains its last packet until explicit Send. Only the
+      // final PATCH can trim the encoder padding and publish a private file.
+      const minimum = encoder.state === "closed" ? batchSize + 1 : batchSize;
+      while (!unavailable && packets.length >= minimum) {
+        await append(owner, false, sending);
       }
-      while (!unavailable && packets.length > batchSize) {
-        await append(owner);
-      }
-      if (!unavailable && packets.length) {
-        await append(owner, samples);
+    },
+    async finish(owner: AbortSignal) {
+      if (!receipt && !unavailable) {
+        await append(owner, true, true);
       }
       return receipt;
     },
     discard(owner: AbortSignal) {
-      staging = false;
       if (!started || receipt) {
         return;
       }
@@ -118,9 +162,10 @@ function createPacketQueue(
   };
 }
 
-// PCM persistence owns recovery. Never block the microphone or IndexedDB
-// behind a network request.
+// A single reader owns encoding and PATCH order. While it waits on the
+// network, the microphone only advances a cursor in the durable PCM draft.
 export async function startVoiceUpload(
+  key: string,
   recordingId: string,
   createClient: ApiClientFactory,
   signal: AbortSignal,
@@ -128,89 +173,120 @@ export async function startVoiceUpload(
   if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
     return null;
   }
-  const opus: AudioEncoderConfig = {
-    codec: "opus",
-    sampleRate: 16_000,
-    numberOfChannels: 1,
-    bitrate: 32_000,
-    opus: { frameDuration: 20_000 },
-  };
   const support = await AudioEncoder.isConfigSupported(opus);
   signal.throwIfAborted();
   if (!support.supported) {
     return null;
   }
 
-  const queue = createPacketQueue(recordingId, createClient, signal);
-  let samples = 0;
-  let failed = false;
-  let closed = false;
-  const encoder = new AudioEncoder({
-    output: queue.push,
-    error() {
-      failed = true;
-    },
-  });
-  encoder.configure(opus);
-  function close() {
-    closed = true;
-    signal.removeEventListener("abort", abort);
-    if (encoder.state !== "closed") {
-      encoder.close();
+  let current = createClip(createClient, signal);
+  const clips = [current];
+  let next = 0;
+  let available = 0;
+  let staging = true;
+  let pending: Promise<void> | undefined;
+
+  async function encode(input: Float32Array<ArrayBuffer>, owner: AbortSignal) {
+    let first = 0;
+    while (first < input.length) {
+      if (current.samples === clipSamples) {
+        await current.seal();
+        owner.throwIfAborted();
+        signal.throwIfAborted();
+        current = createClip(createClient, signal);
+        clips.push(current);
+      }
+      const end = Math.min(input.length, first + clipSamples - current.samples);
+      current.encode(input.subarray(first, end));
+      first = end;
+    }
+    next++;
+  }
+
+  async function drain(owner: AbortSignal, sending: boolean) {
+    while (next < available && (staging || sending) && !current.unavailable) {
+      const chunks = await readVoiceDraftChunks(
+        key,
+        recordingId,
+        next,
+        available,
+      );
+      owner.throwIfAborted();
+      for (const chunk of chunks) {
+        if ((!staging && !sending) || current.unavailable) {
+          return;
+        }
+        await encode(new Float32Array(chunk), owner);
+        owner.throwIfAborted();
+        await current.stage(owner, sending);
+      }
     }
   }
-  function abort() {
-    failed = true;
-    close();
+
+  async function stage(input: Float32Array<ArrayBuffer>) {
+    if (next === available - 1) {
+      await encode(input, signal);
+    }
+    signal.throwIfAborted();
+    if (staging) {
+      await current.stage(signal, false);
+      await drain(signal, false);
+    }
+    pending = undefined;
   }
-  signal.addEventListener("abort", abort, { once: true });
 
   return {
     recordingId,
-    stopStaging: queue.stopStaging,
-    push(input: Float32Array, sampleCount: number) {
-      if (closed || failed || sampleCount <= samples) {
+    stopStaging() {
+      staging = false;
+    },
+    takePending() {
+      staging = false;
+      const task = pending;
+      pending = undefined;
+      return task;
+    },
+    push(input: Float32Array<ArrayBuffer>, chunkCount: number) {
+      available = chunkCount;
+      if (signal.aborted || pending || !staging || current.unavailable) {
         return;
       }
-      const data = input.slice(0, sampleCount - samples);
-      const frame = new AudioData({
-        format: "f32",
-        sampleRate: 16_000,
-        numberOfChannels: 1,
-        numberOfFrames: data.length,
-        timestamp: Math.round((samples * 1_000_000) / 16_000),
-        data,
-      });
-      encoder.encode(frame);
-      frame.close();
-      samples += data.length;
+      const task = createDeferredPromise<void>({ rejection: "owner" }, signal);
+      pending = task.promise;
+      task.resolve(stage(input));
     },
-    async finish(count: number, owner: AbortSignal) {
-      if (!closed && !failed) {
-        queue.stopStaging();
-        const [flushed, staged] = await Promise.allSettled([
-          encoder.flush(),
-          queue.pending,
-        ]);
-        close();
-        failed = failed || flushed.status === "rejected";
-        // Replay an unacknowledged batch on explicit Send only when the
-        // response was lost. A server rejection or cancellation must surface.
-        if (
-          staged.status === "rejected" &&
-          !isNetworkRequestError(staged.reason)
-        ) {
-          throw staged.reason;
-        }
-      }
+    async finish(recording: VoiceDraftRecordingRecord, owner: AbortSignal) {
+      staging = false;
+      available = recording.chunkCount;
+      await drain(owner, true);
       owner.throwIfAborted();
-      if (failed || count !== samples) {
-        close();
-        queue.discard(owner);
+      await current.seal();
+      owner.throwIfAborted();
+      if (
+        clips.some((clip) => {
+          return clip.unavailable;
+        }) ||
+        (clips.length - 1) * clipSamples + current.samples !==
+          recording.sampleCount
+      ) {
         return;
       }
-      return queue.finish(count, owner);
+      const ids: string[] = [];
+      for (const clip of clips) {
+        await clip.stage(owner, true);
+        const id = await clip.finish(owner);
+        if (!id) {
+          return;
+        }
+        ids.push(id);
+      }
+      return ids;
     },
-    discard: queue.discard,
+    discard(owner: AbortSignal) {
+      staging = false;
+      for (const clip of clips) {
+        clip.discard(owner);
+      }
+    },
   };
 }
