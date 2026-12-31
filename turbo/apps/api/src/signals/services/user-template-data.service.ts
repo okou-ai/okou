@@ -2,25 +2,11 @@ import type {
   UserTemplateKind,
   UserTemplateSummary,
 } from "@okouai/api-contracts/contracts/user-templates";
-import { userTemplates } from "@okouai/db/schema/user-template";
-import { and, eq, or } from "drizzle-orm";
+import type { userTemplates } from "@okouai/db/schema/user-template";
 import { createHash } from "node:crypto";
 import { uuid } from "zod";
 
 export type UserTemplateRow = typeof userTemplates.$inferSelect;
-
-export function visibleUserTemplatesWhere(auth: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(userTemplates.orgId, auth.orgId),
-    or(
-      eq(userTemplates.ownerUserId, auth.userId),
-      eq(userTemplates.visibility, "organization"),
-    ),
-  );
-}
 
 /**
  * Distinct from the presentation table's `ptp:`. The two tables have separate

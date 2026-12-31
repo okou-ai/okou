@@ -3,6 +3,9 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { templateGuidanceBundleSchema } from "./template-guidance-bundle";
 
+// The download body is strict in existing CLIs. Keep the template kind out of it.
+export const TEMPLATE_KIND_HEADER = "x-okou-template-kind";
+
 const c = initContract();
 const errors = {
   400: apiErrorSchema,

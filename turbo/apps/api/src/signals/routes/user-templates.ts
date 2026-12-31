@@ -16,7 +16,6 @@ import {
   userTemplatePreviewAssetId,
   userTemplateStorageVersionId,
   userTemplateSummary,
-  visibleUserTemplatesWhere,
   type UserTemplateRow,
 } from "../services/user-template-data.service";
 import { publishUserTemplate$ } from "../services/user-template-publish.service";
@@ -37,6 +36,7 @@ import {
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
   templateAuth,
+  visibleUserTemplatesWhere,
   updateOwnedUserTemplateMetadata$,
 } from "../services/template-package.service";
 import { loadUserDisplayNames$ } from "../services/user-profile-directory.service";

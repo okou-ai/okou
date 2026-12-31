@@ -554,13 +554,14 @@ describe("template guidance publication in Runs", () => {
         headLaunched.runId,
         headExecution.sandboxToken,
       );
-      expect(headExecution.prompt).toContain("Give each slide one job");
+      expect(headExecution.prompt).not.toContain("Give each slide one job");
       const headBundle = await pullTemplate(
         context,
         headExecution,
         headTemplate.id,
         "custom",
       );
+      expect(headBundle.templateKind).toBe("presentation");
       await expect(readTemplateFiles(headBundle)).resolves.toStrictEqual({
         "SKILL.md": "# Head template guidance",
         "design-system.md": "Head palette.",
@@ -581,13 +582,14 @@ describe("template guidance publication in Runs", () => {
       }
       const laterExecution = await runs.executionInput(laterLaunched.runId);
       tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
-      expect(laterExecution.prompt).toContain("Give each slide one job");
+      expect(laterExecution.prompt).not.toContain("Give each slide one job");
       const laterBundle = await pullTemplate(
         context,
         laterExecution,
         laterTemplate.id,
         "presentation",
       );
+      expect(laterBundle.templateKind).toBe("presentation");
       await expect(readTemplateFiles(laterBundle)).resolves.toStrictEqual({
         "SKILL.md": "# Later template guidance",
         "design-system.md": "Later palette.",
@@ -769,7 +771,7 @@ describe("template guidance publication in Runs", () => {
       expect(input?.eventId).toBe(eventId);
       expect(input?.prompt).toContain(`okou template pull ${presUser.id}`);
       expect(input?.prompt).toContain("website-template:black-slabs");
-      expect(input?.prompt.match(/Give each slide one job/g)).toHaveLength(1);
+      expect(input?.prompt).not.toContain("Give each slide one job");
       await runs.declareSteeredInput(sandboxToken, nonDeck.runId, eventId);
 
       const launched = await sendTemplateRun({
@@ -787,9 +789,9 @@ describe("template guidance publication in Runs", () => {
         presUser.id,
         presLegacy.id,
       ];
-      expect(
-        launched.execution.prompt.match(/Give each slide one job/g),
-      ).toHaveLength(1);
+      expect(launched.execution.prompt).not.toContain(
+        "Give each slide one job",
+      );
       expect(
         [
           ...launched.execution.prompt.matchAll(
@@ -799,9 +801,10 @@ describe("template guidance publication in Runs", () => {
           return match[1];
         }),
       ).toStrictEqual([...order, ...order]);
-      const expectedByTemplateId = new Map<string, Record<string, string>>([
+      const expectedTemplates = [
         [
           presLegacy.id,
+          "presentation",
           {
             "SKILL.md": "# Presentation template",
             "design-system.md": "Imported deck tokens.",
@@ -809,6 +812,7 @@ describe("template guidance publication in Runs", () => {
         ],
         [
           docTemplate.body.id,
+          "document",
           {
             "SKILL.md": "# Document template",
             "reference.txt": "Document reference.",
@@ -816,6 +820,7 @@ describe("template guidance publication in Runs", () => {
         ],
         [
           illusTemplate.body.id,
+          "illustration",
           {
             "SKILL.md": "# Illustration template",
             "style.txt": "Ink linework.",
@@ -823,20 +828,22 @@ describe("template guidance publication in Runs", () => {
         ],
         [
           presUser.id,
+          "presentation",
           {
             "SKILL.md": "# User presentation template",
             "design-system.md": "User deck tokens.",
           },
         ],
-      ]);
+      ] as const;
 
-      for (const [id, expected] of expectedByTemplateId) {
+      for (const [id, kind, expected] of expectedTemplates) {
         const bundle = await pullTemplate(
           context,
           launched.execution,
           id,
           id === presLegacy.id ? "presentation" : "custom",
         );
+        expect(bundle.templateKind).toBe(kind);
         await expect(readTemplateFiles(bundle)).resolves.toStrictEqual(
           expected,
         );

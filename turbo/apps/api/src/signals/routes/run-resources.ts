@@ -1,10 +1,14 @@
-import { runResourcesContract } from "@okouai/api-contracts/contracts/run-resources";
+import {
+  runResourcesContract,
+  TEMPLATE_KIND_HEADER,
+} from "@okouai/api-contracts/contracts/run-resources";
 import { templateGuidanceBundleSchema } from "@okouai/api-contracts/contracts/template-guidance-bundle";
 import { contentBundleKey } from "@okouai/core/content-bundle";
 import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 import { userTemplates } from "@okouai/db/schema/user-template";
 import { command, computed } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -15,9 +19,9 @@ import { db$ } from "../external/db";
 import { signPresignedGetUrl$ } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
 import { artifactReferenceById } from "../services/artifact-mention.service";
-import { visibleUserTemplatesWhere } from "../services/user-template-data.service";
 import {
   templateAuth,
+  visibleUserTemplatesWhere,
   visiblePresentationTemplatesWhere,
 } from "../services/template-package.service";
 
@@ -49,7 +53,12 @@ const template$ = computed(async (get) => {
           ),
         )
     : db
-        .select({ bundle: userTemplates.guidanceBundle })
+        .select({
+          bundle: userTemplates.guidanceBundle,
+          templateKind: sql`${userTemplates.manifest}->>'kind'`.mapWith(
+            pgTextDecoder,
+          ),
+        })
         .from(userTemplates)
         .where(
           and(
@@ -57,24 +66,31 @@ const template$ = computed(async (get) => {
             visibleUserTemplatesWhere(auth),
           ),
         ));
-  return row ? templateGuidanceBundleSchema.parse(row.bundle) : null;
+  if (!row) {
+    return null;
+  }
+  return {
+    bundle: templateGuidanceBundleSchema.parse(row.bundle),
+    kind: "templateKind" in row ? row.templateKind : kind,
+  };
 });
 const pullTemplate$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  const bundle = await get(template$);
+  const template = await get(template$);
   signal.throwIfAborted();
-  if (!bundle) {
+  if (!template) {
     return notFound("Template unavailable");
   }
   const downloadUrl = await set(signPresignedGetUrl$, {
     bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
-    key: contentBundleKey(bundle.sha256),
+    key: contentBundleKey(template.bundle.sha256),
     publicEndpoint: true,
     expiresInSeconds: 60,
     responseCacheControl: "private, no-store",
   });
   signal.throwIfAborted();
-  return { status: 200 as const, body: { ...bundle, downloadUrl } };
+  set(setResHeader$, TEMPLATE_KIND_HEADER, template.kind);
+  return { status: 200 as const, body: { ...template.bundle, downloadUrl } };
 });
 export const runResourceRoutes: readonly RouteEntry[] = [
   {

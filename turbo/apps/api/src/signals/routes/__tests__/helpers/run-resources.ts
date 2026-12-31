@@ -27,5 +27,8 @@ export async function pullTemplate(
     }),
     [200],
   );
-  return response.body;
+  return {
+    ...response.body,
+    templateKind: response.headers.get("x-okou-template-kind"),
+  };
 }

@@ -11,9 +11,16 @@ const id = "00000000-0000-4000-8000-000000000023";
 const downloadUrl = "https://packages.example.test/download";
 const endpoint = `${api}/run-resources`;
 
-it.each(["custom", "presentation"])(
-  "pulls a %s template with its assets and keeps the token on the API",
-  async (kind) => {
+it.each([
+  ["custom", "presentation"],
+  ["custom", "document"],
+  ["custom", "illustration"],
+  ["custom", null],
+  ["presentation", "presentation"],
+  ["presentation", null],
+] as const)(
+  "pulls a %s template with kind %s and keeps the token on the API",
+  async (kind, templateKind) => {
     const root = await cli.directory();
     vi.stubEnv("TMPDIR", root);
     const { archive, descriptor } = await prepareTemplateGuidanceBundle([
@@ -24,7 +31,14 @@ it.each(["custom", "presentation"])(
     cli.use(
       http.get(`${endpoint}/templates/${kind}/${id}`, ({ request }) => {
         auth.push(request.headers.get("authorization"));
-        return HttpResponse.json({ ...descriptor, downloadUrl });
+        return HttpResponse.json(
+          { ...descriptor, downloadUrl },
+          {
+            headers: templateKind
+              ? { "x-okou-template-kind": templateKind }
+              : {},
+          },
+        );
       }),
       http.get(downloadUrl, ({ request }) => {
         auth.push(request.headers.get("authorization"));
@@ -40,7 +54,13 @@ it.each(["custom", "presentation"])(
     expect(result.code).toBe(0);
     expect(auth).toEqual(["Bearer cli-fixture", null]);
     const path = result.stdout.trim();
-    expect(await readFile(path, "utf8")).toBe("Read assets/style.md");
+    const skill = await readFile(path, "utf8");
+    if (templateKind === "presentation") {
+      expect(skill).toMatch(/^Read assets\/style.md/);
+      expect(skill.match(/Give each slide one job/g)).toHaveLength(1);
+    } else {
+      expect(skill).toBe("Read assets/style.md");
+    }
     expect(await readFile(join(dirname(path), "assets/style.md"), "utf8")).toBe(
       "Style",
     );

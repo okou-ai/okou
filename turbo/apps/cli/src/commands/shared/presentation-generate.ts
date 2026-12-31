@@ -218,8 +218,6 @@ ${formatPresentationTemplateListing(templates)}`;
               ...slideCountInstructions,
               PRESENTATION_DELIVERY_INSTRUCTION,
               "",
-              PRESENTATION_DESIGN_INSTRUCTION,
-              "",
               ...buildPresentationRunbookInstructionLines({
                 runbookPackage: template,
                 colorSystemToken: template.defaultColorSystem,
