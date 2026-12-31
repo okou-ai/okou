@@ -1054,9 +1054,7 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
         data-markdown-ui
         className="@container my-1.5"
       >
-        <MarkdownCardView card={data.card} occurrence={data}>
-          {children}
-        </MarkdownCardView>
+        <MarkdownCardView card={data.card} occurrence={data} />
       </div>
     );
   }
@@ -1185,21 +1183,13 @@ export function MarkdownEventBody({
  */
 export function Markdown({
   className,
-  mediaPreview = false,
   source,
 }: {
   readonly source: string;
   readonly className?: string;
-  readonly mediaPreview?: boolean;
 }) {
   const tree = parseMarkdownTree(source, {});
-  return (
-    <MarkdownTreeFrame
-      className={className}
-      mediaPreview={mediaPreview}
-      tree={tree}
-    />
-  );
+  return <MarkdownTreeFrame className={className} tree={tree} />;
 }
 
 // The signal layer loads this module as the single rich-content boundary, so

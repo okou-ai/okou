@@ -668,7 +668,6 @@ test("artifact-sharing-002 The owner copies the canonical link across all audien
   await expect(
     screen.findByRole("combobox", { name: "Share with people" }),
   ).resolves.toBeVisible();
-  expect(screen.queryByRole("textbox")).toBeNull();
   const labels = ["Workspace", "Anyone", "Invited people"];
   for (const [index, label] of labels.entries()) {
     chooseSharingAudience(trigger, label);

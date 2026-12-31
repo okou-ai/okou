@@ -39,7 +39,6 @@ const CHAT_BUBBLE_MARKDOWN_CLASS =
 interface MarkdownProps {
   readonly source: string;
   readonly className?: string;
-  readonly mediaPreview?: boolean;
 }
 
 function PlainMarkdown({
@@ -110,7 +109,7 @@ export function MarkdownEventBody({
 }
 
 /** One-off Markdown entry point. */
-export function Markdown({ mediaPreview = false, ...props }: MarkdownProps) {
+export function Markdown(props: MarkdownProps) {
   const tree = createPlainMarkdownTree(props.source, { mathEnabled: false });
   if (tree !== null) {
     return (
@@ -120,5 +119,5 @@ export function Markdown({ mediaPreview = false, ...props }: MarkdownProps) {
       />
     );
   }
-  return <RichMarkdown {...props} mediaPreview={mediaPreview} />;
+  return <RichMarkdown {...props} />;
 }

@@ -178,8 +178,7 @@ function IntroLink({
   children,
 }: {
   readonly onClose: () => void;
-  readonly pathname:
-    typeof ROUTES.connectors | typeof ROUTES.workflows | typeof ROUTES.works;
+  readonly pathname: typeof ROUTES.connectors | typeof ROUTES.workflows;
   readonly children: ReactNode;
 }) {
   return (
