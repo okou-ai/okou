@@ -8,14 +8,11 @@ import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fe
 
 type ResolvedAuth = ReturnType<typeof resolveTemplates>;
 
-const PROXY_CONTROLLED_HEADERS = Object.freeze([
-  "accept-encoding",
+// Each fetch owns its framing. The returned body may already be decoded.
+const TRANSPORT_HEADERS = Object.freeze([
   "connection",
   "content-encoding",
   "content-length",
-  "expect",
-  "forwarded",
-  "host",
   "keep-alive",
   "set-cookie",
   "te",
@@ -23,6 +20,13 @@ const PROXY_CONTROLLED_HEADERS = Object.freeze([
   "transfer-encoding",
   "upgrade",
   "via",
+]);
+
+const REQUEST_OVERRIDES = Object.freeze([
+  "accept-encoding",
+  "expect",
+  "forwarded",
+  "host",
   "x-amz-content-sha256",
   "x-amz-date",
   "x-http-method",
@@ -32,10 +36,15 @@ const PROXY_CONTROLLED_HEADERS = Object.freeze([
   "x-rewrite-url",
 ]);
 
-function isProxyControlledHeader(name: string): boolean {
+function isTransportHeader(name: string): boolean {
+  return TRANSPORT_HEADERS.includes(name) || name.startsWith("proxy-");
+}
+
+function isProxyControlledRequestHeader(name: string): boolean {
   return (
-    PROXY_CONTROLLED_HEADERS.includes(name) ||
-    /^(?:proxy|x-forwarded)-/u.test(name)
+    isTransportHeader(name) ||
+    REQUEST_OVERRIDES.includes(name) ||
+    name.startsWith("x-forwarded-")
   );
 }
 
@@ -46,7 +55,7 @@ export function connectorRequestHeaders(
   // Templates may supply credentials and fixed business headers, but cannot
   // change the authorized destination, method or framing after the check.
   for (const key of Object.keys(api.auth.headers ?? {})) {
-    if (isProxyControlledHeader(key.toLowerCase())) {
+    if (isProxyControlledRequestHeader(key.toLowerCase())) {
       return null;
     }
   }
@@ -57,7 +66,7 @@ export function connectorRequestHeaders(
     const name = key.toLowerCase();
     if (
       seen.has(name) ||
-      isProxyControlledHeader(name) ||
+      isProxyControlledRequestHeader(name) ||
       name === "cookie" ||
       name === "origin" ||
       /^(?:cf|sec|x-okou)-/u.test(name) ||
@@ -143,7 +152,7 @@ function credentialMatcher(value: string) {
   };
 }
 
-function protectCredentials(values: readonly string[]) {
+function credentialVariants(values: readonly string[]) {
   const protectedValues = new Set<string>();
   for (const value of values) {
     if (!value) {
@@ -156,7 +165,11 @@ function protectCredentials(values: readonly string[]) {
     protectedValues.add(new URLSearchParams({ "": value }).toString().slice(1));
     protectedValues.add(JSON.stringify(value).slice(1, -1));
   }
-  const matchers = [...protectedValues].map(credentialMatcher);
+  return [...protectedValues];
+}
+
+function protectCredentials(values: readonly string[]) {
+  const matchers = values.map(credentialMatcher);
   let tail = Buffer.alloc(0);
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
@@ -278,26 +291,91 @@ export async function prepareConnectorApiRequest(
   return { request, redact };
 }
 
+// The provider controls the representation and its business metadata. It
+// cannot configure the Okou origin, authenticate a browser or redirect a POST.
+const ORIGIN_HEADERS = Object.freeze([
+  "*",
+  "accept-ch",
+  "alt-svc",
+  "authentication-info",
+  "cdn-cache-control",
+  "clear-site-data",
+  "cookie",
+  "critical-ch",
+  "document-policy",
+  "expires",
+  "nel",
+  "origin-agent-cluster",
+  "origin-trial",
+  "permissions-policy",
+  "referrer-policy",
+  "refresh",
+  "report-to",
+  "reporting-endpoints",
+  "service-worker-allowed",
+  "set-cookie2",
+  "strict-transport-security",
+  "vary",
+  "www-authenticate",
+]);
+
+function connectorResponseHeaders(
+  response: Response,
+  credentials: readonly string[],
+) {
+  const connection = new Set(
+    response.headers
+      .get("connection")
+      ?.toLowerCase()
+      .split(",")
+      .map((name) => {
+        return name.trim();
+      }),
+  );
+  const headers = new Headers();
+  for (const [key, value] of response.headers) {
+    const name = key.toLowerCase();
+    if (
+      isTransportHeader(name) ||
+      connection.has(name) ||
+      ORIGIN_HEADERS.includes(name) ||
+      /^(?:access-control|cf|content-security-policy|cross-origin|sec|x-accel|x-okou)-/u.test(
+        name,
+      ) ||
+      /(?:^|-)(?:authorization|api-key|apikey|credential|secret|signature|(?:access|api|auth|refresh|security|session)-token)$/u.test(
+        name,
+      ) ||
+      (name === "location" &&
+        response.status >= 300 &&
+        response.status < 400) ||
+      credentials.some((secret) => {
+        return value.includes(secret) || name.includes(secret.toLowerCase());
+      })
+    ) {
+      continue;
+    }
+    headers.set(name, value);
+  }
+  headers.set("Cache-Control", "no-store");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set(
+    "Content-Security-Policy",
+    "sandbox; default-src 'none'; form-action 'none'",
+  );
+  return headers;
+}
+
 export async function sendConnectorApiRequest({
   request,
   redact,
 }: PreparedConnectorApiRequest): Promise<Response> {
   const response = await fetch(request);
-  const contentType = response.headers.get("content-type")?.split(";", 1)[0];
-  const headers = new Headers({
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Content-Type":
-      contentType?.toLowerCase() === "application/json"
-        ? "application/json"
-        : "application/octet-stream",
-  });
-  const retryAfter = response.headers.get("retry-after");
-  if (retryAfter && /^\d+$/u.test(retryAfter)) {
-    headers.set("Retry-After", retryAfter);
-  }
-  return new Response(response.body?.pipeThrough(protectCredentials(redact)), {
-    status: response.status,
-    headers,
-  });
+  const credentials = credentialVariants(redact);
+  return new Response(
+    response.body?.pipeThrough(protectCredentials(credentials)),
+    {
+      status: response.status,
+      headers: connectorResponseHeaders(response, credentials),
+    },
+  );
 }

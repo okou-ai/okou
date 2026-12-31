@@ -25,7 +25,7 @@ import {
 import { now, nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
   awsRequestContext,
@@ -439,7 +439,17 @@ const proxy$ = command(
       sendConnectorApiRequest(outbound.value),
       signal,
     );
-    return result.ok ? result.value : failure;
+    if (!result.ok) {
+      return failure;
+    }
+    // Only expose the filtered response to origins already allowed by Okou.
+    set(
+      setResHeader$,
+      "Access-Control-Expose-Headers",
+      [...result.value.headers.keys()].join(", "),
+      { append: true },
+    );
+    return result.value;
   },
 );
 

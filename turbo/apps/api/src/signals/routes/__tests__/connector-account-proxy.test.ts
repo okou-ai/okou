@@ -417,7 +417,12 @@ test("connector-account-proxy-006 falls back to the GitHub catalog permission wh
         { message: "Rate limited" },
         {
           status: 429,
-          headers: { "Retry-After": "12", "Set-Cookie": "session=upstream" },
+          headers: {
+            "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT",
+            "X-RateLimit-Remaining": "0",
+            "RateLimit-Reset": "12",
+            "Set-Cookie": "session=upstream",
+          },
         },
       );
     }),
@@ -431,7 +436,11 @@ test("connector-account-proxy-006 falls back to the GitHub catalog permission wh
     [429],
   );
   expect(response.body).toStrictEqual({ message: "Rate limited" });
-  expect(response.headers.get("retry-after")).toBe("12");
+  expect(response.headers.get("retry-after")).toBe(
+    "Wed, 21 Oct 2026 07:28:00 GMT",
+  );
+  expect(response.headers.get("x-ratelimit-remaining")).toBe("0");
+  expect(response.headers.get("ratelimit-reset")).toBe("12");
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(response.headers.has("set-cookie")).toBeFalsy();
 });
@@ -467,8 +476,9 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
     [307],
   );
   expect(redirect.headers.has("location")).toBeFalsy();
-  expect(redirect.headers.get("content-type")).toBe("application/octet-stream");
+  expect(redirect.headers.get("content-type")).toBe("text/html");
   expect(redirect.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(redirect.headers.get("content-security-policy")).toContain("sandbox");
   const failed = await accept(
     accounts.proxy({ params: { connectionId: id }, headers, body }),
     [502],
@@ -479,7 +489,7 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
   expect(attempts).toBe(2);
 });
 
-// The contract test client buffers the entire response before returning it.
+// Inspect bytes released before a JSON parse would fail on an interrupted stream.
 async function proxyStream(
   owner: ApiTestUser,
   connectionId: string,
@@ -872,13 +882,13 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
     ["GetSessionToken", sessionXml],
   ] as const) {
     const sts = await accept(send(undefined, action), [200]);
-    expect(sts.headers.get("content-type")).toBe("application/octet-stream");
-    if (!(sts.body instanceof Blob)) {
+    expect(sts.headers.get("content-type")).toContain("xml");
+    if (!(sts.body instanceof ReadableStream)) {
       throw new Error("Expected the STS response bytes");
     }
-    expect(Buffer.from(await sts.body.arrayBuffer())).toStrictEqual(
-      Buffer.from(xml),
-    );
+    expect(
+      Buffer.from(await new Response(sts.body).arrayBuffer()),
+    ).toStrictEqual(Buffer.from(xml));
   }
   await accept(send(target), [403]);
   await accept(send({ "x-amz-acl": "private" }), [403]);
@@ -1191,7 +1201,10 @@ test("connector-account-proxy-021 preserves provider write statuses, empty bodie
   const url = "https://api.github.com/repos/owner/repo/labels";
   server.use(
     http.post(url, () => {
-      return HttpResponse.json({ id: 7 }, { status: 201 });
+      return HttpResponse.json(
+        { id: 7 },
+        { status: 201, headers: { Location: url + "/bug" } },
+      );
     }),
     http.patch(url + "/bug", () => {
       return new HttpResponse(null, {
@@ -1220,6 +1233,7 @@ test("connector-account-proxy-021 preserves provider write statuses, empty bodie
     [201],
   );
   expect(created.body).toStrictEqual({ id: 7 });
+  expect(created.headers.get("location")).toBe(url + "/bug");
   const label = { connectorSlug: "github", url: url + "/bug" };
   const accepted = await accept(
     accounts.proxy({
@@ -1365,7 +1379,7 @@ test.each([
 );
 
 test("connector-account-proxy-025 delivers an event before the provider closes the stream", async () => {
-  const { stream } = await connectSearch("search-stream-key");
+  const { read } = await connectSearch("search-stream-key");
   const provider = new TransformStream<Uint8Array, Uint8Array>();
   server.use(
     http.get(searchBase + "/events", () => {
@@ -1375,7 +1389,12 @@ test("connector-account-proxy-025 delivers an event before the provider closes t
     }),
   );
 
-  const reader = (await stream(searchBase + "/events")).getReader();
+  const response = await accept(read(searchBase + "/events"), [200]);
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  if (!(response.body instanceof ReadableStream)) {
+    throw new Error("Expected an open event stream");
+  }
+  const reader = response.body.getReader();
   const writer = provider.writable.getWriter();
   const event = 'data: {"state":"ready"}\n\n';
   await writer.write(new TextEncoder().encode(event));
@@ -1521,3 +1540,142 @@ test("connector-account-proxy-029 preserves quoted Drive queries on equivalent H
   }
   expect(calls).toStrictEqual([query, query]);
 });
+
+test("connector-account-proxy-030 exposes provider pagination without handing the provider control of the Okou origin", async () => {
+  const owner = actor();
+  const { id } = await connect(owner, "github");
+  await enable(owner);
+  const next =
+    '<https://api.github.com/repos/owner/repo/pulls?page=2>; rel="next"';
+  server.use(
+    http.get("https://api.github.com/repos/owner/repo/pulls", () => {
+      return HttpResponse.json([{ number: 23 }], {
+        headers: {
+          Link: next,
+          ETag: '"page-one"',
+          "X-Next-Cursor": "cursor-two",
+          "X-Next-Page-Token": "page-two",
+          "X-Auth-Token": "provider-only",
+          "X-RateLimit-Remaining": "54",
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Expose-Headers": "*",
+          "X-Okou-Session-Token-Expired": "1",
+          "Clear-Site-Data": '"cookies"',
+          "Cache-Control": "public, max-age=120",
+          "WWW-Authenticate": "Basic",
+          Connection: "keep-alive, X-Internal",
+          "X-Internal": "connection-only",
+        },
+      });
+    }),
+  );
+  const origin = "https://app.okou.ai";
+  const { headers, body } = await accept(
+    accounts.proxy({
+      headers: bdd.authenticate(owner),
+      extraHeaders: { origin },
+      params: { connectionId: id },
+      body: pulls,
+    }),
+    [200],
+  );
+  expect(body).toStrictEqual([{ number: 23 }]);
+  expect(headers.get("link")).toBe(next);
+  expect(headers.get("etag")).toBe('"page-one"');
+  expect(headers.get("x-next-cursor")).toBe("cursor-two");
+  expect(headers.get("x-next-page-token")).toBe("page-two");
+  expect(headers.has("x-auth-token")).toBeFalsy();
+  expect(headers.get("access-control-allow-origin")).toBe(origin);
+  const exposed = headers
+    .get("access-control-expose-headers")
+    ?.toLowerCase()
+    .split(/,\s*/u);
+  expect(exposed).toStrictEqual(
+    expect.arrayContaining([
+      "etag",
+      "link",
+      "x-next-cursor",
+      "x-ratelimit-remaining",
+      "x-okou-session-token-expired",
+    ]),
+  );
+  expect(exposed).not.toContain("*");
+  expect(headers.get("cache-control")).toBe("no-store");
+  expect(headers.has("x-okou-session-token-expired")).toBeFalsy();
+  expect(headers.has("clear-site-data")).toBeFalsy();
+  expect(headers.has("www-authenticate")).toBeFalsy();
+  expect(headers.has("x-internal")).toBeFalsy();
+});
+
+test("connector-account-proxy-031 drops credential echoes in headers while keeping safe metadata and the response body", async () => {
+  const key = 'search~"credential';
+  const { read } = await connectSearch(key);
+  server.use(
+    http.get(searchBase + "/items", ({ request }) => {
+      return HttpResponse.json(
+        { ok: true },
+        {
+          headers: {
+            Link: `<${request.url}&page=2>; rel="next"`,
+            "Content-Disposition":
+              "attachment; filename*=UTF-8''" + encodeURIComponent(key),
+            "X-Trace": key,
+            ETag: '"safe"',
+          },
+        },
+      );
+    }),
+  );
+  const { headers, body } = await accept(read(searchBase + "/items"), [200]);
+  expect(headers.has("link")).toBeFalsy();
+  expect(headers.has("content-disposition")).toBeFalsy();
+  expect(headers.has("x-trace")).toBeFalsy();
+  expect(headers.get("etag")).toBe('"safe"');
+  expect(body).toStrictEqual({ ok: true });
+});
+
+test.each([
+  {
+    status: 200,
+    type: "application/pdf",
+    bytes: [37, 80, 68, 70, 255],
+    filename: "doc.pdf",
+  },
+  {
+    status: 200,
+    type: "application/json; charset=utf-8",
+    bytes: [123, 125],
+    filename: "doc.json",
+  },
+  { status: 206, type: "application/json", bytes: [123, 34], filename: null },
+])(
+  "connector-account-proxy-032 streams $status $type downloads with their original metadata",
+  async ({ status, type, bytes, filename }) => {
+    const { read } = await connectSearch("file-api-key");
+    const metadata = filename
+      ? { "Content-Disposition": `attachment; filename="${filename}"` }
+      : { "Content-Range": "bytes 0-1/128" };
+    server.use(
+      http.get(searchBase + "/export", () => {
+        return new HttpResponse(new Uint8Array(bytes), {
+          status,
+          headers: { "Content-Type": type, ...metadata },
+        });
+      }),
+    );
+    const response = await accept(read(searchBase + "/export"), [status]);
+    expect(response.headers.get("content-type")).toBe(type);
+    for (const [name, value] of Object.entries(metadata)) {
+      expect(response.headers.get(name)).toBe(value);
+      expect(
+        response.headers.get("access-control-expose-headers")?.toLowerCase(),
+      ).toContain(name.toLowerCase());
+    }
+    if (!(response.body instanceof ReadableStream)) {
+      throw new Error("Expected the download stream");
+    }
+    expect(
+      new Uint8Array(await new Response(response.body).arrayBuffer()),
+    ).toStrictEqual(new Uint8Array(bytes));
+  },
+);

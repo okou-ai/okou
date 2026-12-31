@@ -447,6 +447,33 @@ describe.each([
       trpcRestFetchApi(dataRequest("data:application/json,not-json", proxy)),
     ).rejects.toThrow(SyntaxError);
   });
+
+  it("reads provider JSON media types with parameters", async () => {
+    const response = await trpcRestFetchApi(
+      dataRequest(
+        "data:application/problem+json;charset=utf-8,%7B%22id%22:4%7D",
+        proxy,
+      ),
+    );
+    expect(response.body).toStrictEqual({ id: 4 });
+  });
+
+  it.each([
+    "text/event-stream;charset=utf-8",
+    "application/x-ndjson",
+    "application/json-seq",
+    "application/octet-stream",
+  ])("leaves a provider %s stream readable", async (type) => {
+    const response = await trpcRestFetchApi(
+      dataRequest(`data:${type};base64,AP8B`, proxy),
+    );
+    if (!(response.body instanceof ReadableStream)) {
+      throw new Error("Expected a provider stream");
+    }
+    expect(
+      new Uint8Array(await new Response(response.body).arrayBuffer()),
+    ).toStrictEqual(new Uint8Array([0, 255, 1]));
+  });
 });
 
 describe("native fetch transport", () => {

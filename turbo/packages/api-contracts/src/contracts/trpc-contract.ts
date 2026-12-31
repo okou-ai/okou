@@ -66,7 +66,7 @@ export interface AppRouteSpec {
   readonly pathParams?: ContractSchema;
   readonly body?: ContractSchema;
   readonly contentType?: string;
-  /** Preserve upstream redirects and allow empty JSON acknowledgements. */
+  /** Preserve upstream redirects, parse complete JSON and stream other bodies. */
   readonly responseMode?: "proxy";
   readonly responses: ResponseMap;
   readonly summary?: string;

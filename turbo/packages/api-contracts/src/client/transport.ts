@@ -113,6 +113,23 @@ export async function parseResponseBody(
   }
 
   const contentType = response.headers.get("content-type") ?? "";
+  if (route?.responseMode === "proxy") {
+    const type = contentType.split(";", 1)[0]?.trim().toLowerCase();
+    // Only decode complete JSON documents. Files, ranges and event feeds
+    // belong to the reader and may have no end to wait for.
+    if (
+      (type !== "application/json" && !type?.endsWith("+json")) ||
+      response.status === 206 ||
+      /^attachment\s*(?:;|$)/iu.test(
+        response.headers.get("content-disposition") ?? "",
+      )
+    ) {
+      return response.body ?? undefined;
+    }
+    const text = await response.text();
+    return text === "" ? undefined : (JSON.parse(text) as unknown);
+  }
+
   // Only opt-in readers consume the stream. NDJSON file downloads stay blobs.
   if (
     contentType.split(";")[0] === "application/x-ndjson" &&
@@ -121,11 +138,6 @@ export async function parseResponseBody(
     return response.body;
   }
   if (contentType.includes("application/json")) {
-    // A provider can acknowledge a write with no body but still label it JSON.
-    if (route?.responseMode === "proxy") {
-      const text = await response.text();
-      return text === "" ? undefined : (JSON.parse(text) as unknown);
-    }
     return response.json();
   }
 
