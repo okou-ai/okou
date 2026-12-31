@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.59.1](https://github.com/okou-ai/okou/compare/okou-node-v1.59.0...okou-node-v1.59.1) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** preserve independent file caches after uploads ([#61750](https://github.com/okou-ai/okou/issues/61750)) ([a324b4f](https://github.com/okou-ai/okou/commit/a324b4f7d1cb8b561b98de956475d446199ada46))
+
 ## [1.59.0](https://github.com/okou-ai/okou/compare/okou-node-v1.58.7...okou-node-v1.59.0) (2026-12-31)
 
 

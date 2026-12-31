@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.246.0](https://github.com/okou-ai/okou/compare/android-v0.245.0...android-v0.246.0) (2026-12-31)
+
+
+### Features
+
+* **android:** allow screenshots and recents previews in remote sessions ([#61946](https://github.com/okou-ai/okou/issues/61946)) ([c0ad03c](https://github.com/okou-ai/okou/commit/c0ad03cd9977edfd4ffc64eb03134189d9de2259))
+
+
+### Bug Fixes
+
+* **android:** preserve mail draft and batch retry waits across pauses ([#61848](https://github.com/okou-ai/okou/issues/61848)) ([9293baf](https://github.com/okou-ai/okou/commit/9293baf9b644709b58db03ccdf9bc5eb18cb4a71))
+
+
+### Performance Improvements
+
+* **okou-node:** preserve independent file caches after uploads ([#61750](https://github.com/okou-ai/okou/issues/61750)) ([a324b4f](https://github.com/okou-ai/okou/commit/a324b4f7d1cb8b561b98de956475d446199ada46))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.245.0](https://github.com/okou-ai/okou/compare/android-v0.244.1...android-v0.245.0) (2026-12-31)
 
 
