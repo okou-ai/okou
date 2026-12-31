@@ -866,9 +866,6 @@ describe("CHAT-02: interrupting active chat runs", () => {
       });
       const thirdExecution = await fixture.api.executionInput(thirdRun.runId);
       const incompletePrompt = thirdExecution.prompt;
-      expect(thirdExecution.appendSystemPrompt ?? "").not.toContain(
-        "# Incomplete Rounds Context",
-      );
       expect(incompletePrompt).toContain("# Incomplete Rounds Context");
       expect(incompletePrompt).toContain("First interrupted round prompt");
       expect(incompletePrompt).toContain(

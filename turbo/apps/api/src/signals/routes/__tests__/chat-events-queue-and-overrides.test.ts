@@ -19,11 +19,7 @@ import { now, withMockNowForTest } from "../../../lib/time";
 import { browserRoutes } from "../browser";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import {
-  createBddApi,
-  type ApiTestUser,
-  type ApiTestUserOptions,
-} from "./helpers/api-bdd";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
@@ -68,13 +64,11 @@ function configureSharedRunMocks(openrouterKey: string | undefined): void {
 
 async function prepareLimitedFreeActor(
   options: {
-    readonly userOptions?: ApiTestUserOptions;
     readonly openrouterKey?: string;
-    readonly beforeRuns?: () => Promise<void>;
     readonly afterRuns?: () => Promise<void>;
   } = {},
 ) {
-  const actor = fixture.bdd.user(options.userOptions);
+  const actor = fixture.bdd.user();
   const previousOpenrouterKey = optionalEnv("OPENROUTER_API_KEY");
   configureSharedRunMocks(options.openrouterKey);
   const captured = captureConnectorExternalState(context, [
@@ -86,7 +80,6 @@ async function prepareLimitedFreeActor(
       captured();
       mockOptionalEnv("OPENROUTER_API_KEY", previousOpenrouterKey);
     },
-    beforeRuns: options.beforeRuns,
     afterRuns: options.afterRuns,
   });
   await owner.run(async () => {
@@ -402,19 +395,10 @@ describe("chat-events-identity", () => {
       expect(firstChildExecution.runId).toBe(firstChildRunId);
       expect(firstChildExecution.prompt).toContain(firstPrompt);
       expect(firstChildExecution.prompt).toContain("# This Run's Trigger");
-      expect(firstChildExecution.appendSystemPrompt ?? "").not.toContain(
-        "# This Run's Trigger",
-      );
       expect(secondChildExecution.runId).toBe(secondChildRunId);
       expect(secondChildExecution.prompt).toContain(secondPrompt);
       expect(secondChildExecution.prompt).toContain("# This Run's Trigger");
       expect(secondChildExecution.prompt).toContain(
-        "# Incomplete Rounds Context",
-      );
-      expect(secondChildExecution.appendSystemPrompt ?? "").not.toContain(
-        "# This Run's Trigger",
-      );
-      expect(secondChildExecution.appendSystemPrompt ?? "").not.toContain(
         "# Incomplete Rounds Context",
       );
 

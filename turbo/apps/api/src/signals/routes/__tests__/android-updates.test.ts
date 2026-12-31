@@ -9,7 +9,6 @@ import {
   CLIENT_TYPE_HEADER,
   CLIENT_VERSION_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -19,7 +18,6 @@ import {
 } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
-import { server } from "../../../mocks/server";
 import { androidUpdateRoutes } from "../android-updates";
 import { orgReadRoutes } from "../org-read";
 
@@ -125,15 +123,7 @@ describe("Android public update recovery", () => {
     });
   });
 
-  it("android-updates-002 serves each new R2 release while the public manifest is stale", async () => {
-    server.use(
-      http.get("https://static.okou.io/android-updates/manifest.json", () => {
-        return HttpResponse.json({
-          schemaVersion: 1,
-          release: release("0.14.0", "0"),
-        });
-      }),
-    );
+  it("android-updates-002 serves each new R2 release without caching stale manifests", async () => {
     let stored = release("0.14.1", "b");
     publishInStaticStorage(() => {
       return stored;

@@ -4067,7 +4067,8 @@ describe("connectors BDD Run flows", () => {
     return RUN_SESSION_HEADERS;
   }
 
-  function prepareConnectorRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
+  function prepareConnectorRunEnv() {
+    const actor = bdd.user({ orgRole: "org:admin" });
     if (!actor.orgId) {
       throw new Error("Expected org-scoped actor");
     }

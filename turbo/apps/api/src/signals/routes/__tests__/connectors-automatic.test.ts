@@ -118,8 +118,8 @@ async function authorize(
   return { ...started.body, url, state };
 }
 
-async function connectNow(actor: Member, fixture: Fixture, account = add) {
-  const started = await requestStart(actor, fixture, account, [200]);
+async function connectNow(actor: Member, fixture: Fixture) {
+  const started = await requestStart(actor, fixture, add, [200]);
   if (!("result" in started.body) || started.body.result !== "connected") {
     throw new Error("Expected an immediate connection");
   }

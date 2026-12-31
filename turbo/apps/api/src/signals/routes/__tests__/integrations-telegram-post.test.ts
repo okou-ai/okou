@@ -592,9 +592,7 @@ function privateTelegramMessage(args: {
   readonly username?: string;
   readonly firstName?: string;
   readonly languageCode?: string;
-  readonly replyToMessage?: Record<string, unknown>;
   readonly photo?: readonly Record<string, unknown>[];
-  readonly document?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
     update_id: randomInt(1, 1_000_000_000),
@@ -613,11 +611,7 @@ function privateTelegramMessage(args: {
       },
       ...(args.text === undefined ? {} : { text: args.text }),
       ...(args.caption === undefined ? {} : { caption: args.caption }),
-      ...(args.replyToMessage === undefined
-        ? {}
-        : { reply_to_message: args.replyToMessage }),
       ...(args.photo === undefined ? {} : { photo: args.photo }),
-      ...(args.document === undefined ? {} : { document: args.document }),
     },
   };
 }

@@ -16,7 +16,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
+import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatEventsRoutes } from "../chat-events";
@@ -803,6 +803,5 @@ test(
         message: expect.stringContaining("200 Data Router credits"),
       },
     });
-    expect(now()).toBeGreaterThan(0);
   },
 );

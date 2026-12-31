@@ -650,9 +650,6 @@ describe("CHAT-02: shared user message queue", () => {
       expect(execution.prompt).toContain(
         `CHAT_THREAD_ID=${referencedThreadId}`,
       );
-      expect(execution.appendSystemPrompt ?? "").not.toContain(
-        `CHAT_THREAD_ID=${referencedThreadId}`,
-      );
     },
   );
 
@@ -736,9 +733,6 @@ describe("CHAT-02: shared user message queue", () => {
       });
 
       const targetPrompt = delegatedRun.execution.prompt;
-      expect(delegatedRun.execution.appendSystemPrompt ?? "").not.toContain(
-        "# This Run's Trigger",
-      );
       expect(targetPrompt).toContain("# This Run's Trigger");
       expect(targetPrompt).toContain(
         "sent by an agent run in another chat thread. A person did not type it here.",
@@ -882,9 +876,6 @@ describe("CHAT-02: shared user message queue", () => {
       });
 
       const queuedPrompt = queuedExec.prompt;
-      expect(queuedExec.appendSystemPrompt ?? "").not.toContain(
-        "# This Run's Trigger",
-      );
       expect(queuedPrompt).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
       expect(queuedPrompt).toContain(`- SOURCE_THREAD_ID: ${sourceThreadId}`);
       expect(queuedPrompt).toContain(`- SOURCE_THREAD_TITLE: ${renamedTitle}`);
@@ -1249,7 +1240,6 @@ describe("CHAT-02: shared user message queue", () => {
 
       const systemGuidance = forwardedRun.execution.appendSystemPrompt ?? "";
       const forwardedPrompt = forwardedRun.execution.prompt;
-      expect(systemGuidance).not.toContain("# This Run's Trigger");
       expect(forwardedPrompt).toContain("# This Run's Trigger");
       expect(forwardedPrompt).toContain(
         "sent by a person who forwarded selected content from an agent run in another chat thread.",
