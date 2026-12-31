@@ -3920,7 +3920,7 @@
     "directed": {
       "connectDocumentTitle": "Verbinden Sie {{connector}}",
       "connected": "{{connector}} verbunden",
-      "reconnecting": "Verbindung wird wieder hergestellt...",
+      "reconnecting": "Wird erneut verbunden …",
       "requestCancelled": "Verbindungsanfrage abgebrochen",
       "requestCompleted": "Verbindungsanfrage abgeschlossen",
       "requestExpired": "Verbindungsanfrage abgelaufen"
