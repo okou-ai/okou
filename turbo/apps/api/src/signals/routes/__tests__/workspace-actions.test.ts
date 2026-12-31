@@ -7,6 +7,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { chatActionsRoutes } from "../chat-actions";
 import { mockGoogleDriveConnectorOAuth } from "./helpers/api-bdd-connectors";
 import {
@@ -279,16 +280,32 @@ test("an uncertain Drive write cannot be replayed or resumed", async () => {
   const authorized = await card.authorize();
   await card.publish();
   const requests: string[] = [];
+  const received = createDeferredPromise<void>(context.signal);
+  const reply = createDeferredPromise<void>(context.signal);
   server.use(
     http.patch(
       "https://www.googleapis.com/drive/v3/files/owned-file",
       async ({ request }) => {
         requests.push(await request.text());
+        received.resolve();
+        await reply.promise;
         return new HttpResponse(null, { status: 503 });
       },
     ),
   );
-  await accept(card.approve(authorized), [200]);
+  const dispatch = accept(card.approve(authorized), [200]);
+  await received.promise;
+  const unconfirmed = await accept(card.read(), [200]);
+  reply.resolve();
+  await dispatch;
+  expect(unconfirmed.body).toMatchObject({
+    status: "approved",
+    continued: false,
+    dialog: {
+      title: "Result unconfirmed. Check Google. Do not repeat this request.",
+      actions: [],
+    },
+  });
   const again = await accept(card.approve(authorized), [200]);
   expect(again.body).toMatchObject({ status: "cancelled", continued: false });
   expect(requests).toStrictEqual(['{"trashed":false}']);

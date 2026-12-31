@@ -342,7 +342,8 @@ function decisionDetails(
 
 function workspaceReceipt(row: ActionRow) {
   if (row.outcome !== "cancelled") {
-    return "Waiting for Google. Do not repeat this request.";
+    // The claim survives a disconnect even if no final receipt was saved.
+    return "Result unconfirmed. Check Google. Do not repeat this request.";
   }
   const receipt =
     row.result && "receipt" in row.result ? row.result.receipt : undefined;
