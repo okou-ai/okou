@@ -40,7 +40,7 @@ final class AccountAccessTests: XCTestCase {
         request, method: "GET", path: path,
         query: ["accountsSince": "2", "permissionsSince": "2"])
       {
-        let deletes = reset ? "[]" : #"["work"]"#
+        let deletes = reset ? "[]" : #"["\#(API.accountID)"]"#
         return ChatHTTPResponse(
           body: """
             {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
@@ -59,7 +59,7 @@ final class AccountAccessTests: XCTestCase {
           body: """
             {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
             "accounts":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
-              {"id":"work","connectorSlug":"slack","isDefault":true,"chatAccessAllowed":\(first),
+              {"id":"\(API.accountID)","connectorSlug":"slack","isDefault":true,"chatAccessAllowed":\(first),
               "displayName":"\(first ? "Work" : "Renamed")","createdAt":"2026-01-01"}]},
             "permissions":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
               {"id":"grant","connectorSlug":"slack","permission":"read","action":"\(first ? "allow" : "deny")"}]}}
@@ -97,7 +97,7 @@ final class AccountAccessTests: XCTestCase {
       {
         return ChatHTTPResponse(
           body: """
-            {"results":[{"kind":"available","connectionId":"work","target":\(target),
+            {"results":[{"kind":"available","connectionId":"\(API.accountID)","target":\(target),
             "connectionStatus":"connected","authMethod":"api-token","setup":{"scopeMismatch":false}}]}
             """)
       }
