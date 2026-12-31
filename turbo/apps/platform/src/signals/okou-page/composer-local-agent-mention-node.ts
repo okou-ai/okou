@@ -30,7 +30,7 @@ export function createLocalAgentMentionNode(runtime: {
             const deviceId = element.dataset.deviceId;
             const sessionName = element.dataset.localAgentMention;
             return localAgentMentionSchema.safeParse({
-              type: "local_agent",
+              type: "agent_session",
               deviceId,
               sessionName,
             }).success
@@ -58,7 +58,7 @@ export function createLocalAgentMentionNode(runtime: {
         const host = document.createElement("span");
         host.contentEditable = "false";
         const target = localAgentMentionSchema.safeParse({
-          type: "local_agent",
+          type: "agent_session",
           ...props.node.attrs,
         });
         if (!target.success) {

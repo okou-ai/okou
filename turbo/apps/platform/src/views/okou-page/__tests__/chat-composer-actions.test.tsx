@@ -590,7 +590,7 @@ async function openDraft(titleSnapshot: string) {
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     saved = {
-      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
+      ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     };
     return respond(204);

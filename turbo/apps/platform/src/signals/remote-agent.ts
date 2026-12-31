@@ -34,13 +34,14 @@ export const agentConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("localAgent")).data;
 });
 
-type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
+export type AgentPhase =
+  StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 type Agent = AgentCatalog["agents"][number];
 interface Dialog {
   readonly kind: "new" | "end";
   readonly agent?: Agent;
 }
-type Action = Exclude<AgentAction, { type: "list" | "install" }>;
+export type SessionAction = Exclude<AgentAction, { type: "list" | "install" }>;
 type Installation = { agent: Agent; status: "pending" | "failed" };
 
 function createSelection(standalone: boolean, catalog$: State<Catalog>) {
@@ -105,7 +106,7 @@ function sessionNameFromFolder(cwd: string) {
     : `session-${name}`.slice(0, maxSessionNameLength);
 }
 
-function createSessionDialog(
+export function createSessionDialog(
   catalog$: State<Catalog>,
   projectCwd$?: Computed<string | undefined>,
 ) {
@@ -167,9 +168,9 @@ function createSessionDialog(
   };
 }
 
-function createAgentCatalog(
+export function createAgentCatalog(
   catalog$: State<Catalog>,
-  phase$: State<Phase>,
+  phase$: State<AgentPhase>,
   input: ReturnType<typeof createTerminalInput<AgentAction>>,
   dialog: ReturnType<typeof createSessionDialog>,
 ) {
@@ -260,7 +261,7 @@ export function createAgentPanel(
     location === "standalone",
     catalog$,
   );
-  const phase$ = state<Phase>("connecting");
+  const phase$ = state<AgentPhase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
   const dialog = createSessionDialog(catalog$, projectCwd$);
@@ -301,7 +302,7 @@ export function createAgentPanel(
     });
   });
 
-  const action$ = command(({ get, set }, action: Action) => {
+  const action$ = command(({ get, set }, action: SessionAction) => {
     const phase = get(phase$);
     if (phase !== "ready" && phase !== "empty" && phase !== "unavailable") {
       return;
@@ -365,7 +366,7 @@ export function createAgentPanel(
 
 function agentSync(
   connection: ReturnType<typeof createTerminalStream>,
-  phase$: State<Phase>,
+  phase$: State<AgentPhase>,
   session$: Computed<string | undefined>,
   reference$: Computed<string | null>,
   attach$: Command<void, []>,
@@ -430,7 +431,7 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
         ? "empty"
         : "unavailable";
     },
-    ended(catalog: Catalog, phase: Phase, selected: string | undefined) {
+    ended(catalog: Catalog, phase: AgentPhase, selected: string | undefined) {
       return phase === "unavailable" && !selected && confirmedExit(catalog);
     },
   };
@@ -446,7 +447,7 @@ interface AgentReaderSignals {
   screen$: State<ReturnType<typeof createScreen> | null>;
   session$: Computed<string | undefined>;
   input: ReturnType<typeof createTerminalInput<AgentAction>>;
-  phase$: State<Phase>;
+  phase$: State<AgentPhase>;
   attach$: Command<void, []>;
   clearSelection$: Command<void, ["empty" | "unavailable"]>;
 }

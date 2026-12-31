@@ -602,16 +602,16 @@ export const userMessageInputDocumentSchema = object({
     .refine(validContextCount, contextCountError),
 }).strict();
 
-// Installed clients can submit a reference without a named target. Drop only
-// that part at the HTTP boundary. Never infer a name or store the opaque IDs.
-const agentWrite = localAgentMentionSchema
-  .partial({ deviceId: true, sessionName: true })
-  .extend({
-    connectionId: uuid().optional(),
-    instanceId: uuid().optional(),
-  })
-  .transform(({ type, deviceId, sessionName }) => {
-    return deviceId && sessionName ? { type, deviceId, sessionName } : null;
+// Existing clients still write this part. It cannot identify a named session,
+// so omit it before persistence, just as the event reader omits unknown tags.
+const unnamedAgentWrite = object({
+  connectionId: uuid(),
+  instanceId: uuid(),
+  type: literal("local_agent"),
+})
+  .strict()
+  .transform(() => {
+    return null;
   });
 
 function presentParts<T>(parts: (T | null)[]) {
@@ -624,16 +624,21 @@ const writeParts = [
   userMessageTextPartSchema,
   ...sharedContentParts,
   feedbackPart(
-    array(discriminatedUnion("type", [...noteParts, agentWrite])).transform(
-      presentParts,
-    ),
+    array(
+      discriminatedUnion("type", [
+        ...noteParts,
+        unnamedAgentWrite,
+        localAgentMentionSchema,
+      ]),
+    ).transform(presentParts),
   ),
   userMessageVoicePartSchema,
 ] as const;
 const writeReferences = [
   ...contextParts,
   remoteDeviceMentionSchema,
-  agentWrite,
+  unnamedAgentWrite,
+  localAgentMentionSchema,
 ] as const;
 export const messageSendDocumentSchema = userMessageDocumentSchema.extend({
   parts: array(
@@ -659,19 +664,11 @@ export const draftWriteDocumentSchema = userMessageInputDocumentSchema.extend({
 // Sends and stored documents retain the dedicated reference parts.
 const draftText = userMessageTextPartSchema
   .extend({
-    agentTarget: localAgentTarget.optional(),
     remoteDeviceId: uuid().optional(),
     chromeProfiles: selectedChromeProfiles,
   })
   .refine(
     (part) => {
-      if (part.agentTarget) {
-        return (
-          !part.remoteDeviceId &&
-          !part.chromeProfiles &&
-          part.text === `@${part.agentTarget.sessionName}`
-        );
-      }
       return (
         (!part.remoteDeviceId && !part.chromeProfiles) ||
         (Boolean(part.remoteDeviceId) &&
@@ -693,12 +690,19 @@ const draftDocument = userMessageInputDocumentSchema.extend({
   parts: array(draftPart).min(1).refine(validContextCount, contextCountError),
 });
 
+// Text spans are strict in existing readers. Keep targets on the extensible
+// draft envelope, keyed by part index or "partIndex.noteIndex" for a quote.
+// The labels remain readable, but are never used to look up a session.
+const draftAgentSessions = record(
+  string().regex(/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?$/),
+  localAgentTarget,
+);
+
 function restoreDraftReference(
   part: zInfer<typeof draftNote>,
+  target: zInfer<typeof localAgentTarget> | undefined,
 ): zInfer<typeof feedbackNotePartSchema> {
-  if (part.type === "text" && part.agentTarget) {
-    return { type: "local_agent", ...part.agentTarget };
-  }
+  if (target) return { type: "agent_session", ...target };
   if (part.type !== "text" || !part.remoteDeviceId) {
     return part;
   }
@@ -711,16 +715,29 @@ function restoreDraftReference(
 }
 
 /** Restore the structured message before editing or saving a projected draft. */
-export function restoreDraftMessage(
-  document: zInfer<typeof draftDocument> | null,
-): zInfer<typeof userMessageInputDocumentSchema> | null {
+export function restoreDraftMessage({
+  draftUserMessage: document,
+  draftAgentSessions: sessions,
+}: Pick<
+  zInfer<typeof composerDraftSchema>,
+  "draftUserMessage" | "draftAgentSessions"
+>): zInfer<typeof userMessageInputDocumentSchema> | null {
   if (!document) return null;
   return {
     ...document,
-    parts: document.parts.map((part) => {
-      if (part.type === "text") return restoreDraftReference(part);
+    parts: document.parts.map((part, index) => {
+      if (part.type === "text")
+        return restoreDraftReference(part, sessions?.[index]);
       if (part.type === "feedback") {
-        return { ...part, note: part.note.map(restoreDraftReference) };
+        return {
+          ...part,
+          note: part.note.map((note, offset) => {
+            return restoreDraftReference(
+              note,
+              sessions?.[`${index}.${offset}`],
+            );
+          }),
+        };
       }
       return part;
     }),
@@ -729,13 +746,12 @@ export function restoreDraftMessage(
 
 function draftReference(
   part: zInfer<typeof feedbackNotePartSchema>,
+  sessions: zInfer<typeof draftAgentSessions>,
+  key: string,
 ): zInfer<typeof draftNote> {
-  if (part.type === "local_agent") {
-    return {
-      type: "text",
-      text: `@${part.sessionName}`,
-      agentTarget: { deviceId: part.deviceId, sessionName: part.sessionName },
-    };
+  if (part.type === "agent_session") {
+    sessions[key] = { deviceId: part.deviceId, sessionName: part.sessionName };
+    return { type: "text", text: `@${part.sessionName}` };
   }
   if (part.type !== "remote_device") return part;
   return {
@@ -747,7 +763,7 @@ function draftReference(
 }
 
 export function readStoredDraftMessage(value: unknown) {
-  if (value == null) return null;
+  if (value == null) return { draftUserMessage: null };
   const message = readStoredMessageParts(value, "draft");
   if (
     typeof message === "object" &&
@@ -756,22 +772,29 @@ export function readStoredDraftMessage(value: unknown) {
     Array.isArray(message.parts) &&
     message.parts.length === 0
   )
-    return null;
+    return { draftUserMessage: null };
   const document = userMessageInputDocumentSchema.parse(message);
-  return {
+  const sessions: zInfer<typeof draftAgentSessions> = {};
+  const draftUserMessage = {
     ...document,
-    parts: document.parts.map((part): zInfer<typeof draftPart> => {
-      if (part.type === "remote_device" || part.type === "local_agent") {
-        return draftReference(part);
+    parts: document.parts.map((part, index): zInfer<typeof draftPart> => {
+      if (part.type === "remote_device" || part.type === "agent_session") {
+        return draftReference(part, sessions, String(index));
       }
       if (part.type !== "feedback") {
         return part;
       }
       return {
         ...part,
-        note: part.note.map(draftReference),
+        note: part.note.map((note, offset) => {
+          return draftReference(note, sessions, `${index}.${offset}`);
+        }),
       };
     }),
+  };
+  return {
+    draftUserMessage,
+    ...(Object.keys(sessions).length > 0 && { draftAgentSessions: sessions }),
   };
 }
 
@@ -851,8 +874,31 @@ export const draftWriteFields = {
 export const composerDraftSchema = object({
   sync: draftSnapshotSchema.optional(),
   draftUserMessage: draftDocument.nullable(),
+  draftAgentSessions: draftAgentSessions.optional(),
   draftAttachments: array(persistedAttachmentSchema).nullable(),
-}).superRefine(requireUserMessageForDraftAttachments);
+})
+  .superRefine(requireUserMessageForDraftAttachments)
+  .refine(
+    (draft) => {
+      if (!draft.draftAgentSessions) return true;
+      return Object.entries(draft.draftAgentSessions).every(([key, target]) => {
+        const [index, offset] = key.split(".");
+        const part = draft.draftUserMessage?.parts[Number(index)];
+        const span =
+          offset === undefined
+            ? part
+            : part?.type === "feedback"
+              ? part.note[Number(offset)]
+              : undefined;
+        return (
+          span?.type === "text" &&
+          !span.remoteDeviceId &&
+          span.text === `@${target.sessionName}`
+        );
+      });
+    },
+    { message: "A session target must identify its exact draft text span" },
+  );
 
 export const suggestionPresetSchema = object({
   suggestion_id: uuid(),

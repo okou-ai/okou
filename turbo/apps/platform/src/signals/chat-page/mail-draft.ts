@@ -440,8 +440,8 @@ export function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
 }
 
 // The panel may replace its read registry while a provider write is unresolved.
-// Keep just the non-empty write fields by draft ID, never the draft or its subscriptions.
-function createWriteField<T extends string>() {
+// Keep only non-empty outcomes and active challenges, never the entire read registry.
+function createWriteField<T>() {
   const values$ = state<ReadonlyMap<string, T>>(new Map());
   return (id: string) => {
     const value$ = computed((get) => {
@@ -464,12 +464,40 @@ function createWriteField<T extends string>() {
 }
 
 export function createMailWriteState() {
-  const writing = createWriteField<MailDraftMutationRequest["action"]>();
+  const writing = createWriteField<{
+    readonly action: MailDraftMutationRequest["action"];
+    readonly approval$: Computed<GmailReview | null>;
+  }>();
   const outcome = createWriteField<MailDraftOutcome>();
-  return (id: string) => {
-    const { value$: writing$, update$: setWriting$ } = writing(id);
-    const { value$: outcome$, update$: setOutcome$ } = outcome(id);
-    return { writing$, outcome$, setWriting$, setOutcome$ };
+  return (id: string, reviewed: ReturnType<typeof createGmailReview>) => {
+    const pending = writing(id);
+    const result = outcome(id);
+    const writing$ = computed((get) => {
+      return get(pending.value$)?.action ?? null;
+    });
+    const approval$ = computed((get) => {
+      return get(get(pending.value$)?.approval$ ?? reviewed.approval$);
+    });
+    const setWriting$ = command(
+      ({ set }, action: MailDraftMutationRequest["action"] | null) => {
+        set(
+          pending.update$,
+          action ? { action, approval$: reviewed.approval$ } : null,
+        );
+      },
+    );
+    // An explicit rejection of Trash applies to the reviewed snapshot. A
+    // newly fetched draft must not inherit it. Uncertain writes stay shared.
+    const blocked$ = state<GmailTrashBlock | null>(null);
+    const outcome$ = computed((get) => {
+      return get(result.value$) ?? get(blocked$);
+    });
+    const setOutcome$ = command(({ set }, value: MailDraftOutcome | null) => {
+      const blocked = isGmailTrashBlock(value);
+      set(blocked$, blocked ? value : null);
+      set(result.update$, blocked ? null : value);
+    });
+    return { writing$, approval$, outcome$, setWriting$, setOutcome$ };
   };
 }
 
@@ -841,9 +869,9 @@ export function createMailDraftSignals(
   const gmailAttachments = createGmailPreviewAttachments(
     descriptor.mailDraftId,
   );
-  const write = writes(descriptor.mailDraftId.toLowerCase());
-  const { outcome$, setOutcome$ } = write;
   const reviewed = createGmailReview(descriptor.mailDraftId);
+  const write = writes(descriptor.mailDraftId.toLowerCase(), reviewed);
+  const { outcome$, setOutcome$ } = write;
   const approvedRead$ = state<MailDraft | null>(null);
   const rejectedDraft$ = state<MailDraft | null>(null);
   const staleSend$ = computed((get) => {
@@ -887,6 +915,7 @@ export function createMailDraftSignals(
     const draft = await get(draft$);
     signal.throwIfAborted();
     if (
+      get(write.writing$) ||
       draft?.provider !== "gmail" ||
       draft.gmailReview !== "approval" ||
       version !== get(draftReloadVersion$)
@@ -955,7 +984,7 @@ export function createMailDraftSignals(
     ...subscription,
     staleSend$,
     refreshStaleSend$,
-    approval$: reviewed.approval$,
+    approval$: write.approval$,
     readGmail$,
     outcome$,
     ...mutations,

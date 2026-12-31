@@ -60,7 +60,6 @@ object TrustedPlatformUrls {
     )
 
     private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
-    private val appHostPattern = Regex("(^|-)app\\.")
     private val serviceTargets = listOf("api", "www", "app", "platform")
 
     val relativePrefixes =
@@ -157,40 +156,6 @@ object TrustedPlatformUrls {
         }
         return originKey(url) in platformOriginKeys(webOrigin, apiOrigin) ||
             (url.isHttps && url.port == 443 && isTrustedPlatformHostname(url.host))
-    }
-
-    fun isTrustedAppOrigin(
-        value: String,
-        url: HttpUrl,
-        webOrigin: String = defaultWebOrigin,
-    ): Boolean {
-        if (value.startsWith("/") && !value.startsWith("//")) return true
-        if (
-            (url.scheme != "https" && url.scheme != "http") ||
-                url.username.isNotEmpty() ||
-                url.password.isNotEmpty()
-        ) {
-            return false
-        }
-        val urlKey = originKey(url)
-        val parsedWeb = webOrigin.toHttpUrlOrNull()
-        if (parsedWeb != null) {
-            if (urlKey == originKey(parsedWeb)) return true
-            val rewrittenApp =
-                serviceHostPattern.replaceFirst(parsedWeb.host.lowercase(Locale.ROOT), "$1app.")
-            if (
-                urlKey ==
-                    "${parsedWeb.scheme.lowercase(Locale.ROOT)}://$rewrittenApp:${parsedWeb.port}"
-            ) {
-                return true
-            }
-        }
-        val normalizedHost = url.host.lowercase(Locale.ROOT)
-        return url.isHttps &&
-            url.port == 443 &&
-            (normalizedHost == "app.okou.ai" ||
-                (normalizedHost.endsWith(".vm7.ai") &&
-                    appHostPattern.containsMatchIn(normalizedHost)))
     }
 
     fun isProductionOrigin(webOrigin: String = defaultWebOrigin): Boolean {

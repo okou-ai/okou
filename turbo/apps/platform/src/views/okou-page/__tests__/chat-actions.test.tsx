@@ -195,7 +195,6 @@ test("historical, modified and foreign URLs stay ordinary links without action r
     JSON.stringify({ v: 1, confirmation: "member" }),
   ).replaceAll("=", "");
   const links = [
-    "https://app.okou.ai/mail/drafts/" + id,
     "https://app.okou.ai/mail/drafts/batch?ids=" + id,
     "https://app.okou.ai/elicitation/" +
       id +
@@ -204,21 +203,14 @@ test("historical, modified and foreign URLs stay ordinary links without action r
       "&threadId=" +
       RUN_THREAD_ID,
     "https://app.okou.ai/browser/authorize/" + id,
-    "https://app.okou.ai/computer-use/shell/authorize/" + id,
     "https://app.okou.ai/connectors/gmail/connect",
-    "https://app.okou.ai/connectors/accounts/" + id + "/member-approval",
-    "https://app.okou.ai/connectors/gmail/authorize",
-    "https://app.okou.ai/connectors/gmail/reconnect/" + id,
-    "https://app.okou.ai/connectors/permissions/batch?items=old",
     "https://app.okou.ai/settings/slack?threadId=" +
       RUN_THREAD_ID +
       "&callbackPrompt=old",
-    "https://app.okou.ai/subscriptions/" + id + "/reset",
     "https://app.okou.ai/banking/access",
     "https://app.okou.ai/chats/" + RUN_THREAD_ID + "#gmail-trigger?trigger=old",
     "https://checkout.stripe.com/c/pay/" + id,
     "https://link.com/pay/" + id,
-    "https://app.okou.ai/connectors/permissions?permission=search",
     "https://app.okou.ai/chats/" +
       RUN_THREAD_ID +
       "?remoteConnectionApproval=" +

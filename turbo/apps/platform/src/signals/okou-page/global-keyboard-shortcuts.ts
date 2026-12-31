@@ -35,7 +35,6 @@ import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
 import {
   canUseMainTabs$,
   closeMainTab$,
-  desktopMenuTabs$,
   switchMainTab$,
 } from "../chat-page/main-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
@@ -242,13 +241,8 @@ export const setupChatListShortcut$ = command(
 export const setupGlobalKeyboardShortcuts$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const actions = {
-      closeTab: async () => {
-        const pending = get(desktopMenuTabs$);
-        const selection = await pending;
-        signal.throwIfAborted();
-        if (selection && pending === get(desktopMenuTabs$)) {
-          set(closeMainTab$, selection, selection.active.id);
-        }
+      closeTab: () => {
+        return set(closeMainTab$, undefined, signal);
       },
       newChat: () => {
         if (get(mobileChatViewport$)) {

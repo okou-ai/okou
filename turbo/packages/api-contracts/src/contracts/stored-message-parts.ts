@@ -24,7 +24,7 @@ const notePartTypes = {
   chat_thread: true,
   project: true,
   remote_device: true,
-  local_agent: true,
+  agent_session: true,
   template: true,
   workspace_file: true,
   workspace_skill: true,
@@ -56,7 +56,7 @@ function keepStoredPart(
     return true;
   }
   // A missing Agent target must not invalidate the surrounding message or quote.
-  return value.type === "local_agent"
+  return value.type === "agent_session"
     ? localAgentMentionSchema.safeParse(value).success
     : Object.hasOwn(types, value.type);
 }

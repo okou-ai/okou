@@ -3092,7 +3092,7 @@ function createInsertUserMessageCommand(editor: Editor, draft: DraftSignals) {
         part.type === "chat_thread" ||
         part.type === "artifact" ||
         part.type === "workspace_file" ||
-        part.type === "local_agent" ||
+        part.type === "agent_session" ||
         part.type === "workspace_skill" ||
         part.type === "feedback" ||
         part.type === "template"

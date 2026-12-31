@@ -1,5 +1,3 @@
-import { ROUTES } from "../../signals/route-paths.ts";
-import { detachedNavigateTo$ } from "../../signals/route.ts";
 // The chat actions the slash menu offers when the slash-actions switch is on.
 // Each one consumes the slash token, closes the menu, and then hands over to
 // the control that already owns the action elsewhere in the product.
@@ -9,6 +7,7 @@ import {
   useLastResolved,
   useSet,
 } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Archive,
   Box,
@@ -27,7 +26,6 @@ import {
 } from "lucide-react";
 import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
 import { isV2ModelConfigurable } from "@okouai/api-contracts/contracts/v2-model-helpers";
-import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   isAutoSelectedModel,
   sameSelectedModel,
@@ -39,15 +37,14 @@ import {
   createAutomationChatPrompt,
   scheduledAutomationChatPrompt,
 } from "../../signals/chat-page/workflow-prompt-action.ts";
-import {
-  pinChatThread$,
-  unpinChatThread$,
-} from "../../signals/chat-page/chat-event.ts";
-import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
-import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
-import { startComposerThreadSharing$ } from "../../signals/okou-page/slash-actions.ts";
+import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
+import {
+  runThreadActionFromSlash$,
+  type SlashThreadAction,
+  openModelPickerFromSlash$,
+  selectFromSlashModelMenu$,
+} from "../../signals/okou-page/slash-actions.ts";
 import {
   featureSwitches$,
   workflowAsSkills$,
@@ -66,7 +63,6 @@ import {
   resolveModelFirstModelPickerState,
   selectedModelControlValue,
   selectedModelDisplayName,
-  useExplicitModelSelectionChange,
   type ModelProviderSelection,
 } from "./components/model-provider-picker.tsx";
 
@@ -152,16 +148,6 @@ function useModelPickerShown(composer: ComposerSignals): boolean {
   );
 }
 
-function useModelSelectionChange(
-  composer: ComposerSignals,
-): (selection: ModelProviderSelection | null) => void {
-  const setModelSelection = useSet(composer.model.setModelSelection$);
-  const viewSignal = useViewSignal();
-  return (selection) => {
-    detach(setModelSelection(selection, viewSignal), Reason.DomCallback);
-  };
-}
-
 /**
  * The model picker's choices as second levels: its models, then the checked
  * model's effort levels. Choosing one applies it the way the picker does.
@@ -169,13 +155,11 @@ function useModelSelectionChange(
 function useModelSubmenus(
   composer: ComposerSignals,
   selection: ModelProviderSelection | null,
-  leave: () => void,
 ): { readonly model: SlashSubmenu; readonly effort: SlashSubmenu } {
   const models = useLastResolved(userModels$);
-  const onChange = useModelSelectionChange(composer);
-  const { select: changeModel, selecting } = useExplicitModelSelectionChange(
-    composer.model,
-  );
+  const viewSignal = useViewSignal();
+  const [result, select] = useLoadableSet(selectFromSlashModelMenu$);
+  const selecting = result.state === "loading";
   const { efforts, effort: currentEffort } = useChatEffort(selection);
   if (selection === null) {
     return { model: { items: [] }, effort: { items: [] } };
@@ -203,8 +187,10 @@ function useModelSubmenus(
           ),
           disabled: selecting || !isV2ModelConfigurable(runModel),
           run: () => {
-            leave();
-            changeModel({ selectedModel: targetModel });
+            detach(
+              select(composer, { model: targetModel }, viewSignal),
+              Reason.DomCallback,
+            );
           },
         };
       }),
@@ -217,17 +203,10 @@ function useModelSubmenus(
           checked: level === currentEffort,
           disabled: selecting || !configurable,
           run: () => {
-            leave();
-            const model = selection.selectedModel;
-            if (model !== null) {
-              onChange({
-                ...selection,
-                modelSettings: withModelReasoningEffort(
-                  selection.modelSettings,
-                  { model, effort: level },
-                ),
-              });
-            }
+            detach(
+              select(composer, { effort: level }, viewSignal),
+              Reason.DomCallback,
+            );
           },
         };
       }),
@@ -240,21 +219,17 @@ function useModelSubmenus(
  * second levels list the choices; a typed search runs them straight into the
  * picker instead.
  */
-function useModelActions(
-  composer: ComposerSignals,
-  leave: () => void,
-): SlashAction[] {
+function useModelActions(composer: ComposerSignals): SlashAction[] {
   const { t } = useTranslation();
-  const openModelPicker = useSet(composer.model.setModelPickerOpen$);
+  const openModelPicker = useSet(openModelPickerFromSlash$);
   const pickerShown = useModelPickerShown(composer);
   const selection = useLastResolved(composer.model.modelSelection$) ?? null;
-  const submenus = useModelSubmenus(composer, selection, leave);
+  const submenus = useModelSubmenus(composer, selection);
   if (!pickerShown) {
     return [];
   }
   const openPicker = () => {
-    leave();
-    openModelPicker(true);
+    openModelPicker(composer);
   };
   const model: SlashAction = {
     id: "model",
@@ -289,16 +264,12 @@ function useModelActions(
  * How often a new automation runs. Choosing one writes the automation request
  * with that cadence; Custom schedule writes it without one.
  */
-function useScheduleSubmenu(
-  composer: ComposerSignals,
-  leave: () => void,
-): SlashSubmenu {
+function useScheduleSubmenu(composer: ComposerSignals): SlashSubmenu {
   const { t } = useTranslation();
-  const insertText = useSet(composer.editor.insertText$);
+  const insertText = useSet(composer.suggestion.insertSlashText$);
   const asSkills = useGet(workflowAsSkills$);
   const write = (prompt: string) => {
     return () => {
-      leave();
       insertText(prompt);
     };
   };
@@ -357,15 +328,12 @@ function useScheduleSubmenu(
 }
 
 /** The actions that change how this chat runs. */
-function useComposerActions(
-  composer: ComposerSignals,
-  leave: () => void,
-): SlashAction[] {
+function useComposerActions(composer: ComposerSignals): SlashAction[] {
   const { t } = useTranslation();
 
-  const insertText = useSet(composer.editor.insertText$);
-  const actions = useModelActions(composer, leave);
-  const schedule = useScheduleSubmenu(composer, leave);
+  const insertText = useSet(composer.suggestion.insertSlashText$);
+  const actions = useModelActions(composer);
+  const schedule = useScheduleSubmenu(composer);
   const asSkills = useGet(workflowAsSkills$);
 
   return [
@@ -384,7 +352,6 @@ function useComposerActions(
       keywords: ["schedule", "automation"],
       submenu: schedule,
       run: () => {
-        leave();
         insertText(createAutomationChatPrompt(asSkills));
       },
     },
@@ -392,19 +359,23 @@ function useComposerActions(
 }
 
 /** The actions on the chat itself; a new chat has none of them yet. */
-function useThreadActions(
-  composer: ComposerSignals,
-  leave: () => void,
-): SlashAction[] {
+function useThreadActions(composer: ComposerSignals): SlashAction[] {
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
-  const navigateHome = useSet(detachedNavigateTo$);
-  const openRename = useSet(openRenameChatThreadDialogForThreadId$);
-  const pin = useSet(pinChatThread$);
-  const unpin = useSet(unpinChatThread$);
+  const execute = useSet(runThreadActionFromSlash$);
   const rootSignal = useGet(rootSignal$);
-  const setArchived = useSet(setChatThreadArchivedWithFeedback$);
-  const startSharing = useSet(startComposerThreadSharing$);
+  const run = (action: SlashThreadAction) => {
+    return () => {
+      detach(
+        execute(
+          composer,
+          action,
+          action === "archive" ? rootSignal : viewSignal,
+        ),
+        Reason.DomCallback,
+      );
+    };
+  };
   const meta = useGet(chatThreadMetaMap$);
   const threadId = composer.threadId;
   if (threadId === undefined) {
@@ -422,10 +393,7 @@ function useThreadActions(
         return $.chat.composer.slashActions.newChatHint;
       }),
       keywords: ["new", "chat"],
-      run: () => {
-        leave();
-        navigateHome(ROUTES.home);
-      },
+      run: run("new-chat"),
     },
     {
       id: "rename",
@@ -434,10 +402,7 @@ function useThreadActions(
         return $.chat.composer.slashActions.rename;
       }),
       keywords: ["rename", "title"],
-      run: () => {
-        leave();
-        openRename(threadId, viewSignal);
-      },
+      run: run("rename"),
     },
     {
       id: "pin",
@@ -450,13 +415,7 @@ function useThreadActions(
             return $.chat.composer.slashActions.pin;
           }),
       keywords: pinned ? ["unpin"] : ["pin"],
-      run: () => {
-        leave();
-        detach(
-          (pinned ? unpin : pin)(threadId, viewSignal),
-          Reason.DomCallback,
-        );
-      },
+      run: run("pin"),
     },
   ];
   actions.push({
@@ -466,13 +425,7 @@ function useThreadActions(
       return $.chat.composer.slashActions.archive;
     }),
     keywords: ["archive"],
-    run: () => {
-      leave();
-      detach(
-        setArchived({ threadId, archived: true }, rootSignal),
-        Reason.DomCallback,
-      );
-    },
+    run: run("archive"),
   });
   actions.push({
     id: "share",
@@ -484,24 +437,14 @@ function useThreadActions(
       return $.chat.composer.slashActions.shareHint;
     }),
     keywords: ["share", "link"],
-    run: () => {
-      leave();
-      detach(startSharing(threadId, viewSignal), Reason.DomCallback);
-    },
+    run: run("share"),
   });
   return actions;
 }
 
-/**
- * Everything the overview lists before Workflows and Templates. `leave`
- * consumes the token and closes the menu before the action takes over.
- */
+/** Everything the overview lists before Workflows and Templates. */
 export function useSlashActions(
   composer: ComposerSignals,
-  leave: () => void,
 ): readonly SlashAction[] {
-  return [
-    ...useComposerActions(composer, leave),
-    ...useThreadActions(composer, leave),
-  ];
+  return [...useComposerActions(composer), ...useThreadActions(composer)];
 }

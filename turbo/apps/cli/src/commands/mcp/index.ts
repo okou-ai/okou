@@ -39,9 +39,10 @@ import {
 import {
   attachUpload,
   checkFileRoute,
-  materializeUpload,
+  markUpload,
   readUpload,
   saveDownload,
+  uploadSizeLimit,
   type McpUpload,
 } from "./file-transfer";
 import { Command, Option } from "commander";
@@ -635,7 +636,7 @@ async function callAccountTool(
   });
   if (!route) throw new Error("Confirmed MCP server is unavailable");
   checkFileRoute([route], toolName, options);
-  const wire = materializeUpload(result.arguments, upload);
+  const wire = markUpload(result.arguments, upload);
   const { replay } = result;
   const input: McpToolInput = replay
     ? async (era) => {
@@ -662,7 +663,7 @@ async function callAccountTool(
     deadline,
     replay ? options.elicitationId : undefined,
     signal,
-    upload !== undefined,
+    upload,
   );
   printCleanupWarning(outcome.cleanupWarning);
   if (outcome.value.kind === "completed") {
@@ -858,7 +859,7 @@ export function createMcpCallCommand(
     .addOption(inputFileOption)
     .option(
       "--upload-file <path>",
-      "Drive create_file or upload_file_revision (up to 4 MiB). Supply contentMimeType and repeat the same file on resume.",
+      `Drive create_file or upload_file_revision (up to ${uploadSizeLimit}). Supply contentMimeType and repeat the same file on resume.`,
     )
     .option(
       "--output-file <path>",

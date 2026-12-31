@@ -838,6 +838,34 @@ describe("workflows", () => {
 });
 
 describe("workflow attachments", () => {
+  it("rejects a late file snapshot after a different edit has committed", async () => {
+    const admin = member(`org_${randomUUID()}`);
+    installWorkflowVolumeS3Fixture(context);
+    const created = await createWorkflow(admin, {
+      name: slug(),
+      instruction: "Review files",
+    });
+    const request = { headers: as(admin), params: { workflowId: created.id } };
+    const first = await accept(detail().get(request), [200]);
+    const files = [{ path: "a.txt", content: "current" }];
+    const body = { files, ifFilesVersion: first.body.filesVersion };
+    await accept(detail().update({ ...request, body }), [200]);
+    const late = await detail().update({
+      ...request,
+      body: { ...body, files: [{ path: "b.txt", content: "late" }] },
+    });
+    expect(late.status).toBe(409);
+    const latest = await accept(detail().get(request), [200]);
+    expect(latest.body.fileContents).toStrictEqual(files);
+    await accept(
+      detail().update({
+        ...request,
+        body: { files: [], ifFilesVersion: latest.body.filesVersion },
+      }),
+      [200],
+    );
+  });
+
   it("workflows-036 reuses current attachment bytes across body edits and file ordering, and never reactivates retired packages", async () => {
     const admin = member(`org_${randomUUID()}`);
     const storage = installWorkflowVolumeS3Fixture(context);

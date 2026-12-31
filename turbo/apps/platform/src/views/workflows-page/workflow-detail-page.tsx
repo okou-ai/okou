@@ -148,7 +148,7 @@ import {
   setWorkflowAutomationCreateDialog$,
   scrollTargetedWorkflowAutomationIntoViewRef$,
   saveWorkflowAutomation$,
-  updateWorkflow$,
+  saveWorkflowMetadata$,
   workflowActionDialog$,
   setWorkflowAutomationPickerCategory$,
   setWorkflowAutomationPickerOpen$,
@@ -723,7 +723,27 @@ export function WorkflowDetailPage() {
   );
 }
 
+function useWorkflowFileActions() {
+  const [upload, uploadFiles] = useLoadableSet(uploadWorkflowFiles$);
+  const [deletion, deleteFile] = useLoadableSet(deleteWorkflowFile$);
+  const [save, saveDraft] = useLoadableSet(saveWorkflowFileDraft$);
+  const uploading = upload.state === "loading";
+  const deleting = deletion.state === "loading";
+  return {
+    uploadFiles,
+    deleteFile,
+    saveDraft,
+    uploading,
+    deleting,
+    busy: uploading || deleting || save.state === "loading",
+    saving: save.state === "loading",
+  };
+}
+
+type FileActions = ReturnType<typeof useWorkflowFileActions>;
+
 function WorkflowDetailContent() {
+  const fileActions = useWorkflowFileActions();
   useTranslation();
   const detail$ = currentWorkflowDetail$;
   const detailLoadable = useLoadable(detail$);
@@ -774,6 +794,7 @@ function WorkflowDetailContent() {
         </DetailPageHeader>
       ) : (
         <DetailHeader
+          fileActions={fileActions}
           detail={detail}
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -782,11 +803,18 @@ function WorkflowDetailContent() {
       <DetailPageMain>
         {detail ? (
           archived ? (
-            <WorkflowInstructionsTab detail={detail} />
+            <WorkflowInstructionsTab
+              fileActions={fileActions}
+              detail={detail}
+            />
           ) : detail.official ? (
             <AutomationsSection detail={detail} readOnly />
           ) : (
-            <WorkflowTabContent activeTab={activeTab} detail={detail} />
+            <WorkflowTabContent
+              fileActions={fileActions}
+              activeTab={activeTab}
+              detail={detail}
+            />
           )
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -854,10 +882,12 @@ function WorkflowHeaderIcon({
 }
 
 function DetailHeader({
+  fileActions,
   detail,
   activeTab,
   onTabChange,
 }: {
+  readonly fileActions: FileActions;
   readonly detail: WorkflowDetailResponse | null;
   readonly activeTab: WorkflowDetailVisibleTab;
   readonly onTabChange: (tab: WorkflowDetailTab) => void;
@@ -905,7 +935,7 @@ function DetailHeader({
           <div className="@container mt-4 flex flex-wrap items-center gap-2 sm:mt-6">
             <WorkflowTabNav activeTab={activeTab} onTabChange={onTabChange} />
             {activeTab === "instructions" ? (
-              <WorkflowFilePicker detail={detail} />
+              <WorkflowFilePicker fileActions={fileActions} detail={detail} />
             ) : null}
           </div>
         </>
@@ -1054,9 +1084,11 @@ function WorkflowChatButton({
 }
 
 function WorkflowTabContent({
+  fileActions,
   activeTab,
   detail,
 }: {
+  readonly fileActions: FileActions;
   readonly activeTab: WorkflowDetailVisibleTab;
   readonly detail: WorkflowDetailResponse;
 }) {
@@ -1066,7 +1098,9 @@ function WorkflowTabContent({
         return <WorkflowOverviewTab detail={detail} />;
       }
       case "instructions": {
-        return <WorkflowInstructionsTab detail={detail} />;
+        return (
+          <WorkflowInstructionsTab fileActions={fileActions} detail={detail} />
+        );
       }
       case "info": {
         return <WorkflowInfoTab detail={detail} />;
@@ -1376,7 +1410,7 @@ function WorkflowMetadataForm({
   const patch = useGet(workflowMetadataPatch$);
   const patchForm = useSet(patchWorkflowMetadataForm$);
   const resetForm = useSet(resetWorkflowMetadataForm$);
-  const [saveLoadable, updateWorkflow] = useLoadableSet(updateWorkflow$);
+  const [saveLoadable, updateWorkflow] = useLoadableSet(saveWorkflowMetadata$);
   const saving = saveLoadable.state === "loading";
   const canEdit = useWorkflowCanEdit(detail);
   const disabled = !canEdit || saving;
@@ -1457,8 +1491,10 @@ function WorkflowMetadataForm({
 }
 
 function WorkflowInstructionsTab({
+  fileActions,
   detail,
 }: {
+  readonly fileActions: FileActions;
   readonly detail: WorkflowDetailResponse;
 }) {
   return (
@@ -1466,7 +1502,7 @@ function WorkflowInstructionsTab({
       <div
         className={surfaceVariants({ className: "overflow-clip px-5 pb-5" })}
       >
-        <WorkflowFilePreview detail={detail} />
+        <WorkflowFilePreview fileActions={fileActions} detail={detail} />
       </div>
     </div>
   );
@@ -1587,8 +1623,10 @@ function WorkflowDeleteDialog({
 }
 
 function WorkflowFilePicker({
+  fileActions,
   detail,
 }: {
+  readonly fileActions: FileActions;
   readonly detail: WorkflowDetailResponse;
 }) {
   const selectedFilePath = useGet(selectedWorkflowFilePath$);
@@ -1598,12 +1636,11 @@ function WorkflowFilePicker({
   const files: readonly WorkflowFileMetadata[] = detail.files ?? [];
   const fileContents: readonly WorkflowFileEntry[] = detail.fileContents ?? [];
   const viewSignal = useViewSignal();
-  const [uploadLoadable, uploadWorkflowFiles] =
-    useLoadableSet(uploadWorkflowFiles$);
-  const [deleteLoadable, deleteWorkflowFile] =
-    useLoadableSet(deleteWorkflowFile$);
-  const saving =
-    uploadLoadable.state === "loading" || deleteLoadable.state === "loading";
+  const {
+    uploadFiles: uploadWorkflowFiles,
+    deleteFile: deleteWorkflowFile,
+    busy: saving,
+  } = fileActions;
   const canManageFiles = useWorkflowCanEdit(detail);
   const selectedLabel =
     selectedFilePath ??
@@ -1613,7 +1650,12 @@ function WorkflowFilePicker({
   const uploadFiles = (selected: FileList) => {
     detach(
       uploadWorkflowFiles(
-        { workflowId: detail.id, fileContents, files: Array.from(selected) },
+        {
+          workflowId: detail.id,
+          filesVersion: detail.filesVersion,
+          fileContents,
+          files: Array.from(selected),
+        },
         viewSignal,
       ),
       Reason.DomCallback,
@@ -1625,7 +1667,12 @@ function WorkflowFilePicker({
     }
     detach(
       deleteWorkflowFile(
-        { workflowId: detail.id, fileContents, filePath: selectedFilePath },
+        {
+          workflowId: detail.id,
+          filesVersion: detail.filesVersion,
+          fileContents,
+          filePath: selectedFilePath,
+        },
         viewSignal,
       ),
       Reason.DomCallback,
@@ -1676,7 +1723,7 @@ function WorkflowFilePicker({
         />
         {canManageFiles ? (
           <WorkflowFileManagementItems
-            saving={saving}
+            fileActions={fileActions}
             selectedFilePath={selectedFilePath}
             onUpload={showFilePicker}
             onDeleteSelectedFile={deleteSelectedFile}
@@ -1728,12 +1775,12 @@ function WorkflowFileNavigationItems({
 }
 
 function WorkflowFileManagementItems({
-  saving,
+  fileActions,
   selectedFilePath,
   onUpload,
   onDeleteSelectedFile,
 }: {
-  readonly saving: boolean;
+  readonly fileActions: FileActions;
   readonly selectedFilePath: string | null;
   readonly onUpload: () => void;
   readonly onDeleteSelectedFile: () => void;
@@ -1741,8 +1788,8 @@ function WorkflowFileManagementItems({
   return (
     <>
       <div className="my-1 h-px bg-divider/60" />
-      <DropdownMenuItem disabled={saving} onClick={onUpload}>
-        {saving ? (
+      <DropdownMenuItem disabled={fileActions.busy} onClick={onUpload}>
+        {fileActions.uploading ? (
           <Loader2 size={15} className="animate-spin" />
         ) : (
           <Upload size={15} />
@@ -1761,11 +1808,15 @@ function WorkflowFileManagementItems({
             },
             { path: selectedFilePath },
           )}
-          disabled={saving}
+          disabled={fileActions.busy}
           className="text-destructive"
           onClick={onDeleteSelectedFile}
         >
-          <Trash size={15} />
+          {fileActions.deleting ? (
+            <Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Trash size={15} />
+          )}
           <span>
             {i18n.t(($) => {
               return $.workflows.detail.files.deleteSelected;
@@ -1778,8 +1829,10 @@ function WorkflowFileManagementItems({
 }
 
 function WorkflowFilePreview({
+  fileActions,
   detail,
 }: {
+  readonly fileActions: FileActions;
   readonly detail: WorkflowDetailResponse;
 }) {
   const selectedFilePath = useGet(selectedWorkflowFilePath$);
@@ -1805,6 +1858,7 @@ function WorkflowFilePreview({
 
   return (
     <WorkflowSelectedFileEditor
+      fileActions={fileActions}
       detail={detail}
       fileContents={fileContents}
       selectedFilePath={selectedFilePath}
@@ -1814,11 +1868,13 @@ function WorkflowFilePreview({
 }
 
 function WorkflowSelectedFileEditor({
+  fileActions,
   detail,
   fileContents,
   selectedFilePath,
   sourceContent,
 }: {
+  readonly fileActions: FileActions;
   readonly detail: WorkflowDetailResponse;
   readonly fileContents: readonly WorkflowFileEntry[];
   readonly selectedFilePath: string | null;
@@ -1830,10 +1886,7 @@ function WorkflowSelectedFileEditor({
   const setDraftState = useSet(setWorkflowFileDraft$);
   const discardDraft = useSet(discardWorkflowFileDraft$);
   const viewSignal = useViewSignal();
-  const [saveLoadable, saveWorkflowFileDraft] = useLoadableSet(
-    saveWorkflowFileDraft$,
-  );
-  const saving = saveLoadable.state === "loading";
+  const { saveDraft: saveWorkflowFileDraft, busy, saving } = fileActions;
   const canEdit = useWorkflowCanEdit(detail);
   const draftMatches =
     draftState?.workflowId === detail.id &&
@@ -1845,7 +1898,7 @@ function WorkflowSelectedFileEditor({
   const markdown =
     selectedFilePath === null || isMarkdownPath(selectedFilePath);
   const setDraft = (nextContent: string) => {
-    if (!canEdit || saving) {
+    if (!canEdit || busy) {
       return;
     }
     setDraftState({
@@ -1857,13 +1910,14 @@ function WorkflowSelectedFileEditor({
   };
 
   const saveDraft = () => {
-    if (!canEdit || draft === null) {
+    if (!canEdit || busy || draft === null) {
       return;
     }
     detach(
       saveWorkflowFileDraft(
         {
           workflowId: detail.id,
+          filesVersion: detail.filesVersion,
           fileContents,
           filePath: selectedFilePath,
           content: draft,
@@ -1881,7 +1935,7 @@ function WorkflowSelectedFileEditor({
           key={`${detail.id}:${selectedFilePath ?? "instructions"}:${sourceContent}:${editorRevision}:${canEdit}`}
           initialContent={content}
           onChange={setDraft}
-          disabled={saving}
+          disabled={busy}
           readOnly={!canEdit}
           footerHint={null}
           surface="canvas"
@@ -1902,7 +1956,7 @@ function WorkflowSelectedFileEditor({
             return $.workflows.detail.files.fileContent;
           })}
           value={content}
-          disabled={!canEdit || saving}
+          disabled={!canEdit || busy}
           spellCheck={false}
           className="min-h-[calc(100vh-10rem)] w-full resize-none bg-transparent px-0 py-3 font-mono text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
           onChange={(event) => {
@@ -1914,6 +1968,7 @@ function WorkflowSelectedFileEditor({
         <UnsavedBar
           pinning={panel ? "scrollport" : "viewport"}
           saving={saving}
+          saveDisabled={busy}
           onDiscard={discardDraft}
           onSave={saveDraft}
         />

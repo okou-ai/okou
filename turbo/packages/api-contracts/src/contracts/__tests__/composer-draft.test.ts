@@ -31,7 +31,7 @@ describe("composer draft contract", () => {
       parts: [device, { type: "feedback", quote: "Review", note: [device] }],
     };
     const response = composerDraftResponseSchema.parse({
-      draftUserMessage: readStoredDraftMessage(stored),
+      ...readStoredDraftMessage(stored),
       draftAttachments: null,
     });
     const span = {
@@ -59,21 +59,40 @@ describe("composer draft contract", () => {
       deviceId: crypto.randomUUID(),
       sessionName: "home-2",
     };
-    const agent = { type: "local_agent", ...target };
+    const other = { ...target, deviceId: crypto.randomUUID() };
+    const span = { type: "text", text: "@home-2" };
     const message = {
       version: 1,
-      parts: [agent, { type: "feedback", quote: "Review", note: [agent] }],
+      parts: [
+        span,
+        { type: "agent_session", ...target },
+        {
+          type: "feedback",
+          quote: "Review",
+          note: [{ type: "agent_session", ...other }],
+        },
+      ],
     };
     const draft = composerDraftResponseSchema.parse({
-      draftUserMessage: readStoredDraftMessage(message),
+      ...readStoredDraftMessage(message),
       draftAttachments: null,
-    }).draftUserMessage;
-    const span = { type: "text", text: "@home-2", agentTarget: target };
-    expect(draft?.parts).toStrictEqual([
+    });
+    expect(draft.draftAgentSessions).toStrictEqual({
+      "1": target,
+      "2.0": other,
+    });
+    expect(draft.draftUserMessage?.parts).toStrictEqual([
+      span,
       span,
       { type: "feedback", quote: "Review", note: [span] },
     ]);
     expect(restoreDraftMessage(draft)).toStrictEqual(message);
+    expect(
+      composerDraftResponseSchema.safeParse({
+        ...draft,
+        draftAgentSessions: { "2.0": { ...other, sessionName: "other" } },
+      }).success,
+    ).toBe(false);
   });
 
   it("preserves surrounding draft text without resolving an incomplete Agent target", () => {
@@ -99,7 +118,9 @@ describe("composer draft contract", () => {
       composerDraftRequestSchema.parse({ draftUserMessage: input })
         .draftUserMessage,
     ).toEqual(expected);
-    expect(readStoredDraftMessage(input)).toEqual(expected);
+    expect(readStoredDraftMessage(input)).toEqual({
+      draftUserMessage: expected,
+    });
   });
 
   it("requires userMessage for non-empty composer drafts", () => {

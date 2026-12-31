@@ -186,7 +186,7 @@
       } else if gmailDrafts {
         tailMessages = []
         cardsMessage = ChatCardsPreviewTransport.gmailDraftIDs.map {
-          "\(origin.absoluteString)/mail/drafts/\($0)"
+          "\(origin.absoluteString)/actions/\($0)"
         }.joined(separator: "\n\n")
       } else if mediaGallery {
         tailMessages = []

@@ -1,8 +1,6 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
-import { graphemeSegmenter$ } from "../../signals/locale-formatters.ts";
-import { revealViewTab$ } from "../../signals/view-router.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,17 +11,14 @@ import {
   PopoverTrigger,
   PopoverTitle,
   PopoverClose,
-  TooltipHint,
   PanelAction,
   ScrollArea,
   ScrollBar,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   cn,
 } from "@okouai/ui";
 import {
   Check,
+  ChevronDown,
   Ellipsis,
   FileText,
   Folder,
@@ -43,13 +38,17 @@ import {
   activatePanelTab$,
   activePanelTabId$,
   closePanelTab$,
+  panelTabState,
+  type PanelTabState,
   setPanelTabSearch$,
   panelTabSearch$,
   panelTabs$,
+  agentStates$,
 } from "../../signals/chat-page/panel-tabs.ts";
+import { AgentStatus } from "./agent-status.tsx";
 import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 
-const icons = {
+export const panelTabIcons = {
   start: PanelRight,
   skill: Route,
   chat: MessageSquare,
@@ -68,7 +67,7 @@ const icons = {
   automations: Zap,
 } as const;
 
-function useClosePanelTab() {
+export function useClosePanelTab() {
   const close = useSet(closePanelTab$);
   const signal = useViewSignal();
   return (tab: PanelTab, trigger: HTMLElement) => {
@@ -76,12 +75,43 @@ function useClosePanelTab() {
   };
 }
 
+/** The live agent state behind a tab. Quiet states stay in the tool itself. */
+export function PanelTabStatus({
+  state,
+  dot = false,
+  id,
+}: {
+  readonly state: PanelTabState | undefined;
+  readonly id?: string;
+  readonly dot?: boolean;
+}) {
+  if (!state) {
+    return null;
+  }
+  return dot ? (
+    <span
+      className={cn(
+        "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-background",
+        state === "blocked" ? "bg-amber-500" : "bg-sky-500",
+      )}
+    >
+      <span id={id} className="sr-only">
+        <AgentStatus session={{ state }} />
+      </span>
+    </span>
+  ) : (
+    <AgentStatus session={{ state }} />
+  );
+}
+
 function TabMenuTrigger({
   label,
   count,
+  waiting,
 }: {
   readonly label: string;
   readonly count: number;
+  readonly waiting: boolean;
 }) {
   // The folded picker sits beside the chat's own ellipsis.
   const inChatHeader = useGet(chatPanelToggle$) === "show";
@@ -91,7 +121,8 @@ function TabMenuTrigger({
         <PanelAction
           aria-label={label}
           className={cn(
-            "shrink-0 aria-expanded:bg-state-selected",
+            "relative shrink-0 aria-expanded:bg-state-selected",
+            !inChatHeader && "text-muted-foreground hover:text-foreground",
             inChatHeader && "ml-1 w-auto gap-1 border border-divider px-2",
           )}
         >
@@ -100,7 +131,12 @@ function TabMenuTrigger({
               {count}
             </span>
           )}
-          <Ellipsis />
+          {inChatHeader ? <Ellipsis /> : <ChevronDown />}
+          {waiting && (
+            <span className="absolute top-1 right-1">
+              <PanelTabStatus state="blocked" dot />
+            </span>
+          )}
         </PanelAction>
       }
     />
@@ -117,6 +153,7 @@ function TabMenu({
   const { t } = useTranslation();
   const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
+  const states = useGet(agentStates$);
   const close = useClosePanelTab();
   const search = useGet(panelTabSearch$);
   const setSearch = useSet(setPanelTabSearch$);
@@ -137,7 +174,15 @@ function TabMenu({
         setSearch("");
       }}
     >
-      <TabMenuTrigger label={label} count={tabs.length} />
+      <TabMenuTrigger
+        label={label}
+        count={tabs.length}
+        waiting={tabs.some((tab) => {
+          return (
+            tab.id !== activeId && panelTabState(tab, states) === "blocked"
+          );
+        })}
+      />
       <PopoverContent align="end" className="w-72 p-1 text-sm">
         <PopoverTitle className="flex items-center gap-2 px-2 py-2">
           {label}
@@ -170,7 +215,7 @@ function TabMenu({
                 </p>
               )}
               {entries.map((tab) => {
-                const Icon = icons[tab.icon];
+                const Icon = panelTabIcons[tab.icon];
                 const selected = tab.id === activeId;
                 return (
                   <div
@@ -193,6 +238,7 @@ function TabMenu({
                     >
                       <Icon aria-hidden />
                       <span className="truncate">{tab.title}</span>
+                      <PanelTabStatus state={panelTabState(tab, states)} />
                       {selected && <Check aria-hidden className="ml-auto" />}
                     </PopoverClose>
                     <PanelAction
@@ -221,125 +267,15 @@ function TabMenu({
   );
 }
 
-function ShortTitle({ title }: { readonly title: string }) {
-  // Let the browser fit the prefix while keeping device numbers legible.
-  const graphemes = useGet(graphemeSegmenter$);
-  const parts = Array.from(graphemes.segment(title));
-  const suffix = parts.at(-2)?.index ?? 0;
-  return (
-    <span className="flex max-w-full whitespace-nowrap">
-      <span className="truncate">{title.slice(0, suffix)}</span>
-      <span className="shrink-0">{title.slice(suffix)}</span>
-    </span>
-  );
-}
-
-function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
-  const { t } = useTranslation();
-  const activeId = useGet(activePanelTabId$);
-  const activate = useSet(activatePanelTab$);
-  const close = useClosePanelTab();
-  const reveal = useSet(revealViewTab$);
-  if (!activeId || tabs.length < 2) {
-    return null;
-  }
-  return (
-    <Tabs
-      orientation="vertical"
-      data-panel-rail=""
-      value={activeId}
-      onValueChange={(id) => {
-        const next = tabs.find((tab) => {
-          return tab.id === id;
-        });
-        if (next && next.id !== activeId) {
-          activate(next);
-        }
-      }}
-      className="flex w-12 shrink-0 flex-col border-l border-divider bg-background pt-(--panel-header-height) mac-control:[app-region:no-drag]"
-    >
-      <ScrollArea.Root className="min-h-0 flex-1 overflow-clip">
-        <ScrollArea.Viewport
-          focusable={false}
-          className="h-full overscroll-y-contain"
-        >
-          <ScrollArea.Content style={{ minWidth: 0 }}>
-            <TabsList
-              variant="plain"
-              aria-label={t(($) => {
-                return $.appShell.panelTabs;
-              })}
-              className="flex h-auto w-full flex-col justify-start gap-1 px-0.5 py-1"
-            >
-              {tabs.map((tab) => {
-                const Icon = icons[tab.icon];
-                return (
-                  <div
-                    key={tab.id}
-                    ref={tab.id === activeId ? reveal : undefined}
-                    className="group/tab relative w-full"
-                  >
-                    <TooltipHint
-                      side="left"
-                      render={
-                        <TabsTrigger
-                          value={tab.id}
-                          data-tab-id={tab.id}
-                          aria-label={tab.title}
-                          className="h-13 w-full flex-col gap-1 overflow-hidden px-0 text-[10px] leading-3 focus-visible:ring-inset data-active:text-selected-foreground"
-                          onKeyDown={(event) => {
-                            if (event.key === "Delete") {
-                              event.preventDefault();
-                              close(tab, event.currentTarget);
-                            }
-                          }}
-                        >
-                          <Icon aria-hidden />
-                          <ShortTitle title={tab.title} />
-                        </TabsTrigger>
-                      }
-                    >
-                      {tab.title}
-                    </TooltipHint>
-                    <PanelAction
-                      className="absolute -right-0.5 -top-0.5 size-5 bg-background text-muted-foreground pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 hover:text-foreground pointer-coarse:hidden"
-                      aria-label={t(
-                        ($) => {
-                          return $.artifacts.actions.closeNamed;
-                        },
-                        { title: tab.title },
-                      )}
-                      onClick={(event) => {
-                        close(tab, event.currentTarget);
-                      }}
-                    >
-                      <X />
-                    </PanelAction>
-                  </div>
-                );
-              })}
-            </TabsList>
-          </ScrollArea.Content>
-        </ScrollArea.Viewport>
-        <ScrollBar />
-      </ScrollArea.Root>
-    </Tabs>
-  );
-}
-
-function PanelTabList({ menu }: { readonly menu: boolean }) {
+function PanelTabList() {
   const result = useLastLoadable(panelTabs$);
-  if (result.state !== "hasData") {
-    return null;
-  }
-  return menu ? (
+  return result.state === "hasData" ? (
     <TabMenu tabs={result.data.tabs} recent={result.data.recent} />
-  ) : (
-    <TabStrip tabs={result.data.tabs} />
-  );
+  ) : null;
 }
 
-export function PanelTabs({ menu = false }: { readonly menu?: boolean }) {
+/** Every open tab, most recent first. */
+export function PanelTabs() {
   const session = useGet(authenticatedSessionKey$);
-  return <PanelTabList key={session} menu={menu} />;
+  return <PanelTabList key={session} />;
 }

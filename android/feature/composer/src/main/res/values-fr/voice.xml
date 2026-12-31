@@ -13,6 +13,7 @@
     <string name="voice_release_draft">Relâchez pour garder le brouillon</string>
     <string name="voice_release_send">Relâchez pour envoyer</string>
     <string name="voice_save_draft">Enregistrer le brouillon</string>
+    <string name="voice_send_failed">Impossible d’envoyer le message vocal.</string>
     <string name="voice_send_recording">Envoyer l’enregistrement</string>
     <string name="voice_time_left">Reste %1$s</string>
     <string name="voice_time_recorded">Durée %1$s</string>

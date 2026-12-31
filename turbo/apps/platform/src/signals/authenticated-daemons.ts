@@ -1,3 +1,4 @@
+import { retireDriveReview$ } from "./chat-page/drive-review.ts";
 import {
   runConnectorDirectory$,
   retireConnectorDirectory$,
@@ -94,6 +95,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateBillingStatus$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
+    set(retireDriveReview$);
     set(releaseSessionTunnels$);
     set(routeSessionChanged$, change === "renewed");
   }

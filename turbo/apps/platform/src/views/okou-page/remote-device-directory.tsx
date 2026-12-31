@@ -1,3 +1,4 @@
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { savedComputers$ } from "../../signals/owned-computers.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
@@ -113,7 +114,6 @@ import {
   monthDayTimeFormat$,
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { now } from "../../lib/time.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   canOpenBrowserPanel,
@@ -893,7 +893,7 @@ export function DeviceOptions({
             variant="destructive"
             pending={pending}
             onClick={() => {
-              detach(remove(device.id, signal), Reason.DomCallback);
+              detach(remove(device, signal), Reason.DomCallback);
             }}
           >
             {label}
@@ -1050,7 +1050,7 @@ function DeleteDeviceButton({
             variant="destructive"
             pending={pending}
             onClick={() => {
-              detach(remove(device.id, signal), Reason.DomCallback);
+              detach(remove(device, signal), Reason.DomCallback);
             }}
           >
             {label}
@@ -1089,7 +1089,7 @@ function useViewerLink(deviceId: string) {
   };
 }
 
-function useDeviceLinks(device: RemoteDirectoryDevice) {
+function useDeviceLinks(device: RemoteDirectoryDevice, time: number) {
   const { t } = useTranslation();
   const viewerLink = useViewerLink(device.id);
   const desktop = device.connections.find((item) => {
@@ -1100,7 +1100,7 @@ function useDeviceLinks(device: RemoteDirectoryDevice) {
   });
   const mac = useGet(thisMac$);
   const desktopLink = desktop &&
-    getNodeCapabilities(device, desktop, now(), mac).desktop && (
+    getNodeCapabilities(device, desktop, time, mac).desktop && (
       <Link
         pathname="/computers"
         {...viewerLink("desktop", desktop.id)}
@@ -1112,7 +1112,7 @@ function useDeviceLinks(device: RemoteDirectoryDevice) {
       </Link>
     );
   const terminalLink = terminal &&
-    getNodeCapabilities(device, terminal, now(), mac).terminal && (
+    getNodeCapabilities(device, terminal, time, mac).terminal && (
       <Link
         pathname="/computers"
         {...viewerLink("terminal", terminal.id)}
@@ -1143,7 +1143,7 @@ function RemoteDeviceDetails({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeDeviceDetails$);
-  const links = useDeviceLinks(device);
+  const links = useDeviceLinks(device, time);
 
   const allowed = deviceAccessAllowed(device, time);
   return (
@@ -1854,7 +1854,7 @@ export function RemoteDeviceDirectory() {
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
-  const time = now();
+  const time = useDeviceAccessTime();
   const loading = load.state === "loading" && !devices;
   return (
     <section
@@ -1998,6 +1998,7 @@ function SelectedRemoteDevice({
   readonly connection?: PairedConnection;
 }) {
   const { t } = useTranslation();
+  const time = useDeviceAccessTime();
   const id = useGet(selectedRemoteDeviceId$);
   const closeDevice = useSet(closeDeviceDetails$);
   const back = useSet(closeRemoteResource$);
@@ -2009,7 +2010,7 @@ function SelectedRemoteDevice({
   if (device && load.state !== "hasError") {
     if (!connection) {
       return (
-        <RemoteDeviceDetails key={device.id} device={device} time={now()} />
+        <RemoteDeviceDetails key={device.id} device={device} time={time} />
       );
     }
     return (

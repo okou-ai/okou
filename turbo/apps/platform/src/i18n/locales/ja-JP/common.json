@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "タブを閉じる",
+    "closeOtherTabs": "他のタブを閉じる",
     "homeTab": "ホーム",
     "mainTabs": "メインタブ",
     "panelStart": {
@@ -165,7 +166,7 @@
         "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
-        "searchAgents": "エージェントを検索",
+        "searchAgents": "セッションを検索",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
@@ -4863,11 +4864,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "再開するにはこのエージェントをインストールしてください。",
     "alreadyInstalled": "インストール済みですか？",
     "blocked": "入力待ち",
+    "change": "変更",
     "check": "再確認",
     "choose": "{{computer}} で使用するエージェントを選んでください。",
     "confirm": "このコンピューターで {{name}} を終了しますか？作業中のタスクは中断されます。",
+    "connectHint": "パソコンを接続すると、その端末でコーディングエージェントを実行できます。",
     "create": "新しいセッション",
     "cwd": "作業フォルダー",
     "done": "準備完了",
@@ -4876,6 +4880,7 @@
     "error": "エラー",
     "format": "先頭は英小文字。英小文字、数字、-、_ が使えます。t1 などは予約済みです。",
     "history": "終了したセッション",
+    "historyHint": "履歴を表示するパソコンを選択してください。",
     "home": {
       "all": "すべて表示",
       "explore": "機能を見る",
@@ -4895,17 +4900,26 @@
     "idle": "待機中",
     "install": "このコンピューターに Codex、Claude Code、Antigravity のいずれかをインストールしてください。",
     "installAgent": "{{agent}} をインストール",
+    "installAnother": "別のエージェントをインストール",
     "installButton": "インストール",
     "installed": "インストール済み",
     "installFailed": "インストール失敗",
     "installing": "インストール中…",
+    "launchFailed": "セッションを開けませんでした。パソコン、セッション名、フォルダーを確認してください。",
     "name": "セッション名",
+    "noHistory": "このパソコンには過去のセッションがありません。",
+    "notResumable": "復元できるセッションが保存されていません。",
+    "pickComputer": "エージェントを実行するパソコンを選択してください。",
     "resume": "{{name}} を再開",
+    "resumeAction": "再開",
+    "sessionHistory": "セッション履歴",
     "setup": "コーディングエージェントを設定",
     "start": "セッションを開始",
     "title": "エージェント",
     "unavailable": "セッションを開けませんでした。エージェントメニューで状態を確認してください。",
-    "working": "実行中"
+    "working": "実行中",
+    "workOnFiles": "ローカルファイルを操作",
+    "workOnFilesHint": "Codex や Claude Code で、パソコン上のファイルを確認・編集できます。"
   },
   "markdown": {
     "tableExport": {

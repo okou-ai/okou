@@ -1400,14 +1400,15 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       action: BrowserNavigationAction,
       signal: AbortSignal,
     ): Promise<NavigationReceipt> => {
-      const lease = set(requireController$, signal);
-      if (
-        (action === "submit-address" || action === "complete-address") &&
-        !get(canSubmitAddress$)
-      ) {
-        set(notifyAddressSubmit$, "preparing");
-        return { kind: "unavailable" };
+      signal.throwIfAborted();
+      if (action === "submit-address" || action === "complete-address") {
+        if (!get(canSubmitAddress$)) {
+          set(notifyAddressSubmit$, "preparing");
+          return { kind: "unavailable" };
+        }
+        set(notifyAddressSubmit$, null);
       }
+      const lease = set(requireController$, signal);
       const receipt = await set(execute$, lease, action, signal);
       signal.throwIfAborted();
       return receipt;

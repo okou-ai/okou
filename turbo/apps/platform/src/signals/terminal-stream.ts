@@ -4,7 +4,7 @@ import type {
 } from "@okouai/core/node-tunnel/session";
 import { command, computed, state, type Command, type State } from "ccstate";
 import { animationFrame } from "signal-timers";
-import type { ITheme } from "ghostty-web";
+import type { ITheme, Terminal as GhosttyTerminal } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
 import { terminalTheme$ } from "./terminal-themes.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
@@ -31,6 +31,7 @@ interface TerminalLink {
 }
 
 interface TerminalSurface {
+  previewable: boolean;
   readTheme: () => Required<ITheme>;
   element: HTMLDivElement;
   showLink: (link: TerminalLink | null) => void;
@@ -180,6 +181,7 @@ export function createTerminalStream(
         const owner = set(resetStream$, signal);
         owner.addEventListener("abort", close, { once: true });
         const surface: TerminalSurface = {
+          previewable: target === "terminal" && location === "sidebar",
           element,
           readTheme() {
             return get(terminalTheme$);
@@ -315,6 +317,28 @@ function selectedTerminalUrl(text: string, cols: number) {
     return null;
   }
   return URL.parse(lines.join(""));
+}
+
+// The host owns the grid. Only the Dashboard consumes this offset, so
+// returning to the full terminal restores its normal scrollable canvas.
+function trackPreviewCursor(term: GhosttyTerminal) {
+  const renderer = term.renderer;
+  if (!renderer) {
+    return;
+  }
+  const canvas = renderer.getCanvas();
+  // onCursorMove misses horizontal edits. Resolve the offset in CSS so a
+  // panel resize also reframes an idle shell without measuring the DOM.
+  term.onRender(() => {
+    const { cursorX, cursorY } = term.buffer.active;
+    const { width, height } = renderer.getMetrics();
+    const right = (cursorX + 1) * width;
+    const bottom = Math.min(term.rows, cursorY + 2) * height;
+    // Pan eight columns at a time and keep one row below the prompt.
+    const x = `min(0px, round(down, 100cqw - ${right}px, ${8 * width}px))`;
+    const y = `min(0px, round(down, 100cqh - ${bottom}px, ${height}px))`;
+    canvas.style.setProperty("--terminal-crop", `${x} ${y}`);
+  });
 }
 
 function mountScreen(
@@ -491,6 +515,9 @@ export function createScreen(
           { active, controlledId },
           signal,
         );
+        if (surface.previewable) {
+          trackPreviewCursor(screen.term);
+        }
       }
       screen.term.reset();
       screen.term.resize(cols, rows);

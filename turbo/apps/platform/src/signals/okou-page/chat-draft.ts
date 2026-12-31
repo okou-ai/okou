@@ -45,7 +45,7 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { canonicalUserMessageFileUrl } from "../chat-page/user-message-files.ts";
-import type { MediaQuote } from "../../lib/media-quote.ts";
+import { mediaQuotes, type MediaQuote } from "../../lib/media-quote.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 
 // ---------------------------------------------------------------------------
@@ -699,7 +699,18 @@ export interface PendingThreadIdentity {
   readonly chatThreadEventId: string;
 }
 
+export interface DraftSnapshot {
+  readonly input: string;
+  readonly document: EditorDocumentSnapshot | null;
+  readonly attachments: readonly ChatAttachment[];
+  readonly quotedMedia: readonly MediaQuote[];
+  readonly voiceClipIds: readonly string[];
+  readonly direction: SuggestionDirection | undefined;
+}
+
 export interface DraftSignals {
+  readSnapshot$: Command<DraftSnapshot, []>;
+  matchesSnapshot$: Command<boolean, [DraftSnapshot]>;
   suggestionDirection$: Computed<SuggestionDirection | undefined>;
   reserveThreadIdentity$: Command<PendingThreadIdentity, [string]>;
   confirmThreadIdentity$: Command<void, [string]>;
@@ -1069,8 +1080,28 @@ function createDraftLifecycleSignals({
   });
 
   const seed$ = command(
-    ({ set }, value: DraftSeed, signal: AbortSignal): Promise<boolean> => {
+    ({ set }, seed: DraftSeed, signal: AbortSignal): Promise<boolean> => {
       signal.throwIfAborted();
+      // Media chips serialize as a leading Markdown feedback part. Keep it
+      // out of the editor on restore, or a subsequent send quotes it twice.
+      const first = seed.userMessage?.parts[0];
+      const quotes =
+        first?.type === "feedback" && !first.note.length
+          ? mediaQuotes(first)
+          : undefined;
+      set(internalQuotedMedia$, quotes ?? []);
+      let value = seed;
+      if (quotes && seed.userMessage) {
+        const parts = seed.userMessage.parts.slice(1);
+        const userMessage = parts.length
+          ? { ...seed.userMessage, parts }
+          : null;
+        value = {
+          ...seed,
+          userMessage,
+          content: messageDocumentToPrompt(userMessage) ?? "",
+        };
+      }
       set(draftDocument.setEditorDocument$, null);
       set(internalAttachments$, value.attachments);
       set(
@@ -1515,7 +1546,33 @@ export function createDraftSignals(): DraftSignals {
       draftAttachments.reconcileRestoredAttachments$,
   });
 
+  // Read all independently mutable inputs together. Upload progress changes
+  // the individual files' signals but does not replace the attachment list.
+  const readSnapshot$ = command(({ get, set }): DraftSnapshot => {
+    return {
+      input: get(draftInput.input$),
+      document: set(draftDocument.readEditorDocument$),
+      attachments: get(internalAttachments$),
+      quotedMedia: get(quotedMedia$),
+      voiceClipIds: get(internalVoiceClipIds$),
+      direction: get(draftInput.suggestionDirection$),
+    };
+  });
+  const matchesSnapshot$ = command(({ set }, submitted: DraftSnapshot) => {
+    const current = set(readSnapshot$);
+    return (
+      current.input === submitted.input &&
+      current.document === submitted.document &&
+      current.attachments === submitted.attachments &&
+      current.quotedMedia === submitted.quotedMedia &&
+      current.voiceClipIds === submitted.voiceClipIds &&
+      current.direction === submitted.direction
+    );
+  });
+
   return {
+    readSnapshot$,
+    matchesSnapshot$,
     ...threadIdentity,
     ...draftInput,
     reconcileComposerDraft$,

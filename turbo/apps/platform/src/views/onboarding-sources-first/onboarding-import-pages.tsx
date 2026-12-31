@@ -1,7 +1,10 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { detach, Reason } from "../../signals/utils.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   onboardingSkillImport,
+  advanceFromSkills$,
   showOnboardingImportPrompt$,
 } from "../../signals/onboarding/onboarding-skill-import.ts";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
@@ -12,20 +15,25 @@ import {
   SkillImportCopyButton,
 } from "../skill-import/skill-import-panel.tsx";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
-import {
-  sourcesFirstUi$,
-  updateSourcesFirstDraft$,
-} from "../../signals/onboarding/onboarding-sources-first-state.ts";
+import { sourcesFirstUi$ } from "../../signals/onboarding/onboarding-sources-first-state.ts";
+
+function useLeaveSkills(resultsReady: boolean) {
+  const advance = useSet(advanceFromSkills$);
+  const signal = useViewSignal();
+  return (skip: boolean) => {
+    detach(advance(skip, resultsReady, signal), Reason.DomCallback);
+  };
+}
 
 export function OnboardingSkillsPage() {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const ui = useGet(sourcesFirstUi$);
   const showPrompt = useSet(showOnboardingImportPrompt$);
-  const updateDraft = useSet(updateSourcesFirstDraft$);
   const flow = useSourcesFirstFlow("skills");
   const signals = onboardingSkillImport;
   const results = useLoadable(signals.imported$);
+  const leaveSkills = useLeaveSkills(results.state === "hasData");
   const session = useGet(signals.session$);
   const provider = flow.draft.provider;
   const providerName =
@@ -43,10 +51,6 @@ export function OnboardingSkillsPage() {
     return null;
   }
   const imported = results.state === "hasData" && results.data.length > 0;
-  const leaveSkills = (advance: () => void) => {
-    updateDraft({ skillImportOutcome: imported ? "imported" : "skipped" });
-    advance();
-  };
 
   return (
     <OnboardingStepLayout
@@ -109,14 +113,14 @@ export function OnboardingSkillsPage() {
       })}
       // Continue waits for an imported skill; Not now leaves without one.
       onPrimary={() => {
-        leaveSkills(flow.goNext);
+        leaveSkills(false);
       }}
       primaryDisabled={!imported}
       secondaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.notNow;
       })}
       onSecondary={() => {
-        leaveSkills(flow.goSkip);
+        leaveSkills(true);
       }}
       onBack={flow.goBack}
     >

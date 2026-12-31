@@ -45,6 +45,7 @@ import {
   dailyCheckin$,
   withDailyCheckin,
   summarizeGetStarted,
+  connectPhoneFromQuest$,
   getStartedMenuOpen$,
   getStartedProgress$,
   getStartedPanelProgress$,
@@ -60,7 +61,6 @@ import {
 } from "../../signals/okou-page/get-started.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { openAgentPhoneConnection$ } from "../../signals/okou-page/agentphone.ts";
 import { openFriendReferral$ } from "../../signals/friend-referrals.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import { FriendReferralDialog } from "./friend-referral-dialog.tsx";
@@ -929,7 +929,7 @@ function QuestMenu({
   // The phone dialog outlives the dropdown that opened it, so its connection
   // code stays with this shared owner.
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
-    openAgentPhoneConnection$,
+    connectPhoneFromQuest$,
   );
   const [referral, openReferral] = useLoadableSet(openFriendReferral$);
   const pageSignal = useGet(pageSignal$);

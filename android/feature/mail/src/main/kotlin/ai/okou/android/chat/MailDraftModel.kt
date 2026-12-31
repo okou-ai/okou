@@ -23,9 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -42,10 +40,7 @@ private const val RecentBatchMissLimit = 64
 interface MailReconnectHost {
     data class Event(val authorizedSlug: String?, val authorizedConnectionId: String?)
 
-    val occupiedByOtherOwner: Flow<Boolean>
     val events: Flow<Event>
-    val isOccupiedByOtherOwner: Boolean
-    val isOwnedByMail: Boolean
     val canDismiss: Boolean
 
     fun tryAcquire(slug: String): Boolean
@@ -216,11 +211,6 @@ class MailDraftModel(
 ) {
     val canReconnect: Boolean
         get() = reconnectHost != null
-
-    val overlayOccupiedByOtherOwner: Flow<Boolean> =
-        reconnectHost?.occupiedByOtherOwner ?: flowOf(false)
-
-    fun isOverlayOccupiedByOtherOwner(): Boolean = reconnectHost?.isOccupiedByOtherOwner == true
 
     enum class Error {
         ReadFailed,
@@ -487,6 +477,7 @@ class MailDraftModel(
         val presented: Boolean = true,
     )
 
+    // A pending reconnect owns the connector until release, even while its sheet is hidden.
     private val reconnecting = MutableStateFlow<Reconnect?>(null)
     val reconnect = reconnecting.asStateFlow()
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
@@ -562,9 +553,6 @@ class MailDraftModel(
             scope.launch {
                 reconnectHost.events.collect { event ->
                     val pending = reconnecting.value ?: return@collect
-                    if (!reconnectHost.isOwnedByMail) {
-                        return@collect
-                    }
                     val verified =
                         event.authorizedSlug != null &&
                             event.authorizedSlug == pending.slug &&
@@ -664,7 +652,7 @@ class MailDraftModel(
     fun closeReconnect(draftId: String): Boolean {
         if (reconnecting.value?.draftId != draftId) return true
         val host = checkNotNull(reconnectHost)
-        if (host.isOwnedByMail && !host.canDismiss) {
+        if (!host.canDismiss) {
             return false
         }
         clearReconnect(host)
@@ -2413,10 +2401,6 @@ class MailDraftModel(
         put(id, existing.copy(draft = usable, error = error))
         if (changed) refresh(id)
     }
-
-    // Approval cards can appear before any draft is opened. Share the same per-provider read.
-    fun observeProviderMark(provider: MailDraftProvider): Flow<MailProviderMark?> =
-        icons.map { it[provider] }.distinctUntilChanged().onStart { readProviderMark(provider) }
 
     private fun readProviderMark(provider: MailDraftProvider) {
         if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return

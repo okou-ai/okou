@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "關閉分頁",
+    "closeOtherTabs": "關閉其他分頁",
     "homeTab": "首頁",
     "mainTabs": "主內容區分頁",
     "panelStart": {
@@ -165,7 +166,7 @@
         "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
-        "searchAgents": "搜尋 Agent",
+        "searchAgents": "搜尋工作階段",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
@@ -4863,11 +4864,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "請先安裝對應的 Agent 再繼續。",
     "alreadyInstalled": "已經安裝了嗎？",
     "blocked": "等待輸入",
+    "change": "更換",
     "check": "重新偵測",
     "choose": "選擇要在 {{computer}} 上使用的 Agent。",
     "confirm": "要在這台電腦上結束 {{name}} 嗎？執行中的工作會中斷。",
+    "connectHint": "先連接一部電腦，就能在上面執行程式設計助理。",
     "create": "新增工作階段",
     "cwd": "工作目錄",
     "done": "已就緒",
@@ -4876,6 +4880,7 @@
     "error": "錯誤",
     "format": "以小寫字母開頭，可用小寫字母、數字、連字號和底線。不能用 t1 這類保留名稱。",
     "history": "已結束的工作階段",
+    "historyHint": "選擇電腦，查看該電腦過去的工作階段。",
     "home": {
       "all": "查看全部",
       "explore": "探索功能",
@@ -4895,17 +4900,26 @@
     "idle": "閒置",
     "install": "請在這台電腦上安裝 Codex、Claude Code 或 Antigravity。",
     "installAgent": "安裝 {{agent}}",
+    "installAnother": "安裝其他 Agent",
     "installButton": "安裝",
     "installed": "已安裝",
     "installFailed": "安裝失敗",
     "installing": "安裝中…",
+    "launchFailed": "無法開啟工作階段。請檢查電腦、工作階段名稱及資料夾。",
     "name": "工作階段名稱",
+    "noHistory": "這部電腦沒有過去的工作階段。",
+    "notResumable": "沒有可還原的工作階段。",
+    "pickComputer": "選擇要在哪部電腦上執行 Agent。",
     "resume": "繼續 {{name}}",
+    "resumeAction": "繼續",
+    "sessionHistory": "歷史工作階段",
     "setup": "設定程式設計 Agent",
     "start": "啟動工作階段",
     "title": "Agent",
     "unavailable": "無法開啟工作階段。請先在 Agent 選單中查看狀態，再試一次。",
-    "working": "執行中"
+    "working": "執行中",
+    "workOnFiles": "處理本機檔案",
+    "workOnFilesHint": "用 Codex 或 Claude Code 查看及修改電腦上的檔案。"
   },
   "markdown": {
     "tableExport": {

@@ -457,15 +457,13 @@ test("an external draft edit cannot substitute a file with the same name and par
       });
     }),
   );
-  const result = await accept(
+  await expect(
     mail.getReviewedGmailAttachment({
       headers: as(actor),
       params: { mailDraftId },
       body: { messageId, file: { filename: "sample.txt", partId: "1" } },
     }),
-    [404],
-  );
-  expect(result.status).toBe(404);
+  ).resolves.toMatchObject({ status: 404 });
 });
 
 test("only Gmail authorization failure asks to reconnect the same OAuth account", async () => {

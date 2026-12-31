@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Cerrar pestaña",
+    "closeOtherTabs": "Cerrar las demás pestañas",
     "homeTab": "Inicio",
     "mainTabs": "Pestañas principales",
     "panelStart": {
@@ -166,7 +167,7 @@
         "newProject": "Nuevo proyecto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
-        "searchAgents": "Buscar agentes",
+        "searchAgents": "Buscar sesiones",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
@@ -4920,11 +4921,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Instala este agente para continuar.",
     "alreadyInstalled": "¿Ya lo instalaste?",
     "blocked": "Requiere atención",
+    "change": "Cambiar",
     "check": "Volver a comprobar",
     "choose": "Elige un agente para {{computer}}.",
     "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
+    "connectHint": "Conecta un ordenador para ejecutar un agente de programación.",
     "create": "Nueva sesión",
     "cwd": "Carpeta de trabajo",
     "done": "Listo",
@@ -4933,6 +4937,7 @@
     "error": "Error",
     "format": "Empieza con una letra minúscula. Usa a-z, números, - o _. Nombres como t1 están reservados.",
     "history": "Sesiones finalizadas",
+    "historyHint": "Elige un ordenador para ver sus sesiones anteriores.",
     "home": {
       "all": "Ver todo",
       "explore": "Explorar funciones",
@@ -4952,17 +4957,26 @@
     "idle": "Inactivo",
     "install": "Instala Codex, Claude Code o Antigravity en este equipo.",
     "installAgent": "Instalar {{agent}}",
+    "installAnother": "Instalar otro agente",
     "installButton": "Instalar",
     "installed": "Instalado",
     "installFailed": "Error de instalación",
     "installing": "Instalando…",
+    "launchFailed": "No se pudo abrir la sesión. Revisa el ordenador, el nombre de la sesión y la carpeta.",
     "name": "Nombre de la sesión",
+    "noHistory": "No hay sesiones anteriores en este ordenador.",
+    "notResumable": "No hay ninguna sesión guardada.",
+    "pickComputer": "Elige dónde ejecutar tu agente.",
     "resume": "Reanudar {{name}}",
+    "resumeAction": "Reanudar",
+    "sessionHistory": "Historial de sesiones",
     "setup": "Configura un agente de programación",
     "start": "Iniciar sesión",
     "title": "Agente",
     "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
-    "working": "En curso"
+    "working": "En curso",
+    "workOnFiles": "Trabaja con archivos locales",
+    "workOnFilesHint": "Usa Codex o Claude Code para revisar y editar archivos en tu ordenador."
   },
   "markdown": {
     "tableExport": {

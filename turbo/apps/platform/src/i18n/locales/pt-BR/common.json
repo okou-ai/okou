@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Fechar aba",
+    "closeOtherTabs": "Fechar outras abas",
     "homeTab": "Início",
     "mainTabs": "Abas principais",
     "panelStart": {
@@ -166,7 +167,7 @@
         "newProject": "Novo projeto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir em nova guia",
-        "searchAgents": "Pesquisar agentes",
+        "searchAgents": "Buscar sessões",
         "searchChats": "Pesquisar chats",
         "searchConnectors": "Pesquisar conectores",
         "skills": "Habilidades",
@@ -4920,11 +4921,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Instale este agente para retomar.",
     "alreadyInstalled": "Já instalou?",
     "blocked": "Aguardando resposta",
+    "change": "Alterar",
     "check": "Verificar novamente",
     "choose": "Escolha um agente para {{computer}}.",
     "confirm": "Encerrar {{name}} neste computador? As tarefas em andamento serão interrompidas.",
+    "connectHint": "Conecte um computador para executar um agente de programação.",
     "create": "Nova sessão",
     "cwd": "Pasta de trabalho",
     "done": "Pronto",
@@ -4933,6 +4937,7 @@
     "error": "Erro",
     "format": "Comece com uma letra minúscula. Use a-z, números, - ou _. Nomes como t1 são reservados.",
     "history": "Sessões encerradas",
+    "historyHint": "Escolha um computador para ver as sessões anteriores.",
     "home": {
       "all": "Ver tudo",
       "explore": "Explorar recursos",
@@ -4952,17 +4957,26 @@
     "idle": "Ocioso",
     "install": "Instale o Codex, Claude Code ou Antigravity neste computador.",
     "installAgent": "Instalar {{agent}}",
+    "installAnother": "Instalar outro agente",
     "installButton": "Instalar",
     "installed": "Instalado",
     "installFailed": "Falha na instalação",
     "installing": "Instalando…",
+    "launchFailed": "Não foi possível abrir a sessão. Verifique o computador, o nome da sessão e a pasta.",
     "name": "Nome da sessão",
+    "noHistory": "Nenhuma sessão anterior neste computador.",
+    "notResumable": "Nenhuma sessão salva para restaurar.",
+    "pickComputer": "Escolha onde executar o agente.",
     "resume": "Retomar {{name}}",
+    "resumeAction": "Retomar",
+    "sessionHistory": "Histórico de sessões",
     "setup": "Configurar um agente de programação",
     "start": "Iniciar sessão",
     "title": "Agente",
     "unavailable": "Não foi possível abrir a sessão. Confira o menu Agente antes de tentar novamente.",
-    "working": "Trabalhando"
+    "working": "Trabalhando",
+    "workOnFiles": "Trabalhe com arquivos locais",
+    "workOnFilesHint": "Use o Codex ou o Claude Code para revisar e editar arquivos no computador."
   },
   "markdown": {
     "tableExport": {

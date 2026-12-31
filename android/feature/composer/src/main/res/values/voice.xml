@@ -13,6 +13,7 @@
     <string name="voice_release_draft">Release to save draft</string>
     <string name="voice_release_send">Release to send</string>
     <string name="voice_save_draft">Save draft</string>
+    <string name="voice_send_failed">Couldn’t send the voice message.</string>
     <string name="voice_send_recording">Send recording</string>
     <string name="voice_time_left">%1$s left</string>
     <string name="voice_time_recorded">%1$s recorded</string>

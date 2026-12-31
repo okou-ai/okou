@@ -83,8 +83,7 @@ function storedBatchId(batch: MailDraftBatch): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Stores the batch and returns the short review path the CLI would print. */
-export function batchMailPath(
+export function createStoredBatch(
   context: TestContext,
   ids: readonly string[],
   title?: string,
@@ -92,6 +91,16 @@ export function batchMailPath(
   const batch = mailDraftBatchSchema.parse({ mailDraftIds: ids, title });
   const batchId = storedBatchId(batch);
   storeBatch(context, batchId, batch);
+  return batchId;
+}
+
+/** Stores the batch and returns the short review path the CLI would print. */
+export function batchMailPath(
+  context: TestContext,
+  ids: readonly string[],
+  title?: string,
+): string {
+  const batchId = createStoredBatch(context, ids, title);
   return mockReview(
     context,
     {
@@ -108,10 +117,6 @@ export function batchMailUrl(
   title?: string,
 ): string {
   return `https://app.okou.ai${batchMailPath(context, ids, title)}`;
-}
-
-export function batchMailRefPath(batchId: string): string {
-  return `/mail/drafts/batch?batch=${batchId}`;
 }
 
 export function batchMailRefUrl(context: TestContext, batchId: string): string {

@@ -421,7 +421,7 @@ describe("project reference admission through chat send", () => {
     cleanup.setRunnerGroup(runnerGroup);
     const deviceId = randomUUID();
     const first = {
-      type: "local_agent" as const,
+      type: "agent_session" as const,
       deviceId,
       sessionName: "home-2",
     };

@@ -22,6 +22,10 @@ export function permissionMetadataForApproval(connectorSlug: string) {
   });
 }
 
+export const permissionGrantsRevision$ = computed((get) => {
+  return get(internalUserPermissionGrantsReload$);
+});
+
 const onPermissionUpdated$ = command(({ set }) => {
   set(internalUserPermissionGrantsReload$, (version) => {
     return version + 1;

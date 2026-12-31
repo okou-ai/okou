@@ -134,7 +134,7 @@ async function readSnapshot(db: ReadonlyDb, target: Target) {
     : editDraft(emptyDraft(), content, 1);
   return {
     ...content,
-    draftUserMessage: readStoredDraftMessage(content.draftUserMessage),
+    ...readStoredDraftMessage(content.draftUserMessage),
     sync: signed(
       target,
       draft?.draftEpoch ?? 0,

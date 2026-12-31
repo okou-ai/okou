@@ -9,7 +9,6 @@ class BrowserConversationLinksTest {
     private val suffix = "aB9-_" + "A".repeat(38)
     private val authorizationToken = "vm0_browser_authorization_request_$suffix"
     private val inputToken = "vm0_browser_user_action_$suffix"
-    private val authorization = "/browser/authorize/$authorizationToken"
     private val input = "/browser/actions/$inputToken"
     private val callback = "?threadId=$threadId&callbackPrompt=Resume+%2B+check"
 
@@ -40,8 +39,7 @@ class BrowserConversationLinksTest {
     }
 
     @Test
-    fun eachActionClaimsOnlyItsOwnPrefixAndRequiresItsOwnExactToken() {
-        assertNull(userAction(authorization + callback))
+    fun browserInputRequiresItsOwnExactToken() {
         assertNull(userAction("/browser/actions"))
         for (badSuffix in
             listOf(

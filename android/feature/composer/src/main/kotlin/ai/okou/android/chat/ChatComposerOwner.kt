@@ -2378,7 +2378,14 @@ internal class ChatComposerOwner(
             return
         }
         val currentDraft = journal.drafts["new:"] ?: EditableComposerDraft()
-        val restored = draftSynchronizer.session("new:").restore(draft, currentDraft)
+        val sentVoice = draft.attachments.any { it.voice }
+        val nextDraft =
+            draftSynchronizer
+                .session("new:")
+                .rejectFirstInput(
+                    draft.takeUnless { sentVoice },
+                    currentDraft,
+                )
         val unavailable = error.code == "PROJECT_DESTINATION_UNAVAILABLE"
         replace(
             journal.copy(
@@ -2389,15 +2396,19 @@ internal class ChatComposerOwner(
                                 pending = null,
                                 destinationUnavailable = unavailable,
                             )),
-                drafts = journal.drafts + ("new:" to restored),
+                drafts = journal.drafts + ("new:" to nextDraft),
             ),
         )
+        if (sentVoice) deleteSentAttachmentFiles(pending)
         draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
         if (unavailable) op.connection.sendActions?.invalidateProjectMetadata?.invoke()
         op.connection.publishFirstSendFailure(
             op.key,
-            if (unavailable) R.string.composer_project_target_unavailable
-            else UiR.string.composer_first_send_rejected,
+            when {
+                unavailable -> R.string.composer_project_target_unavailable
+                sentVoice -> R.string.voice_send_failed
+                else -> UiR.string.composer_first_send_rejected
+            },
         )
     }
 

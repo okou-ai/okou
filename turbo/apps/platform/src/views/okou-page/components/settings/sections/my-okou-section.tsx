@@ -18,6 +18,7 @@ import {
   myOkouTab$,
   setMyOkouTab$,
   settingsActionSignal$,
+  settingsSectionSignal$,
 } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { TiptapInstructionsEditor } from "../../../tiptap-instructions-editor.tsx";
@@ -125,7 +126,7 @@ function PersonalInstructions({
       saved.state === "hasData" &&
       draft.version !== saved.data.version);
   const discard = useSet(signals.discard$);
-  const signal = useGet(settingsActionSignal$);
+  const signal = useGet(settingsSectionSignal$);
   const [result, save] = useLoadableSet(signals.save$);
   const [reloadResult, reloadLatest] = useLoadableSet(signals.reloadLatest$);
   const saving = result.state === "loading" || reloadResult.state === "loading";

@@ -13,6 +13,8 @@ extension ConversationStore {
     var computerAccess: ChatComputerAccess?
     var needsRetry = false
 
+    var hasVoice: Bool { document?.voiceClipIDs.isEmpty == false }
+
     var message: ChatMessage {
       let userMessage: ChatUserMessage? = document.flatMap { draft in
         guard let data = try? JSONEncoder().encode(draft) else { return nil }

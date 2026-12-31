@@ -50,7 +50,8 @@ type Details =
         | { readonly intent: "reconnect"; readonly connectionId: string };
     };
 
-type Review = Details & {
+export type Review = Details & {
+  readonly id: string;
   readonly filename?: string | undefined;
   readonly owner: string;
   readonly finish: (value: string | null) => void;
@@ -61,6 +62,15 @@ const pending$ = state<Review | null>(null);
 export const driveReview$ = computed((get) => {
   const current = get(pending$);
   return current?.owner === get(authenticatedSessionKey$) ? current : null;
+});
+
+// A file import outlives its composer, but its approval cannot cross sessions.
+export const retireDriveReview$ = command(({ get, set }) => {
+  const current = get(pending$);
+  if (current && current.owner !== get(authenticatedSessionKey$)) {
+    set(pending$, null);
+    current.finish(null);
+  }
 });
 
 const reviewDetails$ = command(
@@ -153,6 +163,7 @@ export const requestDriveReview$ = command(
     );
     const review: Review = {
       ...details,
+      id: crypto.randomUUID(),
       owner,
       filename: request.filename,
       finish: reply.resolve,

@@ -2104,8 +2104,9 @@ test("A permission draft survives an account change and a revoked saved rule ret
   expect(allow("read")).toHaveAttribute("aria-pressed", "true");
   click(allow("write"));
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
+  // A member-wide permissions notice can accompany unrelated account edits.
   server.renamed = true;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("connectorPermissionUpdated");
   await screen.findByText("Renamed identity");
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
   server.revoked = true;
@@ -2117,6 +2118,40 @@ test("A permission draft survives an account change and a revoked saved rule ret
     );
   });
   expect(grantReads).toBe(0);
+});
+
+test("a member permission notice refreshes the open drawer without local sync", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const { saved } = memberPolicies(
+    context,
+    permissionMetadataFixture("gmail", "Gmail", ["read"]),
+    [{ permission: "read", action: "allow", expiresAt: null }],
+  );
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.ConnectorLocalSync]: false,
+    },
+  });
+  click(await button("More options for Gmail"));
+  click(await findFastControl("menuitem", "Permissions"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Gmail permissions",
+  });
+  await within(dialog).findByRole("group", { name: "read" });
+  expect(policyButton(permissionRow(dialog, "read"), "Allow")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  saved.delete("read");
+  context.mocks.ably.trigger("connectorPermissionUpdated");
+  await waitFor(() => {
+    expect(policyButton(permissionRow(dialog, "read"), "Deny")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });
 
 test("Permissions open from a row and leave the device and sidebar search intact", async () => {
@@ -2854,7 +2889,7 @@ test("Opening two artifacts keeps their own URLs, order and close actions", asyn
   const user = userEvent.setup();
   const releaseTab = await findFastControl("tab", "Release.txt", panel());
   (await findFastControl("tab", "Plans.txt", panel())).focus();
-  await user.keyboard("{ArrowUp}{Enter}");
+  await user.keyboard("{ArrowLeft}{Enter}");
   await within(panel()).findByText("Ship the build");
   expect(releaseTab).toHaveFocus();
   expect(query().getAll("pnl_artifactId")).toStrictEqual([documentId]);
@@ -3120,6 +3155,42 @@ test("The folded picker lists recent resources first and returns focus on Escape
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });
 
+test("Undo restores the closed tab in its original position", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Close Spare Mac"));
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  const undo = await button("Undo");
+  click(undo);
+  const rail = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(
+    queryAllByRoleFast("tab", rail).map((tab) => {
+      return tab.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Spare Mac", "Release.txt"]);
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+  click(await button("Close Release.txt"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  // The second action must still be available after the first one leaves.
+  await waitFor(() => {
+    expect(undo).not.toBeInTheDocument();
+  });
+  await expect(
+    screen.findByText("Closed Release.txt"),
+  ).resolves.toBeInTheDocument();
+  click(await button("Undo"));
+  await within(panel()).findByText("Ship the build");
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+});
+
 test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
@@ -3130,6 +3201,7 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
   click(await button("Close Release.txt"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   expect(query().get("sb_type")).toBe("artifacts");
+  const firstNotice = await screen.findByText("Closed Release.txt");
   click(await button("Toggle right panel"));
   click(await button("Panel tabs"));
   const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
@@ -3140,6 +3212,86 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
     expect(query().has("pnl_type")).toBeFalsy();
   });
   expect(query().get("sb_type")).toBe("artifacts");
+  await waitFor(() => {
+    expect(firstNotice).not.toBeInTheDocument();
+  });
+  await expect(
+    screen.findByText("Closed Spare Mac"),
+  ).resolves.toBeInTheDocument();
+  await expect(button("Undo")).resolves.toBeInTheDocument();
+});
+
+test("One open item leaves the panel without a tab row, and full screen returns to it", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  expect(within(panel()).queryByRole("tablist")).toBeNull();
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await within(panel()).findByRole("tablist", { name: "Panel tabs" });
+
+  const enter = await findFastControl("button", "Enter fullscreen", panel());
+  enter.focus();
+  click(enter);
+  const exit = await findFastControl("button", "Exit fullscreen", panel());
+  expect(exit).toHaveFocus();
+  expect(within(panel()).queryByRole("tablist")).toBeNull();
+  // The other items stay reachable while one fills the window.
+  click(await findFastControl("button", "Panel tabs", panel()));
+  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
+  await findFastControl("button", "Review summary", menu);
+  await userEvent.keyboard("{Escape}");
+  click(await findFastControl("button", "Exit fullscreen", panel()));
+  const row = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(queryAllByRoleFast("tab", row)).toHaveLength(2);
+});
+
+test("The panel opens a computer from its own menu beside the current file", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await findFastControl("button", "Open in the right panel", panel()));
+  await findFastControl("menuitem", "Cloud browser");
+  await findFastControl("menuitem", "Artifacts");
+  await waitFor(() => {
+    click(
+      queryAllByRoleFast("menuitem").find((item) => {
+        return item.textContent?.includes("Build Mac");
+      })!,
+    );
+  });
+  await findFastControl("button", "Dashboard", panel());
+  const row = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(
+    queryAllByRoleFast("tab", row).map((tab) => {
+      return tab.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Release.txt", "Build Mac"]);
+  expect(query().get("sb_type")).toBe("artifacts");
+});
+
+test("A tab's menu closes every other tab and shows the one it belongs to", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Device"));
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  fireEvent.contextMenu(await findFastControl("tab", "Spare Mac", panel()));
+  click(await findFastControl("menuitem", "Close other tabs"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  click(await button("Toggle right panel"));
+  await expect(button("Panel tabs")).resolves.toHaveTextContent("1");
 });
 
 test("a saved side chat is available only while another conversation is primary", async () => {
