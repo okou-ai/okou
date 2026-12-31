@@ -12,7 +12,7 @@ import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import { chatThreadRoutes } from "../chat-threads";
 import { composerDraftRoutes } from "../composer-draft";
 import { captureAblyPublications } from "./helpers/ably-publications";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -24,12 +24,12 @@ const client = setupApp({
 const workspace = client(composerDraftContract);
 const threads = client(chatThreadDraftContract);
 
-async function signInNewRealtimeMember() {
+function signInNewRealtimeMember() {
   const member = {
     userId: `user_${randomUUID()}`,
     orgId: `org_${randomUUID()}`,
   };
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  createRouteMocks(context).clerk.session(member.userId, member.orgId);
   return member;
 }
 
@@ -61,7 +61,7 @@ function cookies(response: { headers: Headers }) {
 }
 
 test("the submitted iOS build saves a workspace draft that a realtime client can continue editing", async () => {
-  const member = await signInNewRealtimeMember();
+  const member = signInNewRealtimeMember();
   const publications = captureAblyPublications(context);
   const old = { ...ios("0.105.0"), "X-Client-Distribution": "app-store" };
   const read = await accept(
@@ -122,7 +122,7 @@ test("the submitted iOS build saves a workspace draft that a realtime client can
 });
 
 test("an iOS editor can continue a Web draft with same-title artifacts in the body and a quoted note", async () => {
-  await signInNewRealtimeMember();
+  signInNewRealtimeMember();
   const { body: thread } = await accept(
     client(chatThreadsContract).create({ headers, body: {} }),
     [201],
@@ -188,7 +188,7 @@ test("an iOS editor can continue a Web draft with same-title artifacts in the bo
 });
 
 test("a thread edit on another device survives an older iOS clear and a fresh read permits saving", async () => {
-  await signInNewRealtimeMember();
+  signInNewRealtimeMember();
   const {
     body: { id },
   } = await accept(
@@ -238,7 +238,7 @@ test("a thread edit on another device survives an older iOS clear and a fresh re
 });
 
 test("only the old iOS session that read the draft can replace it during the read window", async () => {
-  await signInNewRealtimeMember();
+  signInNewRealtimeMember();
   const old = ios("0.110.0");
   const read = await accept(
     workspace.get({ headers, extraHeaders: old }),
@@ -273,7 +273,7 @@ test("only the old iOS session that read the draft can replace it during the rea
 });
 
 test("an iOS read only authorizes a plain replacement of that member's exact draft", async () => {
-  await signInNewRealtimeMember();
+  signInNewRealtimeMember();
   const old = ios("0.105.0");
   const read = await accept(
     workspace.get({ headers, extraHeaders: old }),
@@ -312,7 +312,7 @@ test("an iOS read only authorizes a plain replacement of that member's exact dra
   );
 
   // Even an empty draft at revision zero has a distinct owner.
-  await signInNewRealtimeMember();
+  signInNewRealtimeMember();
   await accept(workspace.patch({ headers, extraHeaders, body }), [400]);
   const other = await accept(workspace.get({ headers }), [200]);
   expect(other.body.draftUserMessage).toBeNull();
@@ -320,7 +320,7 @@ test("an iOS read only authorizes a plain replacement of that member's exact dra
 });
 
 test("two older devices saving from the same workspace draft cannot overwrite each other", async () => {
-  await signInNewRealtimeMember();
+  signInNewRealtimeMember();
   const first = ios("0.105.0");
   const second = ios("0.110.0");
   const readFirst = await accept(

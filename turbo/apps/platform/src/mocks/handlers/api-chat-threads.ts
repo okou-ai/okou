@@ -22,6 +22,48 @@ import {
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { mockApi } from "../msw-contract.ts";
 
+export const DEFAULT_DRAFT_SYNC = {
+  epoch: 0,
+  revision: 0,
+  ydoc: "AAA=",
+  signature: "0".repeat(64),
+} as const;
+
+export function draftSyncFor(seed: unknown, revision = 1) {
+  const encoded = JSON.stringify(seed);
+  return {
+    epoch: 0,
+    revision,
+    ydoc: encoded.length > 0 ? `seed:${encoded}` : "AAA=",
+    signature: String(revision).padStart(64, "0"),
+  };
+}
+
+export function nextDraftReceipt(
+  base:
+    | {
+        readonly epoch: number;
+        readonly revision: number;
+        readonly ydoc: string;
+        readonly signature: string;
+      }
+    | undefined,
+  sent: boolean | "ifUnchanged" | "replaceIfUnchanged" | undefined,
+) {
+  const current = base ?? DEFAULT_DRAFT_SYNC;
+  const reset = sent === true || sent === "ifUnchanged";
+  const revision = current.revision + 1;
+  return {
+    sync: {
+      epoch: reset ? current.epoch + 1 : current.epoch,
+      revision,
+      ydoc: reset ? "AAA=" : `rev-${revision}`,
+      signature: String(revision).padStart(64, "0"),
+    },
+    refresh: false,
+  };
+}
+
 export const chatThreadHandlers = [
   mockApi(chatInputStatusContract.get, ({ params, respond }) => {
     return respond(200, {
@@ -39,7 +81,13 @@ export const chatThreadHandlers = [
     return respond(200, {
       draftUserMessage: null,
       draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
     });
+  }),
+
+  // PUT /api/chat-drafts/composer
+  mockApi(composerDraftContract.sync, ({ body, respond }) => {
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   }),
 
   // PATCH /api/chat-drafts/composer
@@ -173,7 +221,13 @@ export const chatThreadHandlers = [
     return respond(200, {
       draftUserMessage: null,
       draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
     });
+  }),
+
+  // PUT /api/chat-threads/:id/draft
+  mockApi(chatThreadDraftContract.sync, ({ body, respond }) => {
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   }),
 
   // PATCH /api/chat-threads/:id (update draft)

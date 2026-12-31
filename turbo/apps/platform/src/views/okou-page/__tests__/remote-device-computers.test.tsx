@@ -1,5 +1,9 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import {
+  draftSyncFor,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { initSentry } from "../../../lib/sentry.ts";
@@ -1153,9 +1157,9 @@ test("starting a computer chat seeds a removable reference and shows its remaini
 
 test("sending from Computers opens the new thread without clearing the workspace draft", async () => {
   const saved: unknown[] = [];
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saved.push(body);
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   const sent = context.mocks.deferred<unknown>();
   mockChatLifecycle(context, {
@@ -1236,16 +1240,21 @@ async function openSavedComputerReference(
     };
   });
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftUserMessage: {
-        version: 1,
+        version: 1 as const,
         parts: [
-          { type: "text", text: "@Build Mac", remoteDeviceId: deviceId },
-          { type: "text", text: " compare with @Build Mac" },
+          {
+            type: "text" as const,
+            text: "@Build Mac",
+            remoteDeviceId: deviceId,
+          },
+          { type: "text" as const, text: " compare with @Build Mac" },
         ],
       },
       draftAttachments: null,
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({
     context,

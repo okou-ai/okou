@@ -57,7 +57,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
-    FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ArtifactMentionRanking,
@@ -93,6 +92,8 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
+    [FeatureSwitchKey.RealtimeDrafts, "released"],
+    [FeatureSwitchKey.SandboxPeerServices, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -343,7 +344,12 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe(
+      "released",
+    );
+    expect(metadata[FeatureSwitchKey.SandboxPeerServices].rolloutStage).toBe(
+      "released",
+    );
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(

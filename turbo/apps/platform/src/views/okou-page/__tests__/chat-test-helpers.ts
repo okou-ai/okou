@@ -1,4 +1,5 @@
 import { AUTO_RUN_MODEL } from "@okouai/core/auto-run-model";
+import { DEFAULT_DRAFT_SYNC } from "../../../mocks/handlers/api-chat-threads.ts";
 import {
   withModelReasoningEffort,
   type ModelSettings,
@@ -789,6 +790,7 @@ export function mockChatLifecycle(
     return respond(200, {
       draftUserMessage: null,
       draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
     });
   });
   context.mocks.api(

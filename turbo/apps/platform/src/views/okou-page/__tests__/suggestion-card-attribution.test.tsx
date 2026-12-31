@@ -1,4 +1,8 @@
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
+import {
+  DEFAULT_DRAFT_SYNC,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -13,7 +17,6 @@ import {
 import {
   chatEventsContract,
   chatThreadDraftContract,
-  chatThreadByIdContract,
   type ChatThreadDraft,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -500,14 +503,17 @@ test("A saved suggestion keeps its attribution when the reloaded composer joins 
   let saved: ChatThreadDraft = {
     draftUserMessage: null,
     draftAttachments: null,
+    sync: DEFAULT_DRAFT_SYNC,
   };
-  context.mocks.api(chatThreadByIdContract.patch, ({ body, respond }) => {
+  context.mocks.api(chatThreadDraftContract.sync, ({ body, respond }) => {
+    const receipt = nextDraftReceipt(body.sync, body.sent);
     saved = {
       ...body,
       ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
+      sync: receipt.sync,
     };
-    return respond(204);
+    return respond(200, receipt);
   });
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
     return respond(200, saved);

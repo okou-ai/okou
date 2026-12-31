@@ -1,4 +1,5 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import {
   chatEventsContract,
@@ -817,10 +818,11 @@ test("Markdown documents preserve heading levels in every preview mode", async (
 async function secondSlide(html: string) {
   serveDeck(context, html);
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      draftUserMessage: { version: 1, parts: [presentationPart()] },
+    const draft = {
+      draftUserMessage: { version: 1 as const, parts: [presentationPart()] },
       draftAttachments: [],
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   const editor = await screen.findByLabelText("Message");

@@ -710,8 +710,9 @@ export function createChatFilesBddApi(context: TestContext) {
         readonly draftUserMessage: UserMessageInputDocument | null;
         readonly draftAttachments?: readonly PersistedAttachment[] | null;
       },
-      expectedStatus: 204 | 404 = 204,
+      expectedStatus: 200 | 404 = 200,
     ) {
+      const current = await requestReadThreadDraft(actor, threadId, [200]);
       const requestBody = {
         suggestionPreset: body.suggestionPreset,
         draftUserMessage: body.draftUserMessage,
@@ -725,10 +726,13 @@ export function createChatFilesBddApi(context: TestContext) {
       };
 
       return await accept(
-        chatFilesApp(context)(chatThreadDraftContract).saveComposer({
+        chatFilesApp(context)(chatThreadDraftContract).syncComposer({
           headers: authenticate(context, actor),
           params: { id: threadId },
-          body: chatThreadDraftSchema.parse(requestBody),
+          body: {
+            ...chatThreadDraftSchema.parse(requestBody),
+            sync: current.body.sync,
+          },
         }),
         [expectedStatus],
       );

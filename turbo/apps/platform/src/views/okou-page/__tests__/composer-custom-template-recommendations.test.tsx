@@ -1,4 +1,5 @@
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
@@ -111,7 +112,7 @@ test.each([
     const entries = catalog();
     const sent = captureTemplateSubmission(context);
     const saved = context.mocks.deferred<UserMessageDocument>();
-    context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
       if (
         body.draftUserMessage?.parts.some((part) => {
           return part.type === "template" && part.template.type === "custom";
@@ -119,7 +120,7 @@ test.each([
       ) {
         saved.resolve(body.draftUserMessage);
       }
-      return respond(204);
+      return respond(200, nextDraftReceipt(body.sync, body.sent));
     });
     const brief = "Plan the summer review";
     if (kind === "presentation") {
