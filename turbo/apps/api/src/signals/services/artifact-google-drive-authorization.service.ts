@@ -139,11 +139,17 @@ interface DriveMember {
   readonly orgId: string;
   readonly userId: string;
 }
+const drivePermissions = Object.freeze({
+  save: ["search_files", "create_file", "files.write"],
+  download: ["download_file_content", "files.get", "files.export"],
+  metadata: ["get_file_metadata", "files.get"],
+  status: ["search_files"],
+} as const);
 export const driveActionDenied$ = command(
   async (
     { set },
     owner: DriveMember,
-    operation: "save" | "download" | "status",
+    operation: keyof typeof drivePermissions,
     signal: AbortSignal,
   ) => {
     const [denial] = await set(writeDb$)
@@ -158,10 +164,7 @@ export const driveActionDenied$ = command(
           or(isNull(grants.expiresAt), gt(grants.expiresAt, nowDate())),
           inArray(grants.permission, [
             "files.read",
-            ...(operation === "download"
-              ? ["download_file_content", "files.get", "files.export"]
-              : ["search_files"]),
-            ...(operation === "save" ? ["create_file", "files.write"] : []),
+            ...drivePermissions[operation],
           ]),
         ),
       )

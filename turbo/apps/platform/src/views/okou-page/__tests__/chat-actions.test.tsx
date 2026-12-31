@@ -402,7 +402,11 @@ function uploadButton(dialog: HTMLElement) {
   return submit;
 }
 
-function driveUploadRequest(ready?: Promise<void>) {
+function driveUploadRequest({
+  ready,
+  folderId = "team-folder",
+  folderName,
+}: { ready?: Promise<void>; folderId?: string; folderName?: string } = {}) {
   const small = crypto.randomUUID();
   const large = crypto.randomUUID();
   const memberConnectionId = crypto.randomUUID();
@@ -422,7 +426,8 @@ function driveUploadRequest(ready?: Promise<void>) {
       actions: [{ id: "respond" }, { id: "deny" }],
       reviewRequired: true,
       driveUpload: {
-        folderId: "team-folder",
+        folderId,
+        folderName,
         email: "owner@example.com",
         account: "google",
         memberConnectionId,
@@ -455,7 +460,10 @@ function driveUploadRequest(ready?: Promise<void>) {
 test("two Drive cards preserve their frames and share one decision and server progress", async () => {
   const user = userEvent.setup();
   const ready = createDeferredPromise<void>(context.signal);
-  const { view, small, large } = driveUploadRequest(ready.promise);
+  const { view, small, large } = driveUploadRequest({
+    ready: ready.promise,
+    folderName: "Project files",
+  });
   const writes: ChatActionDecision[] = [];
   context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
     writes.push(body);
@@ -475,7 +483,10 @@ test("two Drive cards preserve their frames and share one decision and server pr
   expect(review.getByText("Final cut.mp4")).toBeVisible();
   expect(review.getByText("plan.csv")).toBeVisible();
   expect(review.getByText("owner@example.com")).toBeVisible();
-  expect(review.getByText(/team-folder/u).closest("a")).toHaveAttribute(
+  const folder = review.getByText("Project files").closest("a");
+  expect(folder).toHaveTextContent(/^Project files$/u);
+  expect(folder).toHaveAttribute("target", "_blank");
+  expect(folder).toHaveAttribute(
     "href",
     "https://drive.google.com/drive/folders/team-folder?authuser=owner%40example.com",
   );
@@ -511,7 +522,7 @@ test("two Drive cards preserve their frames and share one decision and server pr
 
 test("a standalone Drive review can cancel the entire selection without starting an upload", async () => {
   const user = userEvent.setup();
-  const { view } = driveUploadRequest();
+  const { view } = driveUploadRequest({ folderId: "root" });
   const writes: ChatActionDecision[] = [];
   context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
     writes.push(body);
@@ -520,6 +531,10 @@ test("a standalone Drive review can cancel the entire selection without starting
   await setupPage({ context, path, host: "app.okou.ai" });
   await user.click(await screen.findByText("Review"));
   const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("My Drive").closest("a")).toHaveAttribute(
+    "href",
+    "https://drive.google.com/drive/my-drive?authuser=owner%40example.com",
+  );
   await user.click(within(dialog).getByText("Cancel"));
   await expect(screen.findByText(/Denied/u)).resolves.toBeVisible();
   expect(writes).toStrictEqual([{ choice: "deny" }]);
@@ -547,6 +562,12 @@ test("a Drive review shows the uncertain file without submitting remaining items
   await user.click(await card.findByText("Details"));
   const result = await screen.findByRole("dialog");
   expect(within(result).getByText("Check Drive")).toBeVisible();
+  const folder = within(result).getByText("Open in Google Drive").closest("a");
+  expect(folder).toHaveTextContent(/^Open in Google Drive$/u);
+  expect(folder).toHaveAttribute(
+    "href",
+    "https://drive.google.com/drive/folders/team-folder?authuser=owner%40example.com",
+  );
   expect(
     queryAllByRoleFast("button", result).some((button) => {
       return button.textContent === "Upload to Google Drive";

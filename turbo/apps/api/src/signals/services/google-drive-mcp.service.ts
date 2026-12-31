@@ -94,6 +94,30 @@ function filesInPage(value: unknown) {
     .map(normalizeFile);
 }
 
+// Resolve only the requested folder. A preview must never answer a Google
+// challenge or use a URL supplied by the metadata response.
+export async function driveMcpFolderName(
+  accessToken: string,
+  folderId: string,
+  signal: AbortSignal,
+) {
+  const result = await callWorkspaceMcp(
+    { endpoint: DRIVE_MCP_ENDPOINT, accessToken },
+    "get_file_metadata",
+    { fileId: folderId, excludeContentSnippets: true },
+    {},
+    AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+  );
+  const folder = file.safeParse(completeResult(result)).data;
+  if (
+    folder?.id === folderId &&
+    folder.mimeType === folderType &&
+    !folder.trashed
+  ) {
+    return folder.title.trim() || undefined;
+  }
+}
+
 // Preview reads never initiate consent or switch transports.
 export async function driveMcpStatus(
   accessToken: string,

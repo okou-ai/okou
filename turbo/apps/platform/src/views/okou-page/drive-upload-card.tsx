@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useGet } from "ccstate-react";
+import { ArrowUpRight, Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { byteFormats$ } from "../../signals/locale-formatters.ts";
 import { formatArtifactBytes } from "./artifact-display.ts";
@@ -175,12 +176,18 @@ function FileList({
   );
 }
 
-export function DriveUploadCard(props: CardProps) {
+function DriveFolderLink({ batch }: { readonly batch: Batch }) {
   const { t } = useTranslation();
-  const { standalone, view, batch, pending, open, show, decide } = props;
   const { folderId } = batch;
-  const { states, active, title, progress, notice, failed, label } =
-    useBatchState(props);
+  const folderName =
+    folderId === "root"
+      ? t(($) => {
+          return $.artifacts.googleDrive.myDrive;
+        })
+      : (batch.folderName ??
+        t(($) => {
+          return $.artifacts.googleDrive.openDrive;
+        }));
   const folder = new URL(
     folderId === "root"
       ? "https://drive.google.com/drive/my-drive"
@@ -188,6 +195,26 @@ export function DriveUploadCard(props: CardProps) {
   );
   folder.searchParams.set("authuser", batch.email);
 
+  return (
+    <a
+      href={folder.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={folderName}
+      className="inline-flex w-fit max-w-full min-w-0 items-center gap-1.5 text-sm text-link hover:text-link-hover hover:underline"
+    >
+      <Folder aria-hidden size={16} className="shrink-0" />
+      <bdi className="line-clamp-2 min-w-0 wrap-anywhere">{folderName}</bdi>
+      <ArrowUpRight aria-hidden size={14} className="shrink-0" />
+    </a>
+  );
+}
+
+export function DriveUploadCard(props: CardProps) {
+  const { t } = useTranslation();
+  const { standalone, view, batch, pending, open, show, decide } = props;
+  const { states, active, title, progress, notice, failed, label } =
+    useBatchState(props);
   return (
     <>
       <ChatActionCardBody
@@ -221,18 +248,7 @@ export function DriveUploadCard(props: CardProps) {
               {label} · <bdi>{view.dialog.description}</bdi>
             </DialogDescription>
           </DialogHeader>
-          <a
-            href={folder.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-sm underline underline-offset-4 wrap-anywhere hover:text-muted-foreground"
-          >
-            {t(($) => {
-              return $.artifacts.googleDrive.openDrive;
-            })}{" "}
-            · <bdi>{folderId}</bdi>
-          </a>
-
+          <DriveFolderLink batch={batch} />
           <FileList batch={batch} states={states} />
           {view.dialog.details.length > 0 && (
             <ul className="space-y-2 text-sm wrap-anywhere">

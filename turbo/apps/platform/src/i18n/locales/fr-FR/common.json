@@ -355,6 +355,7 @@
       "connect": "Connecter Google Drive",
       "conversionUnconfirmed": "La conversion Google n’a pas pu être confirmée. Vérifiez Drive avant de réessayer.",
       "largeFileAccess": "Ce fichier nécessite une connexion distincte à Google Drive. Utilisez le même compte Google pour l’importer.",
+      "myDrive": "Mon Drive",
       "openDocs": "Ouvrir dans Google Docs",
       "openDrive": "Ouvrir dans Google Drive",
       "openSheets": "Ouvrir dans Google Sheets",

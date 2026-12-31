@@ -744,6 +744,13 @@ function driveProvider(
       if (options.malformed) {
         return complete({ unexpected: true });
       }
+      if (params.name === "get_file_metadata") {
+        return complete({
+          id: "team-folder",
+          title: "Project files",
+          mimeType: "application/vnd.google-apps.folder",
+        });
+      }
       if (params.name === "search_files") {
         return complete({ files: [] });
       }
@@ -1011,7 +1018,7 @@ function driveReply(revision: number, fields: Record<string, string> = {}) {
   };
 }
 
-async function driveCard() {
+async function driveCard(folderId = "team-folder") {
   const actor = bdd.user();
   const run = await runs.forActor(actor);
   const storage = installArtifactStorageHttp(context);
@@ -1046,7 +1053,7 @@ async function driveCard() {
         resumePrompt,
         request: {
           actionType: "drive.upload",
-          arguments: { connectionId, folderId: "team-folder", fileIds },
+          arguments: { connectionId, folderId, fileIds },
         },
       },
     });
@@ -1064,14 +1071,15 @@ async function driveCard() {
     threadId: run.threadId,
     issue,
     create,
+    preview: driveProvider(),
     enable,
     storage,
   };
 }
 
 test("a Drive card binds the member, originals and folder, and never writes on issue, read or cancellation", async () => {
-  const { agent, headers, small, issue, create, enable } = await driveCard();
-  const calls = driveProvider();
+  const { agent, headers, small, issue, create, enable, preview } =
+    await driveCard();
   await enable(false);
   await accept(issue([small]), [409]);
   await enable(true);
@@ -1083,6 +1091,8 @@ test("a Drive card binds the member, originals and folder, and never writes on i
   );
   expect(review.body.dialog.driveUpload).toMatchObject({
     email: "workspace@example.test",
+    folderId: "team-folder",
+    folderName: "Project files",
     files: [{ id: small, name: "plan.csv", resumable: false }],
   });
   // Clients with a generic approval dialog must open the full review.
@@ -1140,7 +1150,36 @@ test("a Drive card binds the member, originals and folder, and never writes on i
   );
   expect(cancelled.body.status).toBe("denied");
   await deliverUpload(params.actionId);
-  expect(calls).toHaveLength(0);
+  expect(preview).toMatchObject([
+    {
+      token: "Bearer drive-access-workspace",
+      name: "get_file_metadata",
+      arguments: { fileId: "team-folder", excludeContentSnippets: true },
+    },
+  ]);
+});
+
+test("a Drive review never labels the destination with a different folder's name", async () => {
+  const { headers, small, create } = await driveCard("another-folder");
+  const { body } = await getCard(headers, await create([small]));
+  expect(body.dialog.driveUpload?.folderId).toBe("another-folder");
+  expect(body.dialog.driveUpload?.folderName).toBeUndefined();
+});
+
+test("a Drive review keeps its destination link when Google denies metadata access", async () => {
+  const { headers, small, create } = await driveCard();
+  const calls = driveProvider({ deny: true });
+  const { body } = await getCard(headers, await create([small]));
+  expect(body.dialog.driveUpload?.folderId).toBe("team-folder");
+  expect(body.dialog.driveUpload?.folderName).toBeUndefined();
+  expect(calls).toMatchObject([{ name: "get_file_metadata" }]);
+});
+
+test("a Drive review of My Drive needs no metadata lookup", async () => {
+  const { headers, small, create, preview } = await driveCard("root");
+  const { body } = await getCard(headers, await create([small]));
+  expect(body.dialog.driveUpload?.folderId).toBe("root");
+  expect(preview).toHaveLength(0);
 });
 
 function deliverUpload(id: string) {

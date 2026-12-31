@@ -306,7 +306,7 @@ function driveReconnect(
   };
 }
 
-export const loadDriveConnection$ = command(
+const loadDriveConnection$ = command(
   async (
     { set },
     args: {
@@ -411,7 +411,7 @@ export const loadDriveConnection$ = command(
   },
 );
 
-export const refreshDriveAccessToken$ = command(
+const refreshDriveAccessToken$ = command(
   async (
     { set },
     args: {
@@ -442,6 +442,60 @@ export const refreshDriveAccessToken$ = command(
     return refreshed.kind === "reconnect-required"
       ? { type: "reconnect-required" }
       : { type: "unavailable", providerStatus: refreshed.providerStatus };
+  },
+);
+
+// Callers first select a permitted MCP account for the chat and check
+// access to the specific read operation. Never fall back to another account.
+export const loadDriveMcpReadAccess$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly featureSwitchContext: FeatureSwitchContext;
+      readonly resolution: DriveConnectorAccountResolution;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId, resolution, featureSwitchContext } = args;
+    const grant = await set(
+      loadDriveConnection$,
+      { orgId, userId, resolution, featureSwitchContext, download: true },
+      signal,
+    );
+    if (grant.type !== "ready") {
+      return;
+    }
+    const { connection } = grant.tokens;
+    if (
+      connection.connectorSlug !== DRIVE_MCP ||
+      !connection.externalId ||
+      !connection.externalEmail
+    ) {
+      return;
+    }
+    let accessToken = grant.tokens.accessToken;
+    if (
+      connection.tokenExpiresAt &&
+      connection.tokenExpiresAt.getTime() <= now() + 60_000
+    ) {
+      const refresh = await set(
+        refreshDriveAccessToken$,
+        { orgId, userId, connection, featureSwitchContext },
+        signal,
+      );
+      if (refresh.type !== "ok") {
+        return;
+      }
+      accessToken = refresh.accessToken;
+    }
+    return {
+      accessToken,
+      subject: connection.externalId,
+      email: connection.externalEmail,
+      connectionId: connection.connectorId,
+    };
   },
 );
 

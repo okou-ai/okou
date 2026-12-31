@@ -353,6 +353,7 @@
       "connect": "Connect Google Drive",
       "conversionUnconfirmed": "Google conversion could not be confirmed. Check Drive before retrying.",
       "largeFileAccess": "This file needs a separate Google Drive connection. Use the same Google account to upload it.",
+      "myDrive": "My Drive",
       "openDocs": "Open in Google Docs",
       "openDrive": "Open in Google Drive",
       "openSheets": "Open in Google Sheets",

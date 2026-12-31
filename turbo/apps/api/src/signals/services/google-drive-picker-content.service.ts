@@ -7,10 +7,8 @@ import {
   providerUnavailable,
   resourceUnavailable,
 } from "../../lib/error";
-import { now } from "../../lib/time";
 import { safeSync, settle } from "../utils";
 import {
-  DRIVE_MCP,
   DRIVE_MCP_ENDPOINT,
   workspaceMcpOnly,
 } from "./google-workspace-access";
@@ -20,10 +18,7 @@ import {
   matchingDriveOAuth$,
 } from "./artifact-google-drive-authorization.service";
 import { effectivePickerAccount$ } from "./google-drive-picker.service";
-import {
-  loadDriveConnection$,
-  refreshDriveAccessToken$,
-} from "./google-drive-artifact-sync.service";
+import { loadDriveMcpReadAccess$ } from "./google-drive-artifact-sync.service";
 import {
   consumeDriveAnswer$,
   requestDriveApproval$,
@@ -88,43 +83,12 @@ const downloadAccess$ = command(
     if (!match.allowed || match.needsReconnect) {
       return denied;
     }
-    const grant = await set(
-      loadDriveConnection$,
-      { orgId, userId, resolution, featureSwitchContext, download: true },
+    const access = await set(
+      loadDriveMcpReadAccess$,
+      { orgId, userId, resolution, featureSwitchContext },
       signal,
     );
-    if (grant.type !== "ready") {
-      return denied;
-    }
-    const { connection } = grant.tokens;
-    if (
-      connection.connectorSlug !== DRIVE_MCP ||
-      !connection.externalId ||
-      !connection.externalEmail
-    ) {
-      return denied;
-    }
-    let accessToken = grant.tokens.accessToken;
-    if (
-      connection.tokenExpiresAt &&
-      connection.tokenExpiresAt.getTime() <= now() + 60_000
-    ) {
-      const refresh = await set(
-        refreshDriveAccessToken$,
-        { orgId, userId, connection, featureSwitchContext },
-        signal,
-      );
-      if (refresh.type !== "ok") {
-        return denied;
-      }
-      accessToken = refresh.accessToken;
-    }
-    return {
-      accessToken,
-      subject: connection.externalId,
-      email: connection.externalEmail,
-      connectionId: connection.connectorId,
-    };
+    return access ?? denied;
   },
 );
 

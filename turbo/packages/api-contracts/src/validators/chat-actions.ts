@@ -57,6 +57,7 @@ const drive = object({
 // accepted from the Run and the browser cannot submit a different destination.
 const driveUpload = object({
   folderId: driveFolderId,
+  folderName: string().min(1).optional(),
   email: email(),
   account: string(),
   memberConnectionId: id.optional(),

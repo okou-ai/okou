@@ -353,6 +353,7 @@
       "connect": "连接 Google Drive",
       "conversionUnconfirmed": "无法确认 Google 转换结果，请检查云端硬盘后再重试。",
       "largeFileAccess": "上传此大文件需要单独连接 Google Drive。请使用上方的 Google 账号。",
+      "myDrive": "我的云端硬盘",
       "openDocs": "在 Google 文档中打开",
       "openDrive": "在 Google Drive 中打开",
       "openSheets": "在 Google 表格中打开",

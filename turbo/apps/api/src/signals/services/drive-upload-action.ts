@@ -21,6 +21,7 @@ import { backgroundJobDatabaseNow } from "./background-job.service";
 import { hasChatLaunchTail, publishDriveUpload } from "../external/chat-launch";
 import { publishMemberSignal$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
+import { tapError } from "../utils";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import {
   driveActionDenied$,
@@ -35,7 +36,11 @@ import {
   type ActionRow,
 } from "./chat-action-continuation";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { snapshotDriveFile$ } from "./google-drive-artifact-sync.service";
+import {
+  loadDriveMcpReadAccess$,
+  snapshotDriveFile$,
+} from "./google-drive-artifact-sync.service";
+import { driveMcpFolderName } from "./google-drive-mcp.service";
 import { uploadFingerprint } from "./google-drive-review.service";
 import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
 
@@ -52,7 +57,7 @@ export const driveJob = {
   handlerVersion: 1,
 } as const;
 
-const driveUploadEnabled$ = command(
+const driveUploadContext$ = command(
   async ({ set }, owner: ActionOwner, signal: AbortSignal) => {
     const context = await set(
       loadUserFeatureSwitchContext$,
@@ -60,10 +65,12 @@ const driveUploadEnabled$ = command(
       owner.userId,
       signal,
     );
-    return (
+    if (
       workspaceMcpOnly(context) &&
       isFeatureEnabled(FeatureSwitchKey.DriveUploadReview, context)
-    );
+    ) {
+      return context;
+    }
   },
 );
 
@@ -89,9 +96,13 @@ export const selectedDriveUploadAccount$ = command(
         ).as("drive_batch_account"),
       );
     signal.throwIfAborted();
+    const resolution = resolveChatDriveAccount(
+      rows,
+      { threadId, connectionId },
+      true,
+    );
     if (
-      resolveChatDriveAccount(rows, { threadId, connectionId }, true).type !==
-        "resolved" ||
+      resolution.type !== "resolved" ||
       (await set(driveActionDenied$, owner, "save", signal))
     ) {
       return;
@@ -101,6 +112,7 @@ export const selectedDriveUploadAccount$ = command(
       return;
     }
     return {
+      resolution,
       account: uploadFingerprint(
         [match.sourceIssuer, match.sourceSubject],
         null,
@@ -125,7 +137,8 @@ export const driveUploadDialog$ = command(
     threadId: string,
     signal: AbortSignal,
   ): Promise<ChatActionDialog | undefined> => {
-    if (!(await set(driveUploadEnabled$, owner, signal))) {
+    const featureSwitchContext = await set(driveUploadContext$, owner, signal);
+    if (!featureSwitchContext) {
       return;
     }
     const account = await set(
@@ -151,6 +164,30 @@ export const driveUploadDialog$ = command(
       }
       files.push(snapshot);
     }
+    // Snapshot the optional label once. Reopening the card and reading job
+    // progress must not fetch Drive metadata or change the approved destination.
+    const { folderId } = args;
+    let folderName: string | undefined;
+    if (
+      folderId !== "root" &&
+      !(await set(driveActionDenied$, owner, "metadata", signal))
+    ) {
+      const access = await set(
+        loadDriveMcpReadAccess$,
+        { ...owner, featureSwitchContext, resolution: account.resolution },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (
+        access?.subject === account.subject &&
+        access.email === account.email
+      ) {
+        folderName = await tapError(
+          driveMcpFolderName(access.accessToken, folderId, signal),
+        );
+        signal.throwIfAborted();
+      }
+    }
     return {
       title: "Upload to Google Drive",
       description: account.email,
@@ -160,7 +197,8 @@ export const driveUploadDialog$ = command(
       reviewRequired: true,
       details: [],
       driveUpload: {
-        folderId: args.folderId,
+        folderId,
+        folderName,
         email: account.email,
         account: account.account,
         files,
@@ -193,7 +231,7 @@ export const currentDriveDialog$ = command(
     issued: ChatActionDialog,
     signal: AbortSignal,
   ): Promise<ChatActionDialog | undefined> => {
-    if (!issued.driveUpload || !(await set(driveUploadEnabled$, row, signal))) {
+    if (!issued.driveUpload || !(await set(driveUploadContext$, row, signal))) {
       return;
     }
     if (!row.openedAt) {
