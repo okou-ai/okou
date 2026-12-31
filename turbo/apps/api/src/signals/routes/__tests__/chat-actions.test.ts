@@ -1,4 +1,4 @@
-import { workerHost } from "../../../__tests__/worker-host";
+import { retiredIosApprovalRoutes } from "../retired-ios-approvals";
 import {
   createConnectorBddApi,
   mockSlackConnectorOAuth,
@@ -13,7 +13,7 @@ import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-action
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { createRouteMocks } from "./helpers/route-test";
 import { builtinConnectorsRoutes } from "../connectors";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -126,16 +126,16 @@ test("binds the URL to the approver and organization and leaves the account disa
 });
 test("retired account approval leaves the live Action pending and the grant disabled", async () => {
   const { client, params, connectionId, policy } = await pending();
-  const response = await workerHost().request(
-    `/api/connector-account-access/${connectionId}/approve`,
-    {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ target, expiresIn: "always" }),
-    },
-  );
+  const response = await setupRawAppRequest({
+    context,
+    routes: retiredIosApprovalRoutes,
+  })(`/api/connector-account-access/${connectionId}/approve`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ target, expiresIn: "always" }),
+  });
   expect(response.status).toBe(404);
-  await expect(response.json()).resolves.toMatchObject({
+  expect(response.body).toMatchObject({
     error: { code: "NOT_FOUND" },
   });
   await expect(policy()).resolves.toMatchObject({ enabled: false });
