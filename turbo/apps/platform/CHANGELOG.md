@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.18.1](https://github.com/okou-ai/okou/compare/app-v1.18.0...app-v1.18.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** keep panel tabs stable when opening and switching resources ([#61882](https://github.com/okou-ai/okou/issues/61882)) ([de777cf](https://github.com/okou-ai/okou/commit/de777cfae1e38482b0d4f675dcc43345498decb4))
+
 ## [1.18.0](https://github.com/okou-ai/okou/compare/app-v1.17.0...app-v1.18.0) (2026-12-31)
 
 

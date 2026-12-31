@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.288.50](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.49...runner-rs-v0.288.50) (2026-12-31)
+
 ## [0.288.49](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.48...runner-rs-v0.288.49) (2026-12-31)
 
 ### Release Dependencies

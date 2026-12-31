@@ -365,6 +365,7 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "rename",
     "delete",
     "request-access",
+    "agent",
     "exec",
     "upload",
     "download",
@@ -443,6 +444,50 @@ it("limits Thread pipes to loopback TCP and separately authorized agent services
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },
   ]);
+});
+
+it("denies agent input without Control even with Network access", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["computer-use:shell:write"]));
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...devices[0],
+            services: [
+              { service: "exec", action: "deny", expiresAt: null },
+              { service: "forward", action: "allow", expiresAt: null },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+
+  await expect(
+    createRemoteCommand().parseAsync(
+      [
+        "agent",
+        "send",
+        "--device-id",
+        desktopDeviceId,
+        "--name",
+        "home",
+        "--text",
+        "hi",
+      ],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("exit");
+  expect(error.mock.calls.flat().join(" ")).toContain(
+    "control access is denied",
+  );
 });
 
 it("guides unapproved access and rejects unsupported computer services", async () => {

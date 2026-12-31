@@ -4,6 +4,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { bridge, serveTunnelForward } from "./tunnel-forward";
+import {
+  MAX_AGENT_RESPONSE_BYTES,
+  runAgentAction,
+  type AgentAction,
+} from "./agent";
 import type { RemoteJobStatus } from "./job";
 import { spawn } from "node:child_process";
 import {
@@ -56,6 +61,11 @@ function isDaemonService(value: string): value is DaemonService {
 
 const TREE_PROTOCOL = "okou-tree/1";
 export type DaemonRequest =
+  | {
+      readonly type: "agent";
+      readonly service: "control" | "shared-control";
+      readonly action: AgentAction;
+    }
   | { readonly type: "resources"; readonly reason: string }
   | {
       readonly type: "forward";
@@ -287,14 +297,10 @@ export async function serveRemoteDaemon(
   tunnel: CliTunnel,
   service: DaemonService,
 ): Promise<RemoteDaemonHandle> {
+  const fileTransfer = service === "fs" || service === "thread-fs";
   // Drain bulk transfers on expiry and avoid renewing peer access in the
   // background after a command. Already admitted jobs keep their streams.
-  if (
-    service === "fs" ||
-    service === "rsync" ||
-    service === "thread-fs" ||
-    service === "thread-exec"
-  ) {
+  if (fileTransfer || service === "rsync" || service === "thread-exec") {
     tunnel.stopRenewal();
   }
   const log = (message: string) => {
@@ -346,7 +352,7 @@ export async function serveRemoteDaemon(
           socket.end();
           return;
         }
-        if (service === "fs" || service === "thread-fs") {
+        if (fileTransfer) {
           if (
             req.type !== "tree" ||
             req.protocol !== TREE_PROTOCOL ||
@@ -369,6 +375,23 @@ export async function serveRemoteDaemon(
             return;
           }
           await listenForForward(socket, tunnel, req, log, draining.signal);
+          return;
+        }
+        if (req.type === "agent" && req.service === service) {
+          const controller = new AbortController();
+          const stop = () => {
+            controller.abort();
+          };
+          socket.once("end", stop);
+          socket.once("close", stop);
+          socket.once("error", stop);
+          const snapshot = await runAgentAction(
+            tunnel,
+            req.action,
+            controller.signal,
+          );
+          writeLine(socket, { ok: true, snapshot });
+          socket.end();
           return;
         }
         if (req.type === "resources" && service === "control") {
@@ -719,12 +742,16 @@ export async function ensureRemoteDaemon(
 
 export async function requestDaemon(
   id: string,
-  req: Extract<DaemonRequest, { type: "resources" | "forward" }>,
+  req: Extract<DaemonRequest, { type: "resources" | "forward" | "agent" }>,
   onReady?: () => void,
 ): Promise<unknown> {
   const path = await ensureRemoteDaemon(
     id,
-    req.type === "resources" ? "control" : "network",
+    req.type === "agent"
+      ? req.service
+      : req.type === "resources"
+        ? "control"
+        : "network",
   );
   const socket = createConnection({ path });
   const stop = () => {
@@ -734,14 +761,17 @@ export async function requestDaemon(
   process.once("SIGTERM", stop);
   try {
     socket.write(JSON.stringify(req) + "\n");
-    const { line } = await parseFirstLine(socket);
+    const { line } = await parseFirstLine(
+      socket,
+      req.type === "agent" ? MAX_AGENT_RESPONSE_BYTES : undefined,
+    );
     const reply = JSON.parse(line) as {
       ok: boolean;
       error?: string;
       snapshot?: unknown;
     };
     if (!reply.ok) throw new Error(reply.error ?? "Daemon request refused");
-    if (req.type === "resources") return reply.snapshot;
+    if (req.type !== "forward") return reply.snapshot;
     onReady?.();
     await new Promise<void>((resolve, reject) => {
       socket.once("error", reject);
