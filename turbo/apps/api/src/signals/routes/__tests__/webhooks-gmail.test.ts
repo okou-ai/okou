@@ -965,7 +965,6 @@ describe("confirmed Gmail trigger accounts", () => {
     "creates %s from an owned chat only once after matching Gmail consent (action %s)",
     async (event, unified) => {
       const asSkills = event === "new_message";
-      mockEnv("CHAT_ACTIONS_ENABLED", "true");
       configureGmailPubSub();
       const { actor } = await chat.entitledNativeChatActor();
       await fixture.connectors.updateFeatureSwitches(actor, {

@@ -675,9 +675,6 @@ export const issueChatAction$ = command(
     { source, active, spend }: { source: Source; active: SQL; spend?: Spend },
     signal: AbortSignal,
   ) => {
-    if (env("CHAT_ACTIONS_ENABLED") !== "true") {
-      return;
-    }
     const request = input.request;
     const dialog = await set(
       actionDialog$,

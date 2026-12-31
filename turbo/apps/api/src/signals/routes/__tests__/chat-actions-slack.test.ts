@@ -26,7 +26,6 @@ test.each([true, false])(
   "approval requires the original Slack thread to remain routable (disconnected = %s)",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async (disconnected) => {
-    mockEnv("CHAT_ACTIONS_ENABLED", "true");
     const slack = createPublicSlackOrgApi(context);
     const installedIds = new Set<string>();
     const owner = await publicChatActor(context, {

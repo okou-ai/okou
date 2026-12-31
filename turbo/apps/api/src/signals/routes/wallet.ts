@@ -308,9 +308,6 @@ const createSpend$ = walletRoute(
       if (!input.ok) {
         return input.response;
       }
-      if (env("CHAT_ACTIONS_ENABLED") !== "true") {
-        return conflict("Wallet approval unavailable");
-      }
       const spend = await set(createWalletSpend$, owner, input.data, signal);
       signal.throwIfAborted();
       const display = await set(presentSpend$, owner, spend, true, signal);

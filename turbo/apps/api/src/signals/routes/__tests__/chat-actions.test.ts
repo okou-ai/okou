@@ -10,7 +10,6 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
 import { createRouteMocks } from "./helpers/route-test";
 import { builtinConnectorsRoutes } from "../connectors";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -23,7 +22,6 @@ const context = testContext();
 const headers = { authorization: "Bearer clerk-session" } as const;
 const target = { kind: "builtin", connectorSlug: "openai" } as const;
 async function pending() {
-  mockEnv("CHAT_ACTIONS_ENABLED", "true");
   const user = "user_" + randomUUID(),
     org = "org_" + randomUUID();
   const login = (u: string, o: string) => {
@@ -170,7 +168,6 @@ test("cannot reverse a rejection from another client", async () => {
 
 const runs = createRunExecutionCredentials(context);
 test("queues one input from the authenticated run without a client callback", async () => {
-  mockEnv("CHAT_ACTIONS_ENABLED", "true");
   const actor = createBddApi(context).user();
   const run = await runs.forActor(actor);
   const client = setupApp({ context, routes: chatActionsRoutes })(
@@ -218,26 +215,6 @@ test("queues one input from the authenticated run without a client callback", as
   ).toHaveLength(1);
 });
 
-test("keeps issuance disabled before cutover, while preserving existing read access", async () => {
-  const { client, params } = await pending();
-  mockEnv("CHAT_ACTIONS_ENABLED", "false");
-  await accept(
-    client.create({
-      headers,
-      body: {
-        schemaVersion: 1,
-        request: {
-          actionType: "channel.connect",
-          arguments: { channel: "slack" },
-        },
-      },
-    }),
-    [409],
-  );
-  expect(
-    (await accept(client.get({ params, headers }), [200])).body.status,
-  ).toBe("pending");
-});
 test("accepts only the authenticated connection matching the requested service", async () => {
   const actor = createBddApi(context).user();
   createRouteMocks(context).clerk.session(
@@ -295,7 +272,6 @@ test("accepts only the authenticated connection matching the requested service",
 });
 
 test("a connector permission batch grants only missing scopes and preserves the earlier expiry on replay", async () => {
-  mockEnv("CHAT_ACTIONS_ENABLED", "true");
   const actor = createBddApi(context).user();
   const connectors = createConnectorBddApi(context);
   mockSlackConnectorOAuth();

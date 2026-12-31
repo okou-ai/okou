@@ -542,7 +542,6 @@ describe("MCP form continuations", () => {
   }
 
   it("binds one chat decision to the original encrypted MCP request", async () => {
-    mockEnv("CHAT_ACTIONS_ENABLED", "true");
     const { envSetup, first, invocation, createForm } = await startFormRun();
     const form = await createForm();
     const actions = setupApp({ context, routes: chatActionsRoutes })(

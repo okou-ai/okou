@@ -40,7 +40,6 @@ export const apiTestEnvironment = {
   OKOU_API_BACKEND_URL: "http://localhost:3000",
   FEISHU_CALLBACK_BASE_URL: "http://localhost:3000",
   APP_URL: "http://localhost:3002",
-  CHAT_ACTIONS_ENABLED: "true",
   RESEND_API_KEY: "test-resend-key",
   RESEND_WEBHOOK_SECRET: "whsec_test",
   RESEND_FROM_DOMAIN: "mail.example.com",
