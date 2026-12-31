@@ -16,6 +16,7 @@ struct ComputerCheckpoint: Codable, Sendable {
     let throughSeq: Int64
     let upserts: [SavedComputer]
     let deletes: [UUID]
+    let live: ComputerLiveDirectory?
   }
 
   let userId: String
@@ -57,22 +58,70 @@ struct ComputerCheckpoint: Codable, Sendable {
   }
 }
 
-extension ChatSync {
-  public func cachedComputers() async throws -> [SavedComputer] {
-    guard let member = client.member, let saved = try await cache?.loadComputers(),
-      saved.belongs(to: member)
-    else { return [] }
-    return saved.computers
+/// Deliberately Decodable only. A checkpoint cannot carry a connection or a grant.
+struct ComputerLiveDirectory: Decodable, Sendable {
+  struct Owned: Decodable, Sendable {
+    struct Connection: Decodable, Sendable {
+      let id: UUID
+      let kind: ChatRemoteDevice.Connection.Kind
+      let lastSeenAt: Date?
+      let supportsTerminal: Bool?
+      let supportsRemoteDesktop: Bool?
+    }
+
+    let id: UUID
+    let connections: [Connection]
+    let services: [ChatRemoteDevice.Grant]?
+    let resourcePolicy: ChatRemoteDevice.Grant?
+    let accessDurations: [String]?
+    let software: ChatRemoteDevice.Software?
+    let lastAccessedAt: Date?
+    let sharing: ChatRemoteDevice.Sharing?
+    let supportsTunnelV3: Bool?
+    let supportsResources: Bool?
+    let serviceSessions: Bool?
+
+    func device(named title: String) -> ChatRemoteDevice {
+      ChatRemoteDevice(
+        id: id, displayName: title,
+        connections: connections.map {
+          .init(
+            id: $0.id, kind: $0.kind, hostKind: nil, displayName: title,
+            lastSeenAt: $0.lastSeenAt, supportsTerminal: $0.supportsTerminal,
+            supportsRemoteDesktop: $0.supportsRemoteDesktop)
+        },
+        services: services, resourcePolicy: resourcePolicy, accessDurations: accessDurations,
+        software: software, sharedWithMe: false, lastAccessedAt: lastAccessedAt,
+        sharing: sharing, supportsTunnelV3: supportsTunnelV3,
+        supportsResources: supportsResources, serviceSessions: serviceSessions)
+    }
   }
 
-  public func refreshComputers() async throws -> [SavedComputer] {
-    guard let member = client.member else { return [] }
+  let owned: [Owned]
+  let shared: [ChatRemoteDevice]
+
+  func devices(for rows: [UUID: SavedComputer]) -> [ChatRemoteDevice] {
+    owned.compactMap { device in
+      rows[device.id].map { device.device(named: $0.displayName) }
+    } + shared
+  }
+}
+
+extension ChatSync {
+  public func refreshComputers(
+    publish: @MainActor @Sendable ([SavedComputer]) throws -> Void
+  ) async throws -> [ChatRemoteDevice]? {
+    guard let member = client.member else { return nil }
     let saved = try await cache?.loadComputers()
     var checkpoint = saved?.belongs(to: member) == true ? saved : nil
+    try Task.checkCancellation()
+    try await publish(checkpoint?.computers ?? [])
     while true {
       try Task.checkCancellation()
-      let query =
-        checkpoint.map { [URLQueryItem(name: "since", value: String($0.throughSeq))] } ?? []
+      var query = [URLQueryItem(name: "live", value: "1")]
+      if let checkpoint {
+        query.append(URLQueryItem(name: "since", value: String(checkpoint.throughSeq)))
+      }
       let page: ComputerCheckpoint.Page = try await client.request(
         "/api/remote-devices/sync", query: query)
       try Task.checkCancellation()
@@ -80,8 +129,10 @@ extension ChatSync {
       if !page.more {
         if page.reset || saved?.throughSeq != next.throughSeq {
           try await cache?.saveComputers(next)
+          try Task.checkCancellation()
+          try await publish(next.computers)
         }
-        return next.computers
+        return page.live?.devices(for: next.rows)
       }
       checkpoint = next
     }

@@ -1,6 +1,8 @@
 import { command, computed, state } from "ccstate";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/client/remote-device-sync";
 import type { RemoteDevicePage } from "@okouai/api-contracts/contracts/remote-device-sync";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
@@ -15,7 +17,7 @@ interface Owner {
   userId: string;
   orgId: string;
   key: string;
-  cache: Awaited<ReturnType<typeof computerCache>>;
+  cache?: Awaited<ReturnType<typeof computerCache>>;
   snapshot: ComputerSnapshot | undefined;
   signal: AbortSignal;
 }
@@ -53,6 +55,41 @@ function replay(
   return { throughSeq: page.throughSeq, rows: [...rows.values()] };
 }
 
+function joinComputers(
+  snapshot: ComputerSnapshot | undefined,
+  live: NonNullable<RemoteDevicePage["live"]>,
+): RemoteDirectoryDevice[] {
+  const access = new Map(
+    live.owned.map((device) => {
+      return [device.id, device];
+    }),
+  );
+  const devices = (snapshot?.rows ?? []).flatMap(({ id, displayName }) => {
+    const device = access.get(id);
+    if (!device) {
+      return [];
+    }
+    return [
+      readDirectoryItem({
+        ...device,
+        displayName,
+        connections: device.connections.map((connection) => {
+          return { ...connection, displayName };
+        }),
+      }),
+    ];
+  });
+  return [...devices, ...live.shared.map(readDirectoryItem)];
+}
+
+const read$ = state<{
+  key: string;
+  result: Promise<RemoteDirectoryDevice[] | undefined>;
+} | null>(null);
+export const syncedComputers$ = computed((get) => {
+  const read = get(read$);
+  return read?.key === get(authenticatedSessionKey$) ? read.result : [];
+});
 const current$ = state<Owner | null>(null);
 const active$ = computed((get) => {
   const owner = get(current$);
@@ -70,24 +107,52 @@ const supersede$ = resetSignal();
 export const retireComputers$ = command(({ get, set }) => {
   const owner = get(current$);
   set(current$, null);
-  if (owner) {
+  set(read$, null);
+  if (owner?.cache) {
     detach(owner.cache.retire(), Reason.Daemon, "clear saved computers");
   }
   set(reset$);
 });
 
 const refresh$ = command(async ({ get, set }, parent: AbortSignal) => {
-  const owner = get(active$);
+  let owner = get(active$);
   if (!owner) {
-    return;
+    return [];
   }
   const signal = set(supersede$, parent);
+  const cache =
+    owner.cache ??
+    (await computerCache(JSON.stringify([owner.userId, owner.orgId]), parent));
+  if (!owner.cache && signal.aborted) {
+    cache.close();
+  }
+  signal.throwIfAborted();
+  if (!owner.cache) {
+    parent.addEventListener(
+      "abort",
+      onDomEventFn(() => {
+        return cache.close();
+      }),
+      { once: true },
+    );
+    owner = { ...owner, cache };
+    set(current$, owner);
+  }
+  if (!owner.snapshot) {
+    const snapshot = await cache.read();
+    signal.throwIfAborted();
+    if (get(active$) !== owner) {
+      return [];
+    }
+    owner = { ...owner, snapshot };
+    set(current$, owner);
+  }
   const client = get(apiClient$)(remoteDeviceSyncContract);
   let checkpoint = owner.snapshot;
   for (;;) {
     const response = await accept(
       client.read({
-        query: checkpoint ? { since: checkpoint.throughSeq } : {},
+        query: { since: checkpoint?.throughSeq, live: "1" },
         fetchOptions: { signal },
       }),
       [200, 401, 403, 404],
@@ -96,37 +161,41 @@ const refresh$ = command(async ({ get, set }, parent: AbortSignal) => {
     );
     signal.throwIfAborted();
     if (get(active$) !== owner) {
-      return;
+      return [];
     }
     if (response.status !== 200) {
-      set(retireComputers$);
-      return;
+      set(current$, { ...owner, snapshot: undefined });
+      await cache.retire();
+      signal.throwIfAborted();
+      // A switch rollback leaves the installed directory contract available.
+      return response.status === 404 ? undefined : [];
     }
     const page = response.body;
-    const next = replay(owner, checkpoint, page);
-    if (!page.reset && next.throughSeq === owner.snapshot?.throughSeq) {
-      return;
+    checkpoint = replay(owner, checkpoint, page);
+    if (page.more) {
+      continue;
     }
-    checkpoint = next;
-    if (!page.more) {
-      break;
+    // A grant, connection or share may change without a personal event.
+    let snapshot = owner.snapshot;
+    if (page.reset || checkpoint.throughSeq !== snapshot?.throughSeq) {
+      snapshot = await cache.commit(snapshot, checkpoint);
+      signal.throwIfAborted();
+      if (get(active$) !== owner) {
+        return [];
+      }
+      set(current$, { ...owner, snapshot });
     }
-  }
-  const snapshot = await owner.cache.commit(owner.snapshot, checkpoint);
-  signal.throwIfAborted();
-  if (get(active$) === owner) {
-    set(current$, { ...owner, snapshot });
+    return page.live ? joinComputers(snapshot, page.live) : undefined;
   }
 });
 
+// All consumers share this read from cache restoration to the final live page.
 export const syncComputers$ = command(({ get, set }) => {
   const owner = get(active$);
   if (owner) {
-    detach(
-      set(refresh$, owner.signal),
-      Reason.Daemon,
-      "sync personal computers",
-    );
+    const result = set(refresh$, owner.signal);
+    set(read$, { key: owner.key, result });
+    detach(result, Reason.Daemon, "sync personal computers");
   }
 });
 
@@ -143,26 +212,28 @@ export const startComputers$ = command(
     const key = get(authenticatedSessionKey$);
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    if (!key || !clerk.organization || !clerk.user) {
+    if (
+      !key ||
+      !clerk.organization ||
+      !clerk.user ||
+      key !== get(authenticatedSessionKey$)
+    ) {
       return;
     }
-    const userId = clerk.user.id;
-    const orgId = clerk.organization.id;
-    const cache = await computerCache(JSON.stringify([userId, orgId]), signal);
-    signal.throwIfAborted();
-    signal.addEventListener(
-      "abort",
+    window.addEventListener(
+      "online",
       onDomEventFn(() => {
-        return cache.close();
+        set(syncComputers$);
       }),
-      { once: true },
+      { signal },
     );
-    const snapshot = await cache.read();
-    signal.throwIfAborted();
-    if (key !== get(authenticatedSessionKey$)) {
-      return;
-    }
-    set(current$, { key, orgId, userId, cache, signal, snapshot });
+    set(current$, {
+      key,
+      orgId: clerk.organization.id,
+      userId: clerk.user.id,
+      signal,
+      snapshot: undefined,
+    });
     set(syncComputers$);
   },
 );

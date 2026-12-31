@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ArtifactMentionContext
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.remotedevices.ChromeProfileGrant
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.chromeProfileGrant
 import ai.okou.android.settings.ModelAccountSubscription
@@ -439,7 +440,7 @@ internal fun Flow<ChatChanges>.composerDeviceInvalidations(): Flow<Unit> = filte
 
 internal fun composerMentions(
     chats: StateFlow<ChatListUiState>,
-    computers: RemoteDeviceDirectoryService?,
+    computers: RemoteDeviceDirectoryModel?,
     artifacts: ArtifactService?,
     switches: WorkspaceFeatureSwitches,
     invalidations: Flow<ChatChanges>,
@@ -451,9 +452,9 @@ internal fun composerMentions(
     ComposerMentions(
         directory = chats.composerMentionDirectory(),
         loadComputers =
-            computers?.let { service ->
+            computers?.let { model ->
                 {
-                    service.listDevices().mapNotNull {
+                    model.listForMentions().mapNotNull {
                         if (!it.isLinkedComputer) null
                         else ComposerMentionTarget.Computer(it.id, it.displayName)
                     }
