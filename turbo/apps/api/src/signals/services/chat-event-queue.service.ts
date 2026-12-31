@@ -26,8 +26,8 @@ type ChatQueueEventContextType = NonNullable<
 
 const queueEventRevoker = alias(chatEvents, "queue_event_revoker");
 
-export const CHAT_QUEUE_STALE_AFTER_MS = 5 * 60 * 1000;
-export const CHAT_QUEUE_STALE_RECHECK_WINDOW_MS = 10 * 60 * 1000;
+const CHAT_QUEUE_STALE_AFTER_MS = 5 * 60 * 1000;
+const CHAT_QUEUE_STALE_RECHECK_WINDOW_MS = 10 * 60 * 1000;
 export const CHAT_QUEUE_SCAN_PAGE_SIZE = 1000;
 
 export interface ChatQueueEventScanCursor {
@@ -115,7 +115,7 @@ export function chatQueueEventScanReadPlan(
   };
 }
 
-export function revokedChatEventReadPlan(eventIds: readonly string[]) {
+function revokedChatEventReadPlan(eventIds: readonly string[]) {
   if (eventIds.length === 0) {
     return null;
   }
@@ -126,7 +126,7 @@ export function revokedChatEventReadPlan(eventIds: readonly string[]) {
   };
 }
 
-export function revokedChatEventIdsFromRows(
+function revokedChatEventIdsFromRows(
   rows: readonly { readonly eventId: string | null }[],
 ): ReadonlySet<string> {
   return new Set(

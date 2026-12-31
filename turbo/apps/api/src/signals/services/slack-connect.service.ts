@@ -223,7 +223,7 @@ export function slackConnectStatus(
     return {
       isConnected: true,
       workspaceName:
-        account?.connection.slackWorkspaceName ??
+        connection.slackWorkspaceName ??
         orgInstallation?.slackWorkspaceName ??
         null,
       isAdmin: args.isAdmin,

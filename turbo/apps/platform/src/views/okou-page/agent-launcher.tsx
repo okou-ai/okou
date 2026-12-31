@@ -18,8 +18,7 @@ import { agentLauncher } from "../../signals/agent-launcher.ts";
 import {
   agentSearch$,
   catalogHosts,
-  localAgents$,
-  pendingAgentHosts$,
+  hasSidebarAgentContent$,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
@@ -39,10 +38,8 @@ import { ComputerPresenceBadge } from "./computer-identity.tsx";
 export function AgentShortcuts() {
   const { t } = useTranslation();
   const show = useSet(agentLauncher.show$);
-  const rows = useGet(localAgents$);
-  const pending = useGet(pendingAgentHosts$);
-  const term = useGet(agentSearch$);
-  if (!rows.length && !pending.length && !term.trim()) {
+  const visible = useGet(hasSidebarAgentContent$);
+  if (!visible) {
     return null;
   }
   return (

@@ -69,7 +69,7 @@ export async function runChannelSharingWithRetry(
   return sharingResultAfterRetry(await attempt(quota));
 }
 
-export function sharingResultAfterRetry(
+function sharingResultAfterRetry(
   result: ChannelSharingResult | "conflict",
 ): ChannelSharingResult {
   return result === "conflict"

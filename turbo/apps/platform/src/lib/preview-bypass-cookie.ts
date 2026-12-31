@@ -5,12 +5,6 @@ import {
 
 const VERCEL_PROTECTION_BYPASS_NAME = "x-vercel-protection-bypass";
 const PREVIEW_BYPASS_COOKIE_MAX_AGE_SECONDS = 60 * 60;
-interface PreviewBypassCookieLocation {
-  readonly hostname: string;
-  readonly protocol: string;
-  readonly port?: string;
-  readonly search: string;
-}
 
 function cookieValue(cookieHeader: string, name: string): string | null {
   for (const segment of cookieHeader.split(";")) {
@@ -35,7 +29,7 @@ function targetUrl(target: PreviewBypassTarget): URL {
 
 function previewBypassForTarget(
   target: PreviewBypassTarget,
-  location: PreviewBypassCookieLocation,
+  location: Location,
   cookieHeader: string,
 ): string | null {
   const url = targetUrl(target);
@@ -58,23 +52,15 @@ function previewBypassForTarget(
   );
 }
 
-export function appendPreviewBypassToUrl(
-  url: URL,
-  location: PreviewBypassCookieLocation,
-  cookieHeader: string,
-): void {
-  url.searchParams.delete(VERCEL_PROTECTION_BYPASS_NAME);
-  const bypass = previewBypassForTarget(url, location, cookieHeader);
-  if (bypass) {
-    url.searchParams.set(VERCEL_PROTECTION_BYPASS_NAME, bypass);
-  }
-}
-
 export function appendCapturedPreviewBypassToUrl(url: URL): void {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return;
   }
-  appendPreviewBypassToUrl(url, window.location, document.cookie);
+  url.searchParams.delete(VERCEL_PROTECTION_BYPASS_NAME);
+  const bypass = previewBypassForTarget(url, window.location, document.cookie);
+  if (bypass) {
+    url.searchParams.set(VERCEL_PROTECTION_BYPASS_NAME, bypass);
+  }
 }
 
 export function getCapturedPreviewBypassForTarget(
@@ -86,9 +72,7 @@ export function getCapturedPreviewBypassForTarget(
   return previewBypassForTarget(target, window.location, document.cookie);
 }
 
-export function buildPreviewBypassCookie(
-  location: PreviewBypassCookieLocation,
-): string | null {
+function buildPreviewBypassCookie(location: Location): string | null {
   const bypass = new URLSearchParams(location.search).get(
     VERCEL_PROTECTION_BYPASS_NAME,
   );
@@ -108,23 +92,13 @@ export function buildPreviewBypassCookie(
   return segments.join("; ");
 }
 
-export function writePreviewBypassCookie(
-  location: PreviewBypassCookieLocation,
-  setCookie: (cookie: string) => void,
-): void {
-  const cookie = buildPreviewBypassCookie(location);
-  if (!cookie) {
-    return;
-  }
-  setCookie(cookie);
-}
-
 export function capturePreviewBypassCookieFromLocation(): void {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return;
   }
-  writePreviewBypassCookie(window.location, (cookie) => {
+  const cookie = buildPreviewBypassCookie(window.location);
+  if (cookie) {
     // oxlint-disable-next-line unicorn/no-document-cookie -- must synchronously set the shared preview cookie before the first API request.
     document.cookie = cookie;
-  });
+  }
 }

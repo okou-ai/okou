@@ -87,7 +87,6 @@ describe("model-provider contracts", () => {
       weekly: window,
     });
     expect(withoutModels).toStrictEqual({ fiveHour: null, weekly: window });
-    expect("modelWindows" in withoutModels).toBe(false);
 
     const withModels = modelProviderSubscriptionUsageSchema.parse({
       fiveHour: null,

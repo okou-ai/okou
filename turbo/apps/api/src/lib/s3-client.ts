@@ -3,7 +3,7 @@ import { HttpAgent, HttpsAgent } from "agentkeepalive";
 import { currentRequestRuntime } from "./request-runtime";
 import { singleton } from "./singleton";
 
-export interface S3RequestHandler {
+interface S3RequestHandler {
   readonly httpAgent: HttpAgent;
   readonly httpsAgent: HttpsAgent;
 }

@@ -226,9 +226,7 @@ function temporaryFileKey(
   return `${FILE_UPLOAD_PREFIX}${row.requestTokenHash}/${index.toString()}`;
 }
 
-export function temporaryBrowserFileKeys(
-  requestTokenHash: string,
-): readonly string[] {
+function temporaryBrowserFileKeys(requestTokenHash: string): readonly string[] {
   const row = { requestTokenHash };
   return Array.from({ length: BROWSER_USER_ACTION_MAX_FILES }, (_, index) => {
     return temporaryFileKey(row, index);

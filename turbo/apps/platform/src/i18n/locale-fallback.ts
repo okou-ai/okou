@@ -5,7 +5,7 @@ import {
   type SupportedLocale,
 } from "./resources.ts";
 
-export const OKOU_LOCALE_COOKIE_NAME = "__Secure-okou-locale";
+const OKOU_LOCALE_COOKIE_NAME = "__Secure-okou-locale";
 
 const OKOU_LOCALE_COOKIE_VERSION = "v1";
 

@@ -12,6 +12,31 @@ export default [
       "ccstate/require-anchor-href": "error",
     },
   },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/components/ui/view-lifetime.tsx",
+      "src/components/ui/dialog.tsx",
+      "src/components/ui/tooltip.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name=/^(createContext|useContext)$/]",
+          message:
+            "Do not create or read React Context in @okouai/ui. Pass explicit props or ccstate signals instead.",
+        },
+        {
+          selector:
+            "MemberExpression[object.name='React'][property.name=/^(createContext|useContext)$/]",
+          message:
+            "Do not create or read React Context in @okouai/ui. Pass explicit props or ccstate signals instead.",
+        },
+      ],
+    },
+  },
   // Public package entry points may aggregate implementation modules.
   {
     files: ["src/index.ts"],

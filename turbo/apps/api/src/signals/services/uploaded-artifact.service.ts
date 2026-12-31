@@ -368,7 +368,7 @@ export const materializeUploadedArtifact$ = command(
         {
           id: args.id,
           url: object.url,
-          contentType: object.contentType ?? "application/octet-stream",
+          contentType: object.contentType,
           size: object.size,
           runId: args.runId,
         },

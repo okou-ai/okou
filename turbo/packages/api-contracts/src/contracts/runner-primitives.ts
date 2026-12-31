@@ -27,14 +27,9 @@ export const runnerHeartbeatGenerationSchema = number()
   .max(Number.MAX_SAFE_INTEGER);
 
 export const RUNNER_HOSTNAME_MAX_LENGTH = 255;
-export const RUNNER_VERSION_MAX_LENGTH = 128;
 export const runnerHostnameSchema = string()
   .min(1)
   .max(RUNNER_HOSTNAME_MAX_LENGTH);
-export const runnerVersionSchema = string()
-  .min(1)
-  .max(RUNNER_VERSION_MAX_LENGTH);
-
 /** Runner group format: vm0/<name> (for example, "vm0/production"). */
 export const runnerGroupSchema = string().regex(
   /^[a-z0-9-]+\/[a-z0-9-]+$/,

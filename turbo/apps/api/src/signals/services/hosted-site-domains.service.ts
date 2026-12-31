@@ -96,7 +96,7 @@ function hostedDomainReady(
     domain.verification?.eligibleForSelection === true
   );
 }
-export const customDomainsAllowed$ = command(
+const customDomainsAllowed$ = command(
   async ({ set }, orgId: string, signal: AbortSignal) => {
     const capabilities = await set(loadOrgPlanCapabilities$, orgId, signal);
     signal.throwIfAborted();

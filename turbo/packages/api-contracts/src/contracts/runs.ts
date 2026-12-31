@@ -15,32 +15,6 @@ import {
   queueResponseSchema,
 } from "../validators/runs";
 
-export const claudeToolEntrySchema = string()
-  .refine(
-    (tool) => {
-      return tool.trim().length > 0;
-    },
-    {
-      message: "Claude tool name must not be empty",
-    },
-  )
-  .refine(
-    (tool) => {
-      return !tool.includes(",");
-    },
-    {
-      message: "Claude tool name must not contain commas",
-    },
-  )
-  .refine(
-    (tool) => {
-      return !tool.trimStart().startsWith("-");
-    },
-    {
-      message: "Claude tool name must not start with a hyphen",
-    },
-  );
-
 // Stored in Postgres `integer` columns. Keep request validation aligned with
 // the DB range so malformed sandbox payloads fail as 400s instead of DB errors.
 export const MAX_EVENT_SEQUENCE_NUMBER = 2_147_483_647;

@@ -43,7 +43,7 @@ export type PdfWorkerResponse =
       readonly failure: "message_decode" | "render_rejection";
     };
 
-export interface PdfFormula {
+interface PdfFormula {
   readonly svg: string;
   readonly width: number;
   readonly height: number;

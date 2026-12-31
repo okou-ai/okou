@@ -1,4 +1,4 @@
-import { object, string, uuid, enum as zEnum, type infer as zInfer } from "zod";
+import { object, uuid, enum as zEnum, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -41,13 +41,6 @@ export const personalModelProvidersMainContract = c.router({
     method: "GET",
     path: "/api/me/model-providers",
     headers: authHeadersSchema,
-    query: object({
-      refresh: string()
-        .describe(
-          "Deprecated. Ignored for compatibility. Usage comes from the latest Run observation.",
-        )
-        .optional(),
-    }),
     responses: {
       200: modelProviderListResponseSchema,
       401: apiErrorSchema,

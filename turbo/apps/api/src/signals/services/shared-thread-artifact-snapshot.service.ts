@@ -20,13 +20,11 @@ import {
 } from "@okouai/api-contracts/contracts/shared-thread-artifacts";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
-import { hostedLinkOrigin } from "../../lib/link-layout";
 import { artifactHash } from "../../lib/file-url";
 import {
   copyArtifactShareObject,
   downloadS3BufferWithMaxBytes$,
   putS3Object,
-  putHostedSitesS3Object,
 } from "../external/s3";
 import { settle } from "../utils";
 import { mapConcurrent } from "../../lib/map-concurrent";
@@ -68,8 +66,6 @@ interface SnapshotCopy {
     readonly maxBytes: number;
   };
   readonly targetKey: string;
-  readonly hosted: boolean;
-  readonly body?: Buffer;
   readonly contentType?: string;
 }
 
@@ -77,7 +73,6 @@ interface SnapshotResource {
   readonly token: string;
   readonly reference: string;
   readonly url: string;
-  readonly deliveryUrl: string;
   readonly target: SnapshotTarget;
   readonly sourceKey?: string;
   readonly previewImageUrl?: string | null;
@@ -98,23 +93,8 @@ export function sharedThreadArtifactsBucket(): string {
   return bucket;
 }
 
-function resourceUrl(token: string, target: SnapshotTarget): string {
-  if (target.kind === "file") {
-    const origin = env("PUBLIC_ARTIFACT_SHARES_BASE_URL");
-    if (!origin) {
-      throw new Error("Public artifact delivery is not configured");
-    }
-    return new URL(
-      `/${token}${artifactFilenameExtension(target.filename)}`,
-      origin,
-    ).href;
-  }
-  return `${hostedLinkOrigin(CURRENT_LINK_LAYOUT, token)}/`;
-}
-
 interface ResourceReference {
   readonly id: string;
-  readonly kind?: "file" | "html";
   readonly suffix: string;
   readonly key?: string;
 }
@@ -215,17 +195,13 @@ const allocateSnapshotReference$ = command(
     { set },
     args: SnapshotOwner & {
       readonly id: string;
-      readonly kind: "file" | "html";
       readonly filename: string;
       readonly reservedTokens: Set<string>;
     },
     signal: AbortSignal,
   ) => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      const token = artifactHash(
-        args.threadId,
-        `${args.kind}:${args.id}:${attempt}`,
-      );
+      const token = artifactHash(args.threadId, `file:${args.id}:${attempt}`);
       if (args.reservedTokens.has(token)) {
         continue;
       }
@@ -236,18 +212,15 @@ const allocateSnapshotReference$ = command(
         set(
           registerArtifactDelivery$,
           {
-            alias:
-              args.kind === "file"
-                ? `${token}${artifactFilenameExtension(args.filename)}`
-                : token,
-            targetKind: args.kind,
+            alias: `${token}${artifactFilenameExtension(args.filename)}`,
+            targetKind: "file",
             record: {
               version: 1,
               kind: "thread-resource",
               publicBrand: SHARED_THREAD_LINK_LAYOUT_SEGMENT,
               threadId: args.threadId,
               publicToken: token,
-              targetKind: args.kind,
+              targetKind: "file",
               targetId: args.id,
             },
           },
@@ -262,7 +235,7 @@ const allocateSnapshotReference$ = command(
             threadId: args.threadId,
             publicBrand: SHARED_THREAD_LINK_LAYOUT_SEGMENT,
             publicToken: token,
-            target: { kind: args.kind, id: args.id },
+            target: { kind: "file", id: args.id },
           },
           signal,
         );
@@ -300,7 +273,7 @@ const buildFileSnapshotResource$ = command(
   ) => {
     const { token, reference, url } = await set(
       allocateSnapshotReference$,
-      { ...args, kind: "file" },
+      args,
       signal,
     );
     const target = {
@@ -317,7 +290,6 @@ const buildFileSnapshotResource$ = command(
       target,
       ...(args.sourceKey ? { sourceKey: args.sourceKey } : {}),
       previewImageUrl: args.previewImageUrl,
-      deliveryUrl: resourceUrl(token, target),
     };
   },
 );
@@ -433,9 +405,6 @@ const privateFileSnapshot$ = command(
     reference: ResourceReference,
     signal: AbortSignal,
   ) => {
-    if (reference.kind === "html") {
-      return null;
-    }
     const source = args.files.get(reference.id);
     if (!source) {
       return null;
@@ -463,7 +432,6 @@ const privateFileSnapshot$ = command(
         bucket: file.bucket,
         sourceKey: file.key,
         targetKey: resource.target.key,
-        hosted: false,
       } satisfies SnapshotCopy,
     };
   },
@@ -502,7 +470,6 @@ const legacyAttachmentSnapshot$ = command(
         sourceKey: attachment.sourceKey,
         targetKey: resource.target.key,
         contentType: attachment.attachment.contentType,
-        hosted: false,
       } satisfies SnapshotCopy,
     };
   },
@@ -616,7 +583,7 @@ const prepareSharedThreadPreviews$ = command(
         resource.previewImageUrl,
         signal,
       );
-      if (!reference || reference.kind === "snapshot") {
+      if (!reference || "kind" in reference) {
         throw new SharedThreadArtifactUnavailable();
       }
       references.set(resource.token, reference);
@@ -702,7 +669,7 @@ export const prepareSharedThreadArtifacts$ = command(
     const sources = await set(discoverSnapshotSources$, args, signal);
     const references = new Map<string, ResourceReference>();
     for (const source of sources.values()) {
-      if (source && source.kind !== "snapshot" && !references.has(source.id)) {
+      if (source && !("kind" in source) && !references.has(source.id)) {
         references.set(source.id, source);
       }
     }
@@ -745,7 +712,7 @@ export const prepareSharedThreadArtifacts$ = command(
       if (!source) {
         continue;
       }
-      if (source.kind === "snapshot") {
+      if ("kind" in source) {
         replacements.set(value, source.url);
         continue;
       }
@@ -820,17 +787,17 @@ export const copySharedThreadArtifacts$ = command(
             );
             return;
           }
-          await (copy.body !== undefined
-            ? get(
-                putHostedSitesS3Object(
-                  copy.bucket,
-                  copy.targetKey,
-                  copy.body,
-                  copy.contentType ?? "application/octet-stream",
-                  signal,
-                ),
-              )
-            : get(copyArtifactShareObject(copy, signal)));
+          await get(
+            copyArtifactShareObject(
+              {
+                bucket: copy.bucket,
+                sourceKey: copy.sourceKey,
+                targetKey: copy.targetKey,
+                hosted: false,
+              },
+              signal,
+            ),
+          );
         },
       ),
       signal,

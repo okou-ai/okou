@@ -22,14 +22,6 @@ const LEGACY_SHARE_LAYOUTS: readonly LinkLayout[] = [
   "legacy",
 ];
 
-function sharePolicyBucket(): string {
-  const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
-  if (!bucket) {
-    throw new Error("Artifact sharing storage is not configured");
-  }
-  return bucket;
-}
-
 /**
  * Read-only R2 probe for historical `/share/artifacts/:shareId` policies.
  * Queries zero database rows on the retired `artifact_shares` table so legacy
@@ -54,7 +46,7 @@ export const probeLegacyArtifactSharePolicy$ = command(
       const segment = linkLayoutSegment(layout);
       const key = `artifact-shares/${segment}/${args.shareId}.json`;
       const downloaded = await settle(
-        get(readArtifactSharePolicyObject(sharePolicyBucket(), key, signal)),
+        get(readArtifactSharePolicyObject(bucket, key, signal)),
         signal,
       );
       if (!downloaded.ok) {
