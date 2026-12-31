@@ -165,8 +165,9 @@ and plan handoffs only need this summary.
 
 A standalone action link can resolve to an approval, a connection or a
 mail review. Reserve the same additional action row from the first frame
-through any original-link fallback. Allow at least `48dp` for the target or
-one scaled button line with `8dp` padding on each side vertically, plus an
+through any original-link fallback. Reserve one button line, or two at 130%
+font scale and above so translated retry labels can wrap. Add `8dp` padding
+above and below the label, keep the target at least `48dp` tall and leave an
 `8dp` bottom inset. Reuse the row for status or retry. Keep the entire link
 reachable when it overflows. Hide unavailable data and remove inactive actions
 from focus and accessibility when their replacement is shown.

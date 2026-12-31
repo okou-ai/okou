@@ -142,8 +142,10 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h700dp")
-    fun gmailReadRetryKeepsItsFrameAndDoesNotSend() {
+    // A 320 dp chat leaves 280 dp for the card after its two page insets.
+    @Config(qualifiers = "pt-rBR-w280dp-h700dp-xhdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wrappedGmailReadRetryKeepsItsFrameAndDoesNotSend() {
         withMailFixture(
             standalone = true,
             readFailure =
@@ -155,6 +157,12 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         ) { fixture ->
             val retry = hasTestTag("mail-review-timeout-retry")
             waitDisplayed(retry)
+            val label =
+                compose
+                    .onNodeWithText("Tentar novamente", useUnmergedTree = true)
+                    .textLayoutResult()
+            assertTrue(label.lineCount > 1)
+            assertFalse(label.hasVisualOverflow)
             val frame = compose.onNodeWithTag("single-review-frame")
             val size = frame.getUnclippedBoundsInRoot()
             onIdle { fixture.readFailure = null }

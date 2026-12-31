@@ -110,11 +110,11 @@ object ChatCardDefaults {
         }
 
     @Composable
-    fun actionRowHeight(): Dp =
+    fun actionRowHeight(lines: Int = 1): Dp =
         with(LocalDensity.current) {
             maxOf(
                 OkouControl.minimumTarget,
-                (ceil(messageLineHeight(detailStyle()).toPx()).toInt() +
+                (ceil(messageLineHeight(detailStyle()).toPx()).toInt() * lines +
                         OkouSpace.sm.roundToPx() * 2)
                     .toDp(),
             )

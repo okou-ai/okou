@@ -44,10 +44,14 @@ internal val politeLiveRegion: SemanticsMatcher =
 internal fun batchRow(vararg texts: String): SemanticsMatcher =
     texts.fold(batchRow) { acc, text -> acc and hasText(text) }
 
-internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
+internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-    val layout = layouts.single().layoutInput
+    return layouts.single()
+}
+
+internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
+    val layout = textLayoutResult().layoutInput
     assertEquals(layout.text.text, expected, layout.style.color)
 }
 

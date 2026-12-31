@@ -33,7 +33,10 @@ fun Modifier.conversationRequestSize(): Modifier =
     fillMaxWidth()
         .conversationFrame()
         .height(
-            ChatCardDefaults.summaryHeight() + OkouSpace.sm + ChatCardDefaults.actionRowHeight(),
+            // A localized mail retry can wrap at large text sizes, even on a single button.
+            ChatCardDefaults.summaryHeight() +
+                OkouSpace.sm +
+                ChatCardDefaults.actionRowHeight(lines = ChatCardDefaults.detailLines()),
         )
 
 @Composable
@@ -111,9 +114,9 @@ fun ConversationRequestCard(
             }
             Box(
                 Modifier.fillMaxWidth()
+                    .weight(1f)
                     .padding(horizontal = OkouSpace.lg)
-                    .padding(bottom = OkouSpace.sm)
-                    .height(ChatCardDefaults.actionRowHeight()),
+                    .padding(bottom = OkouSpace.sm),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 CompositionLocalProvider(LocalChatCardActions provides true, content = footer)
