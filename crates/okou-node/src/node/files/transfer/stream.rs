@@ -103,44 +103,62 @@ async fn send_chunks(
     let mut payload = 0;
     let mut logical = 0;
     loop {
-        let write = async {
-            if block::packed(logical) {
-                writer.write_u32(wire.len() as u32).await?;
-            }
-            writer.write_all(&wire).await
-        };
+        payload += wire.len() as u64;
+        let write = write_chunk(writer, wire, logical);
         if left == 0 {
             write.await?;
             return Ok(payload);
         }
 
-        let len = left.min(CHUNK as u64) as usize;
-        let read = tokio::task::spawn_blocking(move || {
-            let compress = read_chunk(&mut file, &mut encoder, &mut raw, len)?;
-            Ok::<_, io::Error>((file, encoder, raw, compress))
-        });
-        let compress;
-        ((file, encoder, raw, compress), ()) =
-            tokio::try_join!(async { read.await.map_err(io::Error::other)? }, write)?;
-
-        // Only a promising sample needs the previous frame's slot for output.
-        if compress {
-            (encoder, raw, wire) = tokio::task::spawn_blocking(move || {
-                wire.clear();
-                if !compress_chunk(&mut encoder, &raw, &mut wire)? {
-                    std::mem::swap(&mut raw, &mut wire);
-                }
-                Ok::<_, io::Error>((encoder, raw, wire))
-            })
-            .await
-            .map_err(io::Error::other)??;
-        } else {
-            std::mem::swap(&mut raw, &mut wire);
-        }
-        logical = len as u64;
-        payload += wire.len() as u64;
+        logical = left.min(CHUNK as u64);
         left -= logical;
+        let len = logical as usize;
+        // Small compressed frames often fit immediately. Keep the whole read
+        // and encode on one worker whenever the output slot is already free.
+        tokio::pin!(write);
+        let probed = match futures_util::poll!(&mut write) {
+            std::task::Poll::Ready(sent) => {
+                wire = sent?;
+                false
+            }
+            std::task::Poll::Pending => {
+                let read = tokio::task::spawn_blocking(move || {
+                    let compress = read_chunk(&mut file, &mut encoder, &mut raw, len)?;
+                    Ok::<_, io::Error>((file, encoder, raw, compress))
+                });
+                let compress;
+                (wire, (file, encoder, raw, compress)) =
+                    tokio::try_join!(write, async { read.await.map_err(io::Error::other)? })?;
+                if !compress {
+                    std::mem::swap(&mut raw, &mut wire);
+                    continue;
+                }
+                true
+            }
+        };
+        (file, encoder, raw, wire) = tokio::task::spawn_blocking(move || {
+            let compress = probed || read_chunk(&mut file, &mut encoder, &mut raw, len)?;
+            wire.clear();
+            if !compress || !compress_chunk(&mut encoder, &raw, &mut wire)? {
+                std::mem::swap(&mut raw, &mut wire);
+            }
+            Ok::<_, io::Error>((file, encoder, raw, wire))
+        })
+        .await
+        .map_err(io::Error::other)??;
     }
+}
+
+async fn write_chunk(
+    writer: &mut (impl AsyncWrite + Unpin),
+    wire: Vec<u8>,
+    logical: u64,
+) -> io::Result<Vec<u8>> {
+    if block::packed(logical) {
+        writer.write_u32(wire.len() as u32).await?;
+    }
+    writer.write_all(&wire).await?;
+    Ok(wire)
 }
 
 fn read_chunk(

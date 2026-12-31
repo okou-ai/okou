@@ -32,32 +32,37 @@ async fn pipelined_chunks_keep_order_framing_and_payload_counts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");
     let mut data = vec![0; 8 * CHUNK + 4096];
+    // Cover all four transitions between raw and compressed chunks.
+    let compressible = |index: usize| matches!(index % 4, 1 | 2);
     for (i, chunk) in data.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
-        if i % 2 == 0 {
-            aws_lc_rs::rand::fill(chunk).unwrap();
-        } else {
+        if compressible(i) {
             chunk.fill(i as u8);
+        } else {
+            aws_lc_rs::rand::fill(chunk).unwrap();
         }
     }
     for tail in [4095, 4096] {
         let source = &data[..8 * CHUNK + tail];
         fs::write(&path, source).unwrap();
-        let mut wire = Vec::new();
         let file = tokio::fs::File::open(&path).await.unwrap();
-        let payload = copy(file, source.len() as u64, &mut wire).await.unwrap();
-        let mut reader = &wire[..];
-        let mut decoder = block::Decoder::default();
-        let mut counted = 0;
-        for (i, expected) in source.chunks(CHUNK).enumerate() {
-            let (chunk, encoded) = decoder.read(&mut reader, expected.len()).await.unwrap();
-            assert_eq!(&chunk[..], expected);
-            assert_eq!(
-                encoded < expected.len() as u64,
-                i % 2 == 1 || expected.len() == 4096
-            );
-            counted += encoded;
-        }
-        assert!(reader.is_empty());
+        let (mut writer, mut reader) = duplex(64 * 1024);
+        let send = async move { copy(file, source.len() as u64, &mut writer).await.unwrap() };
+        let receive = async {
+            let mut decoder = block::Decoder::default();
+            let mut counted = 0;
+            for (i, expected) in source.chunks(CHUNK).enumerate() {
+                let (chunk, encoded) = decoder.read(&mut reader, expected.len()).await.unwrap();
+                assert_eq!(&chunk[..], expected);
+                assert_eq!(
+                    encoded < expected.len() as u64,
+                    compressible(i) || expected.len() == 4096
+                );
+                counted += encoded;
+            }
+            assert_eq!(reader.read(&mut [0]).await.unwrap(), 0);
+            counted
+        };
+        let (payload, counted) = tokio::join!(send, receive);
         assert_eq!(payload, counted);
     }
 }
