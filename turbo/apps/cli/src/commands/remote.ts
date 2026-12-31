@@ -541,9 +541,29 @@ function parsePositiveInt(value: string, label: string): number {
   return parsed;
 }
 
-interface PipeOptions {
+const threadIdHelp =
+  "Another Thread of yours with a running Sandbox in this organization.";
+
+interface TargetOptions {
   readonly deviceId?: string;
   readonly threadId?: string;
+}
+
+async function resolveTarget(options: TargetOptions) {
+  if (options.threadId === undefined) {
+    if (!options.deviceId)
+      throw new Error("Specify --thread-id or --device-id.");
+    return { device: await resolveDevice(options.deviceId) };
+  }
+  if (options.deviceId !== undefined)
+    throw new Error("Choose either --thread-id or --device-id.");
+  if (!uuid().safeParse(options.threadId).success)
+    throw new Error("Expected a Thread UUID for --thread-id.");
+  assertCapability("sandbox-node:publish", "Thread connection");
+  return { threadId: options.threadId.toLowerCase() };
+}
+
+interface PipeOptions extends TargetOptions {
   readonly service?: string;
   readonly reason: string;
   readonly remoteHost: string;
@@ -554,12 +574,15 @@ function validatePipeTarget(options: PipeOptions) {
   if (options.service !== undefined) {
     if (
       options.threadId === undefined ||
-      (options.service !== "svc:agent" &&
+      (options.service !== "svc:network" &&
+        options.service !== "svc:agent" &&
         options.service !== "svc:agent:context")
     )
-      throw new Error("Use svc:agent or svc:agent:context with --thread-id.");
-    if (options.remotePort !== undefined)
-      throw new Error("Choose either --service or --remote-port.");
+      throw new Error(
+        "Use svc:network, svc:agent or svc:agent:context with --thread-id.",
+      );
+    if (options.service !== "svc:network" && options.remotePort !== undefined)
+      throw new Error("Only svc:network accepts --remote-port.");
   }
 }
 
@@ -943,9 +966,12 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("exec")
-    .description("Execute a command on a Desktop/Node device")
+    .description(
+      "Execute a command on a Desktop/Node device or in a running Sandbox",
+    )
     .addOption(new LegacyDeviceOption())
-    .requiredOption("--device-id <id>", deviceIdHelp)
+    .option("--device-id <id>", deviceIdHelp)
+    .option("--thread-id <id>", threadIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -985,20 +1011,19 @@ export function createRemoteCommand(): Command {
     .addHelpText(
       "after",
       `
-For a thread workspace, use --cwd with its folder. The command runs as the real device user, outside sandbox isolation. Files do not sync automatically. Check conflicts before copying and exclude local dependencies, builds and secrets. Shell deletes bypass Trash. Stop remote servers separately after forwarding.
-Routes automatically by --device-id (Desktop/Node over node tunnel).
+Use --thread-id to run inside the target Sandbox until its Run ends. Set --cwd to its workspace folder.
+With --device-id the command runs as the real device user, outside sandbox isolation. Files do not sync automatically. Check conflicts before copying and exclude local dependencies, builds and secrets. Shell deletes bypass Trash. Stop remote servers separately after forwarding.
 Wait for exit even when output is large. The device returns small text unchanged
 or a bounded excerpt with line numbers. Use grep on the reported device paths
 for details. Only --wait expiry moves the command to the background.
 --out streams raw bytes (default per stream: ${DEFAULT_TRANSFER_MAX_BYTES}).
-Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.`,
+Jobs write to /tmp/okou-remote/<device-id-or-thread-id>/<job-id>/{stdout,stderr,status.json}.`,
     )
     .action(
       withErrorHandler(
         async (
           command: string | undefined,
-          options: {
-            readonly deviceId: string;
+          options: TargetOptions & {
             readonly reason: string;
             readonly stdin?: boolean;
             readonly cwd?: string;
@@ -1027,12 +1052,13 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
             }
             resolvedCommand = command;
           }
-          const resolved = await resolveDevice(options.deviceId);
-          assertDeviceAccess(resolved, "exec");
+          const target = await resolveTarget(options);
+          if (target.device) assertDeviceAccess(target.device, "exec");
           assertCapability("computer-use:shell:write", "Remote exec");
           const outcome = await runDesktopRemoteExec({
-            deviceId: resolved.id,
-            ...daemonService(resolved),
+            ...(target.device
+              ? { deviceId: target.device.id, ...daemonService(target.device) }
+              : { threadId: target.threadId }),
             command: resolvedCommand,
             cwd: options.cwd,
             reason: options.reason,
@@ -1060,10 +1086,11 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
         .description(
           native
             ? `${action} a file or directory via svc:fs to an exact path`
-            : `${action} a file or directory ${upload ? "to" : "from"} a Desktop/Node device via rsync (requires exec and, on managed nodes, fs)`,
+            : `${action} a file or directory ${upload ? "to" : "from"} a Sandbox via svc:fs (exact path) or a Desktop/Node via rsync (requires exec and, on managed nodes, fs)`,
         )
         .addOption(new LegacyDeviceOption())
-        .requiredOption("--device-id <id>", deviceIdHelp)
+        .option("--device-id <id>", deviceIdHelp)
+        .option("--thread-id <id>", threadIdHelp)
         .requiredOption(
           "--reason <reason>",
           "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -1088,23 +1115,22 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
           async (
             sourcePath: string,
             destinationPath: string,
-            options: {
-              readonly deviceId: string;
+            options: TargetOptions & {
               readonly reason: string;
               readonly stats?: boolean;
             },
           ) => {
-            const resolved = await resolveDevice(options.deviceId);
-            assertDeviceAccess(resolved, native ? "fs" : "transfer");
+            const target = await resolveTarget(options);
+            if (target.device)
+              assertDeviceAccess(target.device, native ? "fs" : "transfer");
             assertCapability("computer-use:shell:write", `Remote ${direction}`);
-            const common = {
-              deviceId: resolved.id,
-              direction,
-              reason: options.reason,
-            };
-            if (native) {
+            if (native || !target.device) {
               await runFileTransfer({
-                ...common,
+                ...(target.device
+                  ? { deviceId: target.device.id }
+                  : { threadId: target.threadId }),
+                direction,
+                reason: options.reason,
                 local: upload ? sourcePath : destinationPath,
                 remote: upload ? destinationPath : sourcePath,
                 stats: options.stats,
@@ -1112,7 +1138,9 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
               if (options.stats) return;
             } else {
               await runDesktopRemoteRsync({
-                ...common,
+                deviceId: target.device.id,
+                direction,
+                reason: options.reason,
                 sourcePath,
                 destinationPath,
               });
@@ -1129,13 +1157,10 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
     .description(
       "Forward a loopback port via --device-id (Desktop/Node) or --thread-id (Sandbox port or agent)",
     )
-    .option(
-      "--thread-id <id>",
-      "Another Thread of yours with a running Sandbox in this organization.",
-    )
+    .option("--thread-id <id>", threadIdHelp)
     .option(
       "--service <target>",
-      "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher.",
+      "With --thread-id use svc:network (default) for loopback TCP, svc:agent:context for read-only Context or svc:agent for a custom publisher.",
     )
     .addOption(new LegacyDeviceOption())
     .option("--device-id <id>", deviceIdHelp)
@@ -1161,20 +1186,18 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
         validatePipeTarget(options);
         const destination = options.remotePort ?? port;
         const address =
-          options.service ?? `${options.remoteHost}:${destination}`;
+          options.service && options.service !== "svc:network"
+            ? options.service
+            : `${options.remoteHost}:${destination}`;
         const log = (message: string) => {
           console.error(`okou remote pipe: ${message}`);
         };
-        if (options.threadId !== undefined) {
-          if (options.deviceId !== undefined)
-            throw new Error("Choose either --thread-id or --device-id.");
+        const target = await resolveTarget(options);
+        if (!target.device) {
           if (options.remoteHost !== "127.0.0.1")
             throw new Error("Sandbox pipes only support 127.0.0.1.");
-          if (!uuid().safeParse(options.threadId).success)
-            throw new Error("Expected a Thread UUID for --thread-id.");
-          assertCapability("sandbox-node:publish", "Thread pipe");
           const peer = await openThreadTunnel(
-            options.threadId.toLowerCase(),
+            target.threadId,
             options.service ?? "svc:network",
           );
           return runTunnelForward(
@@ -1186,9 +1209,7 @@ Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.
             options.reason,
           );
         }
-        if (!options.deviceId)
-          throw new Error("Specify --thread-id or --device-id.");
-        const resolved = await resolveDevice(options.deviceId);
+        const resolved = target.device;
         assertDeviceAccess(resolved, "forward");
         assertCapability("computer-use:shell:write", "Remote pipe");
         await requestDaemon(

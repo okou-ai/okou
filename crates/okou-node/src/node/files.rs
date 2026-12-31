@@ -42,7 +42,10 @@ pub(super) const FEATURES: &[&str] = &[
 
 pub(super) fn supports_transfer(kind: super::context::NodeKind) -> bool {
     use super::context::NodeKind;
-    matches!(kind, NodeKind::Desktop | NodeKind::Standalone)
+    matches!(
+        kind,
+        NodeKind::Desktop | NodeKind::Standalone | NodeKind::Sandbox
+    )
 }
 
 #[derive(serde::Serialize)]
@@ -616,7 +619,7 @@ mod tests {
         assert!(check(&["fileVersion".into()]).is_err());
         assert!(check(&["tree".into()]).is_ok());
         assert!(!super::supports_transfer(NodeKind::Android));
-        assert!(!super::supports_transfer(NodeKind::Sandbox));
+        assert!(super::supports_transfer(NodeKind::Sandbox));
     }
 
     #[test]

@@ -60,7 +60,7 @@ async function helpers(exit = 0) {
   vi.stubEnv("PATH", `${tmp}:${process.env.PATH}`);
   vi.stubEnv("OKOU_NODE_BIN", join(tmp, "okou-node"));
   const sockets = [];
-  for (const service of ["fs", "rsync"] as const) {
+  for (const service of ["fs", "rsync", "thread-fs"] as const) {
     const key = await daemonKey(id, service);
     ensurePrivateDir(deviceDir(key));
     const path = daemonSocketPath(key);
@@ -89,11 +89,73 @@ exit ${exit}
   return {
     fs: sockets[0],
     rsync: sockets[1],
+    thread: sockets[2],
     async calls() {
       return (await readFile(join(tmp, "calls"), "utf8")).trimEnd().split("\n");
     },
   };
 }
+
+it.each(["upload", "download"])(
+  "uses native file transfer for Thread %s without a device lookup",
+  async (direction) => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(["computer-use:shell:write", "sandbox-node:publish"]),
+    );
+    const probe = await helpers();
+    const paths =
+      direction === "upload" ? ["local", "~/remote"] : ["~/remote", "local"];
+    const result = await cli.runCli([
+      "remote",
+      direction,
+      ...paths,
+      "--thread-id",
+      id.toUpperCase(),
+      "--reason",
+      "Copy",
+    ]);
+    expect(result.code).toBe(0);
+    expect(await probe.calls()).toEqual([
+      "okou-node",
+      "",
+      "",
+      "__fs",
+      "--",
+      probe.thread,
+      direction,
+      "local",
+      "~/remote",
+      "Copy",
+    ]);
+  },
+);
+
+it("rejects ambiguous targets and missing shell access before starting a peer operation", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["sandbox-node:publish"]));
+  for (const args of [
+    ["exec", "pwd"],
+    ["upload", "input", "~/input"],
+    ["download", "~/output", "output"],
+  ]) {
+    const command = [
+      "remote",
+      ...args,
+      "--thread-id",
+      id,
+      "--reason",
+      "Inspect files",
+    ];
+    const ambiguous = await cli.runCli([...command, "--device-id", id]);
+    expect(ambiguous.code).toBe(1);
+    expect(ambiguous.stderr).toContain(
+      "Choose either --thread-id or --device-id",
+    );
+    const denied = await cli.runCli(command);
+    expect(denied.code).toBe(1);
+    expect(denied.stderr).toContain("computer-use:shell:write");
+  }
+});
 
 it("keeps the comparison command out of both help levels", async () => {
   const top = await cli.runCli(["--help"]);

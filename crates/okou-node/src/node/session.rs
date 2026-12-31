@@ -233,7 +233,7 @@ async fn serve_session(
             if !services.attached() {
                 return reject_session(&mut control, "unauthorized", "Presence offline").await;
             }
-            // TCP selects a publisher per stream. Agent and Context bind at hello.
+            // Only Agent and Context bind to a publisher at hello.
             exact_services = claims.service.is_none().then_some(services);
             LinkKind::Sandbox {
                 run_id: services.run_id(),
@@ -529,13 +529,18 @@ async fn serve_stream(
     }
     match target {
         Target::Tcp { host, port } => {
-            // A Thread ticket is a network grant, never a general-purpose proxy.
-            // Check before DNS or connect and hold the same publisher through EOF.
-            let publisher = if matches!(policy.link(), LinkKind::Sandbox { .. }) {
+            // A direct Run grant covers only literal loopback. Older grants
+            // stay bound to a live publisher for the lifetime of the stream.
+            let sandbox = matches!(policy.link(), LinkKind::Sandbox { .. });
+            if sandbox && host != "127.0.0.1" {
+                reject(&mut stream, "policy_denied", "Expected 127.0.0.1").await;
+                return Ok(());
+            }
+            let publisher = if sandbox && !policy.claims().direct_loopback {
                 let owner = ctx
                     .thread_services
                     .get()
-                    .and_then(|services| services.tcp(host, port));
+                    .and_then(|services| services.published_port(port));
                 let Some(owner) = owner else {
                     reject(&mut stream, "policy_denied", "No matching publication").await;
                     return Ok(());
@@ -563,7 +568,7 @@ async fn serve_stream(
                             return Ok(());
                         }
                     };
-                if publisher.is_none() {
+                if !sandbox {
                     forwards
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())

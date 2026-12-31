@@ -418,7 +418,12 @@ it("limits Thread pipes to loopback TCP and separately authorized agent services
     ],
     [["sandbox-node:publish"], ["--device-id", desktopDeviceId]],
     [["sandbox-node:publish"], ["--remote-port", "3000"]],
-    [["sandbox-node:publish"], ["--service", "svc:network"]],
+    [["sandbox-node:publish"], ["--service", "svc:fs"]],
+    [["sandbox-node:publish"], ["--service", "svc:exec"]],
+    [
+      ["sandbox-node:publish"],
+      ["--service", "svc:network", "--remote-port", "3000"],
+    ],
     [["sandbox-node:publish"], ["--service", "svc:agent:context"]],
     [["sandbox-node:publish"], ["--service", "svc:agent"]],
   ] as const) {
@@ -434,6 +439,7 @@ it("limits Thread pipes to loopback TCP and separately authorized agent services
     ).rejects.toThrow("process.exit called");
   }
   expect(requests).toEqual([
+    { threadId, target: "svc:network" },
     { threadId, target: "svc:network" },
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },

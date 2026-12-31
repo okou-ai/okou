@@ -187,7 +187,7 @@ throughout the session. A counter advances
 in the same statement as the corresponding revocation, so a rapid regrant
 cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
-agent service grants. Sandbox streams require a live local publication.
+agent service grants. Sandbox Agent and Context streams require a live local publication.
 
 Interactive streams require `streamGrants: true`. The host advertises this
 only for a `web` viewer with a versioned owner Control ticket allowing
@@ -212,7 +212,8 @@ ID and routes. The caller must request `service=control` or
 with an explicit `operations` allowlist. The welcome advertises that service.
 Thread dials use `service=sandbox`. A Sandbox network ticket carries the same
 `svc:network` scope and `tcp` operation as a device, plus the Run binding.
-Agent and Context tickets name the authorized target directly.
+A Sandbox Control ticket carries `svc:control` and exactly one of `fs` or
+`exec`. Agent and Context tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
@@ -542,7 +543,8 @@ applies to existing grants once the device upgrades. The CLI listens only on
 asks the device to resolve `printer.local` and connect to port 80. The target
 uses an IPv4 address, a DNS name or a bracketed IPv6 address and a decimal
 port from 1 to 65535. Omitting the host keeps the original `127.0.0.1` target.
-Sandbox publications remain restricted to their registered targets.
+Sandbox Network tickets are limited to literal `127.0.0.1` and require a
+published port unless the ticket grants direct loopback access.
 
 Each target stream begins with a request such as
 `{"target":"svc:control","operation":"fs","reason":"Browse files"}`. Optional labels include
@@ -1084,8 +1086,9 @@ Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
-The public CLI uses rsync over `svc:exec`. Native file and directory transfers
-use one upgraded stream (`okou-tree/1`).
+The public CLI uses rsync over `svc:exec` for devices. Thread transfers
+use the native `svc:fs` protocol with an exact destination path. Native file
+and directory transfers use one upgraded stream (`okou-tree/1`).
 
 #### Large-file compression
 
@@ -1755,7 +1758,9 @@ rights on that instance's channel. Presence never grants tunnel access.
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
 service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-`svc:network` or an agent service. The API checks presence
+`svc:network` or an agent service. With peer services enabled and
+`computer-use:shell:write`, the calling Run can also request `svc:fs` or
+`svc:exec` and connect directly to the target's loopback ports. The API checks presence
 and rechecks the Run assignments before signing. Tickets last at most 60
 seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.
@@ -1779,9 +1784,21 @@ no API requests. Both host types require attached Ably presence for a new
 session. During a transient disconnect, admitted sessions keep their existing
 limits and new connections are rejected until reattachment.
 
-A TCP session can open streams to any currently published loopback port.
+Control operations run as the ordinary Guest workload user for the lifetime
+of the target Run. They need no local publisher. Use the same `--thread-id`
+and `--reason` options on `okou remote exec`, `upload`, `download` and `pipe`.
+File transfers and commands use separate sessions. The CLI stops accepting
+new jobs on those sessions at ticket expiry and drains admitted jobs.
+A renewal cannot change the operation or the target Run. A client connecting to an older host must
+handle a rejected Control ticket without trying another target.
+
+A TCP session with the signed `directLoopback: true` claim can open a stream
+to any port at `127.0.0.1` during the Run. The host checks the literal host
+before any DNS lookup or connection. A renewal cannot add or remove that
+claim. Absent the claim, including on older hosts, access requires a published
+port.
 Each OPEN carries `target: "svc:network"`, `operation: "tcp"` and a canonical
-`address: "127.0.0.1:<port>"`. The host checks the local registry before
+`address: "127.0.0.1:<port>"`. For a publication-bound grant, the host checks the local registry before
 connecting and binds each stream to the publisher that owns its port.
 Closing a publishing socket withdraws its targets and cancels their streams.
 Other streams and the TCP session survive. Until ticket expiry, a new stream
@@ -1794,8 +1811,8 @@ grant with a stale epoch cannot start or renew a session. Network grants
 omit the epoch. Ably re-enters with the latest data after reconnect
 and never receives any port inventory.
 
-In the target Run, keep `okou remote publish --port 3000 --json` running.
-In the calling Run, use the returned Thread ID in
+For publication-bound access, keep `okou remote publish --port 3000 --json`
+running in the target Run. In the calling Run, use the target Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
 The CLI requests `svc:network` once and sends the destination port only
 when opening a stream. New TCP connections share the session.

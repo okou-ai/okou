@@ -151,7 +151,13 @@ export type ThreadNodeTransport = zInfer<
 // a caller-selected Run, a bridge challenge or a replacement endpoint.
 export const threadNodeConnectSchema = object({
   threadId: uuid(),
-  target: zEnum(["svc:agent:context", "svc:agent", "svc:network"]),
+  target: zEnum([
+    "svc:agent:context",
+    "svc:agent",
+    "svc:network",
+    "svc:fs",
+    "svc:exec",
+  ]),
 }).strict();
 
 export type ThreadNodeConnectRequest = zInfer<typeof threadNodeConnectSchema>;

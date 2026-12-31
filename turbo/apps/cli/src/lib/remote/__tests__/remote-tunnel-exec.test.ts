@@ -22,6 +22,8 @@ import {
   target,
   endpointId,
 } from "../../../commands/__tests__/forwarding";
+import { randomUUID } from "node:crypto";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { testContext } from "../../../test/cli-context";
 import {
   requestDaemon,
@@ -31,7 +33,7 @@ import {
 } from "../daemon";
 import { handleTunnelRsyncRequest } from "../tunnel-daemon";
 import { runDesktopRemoteExec } from "../exec-client";
-import { openCliTunnel, type CliTunnel } from "../tunnel";
+import { openCliTunnel, openThreadTunnel, type CliTunnel } from "../tunnel";
 
 const cli = testContext();
 const DEVICE_ID = "11111111-1111-4111-8111-111111111111";
@@ -141,7 +143,7 @@ function startExecNode(
           version: 3,
           endpointId,
           nodeId: NODE_ID,
-          kind: "standalone",
+          kind: request.ticket === "peer" ? "sandbox" : "standalone",
           nodeVersion: "1.7.0",
           services: [
             request.ticket === "network" ? "svc:network" : "svc:control",
@@ -351,6 +353,55 @@ describe("okou remote exec over the node tunnel", () => {
     tunnel = null;
     node.close();
     vi.restoreAllMocks();
+  });
+
+  it("runs a Thread command with an exec-only grant and preserves its working directory", async () => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(
+        ["sandbox-node:publish", "computer-use:shell:write"],
+        randomUUID(),
+      ),
+    );
+    const grants: unknown[] = [];
+    cli.use(
+      http.post(tickets, async ({ request }) => {
+        grants.push([
+          new URL(request.url).searchParams.get("service"),
+          await request.json(),
+        ]);
+        return HttpResponse.json({
+          ticket: "peer",
+          ticketExp: Math.floor(Date.now() / 1000) + 60,
+          target: { ...target(NODE_ID), runId: randomUUID() },
+        });
+      }),
+    );
+    tunnel = await openThreadTunnel(NODE_ID, "svc:exec", node.dial);
+    daemon = await serveRemoteDaemon(NODE_ID, tunnel, "thread-exec");
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const result = await cli.runCli([
+      "remote",
+      "exec",
+      "--thread-id",
+      NODE_ID,
+      "--reason",
+      "Check output",
+      "--cwd",
+      "/tmp",
+      "printf alpha",
+    ]);
+    expect(result.code).toBe(3);
+    expect(stdout).toHaveBeenCalledWith(Buffer.from("alpha\n"));
+    expect(stderr).toHaveBeenCalledWith(Buffer.from("err-a\n"));
+    expect(calls[0]?.body).toMatchObject({
+      script: "printf alpha",
+      cwd: "/tmp",
+    });
+    expect(grants).toEqual([
+      ["sandbox", { threadId: NODE_ID, target: "svc:exec" }],
+    ]);
   });
 
   const home = {

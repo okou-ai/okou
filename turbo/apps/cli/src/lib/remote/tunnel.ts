@@ -107,7 +107,7 @@ export async function openThreadTunnel(
   const session = await dialService(
     dialV3 ?? dialGuestIrohV3(source.data),
     issued,
-    target,
+    target === "svc:fs" || target === "svc:exec" ? "svc:control" : target,
   );
 
   return manageTunnel(session, false, issued, issue);

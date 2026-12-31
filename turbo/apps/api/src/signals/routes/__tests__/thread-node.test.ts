@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -14,9 +15,19 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  requireOrgId,
+} from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
+
+function ticketClaims(ticket: string): unknown {
+  return JSON.parse(
+    Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString("utf8"),
+  );
+}
 
 const currentHost = Object.freeze({
   epoch: randomUUID().replaceAll("-", ""),
@@ -244,11 +255,7 @@ describe("Thread node admission", () => {
       endpointId: node.endpointId,
       publicationEpoch: currentHost.epoch,
     });
-    const claims: unknown = JSON.parse(
-      Buffer.from(grant.body.ticket.split(".")[1] ?? "", "base64url").toString(
-        "utf8",
-      ),
-    );
+    const claims = ticketClaims(grant.body.ticket);
     expect(claims).toMatchObject({ epoch: currentHost.epoch });
     expect(claims).toMatchObject({
       aud: node.threadId,
@@ -375,6 +382,81 @@ describe("Thread node admission", () => {
     });
   });
 
+  function setPeerServices(actor: ApiTestUser, enabled: boolean) {
+    return updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId: requireOrgId(actor) },
+      { [FeatureSwitchKey.SandboxPeerServices]: enabled },
+    );
+  }
+
+  it.each(["owner", "organization"])(
+    "denies direct access across the %s boundary",
+    async (boundary) => {
+      const actor = await workspace();
+      const node = await start(actor);
+      await accept(node.register(), [200]);
+      const caller = bdd.user(
+        boundary === "owner"
+          ? { orgId: actor.orgId }
+          : { userId: actor.userId },
+      );
+      await runs.grantProEntitlement(caller);
+      await setPeerServices(caller, true);
+      const peer = await start(caller);
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [{ clientId: caller.userId, data: currentHost }],
+      });
+      for (const target of ["svc:fs", "svc:exec", "svc:network"] as const) {
+        const denied = await accept(node.dial(peer.headers, target), [404]);
+        expect(denied.body).toMatchObject({
+          error: { message: "No matching Thread node" },
+        });
+      }
+    },
+  );
+
+  it("issues individual file, command and loopback grants only to another eligible Run", async () => {
+    const actor = await workspace();
+    const node = await start(actor);
+    const peer = await start(actor);
+    await accept(node.register(), [200]);
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: actor.userId, data: currentHost }],
+    });
+    await setPeerServices(actor, true);
+    for (const target of ["svc:fs", "svc:exec", "svc:network"] as const) {
+      await accept(node.dial(session, target), [404]);
+      await accept(node.dial(node.headers, target), [404]);
+      const grant = await accept(node.dial(peer.headers, target), [200]);
+      const claims = ticketClaims(grant.body.ticket);
+      expect(claims).toMatchObject({
+        aud: node.threadId,
+        runId: node.runId,
+        eid: node.endpointId,
+        sub: `${actor.orgId}:${actor.userId}`,
+        ...(target === "svc:network"
+          ? {
+              scope: ["svc:network"],
+              operations: ["tcp"],
+              directLoopback: true,
+            }
+          : { scope: ["svc:control"], operations: [target.slice(4)] }),
+      });
+      expect(claims).not.toHaveProperty("epoch");
+      expect(grant.body.ticketExp).toBeLessThanOrEqual(
+        Math.floor(now() / 1000) + 60,
+      );
+    }
+    await setPeerServices(actor, false);
+    await accept(node.dial(peer.headers, "svc:fs"), [404]);
+    await accept(node.dial(peer.headers, "svc:exec"), [404]);
+    const limited = await accept(node.dial(peer.headers, "svc:network"), [200]);
+    expect(ticketClaims(limited.body.ticket)).not.toHaveProperty(
+      "directLoopback",
+    );
+  });
+
   it("issues a peer service grant and rechecks the caller after presence I/O", async () => {
     const actor = await workspace();
     const node = await start(actor);
@@ -386,12 +468,7 @@ describe("Thread node admission", () => {
     for (const target of ["svc:agent", "svc:network"] as const) {
       const grant = await accept(node.dial(peer.headers, target), [200]);
       expect(grant.body.target.relayWakeRequested).toBeUndefined();
-      const claims: unknown = JSON.parse(
-        Buffer.from(
-          grant.body.ticket.split(".")[1] ?? "",
-          "base64url",
-        ).toString("utf8"),
-      );
+      const claims = ticketClaims(grant.body.ticket);
       expect(claims).toMatchObject({
         scope: [target],
         runId: node.runId,

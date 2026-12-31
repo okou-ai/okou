@@ -52,8 +52,7 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
             endpoint_id,
             ..
         } => {
-            matches!(claims.service, None | Some(Service::Network))
-                && claims.run_id == Some(*run_id)
+            claims.run_id == Some(*run_id)
                 && claims.sub == *subject
                 && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
@@ -113,6 +112,12 @@ impl SessionPolicy {
         client: ClientInfo,
     ) -> Result<Self, PolicyError> {
         validate_hello(versions, &client, super::iroh::CONTROL_VERSION)?;
+        if matches!(link, LinkKind::Sandbox { .. })
+            && claims.service.is_some()
+            && client.kind != "cli"
+        {
+            return Err(PolicyError::new("policy_denied", "Expected a Run client"));
+        }
         if !link_accepts(&link, &claims) {
             return Err(PolicyError::new("ticket_invalid", LINK_ERROR));
         }
@@ -162,6 +167,7 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
+            || next.direct_loopback != self.claims.direct_loopback
             || next.chrome_run != self.claims.chrome_run
             || next.scope != self.claims.scope
             || !self.claims.same_grant(&next)
@@ -250,6 +256,7 @@ mod tests {
         TicketClaims {
             chrome_run: None,
             run_id: None,
+            direct_loopback: false,
             epoch: None,
             service: Some(Service::Control),
             owner,
