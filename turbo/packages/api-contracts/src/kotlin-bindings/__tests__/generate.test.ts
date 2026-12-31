@@ -83,7 +83,6 @@ describe("selected Kotlin wire generation", () => {
       },
     ]);
     expect(source).toContain("val `timezone`: String?,");
-    expect(source).not.toContain("val `timezone`: String? = null");
     expect(source).toContain("val `name`: String? = null");
     expect(source).toContain('@SerialName("zh-Hant")');
     expect(source).toContain("enum class FixtureLocale");

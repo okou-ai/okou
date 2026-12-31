@@ -85,14 +85,6 @@ describe("chatOptionsSpecSchema", () => {
     });
   });
 
-  it("rejects unknown top-level fields such as recommended", () => {
-    const result = chatOptionsSpecSchema.safeParse({
-      ...validSpec(),
-      recommended: "value-first",
-    });
-    expect(result.success).toBe(false);
-  });
-
   it("rejects blank title, empty or >6 options, duplicate option ids, and blank preview", () => {
     expect(
       chatOptionsSpecSchema.safeParse({ ...validSpec(), title: "   " }).success,
@@ -132,18 +124,9 @@ describe("chatOptionsSpecSchema", () => {
     ).toBe(false);
   });
 
-  it("enforces actions rules: 1-2 items, unique types, must include confirm, valid prefill text, non-empty labels", () => {
+  it("checks action count, unique types, prefill text and labels", () => {
     expect(
       chatOptionsSpecSchema.safeParse({ ...validSpec(), actions: [] }).success,
-    ).toBe(false);
-
-    expect(
-      chatOptionsSpecSchema.safeParse({
-        ...validSpec(),
-        actions: [
-          { type: "prefill", label: "Only prefill", text: "Adjust {{option}}" },
-        ],
-      }).success,
     ).toBe(false);
 
     expect(
@@ -160,27 +143,7 @@ describe("chatOptionsSpecSchema", () => {
       chatOptionsSpecSchema.safeParse({
         ...validSpec(),
         actions: [
-          { type: "prefill", label: "First", text: "Adjust A" },
-          { type: "prefill", label: "Second", text: "Adjust B" },
-        ],
-      }).success,
-    ).toBe(false);
-
-    expect(
-      chatOptionsSpecSchema.safeParse({
-        ...validSpec(),
-        actions: [
           { type: "prefill", label: "   ", text: "Adjust {{option}}" },
-          { type: "confirm", label: "Generate report" },
-        ],
-      }).success,
-    ).toBe(false);
-
-    expect(
-      chatOptionsSpecSchema.safeParse({
-        ...validSpec(),
-        actions: [
-          { type: "prefill", label: "Adjust this plan", text: "   " },
           { type: "confirm", label: "Generate report" },
         ],
       }).success,

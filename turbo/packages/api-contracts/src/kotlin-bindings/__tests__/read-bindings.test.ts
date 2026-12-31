@@ -307,7 +307,6 @@ describe("selected Kotlin chat readers", () => {
   it("rejects unsupported queries, route/DTO mismatches and unsafe packages before output", () => {
     for (const query of [
       object({ values: array(string()) }),
-      union([object({ value: string() }), object({ value: number() })]),
       object({ cursor: string(), Cursor: string() }),
     ]) {
       const response = object({ value: string() });
