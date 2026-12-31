@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
+use iroh::endpoint::{
+    ConnectError, ConnectingError, Connection, ConnectionError, QuicTransportConfig, VarInt,
+    presets,
+};
 use iroh::tls::CaTlsConfig;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr,
@@ -411,6 +414,40 @@ pub fn build_endpoint_addr(
         addrs.push(TransportAddr::Ip(sock));
     }
     Ok(EndpointAddr::from_parts(endpoint_id, addrs))
+}
+
+/// The browser and Guest adapters expose only fixed codes. Native errors can
+/// include addresses, credentials or peer-controlled close reasons.
+pub(crate) async fn dial_endpoint(
+    endpoint: &Endpoint,
+    addr: EndpointAddr,
+) -> Result<Connection, &'static str> {
+    tokio::time::timeout(
+        Duration::from_secs(15),
+        endpoint.connect(addr, TUNNEL_V3_ALPN),
+    )
+    .await
+    .map_err(|_| "dial_timeout")?
+    .map_err(|error| match error {
+        ConnectError::Connecting {
+            source: ConnectingError::HandshakeFailure { .. },
+            ..
+        } => "handshake_failed",
+        ConnectError::Connecting {
+            source:
+                ConnectingError::ConnectionError {
+                    source: ConnectionError::TimedOut,
+                    ..
+                },
+            ..
+        }
+        | ConnectError::Connection {
+            source: ConnectionError::TimedOut,
+            ..
+        } => "dial_timeout",
+        ConnectError::Connect { .. } => "connect_start",
+        _ => "connection_failed",
+    })
 }
 
 /// Collects usable IP socket addresses from a bound `Endpoint` for registration with the Okou API.
