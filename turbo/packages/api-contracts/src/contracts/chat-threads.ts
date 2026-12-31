@@ -3,6 +3,7 @@ import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
+  type ChatThreadArtifactGoogleDriveSync,
 } from "./artifact-google-drive-sync";
 
 import {
@@ -44,7 +45,7 @@ import {
   type WorkspaceDirectoryListing,
 } from "./desktop-directories-schemas";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
-import { hostedArtifactKindSchema } from "./host";
+import type { HostedArtifactKind } from "./host";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 import {
   draftWriteFields,
@@ -58,10 +59,6 @@ import {
   chatThreadEventSchema,
   chatThreadWorkspaceSchema,
   storedWorkspace,
-  presentationGenerationTemplateRequestSchema,
-  videoGenerationTemplateRequestSchema,
-  illustrationGenerationTemplateRequestSchema,
-  websiteGenerationTemplateRequestSchema,
   generationTemplateRequestSchema,
   feedbackNotePartSchema,
   userMessageInputPartSchema,
@@ -78,11 +75,9 @@ import {
 export {
   CHAT_THREAD_USAGE_RUN_LIMIT,
   MODEL_FIRST_SELECTION_PROVIDER_ID,
-  chatThreadServiceTierSchema,
   chatThreadSnapshotArchiveSchema,
   type ChatRecommendedFollowup,
   composerDraftSchema,
-  indicatorSchema,
   indicatorsSchema,
 } from "../validators/chat-threads";
 export {
@@ -127,60 +122,6 @@ const chatEventCatchUpBodySchema = array(
 const chatEventCatchUpResponseSchema = object({
   events: record(uuid(), array(chatEventRowSchema)),
   notFoundThreads: array(uuid()),
-});
-
-/** File attachment metadata stored alongside user messages. */
-const attachFileSchema = object({
-  id: string(),
-  filename: string(),
-  contentType: string(),
-  size: number(),
-});
-
-const assetMaterializationSchema = discriminatedUnion("status", [
-  object({ status: literal("ready") }),
-  object({ status: literal("pending") }),
-  object({
-    status: literal("failed"),
-    error: object({
-      code: string(),
-      message: string(),
-      retryable: boolean(),
-    }),
-  }),
-]);
-
-const assetRefSchema = object({
-  id: uuid(),
-  classification: zEnum(["input", "published-output"]),
-  access: zEnum(["private", "published"]),
-  materialization: assetMaterializationSchema,
-  provenance: object({
-    provider: string(),
-  }).optional(),
-});
-
-/**
- * Attach file returned to the frontend with a resolved URL.
- * Legacy attachments expose a public artifact URL. Canonical input assets use
- * an authenticated same-origin URL and identify their durable asset through
- * `assetRef`.
- */
-const resolvedAttachFileSchema = attachFileSchema.extend({
-  url: string(),
-  assetRef: assetRefSchema.optional(),
-});
-
-const chatThreadArtifactFileSchema = resolvedAttachFileSchema.extend({
-  artifactId: uuid().optional(),
-  /** Current catalog display name, independent of the stored filename. */
-  title: string().optional(),
-  googleDriveConnectionId: uuid().optional(),
-  createdAt: string(),
-  artifactKind: hostedArtifactKindSchema.optional(),
-  previewImageUrl: string().optional(),
-  aliasUrl: string().optional(),
-  googleDriveSync: chatThreadArtifactGoogleDriveSyncSchema.optional(),
 });
 
 export { type ReasoningEffort } from "./model-reasoning-effort";
@@ -1309,25 +1250,14 @@ export type ChatSearchMessage = zInfer<typeof chatSearchMessageSchema>;
 export {
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
-  chatThreadDetailSchema,
-  chatThreadMetadataSchema,
   chatThreadDraftSchema,
   chatRunOptionsRequestSchema,
   generationTemplateRequestSchema,
-  userMessageInputPartSchema,
   userMessageInputDocumentSchema,
-  userMessagePartSchema,
   userMessageDocumentSchema,
-  presentationGenerationTemplateRequestSchema,
-  videoGenerationTemplateRequestSchema,
-  illustrationGenerationTemplateRequestSchema,
-  websiteGenerationTemplateRequestSchema,
   chatEventSchema,
   chatEventUsagePayloadSchema,
   persistedAttachmentSchema,
-  attachFileSchema,
-  resolvedAttachFileSchema,
-  chatThreadArtifactFileSchema,
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
 };
@@ -1383,9 +1313,48 @@ export function chatEventResponse(event: ChatEvent): ChatEvent {
 
 export type ChatEventUsagePayload = zInfer<typeof chatEventUsagePayloadSchema>;
 export type PersistedAttachment = zInfer<typeof persistedAttachmentSchema>;
-export type ResolvedAttachFile = zInfer<typeof resolvedAttachFileSchema>;
-export type ChatThreadArtifactFile = zInfer<
-  typeof chatThreadArtifactFileSchema
->;
+/**
+ * Attach file returned to the frontend with a resolved URL.
+ * Legacy attachments expose a public artifact URL. Canonical input assets use
+ * an authenticated same-origin URL and identify their durable asset through
+ * `assetRef`.
+ */
+export type ResolvedAttachFile = {
+  id: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  url: string;
+  assetRef?:
+    | {
+        id: string;
+        classification: "input" | "published-output";
+        access: "private" | "published";
+        materialization:
+          | { status: "ready" }
+          | { status: "pending" }
+          | {
+              status: "failed";
+              error: {
+                code: string;
+                message: string;
+                retryable: boolean;
+              };
+            };
+        provenance?: { provider: string } | undefined;
+      }
+    | undefined;
+};
+export type ChatThreadArtifactFile = ResolvedAttachFile & {
+  artifactId?: string | undefined;
+  /** Current catalog display name, independent of the stored filename. */
+  title?: string | undefined;
+  googleDriveConnectionId?: string | undefined;
+  createdAt: string;
+  artifactKind?: HostedArtifactKind | undefined;
+  previewImageUrl?: string | undefined;
+  aliasUrl?: string | undefined;
+  googleDriveSync?: ChatThreadArtifactGoogleDriveSync | undefined;
+};
 export type { ChatThreadArtifactGoogleDriveSync } from "./artifact-google-drive-sync";
 export type { ChatThreadArtifactGoogleDriveRecovery } from "./artifact-google-drive-sync";

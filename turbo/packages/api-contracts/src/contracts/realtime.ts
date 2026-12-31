@@ -18,7 +18,6 @@ export {
   walletChangedPayloadSchema,
   connectorChangedPayloadSchema,
   userPreferenceChangedPayloadSchema,
-  type UserPreferenceKind,
   foregroundChannelName,
   mailDraftChangedEvent,
 } from "../validators/realtime";

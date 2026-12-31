@@ -22,7 +22,6 @@ import {
 export {
   onboardingIndustrySchema,
   ONBOARDING_INDUSTRY_IDS,
-  onboardingSubscriptionProviderSchema,
   ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS,
   onboardingRecommendationLocaleSchema,
 } from "../validators/onboarding";

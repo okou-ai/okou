@@ -8,10 +8,7 @@ import {
   activitySummaryResponseSchema,
 } from "../validators/chat-thread-activity-summary";
 
-export {
-  thinkingMessageSchema,
-  activitySummaryResponseSchema,
-} from "../validators/chat-thread-activity-summary";
+export { activitySummaryResponseSchema } from "../validators/chat-thread-activity-summary";
 
 export type ThinkingMessage = zInfer<typeof thinkingMessageSchema>;
 
