@@ -111,7 +111,18 @@ struct Snapshot {
 #[derive(Default)]
 struct Windows {
     generation: u64,
+    // Only the Android mounts spared by the latest change can keep earlier scans.
+    retained_since: BTreeMap<String, u64>,
     snapshots: Vec<Arc<Snapshot>>,
+}
+
+impl Windows {
+    fn earliest_generation(&self, mount: Option<&str>) -> u64 {
+        mount
+            .and_then(|id| self.retained_since.get(id))
+            .copied()
+            .unwrap_or(self.generation)
+    }
 }
 
 #[derive(Default)]
@@ -120,22 +131,29 @@ pub struct DirectoryPages(Mutex<Windows>);
 impl DirectoryPages {
     #[cfg(not(target_os = "android"))]
     pub fn invalidate(&self) {
-        self.retain(|_| false);
+        self.retain(&[], |_| false);
     }
 
     #[cfg(not(target_os = "android"))]
     pub(super) fn invalidate_upload(&self, parent: (u64, u64)) {
-        self.retain(|s| s.window.directory.is_some_and(|id| id != parent));
+        self.retain(&[], |s| s.window.directory.is_some_and(|id| id != parent));
     }
 
     pub fn retain_mounts(&self, independent: &[String]) {
-        self.retain(|s| super::in_mounts(s.path.as_ref(), independent));
+        self.retain(independent, |s| {
+            super::in_mounts(s.path.as_ref(), independent)
+        });
     }
 
-    fn retain(&self, keep: impl Fn(&Snapshot) -> bool) {
+    fn retain(&self, independent: &[String], keep: impl Fn(&Snapshot) -> bool) {
         // Drop potentially large windows after releasing the lock.
         let _old: Vec<_> = {
             let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            // Keep a scan only if every change since it began spared its mount.
+            state.retained_since = independent
+                .iter()
+                .map(|id| (id.clone(), state.earliest_generation(Some(id))))
+                .collect();
             state.generation += 1;
             state.snapshots.extract_if(.., |s| !keep(s)).collect()
         };
@@ -153,8 +171,8 @@ impl DirectoryPages {
 
     fn remember(&self, generation: u64, snapshot: Snapshot) {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        // An unfinished scan has no reliable scope at invalidation time.
-        if state.generation != generation {
+        let mount = super::mount_id(snapshot.path.as_ref());
+        if generation < state.earliest_generation(mount) {
             return;
         }
         // Prefer the newest scans. A single large directory can still use the full budget.
@@ -532,6 +550,30 @@ mod tests {
     }
 
     #[test]
+    fn an_unstamped_scan_survives_changes_to_other_mounts() {
+        let cache = DirectoryPages::default();
+        let path = "~/b/sub";
+        let first = Page::parse(&"/v1/fs/entries?limit=1".parse().unwrap()).unwrap();
+        let listing = || Ok(Some(ListingKey::Directory("sub".into())));
+        let reply = first
+            .read(path, &cache, |_, window| {
+                window.push(&first, file(path, "one".into()));
+                // Two uploads finish while the provider is fetching the next batch.
+                cache.retain_mounts(&["b".into(), "c".into()]);
+                cache.retain_mounts(&["a".into(), "b".into()]);
+                window.push(&first, file(path, "two".into()));
+                listing()
+            })
+            .unwrap();
+        let cursor = reply["nextCursor"].as_str().unwrap();
+        let uri = format!("/v1/fs/entries?cursor={cursor}").parse().unwrap();
+        let next = Page::parse(&uri).unwrap();
+        assert!(next.is_snapshot());
+        let reply = next.read(path, &cache, |_, _| listing()).unwrap();
+        assert_eq!(reply["entries"][0]["name"], "two");
+    }
+
+    #[test]
     fn a_late_scan_cannot_replace_the_window_created_after_a_change() {
         let cache = DirectoryPages::default();
         let path = "/a";
@@ -547,6 +589,8 @@ mod tests {
             .read(path, &cache, |_, old| {
                 cache.retain_mounts(&["b".into()]);
                 fresh = first.read(path, &cache, |_, window| fill(window, "new"))?;
+                // Keeping A on a later change cannot reinstate its earlier scan.
+                cache.retain_mounts(&["a".into()]);
                 fill(old, "old")
             })
             .unwrap();
