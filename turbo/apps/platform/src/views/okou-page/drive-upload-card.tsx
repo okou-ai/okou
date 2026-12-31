@@ -200,7 +200,6 @@ function DriveFolderLink({ batch }: { readonly batch: Batch }) {
       href={folder.href}
       target="_blank"
       rel="noopener noreferrer"
-      title={folderName}
       className="inline-flex w-fit max-w-full min-w-0 items-center gap-1.5 text-sm text-link hover:text-link-hover hover:underline"
     >
       <Folder aria-hidden size={16} className="shrink-0" />

@@ -71,11 +71,10 @@ export function ApprovalCard({
   readonly occurrence?: object;
   readonly signals: ChatActionSignals;
 }) {
-  const { t } = useTranslation();
   // Copies share the decision, but only the initiating card owns the modal.
   const open = useGet(signals.details$) === occurrence;
   const state = useApproval(signals, occurrence);
-  const { pending, title, description, error, decide, view } = state;
+  const { pending, description, error, decide, view } = state;
   const mail = useGet(signals.mail$);
   const isMailReview =
     Boolean(signals.threadId) &&
@@ -83,7 +82,6 @@ export function ApprovalCard({
     view.request.actionType === "email.review";
   const loading = state.loading || (isMailReview && !mail);
   const drive = view?.dialog.driveUpload;
-  const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
       <ChatActionCard
@@ -111,32 +109,7 @@ export function ApprovalCard({
             pending={pending}
           />
         ) : (
-          <ChatActionCardBody
-            icon={
-              oauth ? (
-                <ConnectorConfirmationIcon signals={signals} />
-              ) : (
-                <ShieldCheck aria-hidden size={22} />
-              )
-            }
-            title={
-              oauth
-                ? t(($) => {
-                    return $.chat.connectorConfirmation.title;
-                  })
-                : title
-            }
-            description={
-              oauth && view.status === "pending"
-                ? t(($) => {
-                    return $.chat.connectorConfirmation.description;
-                  })
-                : description
-            }
-            error={error}
-          >
-            <ApprovalControls signals={signals} state={state} />
-          </ChatActionCardBody>
+          <ApprovalSummary signals={signals} state={state} />
         )}
       </ChatActionCard>
       {!drive && (
@@ -153,6 +126,46 @@ export function ApprovalCard({
         </Dialog>
       )}
     </div>
+  );
+}
+
+function ApprovalSummary({
+  signals,
+  state,
+}: {
+  readonly signals: ChatActionSignals;
+  readonly state: ReturnType<typeof useApproval>;
+}) {
+  const { t } = useTranslation();
+  const { view, title, description, error } = state;
+  const oauth = view?.request.actionType === "connector.authorize";
+  return (
+    <ChatActionCardBody
+      icon={
+        oauth ? (
+          <ConnectorConfirmationIcon signals={signals} />
+        ) : (
+          <ShieldCheck aria-hidden size={22} />
+        )
+      }
+      title={
+        oauth
+          ? t(($) => {
+              return $.chat.connectorConfirmation.title;
+            })
+          : title
+      }
+      description={
+        oauth && view.status === "pending"
+          ? t(($) => {
+              return $.chat.connectorConfirmation.description;
+            })
+          : description
+      }
+      error={error}
+    >
+      <ApprovalControls signals={signals} state={state} />
+    </ChatActionCardBody>
   );
 }
 
