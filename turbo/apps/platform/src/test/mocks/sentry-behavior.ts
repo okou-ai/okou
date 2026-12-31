@@ -7,7 +7,6 @@ type CaptureExceptionContext = Parameters<
 type CaptureMessageContext = Parameters<
   typeof import("@sentry/react").captureMessage
 >[1];
-type SentryUser = Parameters<typeof import("@sentry/react").setUser>[0];
 type SentryBreadcrumb = Parameters<
   typeof import("@sentry/react").addBreadcrumb
 >[0];
@@ -32,7 +31,6 @@ export interface SentryMock {
   readonly breadcrumbs: SentryBreadcrumb[];
   readonly initializations: SentryInitialization[];
   readonly reports: (SentryExceptionReport | SentryMessageReport)[];
-  readonly users: SentryUser[];
 }
 
 const activeBehavior$ = state<SentryMock | null>(null);
@@ -43,7 +41,6 @@ export function mockSentry(signal: AbortSignal): SentryMock {
     breadcrumbs: [],
     initializations: [],
     reports: [],
-    users: [],
   };
   behaviorStore.set(activeBehavior$, behavior);
   signal.addEventListener(
@@ -104,8 +101,4 @@ export function recordSentryMessage(
     });
   }
   return "test-page-sentry-event";
-}
-
-export function recordSentryUser(user: SentryUser): void {
-  behaviorStore.get(activeBehavior$)?.users.push(user);
 }

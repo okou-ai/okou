@@ -5,7 +5,6 @@ import {
   recordSentryException,
   recordSentryInitialization,
   recordSentryMessage,
-  recordSentryUser,
 } from "./sentry-behavior.ts";
 
 export function addBreadcrumb(
@@ -32,11 +31,7 @@ export function captureMessage(
   return recordSentryMessage(message, context);
 }
 
-export function setUser(
-  user: Parameters<typeof import("@sentry/react").setUser>[0],
-): void {
-  recordSentryUser(user);
-}
+export function setUser(): void {}
 
 export function setTags(): void {}
 

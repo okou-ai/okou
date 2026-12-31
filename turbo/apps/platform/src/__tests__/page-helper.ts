@@ -1,5 +1,5 @@
 import { openDB } from "idb";
-import { fireEvent, isInaccessible, render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
@@ -48,41 +48,6 @@ import {
   initializeI18nWithResources,
   loadInitialLocaleResources,
 } from "../i18n/index.ts";
-
-function ensureTestLocalStorage(): void {
-  const currentLocalStorage = globalThis.localStorage;
-  if (
-    typeof currentLocalStorage !== "undefined" &&
-    typeof currentLocalStorage.getItem === "function" &&
-    typeof currentLocalStorage.setItem === "function"
-  ) {
-    return;
-  }
-  const values = new Map<string, string>();
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      clear: () => {
-        values.clear();
-      },
-      getItem: (key: string) => {
-        return values.get(key) ?? null;
-      },
-      key: (index: number) => {
-        return Array.from(values.keys())[index] ?? null;
-      },
-      get length() {
-        return values.size;
-      },
-      removeItem: (key: string) => {
-        values.delete(key);
-      },
-      setItem: (key: string, value: string) => {
-        values.set(key, value);
-      },
-    } satisfies Storage,
-  });
-}
 
 type MockedUser = Exclude<Parameters<typeof mockUser>[0], null>;
 type MockedSession = Exclude<Parameters<typeof mockUser>[1], null>;
@@ -267,7 +232,6 @@ async function setupPageAsync(
   signal: AbortSignal,
   pageRendered: () => void,
 ): Promise<PageStartup> {
-  ensureTestLocalStorage();
   applyPageEnvironment(options.env, signal);
   installBootstrapSkeleton(signal);
   await initializeI18nWithResources(
@@ -295,7 +259,7 @@ async function setupPageAsync(
   if (options.debugLoggers) {
     store.set(
       setDebugLoggerLocalStorage$,
-      JSON.stringify(options.debugLoggers ?? []),
+      JSON.stringify(options.debugLoggers),
     );
   }
 
@@ -314,7 +278,7 @@ async function setupPageAsync(
       return respond(200, {
         userId: user.id,
         email: user.email ?? "test@example.com",
-        orgId: activeOrgId ?? null,
+        orgId: activeOrgId,
       });
     });
   }
@@ -501,12 +465,7 @@ function createPushStateMock(signal: AbortSignal, initialUrl: URL): void {
     .mockImplementation(
       (data: unknown, _unused: string, url?: string | URL | null) => {
         const entry = { data, url: resolveUrl(url) };
-        if (currentEntryIndex === -1) {
-          entries.push(entry);
-          currentEntryIndex = 0;
-        } else {
-          entries[currentEntryIndex] = entry;
-        }
+        entries[currentEntryIndex] = entry;
         updateLocation(entry);
       },
     );
@@ -519,9 +478,6 @@ function createPushStateMock(signal: AbortSignal, initialUrl: URL): void {
     }
     currentEntryIndex = nextIndex;
     const entry = entries[currentEntryIndex];
-    if (!entry) {
-      return;
-    }
     updateLocation(entry);
     const event = new PopStateEvent("popstate", { state: entry.data });
     Object.defineProperty(event, "hasUAVisualTransition", {
@@ -611,9 +567,7 @@ export function holdElementAnimations(element: Element): () => void {
  */
 type FastRole =
   | "button"
-  | "combobox"
   | "link"
-  | "listitem"
   | "menuitem"
   | "menuitemcheckbox"
   | "menuitemradio"
@@ -627,9 +581,7 @@ type FastRole =
 
 const ROLE_SELECTORS: Record<FastRole, string> = {
   button: 'button, [role="button"]',
-  combobox: 'select, [role="combobox"]',
   link: 'a[href], [role="link"]',
-  listitem: 'li, [role~="listitem"]',
   menuitem: '[role="menuitem"]',
   menuitemcheckbox: '[role="menuitemcheckbox"]',
   menuitemradio: '[role="menuitemradio"]',
@@ -660,13 +612,6 @@ function isAccessibilityHidden(element: Element): boolean {
   return element.closest('[aria-hidden="true"], [hidden], [inert]') !== null;
 }
 
-// Testing Library documents this cache hook and uses it in its own role query,
-// but its published declaration only includes the first parameter.
-const isInaccessibleWithSubtree: (
-  element: Element,
-  options: { isSubtreeInaccessible: (element: Element) => boolean },
-) => boolean = isInaccessible;
-
 /**
  * Fast role lookup that returns the same elements as
  * `getAllByRole(role)` for text-content roles, without the ARIA tree walk
@@ -678,44 +623,14 @@ const isInaccessibleWithSubtree: (
  * elements that override their role explicitly. Elements inside an
  * `aria-hidden`, `hidden`, or `inert` subtree are filtered out to match the
  * default `getAllByRole` visibility semantics.
- * List items retain Testing Library's full CSS accessibility filter and
- * first-explicit-role semantics while avoiding generic implicit-role matching.
  */
 export function queryAllByRoleFast(
   role: FastRole,
   container: ParentNode = document.body,
 ): HTMLElement[] {
-  const inaccessibleSubtrees = new WeakMap<Element, boolean>();
-  function cachedIsSubtreeInaccessible(element: Element): boolean {
-    const cached = inaccessibleSubtrees.get(element);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const view = element.ownerDocument.defaultView;
-    if (!view) {
-      throw new Error("Accessibility queries require an owner window");
-    }
-    // Cache subtree exclusion only. A descendant may override inherited
-    // visibility, which is still checked by isInaccessible for each candidate.
-    const inaccessible =
-      ("hidden" in element && element.hidden === true) ||
-      element.getAttribute("aria-hidden") === "true" ||
-      view.getComputedStyle(element).display === "none";
-    inaccessibleSubtrees.set(element, inaccessible);
-    return inaccessible;
-  }
   return Array.from(
     container.querySelectorAll<HTMLElement>(ROLE_SELECTORS[role]),
   ).filter((el) => {
-    if (role === "listitem") {
-      const explicitRole = el.getAttribute("role");
-      return (
-        (explicitRole === null || explicitRole.split(" ")[0] === role) &&
-        !isInaccessibleWithSubtree(el, {
-          isSubtreeInaccessible: cachedIsSubtreeInaccessible,
-        })
-      );
-    }
     return !isAccessibilityHidden(el);
   });
 }

@@ -1,4 +1,4 @@
-import { array, number, object, string, unknown } from "zod";
+import { number, object, string } from "zod";
 
 import type { TestContext } from "../signals/__tests__/test-helpers.ts";
 import type { BrowserWebSocketPeer } from "../signals/__tests__/test-mocks.ts";
@@ -42,15 +42,10 @@ export function mockBrowserCdp(
   options: {
     readonly autoOpen?: boolean;
     readonly onConnecting?: (url: string, socket: { open(): void }) => void;
-    readonly streaming?: boolean;
     readonly maxContents?: { width: number; height: number };
     readonly announceNewTargets?: boolean;
     readonly targets?: readonly BrowserTarget[];
     readonly editors?: ReadonlyMap<string, HTMLTextAreaElement>;
-    readonly unavailableTargets?: readonly string[];
-    readonly crashedTargets?: readonly string[];
-    readonly extensionAvailable?: boolean;
-    readonly extensionRuntimeId?: string;
     readonly nativeBase64?: boolean;
     readonly endpointAliases?: readonly string[];
     readonly enforceFrameWindow?: boolean;
@@ -61,10 +56,7 @@ export function mockBrowserCdp(
   const connectionEndpoints = new Map<number, string>();
   const canvas = context.mocks.browser.canvasRendering();
   context.mocks.browser.uint8ArrayFromBase64(options.nativeBase64 ?? true);
-  const bitmap =
-    options.streaming === false
-      ? null
-      : context.mocks.browser.imageBitmap(1440, 900);
+  const bitmap = context.mocks.browser.imageBitmap(1440, 900);
   const viewport = { width: 1440, height: 900 };
   let focusedEditing: unknown = null;
   const windowStates = new Map<number, string>();
@@ -82,7 +74,6 @@ export function mockBrowserCdp(
     return { ...target };
   });
   let created = 0;
-  let corruptPageAttachment = false;
   let updateBeforeTabRead: ((targetId: string) => void) | undefined;
   let sessionSequence = 0;
   let nativeSequence = 0;
@@ -104,7 +95,7 @@ export function mockBrowserCdp(
     { limit: number; outstanding: number }
   >();
   let frameAcksHeld = false;
-  const crashedTargets = new Set(options.crashedTargets);
+  const crashedTargets = new Set<string>();
   const captures: unknown[] = [];
   const heldCloses = new Map<string, (complete: () => void) => void>();
   const heldReplies = new Map<string, (response: ProtocolReply) => void>();
@@ -196,7 +187,7 @@ export function mockBrowserCdp(
       window.outstanding++;
     }
     if (rasterWidth !== undefined) {
-      bitmap?.resize(rasterWidth, viewport.height);
+      bitmap.resize(rasterWidth, viewport.height);
     }
     event(
       "Page.screencastFrame",
@@ -384,10 +375,6 @@ export function mockBrowserCdp(
     request: BrowserRequest,
     peer: BrowserWebSocketPeer,
   ): unknown {
-    if (request.params?.targetId !== "okou-worker" && corruptPageAttachment) {
-      corruptPageAttachment = false;
-      return { sessionId: "" };
-    }
     if (request.params?.targetId === "okou-worker") {
       const sessionId = `worker-${++sessionSequence}`;
       sessionPeers.set(sessionId, peer);
@@ -424,7 +411,7 @@ export function mockBrowserCdp(
                 {
                   type: "service_worker",
                   targetId: "okou-worker",
-                  url: `chrome-extension://${options.extensionRuntimeId ?? TEST_BROWSER_EXTENSION.runtimeId}/background.js`,
+                  url: `chrome-extension://${TEST_BROWSER_EXTENSION.runtimeId}/background.js`,
                 },
                 { type: "tab", targetId: "browser-tab", url: "about:blank" },
               ]
@@ -432,10 +419,6 @@ export function mockBrowserCdp(
                 return { ...target, type: "page", attached: false };
               }),
         };
-      }
-      case "Target.createTarget": {
-        const { url } = object({ url: string() }).parse(request.params);
-        return { targetId: addTarget(url).targetId };
       }
       case "Target.getTargetInfo": {
         const target = targets.find((target) => {
@@ -488,7 +471,7 @@ export function mockBrowserCdp(
       const target = targets.find((candidate) => {
         return candidate.targetId === request.params?.targetId;
       });
-      if (!target || options.unavailableTargets?.includes(target.targetId)) {
+      if (!target) {
         return {
           error: { code: -32_000, message: "No target with given id found" },
         };
@@ -513,7 +496,7 @@ export function mockBrowserCdp(
       if (bounds.windowState === "normal" && restored) {
         viewport.width = restored.width;
         viewport.height = restored.height;
-        bitmap?.resize(restored.width, restored.height);
+        bitmap.resize(restored.width, restored.height);
         restoredSizes.delete(windowId);
       }
       return { result: {} };
@@ -525,7 +508,7 @@ export function mockBrowserCdp(
       const limit = options.maxContents ?? size;
       viewport.width = Math.min(size.width, limit.width);
       viewport.height = Math.min(size.height, limit.height);
-      bitmap?.resize(viewport.width, viewport.height);
+      bitmap.resize(viewport.width, viewport.height);
     }
     return { result: {} };
   }
@@ -546,23 +529,12 @@ export function mockBrowserCdp(
       bindings.delete(request.sessionId!);
       return {};
     }
-    if (request.method === "Runtime.callFunctionOn") {
-      const params = object({
-        arguments: array(object({ value: unknown() })).optional(),
-      }).parse(request.params);
-      const url = params.arguments?.[0]?.value;
-      if (typeof url === "string" && url.startsWith("about:blank#cdpv-")) {
-        addTarget(url, targetForSession(request.sessionId).windowId);
-        return { result: { type: "boolean", value: true } };
-      }
-    } else if (request.method === "Runtime.evaluate") {
+    if (request.method === "Runtime.evaluate") {
       const { expression } = object({ expression: string() }).parse(
         request.params,
       );
       if (expression.startsWith("globalThis.__okouBrowser?.invoke(")) {
-        return options.extensionAvailable === false
-          ? { result: { type: "undefined" } }
-          : nativeResult(expression);
+        return nativeResult(expression);
       }
       if (expression.includes("/* okou-browser favicon */")) {
         const favicon = targetForSession(request.sessionId).faviconUrl;
@@ -632,22 +604,18 @@ export function mockBrowserCdp(
           limit: maxFramesInFlight ?? 3,
           outstanding: 0,
         });
-        if (options.streaming !== false) {
-          queueMicrotask(() => {
-            const sessionId = request.sessionId ?? "example-page-session";
-            if (!capturing.has(sessionId)) {
-              return;
-            }
-            const held =
-              heldFrames.get(sessionId) ??
-              heldFrames.get(`target:${targetForSession(sessionId).targetId}`);
-            if (held) {
-              held(sessionId);
-            } else {
-              frame("AAAA", sessionId);
-            }
-          });
-        }
+        queueMicrotask(() => {
+          const sessionId = request.sessionId ?? "example-page-session";
+          if (!capturing.has(sessionId)) {
+            return;
+          }
+          const held = heldFrames.get(targetForSession(sessionId).targetId);
+          if (held) {
+            held(sessionId);
+          } else {
+            frame("AAAA", sessionId);
+          }
+        });
         return {};
       }
       case "Page.stopScreencast": {
@@ -883,10 +851,10 @@ export function mockBrowserCdp(
     return response;
   }, socketOptions);
 
-  function holdFrames(key: string) {
+  function holdTargetFrames(targetId: string) {
     const requested = context.mocks.deferred<void>();
     let receivedSession: string | null = null;
-    heldFrames.set(key, (sessionId) => {
+    heldFrames.set(targetId, (sessionId) => {
       receivedSession = sessionId;
       if (!requested.settled()) {
         requested.resolve();
@@ -903,7 +871,7 @@ export function mockBrowserCdp(
         if (!receivedSession) {
           throw new Error("No screencast request received for the held frame");
         }
-        heldFrames.delete(key);
+        heldFrames.delete(targetId);
         frame(data, receivedSession, rasterWidth, frameNumber, timestamp);
         return receivedSession;
       },
@@ -981,11 +949,6 @@ export function mockBrowserCdp(
     windowState(windowId = 0) {
       return windowStates.get(windowId) ?? "normal";
     },
-    ignoreNextWindowRestore() {
-      nextResponses.set("Browser.setWindowBounds", () => {
-        return { result: {} };
-      });
-    },
     connections(endpoint?: string) {
       return endpoint === undefined
         ? socket.connections()
@@ -1008,9 +971,6 @@ export function mockBrowserCdp(
     },
     receiveMessage(message: string) {
       socket.receive(cdpUrl, message);
-    },
-    failConnection() {
-      socket.fail(cdpUrl);
     },
     disconnect(event: CloseEventInit, connectionIndex?: number) {
       socket.disconnect(cdpUrl, event, connectionIndex);
@@ -1042,10 +1002,7 @@ export function mockBrowserCdp(
         return { result: navigate(request.sessionId, url) };
       });
     },
-    holdFrames,
-    holdTargetFrames(targetId: string) {
-      return holdFrames(`target:${targetId}`);
-    },
+    holdTargetFrames,
     requests,
     nativeEvent,
     closeWindow(windowId: number) {
@@ -1059,9 +1016,6 @@ export function mockBrowserCdp(
     resetWorker() {
       nativeEpoch = "replacement-worker";
       nativeEvent("tab-updated");
-    },
-    skipNativeEvent() {
-      nativeSequence++;
     },
     move(targetId: string, windowId: number) {
       const target = targets.find((target) => {
@@ -1084,9 +1038,6 @@ export function mockBrowserCdp(
         return target.targetId === targetId;
       })!;
       addTarget(target.url, target.windowId);
-    },
-    corruptNextPageAttachment() {
-      corruptPageAttachment = true;
     },
     updateBeforeNextTabRead() {
       const updated = context.mocks.deferred<string>();

@@ -28,7 +28,7 @@ interface MockErrorInfo {
   readonly statusCode?: number;
 }
 
-export type MockConnectionState =
+type MockConnectionState =
   | "closed"
   | "closing"
   | "connected"
@@ -834,12 +834,6 @@ export function hasSubscriptionOnChannel(
   return false;
 }
 
-export function hasRealtimeChannel(channelName: string): boolean {
-  return [...realtimeInstances].some((realtime) => {
-    return realtime.getExistingChannel(channelName) !== undefined;
-  });
-}
-
 /** Debug: check for an active catch-all subscription on any channel. */
 export function hasChannelSubscription(): boolean {
   for (const realtime of realtimeInstances) {
@@ -876,6 +870,3 @@ export function resetAblySubscriptions(): void {
   channelSubscribeGates.clear();
   subscribeErrors.clear();
 }
-
-export type RealtimeChannel = FakeChannel;
-export type InboundMessage = { name: string; data: unknown };

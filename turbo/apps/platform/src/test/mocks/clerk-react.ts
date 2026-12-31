@@ -8,17 +8,11 @@ import {
   useContext,
 } from "react";
 import { vi } from "vitest";
-import type {
-  BrowserClerk,
-  ClerkAppearanceTheme,
-  ClerkOptions,
-} from "@clerk/shared/types";
+import type { BrowserClerk, ClerkAppearanceTheme } from "@clerk/shared/types";
 
 const MockClerkContext = createContext<BrowserClerk | null>(null);
 
-type ClerkRouter = NonNullable<ClerkOptions["routerPush"]>;
-
-export function useClerk(): BrowserClerk {
+function useClerk(): BrowserClerk {
   const clerk = useContext(MockClerkContext);
   if (!clerk) {
     throw new Error("Clerk hook requires its provider");
@@ -73,47 +67,22 @@ function subscribeToClerkAuthComponent(listener: () => void): () => void {
 
 interface ClerkProviderProps {
   Clerk: BrowserClerk;
-  afterSignOutUrl?: string;
   children: ReactNode;
   allowedRedirectOrigins?: readonly (string | RegExp)[];
-  localization?: {
-    signIn?: {
-      start?: { actionLink?: string; title?: string };
-    };
-  };
-  routerPush?: ClerkRouter;
-  routerReplace?: ClerkRouter;
-  signInFallbackRedirectUrl?: string;
-  signInUrl?: string;
-  signUpFallbackRedirectUrl?: string;
-  signUpUrl?: string;
 }
 
 export function ClerkProvider({
   Clerk,
-  afterSignOutUrl,
   allowedRedirectOrigins,
   children,
-  localization,
-  routerPush,
-  routerReplace,
-  signInUrl,
-  signUpUrl,
 }: ClerkProviderProps) {
-  const { signIn: { start = {} } = {} } = localization ?? {};
   return createElement(
     MockClerkContext.Provider,
     { value: Clerk },
     createElement("span", {
-      "data-clerk-sign-in-start-action-link": start.actionLink,
-      "data-clerk-after-sign-out-url": afterSignOutUrl,
       "data-clerk-allowed-redirect-origins": JSON.stringify(
         allowedRedirectOrigins?.map(String),
       ),
-      "data-clerk-provider-router-push": typeof routerPush,
-      "data-clerk-provider-router-replace": typeof routerReplace,
-      "data-clerk-provider-sign-in-url": signInUrl,
-      "data-clerk-provider-sign-up-url": signUpUrl,
       "data-testid": "clerk-provider-config",
       hidden: true,
     }),
@@ -122,17 +91,9 @@ export function ClerkProvider({
 }
 
 interface ClerkAuthComponentProps {
-  appearance?: {
-    options?: {
-      logoImageUrl?: string;
-      logoPlacement?: string;
-    };
-  };
   fallback?: ReactNode;
-  fallbackRedirectUrl?: string;
   forceRedirectUrl?: string;
   path?: string;
-  routing?: string;
   signInForceRedirectUrl?: string;
   signInUrl?: string;
   signUpForceRedirectUrl?: string;
@@ -140,20 +101,15 @@ interface ClerkAuthComponentProps {
 }
 
 function ClerkAuthComponent({
-  componentName,
-  appearance,
   fallback,
-  fallbackRedirectUrl,
   forceRedirectUrl,
   path,
-  routing,
   signInForceRedirectUrl,
   signInUrl,
   signUpForceRedirectUrl,
   withSignUp,
   testId,
 }: ClerkAuthComponentProps & {
-  componentName: string;
   testId: string;
 }) {
   const mounted = useSyncExternalStore(
@@ -168,12 +124,7 @@ function ClerkAuthComponent({
     createElement(
       "div",
       {
-        "data-clerk-component": componentName,
-        "data-clerk-fallback-redirect-url": fallbackRedirectUrl,
         "data-clerk-force-redirect-url": forceRedirectUrl,
-        "data-clerk-logo-image-url": appearance?.options?.logoImageUrl,
-        "data-clerk-logo-placement": appearance?.options?.logoPlacement,
-        "data-clerk-routing": routing,
         "data-clerk-sign-in-url": signInUrl,
         "data-clerk-sign-in-force-redirect-url": signInForceRedirectUrl,
         "data-clerk-sign-up-force-redirect-url": signUpForceRedirectUrl,
@@ -188,7 +139,6 @@ function ClerkAuthComponent({
 export function SignIn(props: ClerkAuthComponentProps) {
   return createElement(ClerkAuthComponent, {
     ...props,
-    componentName: "SignIn",
     testId: "clerk-sign-in",
   });
 }
@@ -196,7 +146,6 @@ export function SignIn(props: ClerkAuthComponentProps) {
 export function SignUp(props: ClerkAuthComponentProps) {
   return createElement(ClerkAuthComponent, {
     ...props,
-    componentName: "SignUp",
     testId: "clerk-sign-up",
   });
 }

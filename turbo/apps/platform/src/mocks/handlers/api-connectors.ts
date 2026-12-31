@@ -12,7 +12,6 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-identity";
 import type {
   BuiltinConnectorExternalCodeSessionStartResponse,
-  BuiltinConnectorOauthDeviceAuthSessionPollResponse,
   BuiltinConnectorOauthDeviceAuthSessionStartResponse,
   BuiltinConnectorResponse,
   ScopeDiffResponse,
@@ -55,20 +54,6 @@ import {
 let mockConnectors: BuiltinConnectorResponse[] = [];
 const mockConnectorAccountDisplayNames = new Map<string, string | null>();
 const mockConnectorRequestedScopes = new Map<string, readonly string[]>();
-type MockOauthDeviceAuthSessionStartResponse = Omit<
-  Partial<BuiltinConnectorOauthDeviceAuthSessionStartResponse>,
-  "verificationUriComplete"
-> & {
-  readonly verificationUriComplete?: string | undefined;
-};
-
-let mockOauthDeviceAuthSessionStartResponse:
-  MockOauthDeviceAuthSessionStartResponse | undefined;
-let mockOauthDeviceAuthSessionPollResponses: BuiltinConnectorOauthDeviceAuthSessionPollResponse[] =
-  [];
-
-let mockExternalCodeSessionStartResponse:
-  Partial<BuiltinConnectorExternalCodeSessionStartResponse> | undefined;
 
 function createMockOauthDeviceAuthConnector(
   connectorSlug: ConnectorSlug,
@@ -180,7 +165,6 @@ export function resetMockConnectors(): void {
   mockConnectors = [];
   mockConnectorAccountDisplayNames.clear();
   mockConnectorRequestedScopes.clear();
-  resetMockOauthDeviceAuth();
 }
 
 function mockAccountForConnector(
@@ -278,12 +262,6 @@ function storeMockConnectorRequestedScopes(
       ...(requestedScopes ?? method.requestedScopes),
     ]);
   }
-}
-
-function resetMockOauthDeviceAuth(): void {
-  mockOauthDeviceAuthSessionStartResponse = undefined;
-  mockOauthDeviceAuthSessionPollResponses = [];
-  mockExternalCodeSessionStartResponse = undefined;
 }
 
 function mockPermissionDetail(
@@ -615,15 +593,6 @@ export const apiConnectorsHandlers = [
     return respond(200, { ...account, displayName: body.displayName });
   }),
 
-  mockApi(connectorAccountsContract.setDefault, ({ params, body, respond }) => {
-    const account = findMockAccount(params.connectionId, body.target);
-    return account
-      ? respond(200, account)
-      : respond(404, {
-          error: { message: "Connector account not found", code: "NOT_FOUND" },
-        });
-  }),
-
   mockApi(
     connectorAccountsContract.deletionImpact,
     ({ params, query, respond }) => {
@@ -700,22 +669,10 @@ export const apiConnectorsHandlers = [
   mockApi(
     builtinConnectorOauthDeviceAuthSessionContract.create,
     ({ params, respond }) => {
-      const response = {
-        ...defaultOauthDeviceAuthSessionStartResponse(params.connectorSlug),
-        ...mockOauthDeviceAuthSessionStartResponse,
-        connectorSlug:
-          mockOauthDeviceAuthSessionStartResponse?.connectorSlug ??
-          params.connectorSlug,
-      };
-      if (
-        mockOauthDeviceAuthSessionStartResponse &&
-        "verificationUriComplete" in mockOauthDeviceAuthSessionStartResponse &&
-        mockOauthDeviceAuthSessionStartResponse.verificationUriComplete ===
-          undefined
-      ) {
-        delete response.verificationUriComplete;
-      }
-      return respond(200, response);
+      return respond(
+        200,
+        defaultOauthDeviceAuthSessionStartResponse(params.connectorSlug),
+      );
     },
   ),
 
@@ -725,29 +682,18 @@ export const apiConnectorsHandlers = [
       const connector = createMockOauthDeviceAuthConnector(
         params.connectorSlug,
       );
-      const response =
-        mockOauthDeviceAuthSessionPollResponses.shift() ??
-        ({
-          status: "complete",
-          connectionId: connector.id,
-        } satisfies BuiltinConnectorOauthDeviceAuthSessionPollResponse);
-      if (response.status === "complete") {
-        upsertMockConnector({ ...connector, id: response.connectionId });
-      }
-      return respond(200, response);
+      upsertMockConnector(connector);
+      return respond(200, { status: "complete", connectionId: connector.id });
     },
   ),
 
   mockApi(
     builtinConnectorExternalCodeSessionContract.create,
     ({ params, respond }) => {
-      return respond(200, {
-        ...defaultExternalCodeSessionStartResponse(params.connectorSlug),
-        ...mockExternalCodeSessionStartResponse,
-        connectorSlug:
-          mockExternalCodeSessionStartResponse?.connectorSlug ??
-          params.connectorSlug,
-      });
+      return respond(
+        200,
+        defaultExternalCodeSessionStartResponse(params.connectorSlug),
+      );
     },
   ),
 
