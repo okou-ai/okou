@@ -76,7 +76,7 @@ pub use codex_startup::CodexStartupTiming;
 pub use jsonl_result::{JsonlResultStatus, JsonlResultSummary};
 pub use live_context::SandboxNodeShutdown;
 #[cfg(test)]
-pub(crate) use live_context::{SandboxNode, stop_node};
+pub(crate) use live_context::{spawn_node, stop_node};
 pub use pi_startup::PiStartupTiming;
 
 #[cfg(test)]
@@ -1000,12 +1000,12 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     if config.feature_flags.get("subscriptionUsageReminder") == Some(&true) && http.has_api() {
         controls.active_input.watch_subscription_usage(http.clone());
     }
-    let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
+    let node = live_context::start_node(&runtime, controls.workload_containment).await;
     runtime.passive_voice = voice.as_ref();
     let node_shutdown = controls.node_shutdown.take();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
     drop(voice);
-    live_context::stop_node(&mut node, node_shutdown).await;
+    live_context::stop_node(node, node_shutdown).await;
     result
 }
 

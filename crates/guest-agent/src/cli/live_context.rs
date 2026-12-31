@@ -201,7 +201,6 @@ pub(super) async fn start_node(
     runtime: &CliRuntimeConfig<'_>,
     containment: Option<&crate::workload_containment::WorkloadContainment>,
 ) -> Option<SandboxNode> {
-    use tokio::io::AsyncReadExt;
     if user_env_value(runtime.user_env, "OKOU_TOKEN").is_empty()
         || user_env_value(runtime.user_env, "OKOU_SANDBOX_NODE") != "1"
     {
@@ -223,7 +222,23 @@ pub(super) async fn start_node(
     if let Some(containment) = containment {
         containment.configure_command(&mut cmd).ok()?;
     }
-    let mut child = cmd.spawn().ok()?;
+    spawn_node(cmd, run_id).await
+}
+
+pub(crate) async fn spawn_node(
+    mut cmd: tokio::process::Command,
+    run_id: uuid::Uuid,
+) -> Option<SandboxNode> {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::AsyncReadExt;
+
+    // Outbound dials bind streams.sock in per-connection tempdirs. Keep their
+    // parent in the Guest so a killed node cannot leak them across reuse.
+    let scratch = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .ok()?;
+    let mut child = cmd.env("TMPDIR", scratch.path()).spawn().ok()?;
     let mut ready = child.stdout.take()?;
     if tokio::time::timeout(std::time::Duration::from_secs(2), ready.read_u8())
         .await
@@ -245,15 +260,17 @@ pub(super) async fn start_node(
     }));
     Some(SandboxNode {
         child,
-        diagnostic,
         run_id,
+        _diagnostic: diagnostic,
+        _scratch: scratch,
     })
 }
 
 pub(crate) struct SandboxNode {
     pub child: tokio::process::Child,
-    pub diagnostic: AbortOnDropHandle<()>,
-    pub run_id: uuid::Uuid,
+    run_id: uuid::Uuid,
+    _diagnostic: AbortOnDropHandle<()>,
+    _scratch: tempfile::TempDir,
 }
 
 /// Owns the sandbox node while the Guest prepares and reports the Run result.
@@ -263,42 +280,40 @@ pub struct SandboxNodeShutdown {
 }
 
 pub(crate) async fn stop_node(
-    node: &mut Option<SandboxNode>,
+    node: Option<SandboxNode>,
     shutdown: Option<&mut SandboxNodeShutdown>,
 ) {
-    use std::os::unix::fs::FileTypeExt;
-    let Some(SandboxNode {
-        mut child,
-        diagnostic,
-        run_id,
-    }) = node.take()
-    else {
-        return;
-    };
+    let Some(mut node) = node else { return };
     // Signal Run exit immediately, including CLI errors and cancellation.
-    drop(child.stdin.take());
+    drop(node.child.stdin.take());
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(2));
     let (finish, guest_done) = oneshot::channel();
-    let reap = async move {
-        let _diagnostic = diagnostic;
-        tokio::select! {
-            _ = child.wait() => return,
-            () = deadline => (),
-            _ = guest_done => (),
-        }
-        let _ = child.kill().await;
-        // A forced exit can beat the node's first poll after EOF. Only
-        // unlink a socket at the ready child's UUID-scoped path.
-        let socket = format!("/tmp/okou-node-{run_id}.sock");
-        if std::fs::symlink_metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
-            let _ = std::fs::remove_file(socket);
-        }
-    };
+    let reap = node.reap(deadline, guest_done);
     if let Some(shutdown) = shutdown {
         shutdown.pending = Some((finish, AbortOnDropHandle::new(tokio::spawn(reap))));
     } else {
         // Standalone CLI callers own the process until it exits.
         reap.await;
+    }
+}
+
+impl SandboxNode {
+    async fn reap(mut self, deadline: tokio::time::Sleep, guest_done: oneshot::Receiver<()>) {
+        use std::os::unix::fs::FileTypeExt;
+
+        let exited = tokio::select! {
+            status = self.child.wait() => status.is_ok(),
+            () = deadline => false,
+            _ = guest_done => false,
+        };
+        if !exited {
+            let _ = self.child.kill().await;
+        }
+        // A crash or forced exit can beat the node's first poll after EOF.
+        let socket = format!("/tmp/okou-node-{}.sock", self.run_id);
+        if std::fs::symlink_metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
+            let _ = std::fs::remove_file(socket);
+        }
     }
 }
 

@@ -1624,6 +1624,9 @@ staging the result. As soon as that work ends, the Guest kills any remaining
 node and reaps it alongside the final telemetry flush, even if the API has
 acknowledged completion. This can interrupt an unfinished handshake. The
 Runner needs Guest exit for both completion handoff and sandbox reuse.
+The Guest gives only the node a private temporary directory for outbound
+stream sockets. After reaping the child, the Guest removes that directory
+and any remaining Run socket, including after a crash or forced exit.
 A fresh instance and socket are created for every eligible Run, including reuse
 of a warm Guest.
 Proactive Runs and scheduled or event-driven automations receive no node
