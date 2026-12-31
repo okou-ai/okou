@@ -102,6 +102,7 @@ import { usageSubscriptionTokensContract } from "../contracts/usage-subscription
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
 import { connectorSyncContract } from "../contracts/connector-sync";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
@@ -1346,6 +1347,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "ChatActionView",
     route: chatActionsContract.decide,
     alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
+    name: "syncRemoteDevices",
+    domain: "remote-devices",
+    response: "RemoteDeviceSyncPage",
+    route: remoteDeviceSyncContract.read,
   },
   {
     name: "remoteDeviceDirectory",
@@ -3430,6 +3437,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ComputerStreamGrant",
     domain: "remote-devices",
     schema: nodeTunnelContract.authorizeStream.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceSyncPage",
+    domain: "remote-devices",
+    schema: remoteDeviceSyncContract.read.responses[200],
     direction: "output",
   },
   {

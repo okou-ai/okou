@@ -5,26 +5,6 @@ type Owner = Pick<ConnectorSyncPage, "userId" | "orgId">;
 interface DirectoryDatabase extends DBSchema {
   members: { key: string; value: ConnectorSyncPage };
 }
-function replay<Row extends { id: string }>(
-  rows: Row[],
-  page: { upserts: Row[]; deletes: string[]; reset: boolean },
-) {
-  if (page.reset) {
-    return page.upserts;
-  }
-  const byId = new Map(
-    rows.map((row) => {
-      return [row.id, row];
-    }),
-  );
-  for (const id of page.deletes) {
-    byId.delete(id);
-  }
-  for (const row of page.upserts) {
-    byId.set(row.id, row);
-  }
-  return [...byId.values()];
-}
 
 interface Stream<Row> {
   throughSeq: number;
@@ -34,25 +14,41 @@ interface Stream<Row> {
 }
 
 function mergeStream<Row extends { id: string }>(
-  base: number | undefined,
+  base: Stream<Row> | undefined,
   current: Stream<Row> | undefined,
   page: Stream<Row>,
 ): Stream<Row> {
-  if (!page.reset && (base === undefined || page.throughSeq < base)) {
-    throw new Error("Invalid connector directory cursor");
-  }
   if (
     current &&
     current.throughSeq >= page.throughSeq &&
-    !(page.reset && base === current.throughSeq)
+    !(page.reset && base?.throughSeq === current.throughSeq)
   ) {
     return current;
+  }
+  if (page.reset) {
+    return page;
+  }
+  if (!base || page.throughSeq < base.throughSeq) {
+    throw new Error("Invalid connector directory cursor");
+  }
+  // A delta covers the full suffix of the requested snapshot. Disk may
+  // already have been retired or replaced by another tab during the request.
+  const rows = new Map(
+    base.upserts.map((row) => {
+      return [row.id, row];
+    }),
+  );
+  for (const id of page.deletes) {
+    rows.delete(id);
+  }
+  for (const row of page.upserts) {
+    rows.set(row.id, row);
   }
   return {
     throughSeq: page.throughSeq,
     reset: true,
     deletes: [],
-    upserts: replay(current?.upserts ?? [], page),
+    upserts: [...rows.values()],
   };
 }
 
@@ -87,25 +83,24 @@ export function connectorCache(owner: Owner, signal: AbortSignal) {
     if (current) {
       verify(current);
     }
-    // A later response from another tab cannot regress either cursor. Every
-    // delta covers the whole suffix after its request's base, including deletes.
-    if (base && !current) {
-      await tx.done;
-      return;
-    }
+    // Keep the live view current without recreating a retired record.
+    const retired = base !== undefined && current === undefined;
     const accounts = mergeStream(
-      base?.accounts.throughSeq,
+      base?.accounts,
       current?.accounts,
       page.accounts,
     );
     const permissions = mergeStream(
-      base?.permissions.throughSeq,
+      base?.permissions,
       current?.permissions,
       page.permissions,
     );
     const next = { ...owner, accounts, permissions };
     signal.throwIfAborted();
-    if (accounts !== current?.accounts || permissions !== current.permissions) {
+    if (
+      !retired &&
+      (accounts !== current?.accounts || permissions !== current.permissions)
+    ) {
       await tx.store.put(next, key);
     }
     await tx.done;

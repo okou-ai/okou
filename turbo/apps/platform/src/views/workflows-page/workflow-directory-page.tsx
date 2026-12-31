@@ -6,6 +6,7 @@ import {
   surfaceVariants,
   Badge,
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -44,6 +45,7 @@ import {
 } from "../../signals/workflows-page/workflows-signals.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
+import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
@@ -577,7 +579,8 @@ function WorkflowEmptyAction({
       type="button"
       variant="outline"
       size="sm"
-      className="mt-4 gap-2"
+      // The sidebar is narrower than this label, which wraps there.
+      className="mt-4 h-auto min-h-8 max-w-full gap-2 whitespace-normal py-1"
       onClick={onImportSkills}
     >
       <Download size={14} />
@@ -696,7 +699,9 @@ export function WorkflowSidebar() {
   const sortMode = useGet(workflowSortMode$);
   return (
     <>
-      <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
+      <div
+        className={cn(SIDEBAR_INSET_CLASS, "flex shrink-0 flex-col gap-2 pb-2")}
+      >
         <WorkflowFilterBar sortMode={sortMode} />
         <WorkflowsHeaderActions onImportSkills={importSkills} />
       </div>

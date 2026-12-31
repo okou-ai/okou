@@ -12,7 +12,9 @@ use hyper::StatusCode;
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::CStr,
     fs, io,
+    os::fd::BorrowedFd,
     path::{Path, PathBuf},
 };
 use tokio_util::io::{InspectReader, InspectWriter};
@@ -98,6 +100,14 @@ enum Entry {
     Leave,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum EntryRef<'a> {
+    File(&'a str, #[serde(with = "attributes")] Offer),
+    Directory(&'a str, #[serde(with = "attributes")] Offer),
+    Link(&'a str, &'a str),
+}
+
 // Keep one copy of the validation rules in Offer. Tree frames repeat these
 // fields thousands of times, so only the tree wire format omits their names.
 mod attributes {
@@ -133,6 +143,88 @@ mod attributes {
 
 // The header limit applies to the decoded JSON. Allow Zstd's worst-case
 // expansion on the wire, including tiny offers and scan errors.
+struct ManifestEncoder {
+    compressor: zstd::bulk::Compressor<'static>,
+    wire: Vec<u8>,
+}
+
+impl ManifestEncoder {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            compressor: zstd::bulk::Compressor::new(-1)?,
+            wire: Vec::with_capacity(zstd::compress_bound(MAX_HEADER_BYTES)),
+        })
+    }
+
+    fn append_framed(&mut self, json: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+        self.wire.clear();
+        let bound = zstd::compress_bound(json.len());
+        if self.wire.capacity() < bound {
+            self.wire.reserve(bound);
+        }
+        self.compressor.compress_to_buffer(json, &mut self.wire)?;
+        if self.wire.len() > zstd::compress_bound(MAX_HEADER_BYTES) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Tunnel header too large",
+            ));
+        }
+        out.extend_from_slice(&(self.wire.len() as u32).to_be_bytes());
+        out.extend_from_slice(&self.wire);
+        Ok(())
+    }
+}
+
+struct ManifestDecoder {
+    decompressor: zstd::bulk::Decompressor<'static>,
+    wire: Vec<u8>,
+    decoded: Box<[u8]>,
+}
+
+impl ManifestDecoder {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            decompressor: zstd::bulk::Decompressor::new()?,
+            wire: Vec::with_capacity(8 * 1024),
+            decoded: vec![0u8; MAX_HEADER_BYTES].into_boxed_slice(),
+        })
+    }
+
+    async fn read(
+        &mut self,
+        reader: &mut (impl tokio::io::AsyncRead + Unpin),
+    ) -> Result<Vec<Entry>, TransferError> {
+        use tokio::io::AsyncReadExt;
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Failure {
+            scan_error: String,
+        }
+
+        let len = reader.read_u32().await? as usize;
+        if len > zstd::compress_bound(MAX_HEADER_BYTES) {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidData, "Tunnel header too large").into(),
+            );
+        }
+        self.wire.resize(len, 0);
+        reader.read_exact(&mut self.wire).await?;
+        let decoded_len = self
+            .decompressor
+            .decompress_to_buffer(&self.wire, &mut *self.decoded)?;
+        let json = self
+            .decoded
+            .get(..decoded_len)
+            .ok_or_else(|| io::Error::other("Decoded manifest exceeded buffer"))?;
+        if json.trim_ascii_start().starts_with(b"{") {
+            let failure: Failure = serde_json::from_slice(json).map_err(io::Error::from)?;
+            return Err(TransferError::Rejected(failure.scan_error));
+        }
+        Ok(serde_json::from_slice(json).map_err(io::Error::from)?)
+    }
+}
+
 async fn write_manifest(
     writer: &mut (impl tokio::io::AsyncWrite + Unpin),
     json: &[u8],
@@ -141,22 +233,11 @@ async fn write_manifest(
     frame::write_bytes(writer, &wire, zstd::compress_bound(MAX_HEADER_BYTES)).await
 }
 
+#[cfg(test)]
 async fn read_manifest(
     reader: &mut (impl tokio::io::AsyncRead + Unpin),
 ) -> Result<Vec<Entry>, TransferError> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Failure {
-        scan_error: String,
-    }
-
-    let wire = frame::read_bytes(reader, zstd::compress_bound(MAX_HEADER_BYTES)).await?;
-    let json = zstd::bulk::decompress(&wire, MAX_HEADER_BYTES)?;
-    if json.trim_ascii_start().starts_with(b"{") {
-        let failure: Failure = serde_json::from_slice(&json).map_err(io::Error::from)?;
-        return Err(TransferError::Rejected(failure.scan_error));
-    }
-    Ok(serde_json::from_slice(&json).map_err(io::Error::from)?)
+    ManifestDecoder::new()?.read(reader).await
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -214,9 +295,53 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct LeafRef {
+    start: u32,
+    end: u32,
+}
+
+#[derive(Default)]
+struct LeafArena {
+    bytes: Vec<u8>,
+}
+
+impl LeafArena {
+    fn push_bytes(&mut self, name: &[u8]) -> files::Result<LeafRef> {
+        let start = u32::try_from(self.bytes.len())
+            .map_err(|_| Error::Internal("Leaf arena overflow".into()))?;
+        self.bytes.extend_from_slice(name);
+        self.bytes.push(0);
+        let end = u32::try_from(self.bytes.len())
+            .map_err(|_| Error::Internal("Leaf arena overflow".into()))?;
+        Ok(LeafRef { start, end })
+    }
+
+    fn cstr(&self, leaf: LeafRef) -> files::Result<&CStr> {
+        let slice = self
+            .bytes
+            .get(leaf.start as usize..leaf.end as usize)
+            .ok_or_else(|| Error::Internal("Invalid leaf reference".into()))?;
+        CStr::from_bytes_with_nul(slice)
+            .map_err(|_| Error::Internal("Invalid leaf C string".into()))
+    }
+
+    fn as_str(&self, leaf: LeafRef) -> files::Result<&str> {
+        self.cstr(leaf)?
+            .to_str()
+            .map_err(|_| Error::Internal("Invalid UTF-8 leaf".into()))
+    }
+}
+
 fn verify_entry(path: &Path, before: FileVersion) -> files::Result<()> {
     use rustix::fs::{AtFlags, CWD, statat};
     let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn verify_entry_at(dir: BorrowedFd<'_>, leaf: &CStr, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, statat};
+    let current = statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
     verify_version(before, &current)
 }
 

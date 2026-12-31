@@ -20,8 +20,10 @@ internal constructor(
     internal val current
         get() = saved?.takeIf { loadedRevision == revision.value }
 
-    fun install(snapshot: ConnectorSyncPage?) {
+    fun install(snapshot: ConnectorSyncPage?): Boolean {
+        if (saved == snapshot) return false
         saved = snapshot
+        return true
     }
 
     fun invalidate() {

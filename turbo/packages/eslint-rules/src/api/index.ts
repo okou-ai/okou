@@ -7,6 +7,7 @@ import { noCrossTestTimeStaggering } from "./rules/no-cross-test-time-staggering
 import { noDatabaseTrigger } from "./rules/no-database-trigger.ts";
 import { noDbTransaction } from "./rules/no-db-transaction.ts";
 import { noDirectConnectorWrite } from "./rules/no-direct-connector-write.ts";
+import { noDirectRemoteDeviceWrite } from "./rules/no-direct-remote-device-write.ts";
 import { noDirectArtifactWrite } from "./rules/no-direct-artifact-write.ts";
 import { noDirectChatThreadWrite } from "./rules/no-direct-chat-thread-write.ts";
 import { noFnDollarSuffix } from "./rules/no-fn-dollar-suffix.ts";
@@ -54,6 +55,7 @@ export const apiLintPlugin = {
     "no-database-trigger": noDatabaseTrigger,
     "no-db-transaction": noDbTransaction,
     "no-direct-connector-write": noDirectConnectorWrite,
+    "no-direct-remote-device-write": noDirectRemoteDeviceWrite,
     "no-direct-artifact-write": noDirectArtifactWrite,
     "no-direct-chat-thread-write": noDirectChatThreadWrite,
     "no-fn-dollar-suffix": noFnDollarSuffix,

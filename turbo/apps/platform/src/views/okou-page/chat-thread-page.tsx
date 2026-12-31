@@ -446,6 +446,7 @@ import {
   CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS,
   CHAT_THREAD_RESPONSE_FLUSH_CLASS,
   CHAT_THREAD_RESPONSE_LINE_CLASS,
+  CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
   CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS,
   CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
   CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
@@ -2748,37 +2749,21 @@ function ModelWorkSectionRow({
   section: RunWorkSectionControl;
 }) {
   const models = useLastResolved(userModels$);
-  const { hideAvatar } = useGet(chatReplyLayout$);
   const iconType = userModelIconType(models, model);
-  const icon =
-    iconType && (hideAvatar || iconType !== "built-in") ? (
-      <ProviderIcon
-        type={iconType}
-        className={hideAvatar ? "size-[1lh]" : "size-4"}
-      />
-    ) : undefined;
   return (
     <RunWorkSectionRow
       {...section}
       modelName={userModelShortName(models, model)}
-      separateModelIcon={hideAvatar && icon !== undefined}
       modelIcon={
-        icon && (
+        iconType && iconType !== "built-in" ? (
           <span
             role="img"
             aria-label={userModelDisplayName(models, model)}
-            className={
-              hideAvatar
-                ? cn(
-                    CHAT_THREAD_RESPONSE_LINE_CLASS,
-                    "mr-2 flex w-7 shrink-0 items-center justify-center @[960px]:-ml-[46px] @[960px]:mr-2.5 @[960px]:w-9",
-                  )
-                : "inline-flex"
-            }
+            className="inline-flex"
           >
-            {icon}
+            <ProviderIcon type={iconType} className="size-4" />
           </span>
-        )
+        ) : undefined
       }
     />
   );
@@ -2787,7 +2772,6 @@ function ModelWorkSectionRow({
 function RunWorkSectionRow({
   modelName,
   modelIcon,
-  separateModelIcon,
   startTime,
   endTime,
   stepCount,
@@ -2796,7 +2780,6 @@ function RunWorkSectionRow({
 }: RunWorkSectionControl & {
   modelName?: string;
   modelIcon?: ReactNode;
-  separateModelIcon?: boolean;
 }) {
   const collapsible = stepCount > 0;
   const showModel = modelName !== undefined;
@@ -2804,11 +2787,9 @@ function RunWorkSectionRow({
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      {!separateModelIcon && (
-        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-          {modelIcon ?? <Hourglass aria-hidden />}
-        </span>
-      )}
+      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+        {modelIcon ?? <Hourglass aria-hidden />}
+      </span>
       <span
         className={cn(
           "min-w-0",
@@ -2887,7 +2868,6 @@ function RunWorkSectionRow({
       data-chat-selection-actions-disabled
       className="flex min-h-9 items-center"
     >
-      {separateModelIcon && modelIcon}
       {collapsible ? (
         <Button
           type="button"
@@ -3497,7 +3477,7 @@ function ChatThreadComposer({ thread }: { readonly thread: ChatPanelSignals }) {
 // ---------------------------------------------------------------------------
 
 function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
-  const { nameLine, hideAvatar, avatarColumn } = useGet(chatReplyLayout$);
+  const { avatarColumn } = useGet(chatReplyLayout$);
   return (
     <>
       {/* User bubble skeleton */}
@@ -3520,14 +3500,19 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
             : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? (
+        {avatarColumn ? (
+          <Skeleton
+            className={cn(
+              REPLY_AVATAR_SIZE_CLASS,
+              "shrink-0 transcript-wide:mt-0.5 rounded-xl",
+            )}
+          />
+        ) : (
           <div className={CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS}>
-            {!hideAvatar && <Skeleton className="size-7 shrink-0 rounded-lg" />}
+            <Skeleton className="size-7 shrink-0 rounded-lg" />
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
-        ) : avatarColumn ? (
-          <Skeleton className="h-7 w-7 transcript-wide:h-9 transcript-wide:w-9 shrink-0 transcript-wide:mt-0.5 rounded-xl" />
-        ) : null}
+        )}
         <div className="flex flex-col gap-2">
           <Skeleton
             className={cn("h-4 rounded-lg", compact ? "w-[85%]" : "w-[90%]")}
@@ -6828,10 +6813,10 @@ function PagedUserMessage({
   const menu = useUserMessageMenu(thread, renderDocument);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
+  const { avatarColumn } = useGet(chatReplyLayout$);
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
-  const collapseForSharing = nameLine && sharingPhase !== "idle";
+  const collapseForSharing = !avatarColumn && sharingPhase !== "idle";
   if (isWorkflowUserMessage(event)) {
     return <WorkflowUserMessage event={event} thread={thread} />;
   }
@@ -7160,6 +7145,26 @@ function useReplyMenu() {
   };
 }
 
+const REPLY_AVATAR_SIZE_CLASS = "size-7 transcript-wide:size-9";
+
+function ReplyModelAvatar({ model }: { model: string | undefined }) {
+  const models = useLastResolved(userModels$);
+  return (
+    <span
+      className={cn(
+        REPLY_AVATAR_SIZE_CLASS,
+        CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
+        "inline-flex items-center justify-center",
+      )}
+    >
+      <ProviderIcon
+        type={userModelIconType(models, model)}
+        className="size-[1lh]"
+      />
+    </span>
+  );
+}
+
 function AssistantGroupLayout({
   group,
   thread,
@@ -7176,7 +7181,7 @@ function AssistantGroupLayout({
   const menu = useReplyMenu();
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
+  const { avatarColumn, modelAvatar } = useGet(chatReplyLayout$);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -7223,17 +7228,21 @@ function AssistantGroupLayout({
             : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? (
-          <AssistantNameLine />
-        ) : avatarColumn ? (
+        {avatarColumn ? (
           <MyOkouAvatarButton>
-            <OkouMessageAvatar
-              size={36}
-              animated={animateAvatar}
-              className="size-7 transcript-wide:size-9"
-            />
+            {modelAvatar ? (
+              <ReplyModelAvatar model={group.runModel} />
+            ) : (
+              <OkouMessageAvatar
+                size={36}
+                animated={animateAvatar}
+                className={REPLY_AVATAR_SIZE_CLASS}
+              />
+            )}
           </MyOkouAvatarButton>
-        ) : null}
+        ) : (
+          <AssistantNameLine />
+        )}
         <div
           className={cn(
             "relative",

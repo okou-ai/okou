@@ -45,9 +45,8 @@ internal suspend fun observeConnectorDirectory(
         .collectLatest { enabled ->
             if (!authorized()) return@collectLatest
             if (enabled == false) {
-                directory.install(null)
+                if (directory.install(null)) invalidate()
                 cache.writeConnectorDirectory(serializer, null)
-                if (saved != null) invalidate()
             } else if (enabled == true || saved != null) {
                 merge(
                         foreground.filter { it }.map { Unit },

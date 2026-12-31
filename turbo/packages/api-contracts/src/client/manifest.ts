@@ -667,6 +667,10 @@ export const clientDescriptorManifest = [
     contracts: ["registryResourceDownloadContract"],
   },
   {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
+  },
+  {
     module: "remote-devices",
     contracts: ["remoteDevicesContract"],
   },

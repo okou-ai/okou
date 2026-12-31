@@ -13,7 +13,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ConnectorDirectoryTest {
+internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
     private val initial =
         ConnectorSyncPage(
             "user",
@@ -56,6 +56,20 @@ class ConnectorDirectoryTest {
                 ),
             ),
         )
+
+    @Test
+    fun openingKeepsSavedAccountsUntilSyncIsDisabled() =
+        withSingleThreadMainModel { fixture, model ->
+            model.pause()
+            fixture.service.directory.install(initial)
+            model.directoryChanged()
+            model.setOpen(true)
+            val gitlab = ConnectorTarget.Builtin("gitlab")
+            assertEquals(2, model.uiState.value.connected.data?.get(gitlab)?.accounts?.size)
+            fixture.service.directory.install(null)
+            model.directoryChanged()
+            assertTrue(model.uiState.value.connected.data.isNullOrEmpty())
+        }
 
     @Test
     fun restoresAccountsAndReplaysPermissionResetIndependently() = runBlocking {

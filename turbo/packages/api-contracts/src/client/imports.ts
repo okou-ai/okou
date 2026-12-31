@@ -1562,6 +1562,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
+    bindings: [],
+  },
+  {
     module: "remote-devices",
     contracts: ["remoteDevicesContract"],
     bindings: [],

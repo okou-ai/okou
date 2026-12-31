@@ -1,6 +1,6 @@
 import {
   refreshConnectorDirectory$,
-  localConnectorDirectory$,
+  localConnectorAccounts$,
 } from "../connector-directory.ts";
 import { command, computed, state } from "ccstate";
 import { connectedConnectorsContract } from "@okouai/api-contracts/client/connected-connectors";
@@ -22,10 +22,10 @@ export const userConnectedConnectors$ = computed(async (get) => {
 });
 
 export const savedBuiltinSlugs$ = computed(async (get) => {
-  const directory = get(localConnectorDirectory$);
+  const localAccounts = get(localConnectorAccounts$);
   return new Set(
-    directory
-      ? directory.accounts.upserts.map((row) => {
+    localAccounts
+      ? localAccounts.map((row) => {
           return row.connectorSlug;
         })
       : (await get(userConnectedConnectors$)).builtinConnectors.map((item) => {

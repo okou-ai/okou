@@ -74,6 +74,7 @@ import {
   useDeviceRow,
   matchesRemoteDevice,
   useDeviceHost,
+  SavedComputers,
 } from "./remote-device-directory.tsx";
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
@@ -298,11 +299,26 @@ function DeviceRows() {
   const list = useLastLoadable(computerCatalog$);
   const updates = useLastResolved(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
-  if (list.state === "hasError") {
-    return <DirectoryUnavailable />;
-  }
-  if (list.state === "loading") {
-    return <DirectorySkeleton variant="devices" />;
+  if (list.state !== "hasData") {
+    const fallback =
+      list.state === "hasError" ? (
+        <DirectoryUnavailable />
+      ) : (
+        <DirectorySkeleton variant="devices" />
+      );
+    if (filter !== "all" && filter !== "mine") {
+      return fallback;
+    }
+    return (
+      <DirectoryScroll>
+        <SavedComputers
+          term={term}
+          error={list.state === "hasError" ? list.error : undefined}
+        >
+          {fallback}
+        </SavedComputers>
+      </DirectoryScroll>
+    );
   }
   const devices = list.data.filter((item) => {
     if (

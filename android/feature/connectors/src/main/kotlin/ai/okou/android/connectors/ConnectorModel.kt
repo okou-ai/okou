@@ -81,10 +81,16 @@ class ConnectorModel(
         if (!authorized()) return
         mutableState.update { state ->
             val existing = state.connected
-            val snapshot = service.directory.current
-            if (snapshot == null || existing.confirmedAt != null) state
-            else state.copy(connected = existing.copy(data = snapshot.overview()))
+            if (existing.confirmedAt != null) state
+            else state.copy(connected = existing.copy(data = service.directory.current?.overview()))
         }
+    }
+
+    private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
+        ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
+        val live = forEntry()
+        if (live.isConfirmed || !authorized()) return live
+        return live.copy(data = service.directory.current?.overview())
     }
 
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
@@ -708,7 +714,7 @@ class ConnectorModel(
                 val accounts = state.accounts.confirmed().retaining(state.cachedAccounts).forEntry()
                 state.copy(
                     browse = if (loadBrowse) state.browse.forEntry() else state.browse,
-                    connected = state.connected.forEntry(),
+                    connected = state.connected.forDirectoryEntry(),
                     customConnectors =
                         if (loadCustom) state.customConnectors.forEntry()
                         else state.customConnectors,
@@ -755,7 +761,7 @@ class ConnectorModel(
             val matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) }
             state.copy(
                 browse = if (wantsBrowse && loadBrowse) state.browse.forEntry() else state.browse,
-                connected = state.connected.forEntry(),
+                connected = state.connected.forDirectoryEntry(),
                 customConnectors =
                     if (loadCustom) state.customConnectors.forEntry() else state.customConnectors,
                 matches = matches,

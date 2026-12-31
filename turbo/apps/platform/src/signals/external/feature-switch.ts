@@ -58,9 +58,10 @@ export const chatExternalLinkCopy$ = computed((get) => {
 // Pick the transcript layout on the first render, including loading skeletons.
 export const chatReplyLayout$ = computed((get) => {
   const switches = get(loadedFeatureSwitches$);
-  const nameLine = switches[FeatureSwitchKey.ChatReplyNameLine];
-  const hideAvatar = switches[FeatureSwitchKey.HideChatReplyAvatar];
-  return { nameLine, hideAvatar, avatarColumn: !nameLine && !hideAvatar };
+  return {
+    avatarColumn: !switches[FeatureSwitchKey.ChatReplyNameLine],
+    modelAvatar: switches[FeatureSwitchKey.HideChatReplyAvatar],
+  };
 });
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
@@ -79,6 +80,9 @@ export const imagePreviewModeEnabled$ = computed((get) => {
 });
 export const connectorLocalSyncEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ConnectorLocalSync];
+});
+export const remoteDeviceLocalSyncEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.RemoteDeviceLocalSync];
 });
 export const artifactLocalSyncEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactLocalSync];

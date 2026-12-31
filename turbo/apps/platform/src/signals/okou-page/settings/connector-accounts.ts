@@ -1,5 +1,5 @@
 import {
-  localConnectorDirectory$,
+  localConnectorAccounts$,
   localAccountPolicies,
   refreshConnectorDirectory$,
 } from "../../connector-directory.ts";
@@ -207,9 +207,9 @@ export function createConnectorAccountAccessSettingsSignals(
         : customConnectorAccountProjectionVersion$,
     );
     if (target.kind === "builtin") {
-      const directory = get(localConnectorDirectory$);
-      if (directory) {
-        return localAccountPolicies(directory, target.connectorSlug);
+      const localAccounts = get(localConnectorAccounts$);
+      if (localAccounts) {
+        return localAccountPolicies(localAccounts, target.connectorSlug);
       }
     }
     const response = await accept(

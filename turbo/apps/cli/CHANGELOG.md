@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.75.1](https://github.com/okou-ai/okou/compare/cli-v11.75.0...cli-v11.75.1) (2026-12-31)
+
+
+### Refactoring
+
+* remove standalone remote agent sessions ([#61584](https://github.com/okou-ai/okou/issues/61584)) ([7cdf5a3](https://github.com/okou-ai/okou/commit/7cdf5a33ebe1fa1195d49e2bab49bda6c631cf44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.132.1
+    * @okouai/core bumped to 8.1071.1
+    * @okouai/pi-agent-runtime bumped to 1.59.113
+
 ## [11.75.0](https://github.com/okou-ai/okou/compare/cli-v11.74.0...cli-v11.75.0) (2026-12-30)
 
 

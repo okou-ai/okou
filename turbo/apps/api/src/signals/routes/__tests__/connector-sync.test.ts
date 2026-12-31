@@ -20,7 +20,7 @@ const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const access = createChatConnectorAccessApi(context);
 const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
-async function read(actor: ApiTestUser, previous?: ConnectorSyncPage) {
+function request(actor: ApiTestUser, previous?: ConnectorSyncPage) {
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -29,21 +29,27 @@ async function read(actor: ApiTestUser, previous?: ConnectorSyncPage) {
   const client = setupApp({ context, routes: connectedConnectorsRoutes })(
     connectorSyncContract,
   );
-  return (
-    await accept(
-      client.read({
-        headers: { authorization: "Bearer clerk-session" },
-        query: previous
-          ? {
-              accountsSince: previous.accounts.throughSeq,
-              permissionsSince: previous.permissions.throughSeq,
-            }
-          : {},
-      }),
-      [200],
-    )
-  ).body;
+  return client.read({
+    headers: { authorization: "Bearer clerk-session" },
+    query: previous
+      ? {
+          accountsSince: previous.accounts.throughSeq,
+          permissionsSince: previous.permissions.throughSeq,
+        }
+      : {},
+  });
 }
+
+async function read(actor: ApiTestUser, previous?: ConnectorSyncPage) {
+  return (await accept(request(actor, previous), [200])).body;
+}
+
+test("a signed-in member cannot read the directory while sync is off", async () => {
+  const owner = bdd.user();
+  await connectors.updateFeatureSwitches(owner, { connectorLocalSync: false });
+  const response = await accept(request(owner), [404]);
+  expect(response.status).toBe(404);
+});
 
 test("replays default promotion and permission reset independently without sending credentials", async () => {
   const owner = bdd.user();

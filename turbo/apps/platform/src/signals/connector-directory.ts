@@ -39,6 +39,10 @@ export const localConnectorDirectory$ = computed((get) => {
     ? get(saved$)
     : undefined;
 });
+// Consumers that inspect accounts should not refetch on grant-only updates.
+export const localConnectorAccounts$ = computed((get) => {
+  return get(localConnectorDirectory$)?.accounts.upserts;
+});
 export const refreshConnectorDirectory$ = command(({ get }) => {
   get(active$)?.wake();
 });
@@ -119,12 +123,15 @@ export const startConnectorDirectory$ = command(
         const next = await cache.save(base, body);
         signal.throwIfAborted();
         if (
-          next &&
-          (next.accounts.throughSeq !== base?.accounts.throughSeq ||
-            next.permissions.throughSeq !== base.permissions.throughSeq)
+          next.accounts.throughSeq !== base?.accounts.throughSeq ||
+          next.permissions.throughSeq !== base.permissions.throughSeq
         ) {
           set(saved$, {
             ...next,
+            accounts:
+              base?.accounts.throughSeq === next.accounts.throughSeq
+                ? base.accounts
+                : next.accounts,
             grantsBySlug: indexGrants(next, base?.grantsBySlug),
           });
         }
@@ -154,11 +161,11 @@ export const startConnectorDirectory$ = command(
 );
 
 export function localAccountPolicies(
-  directory: ConnectorSyncPage,
+  accounts: readonly ConnectorDirectoryRow[],
   slug: string,
 ) {
   const at = now();
-  return directory.accounts.upserts
+  return accounts
     .filter((row) => {
       return row.connectorSlug === slug;
     })
@@ -179,7 +186,7 @@ function accountEnabled(row: ConnectorDirectoryRow, at: number) {
   );
 }
 // Keep the drawer's draft when another slug or the account identities change.
-export function indexGrants(
+function indexGrants(
   directory: ConnectorSyncPage,
   previous?: GrantIndex,
 ): GrantIndex {

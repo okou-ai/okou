@@ -340,6 +340,16 @@ exclude custom rows before reserving a sequence. Keep the checkpoint and event
 on the same single-table field allowlist. Never serialize credential material.
 `api/no-direct-connector-write` checks the builders and static SQL.
 
+## Remote Device Writes
+
+Use the commands in `remote-device-mutation.ts` for registration, directory
+updates, revocation and deletion of `computer_use_hosts`. Include
+`remoteDeviceMutation()` in `RETURNING`, or `remoteDeviceMutation(true)` for
+a hard delete. Capture and publication share one explicit field list. Keep
+credentials, network addresses, authorization and presence out of this list.
+Only runtime updates that cannot change the directory may omit publication.
+`api/no-direct-remote-device-write` checks Drizzle and SQL writes.
+
 ## Artifact Writes
 
 Include `artifactMutation()` in the `RETURNING` projection of every insert,

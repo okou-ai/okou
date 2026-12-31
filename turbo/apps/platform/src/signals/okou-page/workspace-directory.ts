@@ -1,4 +1,4 @@
-import { localConnectorDirectory$ } from "../connector-directory.ts";
+import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
@@ -293,12 +293,12 @@ export const directoryAccounts$ = computed(async (get) => {
 });
 
 export const builtinDirectoryAccounts$ = computed(async (get) => {
-  const directory = get(localConnectorDirectory$);
-  if (!directory) {
+  const localAccounts = get(localConnectorAccounts$);
+  if (!localAccounts) {
     return await get(directoryAccounts$);
   }
   const groups = new Map<string, ConnectorDirectoryRow[]>();
-  const rows = [...directory.accounts.upserts].sort((a, b) => {
+  const rows = [...localAccounts].sort((a, b) => {
     return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
   });
   for (const row of rows) {

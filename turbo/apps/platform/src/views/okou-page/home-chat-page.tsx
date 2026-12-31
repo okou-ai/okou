@@ -335,7 +335,7 @@ function GreetingModelIcon() {
 }
 
 function WorkspaceGreeting() {
-  const { hideAvatar } = useGet(chatReplyLayout$);
+  const { modelAvatar } = useGet(chatReplyLayout$);
   const user = useLastResolved(user$);
   const userFirstName =
     user === undefined ? undefined : (user.firstName ?? null);
@@ -366,7 +366,7 @@ function WorkspaceGreeting() {
         className="shrink-0 motion-safe:group-has-[[data-greeting-entering]]/greeting:animate-chat-greeting-avatar"
       >
         <MyOkouAvatarButton>
-          {hideAvatar ? (
+          {modelAvatar ? (
             <GreetingModelIcon />
           ) : (
             <OkouMessageAvatar size={GREETING_AVATAR_SIZE} animated />

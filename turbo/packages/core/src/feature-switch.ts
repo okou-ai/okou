@@ -158,6 +158,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Read built-in connector accounts and permissions from a local directory.",
     enabled: false,
   },
+  [FeatureSwitchKey.RemoteDeviceLocalSync]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show saved personal computers while the live directory is unavailable.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactLocalSync]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -198,12 +205,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "View and control other computers from the Computers tab in Okou Desktop.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteAgentSessions]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Allow short-lived agent sessions to request and use device access outside Chat.",
-    enabled: false,
   },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
@@ -250,7 +251,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.HideChatReplyAvatar]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Hide Okou’s avatar in chat replies on Web, iOS and Android. On Web, show the selected model’s icon beside the new chat greeting.",
+      "On Web, replace Okou’s avatar with the model icon in chat replies and the new chat greeting. On iOS and Android, hide the avatar in chat replies.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {

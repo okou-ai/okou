@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.235.1](https://github.com/okou-ai/okou/compare/android-v0.235.0...android-v0.235.1) (2026-12-31)
+
+
+### Performance Improvements
+
+* **android:** share page transitions and trim composer add sheet focus work ([#61537](https://github.com/okou-ai/okou/issues/61537)) ([554c206](https://github.com/okou-ai/okou/commit/554c206c4857e49cd2e9931158337451d5b1ef87))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.235.0](https://github.com/okou-ai/okou/compare/android-v0.234.1...android-v0.235.0) (2026-12-30)
 
 

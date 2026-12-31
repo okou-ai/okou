@@ -2,7 +2,6 @@ import {
   stubChatActions,
   issuedActions,
   actionPath,
-  actionId,
 } from "../../test/fixtures/chat-actions";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -68,75 +67,6 @@ afterEach(() => {
   process.exitCode = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-});
-
-it("requests standalone Control access and reads the decision without Chat", async () => {
-  vi.stubEnv("OKOU_TOKEN", "vm0_remote_agent_test");
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  const received: unknown[] = [];
-  server.use(
-    http.get("http://localhost:3000/api/remote-devices/agent-directory", () => {
-      return HttpResponse.json({ devices });
-    }),
-    http.post(
-      "http://localhost:3000/api/remote-devices/approval-requests",
-      async ({ request }) => {
-        received.push(await request.json());
-        return new HttpResponse(null, { status: 204 });
-      },
-    ),
-    http.get(
-      "http://localhost:3000/api/remote-devices/approval-requests/:actionId",
-      ({ params }) => {
-        return HttpResponse.json({
-          actionId: params.actionId,
-          items: "[]",
-          status: "approved",
-        });
-      },
-    ),
-  );
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  await createRemoteCommand().parseAsync(
-    [
-      "request-access",
-      buildConnectionId,
-      "--reason",
-      "Build project",
-      "--json",
-    ],
-    { from: "user" },
-  );
-  const result = JSON.parse(String(log.mock.lastCall?.[0]));
-  expect(received).toEqual([]);
-  expect(result.actionId).toBe(actionId);
-  expect(issuedActions).toEqual([
-    {
-      schemaVersion: 1,
-      request: {
-        actionType: "remote.access",
-        arguments: {
-          items: [
-            {
-              deviceId: buildConnectionId,
-              service: "control",
-              reason: "Build project",
-              operations: ["exec"],
-            },
-          ],
-        },
-      },
-    },
-  ]);
-  const link = new URL(result.authorizationUrl);
-  expect(link.pathname + link.search).toBe(actionPath);
-  await createRemoteCommand().parseAsync(["access-status", result.actionId], {
-    from: "user",
-  });
-  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
-    actionId: result.actionId,
-    status: "approved",
-  });
 });
 
 it("reports Run directory kinds in list and show output", async () => {
@@ -380,7 +310,6 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "show",
     "rename",
     "delete",
-    "access-status",
     "request-access",
     "exec",
     "upload",
