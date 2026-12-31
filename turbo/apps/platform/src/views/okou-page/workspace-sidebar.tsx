@@ -604,6 +604,32 @@ function DirectoryHeading({ section }: { readonly section: WorkspaceSection }) {
   );
 }
 
+export function WorkspaceSidebarToggle({
+  hidden,
+  className,
+}: {
+  readonly hidden: boolean;
+  readonly className?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ThreeColumnChatListToggle
+      hidden={hidden}
+      className={className}
+      showTooltip
+      aria-label={
+        hidden
+          ? t(($) => {
+              return $.appShell.sidebar.workspace.open;
+            })
+          : t(($) => {
+              return $.appShell.sidebar.workspace.hide;
+            })
+      }
+    />
+  );
+}
+
 export function WorkspaceSidebarHeader({
   pinned = false,
   hidden = false,
@@ -611,33 +637,26 @@ export function WorkspaceSidebarHeader({
   readonly pinned?: boolean;
   readonly hidden?: boolean;
 }) {
-  const { t } = useTranslation();
   const titlebar = useGet(macWorkspaceTitlebar$);
   const mobile = useGet(mobileChatViewport$);
+  const drawer = useGet(sidebarDrawerOpen$);
   return (
     <div
       className={cn(
         SIDEBAR_INSET_CLASS,
         "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
         titlebar ? "h-12 justify-between" : "h-14",
+        // Only the controls intercept the resize seam as it passes underneath.
         pinned &&
-          "absolute top-0 inset-x-0 z-1 min-w-max gap-1 [&_a]:[-webkit-user-drag:none]",
+          "absolute top-0 inset-x-0 z-2 min-w-max gap-1 pointer-events-none *:pointer-events-auto [&_a]:[-webkit-user-drag:none]",
         titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
       )}
     >
-      <ThreeColumnChatListToggle
-        hidden={hidden}
-        showTooltip
-        aria-label={
-          hidden
-            ? t(($) => {
-                return $.appShell.sidebar.workspace.open;
-              })
-            : t(($) => {
-                return $.appShell.sidebar.workspace.hide;
-              })
-        }
-      />
+      {titlebar || drawer ? (
+        <WorkspaceSidebarToggle hidden={hidden} />
+      ) : (
+        <span aria-hidden className={SIDEBAR_ICON_SLOT_CLASS} />
+      )}
       {!titlebar && (
         <div className="min-w-0 flex-1">
           <OrgSwitcher sidebar />

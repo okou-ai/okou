@@ -151,7 +151,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                     }
             val recovery =
                 AssistantRecoveryModel(
-                        api.service,
+                        api.service.settings,
                         activeHistory,
                         controls,
                         auth::get,

@@ -34,7 +34,10 @@ import {
   workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { WorkspaceSidebarHeader } from "./workspace-sidebar.tsx";
+import {
+  WorkspaceSidebarHeader,
+  WorkspaceSidebarToggle,
+} from "./workspace-sidebar.tsx";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
   CHAT_LIST_MAX_WIDTH,
@@ -246,13 +249,27 @@ function Sidebar({
       open={!hidden}
       className={cn(
         "min-h-0 shrink-0",
-        titlebar && "relative",
+        unified && "relative",
         directory ? "flex max-md:flex-1" : "hidden",
         unified && split ? "workspace-wide:flex" : "md:flex",
       )}
     >
-      {/* The Mac controls stay mounted while only the list clips to zero. */}
-      {titlebar && <WorkspaceSidebarHeader pinned hidden={hidden} />}
+      {/* Keep the toggle outside the moving panes, even mid-transition.
+          On Mac the entire titlebar stays put. */}
+      {titlebar ? (
+        <WorkspaceSidebarHeader pinned hidden={hidden} />
+      ) : unified ? (
+        <WorkspaceSidebarToggle
+          hidden={hidden}
+          className={cn(
+            // The resize seam crosses this target while the sidebar folds.
+            "absolute left-2 top-3 z-2 mac-window:[app-region:no-drag]",
+            // Sharing and other replacement headers omit the reveal controls.
+            hidden &&
+              "hidden group-has-[[data-sidebar-reveal]]/workspace-sheet:inline-flex",
+          )}
+        />
+      ) : null}
       <Collapsible.Panel
         render={(props, state) => {
           return (

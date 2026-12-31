@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.137.0](https://github.com/okou-ai/okou/compare/api-v3.136.2...api-v3.137.0) (2026-12-31)
+
+
+### Features
+
+* **browser:** make grouped cloud browser inputs available to everyone ([#61632](https://github.com/okou-ai/okou/issues/61632)) ([466bdb8](https://github.com/okou-ai/okou/commit/466bdb8ca94b7f6ee29c144a91b71f41e2086df2))
+* **image:** enable qwen image 3.5 for everyone ([#61642](https://github.com/okou-ai/okou/issues/61642)) ([3a70d67](https://github.com/okou-ai/okou/commit/3a70d678babacf32961d29732671a8842d21bc4b))
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+
+### Bug Fixes
+
+* **api:** prompt old desktop hosts to upgrade before tunnel validation ([#61637](https://github.com/okou-ai/okou/issues/61637)) ([ffea982](https://github.com/okou-ai/okou/commit/ffea98245b6561c74c9ebe5d0a6c44f2b07baf86))
+* **api:** require reconnect for expired codex oauth refresh grants ([#61639](https://github.com/okou-ai/okou/issues/61639)) ([24bd9b4](https://github.com/okou-ai/okou/commit/24bd9b4bd99ca74623dfa88de5f6ea16b97d497d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.133.0
+    * @okouai/connectors bumped to 3.40.1
+    * @okouai/core bumped to 8.1072.0
+    * @okouai/db bumped to 3.63.0
+    * @okouai/pi-agent-runtime bumped to 1.59.114
+
 ## [3.136.2](https://github.com/okou-ai/okou/compare/api-v3.136.1...api-v3.136.2) (2026-12-31)
 
 

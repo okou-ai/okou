@@ -291,18 +291,23 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   ).toBeInTheDocument();
 });
 
-test("The Mac sidebar toggle keeps keyboard focus through collapse and reopen", async () => {
-  desktop();
-  await openWorkspace(threadPath);
-  const user = userEvent.setup();
-  const toggle = await button("Hide sidebar");
-  toggle.focus();
-  await user.keyboard("{Enter}");
-  await expect(button("Show sidebar")).resolves.toHaveFocus();
-  await user.keyboard("{Enter}");
-  await expect(button("Hide sidebar")).resolves.toHaveFocus();
-  await expect(button("Search chats")).resolves.toBeInTheDocument();
-});
+test.each(["web", "Mac"])(
+  "The %s sidebar toggle keeps keyboard focus through collapse and reopen",
+  async (platform) => {
+    if (platform === "Mac") {
+      desktop();
+    }
+    await openWorkspace(threadPath);
+    const user = userEvent.setup();
+    const toggle = await button("Hide sidebar");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    await expect(button("Show sidebar")).resolves.toHaveFocus();
+    await user.keyboard("{Enter}");
+    await expect(button("Hide sidebar")).resolves.toHaveFocus();
+    await expect(button("Search chats")).resolves.toBeInTheDocument();
+  },
+);
 
 test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");

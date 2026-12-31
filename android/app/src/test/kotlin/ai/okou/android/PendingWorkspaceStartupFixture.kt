@@ -46,6 +46,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
     }
 
     override fun onCreate() {
+        beforePreferenceRead = { preferencesResponse.await() }
         val cachedPayload = cachedHistoryReply?.let {
             buildJsonObject { put("content", it) }.toString()
         }
@@ -175,11 +176,6 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
             override suspend fun organization(): Organization {
                 organizationResponse.await()
                 return service.organization()
-            }
-
-            override suspend fun preferences(): MemberPreferences {
-                preferencesResponse.await()
-                return service.preferences()
             }
         }
     }

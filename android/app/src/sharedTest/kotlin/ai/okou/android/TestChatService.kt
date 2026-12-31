@@ -121,9 +121,12 @@ internal object EmptyWorkspaceSearchService : WorkspaceSearchService {
     override suspend fun searchArtifacts(keyword: String) = SearchArtifactPage(emptyList(), null)
 }
 
-class TestAssistantRecoveryService : AssistantRecoveryService {
-    override suspend fun userModels(): UserModelCatalog =
+class TestAssistantRecoveryService(
+    private val models: suspend () -> UserModelCatalog = {
         error("No recovery backend in this fixture")
+    },
+) : AssistantRecoveryService {
+    override suspend fun userModels() = models()
 
     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions =
         error("No recovery backend in this fixture")
