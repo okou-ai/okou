@@ -3052,7 +3052,7 @@ export function composerMessage(payload: ChatClipboardPayload) {
       part.type === "text" ||
       part.type === "chat_thread" ||
       part.type === "artifact" ||
-      part.type === "local_agent" ||
+      part.type === "agent_session" ||
       part.type === "remote_device" ||
       part.type === "workspace_file" ||
       part.type === "workspace_skill" ||

@@ -13,7 +13,7 @@ const chromeProfiles = [
 ];
 
 it("preserves selected profiles through a draft without changing unscoped mentions", () => {
-  const draftUserMessage = readStoredDraftMessage({
+  const { draftUserMessage } = readStoredDraftMessage({
     version: 1,
     parts: [device, { ...device, chromeProfiles }],
   });

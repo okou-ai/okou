@@ -52,6 +52,7 @@ import { hostedArtifactKindSchema } from "./host";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 import {
   draftWriteFields,
+  draftWriteDocumentSchema,
   draftReceiptSchema,
   CHAT_THREAD_USAGE_RUN_LIMIT,
   persistedAttachmentSchema,
@@ -682,7 +683,7 @@ export const chatThreadByIdContract = c.router({
     body: object({
       suggestionPreset: suggestionPresetSchema.optional(),
       ...draftWriteFields,
-      draftUserMessage: userMessageInputDocumentSchema.nullable(),
+      draftUserMessage: draftWriteDocumentSchema.nullable(),
       draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
     }).superRefine(requireUserMessageForDraftAttachments),
     responses: {

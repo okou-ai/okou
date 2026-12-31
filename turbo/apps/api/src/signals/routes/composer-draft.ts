@@ -51,7 +51,7 @@ const getComposerDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      draftUserMessage: readStoredDraftMessage(draft?.draftUserMessage),
+      ...readStoredDraftMessage(draft?.draftUserMessage),
       draftAttachments: draft?.draftAttachments ?? null,
     },
   };

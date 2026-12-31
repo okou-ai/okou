@@ -653,7 +653,7 @@
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },
     {
-      "file": "apps/platform/src/views/okou-page/local-agent-reference.tsx",
+      "file": "apps/platform/src/views/okou-page/device-reference.tsx",
       "token": "ph-no-capture",
       "count": 1,
       "kind": "third-party-dom-adapter",
