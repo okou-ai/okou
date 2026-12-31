@@ -1217,9 +1217,11 @@ measure that one stream in an unlinked private file and reuse it for any
 digest and copy. Coarse or missing timestamps require content comparison
 on a metadata match. Android can upload into a writable local folder with
 a pinned directory. Use the existing version at replacement or exclusive
-creation for a new file. Directory creation and file publication start
-only after the corresponding commit. Preserve unrelated children and set
-file modification times. A read-only file can be skipped on a match. Before
+creation for a new file. Each commit authorizes publication of its files
+and creation of their missing parent directories. At the window's last
+commit, verify or create the empty directories closed in that window.
+Preserve unrelated children and set file modification times. A read-only
+file can be skipped on a match. Before
 requesting content, reject writes to read-only files or to multiple names
 of the same inode in a window, including after digest comparison.
 If the receiver verifies identical content for a

@@ -297,12 +297,16 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     private fun PhoneFileTransfer.prepareTree(entries: String) =
         open("treePrepare") { put("entries", Json.parseToJsonElement(entries)) }
 
-    private fun PhoneFileTransfer.commitTree(copies: String, skips: String = "[]") =
+    private fun PhoneFileTransfer.commitTree(
+        copies: String,
+        skips: String = "[]",
+        last: Boolean = true,
+    ) =
         open("treeCommit") {
             put("copies", Json.parseToJsonElement(copies))
             put("skips", Json.parseToJsonElement(skips))
             put("touches", Json.parseToJsonElement("[]"))
-            put("last", true)
+            put("last", last)
         }
 
     @Test
@@ -462,6 +466,62 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             closed.await()
             assertEquals(listOf(target), root.listFiles()?.toList())
             assertEquals("old", target.readText())
+        }
+
+    @Test
+    fun treePublishesOnlyTheDirectoriesNeededByEachBatch() =
+        withWritableFolder { root, session, mount ->
+            // The two files together exceed the 8 MiB batch limit.
+            val size = 8 * 1024 * 1024
+            val entries =
+                """[
+                {"directory":["",[0,0,0,493]]},
+                {"directory":["early",[0,0,0,493]]},{"file":["note",[4,0,0,420]]},"leave",
+                {"directory":["late",[0,0,0,493]]},{"file":["data",[$size,0,0,420]]},"leave",
+                {"directory":["empty",[0,0,0,493]]},"leave","leave"]
+            """
+            for (finish in listOf(false, true)) {
+                val upload = session.transfer()
+                val target = root.resolve("copy-$finish")
+                assertEquals(200, upload.open("treeUpload", "/$mount/copy-$finish").status)
+                assertEquals(200, upload.prepareTree(entries).status)
+                assertEquals(200, upload.write("note".encodeToByteArray()))
+                assertEquals(200, upload.commitTree("[[0,4,null]]", last = false).status)
+                assertEquals("note", target.resolve("early/note").readText())
+                assertFalse(target.resolve("late").exists())
+                assertFalse(target.resolve("empty").exists())
+                if (finish) {
+                    assertEquals(200, upload.write(ByteArray(size)))
+                    assertEquals(200, upload.commitTree("[[1,$size,null]]").status)
+                    assertEquals(size.toLong(), target.resolve("late/data").length())
+                }
+                upload.cancel()
+                assertEquals(finish, target.resolve("late").isDirectory)
+                assertEquals(finish, target.resolve("empty").isDirectory)
+            }
+        }
+
+    @Test
+    fun treeRejectsAMovedEmptyDirectoryBeforePublishingItsSibling() =
+        withWritableFolder { root, session, mount ->
+            val empty = root.resolve("empty").apply { mkdir() }
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount").status)
+            val entries =
+                """[
+                {"directory":["",[0,0,0,493]]},{"file":["note",[4,0,0,420]]},
+                {"directory":["empty",[0,0,0,493]]},"leave","leave"]
+            """
+            assertEquals(200, upload.prepareTree(entries).status)
+            assertEquals(200, upload.write("note".encodeToByteArray()))
+            val moved = root.resolve("moved")
+            assertTrue(empty.renameTo(moved))
+            directoryLocation = { if (it == empty) moved.path else it.path }
+            val conflict = upload.commitTree("[[0,4,null]]")
+            assertEquals(409, conflict.status)
+            assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
+            assertFalse(root.resolve("note").exists())
+            upload.cancel()
         }
 
     @Test
