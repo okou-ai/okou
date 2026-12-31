@@ -126,6 +126,79 @@ describe("submitted iOS build compatibility", () => {
     );
   });
 
+  it("retires only audited routes at the already deployed pre-launch TestFlight minimum", async () => {
+    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+    const retired = [
+      "GET /api/chat-connector-overview",
+      "GET /api/browser/authorization-requests/:requestToken",
+      "POST /api/ios-notifications/prefetch",
+      "GET /api/voice-io/quota",
+      "POST /api/voice-io/transcribe/segment",
+      "POST /api/voice-io/polish/segments",
+    ];
+    const remaining = original.routes.filter((item) => {
+      return !retired.includes(`${item.method} ${item.path}`);
+    });
+    const args = await submissionLintArgs(
+      dir,
+      pinned,
+      remaining,
+      original.routes,
+    );
+    const receipt = join(dir, "availability.json");
+    const report = join(dir, "report.json");
+    const floor = join(dir, "floor.json");
+    const policy = {
+      appStoreMinimumSupportedVersion: null,
+      testFlightMinimumSupportedVersion: "0.153.0",
+    };
+    await writeFile(floor, JSON.stringify(policy));
+    const run = async (evidence: unknown) => {
+      await writeFile(receipt, JSON.stringify(evidence));
+      return await runRuntimeApiSchemaCli([
+        ...args,
+        "--ios-availability",
+        receipt,
+        "--report-out",
+        report,
+      ]);
+    };
+    expect(await run({})).toBe(0);
+    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+      findings: expect.arrayContaining(
+        retired.map((key) => {
+          return expect.objectContaining({ route: key, outcome: "proven" });
+        }),
+      ),
+      errors: [],
+    });
+    expect(
+      await run({
+        "app-store": { ...pinnedBuild, publishedVersion: pinnedBuild.version },
+      }),
+    ).toBe(1);
+    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+      findings: expect.arrayContaining(
+        retired.map((key) => {
+          return expect.objectContaining({ route: key, outcome: "blocking" });
+        }),
+      ),
+      errors: [],
+    });
+    await writeFile(
+      floor,
+      JSON.stringify({
+        ...policy,
+        testFlightMinimumSupportedVersion: "0.152.0",
+      }),
+    );
+    expect(await run({})).toBe(1);
+    const raised = join(dir, "raised.json");
+    await writeFile(raised, JSON.stringify(policy));
+    args[args.indexOf("--ios-floor") + 1] = raised;
+    expect(await run({ testflight: pinnedBuild })).toBe(1);
+  });
+
   it("keeps the same route protected for a different submission even after production has dropped it", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
     const remaining = original.routes.filter((item) => {
