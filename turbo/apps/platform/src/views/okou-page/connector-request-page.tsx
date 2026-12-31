@@ -92,6 +92,8 @@ export function InvalidActionPage() {
       <ConnectorFlowActions
         secondary={
           <Link
+            target="_blank"
+            rel="noopener noreferrer"
             pathname="/workflows"
             className={buttonVariants({ variant: "quiet" })}
           >

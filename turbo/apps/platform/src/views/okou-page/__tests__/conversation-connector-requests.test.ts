@@ -37,7 +37,18 @@ test("a public connector in chat only continues on the server receipt", async ()
   await card.findByText("Connect public data");
   const open = await card.findByText("Review", { selector: "a" });
   expect(open).toHaveAttribute("href", actionLink);
+  expect(open).toHaveAttribute("target", "_blank");
+  expect(open).toHaveAttribute("rel", "noopener noreferrer");
   expect(card.queryByText(/Task queued/u)).toBeNull();
+  // Leave the new document to the browser instead of fetching it in Happy DOM.
+  document.addEventListener(
+    "click",
+    (event) => {
+      expect(event.defaultPrevented).toBeFalsy();
+      event.preventDefault();
+    },
+    { once: true, signal: context.signal },
+  );
   click(open);
   mockReview(context, request.request, reviewId, {
     ...request,

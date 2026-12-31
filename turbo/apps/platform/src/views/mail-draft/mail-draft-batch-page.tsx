@@ -22,6 +22,8 @@ export function MailDraftBatchPage({
       <header className="flex h-14 shrink-0 items-center border-b border-border/60 px-2">
         <Link
           pathname="/"
+          target="_blank"
+          rel="noopener noreferrer"
           className={buttonVariants({ variant: "quiet", size: "sm" })}
         >
           <ProductBrandMark size="compact" />

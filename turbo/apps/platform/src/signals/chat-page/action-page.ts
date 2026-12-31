@@ -88,6 +88,7 @@ export const setupActionPage$ = command(
     if (request?.actionType === "connector.authorize") {
       await set(
         setupConnectorAuthorizationPage$,
+        id,
         request.arguments.attemptId,
         view.threadId,
         signal,
@@ -166,6 +167,8 @@ export const setupActionPage$ = command(
                   "a",
                   {
                     href: "/chats/" + view.threadId,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
                     className: "inline-block text-sm underline",
                   },
                   i18n.t(($) => {

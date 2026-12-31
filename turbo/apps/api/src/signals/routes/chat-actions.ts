@@ -1,3 +1,5 @@
+import { submitAttachments$ } from "./gmail-run-attachments";
+import { openConnectorAction$ } from "./chat-action-connector";
 import { openChannelAction$ } from "../services/chat-action-channels";
 import { dispatchChatAction$ } from "../services/dispatch-chat-action";
 import {
@@ -51,7 +53,11 @@ import {
   publishRemoteDevicesChangedSafely$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
-import { createChatAction$, loadChatAction$ } from "../services/chat-actions";
+import {
+  createChatAction$,
+  loadChatAction$,
+  type LoadedChatAction,
+} from "../services/chat-actions";
 import { commitConnectorGrant$ } from "../services/chat-action-grants";
 import { approveRemoteBatch$ } from "../services/remote-batch-approval";
 import { consumePersonalCodexRateLimitResetCredit$ } from "../services/model-provider-subscription-usage.service";
@@ -124,6 +130,9 @@ function validChoice(view: ChatActionView, decision: ChatActionDecision) {
   });
   if (!option) {
     return false;
+  }
+  if (decision.choice === "continue" && decision.authorizedConnectionId) {
+    return view.request.actionType === "gmail.attachment";
   }
   if (option.id === "approve" && decision.choice === "approve") {
     return decision.duration
@@ -310,11 +319,25 @@ const checkApproval$ = command(
 const openAction$ = command(
   async (
     { get, set },
-    row: ActionRow,
-    view: ChatActionView,
+    { row, view, authorization }: LoadedChatAction,
     signal: AbortSignal,
   ) => {
     const owner = get(organizationAuthContext$);
+    if (view.request.actionType === "connector.authorize") {
+      if (!authorization) {
+        return changed;
+      }
+      const result = await set(
+        openConnectorAction$,
+        view.request.arguments.attemptId,
+        authorization,
+        signal,
+      );
+      signal.throwIfAborted();
+      return result.status === 200
+        ? { status: 202 as const, body: { url: result.body.authorizationUrl } }
+        : result;
+    }
     if (view.request.actionType === "channel.connect") {
       const url = await set(
         openChannelAction$,
@@ -430,6 +453,38 @@ const respondAction$ = command(
     );
   },
 );
+const continueAttachmentAction$ = command(
+  async (
+    { set },
+    row: ActionRow,
+    authorizedConnectionId: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (!row.chatThreadId) {
+      return changed;
+    }
+    const result = await set(
+      submitAttachments$,
+      { threadId: row.chatThreadId, sourceEventId: row.id },
+      { authorizedConnectionId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === 200) {
+      // Reading the requested message may reveal that consent was revoked.
+      return { status: 412 as const, body: result.body };
+    }
+    if (result.status !== 201) {
+      return result;
+    }
+    // The attachment service already committed and dispatched the file input.
+    const saved = await set(loadChatAction$, row, row.id, signal);
+    return saved?.view.status === "approved"
+      ? { status: 200 as const, body: saved.view }
+      : changed;
+  },
+);
+
 const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const { actionId } = get(pathParamsOf(chatActionsContract.decide));
@@ -460,7 +515,18 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
   if (decision.choice === "open") {
-    return set(openAction$, row, view, signal);
+    return set(openAction$, current, signal);
+  }
+  if (
+    decision.choice === "continue" &&
+    view.request.actionType === "gmail.attachment"
+  ) {
+    return set(
+      continueAttachmentAction$,
+      row,
+      decision.authorizedConnectionId,
+      signal,
+    );
   }
   const won =
     decision.choice === "respond"

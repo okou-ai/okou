@@ -386,6 +386,8 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
   const links = queryAllByRoleFast("link", dialog);
   expect(links).toHaveLength(1);
   expect(links[0]).toHaveTextContent("Open conversation");
+  expect(links[0]).toHaveAttribute("target", "_blank");
+  expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
   expect(links[0]).toHaveAttribute("href", "/chats/" + RUN_THREAD_ID);
 
   click(await findEnabledButton("Deny", card));

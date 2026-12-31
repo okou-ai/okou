@@ -76,6 +76,7 @@ async function readConfirmationAccount(
 export const setupConnectorAuthorizationPage$ = command(
   async (
     { get, set },
+    actionId: string,
     attemptId: string,
     threadId: string | null,
     signal: AbortSignal,
@@ -120,6 +121,7 @@ export const setupConnectorAuthorizationPage$ = command(
     set(
       updatePage$,
       createElement(ConnectorAuthorizationPage, {
+        actionId,
         attemptId,
         threadId,
         pending,

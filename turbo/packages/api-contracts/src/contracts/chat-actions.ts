@@ -1,3 +1,4 @@
+import { gmailConnectionRequired } from "./web-files";
 import { object, string, uuid } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { toolConfirmationSchema } from "./mcp-connectors";
@@ -68,6 +69,9 @@ export const chatActionsContract = c.router({
     responses: {
       200: chatActionViewSchema,
       202: object({ url: string() }).strict(),
+      402: apiErrorSchema,
+      412: gmailConnectionRequired,
+      503: apiErrorSchema,
       ...errors,
     },
     summary: "Decide an approval once under current policy",

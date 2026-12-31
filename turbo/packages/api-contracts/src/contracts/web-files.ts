@@ -22,7 +22,7 @@ const gmailAttachmentRequest = {
   headers: authHeadersSchema,
 } as const;
 
-const gmailConnectionRequired = object({
+export const gmailConnectionRequired = object({
   kind: literal("connect"),
   email: string(),
   account: connectorAccountMutationIntentSchema,

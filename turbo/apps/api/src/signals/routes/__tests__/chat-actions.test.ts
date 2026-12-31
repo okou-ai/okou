@@ -253,7 +253,7 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     description: "From billing@example.com",
     details: [],
     reviewRequired: true,
-    actions: [],
+    actions: [{ id: "continue" }],
     groups: [
       {
         type: "group",
@@ -281,7 +281,7 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     description: "invoice.pdf, items.csv",
     reviewRequired: true,
     details: [],
-    actions: [],
+    actions: [{ id: "continue" }],
   });
 });
 

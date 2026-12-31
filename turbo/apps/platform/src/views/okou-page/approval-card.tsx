@@ -237,6 +237,8 @@ function ReviewLink({ signals }: { signals: ChatActionSignals }) {
     <a
       className={buttonVariants()}
       href={signals.originalUrl}
+      target="_blank"
+      rel="noopener noreferrer"
       onClick={() => {
         watchReturn(signal);
       }}
@@ -393,9 +395,11 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     return action.id === "approve";
   });
   const canDeny = permitsDenial(dialog);
-  const handoff = dialog?.actions.some((item) => {
-    return item.id === "open";
-  });
+  const handoff =
+    view?.request.actionType !== "connector.authorize" &&
+    dialog?.actions.some((item) => {
+      return item.id === "open";
+    });
   const duration =
     selected && approve?.durations.includes(selected)
       ? selected

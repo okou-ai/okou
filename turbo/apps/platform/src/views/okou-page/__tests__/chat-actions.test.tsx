@@ -176,6 +176,10 @@ test("a single-duration batch requires opening details on the standalone page", 
   });
   await setupPage({ context, path, host: "app.okou.ai" });
   const card = within(await screen.findByTestId("chat-action-card"));
+  const back = screen.getByText("Back to chat", { selector: "a" });
+  expect(back).toHaveAttribute("href", "/chats/" + RUN_THREAD_ID);
+  expect(back).toHaveAttribute("target", "_blank");
+  expect(back).toHaveAttribute("rel", "noopener noreferrer");
   expect(card.queryByLabelText(/more/i)).toBeNull();
   await user.click(await card.findByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
@@ -310,7 +314,7 @@ function authorization(): ChatActionView {
     },
     dialog: {
       ...view.dialog,
-      actions: [],
+      actions: [{ id: "open" }],
       details: [],
       reviewRequired: true,
       connectorTarget: { kind: "builtin", connectorSlug: "github" },

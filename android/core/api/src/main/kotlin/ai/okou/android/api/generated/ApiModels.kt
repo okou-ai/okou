@@ -333,6 +333,7 @@ enum class ChatActionDecisionVariant5Choice {
 @Serializable
 data class ChatActionDecisionVariant5(
     val `choice`: ChatActionDecisionVariant5Choice,
+    val `authorizedConnectionId`: String? = null,
 ) : ChatActionDecision
 
 object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {

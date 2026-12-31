@@ -204,7 +204,10 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
     answer: mcpElicitationConsumedSchema.shape.answer,
     token: id.optional(),
   }).strict(),
-  object({ choice: literal("continue") }).strict(),
+  object({
+    choice: literal("continue"),
+    authorizedConnectionId: id.optional(),
+  }).strict(),
 ]);
 export type ChatActionDecision = Infer<typeof chatActionDecisionSchema>;
 // Agent copy is an explanation of the task. The server always supplies the
