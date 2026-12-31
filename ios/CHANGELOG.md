@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.155.2](https://github.com/okou-ai/okou/compare/ios-v0.155.1...ios-v0.155.2) (2026-12-31)
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
 ## [0.155.1](https://github.com/okou-ai/okou/compare/ios-v0.155.0...ios-v0.155.1) (2026-12-31)
 
 

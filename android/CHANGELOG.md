@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.242.2](https://github.com/okou-ai/okou/compare/android-v0.242.1...android-v0.242.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep personal artifact favorite reads on the local directory ([#61766](https://github.com/okou-ai/okou/issues/61766)) ([210d564](https://github.com/okou-ai/okou/commit/210d56460e30b8c7d164a9f87f7c4b46338ff53b))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.242.1](https://github.com/okou-ai/okou/compare/android-v0.242.0...android-v0.242.1) (2026-12-31)
 
 
