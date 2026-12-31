@@ -18,7 +18,7 @@ import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
 import { TerminalLink } from "./terminal-link.tsx";
 
 interface TerminalProps {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly signals: TerminalSignals;
   readonly onClose: () => void;
   readonly embedded?: boolean;
@@ -26,19 +26,19 @@ interface TerminalProps {
 }
 
 export function StandaloneTerminal({
-  connectionId,
-}: Pick<TerminalProps, "connectionId">) {
+  deviceId,
+}: Pick<TerminalProps, "deviceId">) {
   const close = useSet(closeRemotePanel$);
   return (
     <RemoteTerminal
-      connectionId={connectionId}
+      deviceId={deviceId}
       signals={standaloneTerminal}
       onClose={close}
     />
   );
 }
 
-function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
+function TerminalHeader({ deviceId, signals, onClose }: TerminalProps) {
   const { t } = useTranslation();
   const {
     id: current,
@@ -78,7 +78,7 @@ function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
   });
   return (
     <StandaloneSessionHeader
-      connectionId={connectionId}
+      deviceId={deviceId}
       icon={
         <SquareTerminal
           size={16}
@@ -127,7 +127,7 @@ function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
   );
 }
 export function RemoteTerminal(props: TerminalProps) {
-  const { connectionId, signals } = props;
+  const { deviceId, signals } = props;
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
   const view = useGet(signals.terminalView$);
@@ -167,7 +167,7 @@ export function RemoteTerminal(props: TerminalProps) {
             <Button
               size="sm"
               onClick={() => {
-                reconnect(connectionId, signal);
+                reconnect(deviceId, signal);
               }}
             >
               {t(($) => {

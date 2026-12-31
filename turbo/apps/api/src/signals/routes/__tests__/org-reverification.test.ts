@@ -177,7 +177,7 @@ test("stale Team sessions cannot grant a device service or authorize an interact
     tunnel.authorizeStream({
       headers,
       body: {
-        connectionId: deviceId,
+        deviceId,
         operation: "desktop",
         sessionId: randomUUID(),
       },
@@ -189,7 +189,7 @@ test("stale Team sessions cannot grant a device service or authorize an interact
     tunnel.authorizeStream({
       headers,
       body: {
-        connectionId: deviceId,
+        deviceId,
         operation: "terminal",
         sessionId: randomUUID(),
       },
@@ -201,7 +201,7 @@ test("stale Team sessions cannot grant a device service or authorize an interact
     auditEventsContract,
   );
   const attempts = await accept(
-    audit.list({ headers, query: { connectionId: deviceId } }),
+    audit.list({ headers, query: { deviceId } }),
     [200],
   );
   expect(attempts.body.events).toMatchObject([

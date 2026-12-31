@@ -39,7 +39,7 @@ function BasicCommand() {
         setQuery(value);
       }}
     >
-      <CommandInput aria-label="Search" />
+      <CommandInput aria-label="Search" clearLabel="Clear search" />
       <CommandList>
         <CommandItem
           value="alpha"
@@ -105,6 +105,19 @@ describe("Command", () => {
 
   afterAll(() => {
     style.remove();
+  });
+
+  it("clears the query and returns to the field", async () => {
+    const user = userEvent.setup();
+    render(<BasicCommand />);
+    const input = screen.getByRole("combobox", { name: "Search" });
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+
+    await user.type(input, "br");
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
   });
 
   it("keeps the caret outside a rounded input clipping boundary", () => {

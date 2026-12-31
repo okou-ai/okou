@@ -3,8 +3,6 @@ package ai.okou.android.auth
 import ai.okou.android.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
-import ai.okou.android.settings.EnabledFeatureSwitches
-import ai.okou.android.settings.WorkspaceSettingsService
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -18,11 +16,46 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
     private val jobs = mutableListOf<Job>()
 
     @Test
+    fun revocationAdvancesOnlyPermissionsWithoutReadingOnlineGrants() =
+        workspaceTest(
+            syncPage =
+                """
+                    {"userId":"user-a","orgId":"org-a",
+                     "accounts":{"throughSeq":2,"reset":true,"deletes":[],"upserts":[{
+                       "id":"$CONNECTOR_CALENDAR_PRIMARY","connectorSlug":"$CONNECTOR_CALENDAR",
+                       "displayName":"Work","externalEmail":null,"externalUsername":null,"externalId":null,
+                       "authMethod":"oauth2","isDefault":true,"chatAccessAllowed":true,
+                       "chatAccessExpiresAt":null,"needsReconnect":false,"reconnectReason":null,
+                       "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}]},
+                     "permissions":{"throughSeq":7,"reset":true,"deletes":[],"upserts":[
+                       {"id":"grant","connectorSlug":"$CONNECTOR_CALENDAR","permission":"$calendar",
+                        "action":"allow","expiresAt":null}]}}
+                """,
+        ) { session, resources, api ->
+            val editor = session.readyWorkspace().openPermissions()
+            assertEquals(null to null, api.syncReads.first())
+            val initial = api.syncReads.size
+            api.syncPage =
+                """
+                    {"userId":"user-a","orgId":"org-a",
+                     "accounts":{"throughSeq":2,"reset":false,"deletes":[],"upserts":[]},
+                     "permissions":{"throughSeq":8,"reset":false,"deletes":[],"upserts":[
+                       {"id":"grant","connectorSlug":"$CONNECTOR_CALENDAR","permission":"$calendar",
+                        "action":"deny","expiresAt":null}]}}
+                """
+            resources.single().realtime.invalidate(ChatChanges(connectorPermissions = true))
+            editor.awaitCalendar(false)
+            assertEquals(listOf("2" to "7"), api.syncReads.drop(initial))
+            assertTrue(api.firewallReads.isEmpty())
+        }
+
+    @Test
     fun cachedStartupRefreshesOncePerRemoteChangeAndStopsOnWorkspaceSwitch() =
         workspaceTest { session, resources, api ->
             val first = session.readyWorkspace()
             val realtime = resources.single().realtime
             val editor = first.openPermissions()
+            assertEquals(null to null, api.syncReads.first())
             val initial = api.firewallReads.size
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
             realtime.invalidate(ChatChanges(connectorPermissions = true))
@@ -40,33 +73,29 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             runStep { second.updates.foreground(true) }
             val nextEditor = second.openPermissions()
             val afterSwitch = api.firewallReads.size
+            val syncAfterSwitch = api.syncReads.size
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
             realtime.invalidate()
             runStep {}
             assertEquals(afterSwitch, api.firewallReads.size)
+            assertEquals(syncAfterSwitch, api.syncReads.size)
             resources.last().realtime.invalidate(ChatChanges(connectorPermissions = true))
             nextEditor.awaitCalendar(false)
             assertEquals(afterSwitch + 1, api.firewallReads.size)
         }
 
     private fun workspaceTest(
+        syncPage: String? = null,
         exercise: suspend TestScope.(SessionModel, List<Resource>, ConnectorApiFixture) -> Unit,
     ) {
         val verification = CompletableDeferred<Unit>()
         val auth = memberAuth().apply { refreshAction = { verification.await() } }
         ConnectorApiFixture().use { api ->
+            api.syncPage = syncPage
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
             check(
                 auth,
-                configure = { resource ->
-                    resource.connectors = api.service
-                    // These tests count legacy grant reads with local sync disabled.
-                    resource.settings =
-                        object : WorkspaceSettingsService by resource.settings {
-                            override suspend fun featureSwitches() =
-                                EnabledFeatureSwitches(emptyList())
-                        }
-                },
+                configure = { resource -> resource.connectors = api.service },
                 extraScopes = { jobs },
             ) { session, resources ->
                 runCurrent()
@@ -75,6 +104,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
                 val ready = session.readyWorkspace()
                 assertSame(cached.entries.connectors, ready.connectors)
                 runStep { ready.updates.foreground(true) }
+                runStep { session.foregroundChanged(true) }
                 exercise(session, resources, api)
             }
         }

@@ -1664,7 +1664,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   expect(location.pathname).toBe(RUN_PATH);
   const params = new URLSearchParams(location.search);
   expect(params.get("pnl_type")).toBe("node");
-  expect(params.get("pnl_connectionId")).toBe(computer);
+  expect(params.get("pnl_deviceId")).toBe(computer);
   expect(params.get("pnl_threadId")).toBe(RUN_THREAD_ID);
   service.completeRun();
   await waitFor(() => {
@@ -1733,9 +1733,7 @@ test("side chat activity distinguishes an offline computer from a shared device 
   await user.keyboard("{Enter}");
   await screen.findByRole("region", { name: "Studio Mac" });
   expect(location.pathname).toBe("/artifacts");
-  expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
-    shared,
-  );
+  expect(new URLSearchParams(location.search).get("pnl_deviceId")).toBe(shared);
 });
 
 test.each([RUN_PATH, `/artifacts?pnl_type=chat&pnl_threadId=${RUN_THREAD_ID}`])(

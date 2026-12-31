@@ -87,19 +87,19 @@ function ProjectLocation({
 
 function BoundLocation({
   projectId,
-  connectionId,
+  deviceId,
   path,
   signals,
 }: {
   signals: ComposerSignals;
   projectId: string;
-  connectionId: string;
+  deviceId: string;
   path: string;
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const homes = useLastResolved(projectHomes$);
-  const device = projectDevice(devices, connectionId);
-  const displayPath = formatDisplayPath(path, homes?.[connectionId]);
+  const device = projectDevice(devices, deviceId);
+  const displayPath = formatDisplayPath(path, homes?.[deviceId]);
   const label = device ? `${device.displayName} · ${displayPath}` : displayPath;
   return (
     <span className="flex shrink-0">
@@ -107,16 +107,16 @@ function BoundLocation({
         <FolderDeviceMenu
           signals={signals.folderAccess}
           threadId={signals.threadId}
-          connectionId={connectionId}
+          deviceId={deviceId}
           device={device}
           path={displayPath}
           projectId={projectId}
         >
-          <ProjectComputer connectionId={connectionId} title={label} />
+          <ProjectComputer deviceId={deviceId} title={label} />
           <span className="sr-only">{label}</span>
         </FolderDeviceMenu>
       ) : (
-        <ProjectComputer connectionId={connectionId} title={label} />
+        <ProjectComputer deviceId={deviceId} title={label} />
       )}
     </span>
   );
@@ -145,10 +145,10 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   });
   const query = search.trim().toLocaleLowerCase();
   const matches = projects.flatMap((project) => {
-    const device = projectDevice(devices, project.connectionId)?.displayName;
+    const device = projectDevice(devices, project.deviceId)?.displayName;
     const displayPath =
-      project.connectionId && project.path
-        ? formatDisplayPath(project.path, homes?.[project.connectionId])
+      project.deviceId && project.path
+        ? formatDisplayPath(project.path, homes?.[project.deviceId])
         : null;
     return [project.name, device, project.path, displayPath].some((value) => {
       return value?.toLocaleLowerCase().includes(query);
@@ -340,12 +340,12 @@ export function ComposerProjectRow({
   signals: ComposerSignals;
 }) {
   const picker = signals.project;
-  if (project?.connectionId && project.path) {
+  if (project?.deviceId && project.path) {
     return (
       <div className="flex h-8 min-w-0 max-w-56 items-center gap-1 text-sm text-foreground @max-[20rem]/composer:gap-0">
         <BoundLocation
           projectId={project.id}
-          connectionId={project.connectionId}
+          deviceId={project.deviceId}
           path={project.path}
           signals={signals}
         />

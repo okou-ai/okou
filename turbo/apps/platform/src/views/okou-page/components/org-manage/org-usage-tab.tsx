@@ -1,5 +1,12 @@
+import type { ReactNode } from "react";
 import { useGet, useLoadable } from "ccstate-react";
-import { Button, Skeleton } from "@okouai/ui";
+import {
+  Button,
+  cn,
+  Skeleton,
+  surfaceVariants,
+  listRowDividerClassName,
+} from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import type { OrgMember } from "@okouai/api-contracts/contracts/org-members";
 import type { BillingStatusResponse } from "@okouai/api-contracts/contracts/billing";
@@ -18,6 +25,7 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { currentLocale, i18n } from "../../../../i18n/index.ts";
 import { now } from "../../../../lib/time.ts";
+import { SettingsRow } from "../settings/settings-list.tsx";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import { UsageBreakdownBar } from "../usage-breakdown-bar.tsx";
 
@@ -176,13 +184,13 @@ function CreditAdditionRow({
           <tr
             tabIndex={0}
             data-testid={`${testIdPrefix}-${grant.id}`}
-            className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="cursor-default border-t border-t-divider outline-none transition-colors duration-150 hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <td className="text-foreground">
               {dateFormat.format(new Date(grant.createdAt))}
             </td>
             <td className="text-muted-foreground">{expiryText}</td>
-            <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
+            <td className="whitespace-nowrap text-right tabular-nums text-foreground">
               {`+${numberFormat.format(grant.amount)}`}
             </td>
             <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
@@ -250,17 +258,19 @@ export function CreditAdditionTable({
   return (
     <div
       data-testid={`${testIdPrefix}-section`}
-      className={showHeading ? "mt-4 pt-3" : undefined}
+      className={
+        showHeading ? "mt-5 border-t border-t-divider pt-4" : undefined
+      }
     >
       {showHeading ? (
-        <p className="text-sm font-semibold text-foreground">{title}</p>
+        <p className="text-sm font-medium text-foreground">{title}</p>
       ) : null}
       <div className="overflow-x-auto">
         <table
           aria-label={title}
           className="w-full text-left text-[13px] [&_tr>:not(:first-child)]:pl-2 sm:[&_tr>:not(:first-child)]:pl-4"
         >
-          <thead className="text-muted-foreground [&_th]:pb-2 [&_th]:pt-2.5 [&_th]:font-normal">
+          <thead className="text-xs text-muted-foreground [&_th]:pb-2 [&_th]:pt-2.5 [&_th]:font-normal">
             <tr>
               <th scope="col" className="sm:w-1/3">
                 {t(($) => {
@@ -303,19 +313,41 @@ export function CreditAdditionTable({
   );
 }
 
-function OrgCreditHeader({ total }: { total: number }) {
-  const { t } = useTranslation();
+/**
+ * What one credit wallet holds, and what tops it up. The figure is the first
+ * thing to read; `lead` marks the wallet the page opens with.
+ */
+export function CreditFigure({
+  title,
+  titleAction,
+  total,
+  lead = false,
+  children,
+}: {
+  readonly title: string;
+  readonly titleAction?: ReactNode;
+  readonly total: number;
+  readonly lead?: boolean;
+  readonly children?: ReactNode;
+}) {
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="flex justify-between gap-3 items-baseline">
-      <p className="text-sm font-semibold text-foreground">
-        {t(($) => {
-          return $.billing.usage.orgCredits;
-        })}
-      </p>
-      <p className="text-xl font-medium tabular-nums text-foreground">
-        {numberFormat.format(total)}
-      </p>
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
+        <div className="flex min-h-7 items-center gap-1">
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          {titleAction}
+        </div>
+        <p
+          className={cn(
+            "font-semibold tracking-tight text-foreground tabular-nums",
+            lead ? "mt-0.5 text-[32px] leading-10" : "text-xl",
+          )}
+        >
+          {numberFormat.format(total)}
+        </p>
+      </div>
+      {children}
     </div>
   );
 }
@@ -330,7 +362,7 @@ export interface CreditBarSegment {
   readonly ariaLabel?: string;
 }
 
-/** Proportional segmented balance bar with per-segment tooltips. */
+/** One thin balance meter coloured by where the credits came from. */
 export function CreditSegmentBar({
   barTestId,
   segments,
@@ -346,10 +378,10 @@ export function CreditSegmentBar({
   }
   return (
     <TooltipProvider delay={100}>
-      <div data-testid={barTestId} className="mt-4 flex h-2 w-full gap-[3px]">
+      <div data-testid={barTestId} className="mt-4 flex h-1.5 w-full gap-[3px]">
         {segments.map((segment) => {
           const formattedCredits = numberFormat.format(segment.credits);
-          const sharedClass = `h-2 ${segment.color} cursor-default first:rounded-l-full last:rounded-r-full ring-0 outline-none transition-shadow hover:z-10 hover:ring-2 hover:ring-foreground/30 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-foreground/30`;
+          const sharedClass = `h-1.5 ${segment.color} cursor-default first:rounded-l-full last:rounded-r-full ring-0 outline-none motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)] hover:z-10 hover:ring-2 hover:ring-foreground/30 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-foreground/30`;
           const style = { width: `${(segment.credits / total) * 100}%` };
           return (
             <Tooltip key={segment.key}>
@@ -390,6 +422,28 @@ export function CreditSegmentBar({
           );
         })}
       </div>
+      {/* The same facts as the tooltips, for a reader who never hovers. */}
+      <ul
+        aria-hidden="true"
+        className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] text-muted-foreground"
+      >
+        {segments.map((segment) => {
+          return (
+            <li key={segment.key} className="flex items-center gap-2">
+              <span
+                className={`${segment.color} size-2 shrink-0 rounded-full`}
+              />
+              {segment.label}
+              {/* A single source is the whole figure above. */}
+              {segments.length > 1 && (
+                <span className="text-foreground tabular-nums">
+                  {numberFormat.format(segment.credits)}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </TooltipProvider>
   );
 }
@@ -428,29 +482,31 @@ function CreditBalanceChart({
     };
   });
   return (
-    <div className="px-5 py-4" data-testid="credit-balance-info">
-      <OrgCreditHeader total={total} />
+    <div className="px-5 pt-4 pb-5" data-testid="credit-balance-info">
+      <CreditFigure
+        lead
+        title={t(($) => {
+          return $.billing.usage.orgCredits;
+        })}
+        total={total}
+      >
+        <CreditBalanceActions billing={billing} onBuyCredits={onBuyCredits} />
+      </CreditFigure>
 
       {showFreeEmptyPrompt ? (
-        <div
-          className="mt-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-3"
+        <SettingsRow
+          className="mt-4 pb-0 first:border-t"
           data-testid="free-empty-credit-prompt"
+          title={t(($) => {
+            return $.billing.usage.upgradeTitle;
+          })}
+          description={t(($) => {
+            return $.billing.usage.upgradeDescription;
+          })}
         >
-          <p className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.billing.usage.upgradeTitle;
-            })}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t(($) => {
-              return $.billing.usage.upgradeDescription;
-            })}
-          </p>
           <Button
             type="button"
-            variant="default"
             size="sm"
-            className="mt-3 text-xs"
             onClick={() => {
               onComparePlans();
             }}
@@ -459,20 +515,16 @@ function CreditBalanceChart({
               return $.billing.plans.compare;
             })}
           </Button>
-        </div>
+        </SettingsRow>
       ) : null}
 
       <CreditSegmentBar segments={segments} total={total} />
       <CreditAdditionTable grants={grants} />
-      <CreditBalanceActions billing={billing} onBuyCredits={onBuyCredits} />
     </div>
   );
 }
 
-/**
- * The single action row of the org credit card: what keeps the balance topped
- * up on the left, what tops it up manually on the right.
- */
+/** What keeps the balance topped up, beside what tops it up by hand. */
 function CreditBalanceActions({
   billing,
   onBuyCredits,
@@ -486,17 +538,21 @@ function CreditBalanceActions({
     return null;
   }
   return (
-    <div className="-mx-5 -mb-4 mt-4 flex items-center justify-between gap-3 border-t border-border px-5 py-[18px]">
-      <p className="text-[13px] text-muted-foreground">
-        {billing.autoRecharge.enabled
-          ? t(($) => {
-              return $.billing.usage.autoRechargeOn;
-            })
-          : ""}
-      </p>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+      {billing.autoRecharge.enabled && (
+        <p className="text-[13px] text-muted-foreground">
+          {t(($) => {
+            return $.billing.usage.autoRechargeOn;
+          })}
+        </p>
+      )}
       <Button
         type="button"
-        variant="default"
+        variant={
+          billing.tier === "limited-free-1" && billing.credits <= 0
+            ? "neutral"
+            : "default"
+        }
         size="sm"
         data-testid="credit-balance-buy-credits"
         onClick={() => {
@@ -507,6 +563,22 @@ function CreditBalanceActions({
           return $.billing.credits.title;
         })}
       </Button>
+    </div>
+  );
+}
+
+/** Holds the figure, the meter and its legend while a wallet loads. */
+export function CreditFigureSkeleton({
+  lead = false,
+}: {
+  readonly lead?: boolean;
+}) {
+  return (
+    <div className="px-5 pt-4 pb-5">
+      <Skeleton className="my-1.5 h-4 w-28" />
+      <Skeleton className={lead ? "mt-2 h-9 w-32" : "h-7 w-20"} />
+      <Skeleton className="mt-4 h-1.5 w-full rounded-full" />
+      <Skeleton className="mt-4 h-3 w-48 max-w-full" />
     </div>
   );
 }
@@ -530,12 +602,9 @@ export function CreditBalanceCard({
   const billingLoading = billingLoadable.state === "loading";
 
   return (
-    <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
+    <div className={surfaceVariants({ className: "overflow-hidden" })}>
       {billingLoading && !billing ? (
-        <div className="px-5 py-4 space-y-2">
-          <Skeleton className="h-4 w-48 rounded" />
-          <Skeleton className="h-1.5 w-full rounded-full" />
-        </div>
+        <CreditFigureSkeleton lead />
       ) : billing ? (
         <CreditBalanceChart
           billing={billing}
@@ -577,9 +646,8 @@ export function MemberUsageTable({
 
   return (
     <TooltipProvider delay={100}>
-      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        {/* Header */}
-        <div className="grid grid-cols-[1fr_7rem] gap-x-4 items-center px-5 py-2.5 text-[13px] font-medium text-foreground">
+      <div className={surfaceVariants({ className: "px-5" })}>
+        <div className="grid h-11 grid-cols-[1fr_7rem] items-center gap-x-4 text-xs text-muted-foreground">
           <span>
             {t(($) => {
               return $.billing.usage.member;
@@ -601,9 +669,9 @@ export function MemberUsageTable({
             <div
               key={member.userId}
               data-testid={`member-usage-${member.userId}`}
+              className={listRowDividerClassName}
             >
-              <div className="h-0 border-t border-t-gray-400 mx-5" />
-              <div className="flex items-center gap-3 px-5 py-3">
+              <div className="flex items-center gap-3 py-3.5">
                 <UserAvatar
                   imageUrl={orgMember?.imageUrl ?? ""}
                   initial={initial}
@@ -627,7 +695,7 @@ export function MemberUsageTable({
                         </p>
                       )}
                     </div>
-                    <span className="whitespace-nowrap text-right text-[13px] tabular-nums text-foreground">
+                    <span className="whitespace-nowrap text-right text-sm tabular-nums text-foreground">
                       {numberFormat.format(member.creditsCharged)}
                     </span>
                   </div>

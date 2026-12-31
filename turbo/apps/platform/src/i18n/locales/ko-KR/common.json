@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "탭 닫기",
+    "closeOtherTabs": "다른 탭 닫기",
     "homeTab": "홈",
     "mainTabs": "기본 탭",
     "panelStart": {
@@ -105,6 +106,7 @@
         "blurComposer": "작성기 포커스 해제",
         "changeIcon": "아이콘 변경",
         "clearIcon": "아이콘 지우기",
+        "closePanelTab": "현재 패널 탭 닫기",
         "collapseProject": "프로젝트 접기",
         "expandProject": "프로젝트 펼치기",
         "newChat": "새 채팅",
@@ -338,9 +340,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Drive에서 확인",
+      "batchCount_one": "파일 {{count}}개",
+      "batchCount_other": "파일 {{count}}개",
+      "batchNotice": "이 Google 계정으로 원본 파일을 링크된 폴더에 업로드합니다. 확인 후 페이지를 닫아도 됩니다. Google 승인이 필요한 경우 이 카드로 돌아오세요.",
+      "batchProgress": "{{total}}개 중 {{done}}개 업로드됨",
+      "batchQueued": "업로드 대기 중",
+      "batchReview": "Google 승인 필요",
+      "batchStopped": "업로드가 중지되었습니다. 새로 요청하기 전에 Drive에서 폴더를 확인하세요.",
+      "batchUploading": "업로드 중",
       "connect": "Google Drive 연결",
       "conversionUnconfirmed": "Google 변환 결과를 확인할 수 없습니다. 다시 시도하기 전에 Drive를 확인하세요.",
       "largeFileAccess": "이 파일을 업로드하려면 위의 Google 계정으로 Google Drive에 별도로 연결하세요.",
+      "myDrive": "내 드라이브",
       "openDocs": "Google Docs에서 열기",
       "openDrive": "Google Drive에서 열기",
       "openSheets": "Google Sheets에서 열기",
@@ -354,6 +366,7 @@
       "upload": "Google Drive에 업로드",
       "uploadDocs": "Google Docs에 업로드",
       "uploadSheets": "Google Sheets에 업로드",
+      "uploadTo": "업로드 위치",
       "viewIt": "보기"
     },
     "jsonPreview": {
@@ -1396,6 +1409,7 @@
       "changed": "옵션이 변경되었습니다. 다시 검토하세요.",
       "checkStatus": "상태 확인",
       "completed": "완료됨",
+      "connectAndAllow": "연결 및 허용",
       "deferred": "요청한 파일이 없습니다. 이 링크를 다시 열 수 있습니다.",
       "denied": "거부됨",
       "deny": "거부",
@@ -3483,7 +3497,6 @@
     "noneShared": "나에게 공유된 기기가 없습니다",
     "okou": "Okou 컴퓨터",
     "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
-    "other": "다른 사람",
     "others": "다른 멤버",
     "plan": "Okou 컴퓨터 최대 {{slots}}대 동시 사용",
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
@@ -6101,6 +6114,7 @@
         "personal": "개인",
         "workspace": "워크스페이스"
       },
+      "search": "설정 검색",
       "sectionNavigation": "설정 섹션",
       "sections": {
         "billing": {
@@ -6444,7 +6458,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "밝고 은은한 팔레트를 인터페이스의 모든 계층에 적용합니다.",
+          "description": "앱과 웹 터미널에 함께 적용됩니다.",
           "options": {
             "berryBlush": "베리 핑크",
             "blueHorizon": "푸른 지평선",
@@ -6457,7 +6471,6 @@
           },
           "title": "컬러 테마"
         },
-        "description": "인터페이스 모양을 선택하세요.",
         "sectionTitle": "외관",
         "theme": {
           "dark": "다크",
@@ -6565,6 +6578,7 @@
         "preparing": "시간별 제안을 준비하고 있습니다. 언제든지 끌 수 있습니다.",
         "title": "제안"
       },
+      "regionTitle": "언어 및 시간",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "⌘/Ctrl+Enter를 눌러 전송, Enter는 새 줄",
@@ -6573,10 +6587,8 @@
         "title": "메시지 전송 키"
       },
       "timezone": {
-        "description": "표시되는 시간과 자동화 실행에 사용되는 시간입니다.",
         "rowDescription": "Okou는 작업을 실행할 때 이 시간대를 사용합니다.",
         "rowTitle": "시간대",
-        "sectionTitle": "시간대",
         "zones": {
           "alaska": "알래스카 시간 (AKT)",
           "auckland": "뉴질랜드 시간 (NZST)",
@@ -7024,7 +7036,6 @@
       "myUsage": "내 사용량",
       "teamLoadError": "팀 사용량을 불러올 수 없습니다.",
       "teamUsage": "팀 사용량",
-      "thread": "스레드",
       "unavailableThread": "사용할 수 없는 스레드",
       "untitled": "(제목 없음)"
     },

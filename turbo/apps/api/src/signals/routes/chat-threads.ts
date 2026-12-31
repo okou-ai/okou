@@ -1,3 +1,4 @@
+import { appDeviceTransforms } from "@okouai/api-contracts/client-transforms/device-workspace";
 import { chatThreadEventRows } from "../services/chat-event-row-read.service";
 import { chatThreadUsageRoutes } from "./chat-threads-usage";
 import { chatThreadEstimatesRoutes } from "./chat-threads-estimates";
@@ -395,6 +396,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
   },
   {
     route: chatThreadsContract.events,
+    responseTransforms: appDeviceTransforms,
     handler: authRoute(
       {
         requireOrganization: true,

@@ -22,9 +22,9 @@ import { detach, Reason } from "../../signals/utils.ts";
 
 function activeBrowseListing(
   browse: WorkspaceDirectoryBrowseState,
-  connectionId: string,
+  deviceId: string,
 ): WorkspaceDirectoryListing | null {
-  if (browse.status === "idle" || browse.connectionId !== connectionId) {
+  if (browse.status === "idle" || browse.deviceId !== deviceId) {
     return null;
   }
   if (browse.status === "loaded") {
@@ -474,12 +474,12 @@ function FolderAddressBar({
 
 export function DesktopFolderPicker({
   browser,
-  connectionId,
+  deviceId,
   deviceMenu,
   onConfirm,
 }: {
   readonly browser: DesktopFolderBrowserSignals;
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly deviceMenu?: {
     readonly displayName: string;
     readonly onBack: () => void;
@@ -496,16 +496,13 @@ export function DesktopFolderPicker({
   const cancelPathEdit = useSet(browser.cancelPathEdit$);
   const setPathDraft = useSet(browser.setPathDraft$);
   const reset = useSet(browser.reset$);
-  const listing = activeBrowseListing(browse, connectionId);
-  const loading =
-    browse.status === "loading" && browse.connectionId === connectionId;
+  const listing = activeBrowseListing(browse, deviceId);
+  const loading = browse.status === "loading" && browse.deviceId === deviceId;
   const error =
-    browse.status === "error" && browse.connectionId === connectionId
-      ? browse
-      : null;
+    browse.status === "error" && browse.deviceId === deviceId ? browse : null;
 
   function openFolder(path: string | null) {
-    detach(browseDirectory(connectionId, path, signal), Reason.DomCallback);
+    detach(browseDirectory(deviceId, path, signal), Reason.DomCallback);
   }
   function confirmFolder(path: string) {
     onConfirm(path, listing?.homePath);

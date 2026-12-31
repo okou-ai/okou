@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   cn,
+  Skeleton,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -77,7 +78,7 @@ function WorkflowRow({
   const title = workflowTitle(workflow);
   const prepareDetail = useSet(prepareWorkflowDetail$);
   return (
-    <article className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-3 text-left text-foreground transition-colors hover:bg-state-hover @xl:flex-nowrap">
+    <article className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 rounded-surface-compact px-3 py-3 text-left text-foreground transition-colors hover:bg-state-hover @xl:flex-nowrap">
       <WorkflowTooltip workflow={workflow}>
         <Link
           data-directory-item=""
@@ -94,19 +95,20 @@ function WorkflowRow({
         >
           <WorkflowRowIcon entries={entries ?? []} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-sm font-medium">
+            {/* A narrow list keeps the name whole and drops its badge below. */}
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @xl:flex-nowrap">
+              <span className="min-w-0 max-w-full truncate text-sm font-medium">
                 {title}
               </span>
               {workflow.shadowedBy ? (
-                <Badge className="shrink-0 text-xs text-muted-foreground">
+                <Badge className="shrink-0 py-0 text-xs text-muted-foreground">
                   {i18n.t(($) => {
                     return $.workflows.workspace.overridden;
                   })}
                 </Badge>
               ) : null}
               {workflow.importSource ? (
-                <Badge className="shrink-0 text-xs font-medium text-muted-foreground">
+                <Badge className="shrink-0 py-0 text-xs text-muted-foreground">
                   {workflow.importSource === "codex"
                     ? i18n.t(($) => {
                         return $.workflows.skillImport.source.codex;
@@ -118,7 +120,7 @@ function WorkflowRow({
               ) : null}
             </span>
             {!workflow.shadowedBy ? (
-              <span className="truncate text-xs text-muted-foreground">
+              <span className="truncate text-[13px] text-muted-foreground">
                 {i18n.t(
                   ($) => {
                     return $.workflows.workspace.usedFor;
@@ -130,7 +132,7 @@ function WorkflowRow({
           </span>
         </Link>
       </WorkflowTooltip>
-      <div className="ml-11 flex min-w-0 items-center gap-3 @xl:ml-auto @xl:max-w-[45%] @xl:shrink-0">
+      <div className="ml-8 flex min-w-0 items-center gap-3 @xl:ml-auto @xl:max-w-[45%] @xl:shrink-0">
         {entries && <ConnectorCell entries={entries} />}
         <VisibilityIcon workflow={workflow} />
       </div>
@@ -182,7 +184,7 @@ function applyWorkflowFilters(
 }
 
 function WorkflowRowDivider() {
-  return <div className="mx-3 h-px bg-divider/50" />;
+  return <div className="mx-3 border-t border-t-divider" />;
 }
 
 function WorkflowRowList({
@@ -253,7 +255,7 @@ function WorkflowListPanel({
           <p className="mt-3 text-sm font-medium text-foreground">
             {emptyTitle}
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-[13px] text-muted-foreground">
             {emptyDescription}
           </p>
           {emptyAction}
@@ -588,13 +590,13 @@ function WorkflowEmptyAction({
   ) : (
     <Button
       type="button"
-      variant="outline"
+      variant="neutral"
       size="sm"
       // The sidebar is narrower than this label, which wraps there.
-      className="mt-4 h-auto min-h-8 max-w-full gap-2 whitespace-normal py-1"
+      className="mt-4 h-auto min-h-8 max-w-full whitespace-normal py-1"
       onClick={onImportSkills}
     >
-      <Download size={14} />
+      <Download size={16} />
       {t(($) => {
         return $.workflows.skillImport.emptyAction;
       })}
@@ -845,15 +847,14 @@ function WorkflowIndexSkeleton() {
         return (
           <div key={rowIndex}>
             {rowIndex > 0 ? <WorkflowRowDivider /> : null}
-            <div className="flex items-center gap-3 px-3 py-3">
-              <div className="h-8 w-8 shrink-0 rounded-lg bg-muted/40" />
+            <div className="flex min-h-16 items-center gap-3 px-3 py-3">
+              <Skeleton className="size-5 shrink-0 rounded-md" />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="h-4 w-40 max-w-full rounded bg-muted/50" />
-                <div className="h-3 w-56 max-w-full rounded bg-muted/40" />
+                <Skeleton className="h-3.5 w-40 max-w-full" />
+                <Skeleton className="h-3 w-56 max-w-full" />
               </div>
-              <div className="ml-auto h-8 w-32 rounded-full bg-muted/40" />
-              <div className="h-5 w-5 rounded-full bg-muted/40" />
-              <div className="h-6 w-6 rounded-md bg-muted/40" />
+              <Skeleton className="ml-auto h-6 w-20 rounded-full" />
+              <Skeleton className="size-4 rounded-md" />
             </div>
           </div>
         );

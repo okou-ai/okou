@@ -260,6 +260,7 @@
     "src/signals/services/connector-network-policy-refresh.service.ts",
     "src/signals/services/connector-popularity.ts",
     "src/signals/services/connector-search.ts",
+    "src/signals/services/thread-workspace-storage.ts",
     "src/signals/external/runner-control.ts",
     "src/signals/services/runner-control.service.ts",
     "src/signals/services/connector-runtime-wakeup.service.ts",

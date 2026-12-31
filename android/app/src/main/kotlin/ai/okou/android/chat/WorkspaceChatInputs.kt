@@ -1,11 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.ArtifactMentionContext
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
-import ai.okou.android.remotedevices.ChromeProfileGrant
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.chromeProfileGrant
@@ -15,35 +12,14 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workflows.WorkflowRepository
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Instant
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-private const val ChromeExtensionSwitch = "okouChromeExtension"
-
-fun interface ChromeProfileDiscovery {
-    suspend fun list(host: String, checkOwner: suspend () -> Unit): List<ComputerChromeProfile>
-}
 
 internal fun composerChromeProfiles(
     switches: WorkspaceFeatureSwitches,
@@ -52,212 +28,21 @@ internal fun composerChromeProfiles(
     invalidations: Flow<ChatChanges>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
-    now: () -> Instant = Clock.System::now,
-): ComposerChromeProfiles {
-    val deviceInvalidations = invalidations.composerDeviceInvalidations()
-    return object : ComposerChromeProfiles {
-        override val enabled: Flow<Boolean> =
-            switches.snapshot
-                .map { authorized() && it[ChromeExtensionSwitch] == true }
-                .distinctUntilChanged()
-
-        override fun isEnabledNow(): Boolean =
-            authorized() && switches.snapshot.value[ChromeExtensionSwitch] == true
-
-        override suspend fun ensureEnabled() {
-            if (!authorized() || switches.snapshot.value[ChromeExtensionSwitch] != null) return
-            try {
-                switches.read()
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (authorized() && error.isWorkspaceSessionFailure()) {
-                    sessionFailure(error)
-                }
-            }
-        }
-
-        override fun observeProfiles(
-            deviceId: String,
-            isRequestCurrent: () -> Boolean,
-        ): Flow<ComposerChromeProfileRead> = channelFlow {
-            val active = AtomicBoolean(true)
-            val retiredByRequest = AtomicBoolean(false)
-            val publishLock = Any()
-            val stop = CompletableDeferred<Unit>()
-            val grantExpiry = CompletableDeferred<Instant>()
-            val verifiedGrant = AtomicReference<ChromeProfileGrant?>(null)
-
-            fun current(): Boolean {
-                if (
-                    !active.get() ||
-                        !authorized() ||
-                        switches.snapshot.value[ChromeExtensionSwitch] != true
-                ) {
-                    return false
-                }
-                val deadline = verifiedGrant.get()?.expiresAt ?: return true
-                return now() < deadline
-            }
-
-            suspend fun requestIsCurrent(): Boolean =
-                withContext(Dispatchers.Main.immediate) { isRequestCurrent() }
-
-            fun invalidate() {
-                val stopped =
-                    synchronized(publishLock) {
-                        if (active.compareAndSet(true, false)) {
-                            trySend(ComposerChromeProfileRead.Unavailable)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                if (stopped) stop.complete(Unit)
-            }
-
-            fun retireWithoutUnavailable() {
-                val stopped = synchronized(publishLock) { active.compareAndSet(true, false) }
-                if (stopped) stop.complete(Unit)
-            }
-
-            if (!current()) {
-                send(ComposerChromeProfileRead.Unavailable)
-                return@channelFlow
-            }
-
-            // Subscribe before emitting Loading or starting work so hot invalidations cannot race.
-            val invalidationJob =
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    deviceInvalidations.collect { invalidate() }
-                }
-            val switchJob =
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    switches.snapshot.collect { snapshot ->
-                        if (!authorized() || snapshot[ChromeExtensionSwitch] != true) {
-                            invalidate()
-                        }
-                    }
-                }
-            val expiryJob =
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    val deadline = grantExpiry.await()
-                    while (true) {
-                        val currentTime = now()
-                        if (currentTime >= deadline) {
-                            invalidate()
-                            break
-                        }
-                        delay(minOf(1.minutes, deadline - currentTime))
-                    }
-                }
-            val publishedLoading =
-                synchronized(publishLock) {
-                    if (active.get()) {
-                        trySend(ComposerChromeProfileRead.Loading)
-                        true
-                    } else {
-                        false
-                    }
-                }
-            if (!publishedLoading) {
-                invalidationJob.cancel()
-                switchJob.cancel()
-                expiryJob.cancel()
-                return@channelFlow
-            }
-
-            val workJob = launch {
-                try {
-                    if (!requestIsCurrent()) {
-                        retireWithoutUnavailable()
-                        return@launch
-                    }
-                    val directory = computers.listDevices()
-                    currentCoroutineContext().ensureActive()
-                    if (!requestIsCurrent()) {
-                        retireWithoutUnavailable()
-                        return@launch
-                    }
-                    val grant =
-                        directory
-                            .firstOrNull { it.id.equals(deviceId, ignoreCase = true) }
-                            ?.chromeProfileGrant(now())
-                    if (grant == null) {
-                        invalidate()
-                        return@launch
-                    }
-                    verifiedGrant.set(grant)
-                    if (!current()) {
-                        invalidate()
-                        return@launch
-                    }
-                    grant.expiresAt?.let(grantExpiry::complete)
-                    val profiles =
-                        discovery.list(grant.host) {
-                            withContext(Dispatchers.Main.immediate) {
-                                if (!current()) {
-                                    throw CancellationException("Chrome picker retired")
-                                }
-                                if (!isRequestCurrent()) {
-                                    retiredByRequest.set(true)
-                                    throw CancellationException("Chrome picker retired")
-                                }
-                            }
-                        }
-                    currentCoroutineContext().ensureActive()
-                    val valid =
-                        profiles.size <= MaxComputerChromeProfiles &&
-                            profiles.all(ComputerChromeProfile::isValid)
-                    if (!valid) {
-                        invalidate()
-                        return@launch
-                    }
-                    if (!requestIsCurrent()) {
-                        retireWithoutUnavailable()
-                        return@launch
-                    }
-                    val distinct = profiles.distinctBy { it.profileId.lowercase(Locale.ROOT) }
-                    val published =
-                        synchronized(publishLock) {
-                            if (active.get() && current()) {
-                                trySend(ComposerChromeProfileRead.Available(distinct, ::current))
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                    if (!published) invalidate()
-                } catch (cancelled: CancellationException) {
-                    if (currentCoroutineContext().isActive) {
-                        if (retiredByRequest.get() && current()) {
-                            retireWithoutUnavailable()
-                        } else {
-                            invalidate()
-                        }
-                    }
-                    throw cancelled
-                } catch (error: Exception) {
-                    // The Control handshake can also reject missing fields in a remote frame.
-                    currentCoroutineContext().ensureActive()
-                    if (authorized() && error.isWorkspaceSessionFailure()) {
-                        sessionFailure(error)
-                    }
-                    invalidate()
-                }
-            }
-
-            try {
-                stop.await()
-            } finally {
-                active.set(false)
-                invalidationJob.cancel()
-                switchJob.cancel()
-                expiryJob.cancel()
-                workJob.cancel()
-            }
-        }
-    }
-}
+): ComposerChromeProfiles =
+    ComposerChromeProfilePicker(
+        switches = switches,
+        resolveTarget = { deviceId ->
+            computers
+                .listDevices()
+                .firstOrNull { it.id.equals(deviceId, ignoreCase = true) }
+                ?.chromeProfileGrant(Clock.System.now())
+                ?.let { ComposerChromeProfileTarget(it.host, it.expiresAt) }
+        },
+        discovery = discovery,
+        invalidations = invalidations.composerDeviceInvalidations(),
+        authorized = authorized,
+        sessionFailure = sessionFailure,
+    )
 
 internal fun ChatListModel.composerSendActions() =
     ComposerSendActions(
@@ -410,7 +195,7 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMent
                 }
     }
 
-internal fun ConfirmedProject.skillProject() = SkillProject(id, connectionId, path)
+internal fun ConfirmedProject.skillProject() = SkillProject(id, deviceId, path)
 
 // A cached Project may lack folder metadata. The skills endpoint determines availability.
 internal fun ChatListUiState.skillWorkspace(
@@ -514,7 +299,7 @@ internal fun composerWorkspaceFiles(
     ComposerWorkspaceFiles(
         resolveFolder = { projectId ->
             val project = projectDetail(projectId)
-            val host = project.connectionId
+            val host = project.deviceId
             val root = project.path
             if (
                 project.id == projectId && project.archived != true && host != null && root != null

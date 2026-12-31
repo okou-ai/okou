@@ -559,16 +559,18 @@ function createComposerVoiceInput(
   options: Pick<CreateComposerSignalsOptions, "draft" | "voiceDraftTarget">,
 ) {
   return createComposerVoiceInputSignals(
-    command(async ({ set }, fileId: string, signal: AbortSignal) => {
-      await set(options.draft.load$, signal);
-      signal.throwIfAborted();
-      set(options.draft.signals.appendVoiceClip$, fileId);
-      detach(
-        set(options.draft.save$, signal),
-        Reason.Daemon,
-        "save draft after voice clip",
-      );
-    }),
+    command(
+      async ({ set }, fileIds: readonly string[], signal: AbortSignal) => {
+        await set(options.draft.load$, signal);
+        signal.throwIfAborted();
+        set(options.draft.signals.appendVoiceClips$, fileIds);
+        detach(
+          set(options.draft.save$, signal),
+          Reason.Daemon,
+          "save draft after voice clip",
+        );
+      },
+    ),
     options.voiceDraftTarget,
   );
 }
@@ -608,7 +610,7 @@ export function createComposerSignals(
   const activeProject$ = createActiveProjectSignal(options);
   const localProject$ = computed((get) => {
     const project = get(activeProject$);
-    return project?.connectionId && project.path ? project : null;
+    return project?.deviceId && project.path ? project : null;
   });
   const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
   const workflowComposer = createWorkflowComposerSignals(
@@ -1044,6 +1046,12 @@ function createSubmitCurrentInput({
   );
 }
 
+function containsRecording(draft: readonly string[], clips: readonly string[]) {
+  return clips.every((id, index) => {
+    return draft[draft.length - clips.length + index] === id;
+  });
+}
+
 function createComposerSubmissionSignals(
   options: CreateComposerSignalsOptions,
   eventSignals: ReturnType<typeof createComposerChatEventSignals>,
@@ -1153,17 +1161,17 @@ function createComposerSubmissionSignals(
       if (result?.status !== "delivered") {
         return;
       }
-      const { clipId } = result;
       // The recording must leave the tray before the normal composer can send.
       const [action, modelAvailable] = await Promise.all([
         get(primaryAction.primaryAction$),
         get(options.selectedModelOauthAvailable$),
       ]);
       viewSignal.throwIfAborted();
+      const draft = get(options.draft.signals.voiceClipIds$);
       if (
         get(owner$) !== owner ||
         !modelAvailable ||
-        !get(options.draft.signals.voiceClipIds$).includes(clipId) ||
+        !containsRecording(draft, result.clipIds) ||
         (action !== "send" && action !== "queue")
       ) {
         return;

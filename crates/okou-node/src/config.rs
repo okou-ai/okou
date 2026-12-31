@@ -84,7 +84,7 @@ pub struct NodeConfig {
     pub installation_id: String,
     // Keep node.json readable by previously installed services.
     #[serde(rename = "hostId", default, skip_serializing_if = "Option::is_none")]
-    pub connection_id: Option<String>,
+    pub device_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,7 +96,7 @@ impl Default for NodeConfig {
         Self {
             api_url: env_non_empty("OKOU_API_URL").unwrap_or_else(|| DEFAULT_API_URL.to_string()),
             installation_id: Uuid::new_v4().to_string(),
-            connection_id: None,
+            device_id: None,
             host_name: None,
             host_credential: None,
         }
@@ -203,7 +203,7 @@ impl NodeConfig {
     }
 
     pub fn clear_credentials(&mut self) {
-        self.connection_id = None;
+        self.device_id = None;
         self.host_credential = None;
     }
 }
@@ -453,7 +453,7 @@ mod tests {
         let original = NodeConfig {
             api_url: "https://api.example.test".to_string(),
             installation_id: Uuid::new_v4().to_string(),
-            connection_id: Some(Uuid::new_v4().to_string()),
+            device_id: Some(Uuid::new_v4().to_string()),
             host_name: Some("dev-linux".to_string()),
             host_credential: Some("okou_gw_secret_credential".to_string()),
         };

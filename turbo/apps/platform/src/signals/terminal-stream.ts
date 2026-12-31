@@ -120,7 +120,7 @@ export function createTerminalStream(
   const connect$ = command(
     async (
       { get, set },
-      connectionId: string,
+      deviceId: string,
       passive: boolean,
       parent: AbortSignal,
     ) => {
@@ -146,7 +146,7 @@ export function createTerminalStream(
         if (target === "agent" || location === "sidebar") {
           const devices = await get(remoteDeviceDirectory$);
           signal.throwIfAborted();
-          if (!terminalDevice(devices, connectionId)[target]) {
+          if (!terminalDevice(devices, deviceId)[target]) {
             phase = "denied";
             return;
           }
@@ -163,7 +163,7 @@ export function createTerminalStream(
         }
         const response = await set(
           openBrowserStream$,
-          connectionId,
+          deviceId,
           target,
           signal,
         );
@@ -197,7 +197,7 @@ export function createTerminalStream(
         if (location === "standalone") {
           await Promise.all([
             reader,
-            set(standaloneResources.start$, connectionId, owner),
+            set(standaloneResources.start$, deviceId, owner),
           ]);
         } else {
           await reader;

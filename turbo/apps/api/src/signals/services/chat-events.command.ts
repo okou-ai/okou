@@ -2611,14 +2611,14 @@ const publishPreparedNormalSend$ = command(
     const { createdAt, syncThroughSeqId, enqueueCommit, publishedLease } =
       committed;
     const destination = args.firstInputDestination;
-    if (destination?.kind === "new_project" && destination.connectionId) {
+    if (destination?.kind === "new_project" && destination.deviceId) {
       requestIO().hint(
         set(
           notifyComputerUseHostWorkspacesChanged$,
           {
             orgId: args.orgId,
             userId: args.userId,
-            connectionId: destination.connectionId,
+            deviceId: destination.deviceId,
           },
           signal,
         ),

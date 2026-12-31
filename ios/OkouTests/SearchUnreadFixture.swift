@@ -81,6 +81,8 @@ final class SearchUnreadFixture: Sendable {
       if let empty = try emptySearchResources(request) { return empty }
       let path = request.url?.path ?? ""
       switch (request.httpMethod, path) {
+      case ("GET", "/api/connector-sync"):
+        return try emptyConnectorSync(request)
       case ("GET", "/api/feature-switches/enabled"):
         return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case ("GET", "/api/chat/search"):

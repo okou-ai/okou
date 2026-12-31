@@ -17,6 +17,44 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1080.0](https://github.com/okou-ai/okou/compare/core-v8.1079.2...core-v8.1080.0) (2026-12-31)
+
+
+### Features
+
+* review batch drive uploads in a chat card ([#61759](https://github.com/okou-ai/okou/issues/61759)) ([ab2eb95](https://github.com/okou-ai/okou/commit/ab2eb958d5c7852b996990d5468f13384c4910d2))
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.2.0
+
+## [8.1079.2](https://github.com/okou-ai/okou/compare/core-v8.1079.1...core-v8.1079.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* close the retired device approval path and remove stale approval clients ([#61795](https://github.com/okou-ai/okou/issues/61795)) ([32ca78b](https://github.com/okou-ai/okou/commit/32ca78b87265bb639538d14666381d52c758339c))
+
+
+### Refactoring
+
+* retire the built-in connector sync feature switch ([#61811](https://github.com/okou-ai/okou/issues/61811)) ([8d694bb](https://github.com/okou-ai/okou/commit/8d694bb63d65a36580516d3064a6f910cebabd1d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.1.0
+
 ## [8.1079.1](https://github.com/okou-ai/okou/compare/core-v8.1079.0...core-v8.1079.1) (2026-12-31)
 
 

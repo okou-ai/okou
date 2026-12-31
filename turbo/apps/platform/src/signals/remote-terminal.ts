@@ -329,12 +329,12 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
     sync$: command(
       (
         { get, set },
-        connectionId: string,
+        deviceId: string,
         signal: AbortSignal,
         passive?: boolean,
       ) => {
         if (!get(connection.opened$)) {
-          set(connection.open$, connectionId, signal, passive);
+          set(connection.open$, deviceId, signal, passive);
           return;
         }
         const view = get(view$);

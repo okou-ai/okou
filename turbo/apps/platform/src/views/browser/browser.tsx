@@ -887,6 +887,7 @@ function BrowserNavigation({
     <div
       className={cn(
         "relative flex shrink-0 items-center gap-1 border-b border-divider py-1.5",
+        "group-has-[[data-panel-tab-row]]/panel-frame:-order-1 group-has-[[data-panel-tab-row]]/panel-frame:h-(--panel-header-height) group-has-[[data-panel-tab-row]]/panel-frame:grow-999 group-has-[[data-panel-tab-row]]/panel-frame:basis-64 group-has-[[data-panel-tab-row]]/panel-frame:py-0",
         TOOLBAR_INSET,
       )}
     >
@@ -1167,7 +1168,10 @@ function BrowserTabs({
       render={<div />}
       ref={toolbarRef}
       data-browser-toolbar
-      className={cn("h-(--panel-header-height) gap-1 py-0", TOOLBAR_INSET)}
+      className={cn(
+        "h-(--panel-header-height) gap-1 py-0 group-has-[[data-panel-tab-row]]/panel-frame:grow group-has-[[data-panel-tab-row]]/panel-frame:basis-56 group-has-[[data-panel-tab-row]]/panel-frame:border-divider",
+        TOOLBAR_INSET,
+      )}
     >
       <div
         data-browser-tab-budget
@@ -1676,22 +1680,26 @@ export function Browser({
         return $.browserViewer.browser;
       })}
     >
-      <BrowserTabs
-        signals={signals}
-        actions={actions}
-        selecting={selectOperation.state === "loading"}
-        creating={createOperation.state === "loading"}
-        onSelect={(tabId) => {
-          return selectTab(tabId, viewSignal);
-        }}
-        onCreate={() => {
-          return createTab(viewSignal);
-        }}
-      />
-      <BrowserNavigation
-        signals={signals}
-        settingsDisabled={placeholder !== undefined}
-      />
+      {/* Under the panel's own tab row, web pages share the address row. They
+          wrap above it again when the panel is too narrow for both. */}
+      <div className="contents group-has-[[data-panel-tab-row]]/panel-frame:flex group-has-[[data-panel-tab-row]]/panel-frame:shrink-0 group-has-[[data-panel-tab-row]]/panel-frame:flex-wrap-reverse">
+        <BrowserTabs
+          signals={signals}
+          actions={actions}
+          selecting={selectOperation.state === "loading"}
+          creating={createOperation.state === "loading"}
+          onSelect={(tabId) => {
+            return selectTab(tabId, viewSignal);
+          }}
+          onCreate={() => {
+            return createTab(viewSignal);
+          }}
+        />
+        <BrowserNavigation
+          signals={signals}
+          settingsDisabled={placeholder !== undefined}
+        />
+      </div>
       <BrowserContent
         signals={signals}
         selectedTabId={selectedTabId}

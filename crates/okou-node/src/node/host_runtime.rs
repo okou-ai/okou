@@ -50,7 +50,7 @@ pub(crate) trait Host {
     fn endpoint_error(&self) -> Self::Error;
     async fn drain(&self);
     // A Run can withdraw by endpoint even if the register response was lost.
-    // A device needs the connection ID returned by a successful registration.
+    // A device needs the device ID returned by a successful registration.
     // Withdrawal can be the first response to report a lost registration.
     async fn unregister(&self, grant: Option<&Self::Grant>, failure: Option<&mut Self::Error>);
 }

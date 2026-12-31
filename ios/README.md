@@ -54,10 +54,9 @@ while text selection is enabled. The renderer supports Markdown headings, lists,
 quotes, tables, links, images, and code blocks, with text selection, code copying, and
 horizontal overflow for wide tables and code. Ably notifications trigger fresh API reads.
 While a visible chat runs, its `run-output` channel streams text (Pi runs emit it) until
-the durable event with the same id replaces it. The composer offers recoverable voice
-input (a glass bar above the composer with a live waveform; a recording is kept with its
-draft until it is used or discarded) through the web's voice-io APIs, and camera and
-document-scan attachments where the device supports them. The native composer Connector
+the durable event with the same id replaces it. The composer shows a live waveform
+and keeps voice recordings with the draft until sent or discarded. It supports camera
+and document-scan attachments where the device supports them. The native composer Connector
 sheet supports service access, conversation account choices, permission grants, a
 Manus-style catalog (category chips, cards that connect with "+", connector detail
 pages), connection, and Cloud Browser. Open Computers from Settings → Connections

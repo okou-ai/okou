@@ -112,14 +112,14 @@ describe("local-folder projects, skills sync, and local connections", () => {
           id: projectId,
           eventId: projectId,
           name: "epoch-lab",
-          connectionId: registered.body.hostId,
+          deviceId: registered.body.hostId,
           path: "/Users/ethan/dev/epoch-lab",
         },
       }),
       [201],
     );
     expect(created.body.name).toBe("epoch-lab");
-    expect(created.body.connectionId).toBe(registered.body.hostId);
+    expect(created.body.deviceId).toBe(registered.body.hostId);
     expect(created.body.path).toBe("/Users/ethan/dev/epoch-lab");
 
     const secondId = operationId();
@@ -130,7 +130,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
           id: secondId,
           eventId: secondId,
           name: "Epoch Lab Release",
-          connectionId: registered.body.hostId,
+          deviceId: registered.body.hostId,
           path: "/Users/ethan/dev/epoch-lab",
         },
       }),
@@ -272,7 +272,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
       },
     ]);
 
-    // Rename preserves immutable connectionId and path across event replay.
+    // Rename preserves immutable deviceId and path across event replay.
     const renamed = await accept(
       projectsApi.update({
         headers,
@@ -281,7 +281,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
       }),
       [200],
     );
-    expect(renamed.body.connectionId).toBe(registered.body.hostId);
+    expect(renamed.body.deviceId).toBe(registered.body.hostId);
     expect(renamed.body.path).toBe("/Users/ethan/dev/epoch-lab");
 
     const events = await accept(
@@ -293,11 +293,11 @@ describe("local-folder projects, skills sync, and local connections", () => {
     expect(replayed[1]).toMatchObject({
       id: secondId,
       name: "Epoch Lab Release",
-      connectionId: registered.body.hostId,
+      deviceId: registered.body.hostId,
       path: "/Users/ethan/dev/epoch-lab",
     });
     expect(replayed[0]?.name).toBe("Epoch Lab Renamed");
-    expect(replayed[0]?.connectionId).toBe(registered.body.hostId);
+    expect(replayed[0]?.deviceId).toBe(registered.body.hostId);
     expect(replayed[0]?.path).toBe("/Users/ethan/dev/epoch-lab");
 
     await accept(
@@ -345,7 +345,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
           id: projectId,
           eventId: projectId,
           name: "Okou Monorepo",
-          connectionId: registered.body.hostId,
+          deviceId: registered.body.hostId,
           path: "/Users/ethan/dev/okou",
         },
       }),

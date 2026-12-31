@@ -12,7 +12,7 @@ final class MailDraftBatchLinkStore {
     var isActive = false
   }
 
-  let action: ChatMailDraftBatchAction
+  let batchID: String
   let stateStore: CCState.Store
   let presentation: Computed<Presentation>
   private let active = CCState.State(false)
@@ -29,10 +29,10 @@ final class MailDraftBatchLinkStore {
   var isActive: Bool { value(of: active) }
 
   init(
-    action: ChatMailDraftBatchAction, client: APIClient, graph: CCState.Store,
+    batchID: String, client: APIClient, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void
   ) {
-    self.action = action
+    self.batchID = batchID
     self.client = client
     stateStore = graph
     self.didFail = didFail
@@ -52,7 +52,7 @@ final class MailDraftBatchLinkStore {
       _ = try get(revision)
       let signal = options.signal
       let client = client
-      let id = action.batchID
+      let id = batchID
       let task = Task<ChatMailDraftBatch?, Error> { @MainActor [weak self] in
         do {
           try Task.checkCancellation()
@@ -137,7 +137,7 @@ final class MailDraftBatchStore {
     }
   }
 
-  let action: ChatMailDraftBatchAction
+  let batchID: String
   let title: String
   let cards: [MailDraftCardStore]
   let stateStore: CCState.Store
@@ -166,19 +166,18 @@ final class MailDraftBatchStore {
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
-  var isReviewLoading: Bool { snapshot(reviewLoadingValue) }
   var lastResult: MailDraftBatchResult? { snapshot(resultValue) }
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
-    action: ChatMailDraftBatchAction, title: String, cards: [MailDraftCardStore],
+    batchID: String, title: String, cards: [MailDraftCardStore],
     client: APIClient, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
     didBeginOperation: @escaping @MainActor (MailDraftBatchStore) -> Void,
     didEndOperation: @escaping @MainActor () -> Void,
     didChangeBatch: @escaping @MainActor () -> Void = {}
   ) {
-    self.action = action
+    self.batchID = batchID
     self.title = title
     self.cards = cards
     self.client = client
@@ -235,7 +234,7 @@ final class MailDraftBatchStore {
     reviewStreamID = streamID
     setReviewLoading(true)
     let delivered = Mutex(Set<String>())
-    let batchID = action.batchID
+    let batchID = self.batchID
     let task = Task { @MainActor [weak self] in
       guard let self else { return }
       defer {
@@ -295,7 +294,7 @@ final class MailDraftBatchStore {
       let card = cardByID[id.lowercased()]
     else { return }
     setResult(nil)
-    await card.discard(reviewed: reviewed, batchID: action.batchID) { [weak self] in
+    await card.discard(reviewed: reviewed, batchID: batchID) { [weak self] in
       guard let self else { return false }
       return active && !closed
     }
@@ -478,7 +477,7 @@ extension MailDraftBatchStore {
 
   func dismissReview() {
     if reviewState == .running { reviewState = .dismissed }
-    for card in cards { card.dismissGmailReview(batchID: action.batchID) }
+    for card in cards { card.dismissGmailReview(batchID: batchID) }
   }
 
   private func startReviewedBatch(_ targets: [MailSendTarget]) async {
@@ -524,7 +523,7 @@ extension MailDraftBatchStore {
       let sent = card.sentCount
       var rateLimited = false
       await card.send(
-        reviewed: target, batchID: action.batchID,
+        reviewed: target, batchID: batchID,
         onFailure: { error in
           let failure = MailDraftMutationFailure(
             error: error, sending: true, reviewedGmail: target.summary.provider == "gmail")

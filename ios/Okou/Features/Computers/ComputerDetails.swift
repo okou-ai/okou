@@ -63,7 +63,7 @@ struct ComputerDetails: View {
       if !checking, computer.reachable, computer.supportsResources,
         let connection = computer.connection
       {
-        ComputerOverview(resources: resources, deviceID: computer.id, connectionID: connection.id)
+        ComputerOverview(resources: resources, deviceID: computer.id)
           .id(connection.id)
       }
       if !checking, let hint = help(computer) {

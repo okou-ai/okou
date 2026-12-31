@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authenticated_web_loading">Caricamento pagina…</string>
+    <string name="authenticated_web_load_failed">Impossibile caricare la pagina</string>
+</resources>

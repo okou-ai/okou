@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "关闭标签页",
+    "closeOtherTabs": "关闭其他标签页",
     "homeTab": "首页",
     "mainTabs": "主内容区标签页",
     "panelStart": {
@@ -105,6 +106,7 @@
         "blurComposer": "退出输入框",
         "changeIcon": "更换图标",
         "clearIcon": "清除图标",
+        "closePanelTab": "关闭当前面板标签页",
         "collapseProject": "收起项目",
         "expandProject": "展开项目",
         "newChat": "新建聊天",
@@ -338,9 +340,19 @@
       "video": "视频"
     },
     "googleDrive": {
+      "batchCheck": "请在 Drive 中核对",
+      "batchCount_one": "{{count}} 个文件",
+      "batchCount_other": "{{count}} 个文件",
+      "batchNotice": "将使用此 Google 账号把原文件上传到上面的文件夹。确认后可关闭页面。如果 Google 需要授权，回到这张卡片即可继续。",
+      "batchProgress": "已上传 {{done}} / {{total}} 个文件",
+      "batchQueued": "等待上传",
+      "batchReview": "需要 Google 授权",
+      "batchStopped": "上传已停止。再次发起请求前，请先在 Google 云端硬盘中检查目标文件夹。",
+      "batchUploading": "正在上传",
       "connect": "连接 Google Drive",
       "conversionUnconfirmed": "无法确认 Google 转换结果，请检查云端硬盘后再重试。",
       "largeFileAccess": "上传此大文件需要单独连接 Google Drive。请使用上方的 Google 账号。",
+      "myDrive": "我的云端硬盘",
       "openDocs": "在 Google 文档中打开",
       "openDrive": "在 Google Drive 中打开",
       "openSheets": "在 Google 表格中打开",
@@ -354,6 +366,7 @@
       "upload": "上传到 Google Drive",
       "uploadDocs": "上传到 Google 文档",
       "uploadSheets": "上传到 Google 表格",
+      "uploadTo": "上传至",
       "viewIt": "查看文件"
     },
     "jsonPreview": {
@@ -1396,6 +1409,7 @@
       "changed": "可选项已更新，请重新核对。",
       "checkStatus": "查看状态",
       "completed": "已完成",
+      "connectAndAllow": "连接并允许",
       "deferred": "没有申请文件。可重新打开此链接。",
       "denied": "已拒绝",
       "deny": "拒绝",
@@ -3483,7 +3497,6 @@
     "noneShared": "还没有人分享设备给你",
     "okou": "Okou 云电脑",
     "one": "每个运行中的任务需要一台 Okou 云电脑。已结束的任务不计入上限。",
-    "other": "其他人",
     "others": "其他成员",
     "plan": "最多可同时使用 {{slots}} 台 Okou 云电脑",
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
@@ -6101,6 +6114,7 @@
         "personal": "个人",
         "workspace": "工作区"
       },
+      "search": "搜索设置",
       "sectionNavigation": "设置栏目",
       "sections": {
         "billing": {
@@ -6444,7 +6458,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "让明亮而克制的配色贯穿界面的每一层。",
+          "description": "同时用于界面和网页终端。",
           "options": {
             "berryBlush": "莓果粉",
             "blueHorizon": "蓝色地平线",
@@ -6457,7 +6471,6 @@
           },
           "title": "配色主题"
         },
-        "description": "选择界面的外观。",
         "sectionTitle": "外观",
         "theme": {
           "dark": "深色",
@@ -6565,6 +6578,7 @@
         "preparing": "正在准备每小时建议，你可以随时关闭。",
         "title": "建议"
       },
+      "regionTitle": "语言和时间",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "按⌘/Ctrl+Enter 发送，按 Enter 换行",
@@ -6573,10 +6587,8 @@
         "title": "发送消息的按键"
       },
       "timezone": {
-        "description": "用于界面显示时间和自动化运行时间。",
         "rowDescription": "Okou 运行时使用这个时区。",
         "rowTitle": "时区",
-        "sectionTitle": "时区",
         "zones": {
           "alaska": "阿拉斯加时间（AKT）",
           "auckland": "新西兰时间（NZST）",
@@ -7024,7 +7036,6 @@
       "myUsage": "我的用量",
       "teamLoadError": "无法加载团队用量。",
       "teamUsage": "团队用量",
-      "thread": "对话",
       "unavailableThread": "对话不可用",
       "untitled": "（未命名）"
     },

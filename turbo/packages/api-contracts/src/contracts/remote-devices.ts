@@ -38,6 +38,7 @@ const serviceChange = discriminatedUnion("action", [
   }).strict(),
   object({ service: accessTarget, action: literal("deny") }).strict(),
   object({ service: accessTarget, action: literal("ask") }).strict(),
+  // iOS 325 still sends this shape. Only settings may reach the grant writer.
   object({
     service: accessTarget,
     action: literal("approve"),
@@ -46,7 +47,10 @@ const serviceChange = discriminatedUnion("action", [
   }).strict(),
 ]);
 export type RemoteServicePolicy = Infer<typeof servicePolicy>;
-export type RemoteServiceChange = Infer<typeof serviceChange>;
+export type RemoteServiceChange = Exclude<
+  Infer<typeof serviceChange>,
+  { action: "approve" }
+>;
 
 const access = discriminatedUnion("mode", [
   object({ mode: literal("denied") }),

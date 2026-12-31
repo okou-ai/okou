@@ -23,7 +23,7 @@ public struct ComputerDirectory: Sendable {
 
   public func status(of computer: RemoteComputer) -> Filter {
     if computer.shared { return .shared }
-    let id = computer.connection.id
+    let id = computer.id
     guard let state = presence[id], state.id == id else { return .unknown }
     switch state.status {
     case .online: return .online

@@ -95,7 +95,7 @@ describe("node tunnel routes", () => {
       return nodeTunnelApi.connectV3({
         headers,
         query: { service: "control", renewEndpoint },
-        body: { connectionId: hostId, services: ["svc:chrome-profiles"] },
+        body: { deviceId: hostId, services: ["svc:chrome-profiles"] },
       });
     };
     const toggle = async (enabled: boolean) => {
@@ -104,12 +104,26 @@ describe("node tunnel routes", () => {
       });
     };
     await accept(connect(), [409]);
+    const request = setupRawAppRequest({ context, routes: nodeTunnelRoutes });
+    const legacy = (other?: string) => {
+      return request("/api/node-tunnel/v3/connect?service=control", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          connectionId: hostId,
+          deviceId: other,
+          services: ["svc:chrome-profiles"],
+        }),
+      });
+    };
+    expect((await legacy()).status).toBe(409);
+    expect((await legacy(randomUUID())).status).toBe(400);
     await toggle(true);
     await accept(
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId: hostId, services: ["svc:chrome"] },
+        body: { deviceId: hostId, services: ["svc:chrome"] },
       }),
       [403],
     );
@@ -149,7 +163,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: hostId,
+          deviceId: hostId,
           services: ["svc:chrome-profiles", "svc:fs"],
         },
       }),
@@ -161,7 +175,7 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId: hostId, services: ["svc:fs"] },
+        body: { deviceId: hostId, services: ["svc:fs"] },
       }),
       [200],
     );
@@ -189,7 +203,7 @@ describe("node tunnel routes", () => {
       supportedCapabilities: serviceCapabilities(),
     });
     const requestAccess = async <Status extends 200 | 404 | 409>(
-      connectionId: string,
+      deviceId: string,
       status: Status,
     ) => {
       createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
@@ -197,7 +211,7 @@ describe("node tunnel routes", () => {
         nodeTunnelApi.connectV3({
           headers,
           query: { service: "control" },
-          body: { connectionId, services: ["svc:fs"] },
+          body: { deviceId, services: ["svc:fs"] },
         }),
         [status],
       );
@@ -282,7 +296,7 @@ describe("node tunnel routes", () => {
       items: [{ clientId: owner.userId }],
     });
     const installationId = randomUUID();
-    const { hostId: connectionId } = await createComputerUseBddApi(
+    const { hostId: deviceId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
       installationId,
@@ -290,11 +304,11 @@ describe("node tunnel routes", () => {
       supportedCapabilities: serviceCapabilities("node.screen.v2"),
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const params = { deviceId: connectionId };
+    const params = { deviceId };
     const policies = async () => {
       const result = await accept(remoteDevicesApi.list({ headers }), [200]);
       return result.body.devices.find((d) => {
-        return d.id === connectionId;
+        return d.id === deviceId;
       });
     };
     await expect(policies()).resolves.toMatchObject({
@@ -322,7 +336,7 @@ describe("node tunnel routes", () => {
       return nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId, services: ["svc:meta", "svc:fs"] },
+        body: { deviceId, services: ["svc:meta", "svc:fs"] },
       });
     };
     await accept(
@@ -474,7 +488,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: remote.hostId,
+          deviceId: remote.hostId,
           services: ["svc:meta", "svc:fs", "svc:resources"],
           bridge,
         },
@@ -521,7 +535,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: hostId,
+          deviceId: hostId,
           services: ["svc:meta"],
           bridge: { hostId, challenge, nonce, signature },
         },
@@ -563,7 +577,7 @@ describe("node tunnel routes", () => {
       const result = await accept(
         nodeTunnelApi.authorizeStream({
           headers,
-          body: { connectionId: hostId, operation, sessionId },
+          body: { deviceId: hostId, operation, sessionId },
         }),
         [409],
       );
@@ -574,7 +588,7 @@ describe("node tunnel routes", () => {
       auditEventsContract,
     );
     const history = await accept(
-      audit.list({ headers, query: { connectionId: hostId } }),
+      audit.list({ headers, query: { deviceId: hostId } }),
       [200],
     );
     expect(history.body.events).toMatchObject([
@@ -621,10 +635,10 @@ describe("node tunnel routes", () => {
       expect(host?.supportsTerminal).toBeTruthy();
       expect(host?.supportsAgent).toBeTruthy();
       const sessionId = randomUUID();
-      const authorize = (connectionId: string) => {
+      const authorize = (deviceId: string) => {
         return nodeTunnelApi.authorizeStream({
           headers,
-          body: { connectionId, sessionId, operation: "agent" },
+          body: { deviceId, sessionId, operation: "agent" },
         });
       };
       await updateFeatureSwitchesForUser(context, owner, {
@@ -659,7 +673,7 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.authorizeStream({
         headers,
         body: {
-          connectionId: connection.hostId,
+          deviceId: connection.hostId,
           sessionId,
           operation: "terminal",
         },
@@ -717,7 +731,7 @@ describe("node tunnel routes", () => {
       supportedCapabilities: serviceCapabilities("node.terminal.v1"),
       irohTransport: makeIrohTransport(installationId).transport,
     });
-    const connectionId = connection.hostId;
+    const deviceId = connection.hostId;
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: owner.userId }],
     });
@@ -726,13 +740,13 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId, services: ["svc:meta", "svc:fs"] },
+        body: { deviceId, services: ["svc:meta", "svc:fs"] },
       }),
       [200],
     );
     const initial = await hosts.v3Access(connection);
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const params = { deviceId: connectionId };
+    const params = { deviceId };
     await accept(
       remoteDevicesApi.setServiceAccess({
         headers,
@@ -785,7 +799,7 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId: v3Host.hostId, services: ["svc:exec"] },
+        body: { deviceId: v3Host.hostId, services: ["svc:exec"] },
       }),
       [403],
     );
@@ -795,7 +809,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: v3Host.hostId,
+          deviceId: v3Host.hostId,
           services: ["svc:meta", "svc:fs"],
         },
       }),
@@ -994,7 +1008,7 @@ describe("node tunnel routes", () => {
           headers,
           query: { service: "control" },
           body: {
-            connectionId: healthyV3Host.hostId,
+            deviceId: healthyV3Host.hostId,
             services: ["svc:meta", "svc:fs"],
           },
         }),
@@ -1045,7 +1059,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: host.hostId,
+          deviceId: host.hostId,
           services: ["svc:meta"],
         },
       }),
@@ -1057,7 +1071,7 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:meta"] },
+        body: { deviceId: host.hostId, services: ["svc:meta"] },
       }),
       [409],
     );
@@ -1066,7 +1080,7 @@ describe("node tunnel routes", () => {
       return nodeTunnelApi.connectV3({
         headers,
         query: { service: "control", renewEndpoint },
-        body: { connectionId: host.hostId, services: ["svc:meta"] },
+        body: { deviceId: host.hostId, services: ["svc:meta"] },
       });
     };
     await accept(renew("ab".repeat(32)), [403]);
@@ -1147,7 +1161,7 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:meta"] },
+        body: { deviceId: host.hostId, services: ["svc:meta"] },
       }),
       [200],
     );
@@ -1223,7 +1237,7 @@ describe("node tunnel routes", () => {
         query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
         body: {
-          connectionId: unentitledHost.hostId,
+          deviceId: unentitledHost.hostId,
           services: ["svc:meta"],
         },
       }),
@@ -1324,7 +1338,7 @@ describe("node tunnel routes", () => {
           query: { service: "control" },
           extraHeaders: { "cf-ipcountry": country },
           body: {
-            connectionId: cnHost.hostId,
+            deviceId: cnHost.hostId,
             services: ["svc:meta", "svc:fs"],
           },
         }),
@@ -1343,7 +1357,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: overseasHost.hostId,
+          deviceId: overseasHost.hostId,
           services: ["svc:meta"],
         },
       }),
@@ -1384,7 +1398,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
-        body: { connectionId: cnHost.hostId, services: ["svc:meta"] },
+        body: { deviceId: cnHost.hostId, services: ["svc:meta"] },
       }),
       [200],
     );
@@ -1423,7 +1437,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: host.hostId,
+          deviceId: host.hostId,
           services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
         },
       }),
@@ -1438,7 +1452,7 @@ describe("node tunnel routes", () => {
         headers,
         query: { service: "control" },
         body: {
-          connectionId: host.hostId,
+          deviceId: host.hostId,
           services: ["svc:local-agent"],
         },
       }),

@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.58.5](https://github.com/okou-ai/okou/compare/okou-node-v1.58.4...okou-node-v1.58.5) (2026-12-31)
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+* **okou-node:** give each local agent viewer its own core attachment ([#61858](https://github.com/okou-ai/okou/issues/61858)) ([0f2db25](https://github.com/okou-ai/okou/commit/0f2db25663df1523a4423aa9501d071f109e4e86))
+
+## [1.58.4](https://github.com/okou-ai/okou/compare/okou-node-v1.58.3...okou-node-v1.58.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** allow concurrent input to local agent sessions ([#61806](https://github.com/okou-ai/okou/issues/61806)) ([e31083d](https://github.com/okou-ai/okou/commit/e31083d891a88897d69ab2605bda97426f47cd7f))
+
 ## [1.58.3](https://github.com/okou-ai/okou/compare/okou-node-v1.58.2...okou-node-v1.58.3) (2026-12-31)
 
 

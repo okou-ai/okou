@@ -1,4 +1,4 @@
-//! Persistent PTYs belong to this node, never to a transport or a chat.
+//! Persistent shells belong to this node. Each Local Agent view owns its attachment.
 //! The screen, subscription point and input owner change under one lock.
 pub(super) mod agent;
 
@@ -36,7 +36,6 @@ const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_millis(200);
 
 pub(super) struct Hub {
-    agents: agent::Agents,
     sessions: Arc<Mutex<BTreeMap<Uuid, Session>>>,
     changes: watch::Sender<()>,
     updates: Arc<super::context::UpdateWindow>,
@@ -191,14 +190,14 @@ fn spawn_pty(
     mut cmd: std::process::Command,
     cols: NonZeroU16,
     rows: NonZeroU16,
-) -> io::Result<(Arc<AsyncFd<File>>, ManagedProcessGroup)> {
+) -> io::Result<(AsyncFd<File>, ManagedProcessGroup)> {
     let pair = openpty(Some(&dimensions(cols, rows)), None)?;
     for fd in [&pair.master, &pair.slave] {
         fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
     }
     fcntl(&pair.master, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
     // SAFETY: AsyncFd exclusively owns this File and its stable descriptor.
-    let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
+    let master = unsafe { AsyncFd::register(File::from(pair.master))? };
     let slave = File::from(pair.slave);
     cmd.env("TERM", "xterm-256color")
         .stdin(Stdio::from(slave.try_clone()?))
@@ -212,7 +211,13 @@ fn spawn_pty(
     Ok((master, group))
 }
 
-fn resize_pty(master: &AsyncFd<File>, cols: NonZeroU16, rows: NonZeroU16) -> io::Result<()> {
+fn resize_pty(
+    master: &AsyncFd<File>,
+    cols: u16,
+    rows: u16,
+) -> io::Result<(NonZeroU16, NonZeroU16)> {
+    let cols = NonZeroU16::new(cols.clamp(2, 400)).ok_or(io::ErrorKind::InvalidInput)?;
+    let rows = NonZeroU16::new(rows.clamp(2, 160)).ok_or(io::ErrorKind::InvalidInput)?;
     // SAFETY: master stays open and dimensions lives through the ioctl.
     if unsafe {
         libc::ioctl(
@@ -224,7 +229,7 @@ fn resize_pty(master: &AsyncFd<File>, cols: NonZeroU16, rows: NonZeroU16) -> io:
     {
         return Err(io::Error::last_os_error());
     }
-    Ok(())
+    Ok((cols, rows))
 }
 
 impl Session {
@@ -254,35 +259,10 @@ impl Session {
         } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
-        Self::spawn(
-            cmd,
-            controller,
-            changes.clone(),
-            Some(activity),
-            move || {
-                if let Some(sessions) = sessions.upgrade()
-                    && sessions
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .remove(&id)
-                        .is_some()
-                {
-                    changes.send_replace(());
-                }
-            },
-        )
-    }
-
-    fn spawn(
-        cmd: std::process::Command,
-        controller: Uuid,
-        changes: watch::Sender<()>,
-        activity: Option<super::context::Activity>,
-        on_exit: impl FnOnce() + Send + 'static,
-    ) -> io::Result<Self> {
         let cols = vt100::Parser::DEFAULT_COLS;
         let rows = vt100::Parser::DEFAULT_ROWS;
         let (master, mut group) = spawn_pty(cmd, cols, rows)?;
+        let master = Arc::new(master);
         let state = Arc::new(Mutex::new(Screen {
             parser: vt100::Parser::new_with_callbacks(
                 rows,
@@ -290,7 +270,7 @@ impl Session {
                 0,
                 Title {
                     text: String::new(),
-                    changes,
+                    changes: changes.clone(),
                 },
             ),
             controller,
@@ -326,7 +306,15 @@ impl Session {
                     }
                 }
             };
-            on_exit();
+            if let Some(sessions) = sessions.upgrade()
+                && sessions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id)
+                    .is_some()
+            {
+                changes.send_replace(());
+            }
             stop.cancel();
             if !exited {
                 let _ = group.terminate_with(ProcessSignal::Hup, KILL_GRACE).await;
@@ -361,15 +349,9 @@ impl Session {
         if screen.controller != viewer {
             return;
         }
-        let (Some(cols), Some(rows)) = (
-            NonZeroU16::new(cols.clamp(2, 400)),
-            NonZeroU16::new(rows.clamp(2, 160)),
-        ) else {
+        let Ok((cols, rows)) = resize_pty(&self.master, cols, rows) else {
             return;
         };
-        if resize_pty(&self.master, cols, rows).is_err() {
-            return;
-        }
         screen.parser.set_size(rows, cols);
         let _ = screen.events.send(Event::Size(cols.get(), rows.get()));
     }
@@ -442,7 +424,6 @@ impl Hub {
         directories: Arc<DirectoryBrowser>,
     ) -> Self {
         Self {
-            agents: agent::Agents::default(),
             sessions: Default::default(),
             changes: watch::channel(()).0,
             updates,

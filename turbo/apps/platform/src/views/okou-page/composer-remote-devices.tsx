@@ -61,7 +61,6 @@ export function NodeShortcut({
         onClick={() => {
           open(threadId, {
             deviceId: device.id,
-            connectionId: paired.id,
             type: "dashboard",
           });
         }}
@@ -103,7 +102,7 @@ export function NodeShortcut({
                   showTooltip
                   onClick={() => {
                     open(threadId, {
-                      connectionId: paired.id,
+                      deviceId: paired.id,
                       type: tab,
                     });
                   }}

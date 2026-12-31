@@ -371,7 +371,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 export type DirectoryResource =
-  | { type: "node"; deviceId: string; connectionId?: string }
+  | { type: "node"; deviceId: string }
   | {
       type: "artifact" | "sharedThread";
       artifactId: string;
@@ -384,11 +384,10 @@ export const openDirectoryResource$ = command(
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "node" && resource.connectionId) {
+    if (resource.type === "node") {
       if (
         get(desktopWorkspaceMode$) &&
-        get(panelSearchParams$).get("pnl_connectionId") ===
-          resource.connectionId
+        get(panelSearchParams$).get("pnl_deviceId") === resource.deviceId
       ) {
         set(expandWorkspacePanel$);
         return;

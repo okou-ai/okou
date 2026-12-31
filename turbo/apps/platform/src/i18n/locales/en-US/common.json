@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "Close tab",
+    "closeOtherTabs": "Close other tabs",
     "homeTab": "Home",
     "mainTabs": "Main tabs",
     "panelStart": {
@@ -105,6 +106,7 @@
         "blurComposer": "Blur composer",
         "changeIcon": "Change icon",
         "clearIcon": "Clear icon",
+        "closePanelTab": "Close current panel tab",
         "collapseProject": "Collapse Project",
         "expandProject": "Expand Project",
         "newChat": "New chat",
@@ -338,9 +340,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Check Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_other": "{{count}} files",
+      "batchNotice": "This Google account will upload the originals to the linked folder. You can close this page after confirming. Return here if Google needs your approval.",
+      "batchProgress": "Uploaded {{done}} of {{total}}",
+      "batchQueued": "Queued",
+      "batchReview": "Google needs your approval",
+      "batchStopped": "Upload stopped. Check the folder in Drive before starting a new request.",
+      "batchUploading": "Uploading",
       "connect": "Connect Google Drive",
       "conversionUnconfirmed": "Google conversion could not be confirmed. Check Drive before retrying.",
       "largeFileAccess": "This file needs a separate Google Drive connection. Use the same Google account to upload it.",
+      "myDrive": "My Drive",
       "openDocs": "Open in Google Docs",
       "openDrive": "Open in Google Drive",
       "openSheets": "Open in Google Sheets",
@@ -354,6 +366,7 @@
       "upload": "Upload to Google Drive",
       "uploadDocs": "Upload to Google Docs",
       "uploadSheets": "Upload to Google Sheets",
+      "uploadTo": "Upload to",
       "viewIt": "View it"
     },
     "jsonPreview": {
@@ -1396,6 +1409,7 @@
       "changed": "Options changed. Review before approving.",
       "checkStatus": "Check status",
       "completed": "Completed",
+      "connectAndAllow": "Connect and allow",
       "deferred": "No files requested. You can reopen this link.",
       "denied": "Denied",
       "deny": "Deny",
@@ -3498,7 +3512,6 @@
     "noneShared": "No devices shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
-    "other": "Others",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
@@ -6125,6 +6138,7 @@
         "personal": "Personal",
         "workspace": "Workspace"
       },
+      "search": "Search settings",
       "sectionNavigation": "Settings section",
       "sections": {
         "billing": {
@@ -6469,7 +6483,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Carry a bright, subtle palette across every interface layer.",
+          "description": "Used across the app and the web terminal.",
           "options": {
             "berryBlush": "Berry blush",
             "blueHorizon": "Blue horizon",
@@ -6482,7 +6496,6 @@
           },
           "title": "Color theme"
         },
-        "description": "Choose how the interface looks.",
         "sectionTitle": "Appearance",
         "theme": {
           "dark": "Dark",
@@ -6590,6 +6603,7 @@
         "preparing": "Preparing hourly suggestions. You can turn this off at any time.",
         "title": "Suggestions"
       },
+      "regionTitle": "Language and time",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Press ⌘/Ctrl+Enter to send, Enter for new line",
@@ -6598,10 +6612,8 @@
         "title": "Send message with"
       },
       "timezone": {
-        "description": "Times shown to you and used for automation runs.",
         "rowDescription": "Okou uses this time zone during runs.",
         "rowTitle": "Time zone",
-        "sectionTitle": "Time zone",
         "zones": {
           "alaska": "Alaska Time (AKT)",
           "auckland": "New Zealand Time (NZST)",
@@ -7050,7 +7062,6 @@
       "myUsage": "My usage",
       "teamLoadError": "Could not load team usage.",
       "teamUsage": "Team usage",
-      "thread": "Thread",
       "unavailableThread": "Unavailable thread",
       "untitled": "(untitled)"
     },

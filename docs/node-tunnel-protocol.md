@@ -72,7 +72,7 @@ or an abrupt disconnection still produces the generic close error. The
 browser's own handshake deadline and caller cancellation remain local.
 
 The resident node checks Host and Origin. It signs the newline-separated
-values `okou-loopback-v3`, local connection ID, browser challenge and fresh
+values `okou-loopback-v3`, local device ID, browser challenge and fresh
 node nonce with its registered iroh key. The existing connect request verifies
 the proof against the user's non-revoked host in the current organization.
 The browser waits for that nonce in the API response before sending credentials.
@@ -103,7 +103,7 @@ using `bufferedAmount`. These messages stay on the local machine.
 
 The host routes under `/api/node-tunnel/v3` serve both devices and Runs.
 A device sends its installation and runtime state to `register`. Its
-`connectionId` stays the same across restarts. For deployed clients, the
+`deviceId` stays the same across restarts. For deployed clients, the
 registration response and subsequent `state`, `realtime-token` and
 `unregister` requests carry that UUID as `hostId`. The device ticket's
 `aud` and the device's `welcome.nodeId` carry the same UUID.
@@ -122,10 +122,10 @@ credential.
 
 Registration returns a `v3Channel`. The host authenticates with the API to
 attach and publish presence. A standalone node uses
-`computer-use-node:<connectionId>:<endpointId>` and its connection ID as
+`computer-use-node:<deviceId>:<endpointId>` and its device ID as
 the Ably client ID. The server checks the owning account and organization
 before issuing credentials. For standalone nodes, both required identity fields
-in the v1 relay token contain `connection:<connectionId>`. Relay selection and
+in the v1 relay token contain `connection:<deviceId>`. Relay selection and
 scope checks still use the actual organization.
 
 Only a user session can list assigned workspace paths or sync personal and
@@ -193,7 +193,7 @@ Interactive streams require `streamGrants: true`. The host advertises this
 only for a `web` viewer with a versioned owner Control ticket allowing
 Terminal or Desktop. Native viewers also identify as `web`. CLI, agent and
 Sandbox sessions cannot use interactive streams. The browser sends
-`connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
+`deviceId`, `sessionId` and `operation` (`terminal` or `desktop`) to
 `POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
 user's access and organization reverification policy and audits the result.
 The private, no-store response contains an `id` and a signed `ticket`.
@@ -388,7 +388,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "version": 3,
   "endpointId": "<iroh endpoint ID>",
   "transportPath": "direct",
-  "nodeId": "<connection ID>",
+  "nodeId": "<device ID>",
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
@@ -490,7 +490,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | Field            | Meaning                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
 | `iss`            | Always `okou-api`                                                         |
-| `aud`            | Device connection ID or Sandbox Thread ID                                 |
+| `aud`            | Device ID or Sandbox Thread ID                                            |
 | `sub`            | Authorized subject, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
@@ -502,8 +502,8 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `access_version` | Control and Network counters and optional sharing member ID               |
 | `operations`     | Required operation allowlist for a device service                         |
 
-- For standalone devices, the access subject is `<connectionId>` for the
-  account that enrolled the device and `<connectionId>:member:<memberId>` for
+- For standalone devices, the access subject is `<deviceId>` for the
+  account that enrolled the device and `<deviceId>:member:<memberId>` for
   a shared member. Other targets use `<orgId>:<userId>`. Interactive stream
   grants use the same subject with the `:owner` suffix as their session.
 - The signing key is derived by the API with HKDF-SHA256 from
@@ -538,7 +538,7 @@ The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
 applies to existing grants once the device upgrades. The CLI listens only on
 `127.0.0.1`. For example, `okou remote pipe 8080 --remote-host printer.local
---remote-port 80 --connection-id <id> --reason "Preview printer status"`
+--remote-port 80 --device-id <id> --reason "Preview printer status"`
 asks the device to resolve `printer.local` and connect to port 80. The target
 uses an IPv4 address, a DNS name or a bracketed IPv6 address and a decimal
 port from 1 to 65535. Omitting the host keeps the original `127.0.0.1` target.
@@ -965,7 +965,7 @@ ownership.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
   `/files/search` endpoint. `workspace` is the workspace root path (absolute or
   `~` / `~/...`, expanded against the node's home directory; a chat thread
-  workspace is `{connectionId, path}`), so search works on nodes without a
+  workspace is `{deviceId, path}`), so search works on nodes without a
   workspace mapping. The only response fields are `items` (each with `path`
   and `kind`) and `truncated`. A limited result can be complete. The flag
   describes an incomplete scan and persists across queries on that index.
@@ -1346,7 +1346,7 @@ receipt. An interruption before the root is complete still fails the transfer.
 Record one host activity result for the operation.
 
 The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <remote>`
-or `okou remote __fs download <remote> <local>` with `--connection-id` and
+or `okou remote __fs download <remote> <local>` with `--device-id` and
 `--reason`. The file daemon requests only `svc:fs`.
 The local helper sends one newline-delimited
 `{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
@@ -1410,7 +1410,7 @@ Devices via `?since=`. A host is added on its first live session and
 removed on its last exit or revocation. Older hosts must upgrade to report
 this bit. Discovery never probes the whole device directory.
 
-The host shares its session monitor with the Agent service. The API can
+The Node starts one Core event stream for discovery and all viewers. The API can
 observe whether a computer has any live sessions and when that changes.
 Session names, folders, tools and per-session status travel inside the
 iroh Control connection. Registration ignores legacy tool advertisements.
@@ -1420,10 +1420,11 @@ computer using the same permissions and reverification as the Agent panel.
 It sends only `list`. Home, Devices, the sidebar and composer share the live
 rows in memory. Search is local. Hiding the page, leaving the account or
 losing the last session on a computer releases the corresponding streams.
-Opening a session uses a separate authorized stream on the same Control
-connection. It resolves the instance UUID from the panel's own list.
-The URL can correlate visits to the same instance but needs no session name
-or folder. Hosts without instance IDs still support the ordinary Agent panel.
+The dashboard and sidebar share a viewer selected by `pnl_deviceId` and
+`pnl_agentSession`. Selecting the same device and name keeps the current
+viewer. The selected name appears in the URL and in explicit chat mentions
+(`{type: "agent_session", deviceId, name}`). Folder paths stay on the device
+and in the encrypted catalog.
 
 #### Local Agent sessions
 
@@ -1451,26 +1452,30 @@ need to poll. Send `list` to check again after a manual installation.
 A final `agents` frame with `canInstall: true` allows a verified Web viewer
 to send `install` with an `agent` (`codex`, `claude` or `antigravity`).
 Older hosts omit this flag. CLI session access does not grant installation.
-The host runs one fixed installer at a time without a PTY or stdin.
+Independent streams may install concurrently. Each stream waits for its
+`installResult` before sending another request to install. The host runs
+the selected installer without a PTY or stdin.
 `installResult` contains `success` and the refreshed `agents` list.
 Disconnecting drops the running installer process group. The CLI handles
 authentication inside the session after the user starts it.
 
-A live session can include an immutable UUID in `instanceId`. For an exact
-selection, send it with `attach`. The host resolves the live instance and checks
-its UUID before opening or reusing an attachment. A stale reference cannot
-select a replacement session with the same name.
+A name identifies the current live session on a computer, including after
+a restart or name reuse. The host resolves the name to a local Core address
+on each attach. Addresses such as `t1` and `t1b` (the twentieth terminal)
+are reserved and remain local to the host.
 
-Send `start` (agent, name, cwd), `attach` (name, optional instanceId), or `resume` (name) to open a
-viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
-name, cols and rows, followed by the visible grid and live terminal output.
-Viewers on one Node share an attachment to the same instance. Other Nodes
-and local CLI clients can attach and type at the same time. Use the current
-viewer id for `input` and `resize`. Each Node discards stale ids and queues
-accepted inputs in arrival order. Keystrokes from different viewers can
-interleave. Resizes apply to all viewers. Output and sizes use the terminal
-encoding. Disconnecting the last viewer on a Node closes that attachment
-and leaves the agent running. Only `stop` (name) requests termination.
+Send `start` (agent, name, cwd), `attach` (name), or
+`resume` (name) to open a viewer. Each authorized stream owns an independent
+Core attachment. A `snapshot` gives the fresh viewer id, name, cols, rows and
+initial byte count. On the Web the count is zero and Core paints the screen
+through live `output` frames. A CLI reader can consume the initial screen
+text by byte count and finish without waiting for live output.
+
+Use the current viewer id for `input` and `resize`. The Node discards stale
+ids and preserves input order within each stream. Keystrokes from different
+viewers can interleave. Core handles terminal resizing across attachments.
+Output and sizes use the terminal encoding. Disconnecting or detaching closes
+only that viewer's attachment. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
 issuing any further mutation. Never replay keystrokes on reconnect.
 

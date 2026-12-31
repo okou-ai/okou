@@ -19,6 +19,11 @@ fun rememberConversationContent(
                 output.messages.map { LiveBlock(it.id, it.runId, it.hasReplyBody()) }
             } else emptyList()
         }
+    if (blocks.isEmpty() && previews.isEmpty()) {
+        transcript?.savedConversation?.let {
+            return it.content
+        }
+    }
     val projection =
         remember(transcript, threadId, previews, hiddenQueueInputs, blocks) {
             val content =
@@ -81,12 +86,15 @@ fun rememberConversationTimeline(
 }
 
 @Composable
-fun rememberRunUsageAnchors(
+internal fun rememberRunUsageAnchors(
     visibleTimeline: List<ConversationTimelineRow>,
     terminatedRuns: Set<String>,
     shareSelectionActive: Boolean,
+    saved: SavedConversation?,
 ): Map<Any, String> {
     if (terminatedRuns.isEmpty() || shareSelectionActive) return emptyMap()
+    // A drag can hold the previous timeline while the transcript advances.
+    if (saved != null && visibleTimeline === saved.timeline) return saved.usageAnchors
     val rows = visibleTimeline.structuralTimeline()
     return remember(rows, terminatedRuns) { runUsageAnchors(rows, terminatedRuns) }
 }

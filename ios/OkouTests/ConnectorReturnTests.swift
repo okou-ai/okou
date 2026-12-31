@@ -87,6 +87,45 @@ final class ConnectorReturnTests: XCTestCase {
     }
   }
 
+  func testPermissionDescriptionsUseOnlyTheRequestedService() async throws {
+    let id = try XCTUnwrap(UUID(uuidString: API.threadID))
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+        query: ["details": "grouped"])
+      {
+        return .init(
+          body: """
+            {"actionId":"\(API.threadID)","schemaVersion":1,"status":"approved","continued":true,
+             "request":{"actionType":"connector.permission",
+               "arguments":{"items":[{"connectorSlug":"slack","permission":"files:read"}]}},
+             "dialog":{"title":"Permissions","description":"Review","details":[],"actions":[],
+               "groups":[{"type":"group","title":"github","previewCount":0,"items":[{"label":"files:read"}]}]}}
+            """)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-catalog/slack/permissions")
+      {
+        return .init(
+          body: """
+            {"permissions":{"connectorSlug":"slack","label":"Slack",
+             "permissions":[{"name":"files:read","description":"Read shared files."}],
+             "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}
+            """)
+      }
+      XCTFail("Task context must not select a catalog")
+      throw URLError(.unsupportedURL)
+    }
+    let api = ChatActionClient(client: http.client, id: id, threadID: storeThreadID)
+    let view = try await api.read()
+    let permission = try XCTUnwrap(view.permissions.first)
+    let catalog = try await api.permissionMetadata(for: view, slug: permission.slug)
+    XCTAssertEqual(catalog?.permissions.first?.name, permission.name)
+    XCTAssertEqual(catalog?.permissions.first?.description, "Read shared files.")
+    let other = try await api.permissionMetadata(for: view, slug: "github")
+    XCTAssertNil(other)
+  }
+
   func testConfirmationIconsReadOnlyTheAuthenticatedActionsTarget() async throws {
     let actionID = try XCTUnwrap(UUID(uuidString: API.threadID))
     let http = ChatHTTPFixture.api { request in

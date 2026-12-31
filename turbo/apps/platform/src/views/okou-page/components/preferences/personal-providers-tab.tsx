@@ -20,6 +20,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   Skeleton,
+  surfaceVariants,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -62,6 +63,7 @@ import {
 } from "../../../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
+import { SettingsGroupHeading } from "../settings/settings-list.tsx";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
@@ -87,20 +89,15 @@ export function PersonalProvidersTab() {
 function PersonalModelsHeading() {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1">
-        <h2 className="text-xl font-semibold tracking-tight text-foreground">
-          {t(($) => {
-            return $.settings.models.personal.autoTitle;
-          })}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.settings.models.personal.autoDescription;
-          })}
-        </p>
-      </div>
-    </div>
+    <SettingsGroupHeading
+      setting="model-accounts"
+      title={t(($) => {
+        return $.settings.models.personal.autoTitle;
+      })}
+      description={t(($) => {
+        return $.settings.models.personal.autoDescription;
+      })}
+    />
   );
 }
 
@@ -193,7 +190,7 @@ function OAuthAccountGroupsSection() {
     );
   }
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-3">
       <PersonalModelsHeading />
       <TooltipProvider delay={100}>
         <PersonalProviderAccountsTable
@@ -226,15 +223,18 @@ function AutoPersonalAccountsReadState({
 }) {
   const { t } = useTranslation();
   return (
-    <section className="flex flex-col gap-6">
+    <section className="flex flex-col gap-3">
       <PersonalModelsHeading />
       {failed ? (
-        <div className="flex flex-col items-start gap-4" role="alert">
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.settings.models.personal.loadError;
-            })}
-          </p>
+        <div
+          role="alert"
+          className={surfaceVariants({
+            className: "px-5 py-5 text-sm text-muted-foreground",
+          })}
+        >
+          {t(($) => {
+            return $.settings.models.personal.loadError;
+          })}
         </div>
       ) : (
         <div
@@ -242,10 +242,22 @@ function AutoPersonalAccountsReadState({
           aria-label={t(($) => {
             return $.settings.models.personal.loadingAccounts;
           })}
-          className="rounded-xl border border-surface-border bg-card p-4"
+          className="flex flex-col gap-3"
         >
-          <Skeleton className="h-4 w-32" />
-          <OAuthAccountTableRowSkeleton />
+          {SUBSCRIPTION_PROVIDERS.map((type) => {
+            return (
+              <div
+                key={type}
+                className={surfaceVariants({ className: "@container px-5" })}
+              >
+                <div className="flex min-h-12 items-center gap-3 pt-3 pb-1">
+                  <Skeleton className="size-5 shrink-0" />
+                  <Skeleton className="h-4 w-32" />
+                </div>
+                <OAuthAccountTableRowSkeleton />
+              </div>
+            );
+          })}
         </div>
       )}
     </section>
@@ -270,13 +282,13 @@ function ConnectPersonalAccountAction({
       type="button"
       variant="neutral"
       size="sm"
-      className="h-9 w-9 gap-2 rounded-lg px-0 @[25rem]:w-auto @[25rem]:px-3"
+      className="w-8 gap-1.5 px-0 @[25rem]:w-auto @[25rem]:px-3"
       disabled={isLoading || group.accounts.length >= 10}
       onClick={() => {
         onAdd(group.type);
       }}
     >
-      <Plus size={14} />
+      <Plus />
       <span className="sr-only @[25rem]:not-sr-only">
         {t(($) => {
           return $.settings.models.personal.connectAccount;
@@ -308,7 +320,7 @@ function PersonalProviderAccountsTable({
   readonly onReset: (account: ModelProviderResponse) => void;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {accountGroups.map((group) => {
         return (
           <PersonalProviderAccountTable
@@ -361,15 +373,15 @@ function PersonalProviderAccountTable({
 
   return (
     <section aria-labelledby={headingId} className="@container">
-      <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
+      <div className={surfaceVariants({ className: "px-5" })}>
         <div
           className={cn(
-            "flex flex-wrap items-center gap-2 px-3 py-2.5",
-            !empty && "border-b border-border/50",
+            "flex items-center gap-3",
+            empty ? "py-3.5" : "min-h-12 pt-3 pb-1",
           )}
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gray-50 dark:bg-gray-100 @max-3xs:hidden">
-            <ProviderIcon type={group.type} size={18} />
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            <ProviderIcon type={group.type} size={20} />
           </span>
           <div className="min-w-0 flex-1">
             <h4
@@ -379,7 +391,7 @@ function PersonalProviderAccountTable({
               {group.title}
             </h4>
             {globalResetAt && (
-              <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+              <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground">
                 <span>
                   {t(($) => {
                     return $.settings.models.personal.globalReset;
@@ -400,7 +412,7 @@ function PersonalProviderAccountTable({
               </p>
             )}
             {empty && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-[13px] text-muted-foreground">
                 {t(($) => {
                   return $.settings.models.personal.noAccounts;
                 })}
@@ -416,9 +428,9 @@ function PersonalProviderAccountTable({
           )}
         </div>
         {!empty && (
-          <div role="table" aria-labelledby={headingId}>
+          <div role="table" aria-labelledby={headingId} className="pb-1.5">
             {!isLoading && <AccountColumnHeaders />}
-            <div role="rowgroup" className="p-2 @max-3xs:px-0">
+            <div role="rowgroup">
               {isLoading ? (
                 <OAuthAccountTableRowSkeleton />
               ) : (
@@ -449,18 +461,19 @@ function PersonalProviderAccountTable({
   );
 }
 
+// The active mark sits in the same 20px slot as the provider's logo, so every
+// account name starts on the provider's own text line.
 const ACCOUNT_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
 const PERSONAL_ACCOUNT_ROW_CLASS = cn(
   ACCOUNT_GRID,
-  "relative rounded-lg py-3 after:pointer-events-none after:absolute after:bottom-0 after:left-9 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100",
+  "relative py-3 before:pointer-events-none before:absolute before:top-0 before:right-0 before:left-8 before:border-t before:border-t-divider",
 );
-const ACCOUNT_IDENTITY_CLASS =
-  "flex min-h-10 min-w-0 items-center gap-2.5 @max-3xs:gap-1";
+const ACCOUNT_IDENTITY_CLASS = "flex min-h-10 min-w-0 items-center gap-3";
 const ACCOUNT_DETAILS_CLASS =
-  "col-span-full grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-2 @max-2xs:grid-cols-[3.5rem_minmax(0,1fr)] @2xl:contents";
+  "col-span-full grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-2 pl-8 @max-2xs:grid-cols-[3.5rem_minmax(0,1fr)] @2xl:contents";
 const ACCOUNT_MENU_CLASS =
-  "col-start-2 row-start-1 flex min-h-10 items-center justify-end @2xl:col-start-5";
+  "col-start-2 row-start-1 -mr-2 flex min-h-10 items-center justify-end @2xl:col-start-5";
 
 function AccountColumnHeaders() {
   const { t } = useTranslation();
@@ -469,10 +482,10 @@ function AccountColumnHeaders() {
       role="row"
       className={cn(
         ACCOUNT_GRID,
-        "mx-2 pt-4 text-xs text-muted-foreground wrap-anywhere @max-2xl:hidden",
+        "h-8 text-xs text-muted-foreground wrap-anywhere @max-2xl:hidden",
       )}
     >
-      <span role="columnheader" className="pl-6.5">
+      <span role="columnheader" className="pl-8">
         {t(($) => {
           return $.settings.models.personal.columns.account;
         })}
@@ -727,7 +740,7 @@ function AccountUsageDetails({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="space-y-1 border-t border-border pt-2 empty:hidden">
+    <div className="space-y-1 border-t border-t-divider pt-2 empty:hidden">
       {account.globalResetAt && (
         <p className="text-xs text-muted-foreground">
           {t(($) => {
@@ -818,7 +831,7 @@ function OAuthAccountActivateButton({
             variant="quiet"
             size="icon-2xs"
             className={cn(
-              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-input transition-colors hover:border-foreground/40 hover:bg-input disabled:cursor-default disabled:opacity-100",
+              "mx-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-input transition-colors hover:border-foreground/40 hover:bg-input disabled:cursor-default disabled:opacity-100",
               isActive && "border-primary bg-primary hover:bg-primary",
             )}
             aria-label={accessibleLabel}
@@ -898,8 +911,8 @@ function OAuthAccountIdentity({
       ) : null}
       <div
         className={cn(
-          "flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground wrap-anywhere @3xs:[&_time]:before:mr-1 @3xs:[&_time]:before:content-['·']",
-          identity && "mt-1",
+          "flex min-w-0 flex-wrap items-center gap-1 text-[13px] text-muted-foreground wrap-anywhere @3xs:[&_time]:before:mr-1 @3xs:[&_time]:before:content-['·']",
+          identity && "mt-0.5",
         )}
       >
         <ConnectorEntryStatus
@@ -924,10 +937,12 @@ function OAuthAccountTableRowSkeleton() {
     <div
       role="row"
       data-testid="oauth-account-table-skeleton"
-      className={cn(PERSONAL_ACCOUNT_ROW_CLASS, "hover:bg-transparent")}
+      className={PERSONAL_ACCOUNT_ROW_CLASS}
     >
       <div role="cell" className={ACCOUNT_IDENTITY_CLASS}>
-        <Skeleton className="h-4 w-4 shrink-0 rounded-full" />
+        <span className="flex size-5 shrink-0 items-center justify-center">
+          <Skeleton className="size-4 rounded-full" />
+        </span>
         <div className="min-w-0">
           <Skeleton className="h-4 w-36 max-w-full rounded" />
           <Skeleton className="mt-1.5 h-3 w-20 max-w-full rounded" />
@@ -981,17 +996,17 @@ function OAuthAccountMenu({
       <DropdownMenuTrigger
         render={
           <Button
+            variant="quiet"
+            size="icon-sm"
             showTooltip
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:bg-state-hover hover:text-foreground"
+            className="shrink-0"
             aria-label={t(($) => {
               return $.settings.shared.moreOptions;
             })}
           />
         }
       >
-        <EllipsisVertical size={14} />
+        <EllipsisVertical />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         {menuItems.map((item) => {

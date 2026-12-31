@@ -5,7 +5,8 @@ import {
   pendingAgentHosts$,
   retryCatalog$,
 } from "../../signals/agent-catalog.ts";
-import { AgentIcon, Status } from "./remote-agent.tsx";
+import { AgentIcon } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -243,15 +244,13 @@ function useDeviceGrant(
   };
 }
 
-function useOpenDevice() {
+export function useOpenDevice() {
   const tabs = useLastResolved(directoryDeviceTabs$);
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
     open(
       resource,
-      resource.type === "node" && resource.connectionId
-        ? tabs?.get(resource.connectionId)
-        : undefined,
+      resource.type === "node" ? tabs?.get(resource.deviceId) : undefined,
     );
   };
 }
@@ -305,18 +304,12 @@ function DeviceRow({
       selected={
         !collapsed &&
         params.get("pnl_type") === "node" &&
-        (params.has("pnl_deviceId")
-          ? params.get("pnl_deviceId") === device.id
-          : device.connections.some((connection) => {
-              return connection.id === params.get("pnl_connectionId");
-            }))
+        params.get("pnl_deviceId") === device.id
       }
       onClick={() => {
         open({
           type: "node",
           deviceId: device.id,
-          connectionId:
-            device.connections.length === 1 ? paired?.id : undefined,
         });
       }}
     />
@@ -612,7 +605,7 @@ function AgentRows() {
               description={details}
               subtitle={
                 <span className="flex items-center gap-1.5">
-                  <Status session={row} />
+                  <AgentStatus session={row} />
                   <span className="truncate">{details}</span>
                 </span>
               }
@@ -620,8 +613,8 @@ function AgentRows() {
                 !collapsed &&
                 params.get("pnl_type") === "node" &&
                 params.get("pnl_tool") === "agent" &&
-                params.get("pnl_connectionId") === row.host &&
-                params.get("pnl_agentRef") === row.instanceId
+                params.get("pnl_deviceId") === row.deviceId &&
+                params.get("pnl_agentSession") === row.name
               }
               onClick={() => {
                 open(row);

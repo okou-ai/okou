@@ -136,7 +136,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     context.mocks.api(
       nodeTunnelContract.connectV3,
       ({ body, query, respond }) => {
-        if (body.connectionId !== options.nodeId) {
+        if (body.deviceId !== options.nodeId) {
           return respond(404, {
             error: {
               code: "NOT_FOUND",

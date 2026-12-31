@@ -234,11 +234,15 @@ writes per chat and schedules automatic retries. `:feature:chat-list` submits
 the writes and reconciles receipts with unread indicators.
 
 The workspace retains the confirmed checkpoint and projected timeline for the
-active conversation and up to three recent inactive conversations. A revisit
-can display that timeline before Room or network work. If a background sync
-changed the history, the reader reloads the committed rows. When opening a
-chat during its warm write, the reader also checks for the commit alongside
-the foreground request, so an offline refresh can still show the new rows.
+active conversation and up to three recent inactive conversations. For a
+transcript without live runs or pending inputs, the history dispatcher also
+prepares display turns, timeline rows and usage anchors. These references
+live with that transcript. Local previews and live output use the current
+inputs instead. A revisit can display retained rows before Room or network
+work. If a background sync changed the history, the reader reloads the
+committed rows. When opening a chat during its warm write, the reader also
+checks for the commit alongside the foreground request, so an offline
+refresh can still show the new rows.
 Each request uses the cursor of its own checkpoint. Cached display alone
 never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation
@@ -576,11 +580,11 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:action-cards` card tracking, follow-up receipts and approval sheets, `:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:chat-cache` confirmed storage, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:browser` browser sessions and input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device settings, `:feature:settings` workspace settings/preferences/instructions, `:feature:sign-in` native sign-in and registration, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:action-cards` card tracking, follow-up receipts and approval sheets, `:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:chat-cache` confirmed storage, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:core:workspace-cache` authorized snapshots, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:authenticated-web` signed-in web policy and rendering, `:feature:browser` browser sessions and input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device settings, `:feature:settings` workspace settings/preferences/instructions, `:feature:sign-in` native sign-in and registration, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:action-cards:testDebugUnitTest :core:api:test :core:api-artifacts:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:composer:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:conversation:testDebugUnitTest :feature:for-you:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:sign-in:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:action-cards:testDebugUnitTest :core:api:test :core:api-artifacts:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :core:workspace-cache:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:authenticated-web:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:composer:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:conversation:testDebugUnitTest :feature:for-you:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:sign-in:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -813,11 +817,11 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:artifacts`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, and
+  `:feature:*` module such as `:feature:artifacts`, `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, and
   `:feature:workflows`), with zero duplicate
   resource names across modules.
 - Every translatable string in `:core:action-cards`, `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
-  `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
+  `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
@@ -943,10 +947,10 @@ The `module-tests` job runs Spotless, `:checks:test`, `:core:action-cards:testDe
 `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
 `:core:chat:test`, `:core:chat-cache:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
-`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest` and `:core:ui:testDebugUnitTest`,
+`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest`, `:core:ui:testDebugUnitTest` and `:core:workspace-cache:testDebugUnitTest`,
 along with dependency discovery and the core test-count checks. The parallel `feature-tests` job
 runs across three balanced shards (`shard: [0, 1, 2]`, driven by `android/scripts/check.sh --ci-feature-tests --shard <index>`)
-covering `:feature:artifacts:testDebugUnitTest`,
+covering `:feature:artifacts:testDebugUnitTest`, `:feature:authenticated-web:testDebugUnitTest`,
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`,
 `:feature:composer:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
 `:feature:conversation:testDebugUnitTest`, `:feature:for-you:testDebugUnitTest`,
@@ -974,7 +978,7 @@ for case budgets, leaf `*Test.kt` isolation rules, and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/action-cards/build/test-results/testDebugUnitTest core/api-artifacts/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/chat-cache/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/composer/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/conversation/build/test-results/testDebugUnitTest feature/for-you/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/sign-in/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/action-cards/build/test-results/testDebugUnitTest core/api-artifacts/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/chat-cache/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest core/workspace-cache/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/authenticated-web/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/composer/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/conversation/build/test-results/testDebugUnitTest feature/for-you/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/sign-in/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -1105,11 +1109,18 @@ and any UI hierarchy and emulator diagnostics captured during the run.
 - `:core:chat-cache` implements the `:core:chat` cache contracts. It coordinates
   confirmed writes, file snapshots, removal and recovery for the shared store.
   `:core:database` owns the Room schema, migrations and KSP processing.
+- `:core:workspace-cache` reads and atomically replaces authorized file snapshots.
+  The chat cache lease binds each directory to its own file, authorization scope
+  and ownership check. All directory handles share the store's mutex across
+  lease changes. Callers supply the serializer.
 - `:core:chat` synchronizes and replays chat lists, projects and conversation
   history on the JVM. Cache hydration and live refresh share validated checkpoints.
   The list projection reconciles local edits, acknowledged writes and outgoing
   sends with replayed rows. The timeline derives chat origin and workflow IDs
   from confirmed events in server order before grouping events by run for display.
+- `:feature:authenticated-web` owns the [signed-in web surface](../docs/android/android-development.md#authenticated-in-app-webview).
+  Run `:feature:authenticated-web:testDebugUnitTest` for policy and rendering.
+  Activity, workspace authorization and routing tests run in `:app:testDebugUnitTest`.
 - `:feature:composer` owns draft sync, uploads, message delivery and recovery.
   Its canonical service uses the workspace's authorized API and signed transfer
   clients. The app caches previews after upload and refreshes lists after the
@@ -1118,6 +1129,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   and searches messages with the workspace API client. It supplies
   highlights in the readable excerpt and the original range for navigation.
   `:app` combines those hits with results from other features.
+  Conversation also owns chat approval reads, decisions and receipts for each
+  mounted action. The app supplies the workspace transport and identity check,
+  routes mail and connector reviews, and applies distribution policy.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download

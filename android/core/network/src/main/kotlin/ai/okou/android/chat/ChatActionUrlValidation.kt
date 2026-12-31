@@ -13,13 +13,6 @@ fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Boolean =
         isStrictUuid(authoritativeId) &&
         claimedId!!.lowercase(Locale.ROOT) == authoritativeId.lowercase(Locale.ROOT)
 
-fun isValidOptionalCallback(url: HttpUrl, authoritativeId: String): Boolean {
-    if ("callbackPrompt" !in url.queryParameterNames && "threadId" !in url.queryParameterNames) {
-        return true
-    }
-    return isValidRequiredCallback(url, authoritativeId)
-}
-
 fun isValidRequiredCallback(url: HttpUrl, authoritativeId: String): Boolean {
     val callbackPrompt = url.queryParameter("callbackPrompt")
     val threadId = url.queryParameter("threadId")

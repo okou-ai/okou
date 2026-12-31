@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 data class ProjectComputer(
-    val connectionId: String,
+    val deviceId: String,
     val name: String,
     val shared: Boolean,
     val offline: Boolean,
@@ -18,7 +18,7 @@ class ProjectComputers(
     val devices: List<ProjectComputer>?,
     val failed: Boolean,
     val retry: () -> Unit,
-    val removed: (String) -> Boolean = { id -> devices?.none { it.connectionId == id } == true },
+    val removed: (String) -> Boolean = { id -> devices?.none { it.deviceId == id } == true },
     val list: suspend (String, String?) -> FolderRead,
 )
 
@@ -45,9 +45,9 @@ sealed interface FolderRead {
 /** One visit, isolated from the confirmed choice until Select. */
 internal class ProjectFolderBrowser(initial: ProjectFolder?) {
     val search = TextFieldState()
-    var page by mutableStateOf(initial?.let { Page(it.connectionId, it.computerName, it.path) })
+    var page by mutableStateOf(initial?.let { Page(it.deviceId, it.computerName, it.path) })
 
-    class Page(val connectionId: String, val name: String, path: String?) {
+    class Page(val deviceId: String, val name: String, path: String?) {
         sealed interface Read {
             val listing: FolderRead.Listing?
 

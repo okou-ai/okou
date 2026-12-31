@@ -12,7 +12,7 @@ core_test_checks=(
   :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest
   :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
-  :core:ui:testDebugUnitTest
+  :core:ui:testDebugUnitTest :core:workspace-cache:testDebugUnitTest
 )
 # Balanced across three 4-core CI shards by test and Robolectric suite count; heavier modules appear first.
 feature_modules_shard_0=(
@@ -22,7 +22,7 @@ feature_modules_shard_1=(
   composer connectors settings updates sign-in
 )
 feature_modules_shard_2=(
-  remote-devices workflows chat-list play-updates for-you
+  remote-devices workflows chat-list play-updates for-you authenticated-web
 )
 
 feature_test_checks=()
@@ -125,6 +125,7 @@ module_lint=(
   :core:action-cards:lintDebug :core:auth:lintDebug :core:chat-cache:lintDebug
   :core:database:lintDebug :core:markdown:lintDebug
   :core:media:lintDebug :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug
+  :core:workspace-cache:lintDebug
   "${feature_lint_checks[@]}"
 )
 

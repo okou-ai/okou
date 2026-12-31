@@ -28,7 +28,7 @@ import {
   handleTunnelRsyncRequest,
 } from "./tunnel-daemon";
 import {
-  connectionDir,
+  deviceDir,
   daemonLockPath,
   daemonLogPath,
   daemonSocketPath,
@@ -278,7 +278,7 @@ export interface RemoteDaemonHandle {
  * over a persistent session scoped to its transport.
  */
 export async function serveRemoteDaemon(
-  connectionId: string,
+  deviceId: string,
   tunnel: CliTunnel,
   service: DaemonService,
 ): Promise<RemoteDaemonHandle> {
@@ -288,8 +288,8 @@ export async function serveRemoteDaemon(
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
-  const key = await daemonKey(connectionId, service);
-  const dir = connectionDir(key);
+  const key = await daemonKey(deviceId, service);
+  const dir = deviceDir(key);
   ensurePrivateDir(dir);
   const sockPath = daemonSocketPath(key);
   rmSync(sockPath, { force: true });
@@ -370,7 +370,7 @@ export async function serveRemoteDaemon(
         if (req.type === "exec") {
           await handleTunnelExecRequest(
             tunnel,
-            connectionId,
+            deviceId,
             req,
             socket,
             randomUUID,
@@ -464,9 +464,9 @@ export async function serveRemoteDaemon(
   return { socketPath: sockPath, close };
 }
 
-/** Runs the long-lived daemon process for `okou remote __daemon <connection-id>`. */
+/** Runs the long-lived daemon process for `okou remote __daemon <device-id>`. */
 export async function runRemoteDaemonProcess(
-  connectionId: string,
+  deviceId: string,
   service: string,
 ): Promise<void> {
   const log = (message: string) => {
@@ -475,12 +475,12 @@ export async function runRemoteDaemonProcess(
 
   if (!isDaemonService(service)) throw new Error("Invalid daemon service");
   const tunnel = await openCliTunnel({
-    connectionId,
+    deviceId,
     service: service === "network" ? "network" : "control",
     services: DAEMON_SERVICES[service],
     log,
   });
-  const handle = await serveRemoteDaemon(connectionId, tunnel, service);
+  const handle = await serveRemoteDaemon(deviceId, tunnel, service);
   const stopTunnel = () => {
     tunnel.close("Remote daemon terminated");
   };
@@ -527,15 +527,12 @@ export async function pingDaemon(sockPath: string): Promise<boolean> {
   });
 }
 
-function daemonEntryArgs(
-  connectionId: string,
-  service: DaemonService,
-): string[] {
+function daemonEntryArgs(deviceId: string, service: DaemonService): string[] {
   const entry = process.argv[1];
   if (!entry) {
     throw new Error("Cannot locate okou CLI entrypoint to spawn remote daemon");
   }
-  return [entry, "remote", "__daemon", connectionId, service];
+  return [entry, "remote", "__daemon", deviceId, service];
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -620,20 +617,20 @@ function formatDaemonStartupError(
 }
 
 /**
- * Ensures a detached V3 daemon is running for `connectionId` and
+ * Ensures a detached V3 daemon is running for `deviceId` and
  * returns its Unix socket path. Safe to call concurrently from multiple commands.
  */
 export async function ensureRemoteDaemon(
-  connectionId: string,
+  deviceId: string,
   service: DaemonService,
 ): Promise<string> {
-  const key = await daemonKey(connectionId, service);
+  const key = await daemonKey(deviceId, service);
   const sockPath = daemonSocketPath(key);
   if (await pingDaemon(sockPath)) {
     return sockPath;
   }
 
-  const dir = connectionDir(key);
+  const dir = deviceDir(key);
   ensurePrivateDir(dir);
   const lockPath = daemonLockPath(key);
   const deadline = Date.now() + DAEMON_START_TIMEOUT_MS;
@@ -655,15 +652,11 @@ export async function ensureRemoteDaemon(
       const logFd = openSync(daemonLogPath(key), "a", 0o600);
       let child: ReturnType<typeof spawn>;
       try {
-        child = spawn(
-          process.execPath,
-          daemonEntryArgs(connectionId, service),
-          {
-            detached: true,
-            stdio: ["ignore", logFd, logFd],
-            env: process.env,
-          },
-        );
+        child = spawn(process.execPath, daemonEntryArgs(deviceId, service), {
+          detached: true,
+          stdio: ["ignore", logFd, logFd],
+          env: process.env,
+        });
       } finally {
         closeSync(logFd);
       }
@@ -700,7 +693,7 @@ export async function ensureRemoteDaemon(
   }
   throw new Error(
     formatDaemonStartupError(
-      `Timed out waiting for remote daemon on connection ${connectionId}.`,
+      `Timed out waiting for remote daemon on connection ${deviceId}.`,
       daemonLogPath(key),
     ),
   );

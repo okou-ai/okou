@@ -428,11 +428,11 @@ describe("project membership event replay", () => {
 
 describe("workspace event replay", () => {
   const workspaceA = {
-    connectionId: "00000000-0000-4000-8000-000000000081",
+    deviceId: "00000000-0000-4000-8000-000000000081",
     path: "~/code/okou",
   };
   const workspaceB = {
-    connectionId: "00000000-0000-4000-8000-000000000082",
+    deviceId: "00000000-0000-4000-8000-000000000082",
     path: "~/Downloads/coffee",
   };
 

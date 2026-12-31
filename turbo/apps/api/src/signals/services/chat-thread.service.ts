@@ -114,7 +114,7 @@ export function chatThreadDraft(args: {
     });
     return {
       ...(marker ? { suggestionPreset: marker.preset } : {}),
-      draftUserMessage: readStoredDraftMessage(draft.draftUserMessage),
+      ...readStoredDraftMessage(draft.draftUserMessage),
       draftAttachments: persistedAttachmentSchema
         .array()
         .nullable()
@@ -451,7 +451,7 @@ function preparedOrdinaryThread(
     selectedModel: plan.values.selectedModel,
     modelSettings: read.modelSettings,
     codexServiceTier: args.codexServiceTier,
-    workspace: args.workspace ?? null,
+    workspace: plan.values.workspace,
     createdAt: read.at,
   });
   return {

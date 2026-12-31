@@ -55,6 +55,21 @@ function reviewContext(view: ChatActionView, request: ChatAction | undefined) {
     : null;
 }
 
+function backToChat(threadId: string) {
+  return createElement(
+    "a",
+    {
+      href: "/chats/" + threadId,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      className: "inline-block text-sm underline",
+    },
+    i18n.t(($) => {
+      return $.chat.approval.backToChat;
+    }),
+  );
+}
+
 export const setupActionPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const originalUrl = get(pathname$);
@@ -83,11 +98,13 @@ export const setupActionPage$ = command(
       await set(hideAppSkeleton$, signal);
       return;
     }
-    const request = view.status === "pending" ? view.request : undefined;
+    const request =
+      view.status === "pending" && !view.workspace ? view.request : undefined;
     let content: ReactNode = createElement(ApprovalCard, { signals });
     if (request?.actionType === "connector.authorize") {
       await set(
         setupConnectorAuthorizationPage$,
+        id,
         request.arguments.attemptId,
         view.threadId,
         signal,
@@ -115,16 +132,21 @@ export const setupActionPage$ = command(
       await set(hideAppSkeleton$, signal);
       return;
     }
-    if (request && view.threadId) {
-      content =
-        set(
-          threadReview$,
-          request,
-          { id, originalUrl, threadId: view.threadId },
-          signal,
-        ) ?? content;
+    if (request) {
+      if (view.dialog.driveUpload) {
+        set(signals.subscribeDrive$, signal);
+      } else if (view.threadId) {
+        content =
+          set(
+            threadReview$,
+            request,
+            { id, originalUrl, threadId: view.threadId },
+            signal,
+          ) ?? content;
+      }
     }
-    if (request?.actionType === "email.review") {
+    const mailReview = request?.actionType === "email.review";
+    if (mailReview) {
       const args = request.arguments;
       if ("batchId" in args) {
         const batch = createMailDraftBatchSignals(
@@ -154,25 +176,14 @@ export const setupActionPage$ = command(
     const context = reviewContext(view, request);
     set(
       updatePage$,
-      request?.actionType === "email.review"
+      mailReview
         ? content
         : createElement(
             "main",
             { className: "mx-auto w-full max-w-3xl space-y-4 px-4 py-8" },
             context,
             content,
-            view.threadId
-              ? createElement(
-                  "a",
-                  {
-                    href: "/chats/" + view.threadId,
-                    className: "inline-block text-sm underline",
-                  },
-                  i18n.t(($) => {
-                    return $.chat.approval.backToChat;
-                  }),
-                )
-              : null,
+            view.threadId ? backToChat(view.threadId) : null,
           ),
       "standalone",
     );

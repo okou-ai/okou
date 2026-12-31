@@ -194,6 +194,15 @@ or nested layouts. Exercise the actual page host when testing geometry.
 
 ### Authenticated In-App WebView
 
+`:feature:authenticated-web` owns capability checks, navigation policy, the
+isolated profile, session transfer and the screen. `:app` owns the private
+activity, validates launch intents, supplies configured origins and keeps one
+profile store for the application lifetime. Both the workspace session and the
+store use `:core:auth` to select the active membership. The app passes the
+organization's admin classification and the chooser's exact role separately.
+Other features open approved destinations through `:core:ui`'s
+`AuthenticatedWebOpener`.
+
 First-party `WEB_ORIGIN` destinations that require the signed-in Okou web
 session (such as Cloud Browser sessions, billing pages, computer management
 pages, and shared conversation pages) open in a transient, non-exported

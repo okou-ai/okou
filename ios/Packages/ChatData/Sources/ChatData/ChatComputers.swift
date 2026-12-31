@@ -82,19 +82,17 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
 
   public struct Session: Sendable, Equatable {
     public let deviceID: UUID
-    public let connectionID: UUID
     public let mode: Mode
 
-    fileprivate init(deviceID: UUID, connectionID: UUID, mode: Mode) {
+    fileprivate init(deviceID: UUID, mode: Mode) {
       self.deviceID = deviceID
-      self.connectionID = connectionID
       self.mode = mode
     }
   }
 
   public func session(_ mode: Mode) -> Session? {
-    guard let connection, mode == .desktop ? canOpenDesktop : canOpenTerminal else { return nil }
-    return Session(deviceID: id, connectionID: connection.id, mode: mode)
+    guard connection != nil, mode == .desktop ? canOpenDesktop : canOpenTerminal else { return nil }
+    return Session(deviceID: id, mode: mode)
   }
 }
 
@@ -123,12 +121,12 @@ extension ChatRemoteDevices {
   public func open(_ session: ChatComputer.Session) async throws -> Data {
     try await client.reverify()
     try Task.checkCancellation()
-    return try await openControl(session.connectionID)
+    return try await openControl(session.deviceID)
   }
 
   /// Both folder browsing and project file search use the signed-in user's file service.
-  public func openFiles(connectionID: UUID) async throws -> Data {
-    try await openControl(connectionID, services: ["svc:fs"])
+  public func openFiles(deviceID: UUID) async throws -> Data {
+    try await openControl(deviceID, services: ["svc:fs"])
   }
 
   /// A device overview is read-only. It never needs a grant for a desktop or a shell.
@@ -141,13 +139,13 @@ extension ChatRemoteDevices {
   }
 
   private func openControl(
-    _ connectionID: UUID, services: [String] = ["svc:meta", "svc:fs", "svc:resources"]
+    _ deviceID: UUID, services: [String] = ["svc:meta", "svc:fs", "svc:resources"]
   ) async throws -> Data {
     struct Open: Encodable {
-      let connectionId: String
+      let deviceId: String
       let services: [String]
     }
-    let body = Open(connectionId: connectionID.uuidString.lowercased(), services: services)
+    let body = Open(deviceId: deviceID.uuidString.lowercased(), services: services)
     return try await client.data(
       "/api/node-tunnel/v3/connect", method: "POST",
       query: [URLQueryItem(name: "service", value: "control")],
@@ -159,12 +157,12 @@ extension ChatRemoteDevices {
     _ session: ChatComputer.Session, sessionID: UUID
   ) async throws -> Data {
     struct Request: Encodable {
-      let connectionId: String
+      let deviceId: String
       let sessionId: String
       let operation: String
     }
     let request = Request(
-      connectionId: session.connectionID.uuidString.lowercased(),
+      deviceId: session.deviceID.uuidString.lowercased(),
       sessionId: sessionID.uuidString.lowercased(), operation: session.mode.rawValue)
     return try await client.data(
       "/api/node-tunnel/v3/authorize-stream", method: "POST", body: JSONEncoder().encode(request)

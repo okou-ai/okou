@@ -1,3 +1,7 @@
+import {
+  readWorkspace,
+  storeWorkspace,
+} from "../services/thread-workspace-storage";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { command, computed } from "ccstate";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
@@ -5,7 +9,6 @@ import {
   chatThreadWorkspaceContract,
   type ChatThreadWorkspace,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -51,7 +54,7 @@ const getWorkspaceInner$ = computed(async (get) => {
   return {
     status: 200 as const,
     body: {
-      workspace: chatThreadWorkspaceSchema.nullable().parse(row.workspace),
+      workspace: readWorkspace(row.workspace),
     },
   };
 });
@@ -76,7 +79,7 @@ const updateWorkspaceInner$ = command(
         {
           orgId: auth.orgId,
           userId: auth.userId,
-          connectionId: nextWorkspace.connectionId,
+          deviceId: nextWorkspace.deviceId,
           path: nextWorkspace.path,
         },
         signal,
@@ -95,7 +98,7 @@ const updateWorkspaceInner$ = command(
         orgId: auth.orgId,
         threadId: params.id,
         set: {
-          workspace: nextWorkspace,
+          workspace: storeWorkspace(nextWorkspace),
           workspaceId: nextWorkspaceId,
           updatedAt,
         },
@@ -144,13 +147,13 @@ const listRecentWorkspacesInner$ = command(
     const seen = new Set<string>();
     const workspaces: ChatThreadWorkspace[] = [];
     for (const workspace of activeWorkspaces) {
-      const key = `${workspace.connectionId}\0${workspace.path}`;
+      const key = `${workspace.deviceId}\0${workspace.path}`;
       if (seen.has(key)) {
         continue;
       }
       seen.add(key);
       workspaces.push({
-        connectionId: workspace.connectionId,
+        deviceId: workspace.deviceId,
         path: workspace.path,
       });
       if (workspaces.length >= RECENT_WORKSPACES_LIMIT) {
@@ -190,13 +193,11 @@ const listRecentWorkspacesInner$ = command(
     signal.throwIfAborted();
 
     for (const row of rows) {
-      const workspace = chatThreadWorkspaceSchema
-        .nullable()
-        .parse(row.workspace);
+      const workspace = readWorkspace(row.workspace);
       if (workspace === null) {
         continue;
       }
-      const key = `${workspace.connectionId}\0${workspace.path}`;
+      const key = `${workspace.deviceId}\0${workspace.path}`;
       if (seen.has(key)) {
         continue;
       }

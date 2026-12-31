@@ -132,22 +132,22 @@ interface ComputerUseHostTarget {
   readonly hostKind: ComputerUseHostKind;
   readonly userId: string;
   readonly orgId: string;
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly endpointId: string;
 }
 
 export function computerUseHostRealtime(target: ComputerUseHostTarget) {
   if (target.hostKind === "standalone") {
     return {
-      channelName: `computer-use-node:${target.connectionId}:${target.endpointId}`,
-      clientId: target.connectionId,
+      channelName: `computer-use-node:${target.deviceId}:${target.endpointId}`,
+      clientId: target.deviceId,
     };
   }
   return {
     channelName: computerUseHostChannelName(
       target.userId,
       target.orgId,
-      target.connectionId,
+      target.deviceId,
       target.endpointId,
     ),
     clientId: target.userId,
@@ -203,7 +203,7 @@ export const computerUseHostPresence$ = command(
       signal,
       () => {
         L.warn("Computer-use presence unavailable", {
-          connectionId: target.connectionId,
+          deviceId: target.deviceId,
           endpointId: target.endpointId,
           outcome: "unavailable",
           durationMs: performance.now() - started,
@@ -212,7 +212,7 @@ export const computerUseHostPresence$ = command(
     );
     const present = items.length > 0;
     L.debug("Computer-use presence queried", {
-      connectionId: target.connectionId,
+      deviceId: target.deviceId,
       endpointId: target.endpointId,
       outcome: "ok",
       present,

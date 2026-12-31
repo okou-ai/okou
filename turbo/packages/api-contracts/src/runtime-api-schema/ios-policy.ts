@@ -5,6 +5,7 @@ import {
   iosCompatibilityPolicySchema,
 } from "../contracts/ios-client-compatibility";
 import { compareVersions, parseStableVersion } from "./gate";
+import usage435 from "./ios-build-435-usage.json" with { type: "json" };
 
 const availabilitySchema = strictObject({
   "app-store": iosBuildIdentitySchema
@@ -22,11 +23,30 @@ export function iosFloorAbove(floor: string | null, version: string): boolean {
   return compareVersions(minimum, target) > 0;
 }
 
+type Build = ReturnType<typeof iosBuildIdentitySchema.parse>;
+
+// Remove this audit with the 435 pin. Other unreferenced routes stay protected.
+export function retiredComposerRoutes(build: Build): string[] {
+  if (
+    build.build !== usage435.build ||
+    build.version !== usage435.version ||
+    build.commit !== usage435.commit
+  )
+    return [];
+  return [
+    "GET /api/voice-io/quota",
+    "POST /api/voice-io/transcribe/segment",
+    "POST /api/voice-io/polish/segments",
+  ].filter((route) => {
+    return usage435.unreferencedRoutes.includes(route);
+  });
+}
+
 export function iosGatePolicy(
   currentInput: unknown,
   baseInput: unknown,
   availabilityInput: unknown,
-  unusedRoutes?: readonly string[],
+  submissionInput?: unknown,
 ) {
   const current = iosCompatibilityPolicySchema.parse(currentInput);
   const base = iosCompatibilityPolicySchema.parse(baseInput);
@@ -64,11 +84,11 @@ export function iosGatePolicy(
   }
 
   return {
-    iosRetiredRoutes: retiredRoutesForBuild325(
+    iosRetiredComposerRoutes: verifiedComposerRetirements(
       current,
       base,
-      available["app-store"] !== undefined,
-      unusedRoutes,
+      available,
+      submissionInput,
     ),
     iosAppStoreFloor: {
       floor: store,
@@ -79,35 +99,22 @@ export function iosGatePolicy(
   };
 }
 
-// No App Store release preceded build 325. Remove these proofs with its audit.
-function retiredRoutesForBuild325(
+// The 0.153.0 through 0.156.0 clients all upload packets. The minimum must
+// already be deployed before this pre-launch proof can apply.
+function verifiedComposerRetirements(
   current: IosCompatibilityPolicy,
   base: IosCompatibilityPolicy,
-  hasPublicRelease: boolean,
-  unusedRoutes?: readonly string[],
+  available: ReturnType<typeof availabilitySchema.parse>,
+  submission: unknown,
 ): string[] {
-  const beta = current.testFlightMinimumSupportedVersion;
   if (
-    !unusedRoutes ||
     current.appStoreMinimumSupportedVersion !== null ||
     base.appStoreMinimumSupportedVersion !== null ||
-    base.testFlightMinimumSupportedVersion !== beta
+    available["app-store"] ||
+    current.testFlightMinimumSupportedVersion !== "0.153.0" ||
+    base.testFlightMinimumSupportedVersion !== "0.153.0" ||
+    submission === undefined
   )
     return [];
-
-  // Build 325 predates this route. TestFlight 0.139.0 uses workspace search.
-  if (beta === "0.139.0" && !hasPublicRelease) {
-    return ["GET /api/chat-threads/:id/artifact-mention-candidates"];
-  }
-  if (beta !== "0.105.0") return [];
-  return [
-    "GET /api/remote-devices",
-    "POST /api/remote-devices",
-    "POST /api/chat-threads/:threadId/remote-device-approval",
-    "PUT /api/remote-devices/:deviceId/channels/:kind/:channelId",
-    "PUT /api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    "GET /api/user-preferences",
-  ].filter((route) => {
-    return unusedRoutes.includes(route);
-  });
+  return retiredComposerRoutes(iosBuildIdentitySchema.parse(submission));
 }

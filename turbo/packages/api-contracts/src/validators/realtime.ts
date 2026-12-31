@@ -38,6 +38,10 @@ export function chatThreadEstimatesChangedEvent(threadId: string): string {
   return `chatThreadEstimatesChanged:${threadId}`;
 }
 
+export function chatActionChangedEvent(actionId: string): string {
+  return "chatActionChanged:" + actionId;
+}
+
 export function mailDraftChangedEvent(mailDraftId: string): string {
   return `mailDraftChanged:${mailDraftId}`;
 }

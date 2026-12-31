@@ -39,7 +39,7 @@ enum class ConnectComputerRequestServicesItem {
 @Serializable
 data class ConnectComputerRequest(
     val `bridge`: ConnectComputerRequestBridge? = null,
-    val `connectionId`: String,
+    val `deviceId`: String,
     val `services`: List<ConnectComputerRequestServicesItem>,
 )
 
@@ -80,7 +80,7 @@ enum class ComputerStreamRequestOperation {
 
 @Serializable
 data class ComputerStreamRequest(
-    val `connectionId`: String,
+    val `deviceId`: String,
     val `sessionId`: String,
     val `operation`: ComputerStreamRequestOperation,
 )

@@ -427,28 +427,28 @@ function settingRequest(request) {
 }
 
 // Only typed device and session targets can cross the native pipe.
-function computerRequest(action, connectionId, sessionId) {
+function computerRequest(action, deviceId, sessionId) {
   if (action === "agent") {
     if (
-      !validId(connectionId) ||
+      !validId(deviceId) ||
       typeof sessionId !== "string" ||
       !/^[a-z][a-z0-9_-]{0,31}$/.test(sessionId) ||
-      /^t[0-9]+$/.test(sessionId)
+      /^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/.test(sessionId)
     )
       return null;
-    return { action, connectionId, agentName: sessionId };
+    return { action, deviceId, agentName: sessionId };
   }
   if (sessionId !== undefined) {
-    if (action !== "terminal" || !validId(sessionId) || !validId(connectionId))
+    if (action !== "terminal" || !validId(sessionId) || !validId(deviceId))
       return null;
-    return { action, connectionId, sessionId };
+    return { action, deviceId, sessionId };
   }
   if (action === "desktop" || action === "terminal") {
-    if (!validId(connectionId)) return null;
-    return { action, connectionId };
+    if (!validId(deviceId)) return null;
+    return { action, deviceId };
   }
   if (
-    connectionId !== undefined ||
+    deviceId !== undefined ||
     ![
       "permissions",
       "chrome",

@@ -220,7 +220,7 @@ export const subscribeRemoteDeviceStatus$ = command(
 
 /** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(
-  connectionId: string,
+  deviceId: string,
   readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
@@ -234,7 +234,7 @@ export function createRemoteHostDetail(
     }
     const response = await accept(
       get(apiClient$)(computerUseHostsContract).get({
-        params: { hostId: connectionId },
+        params: { hostId: deviceId },
       }),
       [200, 404],
       undefined,
@@ -359,11 +359,7 @@ export const updateRemoteDeviceAccess$ = command(
     if (pending.has(deviceId)) {
       return;
     }
-    if (
-      "service" in body
-        ? body.action === "allow" || body.action === "approve"
-        : body.mode !== "denied"
-    ) {
+    if ("service" in body ? body.action === "allow" : body.mode !== "denied") {
       if (
         !(await set(reverify$, signal)) ||
         get(pendingDeviceAccess$).has(deviceId)

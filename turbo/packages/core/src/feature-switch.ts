@@ -158,11 +158,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ConnectorLocalSync]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.DriveUploadReview]: {
+    maintainer: "yuma@okou.ai",
     description:
-      "Read built-in connector accounts and permissions from a local directory.",
-    enabled: true,
+      "Review a batch of files in Chat and save them to one Google Drive folder.",
+    enabled: false,
   },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
     maintainer: "bingjie@okou.ai",

@@ -1,9 +1,9 @@
+import { readWorkspace, storeWorkspace } from "./thread-workspace-storage";
 import {
   AUTO_SELECTED_MODEL,
   isAutoSelectedModel,
   explicitModelSettings,
 } from "@okouai/core/auto-run-model";
-import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import type {
   ChatThreadWorkspace,
   CodexServiceTier,
@@ -44,10 +44,10 @@ type CreatedThread = Pick<
   | "hidden"
   | "modelSettings"
   | "codexServiceTier"
-  | "workspace"
   | "createdAt"
 > & {
   readonly projectId?: string | null;
+  readonly workspace: ChatThreadWorkspace | null;
 };
 
 /** Pure INSERT plan. The owning command executes it in its own statement. */
@@ -88,7 +88,7 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
         args.modelSettings === undefined
           ? sql`COALESCE((SELECT ${defaults.modelSettings} FROM ${defaults}), '{}'::jsonb)`
           : explicitModelSettings(args.modelSettings),
-      workspace: args.workspace ?? null,
+      workspace: storeWorkspace(args.workspace),
       workspaceId: args.workspaceId ?? null,
     },
   };
@@ -98,7 +98,7 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
 export function createdChatThreadFromRow(
   row: Omit<CreatedThread, "hidden" | "workspace"> & {
     readonly hidden?: boolean;
-    readonly workspace?: ChatThreadWorkspace | null;
+    readonly workspace?: (typeof chatThreads.$inferSelect)["workspace"];
     readonly workspaceId?: string | null;
   },
 ): CreatedThread {
@@ -106,8 +106,6 @@ export function createdChatThreadFromRow(
     ...row,
     hidden: row.hidden ?? false,
     modelSettings: modelSettingsSchema.parse(row.modelSettings),
-    workspace: chatThreadWorkspaceSchema
-      .nullable()
-      .parse(row.workspace ?? null),
+    workspace: readWorkspace(row.workspace ?? null),
   };
 }

@@ -6,6 +6,7 @@ import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
 import { onDomEventFn } from "../utils.ts";
+import { catalogComputers$ } from "../agent-catalog.ts";
 import {
   authenticatedSessionKey$,
   currentWorkspaceIdentity$,
@@ -197,14 +198,9 @@ const panelTitle$ = computed(async (get) => {
     return get(chatPanelTitle$);
   }
   if (type === "node") {
-    const id = params.get("pnl_connectionId");
+    const id = params.get("pnl_deviceId");
     return (await get(remoteDeviceDirectory$)).find((device) => {
-      return (
-        device.id === params.get("pnl_deviceId") ||
-        device.connections.some((connection) => {
-          return connection.id === id;
-        })
-      );
+      return device.id === id;
     })?.displayName;
   }
   return undefined;
@@ -274,7 +270,34 @@ export const panelTabs$ = computed(async (get) => {
   return { tabs, recent, active };
 });
 
-// Keep the rail stable. Only the all-tabs picker follows recency.
+export type PanelTabState = "blocked" | "working";
+type AgentStates = ReadonlyMap<string, PanelTabState>;
+
+// Reuse the sidebar's live agent list. A tab never opens its own connection.
+export const agentStates$ = computed((get): AgentStates => {
+  const states = new Map<string, PanelTabState>();
+  for (const { id, reading } of get(catalogComputers$)) {
+    if (typeof reading === "string") {
+      continue;
+    }
+    for (const { state } of reading) {
+      if (
+        state === "blocked" ||
+        (state === "working" && states.get(id) !== "blocked")
+      ) {
+        states.set(id, state);
+      }
+    }
+  }
+  return states;
+});
+
+export function panelTabState(tab: PanelTab, states: AgentStates) {
+  const id = new URLSearchParams(tab.query).get("pnl_deviceId");
+  return tab.icon === "node" && id ? states.get(id) : undefined;
+}
+
+// Keep the row stable. Only the all-tabs picker follows recency.
 const search$ = state("");
 export const panelTabSearch$ = computed((get) => {
   return get(search$);
@@ -287,7 +310,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
   const devices = new Map<string, PanelTab>();
   if (get(desktopWorkspaceMode$)) {
     for (const tab of await get(savedPanelTabs$)) {
-      const id = new URLSearchParams(tab.query).get("pnl_connectionId");
+      const id = new URLSearchParams(tab.query).get("pnl_deviceId");
       if (id && tab.icon === "node") {
         devices.set(id, tab);
       }
@@ -496,5 +519,42 @@ export const closePanelTab$ = command(
       },
     );
     set(closeNotice$, notice);
+  },
+);
+
+export const canCloseActivePanelTab$ = computed((get) => {
+  return !!get(activePanelTab$) && !get(panelCollapsed$);
+});
+
+export const closeActivePanelTab$ = command(
+  async ({ get, set }, target: EventTarget | null, signal: AbortSignal) => {
+    const snapshot = get(panelTabs$);
+    const { active } = await snapshot;
+    signal.throwIfAborted();
+    if (!active || snapshot !== get(panelTabs$) || get(panelCollapsed$)) {
+      return;
+    }
+    // Only transfer focus when the shortcut came from the panel tab strip.
+    const trigger =
+      target instanceof HTMLElement && target.closest("[data-panel-tab-row]")
+        ? target
+        : document.body;
+    await set(closePanelTab$, active, trigger, signal);
+  },
+);
+
+export const closeOtherPanelTabs$ = command(
+  async ({ get, set }, tab: PanelTab, signal: AbortSignal) => {
+    const { tabs } = await get(panelTabs$);
+    signal.throwIfAborted();
+    if (get(activePanelTab$)?.id !== tab.id) {
+      set(activatePanelTab$, tab);
+    }
+    // Leaving a tab saves it, so remove the others afterwards.
+    for (const { id } of tabs) {
+      if (id !== tab.id) {
+        set(persist$, id, null);
+      }
+    }
   },
 );

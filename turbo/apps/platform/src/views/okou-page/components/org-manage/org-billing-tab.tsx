@@ -8,7 +8,7 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, ChevronRight, Coins, Minus, Plus } from "lucide-react";
+import { ExternalLink, Minus, Plus } from "lucide-react";
 import {
   monthDayYearFormat$,
   numberFormat$,
@@ -47,7 +47,15 @@ import {
   type BillingTier,
   type ConcurrencyConfirmDialogState,
 } from "../../../../signals/okou-page/billing.ts";
-import { Badge, Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import {
+  Badge,
+  Button,
+  Input,
+  LoadErrorRow,
+  Skeleton,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
 import type {
   BillingStatusResponse,
   ConcurrencySubscriptionChangePreviewResponse,
@@ -67,6 +75,7 @@ import {
   orgPlanCapabilitiesFromBilling,
   type OrgPlanCapabilities,
 } from "../../../../signals/okou-page/org-plan-capabilities.ts";
+import { SettingsGroup, SettingsRow } from "../settings/settings-list.tsx";
 import { BuyCreditsSection } from "./buy-credits-section.tsx";
 import {
   billingSubPage$,
@@ -516,38 +525,23 @@ function PlanActionButtons({
   const showRestore = !futureTier && isPaid && canRestorePlan;
 
   return (
-    <div className="flex items-center gap-2 shrink-0">
+    <>
       {showRestore && (
-        <Button
-          size="sm"
-          className="rounded-lg h-8 text-xs"
-          disabled={loading}
-          onClick={onRestore}
-        >
+        <Button size="sm" disabled={loading} onClick={onRestore}>
           {i18n.t(($) => {
             return $.billing.plans.restorePlan;
           })}
         </Button>
       )}
       {showUpgrade && (
-        <Button
-          size="sm"
-          className="rounded-lg h-8 text-xs"
-          disabled={loading}
-          onClick={onUpgrade}
-        >
+        <Button size="sm" disabled={loading} onClick={onUpgrade}>
           {i18n.t(($) => {
             return $.billing.plans.upgrade;
           })}
         </Button>
       )}
       {showConvert && (
-        <Button
-          size="sm"
-          className="rounded-lg h-8 text-xs"
-          disabled={loading}
-          onClick={onConvert}
-        >
+        <Button size="sm" disabled={loading} onClick={onConvert}>
           {i18n.t(($) => {
             return $.billing.plans.usagePacks.migration.convertPlan;
           })}
@@ -555,9 +549,8 @@ function PlanActionButtons({
       )}
       {showDowngrade && (
         <Button
-          variant="outline"
+          variant="neutral"
           size="sm"
-          className="h-8 text-xs"
           disabled={loading}
           onClick={onDowngrade}
         >
@@ -566,7 +559,7 @@ function PlanActionButtons({
           })}
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -863,34 +856,32 @@ function ConcurrencySubscriptionRow({
     });
   };
   return (
-    <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="mb-0.5 text-[12px] font-medium text-muted-foreground first-letter:uppercase">
-          {i18n.t(($) => {
-            return $.billing.concurrency.paidAddOn;
-          })}
-        </p>
-        <p className="text-sm font-medium text-foreground">
-          {slotCountLabel(subscription.quantity, numberFormat)}
-        </p>
-        <p
-          className={`text-[13px] mt-0.5 ${
-            ending
-              ? "text-amber-600 dark:text-amber-400"
-              : "text-muted-foreground"
-          }`}
-        >
-          {concurrencySubscriptionPeriodLabel(
-            subscription,
-            ending,
-            planEndAt,
-            dateFormat,
-          )}
-        </p>
-        {subscription.scheduledQuantity !== null &&
+    <SettingsRow
+      below
+      title={slotCountLabel(subscription.quantity, numberFormat)}
+      description={
+        <>
+          <span className="inline-block first-letter:uppercase">
+            {i18n.t(($) => {
+              return $.billing.concurrency.paidAddOn;
+            })}
+          </span>
+          {" · "}
+          <span className={ending ? "text-brand-text" : undefined}>
+            {concurrencySubscriptionPeriodLabel(
+              subscription,
+              ending,
+              planEndAt,
+              dateFormat,
+            )}
+          </span>
+        </>
+      }
+      status={
+        subscription.scheduledQuantity !== null &&
         subscription.scheduledQuantity !== undefined &&
         subscription.scheduledChangeAt ? (
-          <p className="mt-0.5 text-[13px] text-amber-600 dark:text-amber-400">
+          <p className="text-[13px] text-brand-text">
             {i18n.t(
               ($) => {
                 return $.billing.concurrency.scheduledChange;
@@ -906,34 +897,32 @@ function ConcurrencySubscriptionRow({
               },
             )}
           </p>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button
-          variant={restoreAvailable && !planEnding ? "default" : "outline"}
-          size="sm"
-          className="h-8 text-xs"
-          onClick={() => {
-            openConcurrencyAction(action);
-          }}
-        >
-          {restoreAvailable
-            ? i18n.t(($) => {
-                return $.billing.concurrency.restoreConcurrency;
-              })
-            : i18n.t(($) => {
-                return $.billing.concurrency.changeButton;
-              })}
-        </Button>
-        {planEnding && (
-          <Button size="sm" className="h-8 text-xs" onClick={onRestorePlan}>
-            {i18n.t(($) => {
-              return $.billing.concurrency.restoreTeamPlan;
+        ) : undefined
+      }
+    >
+      <Button
+        variant="neutral"
+        size="sm"
+        onClick={() => {
+          openConcurrencyAction(action);
+        }}
+      >
+        {restoreAvailable
+          ? i18n.t(($) => {
+              return $.billing.concurrency.restoreConcurrency;
+            })
+          : i18n.t(($) => {
+              return $.billing.concurrency.changeButton;
             })}
-          </Button>
-        )}
-      </div>
-    </div>
+      </Button>
+      {planEnding && (
+        <Button variant="neutral" size="sm" onClick={onRestorePlan}>
+          {i18n.t(($) => {
+            return $.billing.concurrency.restoreTeamPlan;
+          })}
+        </Button>
+      )}
+    </SettingsRow>
   );
 }
 
@@ -1605,96 +1594,71 @@ function ConcurrencyBillingSection({
     : null;
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-foreground">
-        {i18n.t(($) => {
-          return $.computers.okou;
-        })}
-      </h3>
-      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        <div className="px-5 py-4">
-          <p className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
-            {i18n.t(
-              ($) => {
-                return $.computers.quantity;
-              },
-              {
-                count: concurrencyLimit,
-                value: numberFormat.format(concurrencyLimit),
-              },
-            )}
-          </p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[13px] text-muted-foreground">
-            <span className="tabular-nums">
-              {numberFormat.format(includedConcurrency)}{" "}
-              {i18n.t(($) => {
-                return $.billing.concurrency.includedWithPlan;
-              })}
-            </span>
-            {paidConcurrency > 0 ? (
+    <SettingsGroup
+      setting="concurrency"
+      title={i18n.t(($) => {
+        return $.computers.okou;
+      })}
+    >
+      <SettingsRow
+        below
+        title={slotCountLabel(concurrencyLimit, numberFormat)}
+        description={
+          <span className="tabular-nums">
+            {numberFormat.format(includedConcurrency)}{" "}
+            {i18n.t(($) => {
+              return $.billing.concurrency.includedWithPlan;
+            })}
+            {paidConcurrency > 0 && (
               <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">
-                  {numberFormat.format(paidConcurrency)}{" "}
-                  {i18n.t(($) => {
-                    return $.billing.concurrency.paidAddOn;
-                  })}
-                </span>
+                <span aria-hidden="true">{" · "}</span>
+                {numberFormat.format(paidConcurrency)}{" "}
+                {i18n.t(($) => {
+                  return $.billing.concurrency.paidAddOn;
+                })}
               </>
-            ) : null}
-          </p>
-        </div>
-        <div className="h-0 border-t border-t-gray-400 mx-5" />
-        {subscriptions.length === 0 ? (
-          <>
-            <div className="px-5 py-4">
-              <p className="text-sm font-medium text-foreground">
-                {i18n.t(($) => {
-                  return $.computers.limit;
-                })}
-              </p>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {i18n.t(($) => {
-                  return $.computers.purchase;
-                })}
-              </p>
-            </div>
-            <div className="h-0 border-t border-t-gray-400 mx-5" />
-            <div className="flex justify-end px-5 py-4">
-              <Button
-                type="button"
-                size="sm"
-                className="h-9 px-4 text-sm font-medium"
-                onClick={openPurchaseDialog}
-              >
-                {i18n.t(($) => {
-                  return $.computers.increase;
-                })}
-              </Button>
-            </div>
-          </>
-        ) : (
-          subscriptions.map((subscription, index) => {
-            return (
-              <div key={subscription.id}>
-                {index > 0 && (
-                  <div className="h-0 border-t border-t-gray-400 mx-5" />
-                )}
-                <ConcurrencySubscriptionRow
-                  canceled={subscription.cancelAtPeriodEnd}
-                  onAction={openConfirmDialog}
-                  onRestorePlan={openRestorePlan}
-                  planEndAt={planEndAt}
-                  planEnding={planEnding}
-                  subscription={subscription}
-                />
-              </div>
-            );
-          })
-        )}
-      </div>
+            )}
+          </span>
+        }
+      />
+      {subscriptions.length === 0 ? (
+        <SettingsRow
+          below
+          title={i18n.t(($) => {
+            return $.computers.limit;
+          })}
+          description={i18n.t(($) => {
+            return $.computers.purchase;
+          })}
+        >
+          <Button
+            type="button"
+            variant="neutral"
+            size="sm"
+            onClick={openPurchaseDialog}
+          >
+            {i18n.t(($) => {
+              return $.computers.increase;
+            })}
+          </Button>
+        </SettingsRow>
+      ) : (
+        subscriptions.map((subscription) => {
+          return (
+            <ConcurrencySubscriptionRow
+              key={subscription.id}
+              canceled={subscription.cancelAtPeriodEnd}
+              onAction={openConfirmDialog}
+              onRestorePlan={openRestorePlan}
+              planEndAt={planEndAt}
+              planEnding={planEnding}
+              subscription={subscription}
+            />
+          );
+        })
+      )}
       <ConcurrencyPurchaseDialog reviewAvailable={purchaseReviewAvailable} />
-    </section>
+    </SettingsGroup>
   );
 }
 
@@ -1726,50 +1690,41 @@ function UsagePackMigrationAvailability({
   }
   const configurable = usagePackMigrationConfigurable(migration);
   return (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h3 className="text-sm font-medium text-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.title;
-          })}
-        </h3>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.migration.description;
-            },
-            { plan: planName(migration.tier) },
-          )}
-        </p>
-      </div>
-      <div className="flex items-center justify-between gap-4 rounded-xl bg-card px-5 py-4 border border-surface-border">
-        <p className="text-sm text-muted-foreground">
-          {configurable
+    <SettingsGroup
+      title={i18n.t(($) => {
+        return $.billing.plans.usagePacks.migration.title;
+      })}
+      description={i18n.t(
+        ($) => {
+          return $.billing.plans.usagePacks.migration.description;
+        },
+        { plan: planName(migration.tier) },
+      )}
+    >
+      <SettingsRow
+        title={
+          configurable
             ? i18n.t(($) => {
                 return $.billing.plans.usagePacks.migration.ready;
               })
-            : usagePackMigrationStatusLabel(migration, dateFormat)}
-        </p>
-        <div className="flex shrink-0 items-center gap-2">
-          {migration.hostedInvoiceUrl && (
-            <a
-              href={migration.hostedInvoiceUrl}
-              target="_blank"
-              rel="noreferrer"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "sm" }),
-                "h-8 text-xs",
-              )}
-            >
-              {i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.invoice;
-              })}
-              <ExternalLink size={13} strokeWidth={1.5} />
-            </a>
-          )}
-        </div>
-      </div>
-    </section>
+            : usagePackMigrationStatusLabel(migration, dateFormat)
+        }
+      >
+        {migration.hostedInvoiceUrl && (
+          <a
+            href={migration.hostedInvoiceUrl}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({ variant: "neutral", size: "sm" })}
+          >
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.invoice;
+            })}
+            <ExternalLink />
+          </a>
+        )}
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 
@@ -1787,7 +1742,7 @@ function CurrentPlanTitle({
   readonly legacy: boolean;
 }) {
   return (
-    <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+    <span className="flex flex-wrap items-center gap-2">
       <span>{label}</span>
       {legacy && (
         <Badge className="text-[10px] font-medium text-muted-foreground">
@@ -1796,7 +1751,7 @@ function CurrentPlanTitle({
           })}
         </Badge>
       )}
-    </p>
+    </span>
   );
 }
 
@@ -1899,83 +1854,7 @@ function formatScheduledChangeNotice(
   );
 }
 
-function OrgPlanCardFooter({
-  hasStatus,
-  loading,
-  onOpenPortal,
-  onOpenPricing,
-}: {
-  readonly hasStatus: boolean;
-  readonly loading: boolean;
-  readonly onOpenPortal: (event: React.MouseEvent<HTMLButtonElement>) => void;
-  readonly onOpenPricing: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {hasStatus && (
-        <>
-          <div className="h-0 border-t border-t-gray-400 mx-5" />
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
-                {t(($) => {
-                  return $.billing.paymentMethods.title;
-                })}
-              </p>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {t(($) => {
-                  return $.billing.paymentMethods.description;
-                })}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0 h-8 text-xs gap-1.5"
-              disabled={loading}
-              onClick={onOpenPortal}
-            >
-              {t(($) => {
-                return $.billing.common.manage;
-              })}
-              <ExternalLink size={13} />
-            </Button>
-          </div>
-        </>
-      )}
-      <div className="h-0 border-t border-t-gray-400" />
-      <button
-        type="button"
-        className="flex w-full items-center justify-between gap-4 px-5 py-3 text-left transition-colors bg-muted/20 hover:bg-state-hover"
-        onClick={onOpenPricing}
-      >
-        <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.billing.plans.compareAll;
-          })}
-          <Coins size={14} className="text-foreground/40" />
-        </span>
-        <ChevronRight size={14} className="shrink-0" />
-      </button>
-    </>
-  );
-}
-
-function OrgPlanCard({
-  currentTier,
-  loading,
-  migration,
-  onDowngrade,
-  onOpenPortal,
-  onOpenPricing,
-  onRestore,
-  onUpgrade,
-  scheduledChange,
-  status,
-  statusError,
-  statusLoading,
-}: {
+type PlanCardProps = {
   readonly currentTier: BillingTier;
   readonly loading: boolean;
   readonly migration: UsagePackMigrationStateResponse | null;
@@ -1988,7 +1867,19 @@ function OrgPlanCard({
   readonly status: BillingStatusResponse | null;
   readonly statusError: boolean;
   readonly statusLoading: boolean;
-}) {
+};
+
+function CurrentPlanRow({
+  currentTier,
+  loading,
+  migration,
+  onDowngrade,
+  onOpenPricing,
+  onRestore,
+  onUpgrade,
+  scheduledChange,
+  status,
+}: Omit<PlanCardProps, "onOpenPortal" | "statusError" | "statusLoading">) {
   const { t } = useTranslation();
   const dateFormat = useGet(monthDayYearFormat$);
   const isPaid = currentTier === "pro" || currentTier === "team";
@@ -2006,84 +1897,154 @@ function OrgPlanCard({
     dateFormat,
   );
   const isScheduledMigration = migration?.status === "scheduled";
+  return (
+    <SettingsRow
+      setting="current-plan"
+      below
+      title={
+        <CurrentPlanTitle
+          label={currentPlanNameLabel(currentTier)}
+          legacy={migration !== null}
+        />
+      }
+      description={
+        periodLabel ??
+        t(($) => {
+          return $.billing.plans.noActiveSubscription;
+        })
+      }
+      status={
+        scheduledNotice && (
+          <p className="max-w-prose text-[13px] text-brand-text">
+            {scheduledNotice}
+          </p>
+        )
+      }
+    >
+      <PlanActionButtons
+        isPaid={isPaid}
+        hasScheduledChange={scheduledChange !== null}
+        canRestorePlan={status?.canRestorePlan === true}
+        currentTier={currentTier}
+        futureTier={
+          isScheduledMigration ? (migration.configuration?.tier ?? null) : null
+        }
+        loading={loading || migration?.status === "applying"}
+        showConvert={usagePackMigrationConfigurable(migration)}
+        onConvert={onOpenPricing}
+        onUpgrade={onUpgrade}
+        onDowngrade={isScheduledMigration ? onOpenPricing : onDowngrade}
+        onRestore={onRestore}
+      />
+    </SettingsRow>
+  );
+}
+
+function PaymentMethodsRow({
+  loading,
+  onOpenPortal,
+}: Pick<PlanCardProps, "loading" | "onOpenPortal">) {
+  const { t } = useTranslation();
+  return (
+    <SettingsRow
+      setting="payment-methods"
+      title={t(($) => {
+        return $.billing.paymentMethods.title;
+      })}
+      description={t(($) => {
+        return $.billing.paymentMethods.description;
+      })}
+    >
+      <Button
+        variant="neutral"
+        size="sm"
+        disabled={loading}
+        onClick={onOpenPortal}
+      >
+        {t(($) => {
+          return $.billing.common.manage;
+        })}
+        <ExternalLink />
+      </Button>
+    </SettingsRow>
+  );
+}
+
+function OrgPlanCard({
+  currentTier,
+  loading,
+  migration,
+  onDowngrade,
+  onOpenPortal,
+  onOpenPricing,
+  onRestore,
+  onUpgrade,
+  scheduledChange,
+  status,
+  statusError,
+  statusLoading,
+}: PlanCardProps) {
+  const { t } = useTranslation();
+  const showsPlan = !statusError && !(statusLoading && !status);
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.billing.plans.sectionTitle;
-        })}
-      </h3>
-      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        {statusLoading && !status ? (
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <Skeleton className="h-4 w-28 rounded" />
-              <Skeleton className="mt-1.5 h-3 w-48 rounded" />
-            </div>
-            <Skeleton className="h-8 w-24 shrink-0" />
-          </div>
-        ) : statusError ? (
-          <div className="px-5 py-6 text-center">
-            <p className="text-sm text-muted-foreground mb-3">
-              {t(($) => {
-                return $.billing.plans.loadError;
-              })}
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-4 px-5 py-4">
-              <div className="min-w-0">
-                <CurrentPlanTitle
-                  label={currentPlanNameLabel(currentTier)}
-                  legacy={migration !== null}
-                />
-                <p className="text-[13px] text-muted-foreground mt-0.5">
-                  {periodLabel ??
-                    t(($) => {
-                      return $.billing.plans.noActiveSubscription;
-                    })}
-                </p>
-              </div>
-              <PlanActionButtons
-                isPaid={isPaid}
-                hasScheduledChange={scheduledChange !== null}
-                canRestorePlan={status?.canRestorePlan === true}
-                currentTier={currentTier}
-                futureTier={
-                  isScheduledMigration
-                    ? (migration.configuration?.tier ?? null)
-                    : null
-                }
-                loading={loading || migration?.status === "applying"}
-                showConvert={usagePackMigrationConfigurable(migration)}
-                onConvert={onOpenPricing}
-                onUpgrade={onUpgrade}
-                onDowngrade={isScheduledMigration ? onOpenPricing : onDowngrade}
-                onRestore={onRestore}
-              />
-            </div>
-            {scheduledNotice && (
-              <>
-                <div className="h-0 border-t border-t-gray-400 mx-5" />
-                <div className="px-5 py-3">
-                  <p className="text-[13px] text-amber-600 dark:text-amber-400">
-                    {scheduledNotice}
-                  </p>
-                </div>
-              </>
-            )}
-            <OrgPlanCardFooter
-              hasStatus={status !== null}
-              loading={loading}
-              onOpenPortal={onOpenPortal}
-              onOpenPricing={onOpenPricing}
-            />
-          </>
-        )}
-      </div>
-    </section>
+    <SettingsGroup
+      title={t(($) => {
+        return $.billing.plans.sectionTitle;
+      })}
+      action={
+        showsPlan ? (
+          <Button variant="neutral" size="sm" onClick={onOpenPricing}>
+            {t(($) => {
+              return $.billing.plans.compareAll;
+            })}
+          </Button>
+        ) : undefined
+      }
+    >
+      {statusLoading && !status ? (
+        <>
+          <PlanRowSkeleton />
+          <PlanRowSkeleton />
+        </>
+      ) : statusError ? (
+        <div className="py-3.5">
+          <LoadErrorRow
+            message={t(($) => {
+              return $.billing.plans.loadError;
+            })}
+          />
+        </div>
+      ) : (
+        <>
+          <CurrentPlanRow
+            currentTier={currentTier}
+            loading={loading}
+            migration={migration}
+            onDowngrade={onDowngrade}
+            onOpenPricing={onOpenPricing}
+            onRestore={onRestore}
+            onUpgrade={onUpgrade}
+            scheduledChange={scheduledChange}
+            status={status}
+          />
+          {status && (
+            <PaymentMethodsRow loading={loading} onOpenPortal={onOpenPortal} />
+          )}
+        </>
+      )}
+    </SettingsGroup>
+  );
+}
+
+function PlanRowSkeleton() {
+  return (
+    <SettingsRow
+      title={<Skeleton className="my-0.5 h-4 w-28" />}
+      description={<Skeleton className="my-1 h-3 w-48" />}
+    >
+      <Skeleton className="h-8 w-24" />
+    </SettingsRow>
   );
 }
 

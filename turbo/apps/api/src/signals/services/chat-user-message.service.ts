@@ -187,7 +187,7 @@ export function userMessageReferences(
     ) {
       chatThreads.set(part.threadId, part.titleSnapshot);
     }
-    if (part.type === "local_agent") {
+    if (part.type === "agent_session") {
       hasLocalAgent = true;
     }
     if (part.type === "remote_device") {
@@ -382,7 +382,7 @@ function projectInlineReference(
       type:
         | "chat_thread"
         | "remote_device"
-        | "local_agent"
+        | "agent_session"
         | "project"
         | "artifact"
         | "workspace_file"
@@ -402,9 +402,9 @@ function projectInlineReference(
       displayText: `[Project: ${part.nameSnapshot}]`,
     };
   }
-  if (part.type === "local_agent") {
+  if (part.type === "agent_session") {
     return {
-      prompt: `[Local Agent connectionId=${part.connectionId} instanceId=${part.instanceId}]`,
+      prompt: `[Local Agent deviceId=${part.deviceId} name=${part.name}]`,
       displayText: "@Agent",
     };
   }
@@ -433,7 +433,7 @@ export function serializeFeedbackNote(
 ): string {
   return parts
     .map((part) => {
-      if (part.type === "local_agent" && !includeAgentTargets) {
+      if (part.type === "agent_session" && !includeAgentTargets) {
         return projectInlineReference(part).displayText;
       }
       if (part.type === "text") {
@@ -441,7 +441,7 @@ export function serializeFeedbackNote(
       }
       if (
         part.type === "chat_thread" ||
-        part.type === "local_agent" ||
+        part.type === "agent_session" ||
         part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "artifact" ||
@@ -837,7 +837,7 @@ export function projectUserMessage(
     }
     if (
       part.type === "chat_thread" ||
-      part.type === "local_agent" ||
+      part.type === "agent_session" ||
       part.type === "remote_device" ||
       part.type === "project" ||
       part.type === "artifact" ||
@@ -902,7 +902,7 @@ export function projectUserMessageForPublicShare(
           | "workspace_file"
           | "workspace_skill"
           | "remote_device"
-          | "local_agent";
+          | "agent_session";
       }
     >,
   ) {
@@ -928,7 +928,7 @@ export function projectUserMessageForPublicShare(
           return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
         }
         if (
-          part.type === "local_agent" ||
+          part.type === "agent_session" ||
           part.type === "remote_device" ||
           part.type === "workspace_file" ||
           part.type === "workspace_skill"
@@ -955,7 +955,7 @@ export function projectUserMessageForPublicShare(
               };
             }
             if (
-              notePart.type === "local_agent" ||
+              notePart.type === "agent_session" ||
               notePart.type === "remote_device" ||
               notePart.type === "workspace_file" ||
               notePart.type === "workspace_skill"

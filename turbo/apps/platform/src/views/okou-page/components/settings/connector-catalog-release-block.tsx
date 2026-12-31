@@ -1,9 +1,33 @@
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
+import { cn, listRowDividerClassName } from "@okouai/ui";
 import { useLoadable } from "ccstate-react";
-import { Plug } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { connectorCatalogRelease$ } from "../../../../signals/okou-page/settings/connector-catalog-release.ts";
+import { SettingsGroup } from "./settings-list.tsx";
+
+function CatalogFact({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        listRowDividerClassName,
+        "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-0.5 py-3",
+      )}
+    >
+      <dt className="text-sm font-medium text-foreground">{label}</dt>
+      <dd className="min-w-0 font-mono text-xs break-all text-muted-foreground mac-window:select-text">
+        {children}
+      </dd>
+    </div>
+  );
+}
 
 export function ConnectorCatalogReleaseBlock() {
   const { t } = useTranslation();
@@ -25,55 +49,40 @@ export function ConnectorCatalogReleaseBlock() {
     );
 
   return (
-    <section
+    <SettingsGroup
+      setting="connector-catalog"
       aria-labelledby="connector-catalog-release-title"
-      className="flex items-start gap-4 rounded-xl bg-card p-4 border border-surface-border"
-    >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center">
-        <Plug size={22} className="text-muted-foreground" />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <h3
-          id="connector-catalog-release-title"
-          className="text-sm font-medium text-foreground"
-        >
+      title={
+        <span id="connector-catalog-release-title">
           {t(($) => {
             return $.settings.connectorCatalog.title;
           })}
-        </h3>
-        <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <dt className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.settings.connectorCatalog.version;
-              })}
-            </dt>
-            <dd className="break-all font-mono text-sm text-foreground mac-window:select-text">
-              {catalog?.catalogVersion ?? placeholder}
-            </dd>
-          </div>
-          <div className="flex min-w-0 flex-col gap-1">
-            <dt className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.settings.connectorCatalog.schemaVersion;
-              })}
-            </dt>
-            <dd className="font-mono text-sm text-foreground mac-window:select-text">
-              {catalog?.schemaVersion ?? placeholder}
-            </dd>
-          </div>
-          <div className="flex min-w-0 flex-col gap-1 sm:col-span-2">
-            <dt className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.settings.connectorCatalog.hash;
-              })}
-            </dt>
-            <dd className="break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground mac-window:select-text">
-              {catalog?.catalogDigest ?? placeholder}
-            </dd>
-          </div>
-        </dl>
-      </div>
-    </section>
+        </span>
+      }
+    >
+      <dl>
+        <CatalogFact
+          label={t(($) => {
+            return $.settings.connectorCatalog.version;
+          })}
+        >
+          {catalog?.catalogVersion ?? placeholder}
+        </CatalogFact>
+        <CatalogFact
+          label={t(($) => {
+            return $.settings.connectorCatalog.schemaVersion;
+          })}
+        >
+          {catalog?.schemaVersion ?? placeholder}
+        </CatalogFact>
+        <CatalogFact
+          label={t(($) => {
+            return $.settings.connectorCatalog.hash;
+          })}
+        >
+          {catalog?.catalogDigest ?? placeholder}
+        </CatalogFact>
+      </dl>
+    </SettingsGroup>
   );
 }

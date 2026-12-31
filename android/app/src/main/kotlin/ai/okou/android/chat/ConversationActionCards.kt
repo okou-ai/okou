@@ -6,6 +6,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionCatalog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 /** Structural identity for a failure recovery reset confirmation dialog. */
@@ -70,23 +72,10 @@ internal val ConversationOverlayState.activeMailReview: ConversationCardOverlay.
 /** Shared with authorization because its preparation can finish after another card opens. */
 internal class ConversationCardOverlaySlot(
     internal val delegate: ConversationOverlaySlot = ConversationOverlaySlot(),
-) : ConnectorCardOverlays {
+) {
     val state: StateFlow<ConversationOverlayState> = delegate.state
     val active: ConversationOverlay?
         get() = delegate.active
-
-    private val ConversationAuthorizationOwner.overlay: ConversationCardOverlay
-        get() =
-            when (this) {
-                ConversationAuthorizationOwner.MailDraft ->
-                    ConversationCardOverlay.MailAuthorization
-            }
-
-    override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
-
-    override fun closeAuthorization(owner: ConversationAuthorizationOwner, returnFocus: Boolean) {
-        close(owner.overlay, returnFocus)
-    }
 
     fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean =
         delegate.isActiveOrSuspended(target)
@@ -99,7 +88,24 @@ internal class ConversationCardOverlaySlot(
     fun clear() = delegate.clear()
 }
 
+private fun <K, V> approvalMetadata(
+    onSessionFailure: (ApiFailure) -> Unit,
+    read: suspend (K) -> V?,
+): (K) -> Flow<V?> = { key ->
+    flow {
+        val value =
+            try {
+                read(key)
+            } catch (failure: ApiFailure) {
+                if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
+                null
+            }
+        emit(value)
+    }
+}
+
 internal data class ConversationActionCardStores(
+    val permissionCatalog: ((String) -> Flow<ConnectorPermissionCatalog?>)? = null,
     val confirmationVisual:
         ((ai.okou.android.connectors.ConnectorTarget) -> Flow<
                 ai.okou.android.connectors.ConnectorVisual?,
@@ -130,6 +136,9 @@ private constructor(
     build: (CoroutineScope) -> ConversationActionCardStores,
 ) : ViewModel() {
     private val stores = build(viewModelScope)
+
+    internal val permissionCatalog
+        get() = stores.permissionCatalog
 
     internal val confirmationVisual
         get() = stores.confirmationVisual
@@ -347,29 +356,18 @@ private constructor(
             composer: ChatComposerModel? = null,
         ): ConversationActionCards {
             val overlays = ConversationCardOverlaySlot()
-            val overlayAuthorization = connectorAuthorization?.let {
-                ConversationConnectorAuthorization(it, overlays)
-            }
             return ConversationActionCards(changes, overlays) { scope ->
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
                     approvals = owner.approvals,
                     confirmationVisual =
-                        mailConnectors?.let { service ->
-                            { target ->
-                                kotlinx.coroutines.flow.flow {
-                                    val visual =
-                                        try {
-                                            service.confirmationVisual(target)
-                                        } catch (failure: ApiFailure) {
-                                            if (failure.isWorkspaceSessionFailure())
-                                                onSessionFailure(failure)
-                                            null
-                                        }
-                                    emit(visual)
-                                }
-                            }
+                        mailConnectors?.let {
+                            approvalMetadata(onSessionFailure, it::confirmationVisual)
+                        },
+                    permissionCatalog =
+                        mailConnectors?.let {
+                            approvalMetadata(onSessionFailure, it::permissionCatalog)
                         },
                     financialCards =
                         financialActions?.cards(
@@ -386,7 +384,9 @@ private constructor(
                                 onSessionFailure = onSessionFailure,
                                 scope = scope,
                                 reconnectHost =
-                                    overlayAuthorization?.let(::ConversationMailReconnectHost),
+                                    connectorAuthorization?.let {
+                                        ConversationMailReconnectHost(it, overlays)
+                                    },
                                 providerMark = {
                                     mailConnectors
                                         ?.detail(it.connectorSlug)

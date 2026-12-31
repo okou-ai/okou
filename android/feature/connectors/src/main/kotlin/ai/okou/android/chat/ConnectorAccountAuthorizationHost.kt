@@ -66,6 +66,6 @@ fun ConnectorAccountAuthorizationHost(
     )
 }
 
-internal val ConnectorAction.canDismissConversationPanel: Boolean
+val ConnectorAction.canDismissConversationPanel: Boolean
     // The request owner still needs to consume the verified result after the readback completes.
     get() = !busy && !reconciling && result != ConnectorResult.Authorized

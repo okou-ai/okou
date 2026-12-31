@@ -39,14 +39,14 @@ function namedProjectFirstInput(
   const order$ = captureProjectOrder(owner);
   return computed(async (get) => {
     const order = await get(order$);
-    const { projectId, name, connectionId, path } = destination;
+    const { projectId, name, deviceId, path } = destination;
     const { userId, orgId } = owner;
     const sortOrder = lastProjectSortOrder(order.projects);
     return {
       sequence: reserveProjectEventsSql(owner, order.seq, 1),
       row: normalChatInputInsertSql(
         projects,
-        { userId, orgId, id: projectId, name, sortOrder, connectionId, path },
+        { userId, orgId, id: projectId, name, sortOrder, deviceId, path },
         sql`EXISTS (SELECT 1 FROM normal_send_project_sequence)`,
         sql`DO NOTHING`,
       ),
@@ -60,7 +60,7 @@ function namedProjectFirstInput(
           projectId,
           kind: "created",
           name,
-          connectionId,
+          deviceId,
           path,
           sortOrder,
           fromThreadId: threadId,
@@ -129,11 +129,11 @@ export const projectFirstInputPublication$ = command(
     const creating = destination.kind === "new_project";
     // First-input destinations require a session. A failed guard rolls back
     // the entire publication, including the project and list event sequences.
-    if (creating && destination.connectionId) {
+    if (creating && destination.deviceId) {
       const access = await set(
         projectConnectionGate$,
         owner,
-        destination.connectionId,
+        destination.deviceId,
         true,
         signal,
       );
@@ -178,7 +178,7 @@ export const readProjectFirstInputReceipt$ = command(
         createdAt: chatEvents.createdAt,
         projectOrigin: projectEvents.fromThreadId,
         projectName: projectEvents.name,
-        connectionId: projectEvents.connectionId,
+        deviceId: projectEvents.deviceId,
         path: projectEvents.path,
       })
       .from(chatThreadEvents)
@@ -225,7 +225,7 @@ export const readProjectFirstInputReceipt$ = command(
       destination.kind === "new_project"
         ? createdWithChat &&
           receipt.projectName === destination.name &&
-          receipt.connectionId === (destination.connectionId ?? null) &&
+          receipt.deviceId === (destination.deviceId ?? null) &&
           receipt.path === (destination.path ?? null)
         : !createdWithChat;
     if (!matches) {

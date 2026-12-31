@@ -4,15 +4,18 @@ import {
   discriminatedUnion,
   enum as zEnum,
   int,
+  record,
   iso,
   literal,
   object,
   string,
   uuid,
+  union,
   type infer as Infer,
   email,
 } from "zod";
 
+import { workspaceAction, workspaceOAuthSchema } from "./workspace-operation";
 import { remoteBatchItems } from "../validators/remote-device-approval";
 import { computerAccessDurationSchema } from "../validators/computer-access";
 import { userPermissionGrantBatchItemsSchema } from "../validators/user-permission-grants";
@@ -23,7 +26,81 @@ import { elicitationActionPayloadSchema } from "../validators/mcp-elicitation";
 import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
 import { gmailAutomationEventConfigSchema } from "../validators/gmail-automation";
 
+import {
+  driveAnswerSchema,
+  driveApprovalSchema,
+  driveOAuthReviewSchema,
+} from "./drive-review";
+
 const id = uuid();
+const driveFolderId = string().regex(/^[a-zA-Z0-9_-]{1,256}$/u);
+const drive = object({
+  actionType: literal("drive.upload"),
+  arguments: object({
+    connectionId: id,
+    folderId: driveFolderId,
+    fileIds: array(id)
+      .min(1)
+      .max(100)
+      .refine((ids) => {
+        return (
+          new Set(
+            ids.map((value) => {
+              return value.toLowerCase();
+            }),
+          ).size === ids.length
+        );
+      }),
+  }).strict(),
+}).strict();
+
+// The member reviews a server snapshot. Only opaque file and folder IDs are
+// accepted from the Run and the browser cannot submit a different destination.
+const driveUpload = object({
+  folderId: driveFolderId,
+  folderName: string().min(1).optional(),
+  email: email(),
+  account: string(),
+  memberConnectionId: id.optional(),
+  files: array(
+    object({
+      id,
+      name: string().min(1),
+      size: int().positive(),
+      revision: string(),
+      resumable: boolean(),
+    }),
+  ).min(1),
+});
+// Drive member confirmations use the standard respond/accept envelope.
+// Only these flat fields belong to the reply. The server chooses the file.
+const revision = int().nonnegative();
+export const driveReviewContentSchema = union([
+  object({ revision, authorizedConnectionId: id.optional() }).strict(),
+  driveAnswerSchema.extend({ revision }).strict(),
+]);
+export type DriveReviewContent = Infer<typeof driveReviewContentSchema>;
+export const driveProgressSchema = object({
+  revision: int().nonnegative(),
+  files: record(
+    id,
+    zEnum([
+      "queued",
+      "uploading",
+      "uploaded",
+      "failed",
+      "unconfirmed",
+      "refused",
+      "review",
+    ]),
+  ),
+  review: object({
+    fileId: id,
+    approval: driveApprovalSchema.optional(),
+    oauth: driveOAuthReviewSchema.optional(),
+  }).optional(),
+});
+export type DriveProgress = Infer<typeof driveProgressSchema>;
 const remote = object({
   actionType: literal("remote.access"),
   arguments: object({ items: remoteBatchItems }).strict(),
@@ -132,7 +209,7 @@ const reset = object({
   arguments: object({ accountId: id }).strict(),
 }).strict();
 
-export const chatActionSchema = discriminatedUnion("actionType", [
+const publicAction = discriminatedUnion("actionType", [
   remote,
   permission,
   account,
@@ -152,6 +229,11 @@ export const chatActionSchema = discriminatedUnion("actionType", [
   trigger,
   attachment,
 ]);
+export const chatActionSchema = discriminatedUnion("actionType", [
+  ...publicAction.options,
+  workspaceAction,
+  drive,
+]);
 export type ChatAction = Infer<typeof chatActionSchema>;
 // Groups are a presentation of the server-verified scope. Decisions still
 // address the whole request, never a client-selected subset of rows.
@@ -170,7 +252,9 @@ const detailGroup = object({
   previewCount: int().nonnegative(),
 }).strict();
 
-export const chatActionDialogSchema = object({
+const publicDialog = object({
+  driveUpload: driveUpload.optional(),
+  driveProgress: driveProgressSchema.optional(),
   connectorTarget: connectorAccountTargetSchema.optional(),
   title: string().min(1),
   description: string(),
@@ -190,6 +274,19 @@ export const chatActionDialogSchema = object({
     ]),
   ),
 }).strict();
+// Only the signed-in Web review resolves OAuth. Installed clients keep the
+// established member confirmation and can open its original review URL.
+export const chatActionDialogSchema = publicDialog.extend({
+  actions: array(
+    discriminatedUnion("id", [
+      ...publicDialog.shape.actions.element.options,
+      object({
+        id: literal("workspace"),
+        oauth: workspaceOAuthSchema,
+      }).strict(),
+    ]),
+  ),
+});
 export type ChatActionDialog = Infer<typeof chatActionDialogSchema>;
 export const chatActionDecisionSchema = discriminatedUnion("choice", [
   object({
@@ -204,7 +301,11 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
     answer: mcpElicitationConsumedSchema.shape.answer,
     token: id.optional(),
   }).strict(),
-  object({ choice: literal("continue") }).strict(),
+  object({
+    choice: literal("continue"),
+    authorizedConnectionId: id.optional(),
+  }).strict(),
+  object({ choice: literal("workspace"), authorizedConnectionId: id }).strict(),
 ]);
 export type ChatActionDecision = Infer<typeof chatActionDecisionSchema>;
 // Agent copy is an explanation of the task. The server always supplies the
@@ -250,9 +351,9 @@ export type CreateChatAction = Infer<typeof createSchema>;
 export const chatActionViewSchema = object({
   actionId: id,
   schemaVersion: literal(1),
-  request: chatActionSchema,
+  request: publicAction,
   threadId: id.nullable(),
-  dialog: chatActionDialogSchema,
+  dialog: publicDialog,
   status: zEnum([
     "pending",
     "approved",

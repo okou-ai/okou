@@ -38,7 +38,7 @@ import { RemoteTerminal } from "./remote-terminal.tsx";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 
-function usePopout(tab: NodeTool, connectionId: string) {
+function usePopout(tab: NodeTool, deviceId: string) {
   // The destination must follow the selection, even before the host attaches.
   const params = useGet(panelRouteParams$);
   const session = useGet(nodePanel.terminal.sessionId$);
@@ -47,19 +47,18 @@ function usePopout(tab: NodeTool, connectionId: string) {
   const openAgent = useClosePanel(popOutMacAgent$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     if (
-      !canOpenViewer(mac, tab, connectionId) ||
+      !canOpenViewer(mac, tab, deviceId) ||
       (tab === "terminal" && session && !mac?.supportsTerminalSession)
     ) {
       return undefined;
     }
     return () => {
-      open(tab, connectionId, tab === "terminal" ? session : undefined);
+      open(tab, deviceId, tab === "terminal" ? session : undefined);
     };
   }
   if (tab === "agent") {
-    const instance = params.get("pnl_agentRef");
     const name = params.get("pnl_agentSession");
-    if (instance === null && name && mac?.supportsAgentViewer) {
+    if (name && mac?.supportsAgentViewer) {
       if (!mac.computersAvailable) {
         return undefined;
       }
@@ -67,20 +66,18 @@ function usePopout(tab: NodeTool, connectionId: string) {
     }
     const destination = new URLSearchParams({
       scope: "remote-control",
-      localAgent: connectionId,
+      localAgent: deviceId,
     });
-    if (instance !== null) {
-      destination.set("agentRef", instance);
-    } else if (name) {
+    if (name) {
       destination.set("session", name);
     }
     return "/connectors?" + destination.toString();
   }
   return tab === "desktop"
-    ? desktopHref(connectionId)
+    ? desktopHref(deviceId)
     : tab === "terminal"
       ? "/connectors?scope=remote-control&terminal=" +
-        encodeURIComponent(connectionId) +
+        encodeURIComponent(deviceId) +
         (session ? "&session=" + encodeURIComponent(session) : "")
       : undefined;
 }
@@ -155,7 +152,7 @@ function SessionViews({
               embedded
               preview={home}
               signals={nodePanel.terminal}
-              connectionId={id}
+              deviceId={id}
               onClose={onClose}
             />
           )}
@@ -173,7 +170,7 @@ function SessionViews({
               embedded
               preview={home}
               signals={nodePanel.desktop}
-              connectionId={id}
+              deviceId={id}
               name={device.displayName}
               onClose={disconnect}
             />
@@ -249,7 +246,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
           {confirm ? (
             <MacViewerPrompt
               action={confirm}
-              connectionId={id}
+              deviceId={id}
               onConfirm={() => {
                 return select(requested);
               }}
@@ -280,7 +277,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
               />
               {home && agent && <AgentList />}
               {tool === "agent" && (
-                <AgentPanel panel={nodePanel.agent} connectionId={id} />
+                <AgentPanel panel={nodePanel.agent} deviceId={id} />
               )}
               {tool === "project" && <ProjectWorkspace />}
             </PanelBody>
@@ -305,7 +302,6 @@ export function RemoteNodeSidebar({
   const device = data?.device;
   const connection = data?.connection;
   const host = useDeviceHost(connection);
-  const choose = useSet(nodePanel.switchDevice$);
   const title =
     device?.displayName ??
     t(($) => {
@@ -365,20 +361,6 @@ export function RemoteNodeSidebar({
                   })}
                 </p>
               </>
-            ) : device.connections.length ? (
-              device.connections.map((c) => {
-                return (
-                  <Button
-                    variant="outline"
-                    key={c.id}
-                    onClick={() => {
-                      return choose(device.id, c.id);
-                    }}
-                  >
-                    {c.displayName}
-                  </Button>
-                );
-              })
             ) : (
               <>
                 <p>

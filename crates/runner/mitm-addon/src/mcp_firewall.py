@@ -13,8 +13,10 @@ from request_authority import get_trusted_authority
 
 MAX_REQUEST_BYTES = 256 * 1024
 # Keep in sync with MCP_UPLOAD_MAX_BYTES in the MCP contract.
-_MAX_FILE_BYTES = 4 * 1024 * 1024
+_MAX_FILE_BYTES = 8 * 1024 * 1024
 _MAX_ENCODED_BYTES = 4 * ((_MAX_FILE_BYTES + 2) // 3)
+# A multiple of four keeps each block on a Base64 quantum boundary.
+_BASE64_BLOCK_BYTES = 64 * 1024
 _FILE_HEADER = "X-Okou-Mcp-File"
 _DRIVE_UPLOADS = frozenset(("create_file", "upload_file_revision"))
 _PROTOCOL = frozenset(
@@ -108,11 +110,37 @@ def request_limit(
     return MAX_REQUEST_BYTES
 
 
+def _upload_message(raw: bytes) -> dict:
+    """Parse metadata without turning the whole file into a Unicode string."""
+    if len(raw) <= 2 * MAX_REQUEST_BYTES:
+        return _message(raw)
+
+    # The entire envelope must fit within MAX_REQUEST_BYTES. For a larger
+    # message the opening and closing quotes of the CLI's literal Base64
+    # value must be within the first and last envelope-sized windows.
+    start = raw.rfind(b'"', 0, MAX_REQUEST_BYTES) + 1
+    end = raw.find(b'"', len(raw) - MAX_REQUEST_BYTES)
+    if not start or end < start or start + len(raw) - end > MAX_REQUEST_BYTES:
+        raise InvalidMcpRequestError("arguments_denied")
+
+    # Parse the bounded envelope with two distinct values. Both must appear
+    # at the exact argument path, so a marker elsewhere cannot stand in for
+    # the file. The omitted span is checked as strict Base64 before admission.
+    for probe in ("0", "1"):
+        message = _message(raw[:start] + probe.encode() + raw[end:])
+        params = message.get("params")
+        arguments = params.get("arguments") if isinstance(params, dict) else None
+        if not isinstance(arguments, dict) or arguments.get("base64Content") != probe:
+            raise InvalidMcpRequestError("arguments_denied")
+    arguments["base64Content"] = memoryview(raw)[start:end]
+    return message
+
+
 def _project_upload(arguments: dict, size: int) -> dict:
     """Bind the answer to the bytes being forwarded, never a caller-supplied digest."""
     encoded = arguments.get("base64Content")
     if (
-        not isinstance(encoded, str)
+        not isinstance(encoded, (str, memoryview))
         or not encoded
         or len(encoded) > _MAX_ENCODED_BYTES
         or size - len(encoded) > MAX_REQUEST_BYTES
@@ -120,13 +148,23 @@ def _project_upload(arguments: dict, size: int) -> dict:
         or "textContent" in arguments
     ):
         raise InvalidMcpRequestError("arguments_denied")
-    try:
-        data = base64.b64decode(encoded, validate=True)
-    except ValueError as error:
-        raise InvalidMcpRequestError("arguments_denied") from error
-    if len(data) > _MAX_FILE_BYTES or base64.b64encode(data).decode("ascii") != encoded:
+    # Check the provider's exact content without holding another full decoded
+    # file or re-encoding it. Only the final block may contain padding.
+    digest = hashlib.sha256()
+    byte_length = 0
+    for offset in range(0, len(encoded), _BASE64_BLOCK_BYTES):
+        end = offset + _BASE64_BLOCK_BYTES
+        try:
+            data = base64.b64decode(encoded[offset:end], validate=True, canonical=True)
+        except ValueError as error:
+            raise InvalidMcpRequestError("arguments_denied") from error
+        if end < len(encoded) and len(data) != _BASE64_BLOCK_BYTES // 4 * 3:
+            raise InvalidMcpRequestError("arguments_denied")
+        byte_length += len(data)
+        digest.update(data)
+    if byte_length > _MAX_FILE_BYTES:
         raise InvalidMcpRequestError("arguments_denied")
-    reference = {"byteLength": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    reference = {"byteLength": byte_length, "sha256": digest.hexdigest()}
     return {**arguments, "base64Content": reference}
 
 
@@ -164,7 +202,7 @@ def authorize(
         != "application/json"
     ):
         raise InvalidMcpRequestError
-    message = _message(raw)
+    message = _upload_message(raw) if file_tool is not None else _message(raw)
     method = message.get("method")
     params = message.get("params", {})
     if (

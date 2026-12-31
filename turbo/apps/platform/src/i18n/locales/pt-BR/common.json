@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Fechar aba",
+    "closeOtherTabs": "Fechar outras abas",
     "homeTab": "Início",
     "mainTabs": "Abas principais",
     "panelStart": {
@@ -106,6 +107,7 @@
         "blurComposer": "Tirar o foco do campo de mensagem",
         "changeIcon": "Alterar ícone",
         "clearIcon": "Remover ícone",
+        "closePanelTab": "Fechar a aba atual do painel",
         "collapseProject": "Recolher projeto",
         "expandProject": "Expandir projeto",
         "newChat": "Novo chat",
@@ -339,9 +341,20 @@
       "video": "VÍD"
     },
     "googleDrive": {
+      "batchCheck": "Verificar no Drive",
+      "batchCount_one": "{{count}} arquivo",
+      "batchCount_many": "{{count}} arquivos",
+      "batchCount_other": "{{count}} arquivos",
+      "batchNotice": "Os arquivos originais serão enviados à pasta indicada com esta Conta do Google. Você pode fechar a página após confirmar. Volte aqui se o Google solicitar sua autorização.",
+      "batchProgress": "{{done}} de {{total}} enviados",
+      "batchQueued": "Na fila",
+      "batchReview": "O Google precisa da sua autorização",
+      "batchStopped": "Envio interrompido. Confira a pasta no Drive antes de fazer uma nova solicitação.",
+      "batchUploading": "Enviando",
       "connect": "Conectar o Google Drive",
       "conversionUnconfirmed": "Não foi possível confirmar a conversão do Google. Verifique o Drive antes de tentar novamente.",
       "largeFileAccess": "Este arquivo exige uma conexão separada com o Google Drive. Use a mesma Conta do Google para fazer o upload.",
+      "myDrive": "Meu Drive",
       "openDocs": "Abrir no Google Docs",
       "openDrive": "Abrir no Google Drive",
       "openSheets": "Abrir no Google Sheets",
@@ -356,6 +369,7 @@
       "upload": "Enviar para o Google Drive",
       "uploadDocs": "Enviar para o Google Docs",
       "uploadSheets": "Enviar para o Google Sheets",
+      "uploadTo": "Enviar para",
       "viewIt": "Ver arquivo"
     },
     "jsonPreview": {
@@ -1402,6 +1416,7 @@
       "changed": "As opções mudaram. Revise novamente.",
       "checkStatus": "Verificar status",
       "completed": "Concluído",
+      "connectAndAllow": "Conectar e permitir",
       "deferred": "Nenhum arquivo solicitado. Você pode reabrir este link.",
       "denied": "Negado",
       "deny": "Negar",
@@ -3531,7 +3546,6 @@
     "noneShared": "Nenhum dispositivo compartilhado com você",
     "okou": "Computadores Okou",
     "one": "Cada tarefa ativa requer um computador Okou. Tarefas concluídas não contam para o limite.",
-    "other": "Outros",
     "others": "Outros membros",
     "plan": "Até {{slots}} computadores Okou ativos",
     "purchase": "Execute mais tarefas ao mesmo tempo neste espaço de trabalho. Cobrança mensal.",
@@ -6173,6 +6187,7 @@
         "personal": "Pessoal",
         "workspace": "Espaço de trabalho"
       },
+      "search": "Buscar configuração",
       "sectionNavigation": "Seção de configurações",
       "sections": {
         "billing": {
@@ -6519,7 +6534,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Aplique uma paleta luminosa e sutil a todas as camadas da interface.",
+          "description": "Usado no app e no terminal web.",
           "options": {
             "berryBlush": "Rosa framboesa",
             "blueHorizon": "Horizonte azul",
@@ -6532,7 +6547,6 @@
           },
           "title": "Tema de cores"
         },
-        "description": "Escolha a aparência da interface.",
         "sectionTitle": "Aparência",
         "theme": {
           "dark": "Escuro",
@@ -6640,6 +6654,7 @@
         "preparing": "Preparando sugestões por hora. Você pode desativá-las a qualquer momento.",
         "title": "Sugestões"
       },
+      "regionTitle": "Idioma e horário",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Pressione ⌘/Ctrl+Enter para enviar e Enter para criar uma nova linha",
@@ -6648,10 +6663,8 @@
         "title": "Enviar mensagem com"
       },
       "timezone": {
-        "description": "Horários exibidos para você e usados nas execuções de automações.",
         "rowDescription": "O Okou usa este fuso horário durante as execuções.",
         "rowTitle": "Fuso horário",
-        "sectionTitle": "Fuso horário",
         "zones": {
           "alaska": "Horário do Alasca (AKT)",
           "auckland": "Horário da Nova Zelândia (NZST)",
@@ -7101,7 +7114,6 @@
       "myUsage": "Meu uso",
       "teamLoadError": "Não foi possível carregar o uso da equipe.",
       "teamUsage": "Uso da equipe",
-      "thread": "Conversa",
       "unavailableThread": "Conversa indisponível",
       "untitled": "(sem título)"
     },

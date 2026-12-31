@@ -411,9 +411,7 @@ export const createProject$ = command(
           eventId,
           name,
           fromThreadId,
-          ...(folder
-            ? { connectionId: folder.connectionId, path: folder.path }
-            : {}),
+          ...(folder ? { deviceId: folder.deviceId, path: folder.path } : {}),
         },
         fetchOptions: { signal },
       }),
@@ -426,7 +424,7 @@ export const createProject$ = command(
         id: eventId,
         name: name.trim(),
         sortOrder,
-        connectionId: folder?.connectionId ?? null,
+        deviceId: folder?.deviceId ?? null,
         path: folder?.path ?? null,
         createdAt,
         updatedAt: createdAt,
@@ -458,12 +456,7 @@ export const createProject$ = command(
     signal.throwIfAborted();
     set(owner.creates.confirm$, { ...creation, confirmed: true });
     if (folder?.homePath) {
-      await set(
-        rememberProjectHome$,
-        folder.connectionId,
-        folder.homePath,
-        signal,
-      );
+      await set(rememberProjectHome$, folder.deviceId, folder.homePath, signal);
     }
   },
 );

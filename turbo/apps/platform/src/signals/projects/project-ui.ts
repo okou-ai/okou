@@ -2,7 +2,7 @@ import { command, computed, state } from "ccstate";
 import { createDesktopFolderBrowserSignals } from "../okou-page/thread-workspace.ts";
 import { folderBasename } from "./project-path.ts";
 export interface ProjectEditorFolder {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly path: string;
   readonly homePath?: string | undefined;
 }

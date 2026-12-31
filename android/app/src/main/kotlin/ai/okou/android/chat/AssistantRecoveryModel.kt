@@ -78,10 +78,7 @@ class AssistantRecoveryModel(
     private val reader =
         CoalescedRead(
             scope = viewModelScope,
-            canRead = {
-                val selected = mutable.value.selection
-                active && selected != null && selected == selection()
-            },
+            canRead = { active && hasCurrentSelection() },
             read = {
                 dispatchedRevision = revision
                 val selected = checkNotNull(mutable.value.selection)
@@ -158,12 +155,17 @@ class AssistantRecoveryModel(
         }
     }
 
+    private fun hasCurrentSelection(): Boolean {
+        val selected = mutable.value.selection ?: return false
+        return selected == selection()
+    }
+
     private fun updateActivity() {
         val current = active
         if (current == wasActive) return
         wasActive = current
         if (!current) {
-            cancelRead()
+            cancelRead(keepScheduledRetry = hasCurrentSelection())
             return
         }
         val state = mutable.value
@@ -183,9 +185,9 @@ class AssistantRecoveryModel(
         reader.refresh()
     }
 
-    private fun cancelRead() {
+    private fun cancelRead(keepScheduledRetry: Boolean = false) {
         readTicket++
-        reader.cancel()
+        reader.cancel(keepScheduledRetry = keepScheduledRetry)
     }
 
     fun selection(): RecoverySelection? {

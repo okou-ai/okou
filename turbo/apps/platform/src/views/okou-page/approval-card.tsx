@@ -1,3 +1,4 @@
+import { DriveUploadCard } from "./drive-upload-card.tsx";
 import { ApprovalGroups } from "./approval-groups.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
 import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
@@ -7,6 +8,7 @@ import type {
   ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -16,13 +18,26 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { useGet, useSet, useLoadable, useLoadableState } from "ccstate-react";
+import {
+  useGet,
+  useSet,
+  useLoadable,
+  useLoadableState,
+  useLastLoadable,
+} from "ccstate-react";
 import {
   ConnectorIcon,
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
-import { Link2, ShieldCheck } from "lucide-react";
+import {
+  CircleCheck,
+  CircleX,
+  Clock,
+  Hourglass,
+  Link2,
+  ShieldCheck,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatActionSignals } from "../../signals/chat-page/chat-action.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -136,18 +151,17 @@ export function ApprovalCard({
   readonly occurrence?: object;
   readonly signals: ChatActionSignals;
 }) {
-  const { t } = useTranslation();
   // Copies share the decision, but only the initiating card owns the modal.
   const open = useGet(signals.details$) === occurrence;
   const state = useApproval(signals, occurrence);
-  const { title, description, error, view } = state;
+  const { pending, description, error, decide, view } = state;
   const mail = useGet(signals.mail$);
   const isMailReview =
     Boolean(signals.threadId) &&
     view?.status === "pending" &&
     view.request.actionType === "email.review";
   const loading = state.loading || (isMailReview && !mail);
-  const oauth = pendingAuthorization(view);
+  const drive = view?.dialog.driveUpload;
   return (
     <div className="@container w-full">
       <ChatActionCard
@@ -162,69 +176,129 @@ export function ApprovalCard({
           ) : (
             <MailDraftBatchCard signals={mail.batch} />
           )
-        ) : (
-          <ChatActionCardBody
-            icon={
-              oauth ? (
-                <ConnectorConfirmationIcon signals={signals} />
-              ) : (
-                <ShieldCheck aria-hidden size={22} />
-              )
-            }
-            title={
-              oauth
-                ? t(($) => {
-                    return $.chat.connectorConfirmation.title;
-                  }) + oauth.suffix
-                : title
-            }
-            description={
-              oauth
-                ? t(($) => {
-                    return $.chat.connectorConfirmation.description;
-                  })
-                : description
-            }
+        ) : drive && view ? (
+          <DriveUploadCard
+            standalone={!signals.threadId}
+            view={view}
+            batch={drive}
+            open={open}
+            show={state.show}
+            decide={decide}
+            description={description}
             error={error}
-          >
-            <ApprovalControls signals={signals} state={state} />
-          </ChatActionCardBody>
+            pending={pending}
+          />
+        ) : (
+          <ApprovalSummary signals={signals} state={state} />
         )}
       </ChatActionCard>
-      <Dialog open={open} onOpenChange={state.show}>
-        <DialogContent maxWidth="md">
-          <ApprovalDetails state={state} />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <ApprovalDialogFooter signals={signals} state={state} />
-        </DialogContent>
-      </Dialog>
+      {!drive && (
+        <Dialog open={open} onOpenChange={state.show}>
+          <DialogContent maxWidth="md">
+            <ApprovalDetails state={state} />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <ApprovalDialogFooter signals={signals} state={state} />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
 
+function ApprovalSummary({
+  signals,
+  state,
+}: {
+  readonly signals: ChatActionSignals;
+  readonly state: ReturnType<typeof useApproval>;
+}) {
+  const { t } = useTranslation();
+  const { view, title, description, error, icon: StatusIcon } = state;
+  const oauth = pendingAuthorization(view);
+  return (
+    <ChatActionCardBody
+      icon={
+        oauth ? (
+          <ConnectorConfirmationIcon signals={signals} />
+        ) : (
+          <StatusIcon aria-hidden size={22} />
+        )
+      }
+      title={
+        oauth
+          ? t(($) => {
+              return $.chat.connectorConfirmation.title;
+            }) + oauth.suffix
+          : title
+      }
+      description={
+        oauth
+          ? t(($) => {
+              return $.chat.connectorConfirmation.description;
+            })
+          : description
+      }
+      error={error}
+    >
+      <ApprovalControls signals={signals} state={state} />
+    </ChatActionCardBody>
+  );
+}
+
 function ApprovalDetails({ state }: { state: ReturnType<typeof useApproval> }) {
-  const { title, description, dialog } = state;
+  const { title, description, dialog, icon: StatusIcon } = state;
+  const permissions = useLoadable(state.permissions$);
+  const { catalog, summary } =
+    permissions.state === "hasData" && permissions.data ? permissions.data : {};
   return (
     <div className="min-w-0 space-y-4">
-      <DialogHeader className="pr-6">
-        <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+      <DialogHeader className="pr-6 text-left">
+        <DialogTitle className="wrap-anywhere">
+          {summary?.label ?? title}
+        </DialogTitle>
+        {summary && (
+          <div className="text-sm wrap-anywhere">
+            <p>{summary.description}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{title}</p>
+          </div>
+        )}
+        {state.decision && (
+          <div className="flex flex-wrap gap-2 text-xs font-medium">
+            <Badge>
+              <StatusIcon
+                aria-hidden
+                className={state.positive ? "text-green-600" : undefined}
+              />
+              {state.decision}
+            </Badge>
+            {state.queued && (
+              <Badge className="text-muted-foreground">
+                <Clock aria-hidden />
+                {state.queued}
+              </Badge>
+            )}
+          </div>
+        )}
         <DialogDescription className="wrap-anywhere">
-          {state.view?.status !== "pending" && dialog && (
-            <strong className="block text-foreground">{description}</strong>
-          )}
           {dialog?.description ?? (state.error ? null : description)}
         </DialogDescription>
       </DialogHeader>
-      <ul className="space-y-2 text-sm wrap-anywhere empty:hidden">
+      <ul className="divide-y divide-border rounded-xl border border-border px-3 text-sm tabular-nums wrap-anywhere empty:hidden">
         {dialog?.details.map((detail) => {
-          return <li key={detail}>{detail}</li>;
+          return (
+            <li key={detail} className="py-2">
+              {detail}
+            </li>
+          );
         })}
       </ul>
-      {dialog?.groups && <ApprovalGroups groups={dialog.groups} />}
+      {dialog?.groups && (
+        <ApprovalGroups groups={dialog.groups} catalog={catalog} />
+      )}
     </div>
   );
 }
@@ -237,6 +311,8 @@ function ReviewLink({ signals }: { signals: ChatActionSignals }) {
     <a
       className={buttonVariants()}
       href={signals.originalUrl}
+      target="_blank"
+      rel="noopener noreferrer"
       onClick={() => {
         watchReturn(signal);
       }}
@@ -338,6 +414,22 @@ function ApprovalControls({
   );
 }
 
+function useApprovalView(signals: ChatActionSignals) {
+  const load = useLoadable(signals.view$);
+  const last = useLastLoadable(signals.view$);
+  // Preserve the same Drive review when the subscription attaches and when
+  // receipts change. Hide stale permission policies for other approvals.
+  if (
+    load.state === "loading" &&
+    last.state === "hasData" &&
+    last.data?.actionId === signals.actionId &&
+    last.data.dialog.driveUpload
+  ) {
+    return last;
+  }
+  return load;
+}
+
 function useApprovalDescription(view: ChatActionView | null) {
   const { t } = useTranslation();
   const labels = {
@@ -357,20 +449,37 @@ function useApprovalDescription(view: ChatActionView | null) {
       return $.chat.approval.cancelled;
     }),
   };
-  const description = !view
-    ? t(($) => {
+  const decision =
+    view && view.status !== "pending" ? labels[view.status] : null;
+  const queued =
+    decision && view?.continued
+      ? t(($) => {
+          return $.chat.approval.queued;
+        })
+      : null;
+  const description = decision
+    ? queued
+      ? decision + " · " + queued
+      : decision
+    : (view?.dialog.description ??
+      t(($) => {
         return $.chat.approval.loading;
-      })
-    : view.status === "pending"
-      ? view.dialog.description
-      : labels[view.status] +
-        (view.continued
-          ? " · " +
-            t(($) => {
-              return $.chat.approval.queued;
-            })
-          : "");
-  return description;
+      }));
+  const icons = {
+    pending: ShieldCheck,
+    approved: CircleCheck,
+    completed: CircleCheck,
+    denied: CircleX,
+    cancelled: CircleX,
+    expired: Hourglass,
+  };
+  return {
+    decision,
+    queued,
+    description,
+    icon: icons[view?.status ?? "pending"],
+    positive: view?.status === "approved" || view?.status === "completed",
+  };
 }
 
 function useApproval(signals: ChatActionSignals, surface: object) {
@@ -379,7 +488,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     setDetails(surface, open);
   }
   const { t } = useTranslation();
-  const load = useLoadable(signals.view$);
+  const load = useApprovalView(signals);
   const selected = useGet(signals.selected$);
   const select = useSet(signals.selectDuration$);
   const changed = useGet(signals.changed$);
@@ -389,17 +498,16 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const pending = operation === "loading";
   const view = load.state === "hasData" ? load.data : null;
   const dialog = view?.dialog;
-  const approve = dialog?.actions.find((action) => {
-    return action.id === "approve";
-  });
+  const approve = view?.workspace
+    ? { id: "workspace" as const, oauth: view.workspace }
+    : dialog?.actions.find((action) => {
+        return action.id === "approve";
+      });
   const canDeny = permitsDenial(dialog);
-  const handoff = dialog?.actions.some((item) => {
-    return item.id === "open";
-  });
+  const handoff = hasDirectHandoff(view);
+  const durations = approve?.id === "approve" ? approve.durations : [];
   const duration =
-    selected && approve?.durations.includes(selected)
-      ? selected
-      : approve?.durations[0];
+    selected && durations.includes(selected) ? selected : durations[0];
   const error = useApprovalError(
     load.state === "hasError" || (load.state === "hasData" && !view),
     view?.status === "pending",
@@ -411,7 +519,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     t(($) => {
       return $.chat.approval.title;
     });
-  const description = useApprovalDescription(view);
+  const status = useApprovalDescription(view);
   function decide(choice: ChatActionDecision) {
     if (!pending) {
       detach(submit(choice, surface, signal), Reason.DomCallback);
@@ -421,7 +529,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     approve &&
     (duration ? (
       <AllowDurationButton
-        options={approve.durations}
+        options={durations}
         value={duration}
         disabled={pending}
         pending={pending}
@@ -438,11 +546,15 @@ function useApproval(signals: ChatActionSignals, surface: object) {
           return decide({ choice: "approve" });
         }}
       >
-        {t(($) => {
-          return view?.request.actionType === "subscription.reset"
-            ? $.chat.approval.resetCredit
-            : $.chat.approval.allow;
-        })}
+        {approve.id === "workspace" && approve.oauth.intent !== "ready"
+          ? t(($) => {
+              return $.chat.approval.connectAndAllow;
+            })
+          : t(($) => {
+              return view?.request.actionType === "subscription.reset"
+                ? $.chat.approval.resetCredit
+                : $.chat.approval.allow;
+            })}
       </Button>
     ));
   return {
@@ -454,7 +566,8 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     approve,
     handoff,
     title,
-    description,
+    ...status,
+    permissions$: signals.permissions$,
     error,
     allow,
     changed,
@@ -484,6 +597,16 @@ function useApprovalError(
               return $.chat.approval.changed;
             })
           : undefined;
+}
+
+function hasDirectHandoff(view: ChatActionView | null) {
+  // Delegated authorization must show the connector review page first.
+  return (
+    view?.request.actionType !== "connector.authorize" &&
+    view?.dialog.actions.some((item) => {
+      return item.id === "open";
+    })
+  );
 }
 
 function permitsDenial(

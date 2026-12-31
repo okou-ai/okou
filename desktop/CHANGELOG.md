@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.71.7](https://github.com/okou-ai/okou/compare/desktop-v1.71.6...desktop-v1.71.7) (2026-12-31)
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.71.6](https://github.com/okou-ai/okou/compare/desktop-v1.71.5...desktop-v1.71.6) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.71.5](https://github.com/okou-ai/okou/compare/desktop-v1.71.4...desktop-v1.71.5) (2026-12-31)
 
 ### Release Dependencies

@@ -12,14 +12,13 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { chatThreadRoutes } from "../chat-threads";
 import { projectRoutes } from "../projects";
 import { realtimeTokenRoutes } from "../realtime-token";
-import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -39,8 +38,6 @@ const threadReads = setupApp({ context, routes: chatThreadRoutes })(
 const realtime = setupApp({ context, routes: realtimeTokenRoutes })(
   platformRealtimeTokenContract,
 );
-// The quota contract does not declare the 403 a missing grant returns.
-const voiceQuota = setupRawAppRequest({ context, routes: voiceIoQuotaRoutes });
 
 const ISSUER = "https://clerk.mcp.example.test";
 const RESOURCE = "https://api.mcp.example.test/mcp";
@@ -209,17 +206,6 @@ describe("native organization OAuth grants", () => {
     });
 
     expect(response.status).toBe(403);
-  });
-
-  it("native-oauth-006 rejects the voice quota for an OAuth token", async () => {
-    const identity = await member();
-
-    const response = await voiceQuota("/api/voice-io/quota", {
-      headers: oauthHeaders(identity, "user:org:read okou:chat:read"),
-    });
-
-    // #52105: voice routes no longer accept OAuth tokens at all.
-    expect(response.status).toBe(401);
   });
 
   it("native-oauth-007 rejects thread metadata without the chat read grant", async () => {

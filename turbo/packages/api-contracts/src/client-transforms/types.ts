@@ -1,5 +1,5 @@
 export interface ClientResponseTransform {
-  readonly client: "desktop" | "ios" | "android";
+  readonly client: "desktop" | "ios" | "android" | "app";
   /** Contract method and path, e.g. "POST" and "/api/computer-use/hosts/register". */
   readonly method: string;
   readonly path: string;

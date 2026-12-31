@@ -68,12 +68,6 @@ export type UserPermissionGrantBatchItem = zInfer<
 export type ApplyUserPermissionGrant = zInfer<
   typeof applyUserPermissionGrantSchema
 >;
-export type UserPermissionGrantAction = zInfer<
-  typeof userPermissionGrantActionSchema
->;
-export type UserPermissionGrantApplyMode = zInfer<
-  typeof userPermissionGrantApplyModeSchema
->;
 export type UserPermissionGrantExpiresIn = zInfer<
   typeof userPermissionGrantExpiresInSchema
 >;

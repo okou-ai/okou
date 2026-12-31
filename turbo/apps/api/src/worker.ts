@@ -32,9 +32,11 @@ import { setRootSignal$ } from "./signals/context/root";
 import {
   CHAT_LAUNCH_CHANNEL,
   COMPLETION_PUSH_CHANNEL,
+  DRIVE_UPLOAD_CHANNEL,
 } from "./signals/external/chat-launch";
 import { VIDEO_POSTER_CHANNEL } from "./signals/external/video-poster";
 import { consumeVideoUpload$ } from "./signals/services/video-poster.service";
+import { consumeDriveUpload$ } from "./signals/services/drive-upload-worker";
 import { consumeCompletionPush$ } from "./signals/services/completion-push.service";
 import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service";
 import { getDatasetName } from "./signals/external/axiom";
@@ -236,10 +238,12 @@ async function tail(
   const runIds = new Set<string>();
   const videoIds = new Set<string>();
   const pushIds = new Set<string>();
+  const driveIds = new Set<string>();
   const channels = new Map([
     [CHAT_LAUNCH_CHANNEL, runIds],
     [VIDEO_POSTER_CHANNEL, videoIds],
     [COMPLETION_PUSH_CHANNEL, pushIds],
+    [DRIVE_UPLOAD_CHANNEL, driveIds],
   ]);
   for (const item of traces) {
     if (
@@ -259,7 +263,7 @@ async function tail(
       }
     }
   }
-  if (!runIds.size && !videoIds.size && !pushIds.size) {
+  if (!runIds.size && !videoIds.size && !pushIds.size && !driveIds.size) {
     return;
   }
   await tracing.enterSpan("api.chat_launch_tail", async (span) => {
@@ -268,6 +272,7 @@ async function tail(
       "okou.chat.launch_count": runIds.size,
       "okou.video.poster_count": videoIds.size,
       "okou.chat.completion_push_count": pushIds.size,
+      "okou.chat.drive_upload_count": driveIds.size,
     });
     const signal = new AbortController().signal;
     const runtime = workerRuntime(bindings, span, signal);
@@ -282,7 +287,9 @@ async function tail(
             for (const id of ids) {
               const store = createStore();
               store.set(setRootSignal$, signal);
-              if (channel === COMPLETION_PUSH_CHANNEL) {
+              if (channel === DRIVE_UPLOAD_CHANNEL) {
+                io.join(store.set(consumeDriveUpload$, id, signal));
+              } else if (channel === COMPLETION_PUSH_CHANNEL) {
                 io.join(store.set(consumeCompletionPush$, id, signal));
               } else if (channel === CHAT_LAUNCH_CHANNEL) {
                 io.join(store.set(consumeChatLaunch$, id, signal));
@@ -303,6 +310,7 @@ async function tail(
       launch_count: runIds.size,
       poster_count: videoIds.size,
       completion_push_count: pushIds.size,
+      drive_upload_count: driveIds.size,
       api_commit_sha: env("GIT_COMMIT_SHA"),
       duration_ms: performance.now() - started,
       outcome: result.ok ? "completed" : "failed",

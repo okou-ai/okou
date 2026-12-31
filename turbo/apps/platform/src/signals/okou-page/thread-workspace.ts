@@ -22,18 +22,18 @@ export type WorkspaceDirectoryBrowseState =
   | { readonly status: "idle" }
   | {
       readonly status: "loading";
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly requestedPath: string | null;
       readonly previous: WorkspaceDirectoryListing | null;
     }
   | {
       readonly status: "loaded";
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly listing: WorkspaceDirectoryListing;
     }
   | {
       readonly status: "error";
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly requestedPath: string | null;
       readonly code: WorkspaceDirectoryBrowseErrorCode;
       readonly previous: WorkspaceDirectoryListing | null;
@@ -43,7 +43,7 @@ export interface DesktopFolderBrowserSignals {
   readonly search$: Computed<string>;
   readonly setSearch$: Command<void, [string]>;
   readonly step$: Computed<DesktopFolderPickerStep>;
-  readonly selectedConnectionId$: Computed<string | null>;
+  readonly selectedDeviceId$: Computed<string | null>;
   readonly pathEditing$: Computed<boolean>;
   readonly pathDraft$: Computed<string>;
   readonly browse$: Computed<WorkspaceDirectoryBrowseState>;
@@ -107,9 +107,9 @@ function mapNodeTunnelBrowseErrorCode(
 
 function previousListingForConnection(
   current: WorkspaceDirectoryBrowseState,
-  connectionId: string,
+  deviceId: string,
 ): WorkspaceDirectoryListing | null {
-  if (current.status === "idle" || current.connectionId !== connectionId) {
+  if (current.status === "idle" || current.deviceId !== deviceId) {
     return null;
   }
   if (current.status === "loaded") {
@@ -126,7 +126,7 @@ function createBrowseDirectoryCommand(
   return command(
     async (
       { get, set },
-      connectionId: string,
+      deviceId: string,
       path: string | null,
       parentSignal: AbortSignal,
     ): Promise<void> => {
@@ -134,18 +134,18 @@ function createBrowseDirectoryCommand(
       signal.throwIfAborted();
       const previous = previousListingForConnection(
         get(browseState$),
-        connectionId,
+        deviceId,
       );
       set(browseState$, {
         status: "loading",
-        connectionId,
+        deviceId,
         requestedPath: path,
         previous,
       });
 
       const tunneled = await set(
         browseNodeDirectories$,
-        connectionId,
+        deviceId,
         path,
         signal,
       );
@@ -154,14 +154,14 @@ function createBrowseDirectoryCommand(
         set(finishPathEdit$);
         set(browseState$, {
           status: "loaded",
-          connectionId,
+          deviceId,
           listing: tunneled.value,
         });
         return;
       }
       set(browseState$, {
         status: "error",
-        connectionId,
+        deviceId,
         requestedPath: path,
         code: mapNodeTunnelBrowseErrorCode(tunneled),
         previous,
@@ -176,7 +176,7 @@ function restoreLoadedOrIdle(
   return current.status === "loading" && current.previous
     ? {
         status: "loaded",
-        connectionId: current.connectionId,
+        deviceId: current.deviceId,
         listing: current.previous,
       }
     : { status: "idle" };
@@ -204,14 +204,14 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
   const selectDevice$ = command(
     async (
       { set },
-      connectionId: string,
+      deviceId: string,
       initialPath: string | null,
       parentSignal: AbortSignal,
     ): Promise<void> => {
-      set(selectedConnectionState$, connectionId);
+      set(selectedConnectionState$, deviceId);
       set(finishPathEdit$);
       set(stepState$, "folders");
-      await set(browseDirectory$, connectionId, initialPath, parentSignal);
+      await set(browseDirectory$, deviceId, initialPath, parentSignal);
     },
   );
 
@@ -225,7 +225,7 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
     step$: computed((get) => {
       return get(stepState$);
     }),
-    selectedConnectionId$: computed((get) => {
+    selectedDeviceId$: computed((get) => {
       return get(selectedConnectionState$);
     }),
     pathEditing$: computed((get) => {
@@ -269,7 +269,7 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
       if (current.status === "error" && current.previous) {
         set(browseState$, {
           status: "loaded",
-          connectionId: current.connectionId,
+          deviceId: current.deviceId,
           listing: current.previous,
         });
       }

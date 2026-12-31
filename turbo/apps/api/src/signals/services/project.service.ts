@@ -50,7 +50,7 @@ export function projectList(owner: ProjectOwner) {
           sortOrder: row.sortOrder,
           archived: row.archived,
           lastArchivedAt: row.lastArchivedAt?.toISOString() ?? null,
-          connectionId: row.connectionId,
+          deviceId: row.deviceId,
           path: row.path,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
@@ -78,7 +78,7 @@ export function projectById(owner: ProjectOwner, id: string) {
           sortOrder: row.sortOrder,
           archived: row.archived,
           lastArchivedAt: row.lastArchivedAt?.toISOString() ?? null,
-          connectionId: row.connectionId,
+          deviceId: row.deviceId,
           path: row.path,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
@@ -121,7 +121,7 @@ type ProjectMutation = {
   readonly name?: string;
   readonly archived?: boolean;
   readonly fromThreadId?: string;
-  readonly connectionId?: string;
+  readonly deviceId?: string;
   readonly browserSession?: boolean;
   readonly path?: string;
   readonly targetId?: string;
@@ -180,7 +180,7 @@ function validProjectMutation(input: ProjectMutation) {
     isFreshProjectOperation(input.eventId, now()) &&
     (input.kind !== "created" ||
       (input.id === input.eventId &&
-        (input.connectionId === undefined) === (input.path === undefined)))
+        (input.deviceId === undefined) === (input.path === undefined)))
   );
 }
 
@@ -198,7 +198,7 @@ function receiptMatches(
     receipt.reorderTargetId === (input.targetId ?? null) &&
     receipt.reorderSide === (input.side ?? null) &&
     (input.kind !== "created" ||
-      (receipt.connectionId === (input.connectionId ?? null) &&
+      (receipt.deviceId === (input.deviceId ?? null) &&
         receipt.path === (input.path ?? null))) &&
     (input.kind === "deleted" ||
       input.kind === "sort_updated" ||
@@ -221,7 +221,7 @@ function projectChangeSql(
   gates: ProjectMutationGates,
 ) {
   return input.kind === "created"
-    ? sql`INSERT INTO projects (id,user_id,org_id,name,sort_order,connection_id,path) SELECT ${input.id}::uuid,${owner.userId},${owner.orgId},${input.name},${tail},${input.connectionId ?? null}::uuid,${input.path ?? null}::text FROM reserved WHERE ${gates.threadGate} AND ${gates.connectionGate} AND (${input.fromThreadId ?? null}::uuid IS NULL OR EXISTS(SELECT 1 FROM detached)) RETURNING id,name,sort_order,last_archived_at,connection_id,path`
+    ? sql`INSERT INTO projects (id,user_id,org_id,name,sort_order,connection_id,path) SELECT ${input.id}::uuid,${owner.userId},${owner.orgId},${input.name},${tail},${input.deviceId ?? null}::uuid,${input.path ?? null}::text FROM reserved WHERE ${gates.threadGate} AND ${gates.connectionGate} AND (${input.fromThreadId ?? null}::uuid IS NULL OR EXISTS(SELECT 1 FROM detached)) RETURNING id,name,sort_order,last_archived_at,connection_id,path`
     : input.kind === "renamed"
       ? sql`UPDATE projects p SET name=COALESCE(${input.name ?? null},p.name),
           archived=COALESCE(${input.archived ?? null},p.archived),
@@ -317,7 +317,7 @@ export const projectConnectionGate$ = command(
   async (
     { get, set },
     owner: ProjectOwner,
-    connectionId: string,
+    deviceId: string,
     browserSession: boolean,
     signal: AbortSignal,
   ) => {
@@ -326,9 +326,7 @@ export const projectConnectionGate$ = command(
       const [host] = await get(db$)
         .select({ id: computerUseHosts.id })
         .from(computerUseHosts)
-        .where(
-          and(eq(computerUseHosts.id, connectionId), sharedConnection(owner)),
-        );
+        .where(and(eq(computerUseHosts.id, deviceId), sharedConnection(owner)));
       signal.throwIfAborted();
       if (host) {
         if (!(await set(mayUseSharedHost$, owner, signal))) {
@@ -338,7 +336,7 @@ export const projectConnectionGate$ = command(
       }
     }
     return sql`EXISTS (SELECT 1 FROM ${computerUseHosts}
-      WHERE ${computerUseHosts.id}=${connectionId}::uuid
+      WHERE ${computerUseHosts.id}=${deviceId}::uuid
       AND ${computerUseHosts.orgId}=${owner.orgId}
       AND ${computerUseHosts.revokedAt} IS NULL
       AND ${ne(computerUseHosts.hostKind, "android")}
@@ -418,11 +416,11 @@ export const mutateProject$ = command(
           ? sql`true`
           : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`,
       connectionGate:
-        input.kind === "created" && input.connectionId
+        input.kind === "created" && input.deviceId
           ? await set(
               projectConnectionGate$,
               owner,
-              input.connectionId,
+              input.deviceId,
               input.browserSession === true,
               signal,
             )

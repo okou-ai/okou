@@ -1,3 +1,4 @@
+import { isChatActionLocation } from "../../integration-continuation.ts";
 import {
   reverificationExpected$,
   reverifyWithPrompt$,
@@ -1629,9 +1630,9 @@ const launchBuiltinConnectorAuthorization$ = command(
         args.options.recoveryConnector?.connectNotice)
         ? null
         : openBuiltinAuthorizationWindow(redirect, standalone);
-    // Only an installed PWA can continue in-page after a blocked popup.
-    // Otherwise offer the same authorization from a fresh click.
-    let useSameTab = standalone && initial?.kind === "blocked";
+    // Preserve the review page even when an installed PWA blocks a popup.
+    const allowSameTab = standalone && !isChatActionLocation(window.location);
+    let useSameTab = allowSameTab && initial?.kind === "blocked";
     let authWindow = initial?.kind === "opened" ? initial.window : null;
     const closeWindow = () => {
       authWindow?.close();
@@ -1659,7 +1660,7 @@ const launchBuiltinConnectorAuthorization$ = command(
       if (reviewed) {
         if (
           reviewed.kind === "dismissed" ||
-          (reviewed.kind === "blocked" && !standalone)
+          (reviewed.kind === "blocked" && !allowSameTab)
         ) {
           return null;
         }
@@ -1696,7 +1697,7 @@ const launchBuiltinConnectorAuthorization$ = command(
         );
         if (outcome.kind === "opened") {
           authWindow = outcome.window;
-        } else if (outcome.kind === "blocked" && standalone) {
+        } else if (outcome.kind === "blocked" && allowSameTab) {
           window.location.href = body.authorizationUrl;
         } else {
           return null;

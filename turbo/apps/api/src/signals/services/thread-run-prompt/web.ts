@@ -169,7 +169,7 @@ export function createWebThreadPrompt(
           resourceReferencesPrompt(references),
           pickedEvent.preparation.hasWorkspace &&
             projectContext?.current &&
-            `For work in the current Project's local folder, use okou project get ${projectContext.current.id} --json to check its Desktop connectionId and path. Use okou remote for that computer. Remote writes affect real files immediately. Folder selection grants no access.`,
+            `For work in the current Project's local folder, use okou project get ${projectContext.current.id} --json to check its deviceId and path. Use okou remote for that computer. Remote writes affect real files immediately. Folder selection grants no access.`,
         ]
           .filter(Boolean)
           .join("\n\n"),

@@ -21,7 +21,7 @@ credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
 The standalone node credential is bound to one connection. The server uses
-the connection ID for presence and relay credentials. The node cannot use
+the device ID for presence and relay credentials. The node cannot use
 that credential to retrieve Clerk user or organization IDs, list assigned
 workspace paths, or sync skills. A user session handles workspace sync.
 
@@ -38,15 +38,15 @@ no shell there, the user can run the commands locally.
    and code from `okou-node login`. They must approve with the same account
    and organization. Stop on denial, expiry or failure. The host credential
    stays on the computer.
-3. Pass only the `Connection ID` from the status output to `remote_enroll` as
-   `{"connectionId":"<uuid>"}`. After verifying ownership, the tool returns
+3. Pass only the `Device ID` from the status output to `remote_enroll` as
+   `{"deviceId":"<uuid>"}`. After verifying ownership, the tool returns
    `install` for a newly enrolled host. Run it once on the same computer.
 4. Check local status for a connected background service and repeat the
-   call with the same `connectionId` to verify `online`. A container may be online
+   call with the same `deviceId` to verify `online`. A container may be online
    only while the foreground process runs. For an offline existing host,
    check `okou-node doctor` before making changes.
 
-Match `connectionId` to `connections[].id` in `remote_list` to find the device.
+Match `deviceId` to `devices[].deviceId` in `remote_list` to find the device.
 Enrollment grants no Control or Network access. Follow the connection
 flow below to request those permissions.
 
@@ -428,9 +428,9 @@ data. It needs the Git objects for `fd376ec3b2`, `9d30f9b248` and `4a1a54badb`.
 export OKOU_NODE_BIN="$PWD/crates/target/release/okou-node"
 bench=crates/okou-node/scripts/benchmark-tree.py
 for sample in full small; do
-  python3 "$bench" --connection-id "$CONNECTION_ID" --sample "$sample" --repeats 3
+  python3 "$bench" --device-id "$DEVICE_ID" --sample "$sample" --repeats 3
 done
-python3 "$bench" --connection-id "$CONNECTION_ID" --sample archive --directions download --runs 4
+python3 "$bench" --device-id "$DEVICE_ID" --sample archive --directions download --runs 4
 ```
 
 Run once over direct UDP, then repeat on a relay-only test connection shaped
@@ -512,7 +512,7 @@ okou-node status --verbose # compare CLI and running versions
 ```
 
 Owners can also request an update from the Computers list or with
-`okou remote update <connection-id>` for an online managed service.
+`okou remote update <device-id>` for an online managed service.
 The node verifies the GitHub Actions release workflow's Sigstore provenance
 and platform checksum, then runs the candidate with `probe-update` and checks
 its version before replacing the executable.

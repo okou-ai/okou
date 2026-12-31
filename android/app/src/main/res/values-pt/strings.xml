@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">Não foi possível criar um espaço de trabalho.</string>
     <string name="settings_sign_out_title">Sair do Okou?</string>
     <string name="settings_sign_out_body">Você sairá apenas da conta atual neste dispositivo. Os rascunhos permanecem nesta conta.</string>
-    <string name="authenticated_web_loading">Carregando página…</string>
-    <string name="authenticated_web_load_failed">Não foi possível carregar a página</string>
     <string name="auth_restoring_session">Restaurando sua sessão…</string>
     <string name="auth_choose_workspace_detail">Continue com um dos seus espaços de trabalho.</string>
     <string name="auth_unavailable_detail">Tentando novamente de forma automática. Verifique sua conexão.</string>

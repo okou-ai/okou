@@ -23,7 +23,8 @@ import {
   setCatalogSearch$,
   exploreCapabilities$,
 } from "../../signals/agent-catalog.ts";
-import { AgentIcon, Status } from "./remote-agent.tsx";
+import { AgentIcon } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 
 export function HomeAgentSessions({
   children,
@@ -217,7 +218,7 @@ function SessionRows({
                   {["blocked", "working", "idle", "error", "done"].includes(
                     row.state,
                   ) ? (
-                    <Status session={row} />
+                    <AgentStatus session={row} />
                   ) : (
                     <span className="text-xs text-muted-foreground">
                       {t(($) => {

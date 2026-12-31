@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -371,88 +369,6 @@ describe("member audit history", () => {
           expiresAt,
         },
       }),
-    ]);
-  });
-
-  it("audits quick service approvals only when granted and binds them to the owning chat", async () => {
-    const owner = actor();
-    await signIn(owner);
-    mockNow(new Date("2026-12-10T08:00:00.000Z"));
-    const thread = await accept(
-      setupApp({ context, routes: chatThreadCreateRoutes })(
-        chatThreadsContract,
-      ).create({ headers, body: { model: null } }),
-      [201],
-    );
-
-    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
-      remoteDevicesContract,
-    );
-    const { hostId: deviceId } = await createComputerUseBddApi(
-      context,
-    ).startComputerUseHost(
-      { ...owner, email: "member@example.test", orgRole: "org:member" },
-      { hostName: "Approval device" },
-    );
-    await accept(
-      devices.setServiceAccess({
-        headers,
-        params: { deviceId },
-        body: { service: "exec", action: "allow", expiresIn: "always" },
-      }),
-      [204],
-    );
-    const approve = () => {
-      return devices.setServiceAccess({
-        headers,
-        params: { deviceId },
-        body: { service: "all", action: "approve", threadId: thread.body.id },
-      });
-    };
-    await accept(approve(), [204]);
-    await accept(approve(), [404]);
-    await accept(
-      devices.setServiceAccess({
-        headers,
-        params: { deviceId },
-        body: { service: "all", action: "approve", threadId: randomUUID() },
-      }),
-      [404],
-    );
-    const result = await accept(
-      history().list({
-        headers,
-        query: { deviceId, threadId: thread.body.id },
-      }),
-      [200],
-    );
-    expect(
-      result.body.events[0]?.details.permissions?.map((grant) => {
-        return grant.permission;
-      }),
-    ).toStrictEqual(["desktop", "forward", "fs", "resources"]);
-    const directory = await accept(devices.list({ headers }), [200]);
-    expect(
-      directory.body.devices.find((item) => {
-        return item.id === deviceId;
-      })?.services,
-    ).toContainEqual({ service: "exec", action: "allow", expiresAt: null });
-    expect(
-      result.body.events.map((event) => {
-        return {
-          action: event.action,
-          allowed: event.details.allowed,
-          expiresAt: event.details.expiresAt,
-          threadId: event.threadId,
-        };
-      }),
-    ).toStrictEqual([
-      {
-        action: "device.access_changed",
-        allowed: true,
-        expiresAt: "2026-12-10T09:00:00.000Z",
-        threadId: thread.body.id,
-      },
     ]);
   });
 

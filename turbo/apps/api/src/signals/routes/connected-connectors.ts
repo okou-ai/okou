@@ -1,7 +1,6 @@
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
 import { connectorSync } from "../services/connector-sync.service";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { customConnectorVisibleTo } from "../services/custom-connector-access";
 import { command, computed, type Computed } from "ccstate";
 import {
@@ -16,7 +15,6 @@ import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/con
 import { isIntegrationManagedCustomConnectorProviderAdapter } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   getAllFeatureStates,
-  isFeatureEnabled,
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 
@@ -29,7 +27,7 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { and, eq, exists } from "drizzle-orm";
 
-import { notFound, providerUnavailable } from "../../lib/error";
+import { providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
@@ -258,11 +256,6 @@ const overviewTargetHandler$ = command(({ set }) => {
 const directory$ = connectorSync(owner$, queryOf(connectorSyncContract.read));
 const syncHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  const features = await get(context$);
-  signal.throwIfAborted();
-  if (!isFeatureEnabled(FeatureSwitchKey.ConnectorLocalSync, features)) {
-    return notFound("Connector sync is disabled");
-  }
   const body = await get(directory$);
   signal.throwIfAborted();
   return { status: 200 as const, body };

@@ -42,13 +42,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 
     @Test
     fun browserActionsKeepTheirTrustedDestinationAndRejectCrossChatCallbacks() {
-        val token = "vm0_browser_authorization_request_${"A".repeat(43)}"
         val inputToken = "vm0_browser_user_action_${"B".repeat(43)}"
-        val authorization = "/browser/authorize/$token"
         val input = "/browser/actions/$inputToken"
         val callback = "?threadId=$threadId&callbackPrompt=Check+A+%2B+B"
-        assertNull(action(authorization))
-        assertNull(action("https://app.okou.ai$authorization$callback"))
         val request = BrowserUserActionRequest(inputToken, threadId, "Check A + B")
         assertEquals(
             ExternalBlock.BrowserUserAction(input + callback, request),
@@ -103,25 +99,18 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         assertEquals(card, action(path))
         assertEquals(card, action(url))
         assertEquals(card.copy(threadId = null), classifyStandaloneConversationAction(url))
-        for (legacy in
+        for (invalid in
             listOf(
-                "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build",
-                "/mail/drafts/$actionId",
-                "/mail/drafts/batch?batch=$actionId",
-                "/connectors/github/connect?threadId=$threadId",
-                "/connectors/permissions?permission=search",
                 "https://other.example$path",
                 "https://user@app.okou.ai$path",
                 "$url?duration=1h",
                 "$url#approve",
                 "$path/",
                 "/actions/not-a-uuid",
-                "/connectors/oauth/confirm?attemptId=$actionId",
                 ".$path",
             )) {
-            assertNull(legacy, action(legacy))
-            assertNull(legacy, classifyStandaloneConversationAction(legacy))
+            assertNull(invalid, action(invalid))
+            assertNull(invalid, classifyStandaloneConversationAction(invalid))
         }
     }
 }

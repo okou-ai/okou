@@ -5,7 +5,7 @@ export type RemoteJobState = "running" | "exited" | "failed";
 
 export interface RemoteJobStatus {
   readonly jobId: string;
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly pid: number | null;
   readonly state: RemoteJobState;
   readonly exitCode: number | null;

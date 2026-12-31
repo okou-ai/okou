@@ -56,10 +56,14 @@ expired request is read-only. Keep the reviewed scope, decision time, duration
 and expiry where known. A receipt records what happened at the time. It
 cannot establish that access is still valid.
 
-Only the server queues a continuation for these actions, in the original
-chat. Append `Task queued` only when confirmed, keeping the decision visible.
-For example, `Denied · Task queued` means the server recorded the refusal
-and queued it for the task. It says nothing about whether the task has run.
+For a reviewed request, show the decision with a glyph and text. Use
+`circle-check` for approval or completion, `circle-x` for denial or
+cancellation, and `hourglass` for expiry.
+
+Only the server queues a continuation for these actions in the original
+chat. Once confirmed, append `Task queued` to the card status, even after
+a denial (`Denied · Task queued`). Show it on its own row in the sheet.
+It describes the next chat turn and does not confirm that the task finished.
 See [follow-ups](conversation-cards.md#follow-ups) for the separate inputs
 the app can retry.
 
@@ -126,6 +130,15 @@ Keep [connector setup](connectors.md#authorization) and
 panels. Clear secret fields on dismissal and protected details on access loss.
 On iOS use `link` and open provider sign-in in the default browser or a
 supported native app.
+
+### Connector permission review
+
+When a service provides a permission description, lead with the service name
+and description. Keep the original request visible for a single permission.
+In grouped requests and receipts, show the exact permission key below its
+description. Preserve any explanation already supplied with the request.
+When a description is unavailable, keep the original wording readable and
+the review usable. Keep task context separate from the scope being granted.
 
 ### Member access and firewall permissions
 
@@ -335,6 +348,8 @@ continuation after authorization and `Done` for completion.
   distinguish the actual grants from a queued task.
 - Compare connector sign-in, account authorization and a permission batch.
   Check the target, verification and expiry of an existing grant.
+- Check single and grouped permissions with and without descriptions. Confirm
+  the original scope stays visible and a queued follow-up preserves the decision.
 - Save bank access on the web and return before and after `Continue`.
   Check that Play keeps the original links without financial controls.
 - Compare a Gmail watch, one-run files and a draft. Cancel sign-in, reopen

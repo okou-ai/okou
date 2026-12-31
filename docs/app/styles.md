@@ -560,6 +560,35 @@ composer variant. They are not a supported API for a new surface; reach for
 `surfaceVariants` instead. The chat transcript card reads its own
 `--okou-chat-card-*` siblings.
 
+### Grouped lists
+
+A page of settings, accounts or devices is a stack of `ListGroup`s from
+`@okouai/ui`. A group is a heading on the page and one `surfaceVariants` surface
+that holds every row, so the text column keeps its 20px inset from one group and
+one page to the next. `ListRow` puts what the row is on the left and its control
+on the right.
+
+- Controls in a row are 32px tall: `Button`, `Input` and `SelectTrigger` with
+  `size="sm"`, icon actions with `size="icon-sm"`, and `Switch size="compact"`.
+- `below` moves a wide control under the text on a narrow frame, and `extra`
+  spans the row. The surface is a size container, so a control that adapts reads
+  `@md/list-group:` rather than the viewport.
+- An icon or `media` marks a row that stands for a thing, such as a device or an
+  account. A setting carries neither.
+- Use `ListGroupHeading` above a surface that is a `Table` or a set of cards, and
+  pass `level={2}` where the group comes straight after the page title.
+- `marker` holds a layer that marks the row, such as the tint that shows where a
+  search landed. A marked row can take focus from the command that marked it.
+
+### Sliding selection
+
+Where one item of a control is chosen, the selection may slide to the next item
+instead of cutting across. `TabsList` and `SegmentControl` do it with
+`indicator`. Another single-choice control composes `SelectionIndicator` inside a
+box with `selectionScopeClassName`, and gives the chosen item
+`selectionAnchorVariants()` beside its own fill. CSS anchor positioning places
+the indicator, so nothing is measured; a browser without it shows that fill.
+
 ### Tab levels and search fields
 
 A page whose first line switches what the page is uses `TabsList
@@ -571,7 +600,9 @@ between its tabs instead of filling each. The two levels never share a shape.
 
 A search input is `SearchField`: the shared `Input`, a leading search glyph,
 and a clear button that returns focus to the field. Do not compose a new search
-box from `Input` and an icon.
+box from `Input` and an icon. Where results answer the arrow keys while the
+field keeps focus, use `Command`; `CommandInput clearLabel` adds the same clear
+button.
 
 ### Menu and select rows
 
@@ -1354,14 +1385,19 @@ acceptance; desktop browser coverage does not establish iOS keyboard behavior.
 
 ### Horizontal hairline rules
 
-A rule between rows of a settings card, list or menu is
-`border-t border-t-gray-400`. The width joins the shared hairline — `border-t`
-reads `--default-border-width` rather than naming a value — so these rules are
-not a second registry for a decision that token already owns.
+The width of a horizontal rule joins the shared hairline — `border-t` reads
+`--default-border-width` rather than naming a value — so these rules are not a
+second registry for a decision that token already owns. Its color depends on
+what it parts:
 
-These are rules rather than real borders, so the `bg-divider` guidance above
-would suit them. Adopting it would change their color, which is a visual
-decision and belongs to a separately reviewed change.
+- Rows inside one surface, in a `ListGroup` or a `Table`, take
+  `border-t-divider`. The surface already holds them together, so the rule only
+  hints at the next row and stays two steps lighter than the outline around it.
+  `ListRow` and `TableCell` draw it; a row with its own markup inside a
+  `ListGroup` takes `listRowDividerClassName`.
+- Sections of a menu, and regions of a frame such as a navigation column and the
+  page beside it, take `border-t-gray-400` or `border-r-gray-400`, the color of
+  the surface outline.
 
 The shared `Select` and `DropdownMenu` separators compose these utilities
 alongside their existing `border-0`. That paints because Tailwind emits
@@ -1551,6 +1587,11 @@ can expand in place. It already renders `Panel` and preserves the mounted view.
   up with the Mac title bar. `PanelHeader` and the chat header read it. Change
   it on the sheet rather than setting a height on one pane, and derive a
   toolbar's side inset from it when its buttons need equal space on each side.
+- In the desktop workspace, the panel owns its tabs and window controls. With two
+  or more items open, `PanelTabRow` takes the shared header height and each
+  tool's header becomes the shorter row below it. With one item there is no tab
+  row. Give a tool `WorkspacePanelFullscreen` and `WorkspacePanelClose` so its
+  window controls land in the panel's corner instead of its own header.
 - Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
   `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
   first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.
@@ -1874,8 +1915,8 @@ something other than the global treatment, as `DialogBody` does.
 inset, so a table shares its radius, border and 20px text inset with every other
 list. Pass frame layout such as `min-h-0` through `containerClassName`.
 
-Rows are separated by a `bg-divider/50` rule that `TableCell` paints in the 1px
-row gap, which keeps every row the same height. `TableRow interactive` is for a
+Rows are separated by the hairline `divider` rule that `TableCell` paints in the
+1px row gap, which keeps every row the same height. `TableRow interactive` is for a
 row that opens something; a row that only shows data does not hover. The frame is
 a size container named `table`: hide a column with `@xl/table:table-cell` and
 repeat its value under the first cell rather than scrolling it out of view.

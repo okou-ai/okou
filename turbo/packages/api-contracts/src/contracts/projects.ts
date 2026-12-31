@@ -1,3 +1,4 @@
+import { deviceRequest } from "../validators/device-id";
 import {
   array,
   boolean,
@@ -56,18 +57,20 @@ export const projectsContract = c.router({
     method: "POST",
     path: "/api/projects",
     headers: authHeadersSchema,
-    body: object({
-      id: uuid(),
-      eventId: uuid(),
-      name: projectSchema.shape.name,
-      fromThreadId: uuid().optional(),
-      connectionId: uuid().optional(),
-      path: chatThreadWorkspacePathSchema.optional(),
-    })
-      .strict()
-      .refine(({ connectionId, path }) => {
-        return (connectionId === undefined) === (path === undefined);
-      }, "Provide both connectionId and path, or neither"),
+    body: deviceRequest(
+      object({
+        id: uuid(),
+        eventId: uuid(),
+        name: projectSchema.shape.name,
+        fromThreadId: uuid().optional(),
+        deviceId: uuid().optional(),
+        path: chatThreadWorkspacePathSchema.optional(),
+      })
+        .strict()
+        .refine(({ deviceId, path }) => {
+          return (deviceId === undefined) === (path === undefined);
+        }, "Provide both deviceId and path, or neither"),
+    ),
     responses: { 201: projectSchema, ...errors },
   },
   skills: {

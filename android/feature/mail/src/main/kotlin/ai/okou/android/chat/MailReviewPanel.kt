@@ -687,9 +687,6 @@ fun MailReviewPanel(
     val draftConfirmation = draftReview.confirmation
     val attachment = draftReview.attachmentPreview
     val reconnect by model.reconnect.collectAsStateWithLifecycle()
-    val overlayBusy by
-        remember(model) { model.overlayOccupiedByOtherOwner }
-            .collectAsStateWithLifecycle(remember(model) { model.isOverlayOccupiedByOtherOwner() })
     val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
     if (activated) {
         DisposableEffect(model, reconnectDraftId) {
@@ -981,7 +978,7 @@ fun MailReviewPanel(
                     pageReconnectRequired &&
                     model.canReconnect
             val pageReconnectEnabled =
-                !overlayBusy && reconnect?.let { it.draftId == detailId && !it.presented } != false
+                reconnect?.let { it.draftId == detailId && !it.presented } != false
             LaunchedWhenInteractive(
                 detailId,
                 pendingReconnectFocus,

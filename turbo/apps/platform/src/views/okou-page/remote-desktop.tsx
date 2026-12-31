@@ -1,4 +1,7 @@
-import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
+import {
+  WorkspacePanelClose,
+  WorkspacePanelFullscreen,
+} from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -62,16 +65,16 @@ import { RemoteSessionBar } from "./remote-session-bar.tsx";
 
 function DesktopPrompt({
   signals,
-  connectionId,
+  deviceId,
   name,
   onClose,
-}: Pick<DesktopProps, "signals" | "connectionId" | "name" | "onClose">) {
+}: Pick<DesktopProps, "signals" | "deviceId" | "name" | "onClose">) {
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
   const retry = useSet(signals.retry$);
   const answer = useSet(signals.answerHandoff$);
   const retry1080p = useSet(signals.retry1080p$);
-  const higherResolution = useGet(signals.higherResolution$) === connectionId;
+  const higherResolution = useGet(signals.higherResolution$) === deviceId;
   const offer1080p =
     higherResolution &&
     (phase === "nativeUnavailable" ||
@@ -247,9 +250,9 @@ function DisplayChoices({
 
 function CaptureResolution({
   signals,
-  connectionId,
+  deviceId,
   compact,
-}: Pick<DesktopProps, "signals" | "connectionId"> & {
+}: Pick<DesktopProps, "signals" | "deviceId"> & {
   readonly compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -283,7 +286,7 @@ function CaptureResolution({
             return String(value) === next;
           });
           if (height !== undefined) {
-            select(connectionId, height);
+            select(deviceId, height);
           }
         }}
       >
@@ -339,10 +342,10 @@ function CaptureResolution({
 
 export function DesktopMenu({
   signals,
-  connectionId,
+  deviceId,
   active,
   onClose,
-}: Pick<DesktopProps, "signals" | "onClose" | "connectionId"> & {
+}: Pick<DesktopProps, "signals" | "onClose" | "deviceId"> & {
   readonly active: boolean;
 }) {
   const { t } = useTranslation();
@@ -361,11 +364,7 @@ export function DesktopMenu({
         <DropdownMenuCheckboxItemIndicator className="text-primary" />
       </DropdownMenuCheckboxItem>
       <DisplayChoices signals={signals} compact />
-      <CaptureResolution
-        signals={signals}
-        connectionId={connectionId}
-        compact
-      />
+      <CaptureResolution signals={signals} deviceId={deviceId} compact />
       <PrivacyChoices signals={signals} compact />
       <Collapsible.Root>
         <DropdownMenuItem
@@ -396,7 +395,7 @@ export function DesktopMenu({
 }
 
 interface DesktopProps {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly name: string;
   readonly signals: DesktopSignals;
   readonly embedded?: boolean;
@@ -553,7 +552,7 @@ function VisibilityNotice({ preview }: { readonly preview?: boolean }) {
   );
 }
 export function RemoteDesktop({
-  connectionId,
+  deviceId,
   name,
   signals,
   embedded,
@@ -595,11 +594,11 @@ export function RemoteDesktop({
           onToggle={toggle}
           statistics={<DesktopStatistics signals={signals} />}
           resolution={
-            <CaptureResolution signals={signals} connectionId={connectionId} />
+            <CaptureResolution signals={signals} deviceId={deviceId} />
           }
           menu={
             <DesktopMenu
-              connectionId={connectionId}
+              deviceId={deviceId}
               signals={signals}
               active={phase === "controlling"}
               onClose={onClose}
@@ -610,7 +609,7 @@ export function RemoteDesktop({
       <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
           key={generation}
-          data-connection-id={connectionId}
+          data-device-id={deviceId}
           ref={mount}
           className={cn(
             "absolute inset-0 flex items-center justify-center [container-type:size]",
@@ -648,7 +647,7 @@ export function RemoteDesktop({
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
             <DesktopPrompt
               signals={signals}
-              connectionId={connectionId}
+              deviceId={deviceId}
               name={name}
               onClose={onClose}
             />
@@ -659,22 +658,18 @@ export function RemoteDesktop({
   );
 }
 
-export function StandaloneDesktop({
-  connectionId,
-}: {
-  readonly connectionId: string;
-}) {
+export function StandaloneDesktop({ deviceId }: { readonly deviceId: string }) {
   const { t } = useTranslation();
   const close = useSet(closeRemotePanel$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
-      return c.id === connectionId;
+      return c.id === deviceId;
     });
   });
   return (
     <RemoteDesktop
-      connectionId={connectionId}
+      deviceId={deviceId}
       name={
         device?.displayName ??
         t(($) => {
@@ -698,6 +693,9 @@ export function RemotePanelActions({
 }) {
   const { t } = useTranslation();
   const Close = sidebar ? WorkspacePanelClose : PanelClose;
+  const Fullscreen = sidebar
+    ? WorkspacePanelFullscreen
+    : SidebarFullscreenAction;
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
   const fullscreen = useGet(viewport.active$);
   const toggle = useSet(viewport.toggle$);
@@ -708,7 +706,7 @@ export function RemotePanelActions({
   return (
     <PanelControls
       fullscreen={
-        <SidebarFullscreenAction
+        <Fullscreen
           alwaysVisible
           fullscreen={fullscreen}
           onToggleFullscreen={() => {

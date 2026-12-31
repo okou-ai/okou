@@ -13,7 +13,7 @@ public struct DesktopChatRequest: Decodable, Sendable {
   public let action: Action
   public let profileId: String?
   public let profileName: String?
-  public let connectionId: String?
+  public let deviceId: String?
   public let agentName: String?
   public let sessionId: String?
   public let currentOrgId: String?
@@ -53,16 +53,16 @@ public struct DesktopChatRequest: Decodable, Sendable {
     if request.action == .agent {
       guard let name = request.agentName,
         name.wholeMatch(of: /[a-z][a-z0-9_-]{0,31}/) != nil,
-        name.wholeMatch(of: /t[0-9]+/) == nil
+        name.wholeMatch(of: /t[1-9][0-9bcdfghjkmnpqrstvwxyz]*/) == nil
       else { return nil }
     } else if request.agentName != nil {
       return nil
     }
     switch request.action {
     case .desktop, .terminal, .agent:
-      guard let id = request.connectionId, UUID(uuidString: id) != nil else { return nil }
+      guard let id = request.deviceId, UUID(uuidString: id) != nil else { return nil }
     default:
-      guard request.connectionId == nil else { return nil }
+      guard request.deviceId == nil else { return nil }
     }
     return request
   }

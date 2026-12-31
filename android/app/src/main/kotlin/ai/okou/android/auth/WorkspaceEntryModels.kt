@@ -157,7 +157,7 @@ internal fun ViewModelStore.workspaceEntries(
         observeArtifactDirectory(
             owner.artifacts,
             identity,
-            cache,
+            cache.artifactDirectory,
             artifactChanges().forDirectory(realtime.changes),
             foreground,
             authorized,
@@ -228,13 +228,12 @@ internal fun ViewModelStore.workspaceEntries(
         }
     if (connectors != null) {
         val directory = checkNotNull(owner.connectors).directory
-        if (featureSwitches.snapshot.value["connectorLocalSync"] != false) directory.beginRead()
+        directory.beginRead()
         connectors.viewModelScope.launch {
             observeConnectorDirectory(
                 directory,
                 identity,
-                cache,
-                featureSwitches,
+                cache.connectorDirectory,
                 realtime.changes,
                 foreground,
                 authorized,
@@ -254,7 +253,7 @@ internal fun ViewModelStore.workspaceEntries(
                         readComputerDirectory(
                             service,
                             identity,
-                            cache,
+                            cache.computerDirectory,
                             authorized,
                             publish,
                         )

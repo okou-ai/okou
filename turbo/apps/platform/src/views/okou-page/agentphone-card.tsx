@@ -1,13 +1,12 @@
-import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
+import {
+  ChannelConnectButton,
+  WorksChannelCardContent,
+} from "./components/works-channel-card-content.tsx";
+import { ConnectedIndicator } from "./components/connected-indicator.tsx";
+import { ProviderCardMenu } from "./components/provider-card-menu.tsx";
 import { useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Settings, Link2 } from "lucide-react";
-import { surfaceVariants, Button } from "@okouai/ui";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@okouai/ui/components/ui/popover";
+import { surfaceVariants } from "@okouai/ui";
 import {
   Tooltip,
   TooltipContent,
@@ -28,116 +27,30 @@ import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 
 const imessageIcon = settingsIcon("imessage");
 
-type AgentPhoneCardActionsProps = {
-  readonly canConnect: boolean;
-  readonly onConnect: () => void;
-};
-
-function AgentPhoneCardActions({
-  canConnect,
-  onConnect,
-}: AgentPhoneCardActionsProps) {
+function AgentPhoneStatus({ phone }: { readonly phone: string | null }) {
   const { t } = useTranslation();
-  const statusLoadable = useLastLoadable(agentPhoneLinkStatus$);
-  const status =
-    statusLoadable.state === "hasData" ? statusLoadable.data : null;
-  const [disconnectLoadable, disconnect] = useLoadableSet(
-    disconnectAgentPhone$,
-  );
-  const viewSignal = useViewSignal();
-  const disconnecting = disconnectLoadable.state === "loading";
-  const isConnected = status?.linked ?? false;
-  const connectedPhone = status?.linked ? status.phoneHandle : null;
-
   return (
-    <>
-      {isConnected ? (
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  data-testid="agentphone-connected-indicator"
-                  className="min-w-0 flex-1 text-xs text-muted-foreground"
-                >
-                  <span className="min-w-0 break-all">
-                    {connectedPhone ??
-                      t(($) => {
-                        return $.connectors.providerSettings.works.connected;
-                      })}
-                  </span>
-                </span>
-              }
-            />
-            <TooltipContent>
-              {t(($) => {
-                return $.connectors.providerSettings.agentphone
-                  .authorizedSender;
-              })}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : null}
-      {status !== null && !isConnected && canConnect ? (
-        <Button
-          showTooltip
-          type="button"
-          variant="quiet"
-          size="icon-xs"
-          className="shrink-0 rounded-md border border-border/60"
-          aria-label={t(($) => {
-            return $.connectors.providerSettings.agentphone.connectAria;
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span className="flex min-w-0">
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                testId="agentphone-connected-indicator"
+                connectedDetail={phone}
+              />
+            </span>
+          }
+        />
+        <TooltipContent>
+          {t(($) => {
+            return $.connectors.providerSettings.agentphone.authorizedSender;
           })}
-          onClick={onConnect}
-        >
-          <Link2 aria-hidden="true" />
-        </Button>
-      ) : null}
-      {isConnected ? (
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                showTooltip
-                type="button"
-                variant="quiet"
-                size="icon-xs"
-                className="shrink-0"
-                aria-label={t(($) => {
-                  return $.connectors.providerSettings.agentphone.options;
-                })}
-              >
-                <Settings />
-              </Button>
-            }
-          />
-          <PopoverContent
-            align="end"
-            className="flex flex-col gap-0.5 w-40 p-2"
-          >
-            <button
-              type="button"
-              aria-label={t(($) => {
-                return $.connectors.actions.disconnect;
-              })}
-              disabled={disconnecting}
-              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-left hover:bg-state-hover hover:text-accent-foreground transition-colors disabled:opacity-50 disabled:pointer-events-none"
-              onClick={() => {
-                return detach(disconnect(viewSignal), Reason.DomCallback);
-              }}
-            >
-              {disconnecting
-                ? t(($) => {
-                    return $.connectors.actions.disconnecting;
-                  })
-                : t(($) => {
-                    return $.connectors.actions.disconnect;
-                  })}
-            </button>
-          </PopoverContent>
-        </Popover>
-      ) : null}
-    </>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
@@ -146,6 +59,9 @@ export function AgentPhoneCard() {
   const statusLoadable = useLastLoadable(agentPhoneLinkStatus$);
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
     openAgentPhoneConnection$,
+  );
+  const [disconnectLoadable, disconnect] = useLoadableSet(
+    disconnectAgentPhone$,
   );
   const viewSignal = useViewSignal();
   const status =
@@ -159,13 +75,6 @@ export function AgentPhoneCard() {
     detach(createConnectionCode(viewSignal), Reason.DomCallback);
   };
 
-  const cardActions = (
-    <AgentPhoneCardActions
-      canConnect={agentPhoneNumber !== null}
-      onConnect={requestConnectionCode}
-    />
-  );
-
   return (
     <>
       <div
@@ -173,8 +82,13 @@ export function AgentPhoneCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="agentphone"
           loading={statusLoadable.state === "loading"}
-          actionsPlacement={status?.linked ? "footer" : "header"}
+          status={
+            status?.linked ? (
+              <AgentPhoneStatus phone={status.phoneHandle} />
+            ) : null
+          }
           icon={<ConnectorIcon icon={imessageIcon} size={20} />}
           title={t(($) => {
             return $.connectors.providerSettings.agentphone.phoneLabel;
@@ -182,7 +96,29 @@ export function AgentPhoneCard() {
           description={t(($) => {
             return $.works.channelExamples.phone;
           })}
-          actions={cardActions}
+          action={
+            status?.linked ? (
+              <ProviderCardMenu
+                moreOptionsLabel={t(($) => {
+                  return $.connectors.providerSettings.agentphone.options;
+                })}
+                disconnectLabel={t(($) => {
+                  return $.connectors.actions.disconnect;
+                })}
+                disconnecting={disconnectLoadable.state === "loading"}
+                onDisconnect={() => {
+                  return detach(disconnect(viewSignal), Reason.DomCallback);
+                }}
+              />
+            ) : agentPhoneNumber !== null ? (
+              <ChannelConnectButton
+                aria-label={t(($) => {
+                  return $.connectors.providerSettings.agentphone.connectAria;
+                })}
+                onClick={requestConnectionCode}
+              />
+            ) : null
+          }
         />
       </div>
       <AgentPhoneConnectDialog

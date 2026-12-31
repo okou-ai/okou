@@ -33,7 +33,8 @@ import { RemoteDeviceSwitcher } from "./remote-device-switcher.tsx";
 import { DesktopMenu, RemotePanelActions } from "./remote-desktop.tsx";
 import { SidebarDesktopControls } from "./remote-session-bar.tsx";
 import { agentNames } from "../../signals/agent-catalog.ts";
-import { AgentIcon, AgentActions, Status } from "./remote-agent.tsx";
+import { AgentIcon, AgentActions } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { ProjectMenu } from "../projects/project-git.tsx";
 
 interface Props {
@@ -118,7 +119,7 @@ function AgentMenu({ tool }: Pick<Props, "tool">) {
               <span className="truncate" dir="auto">
                 {s.name}
               </span>
-              <Status session={s} />
+              <AgentStatus session={s} />
               {tool === "agent" && s.name === name && (
                 <Check className="ms-auto" />
               )}
@@ -303,7 +304,7 @@ function Destination({ tool, terminal, desktop, agent, connection }: Props) {
           <>
             <DropdownMenuSeparator />
             <DesktopMenu
-              connectionId={connection.id}
+              deviceId={connection.id}
               signals={nodePanel.desktop}
               active={phase === "controlling"}
               onClose={disconnect}
@@ -322,38 +323,47 @@ export function WorkspaceDeviceControls(props: Props) {
   const phase = useGet(nodePanel.desktop.phase$);
   const input = useGet(nodePanel.terminal.inputEnabled$);
   const stop = useSet(nodePanel.terminal.stopInput$);
-  const home = tool === "dashboard";
   const unified = useGet(workspaceModeEnabled$);
   const Device = connection?.kind === "android" ? Smartphone : Laptop;
   const identity = (
-    <Button
-      variant="quiet"
-      size="sm"
-      className="min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground"
-      onClick={
-        home
-          ? undefined
-          : () => {
-              return select("dashboard");
-            }
-      }
-    >
+    <>
       <Device className="shrink-0 @max-sm:hidden" />
       <span className="truncate" dir="auto">
         {device.displayName}
       </span>
-    </Button>
+    </>
   );
   return (
     <PanelHeader className="relative z-10 gap-0 border-divider px-2 py-1">
       <div className="flex min-w-0 flex-1 items-center">
         <h2 className="flex min-w-0 max-w-[48%] shrink items-center text-sm font-normal">
-          {home && unified ? (
-            <RemoteDeviceSwitcher currentId={device.id} trigger={identity} />
-          ) : home ? (
+          {unified ? (
+            <RemoteDeviceSwitcher
+              currentId={device.id}
+              trigger={
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  className="min-w-0 shrink gap-1 px-2"
+                >
+                  {identity}
+                  <ChevronDown />
+                </Button>
+              }
+            />
+          ) : tool === "dashboard" ? (
             <span className="truncate px-2 text-sm">{device.displayName}</span>
           ) : (
-            identity
+            <Button
+              variant="quiet"
+              size="sm"
+              className="min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground"
+              onClick={() => {
+                return select("dashboard");
+              }}
+            >
+              {identity}
+            </Button>
           )}
         </h2>
         {connection && (

@@ -1084,6 +1084,8 @@ function ConversationLink({ threadId }: { readonly threadId: string }) {
   return (
     <Link
       pathname={ROUTES.chat}
+      target="_blank"
+      rel="noopener noreferrer"
       options={{ pathParams: { threadId } }}
       className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
     >

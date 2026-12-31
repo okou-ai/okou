@@ -84,9 +84,9 @@ describe("Project identity and lifecycle", () => {
     expect(isFreshProjectOperation(ahead, now + 7 * 86400000)).toBe(false);
   });
 
-  it("preserves immutable connectionId and path from created through renames and reorders", () => {
+  it("preserves immutable deviceId and path from created through renames and reorders", () => {
     const id = "30000000-0000-4000-8000-000000000081";
-    const connectionId = "10000000-0000-4000-8000-000000000001";
+    const deviceId = "10000000-0000-4000-8000-000000000001";
     const createdAt = "2026-12-10T00:00:00Z";
     const renamedAt = "2026-12-10T01:00:00Z";
     const replayed = replayProjectEvents(
@@ -97,7 +97,7 @@ describe("Project identity and lifecycle", () => {
           projectId: id,
           kind: "created",
           name: "okou",
-          connectionId,
+          deviceId,
           path: "/Users/ethan/dev/okou",
           sortOrder: "a0",
           createdAt,
@@ -108,7 +108,7 @@ describe("Project identity and lifecycle", () => {
           projectId: id,
           kind: "renamed",
           name: "Okou Main",
-          connectionId: null,
+          deviceId: null,
           path: null,
           createdAt: renamedAt,
           seqId: 2,
@@ -128,7 +128,7 @@ describe("Project identity and lifecycle", () => {
       {
         id,
         name: "Okou Main",
-        connectionId,
+        deviceId,
         path: "/Users/ethan/dev/okou",
         sortOrder: "a1",
         createdAt,

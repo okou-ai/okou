@@ -1,3 +1,4 @@
+import { DEVICE_FIELDS_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import {
@@ -85,6 +86,7 @@ export function createProjectEventSource(createClient: ApiClientFactory) {
     },
     async events(after: number | null, signal: AbortSignal) {
       const response = await client.events({
+        extraHeaders: { [DEVICE_FIELDS_HEADER]: "1" },
         query: { sinceSeqId: after ?? 0 },
         fetchOptions: { signal },
       });
@@ -138,6 +140,7 @@ export function createChatThreadEventSource(createClient: ApiClientFactory) {
     },
     async events(after: number | null, signal: AbortSignal) {
       const response = await client.events({
+        extraHeaders: { [DEVICE_FIELDS_HEADER]: "1" },
         query: after === null ? {} : { sinceSeqId: after },
         fetchOptions: { signal },
       });

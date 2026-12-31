@@ -3,7 +3,6 @@ import ChatDataTestSupport
 import XCTest
 
 private let controlPath = "/api/remote-devices/\(fixtureRun)/service-access"
-private let directoryPath = "/api/remote-devices/directory"
 
 @MainActor
 final class ServiceAccessTests: XCTestCase {

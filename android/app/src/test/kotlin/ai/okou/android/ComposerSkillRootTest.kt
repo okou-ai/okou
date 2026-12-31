@@ -25,7 +25,7 @@ open class SkillComposerApplication : ComposerRootApplication() {
         super.onCreate()
         commands = ComposerWorkflowApiFixture(fixture)
         fixture.chats.projects = {
-            """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","connectionId":"$CHAT_EVENT","path":"/project"}],"latestEventId":null,"latestSeqId":0}"""
+            """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","deviceId":"$CHAT_EVENT","path":"/project"}],"latestEventId":null,"latestSeqId":0}"""
                 .toJsonResponse()
         }
         fixture.chats.interceptCommandPath("/api/workflows/for-composer") {

@@ -1,3 +1,4 @@
+import { LegacyDeviceOption } from "../../lib/remote/device-option";
 import { randomUUID } from "node:crypto";
 import { Command } from "commander";
 import { array, boolean, object, string, uuid } from "zod";
@@ -26,58 +27,57 @@ export const profilesCommand = new Command("profiles")
   .description(
     "List Chrome profiles for the requested Mac. Requires Computer Control.",
   )
-  .requiredOption("--connection-id <id>", "Exact Computer ID")
+  .addOption(new LegacyDeviceOption())
+  .requiredOption("--device-id <id>", "Exact Computer ID")
   .option("--json", "Print profile IDs, display names and status")
   .action(
-    withErrorHandler(
-      async (options: { connectionId: string; json?: boolean }) => {
-        const connectionId = uuid().parse(options.connectionId);
-        const tunnel = await openCliTunnel({
-          connectionId,
-          service: "control",
-          services: ["svc:chrome-profiles"],
-        });
-        try {
-          const profiles = await readChromeProfiles(
-            tunnel.session,
-            AbortSignal.timeout(15000),
-          );
-          if (options.json)
-            console.log(JSON.stringify({ connectionId, profiles }));
-          else if (!profiles.length)
-            console.log("Open Chrome and connect a profile in Okou Desktop.");
-          else
-            for (const p of profiles)
-              console.log(
-                p.profileId,
-                JSON.stringify(p.name),
-                p.compatible ? "connected" : "update required",
-              );
-        } finally {
-          tunnel.close("Profile discovery finished");
-        }
-      },
-    ),
+    withErrorHandler(async (options: { deviceId: string; json?: boolean }) => {
+      const deviceId = uuid().parse(options.deviceId);
+      const tunnel = await openCliTunnel({
+        deviceId,
+        service: "control",
+        services: ["svc:chrome-profiles"],
+      });
+      try {
+        const profiles = await readChromeProfiles(
+          tunnel.session,
+          AbortSignal.timeout(15000),
+        );
+        if (options.json) console.log(JSON.stringify({ deviceId, profiles }));
+        else if (!profiles.length)
+          console.log("Open Chrome and connect a profile in Okou Desktop.");
+        else
+          for (const p of profiles)
+            console.log(
+              p.profileId,
+              JSON.stringify(p.name),
+              p.compatible ? "connected" : "update required",
+            );
+      } finally {
+        tunnel.close("Profile discovery finished");
+      }
+    }),
   );
 
 export const chromeTabsCommand = new Command("tabs")
   .description(
     "List existing tabs in one Chrome profile. Use a picked tab or an explicit, unambiguous target.",
   )
-  .requiredOption("--connection-id <id>", "Exact Computer ID")
+  .addOption(new LegacyDeviceOption())
+  .requiredOption("--device-id <id>", "Exact Computer ID")
   .requiredOption("--profile-id <id>", "Profile ID from browser profiles")
   .option("--json", "Print tab handles and safe origins")
   .action(
     withErrorHandler(
       async (options: {
-        connectionId: string;
+        deviceId: string;
         profileId: string;
         json?: boolean;
       }) => {
-        const connectionId = uuid().parse(options.connectionId);
+        const deviceId = uuid().parse(options.deviceId);
         const profileId = uuid().parse(options.profileId);
         const tunnel = await openCliTunnel({
-          connectionId,
+          deviceId,
           service: "control",
           services: ["svc:chrome"],
         });
@@ -95,7 +95,7 @@ export const chromeTabsCommand = new Command("tabs")
             );
           if (options.json)
             console.log(
-              JSON.stringify({ connectionId, profileId, ...output.data }),
+              JSON.stringify({ deviceId, profileId, ...output.data }),
             );
           else
             for (const t of output.data.tabs)
@@ -121,7 +121,7 @@ export const internalChromeCommand = new Command("__chrome")
   .action(withErrorHandler(runChromeBridge));
 
 export type ChromeOptions = {
-  connectionId?: string;
+  deviceId?: string;
   profileId?: string;
   tab?: string;
   newTab?: boolean;
@@ -139,21 +139,21 @@ export async function attachChrome(
     );
   }
   if (
-    !options.connectionId ||
+    !options.deviceId ||
     !options.profileId ||
     (options.tab && options.newTab)
   ) {
     throw new Error(
-      "Specify --connection-id and --profile-id with either --tab or --new-tab. Use browser profiles first.",
+      "Specify --device-id and --profile-id with either --tab or --new-tab. Use browser profiles first.",
     );
   }
-  const connectionId = uuid().parse(options.connectionId);
+  const deviceId = uuid().parse(options.deviceId);
   const profileId = uuid().parse(options.profileId);
   const tab = options.tab ? uuid().parse(options.tab) : "new";
   const key = randomUUID();
   const session = "okou-chrome-" + randomUUID();
   const bridge = await launchBrowserBridge({
-    connectionId,
+    deviceId,
     profileId,
     tab,
     key,
@@ -177,7 +177,7 @@ export async function attachChrome(
   if (options.json)
     console.log(
       JSON.stringify({
-        connectionId,
+        deviceId,
         profileId,
         tab,
         agentBrowserSession: session,

@@ -32,7 +32,9 @@ function objectKey(id: string) {
   return `private-artifacts/gmail-inputs/${id}`;
 }
 
-export const stageGmailRunAttachments$ = command(
+// Workspace responses and Gmail attachments use the same private Run
+// input handles. Retain the storage prefix for existing files and cleanup.
+export const stagePrivateRunFiles$ = command(
   async (
     { set },
     owner: {

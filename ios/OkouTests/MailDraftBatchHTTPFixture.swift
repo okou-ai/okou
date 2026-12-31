@@ -479,7 +479,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   private static func response(id: String, draft: Draft) -> ChatHTTPResponse {
     let data = try! JSONSerialization.data(withJSONObject: [
-      "mailDraftId": id, "mailDraftUrl": "https://app.example.invalid/mail/drafts/" + id,
+      "mailDraftId": id, "mailDraftUrl": "https://app.example.invalid/actions/" + id,
       "mailDraft": mailObject(id: id, draft: draft)
     ])
     return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)

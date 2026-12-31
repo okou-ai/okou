@@ -5,6 +5,7 @@ import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.authenticatedweb.R as AuthenticatedWebR
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.conversation.R as ConversationR
@@ -53,6 +54,7 @@ class LocalizedResourcesTest {
                 CardsR.string.conversation_action_unavailable_title,
                 MediaR.string.artifact_find,
                 ArtifactsR.string.artifact_find_hint,
+                AuthenticatedWebR.string.authenticated_web_load_failed,
                 ConversationR.string.conversation_open_browser,
             )
         for (tag in supportedTags) {
