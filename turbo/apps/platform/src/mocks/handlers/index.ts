@@ -74,10 +74,7 @@ import {
 import { apiPresentationTemplatesHandlers } from "./api-presentation-templates.ts";
 import { apiProjectsHandlers } from "./api-projects.ts";
 import { apiRealtimeHandlers } from "./api-realtime.ts";
-import {
-  apiAvailableRunModelsHandlers,
-  resetMockAvailableRunModels,
-} from "./api-run-models.ts";
+import { resetMockAvailableRunModels } from "./api-run-models.ts";
 import { apiRunsHandlers } from "./api-runs.ts";
 import { apiSkillImportHandlers } from "./api-skill-import.ts";
 import { apiUsageRecordHandlers } from "./api-usage-record.ts";
@@ -96,7 +93,6 @@ import { apiWorkflowsHandlers, resetMockWorkflows } from "./api-workflows.ts";
 import { chatThreadEmojiHandlers } from "./chat-thread-emoji.ts";
 import { clerkLocalizationHandlers } from "./clerk-localizations.ts";
 import { localeResourceHandlers } from "./locale-resources.ts";
-import { resetMockWorkflowAutomations } from "./workflow-automations-store.ts";
 import {
   apiProactiveSuggestionsHandlers,
   resetMockProactiveSuggestions,
@@ -117,7 +113,6 @@ export const handlers = [
   ...apiUsageRecordHandlers,
   ...apiModelsV2Handlers,
   ...apiBuiltinTemplatesHandlers,
-  ...apiAvailableRunModelsHandlers,
   ...apiPersonalModelProvidersHandlers,
   ...apiPresentationTemplatesHandlers,
   ...apiProjectsHandlers,
@@ -179,7 +174,6 @@ export function resetAllMockHandlers(): void {
   resetAblySubscriptions();
   resetMockOrg();
   resetMockOrgMembers();
-  resetMockWorkflowAutomations();
   resetMockWorkflows();
   resetMockOnboardingStatus();
 }
