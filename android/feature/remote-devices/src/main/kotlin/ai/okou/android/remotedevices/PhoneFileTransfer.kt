@@ -429,7 +429,7 @@ internal class PhoneFileTransfer(
                 reply(200)
             }
             "treeUpload" -> {
-                treeTarget = PhoneTreeTarget(tree, relative, ::checkSession, ::commit)
+                track(PhoneTreeTarget(tree, relative, ::checkSession, ::commit)) { treeTarget = it }
                 reply(200)
             }
             "list" -> reply(200, tree.listFolders(path, relative))
@@ -450,13 +450,7 @@ internal class PhoneFileTransfer(
                             request["expectedVersion"]?.jsonPrimitive?.content,
                         ),
                     )
-                synchronized(this) {
-                    if (cancelled.get()) {
-                        upload.close()
-                        throw SecurityException()
-                    }
-                    output = upload
-                }
+                track(upload) { output = it }
                 reply(200)
             }
             else -> reply(400)
@@ -467,14 +461,19 @@ internal class PhoneFileTransfer(
     }
 
     @Synchronized
-    private fun trackInput(stream: InputStream) {
+    private fun <T : AutoCloseable> track(resource: T, register: (T) -> Unit) {
         if (cancelled.get()) {
-            stream.close()
+            resource.close()
             throw SecurityException()
         }
-        input?.close()
-        input = stream
+        register(resource)
     }
+
+    private fun trackInput(stream: InputStream) =
+        track(stream) {
+            input?.close()
+            input = it
+        }
 
     private fun openRead(tree: DocumentTree, file: PhoneDocument): ByteArray {
         val descriptor = tree.open(file)

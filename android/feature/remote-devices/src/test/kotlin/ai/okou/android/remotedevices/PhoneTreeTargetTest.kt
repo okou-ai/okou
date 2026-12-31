@@ -114,6 +114,59 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
         }
 
     @Test
+    fun treeRejectsAReplacedDestinationBeforeTheFirstOffer() =
+        withWritableFolder { root, session, mount ->
+            val cases =
+                listOf(
+                    "/$mount" to """[{"directory":["",[0,0,0,493]]},"leave"]""",
+                    "/$mount/note" to """[{"file":["",[4,0,0,420]]}]""",
+                )
+            for ((path, entries) in cases) {
+                directoryLocation = { it.path }
+                val upload = session.transfer()
+                assertEquals(200, upload.open("treeUpload", path).status)
+                // A fresh lookup can report the same device and inode. Only the original
+                // descriptor can report that its directory was unlinked.
+                directoryLocation = { "${it.path} (deleted)" }
+                val conflict = upload.prepareTree(entries)
+                assertEquals(409, conflict.status)
+                assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
+                assertFalse(root.resolve("note").exists())
+                upload.cancel()
+            }
+        }
+
+    @Test
+    fun treeKeepsTheRootPinnedAcrossStagedFilesAndWindows() =
+        withWritableFolder { root, session, mount ->
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount").status)
+            val first = """[{"directory":["",[0,0,0,493]]},{"file":["first",[1,0,0,420]]}]"""
+            assertEquals(200, upload.prepareTree(first).status)
+            assertEquals(200, upload.open("treeStage") { put("index", 0) }.status)
+            assertEquals(200, upload.write(byteArrayOf(1)))
+            assertEquals(200, upload.commitTree("[[0,1,null]]").status)
+            directoryLocation = { "${it.path} (deleted)" }
+            val next = """[{"file":["next",[1,0,0,420]]},"leave"]"""
+            assertEquals(409, upload.prepareTree(next).status)
+            assertArrayEquals(byteArrayOf(1), root.resolve("first").readBytes())
+            upload.cancel()
+        }
+
+    @Test
+    fun cancellationDuringTreeOpenClosesTheDestination() = withWritableFolder { _, session, mount ->
+        val upload = session.transfer()
+        val closed = CompletableDeferred<Unit>()
+        onDirectoryClosed = { closed.complete(Unit) }
+        directoryLocation = {
+            upload.cancel()
+            it.path
+        }
+        assertEquals(403, upload.open("treeUpload", "/$mount").status)
+        assertTrue(closed.isCompleted)
+    }
+
+    @Test
     fun aDirectoryCreatedInAnEarlierWindowCannotBeRedirected() =
         withWritableFolder { root, session, mount ->
             val upload = session.transfer()
@@ -126,6 +179,7 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
             val moved = root.resolve("moved")
             assertTrue(original.renameTo(moved))
             assertTrue(original.mkdir())
+            directoryLocation = { if (it == original) moved.path else it.path }
             val next = """[{"file":["next",[1,0,0,420]]},"leave"]"""
             assertEquals(409, upload.prepareTree(next).status)
             assertFalse(original.resolve("next").exists())

@@ -53,7 +53,7 @@ internal class PhoneTreeTarget(
     private val files = mutableListOf<Target>()
     private val empty = mutableListOf<Directory>()
     private var current: Directory? = null
-    private var large: PhoneUpload? = null
+    private var large: AtomicPhoneWrite? = null
     private var data: ByteArray? = null
     private var first = true
     // Only one name is needed outside the offered tree. Do not index the entire parent.
@@ -68,8 +68,21 @@ internal class PhoneTreeTarget(
             if (relative.isEmpty()) base else Directory(root)
         } else null
 
-    // Keep only the path from the current SAF anchor to the active child. Siblings
-    // share their parent without retaining a descriptor for every directory.
+    // Keep the destination directory (or the parent of a file or missing root) open
+    // across offers. Closing it would allow a replacement to reuse its inode.
+    private val anchorDirectory = rootDirectory ?: base
+    private val anchor =
+        tree.localDirectory(checkNotNull(anchorDirectory.document))
+            ?: throw FileOperationFailure(501)
+    private val initial =
+        try {
+            if (rootDirectory == null) version(base, relative.last(), root) else null
+        } catch (failure: Throwable) {
+            anchor.close()
+            throw failure
+        }
+
+    // Keep additional descriptors only for the active path, never for every sibling.
     private fun pin(dir: Directory, create: Boolean = false): PhoneDirectory {
         dir.handle?.let {
             release(dir)
@@ -78,6 +91,7 @@ internal class PhoneTreeTarget(
         val handle =
             if (dir.document != null) {
                 release()
+                if (dir === anchorDirectory) return anchor
                 tree.localDirectory(dir.document) ?: throw FileOperationFailure(501)
             } else {
                 val (parent, name) = checkNotNull(dir.createdIn)
@@ -131,19 +145,11 @@ internal class PhoneTreeTarget(
         }
     }
 
-    // Bind the root identity before waiting for the first offer.
-    private val initial =
-        try {
-            if (rootDirectory != null) {
-                pin(rootDirectory)
-                null
-            } else version(base, relative.last(), root)
-        } finally {
-            release()
-        }
-
     @Synchronized
     fun prepare(entries: JsonArray) = buildJsonObject {
+        checkActive()
+        anchor.verifyLocation()
+        current?.handle?.verifyLocation()
         val versions = buildJsonArray {
             for (entry in entries) {
                 checkActive()
@@ -212,12 +218,8 @@ internal class PhoneTreeTarget(
     @Synchronized
     fun stage(index: Int) {
         checkActive()
-        val dir = rootDirectory ?: base
-        val anchor = pin(dir)
-        val write = AtomicPhoneWrite(File(anchor.path, files[index].name))
-        large = PhoneUpload(anchor, write, PhoneMove.Upload(false, null))
-        current = null
-        dir.handle = null
+        anchor.verifyLocation()
+        large = AtomicPhoneWrite(File(anchor.path, files[index].name))
     }
 
     @Synchronized
@@ -232,7 +234,7 @@ internal class PhoneTreeTarget(
     fun write(chunk: ByteArray) {
         checkActive()
         val stage = large
-        if (stage == null) data = chunk else stage.write.append(chunk)
+        if (stage == null) data = chunk else stage.append(chunk)
     }
 
     private fun createDirectory(parent: PhoneDirectory, name: String) {
@@ -257,6 +259,7 @@ internal class PhoneTreeTarget(
     @Synchronized
     fun publish(request: JsonObject) {
         checkActive()
+        anchor.verifyLocation()
         val copies = request.getValue("copies").jsonArray
         val skips = request.getValue("skips").jsonArray
         val touches = request.getValue("touches").jsonArray
@@ -296,7 +299,7 @@ internal class PhoneTreeTarget(
             val mode = PhoneMove.Upload(expected != null, expected)
             val parent = pin(target.parent, create = true)
             val destination = File(parent.path, target.name)
-            (stage?.write ?: AtomicPhoneWrite(destination)).use { write ->
+            (stage ?: AtomicPhoneWrite(destination)).use { write ->
                 if (stage == null) {
                     val count = fields[1].jsonPrimitive.int
                     write.append(checkNotNull(data), offset, count)
@@ -304,7 +307,7 @@ internal class PhoneTreeTarget(
                 }
                 write.finish(target.time)
                 commit {
-                    stage?.directory?.verifyLocation()
+                    if (stage != null && parent !== anchor) anchor.verifyLocation()
                     parent.verifyLocation()
                     write.commit { source, _ ->
                         val _ = parent.move(source, destination, mode)
@@ -313,16 +316,17 @@ internal class PhoneTreeTarget(
             }
         }
         data = null
-        large?.close()
         large = null
-        release()
-        if (last) files.clear()
+        if (last) {
+            // A newly created root also needs to stay pinned while the walk continues.
+            release(stack.lastOrNull { it.handle != null })
+            files.clear()
+        }
     }
 
     @Synchronized
     override fun close() {
-        release()
-        large?.close()
+        anchor.use { large.use { release() } }
         data = null
     }
 }
