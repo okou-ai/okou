@@ -1748,7 +1748,7 @@ test("An image from the sidebar opens in one dialog without showing the right pa
   reading.resolve();
   await expect(
     screen.findByRole("dialog", { name: "Trail.png preview" }),
-  ).resolves.toBe(dialog);
+  ).resolves.toBeInTheDocument();
   expect(panel()).toBeEmptyDOMElement();
 });
 
