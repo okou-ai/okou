@@ -1,3 +1,7 @@
+import {
+  deviceReceiptText,
+  type DeviceReceipt,
+} from "@okouai/api-contracts/validators/chat-action-input";
 import { now } from "../../lib/time";
 import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
 import type { ChatActionDecision } from "@okouai/api-contracts/contracts/chat-actions";
@@ -202,28 +206,29 @@ type ChatBatch = {
 
 // The receipt and grants are inserted by the same guarded statement. A
 // rejected claim never queues a message describing access that was not given.
-function remoteReceipt(request: ChatBatch, devices: Target[]) {
+function remoteReceipt(
+  request: ChatBatch & { expiresIn: ComputerAccessDuration },
+  devices: Target[],
+) {
   const granted = new Set(
     devices.map((device) => {
       return device.id;
     }),
   );
-  const results = request.items.map(({ deviceId, service }) => {
-    return {
-      deviceId,
-      service,
-      status: granted.has(deviceId) ? "granted" : "offline",
-    };
+  const results: DeviceReceipt["results"] = request.items.map(
+    ({ deviceId, service }) => {
+      return {
+        deviceId,
+        service,
+        status: granted.has(deviceId) ? "granted" : "offline",
+      };
+    },
+  );
+  const text = deviceReceiptText(request.row.resumePrompt, {
+    actionId: request.row.id,
+    duration: request.expiresIn,
+    results,
   });
-  const text = [
-    request.row.resumePrompt,
-    "Device access results. Use only granted devices. Report offline devices without requesting access again.",
-    JSON.stringify({
-      actionId: request.row.id,
-      duration: request.decision.duration,
-      results,
-    }),
-  ].join("\n");
   return {
     message: {
       version: 1 as const,

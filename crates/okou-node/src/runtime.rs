@@ -187,7 +187,7 @@ pub async fn run_node_service(
         };
         let _sessions = installed.then(|| {
             let local = local.clone();
-            crate::node::catalog::observe(node.clone(), move |present| {
+            crate::node::agent_presence::observe(node.clone(), move |present| {
                 local.send_if_modified(|state| {
                     let changed = state.2 != present;
                     state.2 = present;
@@ -369,8 +369,8 @@ fn wrap_token_authority_watch(
 
 impl Device<'_> {
     // The request queue is best effort and can overflow during a burst of
-    // messages. Observe the same attachment as the catalog independently of
-    // that queue and of in-flight access checks.
+    // messages. Observe presence independently of that queue and of
+    // in-flight access checks.
     async fn watch_service_presence(
         &self,
         mut presence: watch::Receiver<bool>,
@@ -413,7 +413,6 @@ impl Device<'_> {
     {
         let (client, mut requests) = v3_presence::Client::new();
         self.node.set_v3(client.clone());
-        let _catalog = crate::node::catalog::start(self.node.clone(), client.clone());
         let update_requested = Arc::new(tokio::sync::Notify::new());
         let listen_stop = stop.child_token();
         let service_mode = self.recovery.is_some();
@@ -476,13 +475,9 @@ impl Device<'_> {
                             }
                         }
                     }
-                    "v3-access" | "agent-catalog" => match self
+                    "v3-access" => match self
                         .api
-                        .v3_access(
-                            &grant.connection_id,
-                            &grant.endpoint_id,
-                            request.route == "agent-catalog",
-                        )
+                        .v3_access(&grant.connection_id, &grant.endpoint_id)
                         .await
                     {
                         Ok(response) => {

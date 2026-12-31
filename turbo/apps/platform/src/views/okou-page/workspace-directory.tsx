@@ -2,14 +2,12 @@ import {
   openCatalogSession$,
   sidebarAgents$,
   pendingAgentHosts$,
-  pairCatalog$,
   retryCatalog$,
 } from "../../signals/agent-catalog.ts";
 import { AgentIcon, Status } from "./remote-agent.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
-import { AgentPairingDialog } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
 import {
@@ -21,13 +19,7 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, TooltipHint } from "@okouai/ui";
-import {
-  Laptop,
-  Link2,
-  LockKeyholeOpen,
-  RotateCw,
-  Smartphone,
-} from "lucide-react";
+import { Laptop, LockKeyholeOpen, RotateCw, Smartphone } from "lucide-react";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -617,7 +609,6 @@ function AgentRows() {
   const rows = useGet(sidebarAgents$);
   const pending = useGet(pendingAgentHosts$);
   const open = useSet(openCatalogSession$);
-  const pair = useSet(pairCatalog$);
   const retry = useSet(retryCatalog$);
   const signal = useViewSignal();
   const params = useGet(panelSearchParams$);
@@ -650,13 +641,7 @@ function AgentRows() {
               description={details}
               subtitle={
                 <span className="flex items-center gap-1.5">
-                  {row.renewing ? (
-                    t(($) => {
-                      return $.localAgent.home.syncing;
-                    })
-                  ) : (
-                    <Status session={row} />
-                  )}
+                  <Status session={row} />
                   <span className="truncate">{details}</span>
                 </span>
               }
@@ -667,7 +652,6 @@ function AgentRows() {
                 params.get("pnl_connectionId") === row.host &&
                 params.get("pnl_agentRef") === row.instanceId
               }
-              disabled={row.renewing}
               onClick={() => {
                 open(row);
               }}
@@ -675,7 +659,6 @@ function AgentRows() {
           );
         })}
         {pending.map(({ id, name, reading }) => {
-          const unpaired = reading === "unpaired";
           const verify = reading === "verify";
           return (
             <Button
@@ -685,20 +668,13 @@ function AgentRows() {
               className="w-full justify-start font-normal"
               disabled={reading === "subscribing"}
               onClick={() => {
-                if (unpaired) {
-                  detach(pair(id, signal), Reason.DomCallback);
-                } else {
-                  detach(retry(id, verify, signal), Reason.DomCallback);
-                }
+                detach(retry(id, verify, signal), Reason.DomCallback);
               }}
             >
-              {unpaired ? <Link2 /> : <RotateCw />}
+              <RotateCw />
               <span className="truncate">{name}</span>{" "}
               <span className="ml-auto text-xs text-muted-foreground">
                 {t(($) => {
-                  if (unpaired) {
-                    return $.localAgent.home.pair;
-                  }
                   if (verify) {
                     return $.localAgent.home.verify;
                   }
@@ -711,7 +687,6 @@ function AgentRows() {
           );
         })}
       </DirectoryScroll>
-      <AgentPairingDialog />
     </div>
   );
 }
@@ -736,7 +711,6 @@ export function WorkspaceDirectory({
           <RemoteGuideButton variant="neutral" />
         </div>
         <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
-        <AgentPairingDialog />
       </>
     );
   }

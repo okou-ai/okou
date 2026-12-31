@@ -45,6 +45,7 @@ export enum FeatureSwitchKey {
   GoogleContactsOAuthRemediation = "_googleContactsOAuthRemediation",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
+  TeamsFileConnector = "_teamsFileConnector",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
   GeminiAntigravity = "geminiAntigravity",

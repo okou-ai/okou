@@ -34,6 +34,7 @@ import { AllowDurationButton } from "./components/allow-duration.tsx";
 import {
   ChatActionCard,
   ChatActionCardBody,
+  ChatActionCardSkeleton,
 } from "./components/chat-action-card.tsx";
 
 function ConnectorConfirmationIcon({
@@ -76,34 +77,28 @@ export function ApprovalCard({
   const state = useApproval(signals, occurrence);
   const { pending, title, description, error, decide, view } = state;
   const mail = useGet(signals.mail$);
-  if (
-    signals.threadId &&
+  const isMailReview =
+    Boolean(signals.threadId) &&
     view?.status === "pending" &&
-    view.request.actionType === "email.review"
-  ) {
-    return (
-      <div>
-        {mail &&
-          ("draft" in mail ? (
-            <MailDraftCard signals={mail.draft} />
-          ) : (
-            <MailDraftBatchCard signals={mail.batch}>
-              <span role="status">
-                {t(($) => {
-                  return $.chat.approval.unavailable;
-                })}
-              </span>
-            </MailDraftBatchCard>
-          ))}
-      </div>
-    );
-  }
+    view.request.actionType === "email.review";
+  const loading = state.loading || (isMailReview && !mail);
   const drive = view?.dialog.driveUpload;
   const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
-      <ChatActionCard data-testid="chat-action-card">
-        {drive && view ? (
+      <ChatActionCard
+        data-testid="chat-action-card"
+        aria-busy={loading || undefined}
+      >
+        {loading ? (
+          <ChatActionCardSkeleton />
+        ) : isMailReview && mail ? (
+          "draft" in mail ? (
+            <MailDraftCard signals={mail.draft} />
+          ) : (
+            <MailDraftBatchCard signals={mail.batch} />
+          )
+        ) : drive && view ? (
           <DriveUploadCard
             standalone={!signals.threadId}
             view={view}
@@ -420,6 +415,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
       </Button>
     ));
   return {
+    loading: load.state === "loading",
     show,
     canDeny,
     pending,

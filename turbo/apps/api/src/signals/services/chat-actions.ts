@@ -5,6 +5,7 @@ import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { isDeepStrictEqual } from "node:util";
 import { mcpElicitationInvocationSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { decryptPersistentSecretValue } from "./crypto.utils";
+import { teamsFileActionTarget$ } from "./teams-custom-connector.service";
 import { previewConnectorAuthorization$ } from "./connector-oauth-confirmation.service";
 import { v5 as uuidv5 } from "uuid";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -26,6 +27,7 @@ import {
   remoteApprovalScope,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import type { ActionArguments } from "@okouai/db/jsonb-contracts/chat-action-request";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -728,7 +730,23 @@ export const issueChatAction$ = command(
     { source, active, spend }: { source: Source; active: SQL; spend?: Spend },
     signal: AbortSignal,
   ) => {
-    const request = input.request;
+    let request = input.request;
+    let storedArguments: ActionArguments = request.arguments;
+    if (request.actionType === "connector.connect") {
+      const files = await set(
+        teamsFileActionTarget$,
+        owner,
+        request.arguments,
+        signal,
+      );
+      if (files) {
+        request = {
+          actionType: "channel.connect",
+          arguments: { channel: "teams" },
+        };
+        storedArguments = { ...request.arguments, teamsFiles: files };
+      }
+    }
     const dialog = await set(
       actionDialog$,
       owner,
@@ -779,7 +797,7 @@ export const issueChatAction$ = command(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
  INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,presentation,resume_on,resume_prompt,created_at,expires_at)
- SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(request.arguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${presentation ? JSON.stringify(presentation) : null}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
+ SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(storedArguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${presentation ? JSON.stringify(presentation) : null}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
  WHERE ${active} AND ${scope} ON CONFLICT (id) ${conflict} RETURNING id`),
     );
     signal.throwIfAborted();
@@ -999,7 +1017,10 @@ export const loadChatAction$ = command(
     }
     const request = chatActionSchema.safeParse({
       actionType: row.actionType,
-      arguments: row.arguments,
+      arguments:
+        row.actionType === "channel.connect" && "teamsFiles" in row.arguments
+          ? { channel: row.arguments.channel }
+          : row.arguments,
     }).data;
     const issued = chatActionDialogSchema.safeParse(row.dialog).data;
     if (

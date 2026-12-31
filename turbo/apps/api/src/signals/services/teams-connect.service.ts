@@ -1,11 +1,17 @@
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  teamsFileAccount,
+  publishTeamsFileConnectorChange$,
+} from "./teams-custom-connector.service";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
 import { command, computed, type Computed } from "ccstate";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
 import type { TeamsInboundActivity } from "@okouai/api-contracts/contracts/teams-bot";
-import { and, eq, inArray, isNull, sql, or } from "drizzle-orm";
+import { and, eq, isNull, sql, or } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import { apiBackendUrl } from "../../lib/api-backend-url";
@@ -20,14 +26,15 @@ import {
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { settle } from "../utils";
 import { nowDate } from "../../lib/time";
+import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import {
   createPendingConnectWelcomeDeliverer,
   publishOrgAdminSignal$,
 } from "./integration-oauth-callback";
 
 import {
+  deleteTeamsOwnerAccounts$,
   teamsAccountConnection,
-  teamsAccountOwnerCondition,
   removeTeamsInstallation$,
 } from "./teams-workspace-identity.service";
 
@@ -255,6 +262,7 @@ export function teamsConnectStatus(
   }>,
 ): Computed<Promise<TeamsConnectStatus>> {
   const account$ = teamsAccountConnection(args$);
+  const features$ = createUserFeatureSwitchContext(args$);
   return computed(async (get) => {
     const args = get(args$);
     const db = get(db$);
@@ -264,7 +272,25 @@ export function teamsConnectStatus(
       .where(eq(teamsOrgInstallations.orgId, args.orgId))
       .limit(1);
 
-    return independentTeamsStatus(args, await get(account$), installation);
+    const account = await get(account$);
+    const status = independentTeamsStatus(args, account, installation);
+    const objectId = account?.connection.teamsAadObjectId;
+    if (
+      !objectId ||
+      !isFeatureEnabled(
+        FeatureSwitchKey.TeamsFileConnector,
+        await get(features$),
+      )
+    ) {
+      return status;
+    }
+    const [files] = await db
+      .select()
+      .from(teamsFileAccount(args, objectId))
+      .limit(1);
+    return files
+      ? status
+      : { ...status, connectUrl: buildTeamsOauthConnectUrl(args) };
   });
 }
 
@@ -536,24 +562,20 @@ export const disconnectTeamsConnection$ = command(
     },
     signal: AbortSignal,
   ): Promise<TeamsDisconnectResult> => {
-    const writeDb = set(writeDb$);
-    const targetAccount = writeDb
-      .select({ id: teamsOrgConnections.id })
-      .from(teamsOrgConnections)
-      .leftJoin(
-        teamsOrgInstallations,
-        eq(
-          teamsOrgInstallations.teamsTenantId,
-          teamsOrgConnections.teamsTenantId,
-        ),
-      )
-      .where(teamsAccountOwnerCondition(args))
-      .limit(1);
-    const { rowCount } = await writeDb
-      .delete(teamsOrgConnections)
-      .where(inArray(teamsOrgConnections.id, targetAccount));
-    signal.throwIfAborted();
-    if ((rowCount ?? 0) > 0) {
+    const removed = await set(
+      deleteTeamsOwnerAccounts$,
+      { kind: "owner", ...args },
+      signal,
+    );
+    if (removed) {
+      if (removed.customConnectorId) {
+        await set(
+          publishTeamsFileConnectorChange$,
+          args,
+          removed.customConnectorId,
+          signal,
+        );
+      }
       return { kind: "ok", orgId: args.orgId, userId: args.userId };
     }
 

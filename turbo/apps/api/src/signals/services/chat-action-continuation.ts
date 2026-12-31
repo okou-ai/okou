@@ -2,7 +2,7 @@ import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/c
 import { webChatContextId } from "./web-chat-queue-context.service";
 import { command } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { v5 as uuidv5 } from "uuid";
+import { chatActionInputId } from "@okouai/api-contracts/validators/chat-action-input";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -84,9 +84,7 @@ export const decisionWrite$ = command(
       explicit ||
       row.resumeOn === "decided" ||
       (!denied && row.resumeOn === "approved");
-    const eventId = resume
-      ? (receipt?.id ?? uuidv5("chat-action-input", row.id))
-      : null;
+    const eventId = resume ? (receipt?.id ?? chatActionInputId(row.id)) : null;
     const threadId = row.chatThreadId;
     // Even a decision with no follow-up must come from a live Slack route.
     let guard = threadId

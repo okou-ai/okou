@@ -20,7 +20,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   array,
   boolean,
@@ -39,7 +39,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
@@ -51,7 +51,13 @@ import { runModelsRoutes } from "../run-models";
 import { runsCancelRoutes } from "../runs-cancel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { createMcpWebApi, MCP_WEB_SCOPES } from "./helpers/mcp-web-api";
+import {
+  createMcpWebApi,
+  configureMcpEnvironment,
+  MCP_ISSUER,
+  MCP_RESOURCE,
+  MCP_WEB_SCOPES,
+} from "./helpers/mcp-web-api";
 import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
@@ -79,8 +85,6 @@ function createFrozenRsaMaterial(): {
 
 const MCP_KEY_MATERIAL = createFrozenRsaMaterial();
 const MCP_TEST_KID = "mcp-test-kid-1";
-const MCP_ISSUER = "https://clerk.mcp.example.test";
-const MCP_RESOURCE = "https://api.mcp.example.test/mcp";
 const MCP_PROTOCOL_VERSION = "2026-07-28";
 const READ_SCOPES = "user:org:read okou:chat:read okou:project:read";
 
@@ -228,8 +232,7 @@ async function mcpWeb(
 }
 
 function configureMcpSigning() {
-  mockEnv("MCP_RESOURCE_URL", MCP_RESOURCE);
-  mockEnv("MCP_OAUTH_ISSUER", MCP_ISSUER);
+  configureMcpEnvironment();
   const publicJwk: unknown = JSON.parse(MCP_KEY_MATERIAL.publicJwkJson);
   if (typeof publicJwk !== "object" || publicJwk === null) {
     throw new Error("Expected public JWK object");
@@ -431,21 +434,7 @@ async function scopedTokensWithMessage() {
   return { sendToken, cancelToken, manageToken, sent };
 }
 
-const modes = ["false", "true"] as const;
-describe.each(modes)("MCP Web adapters (Clerk=%s)", (enabled) => {
-  beforeEach(() => {
-    mockEnv("MCP_CLERK_ENABLED", enabled);
-    mockEnv(
-      "CLERK_PUBLISHABLE_KEY",
-      "pk_test_" + Buffer.from("clerk.mcp.example.test$").toString("base64url"),
-    );
-    server.use(
-      http.post("https://api.clerk.com/v1/mcp_events", () => {
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-  });
-
+describe("MCP Web adapters", () => {
   it("returns an empty initial thread list only with chat read access", async () => {
     const { token, issue } = await createHarness().memberWithToken();
     const name = "get_chat_thread_list";

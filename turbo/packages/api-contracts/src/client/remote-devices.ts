@@ -40,18 +40,6 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
-  agentCatalog: {
-    method: "POST",
-    path: "/api/remote-devices/agent-catalog/subscriptions",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      503: true,
-    },
-  },
   releases: {
     method: "GET",
     path: "/api/remote-devices/releases",

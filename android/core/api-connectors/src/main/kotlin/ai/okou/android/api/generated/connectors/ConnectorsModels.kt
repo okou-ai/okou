@@ -75,6 +75,7 @@ data class CustomConnectorQueryInjection(
 enum class CustomConnectorOauthProviderAdapter {
     @SerialName("standard") STANDARD,
     @SerialName("feishu") FEISHU,
+    @SerialName("teams") TEAMS,
 }
 
 @Serializable
@@ -168,6 +169,7 @@ data class CustomConnectorQueryInjectionInput(
 enum class CustomConnectorOauthProviderAdapterInput {
     @SerialName("standard") STANDARD,
     @SerialName("feishu") FEISHU,
+    @SerialName("teams") TEAMS,
 }
 
 @Serializable

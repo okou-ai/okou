@@ -87,25 +87,21 @@ export function createArtifactSuggestions(
 // Index once per catalog update. No catalog read for an inactive @ range.
 export const agentReferences$ = computed((get) => {
   return new Map(
-    get(localAgents$)
-      .filter((row) => {
-        return !row.renewing;
-      })
-      .map((row) => {
-        return [
-          row.key,
-          {
-            kind: "local_agent" as const,
-            id: row.key,
-            title: row.name,
-            connectionId: row.host,
-            instanceId: row.instanceId,
-            computer: row.computer,
-            provider: agentNames[row.agent],
-            searchText: agentSearchText(row),
-          },
-        ];
-      }),
+    get(localAgents$).map((row) => {
+      return [
+        row.key,
+        {
+          kind: "local_agent" as const,
+          id: row.key,
+          title: row.name,
+          connectionId: row.host,
+          instanceId: row.instanceId,
+          computer: row.computer,
+          provider: agentNames[row.agent],
+          searchText: agentSearchText(row),
+        },
+      ];
+    }),
   );
 });
 
