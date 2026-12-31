@@ -80,10 +80,7 @@ interface CalibratedWindow {
 }
 
 class WindowStateFault extends CdpFault {
-  constructor(
-    readonly windowId: number,
-    readonly windowState: Exclude<Protocol.Browser.WindowState, "normal">,
-  ) {
+  constructor(readonly windowId: number) {
     super(
       "display",
       "The browser window changed state during display synchronization.",
@@ -104,7 +101,7 @@ function observeWindow(
     windowState === "maximized" ||
     windowState === "fullscreen"
   ) {
-    return new WindowStateFault(window.windowId, windowState);
+    return new WindowStateFault(window.windowId);
   }
   if (windowState !== undefined && windowState !== "normal") {
     return new CdpFault(

@@ -67,7 +67,6 @@ export const refreshWalletConnection$ = command(({ set }) => {
   set(version$, (version) => {
     return version + 1;
   });
-  return false;
 });
 const onWalletChanged$ = command(
   async ({ get, set }, payload: unknown, signal: AbortSignal) => {

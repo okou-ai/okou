@@ -567,7 +567,18 @@ export function createViewerSignals(
   const favicon = createFaviconActions(atoms);
   const configuration = createConfigurationActions(atoms, toolbarChanged$);
   return {
-    ...values,
+    snapshot$: values.snapshot$,
+    empty$: values.empty$,
+    knownTargetIds$: values.knownTargetIds$,
+    intent$: values.intent$,
+    inventoryState$: values.inventoryState$,
+    imageRecovery$: values.imageRecovery$,
+    capture$: values.capture$,
+    transport$: values.transport$,
+    windowSizeSync$: values.windowSizeSync$,
+    tabs$: values.tabs$,
+    selectedTabId$: values.selectedTabId$,
+    tabLayout$: values.tabLayout$,
     ...presentation,
     ...publication,
     ...transitions,

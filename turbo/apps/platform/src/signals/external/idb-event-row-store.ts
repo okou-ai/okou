@@ -202,11 +202,7 @@ function createRowReadStore(
           const cursors = new Map<string, ChatEventCursor>();
           for (const [index, rawCursor] of rawCursors.entries()) {
             if (rawCursor !== undefined) {
-              const threadId = threadIds[index];
-              if (threadId === undefined) {
-                throw new Error("Chat Event cursor batch index is invalid");
-              }
-              cursors.set(threadId, storedChatEventCursor(rawCursor));
+              cursors.set(threadIds[index], storedChatEventCursor(rawCursor));
             }
           }
           return cursors;

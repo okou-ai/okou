@@ -176,7 +176,6 @@ export function createSelectionReader(
         queue.enqueueRead$,
         owner,
         capture$,
-        undefined,
         data,
       ) as Promise<SelectionResult>;
     },

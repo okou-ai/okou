@@ -277,8 +277,6 @@ export interface ComposerSignals {
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
   readonly activeProject$: Computed<Project | null>;
-  /** The active local-folder Project for this thread or new-chat composer, if any. */
-  readonly localProject$: Computed<Project | null>;
   readonly editor: ComposerEditorSignals;
   readonly voice: ComposerVoiceInputSignals;
   readonly feedback: WorkflowComposerSignals["feedback"];
@@ -666,7 +664,6 @@ export function createComposerSignals(
   return {
     threadId: options.threadId,
     activeProject$,
-    localProject$,
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {

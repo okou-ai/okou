@@ -95,7 +95,6 @@ export const teamsClient$ = computed(async (get) => {
   assertCurrent();
   return {
     assertCurrent,
-    identity,
     client: createClient(teamsConnectContract, {
       getTokenGuard: () => {
         assertCurrent();

@@ -339,7 +339,7 @@ export async function fetchNodeJson(
     : { kind: "node-error", status: response.status, code: errorCode(body) };
 }
 
-export function errorCode(body: unknown): string | undefined {
+function errorCode(body: unknown): string | undefined {
   if (
     typeof body === "object" &&
     body !== null &&

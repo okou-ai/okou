@@ -9,7 +9,6 @@ export interface OrgPlanCapabilities {
   readonly canBuyCredits: boolean;
   readonly showUsagePack: boolean;
   readonly autoRechargeAllowed: boolean;
-  readonly restrictedBuiltInModels: boolean;
   readonly workflowWebhookAutomationAllowed: boolean;
 }
 
@@ -22,7 +21,6 @@ export function orgPlanCapabilitiesFromBilling(
     showUsagePack: billing.showUsagePack,
     status: billing.status,
     autoRechargeAllowed: billing.autoRechargeAllowed,
-    restrictedBuiltInModels: billing.restrictedBuiltInModels,
     workflowWebhookAutomationAllowed: billing.workflowWebhookAutomationAllowed,
   };
 }

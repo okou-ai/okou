@@ -30,7 +30,6 @@ interface ArtifactDetailPreview {
   readonly url: string;
   readonly filename: string;
   readonly contentType: string;
-  readonly artifactKind?: "hosted-site" | "presentation-html";
 }
 
 /** Both sidebars subscribe to the selected artifact for the life of the panel. */
@@ -183,8 +182,6 @@ export function artifactDetailPreview(
       url: detail.site.url,
       filename: detail.title,
       contentType: "text/html",
-      artifactKind:
-        detail.kind === "presentation" ? "presentation-html" : "hosted-site",
     };
   }
   return {
