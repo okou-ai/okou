@@ -102,19 +102,19 @@ function DirectedConnectCardContent({
       onClick={onConnect}
     >
       {isConnecting && <Loader2 className="animate-spin" aria-hidden />}
-      {t(($) => {
-        if (isConnecting) {
-          return reconnect
-            ? $.connectors.directed.reconnecting
-            : $.connectors.actions.connecting;
-        }
-        if (account?.scopeMismatch) {
-          return $.connectors.card.reviewPermissions;
-        }
-        return reconnect
-          ? $.connectors.actions.reconnect
-          : $.connectors.actions.connect;
-      })}
+      {isConnecting
+        ? t(($) => {
+            return reconnect
+              ? $.connectors.directed.reconnecting
+              : $.connectors.actions.connecting;
+          })
+        : t(($) => {
+            return account?.scopeMismatch
+              ? $.connectors.card.reviewPermissions
+              : reconnect
+                ? $.connectors.actions.reconnect
+                : $.connectors.actions.connect;
+          })}
     </Button>
   );
   const back = <DirectedReturnLink secondary={!isConnected} />;
