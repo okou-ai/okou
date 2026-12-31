@@ -7,6 +7,7 @@ import {
 import { approvalCopy, type ApprovalCopy } from "./chat-action-copy";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
+import { workspaceReview$, admittedWorkspaceAction$ } from "./workspace-review";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -16,6 +17,7 @@ import { decryptPersistentSecretValue } from "./crypto.utils";
 import { teamsFileActionTarget$ } from "./teams-custom-connector.service";
 import { previewConnectorAuthorization$ } from "./connector-oauth-confirmation.service";
 import { v5 as uuidv5 } from "uuid";
+import { canonicalJsonString } from "../../lib/canonical-json";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { linkWalletSpends } from "@okouai/db/schema/link-wallet";
 import { command } from "ccstate";
@@ -717,6 +719,9 @@ export const actionDialog$ = command(
       case "subscription.reset": {
         return set(subscriptionResetDialog$, owner, request, signal);
       }
+      case "google.workspace": {
+        return set(workspaceReview$, owner, threadId, request, signal);
+      }
       case "gmail.attachment":
       case "gmail.trigger":
       case "wallet.connect": {
@@ -775,6 +780,9 @@ function continuationPlan(
   spend?: Spend,
 ) {
   const { request } = input;
+  if (request.actionType === "google.workspace") {
+    return { resume: false, mode: "explicit" };
+  }
   const resume =
     source.chatThreadId &&
     request.actionType !== "subscription.reset" &&
@@ -812,6 +820,12 @@ const issuanceKey$ = command(
     const { request, resumePrompt } = input;
     if (request.actionType === "mcp.elicitation") {
       return uuidv5("mcp.elicitation", request.arguments.elicitationId);
+    }
+    if (
+      request.actionType === "google.workspace" &&
+      source.sourceInputEventId
+    ) {
+      return uuidv5(canonicalJsonString(request), source.sourceInputEventId);
     }
     if (request.actionType !== "email.review") {
       return;
@@ -906,18 +920,22 @@ export const issueChatAction$ = command(
     const scope = source.chatThreadId
       ? sql`EXISTS (${sourceQuery({ ...source, ...owner })})`
       : sql`TRUE`;
-    const ttl =
-      request.actionType === "browser.authorize" ||
-      request.actionType === "mcp.elicitation"
-        ? 1
-        : 24;
+    const ttl = [
+      "browser.authorize",
+      "google.workspace",
+      "mcp.elicitation",
+    ].includes(request.actionType)
+      ? 1
+      : 24;
     const identity = await set(issuanceKey$, owner, input, source, signal);
     signal.throwIfAborted();
     const conflict =
-      request.actionType === "email.review"
+      request.actionType === "email.review" ||
+      request.actionType === "google.workspace"
         ? sql`DO UPDATE SET id=excluded.id
     WHERE chat_action_requests.org_id=excluded.org_id AND chat_action_requests.user_id=excluded.user_id
-    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type='email.review'
+    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type=excluded.action_type
+    AND (excluded.action_type='email.review' OR (chat_action_requests.source_input_event_id=excluded.source_input_event_id AND chat_action_requests.outcome IS NULL))
     AND chat_action_requests.schema_version=1 AND chat_action_requests.expires_at>statement_timestamp()`
         : sql`DO NOTHING`;
     const created = new Date(now()).toISOString();
@@ -984,6 +1002,24 @@ export const createChatAction$ = command(
     signal.throwIfAborted();
     if (runId && !source) {
       return;
+    }
+    if (input.request.actionType === "google.workspace") {
+      if (
+        auth.tokenType !== "agent" ||
+        source?.contextType !== "web" ||
+        input.resumePrompt
+      ) {
+        return;
+      }
+      const admitted = await set(
+        admittedWorkspaceAction$,
+        input.request,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!admitted) {
+        return;
+      }
     }
     if (input.resumePrompt && !source) {
       return;
@@ -1124,6 +1160,11 @@ const receiptForDisplay$ = command(
   },
 );
 
+export type ActionReview = Omit<ChatActionView, "request" | "dialog"> & {
+  request: ChatAction;
+  dialog: ChatActionDialog;
+};
+
 export const loadChatAction$ = command(
   async (
     { get, set },
@@ -1131,7 +1172,7 @@ export const loadChatAction$ = command(
     id: string,
     signal: AbortSignal,
     grouped?: boolean,
-  ): Promise<{ row: ActionRow; view: ChatActionView } | undefined> => {
+  ): Promise<{ row: ActionRow; view: ActionReview } | undefined> => {
     const [loaded] = await get(db$)
       .select({ action: actions, locale: orgMembersMetadata.locale })
       .from(actions)

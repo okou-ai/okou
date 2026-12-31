@@ -18,7 +18,6 @@ import {
   resetLabFeatureSwitches$,
   setLabFeatureSwitch$,
 } from "../../signals/lab-page/lab-feature-switches.ts";
-import { rootSignal$ } from "../../signals/root-signal.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -240,7 +239,6 @@ export function LabPage() {
   const toggling = toggleLoadable.state === "loading";
   const busy = resetting || toggling;
   const pageSignal = useGet(pageSignal$);
-  const root = useGet(rootSignal$);
   const maintainerOptions = maintainerFilterOptions(items);
   const filtered = filterFeatureSwitchItems(items, maintainerFilter);
   const groups: readonly {
@@ -275,14 +273,14 @@ export function LabPage() {
 
   const handleToggle = (key: FeatureSwitchKey, checked: boolean) => {
     detach(
-      setFeature({ [key]: checked }, root, pageSignal),
+      setFeature({ [key]: checked }, pageSignal),
       Reason.DomCallback,
       "setFeatureSwitch",
     );
   };
 
   const handleReset = () => {
-    detach(reset(root, pageSignal), Reason.DomCallback, "resetFeatureSwitches");
+    detach(reset(pageSignal), Reason.DomCallback, "resetFeatureSwitches");
   };
 
   return (

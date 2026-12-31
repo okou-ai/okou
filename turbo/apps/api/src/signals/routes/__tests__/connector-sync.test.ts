@@ -45,13 +45,6 @@ async function read(actor: ApiTestUser, previous?: ConnectorSyncPage) {
   return (await accept(request(actor, previous), [200])).body;
 }
 
-test("a signed-in member cannot read the directory while sync is off", async () => {
-  const owner = bdd.user();
-  await connectors.updateFeatureSwitches(owner, { connectorLocalSync: false });
-  const response = await accept(request(owner), [404]);
-  expect(response.status).toBe(404);
-});
-
 test("replays default promotion and permission reset independently without sending credentials", async () => {
   const owner = bdd.user();
   const empty = await read(owner);

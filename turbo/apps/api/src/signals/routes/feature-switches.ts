@@ -46,8 +46,9 @@ function usesRegisteredSwitchesOnly(clientType: string | undefined) {
 
 // App 1.5.0, Android 0.235.0 and installed iOS clients gate artifacts on
 // startup membership and Lab refresh. App 1.13.0, Android 0.242.0 and iOS
-// 0.155.0 still do this for computers. Retire each key from both responses
-// once enforced client floors exclude its last gated readers.
+// 0.155.0 still do this for computers. Connector readers also include App
+// 1.15.0 and the corresponding Android and iOS builds. Retire each key
+// from both responses once enforced floors exclude its last gated readers.
 function readsDirectorySwitches(clientType: string | undefined) {
   return (
     clientType === CLIENT_TYPE_APP ||
@@ -70,7 +71,11 @@ function featureSwitchResponseBody(params: {
       overrides: switches,
     }),
     ...(readsDirectorySwitches(clientType)
-      ? { artifactLocalSync: true, remoteDeviceLocalSync: true }
+      ? {
+          artifactLocalSync: true,
+          remoteDeviceLocalSync: true,
+          connectorLocalSync: true,
+        }
       : {}),
   };
   if (usesRegisteredSwitchesOnly(clientType)) {
@@ -143,7 +148,11 @@ const enabledFeatureSwitchesResponse$ = command(
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
     if (readsDirectorySwitches(clientType)) {
-      enabled.push("artifactLocalSync", "remoteDeviceLocalSync");
+      enabled.push(
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
+      );
     }
     if (clientType === CLIENT_TYPE_APP) {
       // Old Web -> new API: open tabs interpret a missing key as disabled.
