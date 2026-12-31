@@ -528,6 +528,41 @@ test("A long URL typed into chat keeps its full link target", async () => {
   });
 });
 
+test("an agent-only approval receipt does not add a user bubble to chat history", async () => {
+  mockAttachmentChat(context, {
+    chatEvents: [
+      {
+        role: "user",
+        content: null,
+        createdAt: "2026-10-06T14:00:00Z",
+        userMessage: {
+          version: 1,
+          parts: [{ type: "text", text: "Inspect the workstations" }],
+        },
+      },
+      {
+        role: "user",
+        content: null,
+        createdAt: "2026-10-06T14:01:00Z",
+        userMessage: {
+          version: 1,
+          parts: [{ type: "additional_info", text: "Device access results" }],
+        },
+      },
+      {
+        role: "assistant",
+        content: "Finished checking",
+        createdAt: "2026-10-06T14:02:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  await screen.findByText("Finished checking");
+  expect(screen.getByText("Inspect the workstations")).toBeInTheDocument();
+  expect(screen.queryByText("Device access results")).toBeNull();
+  expect(document.querySelectorAll('[data-role="user"]')).toHaveLength(1);
+});
+
 test("chat-message-visualization-preferences-001 reads the format and chart choices on each saved request", async () => {
   const selected = (output: string, charts: string) => {
     return (

@@ -363,6 +363,12 @@ import type {
   ChatPanelSignals,
   ThinkingIndicators,
 } from "../../signals/chat-page/chat-panel-signals.ts";
+import { fixedShortcuts } from "@okouai/api-contracts/validators/keyboard-shortcuts";
+import {
+  ariaShortcut,
+  numberedShortcutBinding,
+  numberedShortcutModifiers,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   chatThreadEmojiActiveCategory$,
@@ -720,7 +726,7 @@ function ChatThreadEmojiMenuButton({
                 aria-label={t(($) => {
                   return $.chat.thread.changeIcon;
                 })}
-                aria-keyshortcuts="Shift+F2"
+                aria-keyshortcuts={ariaShortcut(fixedShortcuts.changeIcon)}
                 variant="quiet"
                 size="icon-xs"
                 iconSize="md"
@@ -747,7 +753,7 @@ function ChatThreadEmojiMenuButton({
           })}
         </span>
         <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-          {getShortcutLabel("shift+f2")}
+          {getShortcutLabel(fixedShortcuts.changeIcon)}
         </kbd>
       </TooltipHint>
       <PopoverContent align="start" className="w-80 p-0" aria-busy={busy}>
@@ -1195,9 +1201,11 @@ function ChatThreadEmojiSection({
   // as a quiet hint next to the label rather than repeating it on each emoji.
   // getShortcutParts keeps the modifiers OS-aware (⌃⇧ on Mac, Ctrl+Shift else).
   const shortcutHint = showShortcutDigits
-    ? `${formatModifierPrefix(getShortcutParts("ctrl+shift"))} + ${t(($) => {
-        return $.chat.shortcuts.number;
-      })}`
+    ? `${formatModifierPrefix(getShortcutParts(numberedShortcutModifiers.threadIcon))} + ${t(
+        ($) => {
+          return $.chat.shortcuts.number;
+        },
+      )}`
     : null;
   return (
     <div
@@ -1268,7 +1276,12 @@ function ChatThreadEmojiGrid({
           showShortcutDigits && index < 9 ? index + 1 : null;
         const shortcutLabel =
           shortcutDigit !== null
-            ? getShortcutLabel(`ctrl+shift+${shortcutDigit}`)
+            ? getShortcutLabel(
+                numberedShortcutBinding({
+                  group: "threadIcon",
+                  digit: shortcutDigit,
+                }),
+              )
             : undefined;
         return (
           <button
@@ -6796,7 +6809,22 @@ function useUserMessageMenu(
   };
 }
 
-function PagedUserMessage({
+// A server continuation can consist entirely of context for the agent.
+function isAgentContextOnly(event: EnrichedChatEvent) {
+  const parts = event.userMessageRenderDocument?.document.parts;
+  return (
+    parts?.length &&
+    parts.every((part) => {
+      return part.type === "additional_info" || part.type === "model";
+    })
+  );
+}
+
+function PagedUserMessage(props: Parameters<typeof UserMessageRow>[0]) {
+  return isAgentContextOnly(props.event) ? null : <UserMessageRow {...props} />;
+}
+
+function UserMessageRow({
   event,
   thread,
   stackedOnPrevious = false,

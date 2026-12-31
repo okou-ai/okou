@@ -1,3 +1,4 @@
+import { approvalGuidance } from "../../lib/approval";
 import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import { array, string, uuid } from "zod";
@@ -33,6 +34,7 @@ const titleSchema = string().trim().min(1).max(MAIL_DRAFT_BATCH_TITLE_LIMIT);
 
 export const batchSendCommand = new Command()
   .name("batch-send")
+  .addHelpText("after", approvalGuidance["email.review"])
   .description(
     "Prepare one review card for multiple email drafts; never sends email",
   )

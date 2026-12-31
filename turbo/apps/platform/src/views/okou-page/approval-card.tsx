@@ -1,7 +1,7 @@
+import { ApprovalGroups } from "./approval-groups.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
 import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
-import type { MouseEvent as ReactMouseEvent } from "react";
 import type { ChatActionDecision } from "@okouai/api-contracts/contracts/chat-actions";
 import {
   Button,
@@ -57,14 +57,6 @@ function ConnectorConfirmationIcon({
   );
 }
 
-function truncated(root: HTMLElement) {
-  return Array.from(root.querySelectorAll("[data-chat-summary]")).some(
-    (node) => {
-      return node.scrollWidth > node.clientWidth;
-    },
-  );
-}
-
 export function ApprovalCard({
   signals,
   occurrence = signals,
@@ -78,7 +70,6 @@ export function ApprovalCard({
   const state = useApproval(signals, occurrence);
   const {
     pending,
-    dialog,
     handoff,
     canDeny,
     title,
@@ -144,23 +135,13 @@ export function ApprovalCard({
       </ChatActionCard>
       <Dialog open={open} onOpenChange={state.show}>
         <DialogContent maxWidth="md">
-          <DialogHeader>
-            <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
-            <DialogDescription className="wrap-anywhere">
-              {dialog?.description ?? description}
-            </DialogDescription>
-          </DialogHeader>
-          <ul className="space-y-2 text-sm wrap-anywhere">
-            {dialog?.details.map((detail) => {
-              return <li key={detail}>{detail}</li>;
-            })}
-          </ul>
+          <ApprovalDetails state={state} />
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
-          <DialogFooter>
+          <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t border-border bg-card px-6 py-4">
             {canDeny && (
               <Button
                 variant="neutral"
@@ -194,6 +175,26 @@ export function ApprovalCard({
   );
 }
 
+function ApprovalDetails({ state }: { state: ReturnType<typeof useApproval> }) {
+  const { title, description, dialog } = state;
+  return (
+    <div className="min-w-0 space-y-4">
+      <DialogHeader className="pr-6">
+        <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+        <DialogDescription className="wrap-anywhere">
+          {dialog?.description ?? description}
+        </DialogDescription>
+      </DialogHeader>
+      <ul className="space-y-2 text-sm wrap-anywhere empty:hidden">
+        {dialog?.details.map((detail) => {
+          return <li key={detail}>{detail}</li>;
+        })}
+      </ul>
+      {dialog?.groups && <ApprovalGroups groups={dialog.groups} />}
+    </div>
+  );
+}
+
 function ApprovalControls({
   signals,
   state,
@@ -223,6 +224,21 @@ function ApprovalControls({
       </a>
     ) : null;
   }
+  // A button labelled Allow always submits. Required reviews have their own entry.
+  if (approve && (changed || dialog?.reviewRequired)) {
+    return (
+      <Button
+        disabled={pending}
+        onClick={() => {
+          show(true);
+        }}
+      >
+        {t(($) => {
+          return $.chat.approval.review;
+        })}
+      </Button>
+    );
+  }
   return (
     <>
       {dialog && (
@@ -237,19 +253,7 @@ function ApprovalControls({
           })}
         </Button>
       )}
-      {approve && (
-        <div
-          onClickCapture={(event) => {
-            reviewBeforeApproval(
-              event,
-              changed || Boolean(dialog?.reviewRequired),
-              show,
-            );
-          }}
-        >
-          {allow}
-        </div>
-      )}
+      {allow}
       {handoff && (
         <Button
           disabled={pending}
@@ -392,23 +396,6 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     decide,
     view,
   };
-}
-function reviewBeforeApproval(
-  event: ReactMouseEvent<HTMLDivElement>,
-  mustReview: boolean,
-  show: (open: boolean) => void,
-) {
-  const root = event.currentTarget.closest<HTMLElement>(
-    '[data-slot="chat-card"]',
-  );
-  const menu =
-    event.target instanceof Element &&
-    event.target.closest('[aria-haspopup="menu"],[role="menuitem"]');
-  if (!menu && (mustReview || !root || truncated(root))) {
-    event.preventDefault();
-    event.stopPropagation();
-    show(true);
-  }
 }
 function useApprovalError(
   unavailable: boolean,

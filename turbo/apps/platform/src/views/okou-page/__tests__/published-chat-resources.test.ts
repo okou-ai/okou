@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { resolveApiBase } from "../../../signals/api-base.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -24,11 +26,8 @@ async function publishableChat() {
   const clips = [artifactSummary(videoId, "file", "Quarterly update.mp4")];
   mockArtifactConversation(context, { catalog: [], chatEvents: [] });
   let published = false;
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: published ? clips : [],
-      nextCursor: null,
-    });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot(published ? clips : [], thread));
   });
   await setupPage({ context, path: "/chats/" + thread });
   await waitFor(() => {
@@ -53,7 +52,7 @@ test("chat-resources-realtime-004 Only this chat's publication refreshes its ope
   expect(context.mocks.ably.hasSubscription(foreignTopic)).toBeFalsy();
   context.mocks.ably.trigger(foreignTopic, {});
   expect(within(dialog).getByText("No artifacts yet")).toBeVisible();
-  context.mocks.ably.trigger(chatArtifactCatalogChangedEvent(thread), {});
+  context.mocks.ably.trigger("artifact:changed", { artifactId: videoId });
   await expect(
     within(dialog).findByText("Quarterly update.mp4"),
   ).resolves.toBeVisible();
@@ -154,7 +153,7 @@ test("chat-resources-realtime-003 opening resources after a publication shows th
   const respondWithCatalog = context.mocks.deferred<void>();
   let latest = old;
   mockArtifactConversation(context, { catalog: [old], chatEvents: [] });
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
     const item = latest;
     if (item.id === replacement.id) {
       if (!request.settled()) {
@@ -162,7 +161,7 @@ test("chat-resources-realtime-003 opening resources after a publication shows th
       }
       await respondWithCatalog.promise;
     }
-    return respond(200, { artifacts: [item], nextCursor: null });
+    return respond(200, artifactSnapshot([item], thread));
   });
   await setupPage({ context, path: "/chats/" + thread });
   const topic = chatArtifactCatalogChangedEvent(thread);
@@ -170,7 +169,9 @@ test("chat-resources-realtime-003 opening resources after a publication shows th
     return expect(context.mocks.ably.hasSubscription(topic)).toBeTruthy();
   });
   latest = replacement;
-  context.mocks.ably.trigger(topic, {});
+  context.mocks.ably.trigger("artifact:changed", {
+    artifactId: replacement.id,
+  });
   const panel = await openResources();
   await request.promise;
   expect(within(panel).queryByText(replacement.title)).toBeNull();
@@ -190,7 +191,7 @@ test("The latest edit reaches a previously opened resource list when its publica
     return expect(first).not.toBeInTheDocument();
   });
   update();
-  context.mocks.ably.trigger(chatArtifactCatalogChangedEvent(thread), {});
+  context.mocks.ably.trigger("artifact:changed", { artifactId: videoId });
   const reopened = await openResources();
   await expect(
     within(reopened).findByText("Quarterly update.mp4"),

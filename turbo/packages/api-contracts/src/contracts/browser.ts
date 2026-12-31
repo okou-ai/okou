@@ -12,6 +12,7 @@ import {
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
+import { approvalPresentationSchema } from "../validators/chat-actions";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -259,7 +260,7 @@ export const browserAuthorizationRequestsContract = c.router({
     method: "POST",
     path: "/api/browser/authorization-requests",
     headers: authHeadersSchema,
-    body: emptyBodySchema,
+    body: object({ presentation: approvalPresentationSchema.optional() }),
     responses: {
       200: browserAuthorizationRequestCreateResponseSchema,
       400: apiErrorSchema,

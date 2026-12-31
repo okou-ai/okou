@@ -1,3 +1,5 @@
+import type { RemoteBatchItem } from "@okouai/api-contracts/validators/remote-device-approval";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
@@ -1324,7 +1326,7 @@ describe("Native Computer Use session authentication", () => {
       installationId,
       hostKind: "android" as const,
       hostName: "Pixel",
-      appVersion: "0.229.0",
+      appVersion: androidCompatibility.minimumSupportedVersion,
       osVersion: "Android 17",
       supportedCapabilities: [
         "node.tunnel.v3",
@@ -1367,13 +1369,13 @@ describe("Native Computer Use session authentication", () => {
     const old = await accept(
       deviceHost().register({
         headers,
-        body: { ...body, appVersion: "0.228.9" },
+        body: { ...body, appVersion: "0.234.9" },
       }),
       [426],
     );
     expect(old.body).toMatchObject({
       error: { code: "ANDROID_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.229.0",
+      minimumSupportedVersion: body.appVersion,
     });
     await accept(
       deviceHost().register({
@@ -1552,18 +1554,25 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect((await readListedHost(api, owner, hostId)).status).toBe("online");
-    androidClientCompatibility.minimumSupportedVersion = "0.230.0";
+    const upgradedAndroidVersion = "0.236.0";
+    androidClientCompatibility.minimumSupportedVersion = upgradedAndroidVersion;
     expect((await readListedHost(api, owner, hostId)).status).toBe("offline");
     signInDesktop(owner);
     const v3State = { ...body, hostId, ...registration };
     const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
     expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
     await accept(
-      v3.state({ headers, body: { ...v3State, appVersion: "0.230.0" } }),
+      v3.state({
+        headers,
+        body: { ...v3State, appVersion: upgradedAndroidVersion },
+      }),
       [200],
     );
     const updated = await api.readComputerUseHost(owner, hostId);
-    expect(updated).toMatchObject({ id: hostId, appVersion: "0.230.0" });
+    expect(updated).toMatchObject({
+      id: hostId,
+      appVersion: upgradedAndroidVersion,
+    });
     signInDesktop(owner);
     const access = await accept(
       host.v3Access({ headers, params, body: registration }),
@@ -1597,7 +1606,10 @@ describe("Native Computer Use session authentication", () => {
     );
     for (const rejected of [
       await accept(
-        v3.register({ headers, body: { ...body, appVersion: "0.230.0" } }),
+        v3.register({
+          headers,
+          body: { ...body, appVersion: upgradedAndroidVersion },
+        }),
         [403],
       ),
       await accept(
@@ -1618,7 +1630,7 @@ describe("Native Computer Use session authentication", () => {
             hostId: desktopReg.body.hostId,
             endpointId: desktopReg.body.endpointId,
             ...body,
-            appVersion: "0.230.0",
+            appVersion: upgradedAndroidVersion,
           },
         }),
         [403],
@@ -2811,6 +2823,186 @@ describe("Native Computer Use session authentication", () => {
       beforeEach(async () => {
         batch = await startBatchRun("team");
       });
+      it.each([0, 1])(
+        "accepts a chat decision with %i online devices and resumes with the actual grants",
+        async (online) => {
+          const {
+            owner,
+            oauthHeaders,
+            headers,
+            execution,
+            runs,
+            runnerGroup,
+            runOwner,
+            threadId,
+          } = batch;
+          const first = await registerShareableNode(oauthHeaders);
+          const second = await registerShareableNode(oauthHeaders);
+          const presence = [
+            {
+              clientId: owner.userId,
+              timestamp: nowDate().getTime(),
+              data: { ablyLatencyMs: 37 },
+            },
+          ];
+          context.mocks.ably.presenceGet.mockResolvedValue({ items: presence });
+          const client = setupApp({ context, routes: chatActionsRoutes })(
+            chatActionsContract,
+          );
+          const request = await accept(
+            client.create({
+              headers,
+              body: {
+                schemaVersion: 1,
+                request: {
+                  actionType: "remote.access",
+                  arguments: {
+                    items: [
+                      ...[first, second].map<RemoteBatchItem>((deviceId) => {
+                        return {
+                          deviceId,
+                          service: "control",
+                          operations: ["exec", "fs", "desktop", "resources"],
+                          reason: "Check system usage",
+                        };
+                      }),
+                      {
+                        deviceId: second,
+                        service: "network",
+                        operations: ["forward"],
+                        reason: "Check system usage",
+                      },
+                    ],
+                  },
+                },
+                presentation: {
+                  title: "Check system usage",
+                  description: "Find the slow build",
+                  details: ["Check system usage", "Compare CPU and memory"],
+                },
+                resumePrompt: online ? "Continue the system check" : undefined,
+              },
+            }),
+            [201],
+          );
+          const params = { actionId: request.body.actionId };
+          await createWebhookCallbackApi(context).requestAgentComplete(
+            { runId: execution.runId, exitCode: 0, completion: {} },
+            { authorization: "Bearer " + execution.sandboxToken },
+            [200],
+          );
+          setAuthToken(owner, "sess_" + owner.userId);
+          const review = await accept(
+            client.get({
+              headers: sessionHeaders,
+              params,
+              query: { details: "grouped" },
+            }),
+            [200],
+          );
+          expect(review.body.dialog).toMatchObject({
+            title: "Allow control and network access on 2 devices?",
+            description: "Check system usage",
+            details: ["Find the slow build", "Compare CPU and memory"],
+            reviewRequired: false,
+            groups: [
+              {
+                type: "group",
+                title: "All 2 devices",
+                previewCount: 4,
+                items: [
+                  { label: "Shared Linux", description: first.slice(0, 8) },
+                  { label: "Shared Linux", description: second.slice(0, 8) },
+                ],
+              },
+              {
+                type: "group",
+                icon: "network",
+                description: "Forward network traffic",
+                previewCount: 0,
+                items: [
+                  { label: "Shared Linux", description: second.slice(0, 8) },
+                ],
+              },
+            ],
+          });
+          context.mocks.ably.presenceGet.mockImplementation(
+            (channel: unknown) => {
+              return Promise.resolve({
+                items:
+                  online &&
+                  typeof channel === "string" &&
+                  channel.includes(first)
+                    ? presence
+                    : [],
+              });
+            },
+          );
+          const approve = () => {
+            return client.decide({
+              headers: sessionHeaders,
+              params,
+              body: { choice: "approve", duration: "1h" },
+            });
+          };
+          const accepted = await accept(approve(), [200]);
+          expect(accepted.body).toMatchObject({
+            status: "approved",
+            continued: true,
+          });
+          await accept(approve(), [200]);
+          const audit = setupApp({ context, routes: auditEventsRoutes })(
+            auditEventsContract,
+          );
+          const log = await accept(
+            audit.list({
+              headers: sessionHeaders,
+              query: { action: "device.access_changed" },
+            }),
+            [200],
+          );
+          expect(log.body.events).toHaveLength(online);
+          const next = await runs.nextReceivedExecution(runnerGroup);
+          runOwner.rememberExecution(next.runId, next.sandboxToken);
+          expect(next.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(threadId);
+          if (online) {
+            expect(next.prompt).toContain("Continue the system check");
+          }
+          const events = await createChatFilesBddApi(
+            context,
+          ).listThreadEventRows(owner, threadId);
+          // Admission replaces the queued prompt with a run-linked prompt.
+          const receipts = events.filter((event) => {
+            return (
+              event.eventType === "input.prompt" &&
+              JSON.stringify(event.payload).includes("Device access results")
+            );
+          });
+          expect(receipts).toMatchObject([
+            {
+              runId: null,
+              payload: {
+                userMessage: { parts: [{ type: "additional_info" }] },
+              },
+            },
+            { runId: next.runId, revokesEventId: receipts[0]?.id },
+          ]);
+          expect(next.prompt).toContain(
+            JSON.stringify({
+              deviceId: first,
+              service: "control",
+              status: online ? "granted" : "offline",
+            }),
+          );
+          expect(next.prompt).toContain(
+            JSON.stringify({
+              deviceId: second,
+              service: "control",
+              status: "offline",
+            }),
+          );
+        },
+      );
       it("requires fresh review when the Team limit narrows after a chat request", async () => {
         mockEnv("ENV", "development");
         const { owner, oauthHeaders, headers, threadId } = batch;

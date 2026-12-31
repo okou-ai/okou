@@ -46,7 +46,7 @@ import {
 import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
-  blocksLegacyFileRoute,
+  workspaceMcpOnly,
   isLegacyFileConnector,
 } from "../services/google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "../services/member-connector-account-access";
@@ -377,10 +377,7 @@ const check$ = command(
         routingVariables: {},
       }) ||
       (isLegacyFileConnector(connectorSlug) &&
-        blocksLegacyFileRoute(await get(features$), connectorSlug, {
-          connectorSlug,
-          base: api.base,
-        }))
+        workspaceMcpOnly(await get(features$), connectorSlug))
     ) {
       return {
         error: denied("This endpoint requires a different connector transport"),

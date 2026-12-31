@@ -19,7 +19,6 @@ const {
   configureNavigation,
   installAppLinks,
   canNavigate,
-  refreshMenuItem,
   settingsMenuItem,
 } = require(path.join(bundle, "policy.cjs"));
 const origin = "https://chat.example.test";
@@ -109,8 +108,19 @@ async function checkNavigation(win) {
     `,
       true,
     );
-    const clicked = once(wc.ipc, "chat:open");
     const input = { x: 35, y: 20, button: "left", clickCount: 1 };
+    // Verification reveals the document asynchronously. Check the painted
+    // hit target before sending the first native mouse event.
+    waitingFor(`navigation link paint (marked=${marked})`);
+    assert.ok(
+      await wc.executeJavaScript(`
+        new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+          resolve(document.hasFocus() &&
+            link.contains(document.elementFromPoint(${input.x}, ${input.y})))
+        )))
+      `),
+    );
+    const clicked = once(wc.ipc, "chat:open");
     wc.sendInputEvent({ ...input, type: "mouseDown" });
     wc.sendInputEvent({ ...input, type: "mouseUp" });
     waitingFor(`navigation chat:open (marked=${marked})`);
@@ -230,7 +240,7 @@ async function checkApplicationMenu(win) {
   const update = installApplicationMenu(win, origin, {
     ready: () => true,
     settings: settingsMenuItem(() => wc.send("chat:settings")),
-    refresh: refreshMenuItem(wc, origin, BrowserWindow),
+    canRetry: () => false,
     updates: () => assert.fail("Updates unavailable in preview"),
     quit: () => assert.fail("Unexpected quit"),
   });
@@ -499,6 +509,9 @@ async function checkRefresh(wc) {
   waitingFor("Command-R did-finish-load");
   await loaded;
   assert.equal(wc.getURL(), origin + "/");
+  assert.ok(
+    await wc.executeJavaScript('window.okouDesktop.verify("user", "org")'),
+  );
   waitingFor("Command-R navigation type");
   assert.equal(
     await wc.executeJavaScript(
@@ -621,9 +634,19 @@ async function run() {
     ClipboardItem: electron.ClipboardItem,
     dialog: electron.dialog,
   });
+  wc.ipc.handle("chat:verify", () => true);
   waitingFor("chat fixture loadURL");
   await wc.loadURL(origin);
-  win.focus();
+  assert.ok(
+    await wc.executeJavaScript('window.okouDesktop.verify("user", "org")'),
+  );
+  if (!win.isFocused()) {
+    waitingFor("verified chat window focus");
+    const focused = once(win, "focus");
+    win.focus();
+    await focused;
+  }
+  wc.focus();
   await checkWindowVisibility(wc);
   await checkNavigation(win);
   await checkApplicationMenu(win);

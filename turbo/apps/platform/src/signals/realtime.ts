@@ -1132,7 +1132,7 @@ const internalSetAblyLoop$ = command(
 );
 
 /** Run existing synchronous invalidation commands for every notification. */
-const internalSetAblyInvalidationLoop$ = command(
+export const waitAblyInvalidationLoopUntil$ = command(
   async (
     { set },
     {
@@ -1193,7 +1193,7 @@ export const setAblyLoop$ = command(
 export const setAblyInvalidationLoop$ = command(
   ({ set }, args: SetAblyInvalidationLoopArgs, signal: AbortSignal): void => {
     detach(
-      set(internalSetAblyInvalidationLoop$, args, signal),
+      set(waitAblyInvalidationLoopUntil$, args, signal),
       Reason.Daemon,
       "ably subscription",
     );

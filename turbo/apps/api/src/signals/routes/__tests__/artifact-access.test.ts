@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import {
   artifactSyncContract,
   type ArtifactSyncPage,
@@ -341,20 +342,6 @@ describe("Unified artifact access API", () => {
           [200],
         );
         expect(accessible.body.upserts).toStrictEqual([]);
-        const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
-          artifactCatalogContract,
-        );
-        for (const client of ["App", "iOS", "Android"]) {
-          const list = await accept(
-            catalog.list({
-              headers: signIn(editor),
-              extraHeaders: { "X-Client-Type": client },
-              query: { direction: "desc" },
-            }),
-            [200],
-          );
-          expect(list.body.artifacts).toStrictEqual([]);
-        }
         expect(saved.body.revision).not.toBe(opened.body.revision);
         expect((await accept(commit(), [200])).body).toStrictEqual(saved.body);
         const current = await accept(
@@ -1128,11 +1115,8 @@ describe("Unified artifact access API", () => {
     const reference = `${fileId.replace(/-/gu, "")}.pdf`;
 
     const ownerHeaders = signIn(owner);
-    const initialCatalog = await accept(
-      catalogClient.list({ headers: ownerHeaders, query: {} }),
-      [200],
-    );
-    expect(initialCatalog.body.artifacts[0]?.visibility).toBe("private");
+    const initialCatalog = await readPersonalArtifacts(context, ownerHeaders);
+    expect(initialCatalog.artifacts[0]?.visibility).toBe("private");
     await accept(
       referencesClient.resolve({
         headers: ownerHeaders,
@@ -1161,11 +1145,8 @@ describe("Unified artifact access API", () => {
       }),
       [200],
     );
-    const orgCatalog = await accept(
-      catalogClient.list({ headers: signIn(owner), query: {} }),
-      [200],
-    );
-    expect(orgCatalog.body.artifacts[0]?.visibility).toBe("organization");
+    const orgCatalog = await readPersonalArtifacts(context, signIn(owner));
+    expect(orgCatalog.artifacts[0]?.visibility).toBe("organization");
     const orgResolved = await accept(
       referencesClient.resolve({
         headers: signIn(peer),
@@ -1185,11 +1166,8 @@ describe("Unified artifact access API", () => {
       }),
       [200],
     );
-    const publicCatalog = await accept(
-      catalogClient.list({ headers: signIn(owner), query: {} }),
-      [200],
-    );
-    expect(publicCatalog.body.artifacts[0]?.visibility).toBe("public");
+    const publicCatalog = await readPersonalArtifacts(context, signIn(owner));
+    expect(publicCatalog.artifacts[0]?.visibility).toBe("public");
     await accept(referencesClient.publicUrl({ params: { reference } }), [200]);
 
     await accept(
@@ -1212,11 +1190,8 @@ describe("Unified artifact access API", () => {
       }),
       [409],
     );
-    const privateCatalog = await accept(
-      catalogClient.list({ headers: signIn(owner), query: {} }),
-      [200],
-    );
-    expect(privateCatalog.body.artifacts[0]?.visibility).toBe("private");
+    const privateCatalog = await readPersonalArtifacts(context, signIn(owner));
+    expect(privateCatalog.artifacts[0]?.visibility).toBe("private");
     await accept(
       referencesClient.resolve({
         headers: signIn(peer),
@@ -1235,11 +1210,8 @@ describe("Unified artifact access API", () => {
     const { fileId } = await uploadPrivateFileArtifact(owner);
     const reference = `${fileId.replace(/-/gu, "")}.pdf`;
 
-    const beforeCatalog = await accept(
-      catalogClient.list({ headers: signIn(owner), query: {} }),
-      [200],
-    );
-    const entry = beforeCatalog.body.artifacts[0];
+    const beforeCatalog = await readPersonalArtifacts(context, signIn(owner));
+    const entry = beforeCatalog.artifacts[0];
     if (!entry) {
       throw new Error("Expected uploaded file in owner library catalog");
     }
@@ -1262,11 +1234,8 @@ describe("Unified artifact access API", () => {
     );
     expect(deleted.body).toStrictEqual({ deleted: true });
 
-    const afterCatalog = await accept(
-      catalogClient.list({ headers: signIn(owner), query: {} }),
-      [200],
-    );
-    expect(afterCatalog.body.artifacts).toStrictEqual([]);
+    const afterCatalog = await readPersonalArtifacts(context, signIn(owner));
+    expect(afterCatalog.artifacts).toStrictEqual([]);
     await accept(
       catalogClient.get({
         headers: signIn(owner),

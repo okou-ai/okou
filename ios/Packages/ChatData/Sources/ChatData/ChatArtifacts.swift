@@ -21,25 +21,13 @@ public struct ChatArtifacts: Sendable {
   public var apiURL: URL { client.baseURL }
   init(client: APIClient) { self.client = client }
 
-  public struct Mention: Decodable, Sendable {
-    public struct Source: Decodable, Sendable {
+  public struct Mention: Sendable {
+    public struct Source: Sendable {
       public let title: String?
     }
     public let id: String
     public let title: String
     public let sourceChatThread: Source
-  }
-
-  public func mentions(keyword: String) async throws -> [Mention] {
-    struct Response: Decodable, Sendable {
-      let artifacts: [Mention]
-    }
-    guard keyword.utf16.count <= 500 else { return [] }
-    let query = keyword.isEmpty ? [] : [URLQueryItem(name: "keyword", value: keyword)]
-    let result: Response = try await client.request(
-      "/api/artifact-mention-candidates", query: query)
-    try Task.checkCancellation()
-    return result.artifacts
   }
 
   /// Read the resource named in the message, preserving the clicked fragment for navigation.

@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -492,12 +493,7 @@ test("A retained guide leaves the shortcut alone on Channels", async () => {
 
 test("A guide carried home from a chat opens artifacts from the sidebar without the previous thread filter", async () => {
   const report = mockReportPreview();
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: query.chatThreadId ? [] : [report],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [report]);
   await openChatWorkspace([release], "/chats/" + release.id, true);
   fireEvent.keyDown(document, panelKey());
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
@@ -632,9 +628,7 @@ test("an inherited folded URL stays folded across chats until the same panel is 
 
 test("The guide opens artifacts for the current chat after switching chats", async () => {
   mockLocalProject();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   await openChatWorkspace(
     [incident, { ...release, projectId }],
     "/chats/" + release.id,
@@ -663,9 +657,6 @@ test("The guide opens artifacts for the current chat after switching chats", asy
 });
 
 test("Without the toggle Ctrl+Shift+B opens artifacts and a side chat replaces the folded panel", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   await openChatWorkspace([release, incident], "/chats/" + release.id);
   fireEvent.keyDown(document, panelKey());
   const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
@@ -721,9 +712,7 @@ test.each([
 
 test("opening an artifact replaces a pinned side chat and switching chats clears the preview", async () => {
   const report = mockReportPreview();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [report], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [report], release.id);
   await openChatWorkspace([release, incident], "/chats/" + release.id, true);
   fireEvent.click(await findFastControl("link", "Incident notes"), {
     altKey: true,

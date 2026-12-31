@@ -9,7 +9,6 @@ const {
   settingRequest,
   connectorHandoff,
   settingsMenuItem,
-  refreshMenuItem,
   configureNavigation,
   installAppLinks,
   secure,
@@ -21,6 +20,29 @@ const {
   canRefresh,
   isNewVersion,
 } = require("./policy.cjs");
+
+// An offline document with an opaque origin, no script and no chat bridge.
+// The destination stays in the main process, never in this document.
+const retryPage =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(`<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Okou</title>
+<style>
+  :root { color-scheme: light dark; font: 14px system-ui; }
+  body { margin: 0; display: grid; place-content: center; height: 100vh;
+         text-align: center; -webkit-app-region: drag; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0 0 20px; opacity: .7; }
+  button { justify-self: center; padding: 7px 16px; border: 0; border-radius: 8px;
+           color: Canvas; background: CanvasText; font: inherit; font-weight: 500;
+           -webkit-app-region: no-drag; }
+  button:active { opacity: .75; }
+</style>
+<h1>Couldn’t refresh Okou</h1>
+<p>Check your connection and try again.</p>
+<button autofocus>Try again</button>`);
 
 const preferences = {
   partition: "persist:okou-chat",
@@ -114,7 +136,7 @@ function installWindowState(win, trusted, origin, connector, ready) {
 
 // This session outlives its windows. All privileged IPC belongs to a single
 // WebContents, never a listener shared with the next account.
-function openChat(config, reply) {
+function openChat(config, reply, reportFailure) {
   if (
     !secure(config.destination) ||
     (config.transfer !== undefined && !secure(config.transfer)) ||
@@ -201,6 +223,17 @@ function openChat(config, reply) {
   let wantsSettings = false;
   let pendingThread;
   let deferredFailure;
+  let retryNavigation;
+  const canRetry = () => !!retryNavigation && contents.getURL() === retryPage;
+  function retry() {
+    const navigate = retryNavigation;
+    retryNavigation = undefined;
+    navigate?.();
+  }
+  ipcMain.on("chat:retry", (event) => {
+    if (!exiting && canRetry() && event.senderFrame === contents.mainFrame)
+      retry();
+  });
   const page = watchChatPage(
     contents,
     origin,
@@ -210,13 +243,23 @@ function openChat(config, reply) {
       setWorkspaceTitlebar(false);
       setVersion(null);
     },
-    (reason) => {
-      if (
-        signInOrigin ||
-        wantsWindow ||
-        (win.isVisible() && !win.isMinimized())
-      )
-        return finish(reason);
+    (reason, cause, resume) => {
+      const visible = win.isVisible() && !win.isMinimized();
+      const phase = signInOrigin
+        ? "initial"
+        : visible
+          ? "refresh"
+          : "background";
+      // Never send a URL, a provider message or a session identifier to Console.
+      reportFailure(phase + " " + cause);
+      if (visible && !signInOrigin && resume) {
+        retryNavigation = resume;
+        contents.loadURL(retryPage).then(show, () => {
+          if (retryNavigation === resume) finish("failed");
+        });
+        return;
+      }
+      if (signInOrigin || wantsWindow || visible) return finish(reason);
       // A hidden reload must never steal focus. Retire the page now and
       // report the failure only on the next explicit open.
       deferredFailure = reason;
@@ -239,11 +282,12 @@ function openChat(config, reply) {
       return reply(reason);
     }
     if (exiting) return;
-    if (!page.ready()) return;
-    wantsWindow = false;
+    if (!page.ready() && !canRetry()) return;
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+    if (!page.ready()) return;
+    wantsWindow = false;
     if (pendingThread && internal(contents.getURL(), origin)) {
       contents.send("chat:thread", pendingThread);
       pendingThread = undefined;
@@ -271,9 +315,9 @@ function openChat(config, reply) {
   });
   let computer;
   const sendComputer = () => {
-    if (isReady() && computer && internal(contents.getURL(), origin)) {
+    if (isReady() && internal(contents.getURL(), origin)) {
       updateMenu(computer);
-      contents.send("chat:computer", computer);
+      if (computer) contents.send("chat:computer", computer);
     }
   };
   function receive({ show: request, connector: returned, update, thread }) {
@@ -295,12 +339,21 @@ function openChat(config, reply) {
   const updateMenu = installApplicationMenu(win, origin, {
     ready: isReady,
     settings: settingsMenuItem(openSettings),
-    refresh: refreshMenuItem(contents, origin, BrowserWindow),
+    canRetry,
+    retry,
     updates: () => reply('{"action":"updates"}'),
     quit: () => app.quit(),
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
     if (exiting || !page.verify(event, userId, orgId)) return false;
+    // Each retry page follows a failed document. Walk backwards from the
+    // verified page because Chromium evicts old entries when history fills.
+    const history = contents.navigationHistory;
+    let index = history.getActiveIndex() - 1;
+    while (index >= 0 && history.getEntryAtIndex(index).url === retryPage) {
+      history.removeEntryAtIndex(index--);
+      if (index >= 0) history.removeEntryAtIndex(index--);
+    }
     sendComputer();
     setVersion(version);
     if (signInOrigin) {
@@ -418,7 +471,9 @@ async function startDesktop(connect) {
         if (!quitting) dispatch("chat", JSON.stringify({ id, event }));
       };
       try {
-        chat = { id, ...openChat(config, reply) };
+        const reportFailure = (detail) =>
+          dispatch("chat-navigation-failed", detail);
+        chat = { id, ...openChat(config, reply, reportFailure) };
       } catch {
         reply("failed");
       }

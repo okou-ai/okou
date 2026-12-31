@@ -24,11 +24,15 @@ class ChatListProjectionTest {
         val baseline = snapshot((1..4).map { row(it, "a0") })
         val projection = ChatListProjection().apply { restore(baseline, replayChatList(baseline)) }
         val edits =
-            ChatPinOrder.move(projection.rows().threads, id(4), id(3), before = false).mapIndexed {
-                index,
-                update ->
-                ChatRowEdit(update.threadId, id(1001 + index), Action.MovePinDown, update.pinOrder)
-            }
+            ChatPinOrder.move(projection.rows().threads, null, id(4), id(3), before = false)
+                .mapIndexed { index, update ->
+                    ChatRowEdit(
+                        update.threadId,
+                        id(1001 + index),
+                        Action.MovePinDown,
+                        update.pinOrder,
+                    )
+                }
         projection.addEdits(edits)
         assertThreadOrder(projection.rows().threads, 3, 4, 2, 1)
 

@@ -4124,6 +4124,9 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   const pin = await findFastControl("button", label);
   expect(pin).toHaveAttribute("aria-pressed", "true");
   input.focus();
+  expect(
+    fireEvent.keyDown(input, { key: "{", ctrlKey: true, shiftKey: true }),
+  ).toBeTruthy();
   await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
   expect(pin).toHaveAttribute("aria-pressed", "true");
   await waitFor(() => {
