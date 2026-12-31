@@ -280,6 +280,7 @@ function helloClose(cause: WasmCause | undefined) {
   if (cause === "node_shutdown" || cause === "publication_withdrawn") {
     return new NodeControlClosedError(cause, "hello");
   }
+  return undefined;
 }
 
 function controlOpenError(error: unknown) {
