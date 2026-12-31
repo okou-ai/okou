@@ -57,6 +57,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import { fillComposer } from "./chat-test-helpers.ts";
 import { workflowOptions } from "./workflow-composer-boundary.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import {
@@ -283,6 +284,25 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   expect(
     within(panel()).getByRole("heading", { name: "Spare Mac" }),
   ).toBeInTheDocument();
+});
+
+test("Sending the first message keeps the unpinned panel beside the new chat", async () => {
+  const query = "?sb_type=chats&pnl_type=device&pnl_deviceId=" + spareId;
+  await openWorkspace("/" + query);
+  const heading = await within(panel()).findByRole("heading", {
+    name: "Spare Mac",
+  });
+  await fillComposer(await findComposerEditor(), "Plan the launch");
+  click(await findFastControl("button", "Send"));
+  await waitFor(() => {
+    expect(location.pathname).toMatch(/^\/chats\/.+/);
+  });
+  expect(location.search).toBe(query);
+  await screen.findByText("Plan the launch");
+  // The same panel stays mounted instead of closing and opening again.
+  expect(within(panel()).getByRole("heading", { name: "Spare Mac" })).toBe(
+    heading,
+  );
 });
 
 test.each(["web", "Mac"])(
