@@ -43,13 +43,12 @@ export function configureDiscordApp(): void {
   mockDiscordApplication(0);
 }
 
-export function mockDiscordApplication(flags: number, flagsNew?: string): void {
+export function mockDiscordApplication(flags: number): void {
   server.use(
     http.get("https://discord.com/api/v10/applications/@me", () => {
       return HttpResponse.json({
         id: env("DISCORD_APPLICATION_ID"),
         flags,
-        ...(flagsNew !== undefined && { flags_new: flagsNew }),
       });
     }),
   );

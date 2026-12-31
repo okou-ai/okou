@@ -635,46 +635,35 @@ export function createAuthOrgBddApi(context: TestContext) {
       return response.body;
     },
 
-    async createCliToken(
-      actor: ApiTestUser,
-      run: <T>(operation: () => Promise<T>) => Promise<T> = (operation) => {
-        return operation();
-      },
-    ): Promise<{ token: string }> {
+    async createCliToken(actor: ApiTestUser): Promise<{ token: string }> {
       const deviceClient = setupAppWithRoutes({
         context,
         routes: authOrgRoutes,
       })(cliAuthDeviceContract);
-      const device = await run(() => {
-        return accept(deviceClient.create({ body: {} }), [200]);
-      });
+      const device = await accept(deviceClient.create({ body: {} }), [200]);
 
       const approvalClient = setupAppWithRoutes({
         context,
         routes: authOrgRoutes,
       })(cliAuthApproveContract);
-      await run(() => {
-        return accept(
-          approvalClient.approve({
-            headers: authenticate(actor),
-            body: { device_code: device.body.device_code },
-          }),
-          [200],
-        );
-      });
+      await accept(
+        approvalClient.approve({
+          headers: authenticate(actor),
+          body: { device_code: device.body.device_code },
+        }),
+        [200],
+      );
 
       const tokenClient = setupAppWithRoutes({
         context,
         routes: authOrgRoutes,
       })(cliAuthTokenContract);
-      const token = await run(() => {
-        return accept(
-          tokenClient.exchange({
-            body: { device_code: device.body.device_code },
-          }),
-          [200],
-        );
-      });
+      const token = await accept(
+        tokenClient.exchange({
+          body: { device_code: device.body.device_code },
+        }),
+        [200],
+      );
       return { token: token.body.access_token };
     },
     provisionWorkspace: createBddApi(context).provisionWorkspace,

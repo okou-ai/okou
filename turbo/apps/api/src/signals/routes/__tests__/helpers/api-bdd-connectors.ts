@@ -1372,16 +1372,13 @@ export function mockGoogleDriveArtifactUpload(
   return recorded;
 }
 
-export function mockGoogleWorkspaceReadback(
-  file: GoogleDriveFileFixture,
-  status = 200,
-) {
+export function mockGoogleWorkspaceReadback(file: GoogleDriveFileFixture) {
   const readFileIds: string[] = [];
   const trashedFileIds: string[] = [];
   server.use(
     http.get(`${GOOGLE_DRIVE_FILES_URL}/:fileId`, ({ params }) => {
       readFileIds.push(String(params["fileId"]));
-      return HttpResponse.json(file, { status });
+      return HttpResponse.json(file);
     }),
     http.patch(`${GOOGLE_DRIVE_FILES_URL}/:fileId`, ({ params }) => {
       trashedFileIds.push(String(params["fileId"]));
