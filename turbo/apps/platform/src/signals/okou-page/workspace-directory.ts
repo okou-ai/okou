@@ -1,5 +1,3 @@
-import type { PanelTab } from "../external/panel-tab-store.ts";
-import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
@@ -19,6 +17,8 @@ import {
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import type { PanelTab } from "../external/panel-tab-store.ts";
+import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
 import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";

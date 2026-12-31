@@ -1,4 +1,3 @@
-import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -38,6 +37,7 @@ import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
+import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
 import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
