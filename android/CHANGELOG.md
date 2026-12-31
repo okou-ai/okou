@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.243.1](https://github.com/okou-ai/okou/compare/android-v0.243.0...android-v0.243.1) (2026-12-31)
+
+
+### Refactoring
+
+* **android:** move chat approval decisions and receipts into conversation ([#61842](https://github.com/okou-ai/okou/issues/61842)) ([d2086dd](https://github.com/okou-ai/okou/commit/d2086ddd931b2dde9b399e7883072191ea06ac7b))
+* **android:** move chrome profile picker requests into composer ([#61843](https://github.com/okou-ai/okou/issues/61843)) ([15d5c6b](https://github.com/okou-ai/okou/commit/15d5c6be3fb01e8c3d1f936a11e06e5cc72384e6))
+* **android:** move foreground subscriptions and reconnect state into core realtime ([#61839](https://github.com/okou-ai/okou/issues/61839)) ([c261893](https://github.com/okou-ai/okou/commit/c261893e33dad3fe2f2ceb6fdb1501284f71610e))
+
 ## [0.243.0](https://github.com/okou-ai/okou/compare/android-v0.242.4...android-v0.243.0) (2026-12-31)
 
 
