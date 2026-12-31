@@ -123,7 +123,9 @@ async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
 
 #[tokio::test]
 async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old_file() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = crate::node::fs_search::search_test_dir() else {
+        return;
+    };
     let path = temp.path().join("target");
     fs::create_dir(&path).unwrap();
     fs::write(path.join("old"), b"original").unwrap();
@@ -471,7 +473,9 @@ async fn buffered_commits_preserve_concurrent_changes_and_existing_modes() {
 
 #[tokio::test]
 async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = crate::node::fs_search::search_test_dir() else {
+        return;
+    };
     let path = temp.path();
     let caches = Caches {
         index: Default::default(),

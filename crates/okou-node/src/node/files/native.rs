@@ -1337,28 +1337,14 @@ mod tests {
 
     #[tokio::test]
     async fn uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches() {
-        // Give this process its own Git config without mutating other tests' HOME.
-        const CHILD: &str = "OKOU_NODE_UPLOAD_SEARCH_HOME";
-        let Some(home) = std::env::var_os(CHILD).map(PathBuf::from) else {
-            let tmp = tempfile::tempdir().unwrap();
-            let root = tmp.path();
-            fs::write(
-                root.join(".gitconfig"),
-                "[core]\nexcludesfile = ~/rules/global\n",
-            )
-            .unwrap();
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "node::files::native::tests::uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches"])
-                .env(CHILD, root)
-                .env("HOME", root)
-                .env_remove("XDG_CONFIG_HOME")
-                .env_remove("GIT_CONFIG_GLOBAL")
-                .env("GIT_CONFIG_SYSTEM", root.join("system.gitconfig"))
-                .status()
-                .unwrap();
-            assert!(status.success());
+        let Some(home) = crate::node::fs_search::search_test_home() else {
             return;
         };
+        fs::write(
+            home.join(".gitconfig"),
+            "[core]\nexcludesfile = ~/rules/global\n",
+        )
+        .unwrap();
         let ctx = context(&home);
         fs::create_dir_all(home.join("a/sub")).unwrap();
         fs::create_dir(home.join("b")).unwrap();
@@ -1465,7 +1451,9 @@ mod tests {
 
     #[tokio::test]
     async fn uploads_can_change_rules_outside_the_walk() {
-        let tmp = tempfile::tempdir().unwrap();
+        let Some(tmp) = crate::node::fs_search::search_test_dir() else {
+            return;
+        };
         let home = tmp.path();
         let ctx = context(home);
         for dir in ["linked", "repo/.git/info", "parent/sub"] {

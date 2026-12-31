@@ -29,7 +29,9 @@ fn paths(result: &SearchResult) -> Vec<&str> {
 
 #[tokio::test]
 async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = search_test_dir() else {
+        return;
+    };
     let root = temp.path();
     let rules = b"*.bak\n\xff\n*.log\n";
     fs::write(root.join(".gitignore"), rules).unwrap();
@@ -67,7 +69,9 @@ async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
 // read a directory by its handle. Only the first query may enumerate it.
 #[tokio::test]
 async fn provider_matches_native_walk_and_ranking_across_queries() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = search_test_dir() else {
+        return;
+    };
     let root = temp.path();
     for dir in ["empty", "ignored", "build", "only-logs", "src", "other"] {
         fs::create_dir(root.join(dir)).unwrap();

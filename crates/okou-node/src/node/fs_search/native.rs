@@ -466,7 +466,7 @@ mod tests {
 
     #[tokio::test]
     async fn late_cold_scan_keeps_the_newer_workspace_snapshot() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let index = Arc::new(WorkspaceFileIndex::default());
         std::fs::write(root.join("old.txt"), "").unwrap();
@@ -527,7 +527,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_late_global_check_cannot_clear_a_newer_upload() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let other = tempfile::tempdir().unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
         let [a, b] = ["a", "b"].map(|name| dir.path().join(name));
@@ -563,7 +563,7 @@ mod tests {
 
     #[tokio::test]
     async fn unrelated_uploads_cannot_keep_an_expired_snapshot_alive() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let other = tempfile::tempdir().unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
@@ -583,7 +583,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refresh_cannot_publish_after_an_upload_into_a_new_subdirectory() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let index = Arc::new(WorkspaceFileIndex::default());
         let refresh = begin_refresh(&index, root).await;
@@ -603,7 +603,7 @@ mod tests {
 
     #[tokio::test]
     async fn refresh_cannot_publish_into_a_reinserted_workspace() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let other = tempfile::tempdir().unwrap();
         let index = Arc::new(WorkspaceFileIndex::new(10, 1));
@@ -625,7 +625,7 @@ mod tests {
 
     #[tokio::test]
     async fn replacing_a_workspace_reuses_its_slot_and_rejects_the_old_refresh() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path().join("work");
         std::fs::create_dir(&root).unwrap();
         let other = tempfile::tempdir().unwrap();
@@ -648,7 +648,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refresh_can_publish_after_another_workspace_finishes() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let other = tempfile::tempdir().unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
@@ -710,7 +710,7 @@ mod tests {
     #[tokio::test]
     async fn searches_ignored_workspaces_and_non_utf8_names_consistently() {
         use std::os::unix::ffi::OsStrExt;
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         for (name, text) in [
             (".gitignore", "*.log"),
             ("out.log", ""),
@@ -746,7 +746,7 @@ mod tests {
 
     #[tokio::test]
     async fn search_follows_the_filesystem_parent_of_a_linked_home() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let actual = dir.path().join("actual");
         std::fs::create_dir_all(actual.join("nested")).unwrap();
         std::fs::write(actual.join("note"), "").unwrap();
@@ -763,7 +763,7 @@ mod tests {
     async fn linked_workspaces_check_the_rules_used_by_the_walker() {
         use std::os::unix::fs::symlink;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let project = dir.path().join("project");
         let src = project.join("src");
         std::fs::create_dir_all(&src).unwrap();
@@ -788,7 +788,7 @@ mod tests {
     fn native_rules_preserve_walker_precedence_and_directory_scope() {
         use std::fs;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path().join("project");
         for folder in [".git/info", "left", "right"] {
             fs::create_dir_all(root.join(folder)).unwrap();
@@ -842,7 +842,7 @@ mod tests {
         use std::fs;
         use std::mem::MaybeUninit;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let common = root.join(".common");
         let admin = common.join("worktrees/topic");
@@ -890,7 +890,7 @@ mod tests {
     fn separate_git_directory_owns_exclusions_without_a_commondir_file() {
         use std::fs;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let project = dir.path().join("project");
         let git = dir.path().join("private");
         fs::create_dir(&project).unwrap();
@@ -909,7 +909,7 @@ mod tests {
     fn dangling_rule_link_keeps_matches_but_marks_the_scan_incomplete() {
         use std::os::unix::fs::symlink;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         std::fs::write(root.join("note"), "").unwrap();
         assert!(!scan_with_walker(root, 10).truncated);
@@ -924,7 +924,7 @@ mod tests {
         use std::fs;
         use std::os::unix::{fs::symlink, net::UnixListener};
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let common = dir.path().join(".git-common");
         let admin = common.join("worktrees/topic");
         let exclude = common.join("info/exclude");
@@ -969,7 +969,7 @@ mod tests {
     async fn special_rule_files_skip_only_the_affected_subtree() {
         use std::os::unix::{fs::symlink, net::UnixListener};
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let project = root.join("project");
         let src = project.join("src");
@@ -993,7 +993,7 @@ mod tests {
 
     #[tokio::test]
     async fn incomplete_walk_survives_a_hit_but_a_full_page_can_be_complete() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         std::fs::write(root.join("first"), "").unwrap();
         assert!(!scan_with_walker(root, 1).truncated);
@@ -1012,7 +1012,7 @@ mod tests {
 
     #[tokio::test]
     async fn walker_skips_ignored_directories() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         std::fs::create_dir_all(dir.path().join("node_modules/x")).unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("node_modules/x/i.js"), "").unwrap();
