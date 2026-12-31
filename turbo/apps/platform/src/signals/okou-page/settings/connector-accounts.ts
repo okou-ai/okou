@@ -1,7 +1,7 @@
 import {
   localConnectorAccounts$,
   localAccountPolicies,
-  refreshConnectorDirectory$,
+  catchUpConnectorDirectory$,
 } from "../../connector-directory.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { reverify$ } from "../../reverification.ts";
@@ -301,7 +301,8 @@ export const renameConnectorAccount$ = command(
     );
     signal.throwIfAborted();
     if (args.target.kind === "builtin") {
-      set(refreshConnectorDirectory$);
+      await set(catchUpConnectorDirectory$);
+      signal.throwIfAborted();
     }
     set(settingsConnectorAccounts.reload$, signal);
   },

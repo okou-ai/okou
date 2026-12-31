@@ -1,5 +1,10 @@
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { computerPage } from "../../__tests__/computer-directory-fixture.ts";
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
+import {
+  connectorSnapshot,
+  inspectAccounts,
+} from "./connector-sync-fixtures.ts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import type {
   ConnectorAuthMethodId,
@@ -372,6 +377,20 @@ export function connectorCatalogConnectItem(
 }
 
 export const apiConnectorsHandlers = [
+  mockApi(connectorSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      connectorSnapshot(mockConnectors.map(mockAccountForConnector)),
+    );
+  }),
+  mockApi(connectorAccountsContract.inspect, ({ body, respond }) => {
+    return respond(200, {
+      results: inspectAccounts(
+        mockConnectors.map(mockAccountForConnector),
+        body.selections,
+      ),
+    });
+  }),
   mockApi(connectorPermissionsContract.get, ({ query, respond }) => {
     return respond(200, { target: query, grants: [] });
   }),

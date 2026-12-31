@@ -946,7 +946,6 @@ describe("chat event snapshots", () => {
     const connectors = createConnectorBddApi(context);
     const access = createChatConnectorAccessApi(context);
     const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
-    await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
     const account = await connectors.connectManualGrant(
       owner,
       "gitlab",

@@ -169,7 +169,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Read built-in connector accounts and permissions from a local directory.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.RemoteDeviceLocalSync]: {
     maintainer: "ethan@okou.ai",

@@ -1,6 +1,6 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { screen, within, waitFor } from "@testing-library/react";
+import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -191,6 +191,11 @@ test.each([
     expect(dialog).toBeVisible();
     await userEvent.click(await findFastControl("button", "Close", dialog));
     await screen.findByPlaceholderText("Find connectors");
+    await act(() => {
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "github",
+      });
+    });
     await openAccountList();
     const nextEdit = await beginEdit("Updated in another window", "pointer");
     expect(nextEdit).toHaveValue("Updated in another window");
@@ -232,6 +237,11 @@ async function leavePendingRename() {
   await userEvent.click(await findFastControl("button", "Close", manager));
   await waitFor(() => {
     return expect(manager).not.toBeInTheDocument();
+  });
+  await act(() => {
+    context.mocks.ably.trigger("connector:changed", {
+      connectorSlug: "github",
+    });
   });
   return async () => {
     response.resolve();

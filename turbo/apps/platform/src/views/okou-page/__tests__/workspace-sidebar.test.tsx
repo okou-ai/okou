@@ -1,4 +1,5 @@
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   artifactSnapshot,
@@ -137,6 +138,19 @@ function workspacePage(
   mockPublicConnectorStatus(context, [git, notion], {
     productivity: 1,
     "data-automation-infrastructure": 1,
+  });
+  const personal = [connectionId, deviceId].map((id, index) => {
+    return connectorAccountFixture(
+      { kind: "builtin", connectorSlug: git.slug },
+      {
+        id,
+        isDefault: index === 0,
+        externalUsername: index === 0 ? "alex-dev" : "alex-work",
+      },
+    );
+  });
+  mockAccountDirectory(context, () => {
+    return personal;
   });
   context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
     return respond(200, {
@@ -1760,13 +1774,14 @@ test("A saved custom connector opens its accounts and keeps sharing and deletion
   expect(location.pathname).toBe(threadPath);
 });
 
-function syncedDirectory(slug: string) {
+function syncedDirectory(slug: string, beforeSync?: () => void) {
   const page = workspacePage(threadPath + "?sb_type=connectors");
   const userId = page.auth.user.id;
   const orgId = page.auth.organization?.activeOrg?.id;
   if (!orgId) {
     throw new Error("Expected a workspace");
   }
+  beforeSync?.();
   const server = mockConnectorDirectory(context, { userId, orgId }, slug);
   return {
     server,
@@ -2059,12 +2074,13 @@ test("A reloaded sidebar restores both accounts before reconnecting and applies 
 });
 
 test("A permission draft survives an account change and a revoked saved rule returns to its default", async () => {
-  const { server, options } = syncedDirectory("gmail");
-  memberPolicies(
-    context,
-    permissionMetadataFixture("gmail", "Gmail", ["read", "write"]),
-    [],
-  );
+  const { server, options } = syncedDirectory("gmail", () => {
+    memberPolicies(
+      context,
+      permissionMetadataFixture("gmail", "Gmail", ["read", "write"]),
+      [],
+    );
+  });
   let grantReads = 0;
   context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
     grantReads += 1;

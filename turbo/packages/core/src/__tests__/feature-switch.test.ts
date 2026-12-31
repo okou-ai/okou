@@ -93,6 +93,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
+    [FeatureSwitchKey.ConnectorLocalSync, "released"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
     [FeatureSwitchKey.RemoteDeviceLocalSync, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {

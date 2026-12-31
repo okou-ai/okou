@@ -22,6 +22,7 @@ import {
 interface Owner {
   key: string;
   wake: () => void;
+  catchUp: () => Promise<SavedDirectory | undefined>;
   first: Promise<SavedDirectory | undefined>;
 }
 const active$ = state<Owner | null>(null);
@@ -61,6 +62,9 @@ export const localConnectorAccounts$ = computed((get) => {
 export const refreshConnectorDirectory$ = command(({ get }) => {
   get(active$)?.wake();
 });
+export const catchUpConnectorDirectory$ = command(({ get }) => {
+  return get(localOwner$)?.catchUp();
+});
 export const retireConnectorDirectory$ = command(({ set }) => {
   set(active$, null);
   set(reset$);
@@ -85,6 +89,26 @@ const subscribeConnectorDirectory$ = command(({ set }, signal: AbortSignal) => {
     );
   }
 });
+
+function mergeDirectory(
+  base: SavedDirectory | undefined,
+  next: ConnectorSyncPage,
+): SavedDirectory {
+  if (
+    next.accounts.throughSeq === base?.accounts.throughSeq &&
+    next.permissions.throughSeq === base.permissions.throughSeq
+  ) {
+    return base;
+  }
+  return {
+    ...next,
+    accounts:
+      base?.accounts.throughSeq === next.accounts.throughSeq
+        ? base.accounts
+        : next.accounts,
+    grantsBySlug: indexGrants(next, base?.grantsBySlug),
+  };
+}
 
 export const startConnectorDirectory$ = command(
   async ({ get, set }, parent: AbortSignal) => {
@@ -111,7 +135,18 @@ export const startConnectorDirectory$ = command(
         pending.resolve();
       }
     }
-    const owner = { key, wake, first: first.promise };
+    // A completed write must wait for a read dispatched after that write.
+    // Share the next scheduled read with any other hints in this turn.
+    let confirmation: typeof first | undefined;
+    function catchUp() {
+      confirmation ??= createDeferredPromise<SavedDirectory | undefined>(
+        { rejection: "owner" },
+        signal,
+      );
+      wake();
+      return confirmation.promise;
+    }
+    const owner = { key, wake, catchUp, first: first.promise };
     set(active$, owner);
     const clerk = await get(clerk$);
     signal.throwIfAborted();
@@ -155,7 +190,7 @@ export const startConnectorDirectory$ = command(
         }
         // The cold request covers hints received while opening storage.
         // Hints after dispatch still need a separate cursor read.
-        if (pending.settled()) {
+        if (pending.settled() && !confirmation) {
           pending = createDeferredPromise<void>(signal);
         }
       }
@@ -183,20 +218,7 @@ export const startConnectorDirectory$ = command(
       }
       const next = await cache.save(base, result.body);
       signal.throwIfAborted();
-      if (
-        next.accounts.throughSeq === base?.accounts.throughSeq &&
-        next.permissions.throughSeq === base.permissions.throughSeq
-      ) {
-        return base;
-      }
-      return {
-        ...next,
-        accounts:
-          base?.accounts.throughSeq === next.accounts.throughSeq
-            ? base.accounts
-            : next.accounts,
-        grantsBySlug: indexGrants(next, base?.grantsBySlug),
-      };
+      return mergeDirectory(base, next);
     }
     // One serial consumer. Any number of hints during a request wake the next read.
     setLoop(
@@ -204,7 +226,10 @@ export const startConnectorDirectory$ = command(
         await pending.promise;
         signal.throwIfAborted();
         pending = createDeferredPromise<void>(signal);
+        const waiting = confirmation;
+        confirmation = undefined;
         const reading = readDirectory();
+        waiting?.resolve(reading);
         if (!first.settled()) {
           first.resolve(reading);
         }
