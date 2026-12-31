@@ -1014,7 +1014,7 @@ const recordSuccessfulPayment$ = command(
     ) {
       throw result.error;
     }
-    validateSuccessfulPayment(published, publishedRow?.stripeCustomerId, args);
+    validateSuccessfulPayment(published, publishedRow.stripeCustomerId, args);
     // A matching immutable payment was already committed and may now be
     // creating its invitation, accepted or refunded. Delivery is idempotent;
     // status must never move backwards to payment_succeeded.
