@@ -273,7 +273,7 @@ function canNavigate(url, origin, signInOrigin) {
   );
 }
 
-function commandWAction(input, contents, origin) {
+function commandWAction(input, contents, origin, canCloseTab) {
   if (
     input.type !== "keyDown" ||
     !input.meta ||
@@ -283,13 +283,14 @@ function commandWAction(input, contents, origin) {
     input.key.toLowerCase() !== "w"
   )
     return null;
-  const action = chatCloseAction(contents, origin);
+  const action = chatCloseAction(contents, origin, canCloseTab);
   return action && input.isAutoRepeat ? "ignore" : action;
 }
 
-function chatCloseAction(contents, origin) {
+function chatCloseAction(contents, origin, canCloseTab) {
   const url = contents.getURL();
   if (!internal(url, origin)) return null;
+  if (canCloseTab) return "closeTab";
   return new URL(url).pathname === "/" ? "close" : "home";
 }
 
