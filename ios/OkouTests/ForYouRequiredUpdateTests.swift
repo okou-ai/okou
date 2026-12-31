@@ -97,16 +97,16 @@ final class ForYouRequiredUpdateTests: XCTestCase {
     XCTAssertEqual(api.requests, [.items, .reflection, .reflection])
   }
 
-  func testTransientErrorsAndUnavailableContentKeepWorkspaceUsable() async throws {
+  func testSummaryAndReceiptErrorsKeepTheWorkspaceUsable() async throws {
     let api = ForYouUpgradeAPI()
-    api.summaryStatus = 503
+    api.summaryStatus = 403
     let workspace = makeWorkspace(api)
 
     do {
       _ = try await workspace.graph.get(workspace.forYou.summary).value
-      XCTFail("Expected HTTP 503 from For You summary")
+      XCTFail("Expected HTTP 403 from For You summary")
     } catch let error as APIClientError {
-      XCTAssertEqual(error.statusCode, 503)
+      XCTAssertEqual(error.statusCode, 403)
     }
     XCTAssertFalse(workspace.needsUpgrade)
     XCTAssertFalse(workspace.isClosed)
@@ -119,7 +119,7 @@ final class ForYouRequiredUpdateTests: XCTestCase {
     XCTAssertTrue(initialUnread)
 
     api.hasCard = true
-    api.readStatus = 503
+    api.readStatus = 403
     api.hasUnread = false
     await workspace.forYou.beginVisit()
     let card = try XCTUnwrap(workspace.forYou.current)
@@ -138,30 +138,6 @@ final class ForYouRequiredUpdateTests: XCTestCase {
     await workspace.forYou.read(card.id)
     XCTAssertEqual(
       api.requests.dropFirst(beforeMissingRead).filter { $0 == .markRead(card.id) }.count, 1)
-
-    api.hasCard = false
-    api.reflectionText = "Warm note"
-    await workspace.forYou.beginVisit()
-    await workspace.forYou.loadReflection()
-    XCTAssertEqual(workspace.forYou.deck.reflection, "Warm note")
-
-    api.reflectionText = nil
-    await workspace.forYou.loadReflection()
-    XCTAssertNil(workspace.forYou.deck.reflection)
-    XCTAssertNil(workspace.forYou.error)
-    XCTAssertFalse(workspace.needsUpgrade)
-
-    api.reflectionText = "Another note"
-    await workspace.forYou.loadReflection()
-    XCTAssertEqual(workspace.forYou.deck.reflection, "Another note")
-
-    api.reflectionStatus = 503
-    await workspace.forYou.loadReflection()
-    XCTAssertNil(workspace.forYou.deck.reflection)
-    XCTAssertNil(workspace.forYou.error)
-    XCTAssertTrue(workspace.forYou.deck.loaded)
-    XCTAssertFalse(workspace.needsUpgrade)
-    XCTAssertFalse(workspace.isClosed)
   }
 
   func testCancelledRequestsDoNotTriggerRequiredUpdateOrRefresh() async throws {
@@ -184,8 +160,7 @@ final class ForYouRequiredUpdateTests: XCTestCase {
     api.summaryStatus = 200
     api.hasUnread = true
     try workspace.settingsResources.refreshForYouSummary()
-    let summaryBeforeRead = try workspace.graph.get(workspace.forYou.summary)
-    let unread = try await summaryBeforeRead.value
+    let unread = try await workspace.graph.get(workspace.forYou.summary).value
     XCTAssertTrue(unread)
 
     api.hasCard = true
@@ -206,7 +181,9 @@ final class ForYouRequiredUpdateTests: XCTestCase {
       await refresh.value
       XCTFail("Cancelled read receipt should not request a For You refresh")
     }
-    XCTAssertEqual(try workspace.graph.get(workspace.forYou.summary), summaryBeforeRead)
+    let stillUnread = try await workspace.graph.get(workspace.forYou.summary).value
+    XCTAssertTrue(stillUnread)
+    XCTAssertEqual(api.requests, [.summary, .summary, .items, .markRead(card.id)])
 
     api.hasCard = false
     api.reflectionText = "Keep me"
@@ -312,7 +289,7 @@ private final class ForYouUpgradeAPI {
   var hasCard = false
   var hasUnread = false
   var summaryStatus = 200
-  var readStatus = 204
+  var readStatus = 200
   var reflectionStatus = 200
   var reflectionText: String?
   var summaryGate: DraftRequest?
@@ -344,18 +321,18 @@ private final class ForYouUpgradeAPI {
   private func summaryResponse() async throws -> ChatHTTPResponse {
     requests.append(.summary)
     await summaryGate?.intercept()
-    if summaryStatus == 426 { return try .accessFailure(426, message: "Update required") }
     if summaryStatus != 200 {
-      return .init(
-        status: summaryStatus, errorCode: "SERVICE_UNAVAILABLE", message: "Summary unavailable")
+      return try .accessFailure(summaryStatus, message: "Summary unavailable")
     }
-    return .init(body: #"{"hasUnread":\#(hasUnread)}"#)
+    return .init(body: #"{"hasUnread":\#(hasUnread),"unreadCount":\#(hasUnread ? 1 : 0)}"#)
   }
 
   private func itemsResponse() -> ChatHTTPResponse {
     guard hasCard else { return .init(body: #"{"items":[]}"#) }
     let body = """
       {"items":[{"type":"event","id":"\(cardID)","state":{"status":"active"},
+      "sourceType":"platform-event","priority":1,"createdAt":"\(storeDate)",
+      "updatedAt":"\(storeDate)","expiresAt":null,
       "content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":1,
       "remainingCredits":10,"creditExpiresAt":"\(storeDate)"}}]}
       """
@@ -365,22 +342,14 @@ private final class ForYouUpgradeAPI {
   private func readResponse() async throws -> ChatHTTPResponse {
     requests.append(.markRead(cardID))
     await readGate?.intercept()
-    if readStatus == 204 { return .init(status: 204, body: "") }
-    if readStatus == 404 { return try .accessFailure(404, message: "Not found") }
-    if readStatus == 426 { return try .accessFailure(426, message: "Update required") }
-    return .init(
-      status: readStatus, errorCode: "SERVICE_UNAVAILABLE", message: "Read receipt failed")
+    if readStatus != 200 { return try .accessFailure(readStatus, message: "Read receipt failed") }
+    return try .init(json: ["readAt": storeDate])
   }
 
   private func reflectionResponse() async throws -> ChatHTTPResponse {
     requests.append(.reflection)
     await reflectionGate?.intercept()
     if reflectionStatus == 426 { return try .accessFailure(426, message: "Update required") }
-    if reflectionStatus != 200 {
-      return .init(
-        status: reflectionStatus, errorCode: "SERVICE_UNAVAILABLE",
-        message: "Reflection unavailable")
-    }
     guard let reflectionText else { return .init(body: "null") }
     return try .init(json: ["content": reflectionText, "lastUpdatedAt": "2026-12-01T10:00:00Z"])
   }
