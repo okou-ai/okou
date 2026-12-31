@@ -92,6 +92,18 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun copyAndFindKeepTheParagraphBetweenANoteTableAndARawExample() {
+        val source =
+            "<details><summary>Files</summary>\nBuild\n\n" +
+                "[^n]: File | Size\n    --- | ---\n    APK | 12 |</details>\nKeep this line.\n" +
+                "<details><summary>Log</summary>\n<pre>Ready</pre></details>"
+        assertSeparateSections(
+            source,
+            listOf("Files", "Build", "Keep this line.", "Log", "<pre>Ready</pre>"),
+        )
+    }
+
+    @Test
     fun separatePriceLabelsCannotTurnTheInterveningParagraphIntoMath() {
         val source =
             "<details><summary>Lunch</summary>\n$$\n</details>\nAfter\n" +

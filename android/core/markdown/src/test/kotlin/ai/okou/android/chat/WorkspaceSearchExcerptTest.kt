@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import org.commonmark.node.HtmlBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,26 +15,59 @@ class WorkspaceSearchExcerptTest {
 
     @Test
     fun textAfterAFootnoteDefinitionStaysOutsideTheSectionAndTheNote() {
-        for (reference in listOf("", "[^apk]")) {
-            val source =
-                "<details><summary>Build</summary>\nReady$reference\n\n" +
-                    "[^apk]: Package</details>\nKeep this line visible.\n" +
-                    "<details><summary>Next</summary>Done</details>"
-            val document = parseWorkspaceSearchMarkdownDocument(source)
-            val start = source.indexOf("Keep")
-            assertEquals("2", document.workspaceSearchReadingBlock(start until start + 4)?.first)
-            assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
-            assertEquals("Next", (document.markdownBlockAt("3") as MarkdownSummary).label.literal)
-            assertExcerpt(source, "Keep", "Keep this line visible.", 0)
-            if (reference.isNotEmpty()) assertExcerpt(source, "Package", "Package", 0)
+        val notes =
+            listOf(
+                "Package",
+                "File | Type\n    --- | ---\n    app | Package",
+                "Package\n\n    [download]: https://example.com/app",
+                "Package\n\n    <pre>log</pre>",
+            )
+        for (note in notes) {
+            for (reference in listOf("", "[^apk]")) {
+                val source =
+                    "<details><summary>Build</summary>\nReady$reference\n\n" +
+                        "[^apk]: $note</details>\nKeep this line visible.\n" +
+                        "<details><summary>Next</summary>Done</details>"
+                val document = parseWorkspaceSearchMarkdownDocument(source)
+                val start = source.indexOf("Keep")
+                assertEquals(
+                    source,
+                    "2",
+                    document.workspaceSearchReadingBlock(start until start + 4)?.first,
+                )
+                assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+                assertEquals(
+                    "Next",
+                    (document.markdownBlockAt("3") as MarkdownSummary).label.literal,
+                )
+                assertExcerpt(source, "Keep", "Keep this line visible.", 0)
+                if (reference.isNotEmpty()) assertExcerpt(source, "Package", "Package", 0)
+            }
         }
     }
 
     @Test
-    fun examplesInNotesAndTablesCannotCloseTheSection() {
+    fun aTagAfterRawHtmlClosesTheSectionButAnExampleInsideStaysLiteral() {
+        for (html in listOf("<!--note-->", "<pre>log</pre>", "<pre>\ncode</details>\n</pre>")) {
+            val source =
+                "<details><summary>Log</summary>\n$html</details>\r\nKeep\r\n" +
+                    "<details><summary>Next</summary>Done</details>"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            val summary = document.firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            assertEquals(html, (summary.next as HtmlBlock).literal)
+            assertEquals("Next", (document.markdownBlockAt("3") as MarkdownSummary).label.literal)
+            assertExcerpt(source, "Keep", "Keep", 0)
+        }
+    }
+
+    @Test
+    fun literalMarkersCannotCloseTheSection() {
         val examples =
             listOf(
+                "<!DOCTYPE html</details>",
                 "A[^n]\n\n[^n]: Use <details>Example</details>",
+                "A[^n]\n\n[^n]: Tag | Example\n    --- | ---\n    A | Use <details>Example</details>",
                 "A[^n]\n\n[^n]: Use <details class='sample'>Example</details>",
                 "A[^n]\n\n[^n]: `Text</details>\nstill code`",
                 "A[^n]\n\n[^n]: Text \\</details>",
@@ -58,7 +92,7 @@ class WorkspaceSearchExcerptTest {
     @Test
     fun aTableCannotConsumeTheParagraphAfterTheCloser() {
         val first = "<details><summary>Build</summary>\n| File | Status |\n| --- | --- |\n"
-        for (last in listOf("| APK | Ready |", "| APK | Ready")) {
+        for (last in listOf("| APK | Ready |", "| APK | Ready", "- APK | Ready")) {
             val source =
                 "$first$last</details>\nKeep | this | visible\n" +
                     "<details><summary>Next</summary>Done</details>"

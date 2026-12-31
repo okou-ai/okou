@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import java.util.IdentityHashMap
 import org.commonmark.Extension
+import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -139,8 +140,9 @@ internal class CachedCjkMarkdownParsers(
             while (child != null) {
                 val block = child
                 child = block.next
+                if (block is FootnoteDefinition) resolver?.acceptNote(block)
                 if (notes != null) block.accept(notes)
-                resolver?.accept(block)
+                if (block.parent != null) resolver?.accept(block)
             }
             if (notes != null && boundaries?.needsReplay != true)
                 document.resolveFootnotes(notes.definitions)

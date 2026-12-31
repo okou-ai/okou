@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import org.commonmark.ext.footnotes.FootnoteDefinition
-import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.gfm.tables.internal.TableBlockParser
 import org.commonmark.internal.BlockStartImpl
@@ -12,7 +11,6 @@ import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
-import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.LinkReferenceDefinition
@@ -88,6 +86,11 @@ internal class DisclosureBoundaries(private val source: String) {
         if (!replay) pending.add(offset)
     }
 
+    fun considerCloser(line: SourceLine): Int? =
+        line.content.trailingCloser()?.also {
+            consider(checkNotNull(line.sourceSpan).inputIndex + it)
+        }
+
     fun confirm(offset: Int) {
         if (replay) return
         pending.remove(offset)
@@ -115,29 +118,14 @@ internal class DisclosureBoundaries(private val source: String) {
         parser.parse(SourceLines.of(suffix), block)
     }
 
-    // Footnote paragraphs may continue lazily onto the next line. Respect code
-    // spans and escapes by considering only tags parsed directly in the note.
-    fun noteCloser(note: FootnoteDefinition): Int? {
-        if (replay) return null
-        var nested = 0
-        for (block in generateSequence(note.firstChild) { it.next }) {
-            if (block !is Paragraph && block !is Heading) continue
-            for (tag in generateSequence(block.firstChild) { it.next }) {
-                if (tag !is HtmlInline) continue
-                if (tag.disclosureName.equals("<details", ignoreCase = true)) nested++
-                if (!closingTag.matches(tag.literal)) continue
-                if (nested > 0) {
-                    nested--
-                    continue
-                }
-                val span = tag.sourceSpans.singleOrNull() ?: continue
-                val end = span.inputIndex + span.length
-                val next = Characters.skipSpaceTab(source, end, source.length)
-                if (next == source.length || source[next] == '\n' || source[next] == '\r')
-                    return span.inputIndex
-            }
+    fun inlineEnd(tag: HtmlInline): SourceSpan? {
+        val span = tag.sourceSpans.singleOrNull() ?: return null
+        var next = span.inputIndex + span.length
+        while (next < source.length && source[next] != '\n' && source[next] != '\r') {
+            if (!source[next].isWhitespace()) return null
+            next++
         }
-        return null
+        return span.takeIf { accepts(it.inputIndex) }
     }
 
     // A bare reference destination can absorb the tag and take the next quoted
@@ -199,8 +187,45 @@ internal class DisclosureBoundaries(private val source: String) {
     }
 }
 
-// A table discards extra cells and can continue on the following line, including
-// the next summary if it contains a pipe. Isolate the suffix before either happens.
+// A table may discard an extra cell or take in the next line. Raw HTML, on the other
+// hand, owns every character up to its terminator. Offer only a suffix the block
+// has released. Rejected candidates get their original text back on replay.
+private class DisclosureEndParser(
+    private val delegate: BlockParser,
+    private val boundaries: DisclosureBoundaries,
+    private val canEnd: () -> Boolean,
+) : BlockParser by delegate {
+    private var ended = false
+
+    override fun addLine(line: SourceLine) {
+        val column = boundaries.considerCloser(line) ?: return delegate.addLine(line)
+        delegate.addLine(line.substring(0, column))
+        ended = canEnd()
+        // A literal marker can itself supply the '>' that finishes a declaration.
+        // Preserve that decision here. Replay restores the complete literal line.
+        if (!ended) delegate.addLine(line.substring(column, line.content.length))
+    }
+
+    override fun tryContinue(state: ParserState): BlockContinue? =
+        if (!ended) delegate.tryContinue(state) else BlockContinue.none()
+
+    override fun canHaveLazyContinuationLines() = !ended && delegate.canHaveLazyContinuationLines()
+
+    override fun parseInlines(inlineParser: InlineParser) {
+        delegate.parseInlines(inlineParser)
+        if (ended) boundaries.parseSuffix(block, inlineParser)
+    }
+}
+
+// Only top-level content can end a section. A definition still belongs to its
+// original location until the footnote collector moves it.
+private val MatchedBlockParser.inDisclosureScope: Boolean
+    get() {
+        val block = matchedBlockParser.block
+        val scope = if (block is Paragraph || block is DisclosureLine) block.parent else block
+        return scope is Document || (scope is FootnoteDefinition && scope.parent is Document)
+    }
+
 internal class DisclosureTables(private val boundaries: DisclosureBoundaries) :
     Parser.ParserExtension, BlockParserFactory {
     private val tables = TableBlockParser.Factory(TablesExtension.DEFAULT_MAX_CELLS)
@@ -211,37 +236,12 @@ internal class DisclosureTables(private val boundaries: DisclosureBoundaries) :
 
     override fun tryStart(state: ParserState, matched: MatchedBlockParser): BlockStart? {
         val start = tables.tryStart(state, matched) as? BlockStartImpl ?: return BlockStart.none()
-        if (matched.matchedBlockParser.block.parent !is Document) return start
-        if (closer(matched.paragraphLines.lines.last()) != null) return BlockStart.none()
-        val table = start.blockParsers.single()
-        val parser =
-            object : BlockParser by table {
-                private var ended = false
-
-                override fun addLine(line: SourceLine) {
-                    val column = closer(line) ?: return table.addLine(line)
-                    ended = true
-                    table.addLine(line.substring(0, column))
-                }
-
-                override fun tryContinue(state: ParserState): BlockContinue? =
-                    if (ended) BlockContinue.none() else table.tryContinue(state)
-
-                override fun canHaveLazyContinuationLines() =
-                    !ended && table.canHaveLazyContinuationLines()
-
-                override fun parseInlines(inlineParser: InlineParser) {
-                    table.parseInlines(inlineParser)
-                    if (ended) boundaries.parseSuffix(block, inlineParser)
-                }
-            }
+        if (!matched.inDisclosureScope) return start
+        if (boundaries.considerCloser(matched.paragraphLines.lines.last()) != null)
+            return BlockStart.none()
+        val parser = DisclosureEndParser(start.blockParsers.single(), boundaries) { true }
         return BlockStart.of(parser).atIndex(start.newIndex).replaceParagraphLines(1)
     }
-
-    private fun closer(line: SourceLine): Int? =
-        line.content.trailingCloser()?.also {
-            boundaries.consider(checkNotNull(line.sourceSpan).inputIndex + it)
-        }
 }
 
 // Remain literal HTML until both ends and a label have been found at document level.
@@ -286,18 +286,9 @@ internal class DisclosureBlockFactory(
     // Only a real inline tag at the end of a top-level block can close the section.
     fun finishBlock(tag: HtmlInline): Boolean {
         val block = tag.parent
-        if (
-            block !is Paragraph &&
-                block !is Heading &&
-                block !is MarkdownMathBlock &&
-                block !is TableBlock
-        )
-            return false
         if (block.parent !is Document) return false
-        val end = tag.sourceSpans.singleOrNull() ?: return false
+        val end = boundaries.inlineEnd(tag) ?: return false
         val line = block.sourceSpans.first { it.lineIndex == end.lineIndex }
-        val rest = source.subSequence(end.inputIndex + end.length, line.inputIndex + line.length)
-        if (rest.isNotBlank() || !boundaries.accepts(end.inputIndex)) return false
         boundaries.confirm(end.inputIndex)
         // Letter-led lines cannot start blocks. A list detected below still
         // needs the explicit split so the replay sees an ordinary list start.
@@ -353,9 +344,17 @@ internal class DisclosureBlockFactory(
     // CommonMark lets a standalone inline tag (type 7) start an HTML block only
     // outside a paragraph. Ask its parser so raw blocks and comments stay literal.
     private fun htmlStart(state: ParserState, matched: MatchedBlockParser): BlockStart? {
-        val html = htmlBlocks.tryStart(state, matched) ?: return BlockStart.none()
+        val html =
+            htmlBlocks.tryStart(state, matched) as? BlockStartImpl ?: return BlockStart.none()
         val paragraph = ParagraphParser()
-        if (htmlBlocks.tryStart(state, matched.withParser(paragraph)) != null) return html
+        if (htmlBlocks.tryStart(state, matched.withParser(paragraph)) != null) {
+            if (boundaries.replay) return html
+            val raw = html.blockParsers.single()
+            // Let CommonMark decide whether the prefix closed this block. A nonblank
+            // line never terminates the HTML types that require a blank line.
+            val parser = DisclosureEndParser(raw, boundaries) { raw.tryContinue(state) == null }
+            return BlockStart.of(parser).atIndex(html.newIndex)
+        }
 
         // A type 7 block takes everything up to the next blank line. If that
         // includes a disclosure marker, let the paragraph parser see it instead.
@@ -390,9 +389,8 @@ internal class DisclosureBlockFactory(
         }
         if (state.indent >= 4 || line.content.getOrNull(start) != '<') return BlockStart.none()
         if (!disclosureTag.matchesAt(line.content, start)) {
-            if (matched !is Paragraph && (state.index == 0 || matched is DisclosureLine))
-                return htmlStart(state, matchedBlockParser)
-            return BlockStart.none()
+            return if (matchedBlockParser.inDisclosureScope) htmlStart(state, matchedBlockParser)
+            else BlockStart.none()
         }
         // Isolate even unsupported wrappers. Their real tags still affect nesting, and
         // CommonMark's HTML block would otherwise take the following section with them.
@@ -448,15 +446,37 @@ internal class DisclosureResolver(private val factory: DisclosureBlockFactory) :
     private var header: DisclosureLine? = null
     private var bodySize = 0
 
+    // A definition leaves the reading order when footnotes are collected. Inspect it
+    // first, balancing examples even when a table cell holds just the opening tag.
+    fun acceptNote(note: FootnoteDefinition) {
+        if (depth == 0 || factory.boundaries.replay) return
+        var nested = 0
+        var end: Int? = null
+        note.accept(
+            object : AbstractVisitor() {
+                override fun visit(node: HtmlInline) {
+                    if (end != null) return
+                    if (node.disclosureName.equals("<details", ignoreCase = true)) nested++
+                    if (!closingTag.matches(node.literal)) return
+                    if (nested > 0) nested--
+                    else if (node.parent.parent === note)
+                        end = factory.boundaries.inlineEnd(node)?.inputIndex
+                }
+
+                override fun visit(node: LinkReferenceDefinition) {
+                    if (end == null && nested == 0 && node.parent === note)
+                        end = factory.boundaries.definitionCloser(node)
+                }
+            },
+        )
+        end?.let { close(note, it) }
+    }
+
     fun accept(line: Node) {
         if (line !is DisclosureLine) {
             if (depth == 0) return
-            if (line is FootnoteDefinition) {
-                factory.boundaries.noteCloser(line)?.let { close(line, it) }
-            } else if (line.parent != null) {
-                bodySize++
-                line.accept(this)
-            }
+            bodySize++
+            line.accept(this)
             return
         }
 
@@ -478,7 +498,7 @@ internal class DisclosureResolver(private val factory: DisclosureBlockFactory) :
     }
 
     override fun visit(node: HtmlBlock) {
-        if (node is DisclosureLine) node.literalInlines?.accept(this)
+        if (node is DisclosureLine) node.literalInlines?.accept(this) else visitChildren(node)
     }
 
     // Tags inside the body make it ambiguous. Balance them so a later sibling
