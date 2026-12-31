@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import java.util.BitSet
 import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.gfm.tables.internal.TableBlockParser
@@ -76,10 +77,17 @@ internal class DisclosureBoundaries(private val source: String) {
     private val pending = mutableSetOf<Int>()
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
+    // A rejected opener may disappear on replay. Keep its title's inline HTML
+    // context so the opening fence and closing fence still belong to one block.
+    private val literalTitles = BitSet()
     var replay = false
         private set
 
     fun accepts(offset: Int) = !replay || offset in confirmed
+
+    fun keepTitleInline(start: Int, end: Int) = literalTitles.set(start, end)
+
+    fun inLiteralTitle(offset: Int) = literalTitles[offset]
 
     fun consider(offset: Int) {
         if (!replay) pending.add(offset)
@@ -273,11 +281,18 @@ private fun MatchedBlockParser.withParser(parser: BlockParser) =
         override fun getMatchedBlockParser() = parser
     }
 
-// The context starts inside an established paragraph. In particular, a standalone
-// inline tag such as <kbd> must not restart it as a raw HTML block.
-internal val disclosureParagraphStart = BlockParserFactory { state, _ ->
-    if (state.line.sourceSpan?.lineIndex == 0)
-        BlockStart.of(ParagraphParser()).atIndex(state.nextNonSpaceIndex)
+// Start in the original paragraph. Within a candidate title every tag has already
+// been checked as inline markup. Even after a blank line it cannot start an HTML
+// block that swallows the next code fence. Leave indented code to CommonMark.
+internal fun disclosureParagraphStart(summaryEnd: Int) = BlockParserFactory { state, matched ->
+    val span = checkNotNull(state.line.sourceSpan)
+    val start = state.nextNonSpaceIndex
+    val titleTag =
+        span.inputIndex + start < summaryEnd &&
+            state.indent < 4 &&
+            state.line.content.getOrNull(start) == '<' &&
+            matched.matchedBlockParser.block !is Paragraph
+    if (span.lineIndex == 0 || titleTag) BlockStart.of(ParagraphParser()).atIndex(start)
     else BlockStart.none()
 }
 
@@ -373,15 +388,17 @@ internal class DisclosureBlockFactory(
         }
 
         // A type 7 block takes everything up to the next blank line. If that
-        // includes a disclosure marker, let the paragraph parser see it instead.
+        // includes a disclosure marker or a title containing code, stay inline.
         val line = checkNotNull(state.line.sourceSpan)
+        val paragraphStart = BlockStart.of(paragraph).atIndex(state.nextNonSpaceIndex)
         if (line.inputIndex > inlineHtmlThrough) {
             inlineHtmlThrough =
-                source.scanBlockLines(line, boundaries) {
-                    if (Characters.isBlank(it)) return html
+                source.scanBlockLines(line, boundaries) { offset, text ->
+                    if (Characters.isBlank(text)) return html
+                    if (boundaries.inLiteralTitle(offset)) return paragraphStart
                 } ?: return html
         }
-        return BlockStart.of(paragraph).atIndex(state.nextNonSpaceIndex)
+        return paragraphStart
     }
 
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
@@ -417,7 +434,9 @@ internal class DisclosureBlockFactory(
         }
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
-        val label = if (state.index == 0) source.readSummary(span, start + afterOpening) else null
+        val label =
+            if (state.index == 0) source.readSummary(span, start + afterOpening, boundaries)
+            else null
         val bodyStart = label?.end ?: (lineStart + start + afterOpening)
         val multiline = bodyStart > lineStart + span.length
         val end =

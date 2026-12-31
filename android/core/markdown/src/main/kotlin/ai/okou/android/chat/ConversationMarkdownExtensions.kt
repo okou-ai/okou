@@ -89,13 +89,17 @@ internal class CachedCjkMarkdownParsers(
     fun parse(
         source: String,
         inlineParser: InlineContentParserFactory? = null,
-        paragraphContext: Boolean = false,
+        paragraphContext: BlockParserFactory? = null,
     ): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
         val boundaries =
-            if (!paragraphContext && parseHtml && source.contains("<details", ignoreCase = true))
+            if (
+                paragraphContext == null &&
+                    parseHtml &&
+                    source.contains("<details", ignoreCase = true)
+            )
                 DisclosureBoundaries(source)
             else null
         val mathTableEscapes = parseMath && "\\|" in source
@@ -127,8 +131,7 @@ internal class CachedCjkMarkdownParsers(
 
         fun parseDocument(input: String): Node {
             val disclosures = boundaries?.let { DisclosureBlockFactory(input, it) }
-            val factory = if (paragraphContext) disclosureParagraphStart else disclosures
-            val document = parserFor(input, factory).parse(input)
+            val document = parserFor(input, paragraphContext ?: disclosures).parse(input)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
             }
@@ -197,7 +200,9 @@ fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(
 internal fun parseDisclosureParagraph(
     source: String,
     inlineParser: InlineContentParserFactory? = null,
-): Node = workspaceSearchMarkdownParsers.parse(source, inlineParser, paragraphContext = true)
+    summaryEnd: Int = 0,
+): Node =
+    workspaceSearchMarkdownParsers.parse(source, inlineParser, disclosureParagraphStart(summaryEnd))
 
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
@@ -242,7 +247,7 @@ internal fun CharSequence.isEscaped(offset: Int): Boolean {
 internal inline fun String.scanBlockLines(
     first: SourceSpan,
     boundaries: DisclosureBoundaries?,
-    visit: (String) -> Unit,
+    visit: (Int, String) -> Unit,
 ): Int? {
     var end = first.inputIndex + first.length
     while (end < length) {
@@ -251,7 +256,7 @@ internal inline fun String.scanBlockLines(
         val text = substring(start, end)
         val content = boundaries?.blockContent(start, text) ?: text
         if (text.isNotEmpty() && content.isEmpty()) return start
-        visit(content)
+        visit(start, content)
         if (content.length != text.length) return start
     }
     return null

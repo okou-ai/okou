@@ -58,13 +58,18 @@ private class LiteralBackticks : InlineContentParserFactory {
 // up to the next wrapper, but ignore code starting in the body.
 private fun String.hasCodeMarkup(start: Int, end: Int, literals: LiteralBackticks?): Boolean {
     val limit = disclosureTag.find(this, end)?.range?.first ?: length
-    return parseDisclosureParagraph(substring(start, limit), literals)
-        .codeContainsTitleMarkup(end - start)
+    val summaryEnd = end - start
+    return parseDisclosureParagraph(substring(start, limit), literals, summaryEnd)
+        .codeContainsTitleMarkup(summaryEnd)
 }
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
 // interpret links, footnotes and escapes in previously plain titles.
-internal fun String.readSummary(line: SourceSpan, column: Int): SummaryLabel? {
+internal fun String.readSummary(
+    line: SourceSpan,
+    column: Int,
+    boundaries: DisclosureBoundaries,
+): SummaryLabel? {
     val start = summaryStart.matchAt(this, line.inputIndex + column) ?: return null
     val root = object : CustomNode() {}
     var parent: Node = root
@@ -93,8 +98,10 @@ internal fun String.readSummary(line: SourceSpan, column: Int): SummaryLabel? {
                 val name = part.groupValues[2].lowercase()
                 if (part.groupValues[1] == "/") {
                     if (name == "summary" && tags.isEmpty()) {
-                        if (checkCode && hasCodeMarkup(start.range.first, offset, literals))
+                        if (checkCode && hasCodeMarkup(start.range.first, offset, literals)) {
+                            boundaries.keepTitleInline(start.range.first, offset)
                             return null
+                        }
                         space?.unlink()
                         return SummaryLabel(root, text.toString(), offset)
                     }

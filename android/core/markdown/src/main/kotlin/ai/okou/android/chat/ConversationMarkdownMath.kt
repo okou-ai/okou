@@ -120,7 +120,7 @@ internal class MarkdownMathBlockParserFactory(
                 .asReversed()
         val continued = StringBuilder(raw)
         var index = first.lineIndex
-        source.scanBlockLines(first, boundaries) { next ->
+        source.scanBlockLines(first, boundaries) { _, next ->
             index++
             val content = mathContainerContent(next, containers) ?: return BlockStart.none()
             val offset = content.index

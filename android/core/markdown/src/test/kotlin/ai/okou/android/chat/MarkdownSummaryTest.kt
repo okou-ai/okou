@@ -44,6 +44,40 @@ class MarkdownSummaryTest {
     }
 
     @Test
+    fun standaloneTitleStylesCannotHideAFollowingCodeExample() {
+        val example = "</summary>\n\nVisible\n</details>"
+        for (gap in listOf("\n", "\n\n")) {
+            val source =
+                "<details><summary>Before</summary>**Done**</details>\n" +
+                    "<kbd>\nCtrl\n</kbd>\n" +
+                    "<details><summary>Example$gap<b>\nTitle\n</b>\n" +
+                    "```html\n$example\n```\nAfter\n</details>\n" +
+                    "<details><summary>Next</summary>Ready</details>"
+            val blocks = markdownBlocks(source, foldSections = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, listOf("Before", "Next"), buttons.map { it.text.text })
+            val passages = blocks.markdownFindPassages().map { it.text }
+            assertTrue(source, example in passages)
+            assertTrue(source, "After" in passages)
+        }
+    }
+
+    @Test
+    fun anInlineExampleAfterAStandaloneStyleIsNotATitleCloser() {
+        val source =
+            "<details><summary>Example\n\n<kbd>\nCtrl\n</kbd>\n" +
+                "Use `</summary>` here\nVisible\n</details>"
+        val blocks = markdownBlocks(source, foldSections = true)
+        assertTrue(
+            blocks.filterIsInstance<MarkdownBlock.Paragraph>().none { it.disclosure != null },
+        )
+        val text = blocks.markdownFindPassages().joinToString(" ") { it.text }
+        assertTrue("Use </summary> here" in text)
+        assertTrue("Visible" in text)
+    }
+
+    @Test
     fun escapedTagsAndInlineCodeExamplesCannotSupplyTitleMarkup() {
         for (title in
             listOf(
