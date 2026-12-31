@@ -28,6 +28,72 @@ async fn stage(path: &Path) -> Upload {
 }
 
 #[tokio::test]
+async fn pipelined_chunks_keep_order_framing_and_payload_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source");
+    let mut data = vec![0; 8 * CHUNK + 4096];
+    for (i, chunk) in data.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
+        if i % 2 == 0 {
+            aws_lc_rs::rand::fill(chunk).unwrap();
+        } else {
+            chunk.fill(i as u8);
+        }
+    }
+    for tail in [4095, 4096] {
+        let source = &data[..8 * CHUNK + tail];
+        fs::write(&path, source).unwrap();
+        let mut wire = Vec::new();
+        let file = tokio::fs::File::open(&path).await.unwrap();
+        let payload = copy(file, source.len() as u64, &mut wire).await.unwrap();
+        let mut reader = &wire[..];
+        let mut decoder = block::Decoder::default();
+        let mut counted = 0;
+        for (i, expected) in source.chunks(CHUNK).enumerate() {
+            let (chunk, encoded) = decoder.read(&mut reader, expected.len()).await.unwrap();
+            assert_eq!(&chunk[..], expected);
+            assert_eq!(
+                encoded < expected.len() as u64,
+                i % 2 == 1 || expected.len() == 4096
+            );
+            counted += encoded;
+        }
+        assert!(reader.is_empty());
+        assert_eq!(payload, counted);
+    }
+}
+
+#[test]
+fn an_expanding_frame_keeps_the_slot_bounded_and_the_encoder_reusable() {
+    // A compressible sample does not guarantee that the whole chunk fits.
+    let mut encoder = zstd::bulk::Compressor::new(1).unwrap();
+    let mut wire = Vec::with_capacity(CHUNK);
+    let mut data = vec![0; CHUNK];
+    aws_lc_rs::rand::fill(&mut data).unwrap();
+    assert!(!compress_chunk(&mut encoder, &data, &mut wire).unwrap());
+    assert_eq!(wire.capacity(), CHUNK);
+    data.fill(0);
+    wire.clear();
+    assert!(compress_chunk(&mut encoder, &data, &mut wire).unwrap());
+    assert_eq!(zstd::bulk::decompress(&wire, CHUNK).unwrap(), data);
+}
+
+#[tokio::test]
+async fn read_ahead_detects_truncation_while_the_first_write_is_blocked() {
+    let file = tempfile::tempfile().unwrap();
+    file.set_len(CHUNK as u64).unwrap();
+    let (mut writer, _blocked) = duplex(1);
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        send_chunks(file, block::MAX_BYTES + 1, &mut writer),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(result, Err(TransferError::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof)
+    );
+}
+
+#[tokio::test]
 async fn large_file_chunks_require_an_exact_final_tail() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
@@ -87,11 +153,14 @@ async fn download_cannot_move_to_a_new_parent_while_waiting_for_the_offer() {
 
 #[tokio::test]
 async fn receiver_failure_unblocks_a_flow_controlled_sender() {
+    use std::io::Seek;
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");
     for (size, consumed) in [(8, 1), (8, 8), (block::MAX_BYTES + 1, 5)] {
         fs::File::create(&path).unwrap().set_len(size).unwrap();
         let source = LocalFile::open(&path).await.unwrap();
+        let mut cursor = source.file.try_clone().await.unwrap().into_std().await;
         let (mut peer, io) = duplex(1);
         let reject = async {
             peer.read_exact(&mut vec![0; consumed]).await.unwrap();
@@ -114,6 +183,9 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
         assert!(
             matches!(result, Err(TransferError::Rejected(error)) if error.contains("insufficient_space"))
         );
+        // The peer has not drained the first frame. At most one further
+        // chunk can have been read from the shared file description.
+        assert!(cursor.stream_position().unwrap() <= 2 * CHUNK as u64);
     }
 }
 

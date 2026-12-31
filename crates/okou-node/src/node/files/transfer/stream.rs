@@ -90,61 +90,101 @@ pub(super) async fn copy(
     Ok(size)
 }
 
-// Read and compress just one chunk on a blocking worker. The next read waits
-// for the write, and commit_then can still interrupt either await on failure.
+// Keep only the outgoing frame and one incoming chunk. A dropped transfer can
+// leave one bounded read/probe on the blocking pool, never a producer loop.
 async fn send_chunks(
     mut file: std::fs::File,
     mut left: u64,
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
     let mut raw = vec![0; CHUNK];
-    let mut compressed = Vec::new();
+    let mut wire = Vec::with_capacity(CHUNK);
     let mut encoder = zstd::bulk::Compressor::new(1)?;
     let mut payload = 0;
-    while left > 0 {
-        let len = left.min(CHUNK as u64);
-        let compressed_len;
-        (file, raw, compressed, encoder, compressed_len) = tokio::task::spawn_blocking(move || {
-            let (data, _) = raw.split_at_mut(len as usize);
-            std::io::Read::read_exact(&mut file, data)?;
-            let compressed_len = compress_chunk(&mut encoder, data, &mut compressed)?;
-            Ok::<_, io::Error>((file, raw, compressed, encoder, compressed_len))
-        })
-        .await
-        .map_err(io::Error::other)??;
-        let data = match compressed_len {
-            Some(written) => compressed
-                .get(..written)
-                .ok_or_else(|| io::Error::other("Compressed transfer chunk unavailable"))?,
-            None => raw
-                .get(..len as usize)
-                .ok_or_else(|| io::Error::other("Raw transfer chunk unavailable"))?,
+    let mut logical = 0;
+    loop {
+        let write = async {
+            if block::packed(logical) {
+                writer.write_u32(wire.len() as u32).await?;
+            }
+            writer.write_all(&wire).await
         };
-        if block::packed(len) {
-            writer.write_u32(data.len() as u32).await?;
+        if left == 0 {
+            write.await?;
+            return Ok(payload);
         }
-        writer.write_all(data).await?;
-        payload += data.len() as u64;
-        left -= len;
+
+        let len = left.min(CHUNK as u64) as usize;
+        let read = tokio::task::spawn_blocking(move || {
+            let compress = read_chunk(&mut file, &mut encoder, &mut raw, len)?;
+            Ok::<_, io::Error>((file, encoder, raw, compress))
+        });
+        let compress;
+        ((file, encoder, raw, compress), ()) =
+            tokio::try_join!(async { read.await.map_err(io::Error::other)? }, write)?;
+
+        // Only a promising sample needs the previous frame's slot for output.
+        if compress {
+            (encoder, raw, wire) = tokio::task::spawn_blocking(move || {
+                wire.clear();
+                if !compress_chunk(&mut encoder, &raw, &mut wire)? {
+                    std::mem::swap(&mut raw, &mut wire);
+                }
+                Ok::<_, io::Error>((encoder, raw, wire))
+            })
+            .await
+            .map_err(io::Error::other)??;
+        } else {
+            std::mem::swap(&mut raw, &mut wire);
+        }
+        logical = len as u64;
+        payload += wire.len() as u64;
+        left -= logical;
     }
-    Ok(payload)
+}
+
+fn read_chunk(
+    file: &mut std::fs::File,
+    encoder: &mut zstd::bulk::Compressor<'_>,
+    buf: &mut Vec<u8>,
+    len: usize,
+) -> io::Result<bool> {
+    use std::io::Read;
+    const SAMPLE: usize = 16 * 1024;
+    buf.resize(CHUNK, 0);
+    if len < SAMPLE {
+        buf.truncate(len);
+        file.read_exact(buf)?;
+        return Ok(block::packed(len as u64));
+    }
+    // Borrow the unread part of this slot for the probe, even when the other
+    // slot is entirely occupied by an incompressible chunk.
+    let (sample, rest) = buf.split_at_mut(SAMPLE);
+    file.read_exact(sample)?;
+    let compress = encoder.compress_to_buffer(sample, rest)? < SAMPLE;
+    file.read_exact(rest.split_at_mut(len - SAMPLE).0)?;
+    buf.truncate(len);
+    Ok(compress)
 }
 
 fn compress_chunk(
     encoder: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
-    scratch: &mut Vec<u8>,
-) -> io::Result<Option<usize>> {
-    if !block::packed(data.len() as u64) {
-        return Ok(None);
+    wire: &mut Vec<u8>,
+) -> io::Result<bool> {
+    use zstd::zstd_safe::zstd_sys::ZSTD_ErrorCode::ZSTD_error_dstSize_tooSmall;
+    // A frame larger than the fixed slot would be sent raw anyway.
+    match encoder.compress_to_buffer(data, wire) {
+        Ok(written) => Ok(written < data.len()),
+        Err(e)
+            if e.get_ref()
+                .and_then(|err| err.downcast_ref::<zstd::Error>())
+                .is_some_and(|err| err.is(ZSTD_error_dstSize_tooSmall)) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
     }
-    // A noisy prefix only skips its own chunk on mixed files.
-    if let Some(sample) = data.get(..16 * 1024)
-        && block::compress_to_scratch(encoder, sample, scratch)?.is_none()
-    {
-        return Ok(None);
-    }
-    block::compress_to_scratch(encoder, data, scratch)
 }
 
 #[derive(Clone, Copy)]

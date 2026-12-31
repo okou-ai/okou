@@ -235,6 +235,37 @@ fn apply_preserved_mode(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn has_no_acl(file: BorrowedFd<'_>) -> bool {
+    use std::os::fd::AsRawFd;
+
+    let mut attrs = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: libc::ATTR_CMN_EXTENDED_SECURITY,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    // getattrlist returns a byte count followed by an attrreference_t
+    // (offset, length). Request the full size so truncation cannot look empty.
+    let mut reply = [0_u32; 3];
+    let size = std::mem::size_of_val(&reply);
+    // SAFETY: the descriptor is borrowed and both pointers cover the supplied sizes.
+    let result = unsafe {
+        libc::fgetattrlist(
+            file.as_raw_fd(),
+            (&raw mut attrs).cast(),
+            reply.as_mut_ptr().cast(),
+            size,
+            libc::FSOPT_REPORT_FULLSIZE,
+        )
+    };
+    let [reported, _, length] = reply;
+    result == 0 && reported as usize == size && length == 0
+}
+
 /// Preserve ordinary permissions, never setuid/setgid. Changing owners or
 /// silently discarding access rules could make a private file readable.
 fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat) -> Result<()> {
@@ -255,6 +286,11 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat)
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(target)?;
+        // COPYFILE_ACL also considers inherited entries on the stage. Leave
+        // either ACL and any inconclusive query to the original descriptor copy.
+        if has_no_acl(from.as_fd()) && has_no_acl(stage) {
+            return apply_preserved_mode(stage, &new, old);
+        }
         // SAFETY: both descriptors live for this call. fcopyfile accepts a null
         // state and COPYFILE_ACL copies neither data nor special mode bits.
         if unsafe {
@@ -486,4 +522,56 @@ pub(super) fn update_tree_mtime(
     };
     drop(file);
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn overwrite_preserves_mode_and_acl_entries() {
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target");
+    let stage = dir.path().join("stage");
+    let entries = || {
+        let output = Command::new("/bin/ls")
+            .arg("-led")
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    fs::write(&target, b"initial").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o750)).unwrap();
+    for with_acl in [false, true] {
+        if with_acl {
+            for entry in ["everyone deny execute", "everyone allow readattr"] {
+                assert!(
+                    Command::new("/bin/chmod")
+                        .args(["+a", entry])
+                        .arg(&target)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            }
+        }
+        let before = entries();
+        assert_eq!(!before.is_empty(), with_acl);
+        assert_eq!(
+            has_no_acl(fs::File::open(&target).unwrap().as_fd()),
+            !with_acl
+        );
+        let data = if with_acl { b"second" } else { b"first!" };
+        fs::write(&stage, data).unwrap();
+        publish(&stage, &target, WriteMode::Replace).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), data);
+        assert_eq!(target.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(entries(), before);
+    }
 }

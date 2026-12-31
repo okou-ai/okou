@@ -110,25 +110,66 @@ impl RollingHash {
             // SAFETY: SSE2 is part of the baseline x86_64 ISA.
             unsafe { Self::compute_sse2(block) }
         }
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+        {
+            // SAFETY: this branch is compiled only for targets with NEON.
+            unsafe { Self::compute_neon(block) }
+        }
+        #[cfg(not(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_feature = "neon")
+        )))]
         {
             Self::compute_scalar(block)
         }
     }
 
-    #[cfg(any(test, not(target_arch = "x86_64")))]
+    #[cfg(any(
+        test,
+        not(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_feature = "neon")
+        ))
+    ))]
     fn compute_scalar(block: &[u8]) -> Self {
-        let mut s1: u32 = 0;
-        let mut s2: u32 = 0;
-        for &b in block {
+        Self::finish(0, 0, block, block.len())
+    }
+
+    fn finish(mut s1: u32, mut s2: u32, tail: &[u8], len: usize) -> Self {
+        for &b in tail {
             s1 = s1.wrapping_add(u32::from(b));
             s2 = s2.wrapping_add(s1);
         }
         Self {
             s1: s1 & 0xffff,
             s2: s2 & 0xffff,
-            len: block.len() as u32,
+            len: len as u32,
         }
+    }
+
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[target_feature(enable = "neon")]
+    unsafe fn compute_neon(block: &[u8]) -> Self {
+        use std::arch::aarch64::{
+            vaddq_u32, vaddvq_u32, vdupq_n_u32, vget_low_u8, vld1q_u8, vmlal_high_u8, vmull_u8,
+            vpadalq_u16, vpaddlq_u8, vshlq_n_u32,
+        };
+        // Each byte contributes to all subsequent prefix sums in its group.
+        // SAFETY: the weights are exactly 16 readable bytes.
+        let weights =
+            unsafe { vld1q_u8([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].as_ptr()) };
+        let mut sums = vdupq_n_u32(0);
+        let mut weighted = vdupq_n_u32(0);
+        let (chunks, tail) = block.as_chunks::<16>();
+        for chunk in chunks {
+            // SAFETY: each chunk contains 16 bytes and vld1q_u8 permits unaligned loads.
+            let bytes = unsafe { vld1q_u8(chunk.as_ptr()) };
+            weighted = vaddq_u32(weighted, vshlq_n_u32::<4>(sums));
+            let low = vmull_u8(vget_low_u8(bytes), vget_low_u8(weights));
+            weighted = vpadalq_u16(weighted, vmlal_high_u8(low, bytes, weights));
+            sums = vpadalq_u16(sums, vpaddlq_u8(bytes));
+        }
+        Self::finish(vaddvq_u32(sums), vaddvq_u32(weighted), tail, block.len())
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -164,20 +205,12 @@ impl RollingHash {
         }
         let [s1_0, _, s1_2, _] = a1;
         let [s2_0, s2_1, s2_2, s2_3] = a2;
-        let mut s1 = s1_0.wrapping_add(s1_2);
-        let mut s2 = s2_0
+        let s1 = s1_0.wrapping_add(s1_2);
+        let s2 = s2_0
             .wrapping_add(s2_1)
             .wrapping_add(s2_2)
             .wrapping_add(s2_3);
-        for &b in tail {
-            s1 = s1.wrapping_add(u32::from(b));
-            s2 = s2.wrapping_add(s1);
-        }
-        Self {
-            s1: s1 & 0xffff,
-            s2: s2 & 0xffff,
-            len: block.len() as u32,
-        }
+        Self::finish(s1, s2, tail, block.len())
     }
 
     #[inline(always)]
@@ -2613,14 +2646,27 @@ mod tests {
 
     #[test]
     fn rolling_hash_compute_matches_scalar_across_lengths() {
-        let data = deterministic_bytes(4123, 99);
-        for len in 0..=data.len() {
-            let slice = &data[..len];
+        let check = |slice: &[u8]| {
             let fast = RollingHash::compute(slice);
             let scalar = RollingHash::compute_scalar(slice);
-            assert_eq!(fast.value(), scalar.value(), "mismatch at len={len}");
-            assert_eq!(fast.len, scalar.len, "len mismatch at len={len}");
+            assert_eq!(
+                (fast.s1, fast.s2, fast.len),
+                (scalar.s1, scalar.s2, scalar.len),
+                "length {}, alignment {}",
+                slice.len(),
+                slice.as_ptr().align_offset(16)
+            );
+        };
+        let data = deterministic_bytes(MAX_NORMAL_BLOCK_SIZE + 16, 99);
+        for len in 0..=4123 {
+            check(&data[..len]);
         }
+        for offset in 0..16 {
+            for len in [0, 1, 15, 16, 17, 31, 32, 33, 4097, MAX_NORMAL_BLOCK_SIZE] {
+                check(&data[offset..offset + len]);
+            }
+        }
+        check(&vec![255; MAX_BLOCK_SIZE]);
     }
 
     #[test]
