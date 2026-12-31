@@ -147,12 +147,16 @@ const continueWithAttachments$ = command(
     );
     signal.throwIfAborted();
     const text = "Continue with these Gmail attachments for this run only.";
-
     const ok = await set(
       completeGmailAction$,
       request.action,
-      inputEventId,
-      { version: 1, parts: [{ type: "text", text }, ...runAttachments] },
+      {
+        id: inputEventId,
+        message: {
+          version: 1,
+          parts: [{ type: "text", text }, ...runAttachments],
+        },
+      },
       signal,
     );
     return ok

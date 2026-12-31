@@ -740,8 +740,13 @@ describe("Link wallet Run flows", () => {
       );
       expect(preview.body.dialog).toMatchObject({
         title: "Review test purchase on Link",
-        description:
-          "Example Books · 35.00 USD · Agent · Check supplier prices",
+        description: "35.00 USD · Example Books",
+        groups: [
+          {
+            title: "Agent · Task context",
+            items: [{ label: "Check supplier prices" }],
+          },
+        ],
         actions: [{ id: "open" }],
         reviewRequired: true,
       });
@@ -789,6 +794,17 @@ describe("Link wallet Run flows", () => {
       );
       expect(approved.body.nextAction).toBe("retrieve_credentials");
       expect(approved.body.approvalUrl).toBeNull();
+      const history = await accept(
+        actions.get({
+          headers: sessionHeadersFor(member.actor),
+          params: { actionId: first.body.id },
+        }),
+        [200],
+      );
+      expect(history.body.dialog.title).toContain(
+        "Purchase approved · Payment unconfirmed",
+      );
+      expect(history.body.dialog.actions).toStrictEqual([]);
 
       const spendPayloads = [first.body, second.body, approved.body];
       expect(
@@ -806,6 +822,25 @@ describe("Link wallet Run flows", () => {
         { method: "GET", headers: member.runHeaders },
       );
       expect(forbiddenExpand.status).toBe(400);
+
+      remoteStatus = "succeeded";
+      await accept(
+        clients.wallet.getSpend({
+          headers: member.runHeaders,
+          params: { id: first.body.id },
+          query: {},
+        }),
+        [200],
+      );
+      const settled = await accept(
+        actions.get({
+          headers: sessionHeadersFor(member.actor),
+          params: { actionId: first.body.id },
+        }),
+        [200],
+      );
+      expect(settled.body.dialog.title).toContain("Purchase succeeded on Link");
+      expect(settled.body.dialog.actions).toStrictEqual([]);
 
       remoteAmount = 3600;
       await accept(

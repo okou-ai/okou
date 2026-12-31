@@ -202,13 +202,11 @@ The CLI rechecks every item, skips already allowed grants and returns one batch 
 The user chooses the grant duration on the confirmation page.
 
 After approval, Web Chat posts --callback-prompt as the next user message.
-Write one short line in the user's language and voice asking to resume the task.
-Avoid assistant status updates, internal instructions and secrets.
-Example: --callback-prompt "Please run the three tests and summarize the results."
+It describes the next step in the user's language and voice. It is visible in chat history.
+Example: --approval '{"title":"Check the failed build"}' --callback-prompt "Please run the three tests and summarize the results."
 
-Use one approval link per turn. Batch related permissions with --batch-file
-or request separate actions in successive turns.
-Return the URL verbatim with all query parameters and end the turn.
+A batch produces one link and one decision. Separate requests have independent decisions.
+The exact URL, including query parameters, renders the review in chat.
 Accounts and authorization resolve from your workspace execution context.
 Switching accounts never resets permissions.
 

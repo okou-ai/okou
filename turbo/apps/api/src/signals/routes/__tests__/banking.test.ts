@@ -136,10 +136,14 @@ async function bankingOwner(
     createRouteMocks(context).clerk.session(userId, orgId);
   };
 
-  const status = async () => {
+  const status = async (actionId?: string) => {
     signIn();
-    return (await accept(workspace.accessRequestStatus({ headers }), [200]))
-      .body;
+    return (
+      await accept(
+        workspace.accessRequestStatus({ headers, query: { actionId } }),
+        [200],
+      )
+    ).body;
   };
   const startSession = async () => {
     signIn();
@@ -254,6 +258,7 @@ describe("banking access request lifecycle", () => {
     expect(saved.connection?.status).toBe("active");
     const afterSave = await owner.status();
     expect(afterSave.grant).toStrictEqual(saved.grant);
+    expect((await owner.status(randomUUID())).grant).toBeNull();
     expect(afterSave.connection).toStrictEqual(saved.connection);
 
     const revoked = await owner.revokeGrant();

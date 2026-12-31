@@ -414,7 +414,7 @@ function printPermissionRequestCommands(
   console.log(`${introduction}: ${command}`);
   if (callbackCommand) {
     console.log(
-      `Replace ${CALLBACK_PROMPT_PLACEHOLDER} with the task and next step after approval. Do not include secrets.`,
+      `${CALLBACK_PROMPT_PLACEHOLDER} stands for the next step after approval. Web Chat posts it as a user message visible in chat history.`,
     );
   }
 }

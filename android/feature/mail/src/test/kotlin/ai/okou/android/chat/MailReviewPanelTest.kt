@@ -103,6 +103,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         withMailFixture(standalone = true, draft = draft, sendFailure = httpError(502)) { fixture ->
             openDraft()
             text("Send").performClick()
+            text("Send 1").performClick()
             val message =
                 "Couldn’t confirm whether this email was sent. Check status before taking further action."
             awaitNode(hasText(message)).assertIsDisplayed().assert(politeLiveRegion)
@@ -177,6 +178,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val sendButton = node(hasText("Send") and inPanel and hasClickAction())
             sendButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sendButton.assertIsFocused().performClick()
+            text("Send 1").performClick()
             assertPendingAction("Sending…", "Discard", focused = true)
             sendRead.complete(Unit)
             waitText("Couldn’t complete the action. Check the draft and try again.")

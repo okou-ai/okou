@@ -1,3 +1,15 @@
+import {
+  confirmMailAction,
+  action,
+  closeMail,
+  createChatCapabilityMailHelpers,
+  gmailDraft,
+  labelledButton,
+  mailCard,
+  mailUrl,
+  openMail,
+  TIMESTAMP,
+} from "./chat-capability-mail-test-helpers.ts";
 import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import {
@@ -38,17 +50,6 @@ import {
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { batchOutlookDraft, mailResponse } from "./mail-batch-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  action,
-  closeMail,
-  createChatCapabilityMailHelpers,
-  gmailDraft,
-  labelledButton,
-  mailCard,
-  mailUrl,
-  openMail,
-  TIMESTAMP,
-} from "./chat-capability-mail-test-helpers.ts";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -165,6 +166,7 @@ test("the Gmail sidebar keeps files on the original when a reply is sent and reo
   const panel = await openMail("Open draft email: Re: Budget");
   await within(panel).findByText("Approved, thank you.");
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Sent");
   expect(within(panel).queryByText("Load attachments")).not.toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(
@@ -760,6 +762,7 @@ test("a confirmed draft stays locked when history reopens the panel before the p
     expect(action("Send", details)).toBeEnabled();
   });
   click(action("Send", details));
+  await confirmMailAction();
   const request = await started.promise;
   try {
     window.history.back();
@@ -876,6 +879,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   const launch = await openMail("Open draft email: Launch approval");
 
   click(action("Send", launch));
+  await confirmMailAction();
 
   await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(
@@ -901,6 +905,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   const vendorAgain = await openMail("Open draft email: Vendor follow-up");
 
   click(action("Delete", vendorAgain));
+  await confirmMailAction(false);
 
   await waitFor(() => {
     expect(vendorAgain).not.toBeInTheDocument();
@@ -954,6 +959,7 @@ test.each(["cc", "bcc"] as const)(
     const send = action("Send", panel);
     expect(send).toBeEnabled();
     click(send);
+    await confirmMailAction();
     await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
     context.mocks.ably.triggerOnChannel(
       "user-org:test-user-123:org_default",
@@ -1142,6 +1148,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText(
       choice === "DENY_ONCE" ? message : "Send email?",
     );
@@ -1159,6 +1166,7 @@ test.each([
     ]);
     expect(within(panel).getByText("Draft")).toBeInTheDocument();
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Sent");
     expect(calls).toHaveLength(3);
   },
@@ -1228,6 +1236,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Allow Okou to send this email via Gmail?");
     for (const text of expected) {
       expect(within(panel).getByText(text)).toBeInTheDocument();
@@ -1309,6 +1318,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release notes");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Allow Okou to send this email via Gmail?");
     expect(
       within(panel).getByText(
@@ -1369,6 +1379,7 @@ test("Gmail can ask for draft read access before any send approval", async () =>
   await readyChat();
   const panel = await openMail("Open draft email: Release notes");
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Read an email draft");
   click(labelledButton("More options", panel));
   const list = within(await screen.findByRole("menu"));

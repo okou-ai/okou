@@ -140,7 +140,9 @@ internal fun ApprovalCard(
                     next.threadId == action.threadId),
         )
         current = next
-        selected = null
+        error = null
+        val options = next.dialog.actions.find { it.id == "approve" }?.durations.orEmpty()
+        selected = selected?.takeIf { it in options }
     }
     suspend fun refresh(onReturn: Boolean = false) {
         try {
@@ -171,9 +173,7 @@ internal fun ApprovalCard(
     }
     val status =
         when (view?.status) {
-            ChatActionViewStatus.APPROVED ->
-                if (view.continued) R.string.chat_approval_queued
-                else R.string.chat_approval_approved
+            ChatActionViewStatus.APPROVED -> R.string.chat_approval_approved
             ChatActionViewStatus.DENIED -> R.string.chat_approval_denied
             ChatActionViewStatus.COMPLETED -> R.string.chat_approval_completed
             ChatActionViewStatus.CANCELLED -> R.string.chat_approval_cancelled
@@ -182,7 +182,13 @@ internal fun ApprovalCard(
             null -> R.string.chat_approval_loading
         }
     val description =
-        (error ?: status)?.let { stringResource(it) } ?: view?.dialog?.description.orEmpty()
+        when {
+            error != null -> stringResource(requireNotNull(error))
+            status == null -> view?.dialog?.description.orEmpty()
+            view?.continued == true ->
+                stringResource(status) + " · " + stringResource(R.string.chat_approval_queued)
+            else -> stringResource(status)
+        }
     if (
         view?.request?.actionType == "email.review" && view.status == ChatActionViewStatus.PENDING
     ) {
@@ -200,8 +206,10 @@ internal fun ApprovalCard(
             return
         }
     }
-    if (view?.request?.actionType == "connector.authorize") {
-        val pending = view.status == ChatActionViewStatus.PENDING
+    if (
+        view?.request?.actionType == "connector.authorize" &&
+            view.status == ChatActionViewStatus.PENDING
+    ) {
         val target =
             when (val verified = view.dialog.connectorTarget) {
                 is ChatActionViewDialogConnectorTargetVariant1 ->
@@ -212,12 +220,7 @@ internal fun ApprovalCard(
             }
         val loadVisual = LocalConversationActionCards.current?.confirmationVisual
         val visual =
-            if (
-                pending &&
-                    target != null &&
-                    loadVisual != null &&
-                    LocalDestinationInteractive.current
-            ) {
+            if (target != null && loadVisual != null && LocalDestinationInteractive.current) {
                 key(loadVisual, action, target) {
                     val source = remember { loadVisual(target) }
                     source.collectAsStateWithLifecycle(initialValue = null).value
@@ -226,7 +229,7 @@ internal fun ApprovalCard(
         ApprovalSummary(
             modifier = modifier,
             visual = visual,
-            status = if (pending) null else description,
+            connector = view.dialog.details.firstOrNull(),
             action = action,
             links = links,
             focusKey = focusKey,
@@ -248,19 +251,35 @@ internal fun ApprovalCard(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
-                error =
-                    if ((failure as? ApiFailure.Http)?.status == 409) R.string.chat_approval_changed
-                    else R.string.chat_approval_failed
                 refresh()
+                if (current?.status == ChatActionViewStatus.PENDING) {
+                    error =
+                        if ((failure as? ApiFailure.Http)?.status == 409)
+                            R.string.chat_approval_changed
+                        else R.string.chat_approval_failed
+                }
             } finally {
                 busy = false
             }
         }
     }
     val allow: @Composable () -> Unit = {
-        ApprovalAllow(durations, duration, busy, { selected = it }, { decide(true) })
+        ApprovalAllow(
+            durations,
+            duration,
+            pending?.request?.actionType == "subscription.reset",
+            busy,
+            { selected = it },
+            { decide(true) },
+        )
     }
-    if (pending != null && approve != null && !pending.dialog.reviewRequired && error == null) {
+    if (
+        pending != null &&
+            approve != null &&
+            !pending.dialog.reviewRequired &&
+            pending.dialog.groups.isNullOrEmpty() &&
+            error == null
+    ) {
         ConversationActionCard(
             title = null,
             titleText = pending.dialog.title,
@@ -336,6 +355,15 @@ internal fun ApprovalCard(
             dialog.groups?.forEach { ApprovalGroup(it) }
         }
         if (pending == null || error != null) Text(description)
+        if (view == null && error != null) {
+            OkouActionButton(
+                label = stringResource(R.string.chat_approval_check),
+                onClick = {
+                    error = null
+                    scope.launch { refresh() }
+                },
+            )
+        }
     }
 }
 
@@ -356,13 +384,15 @@ private fun allowLabel(value: String?): String =
 private fun ApprovalAllow(
     options: List<String>,
     duration: String?,
+    reset: Boolean,
     busy: Boolean,
     select: (String) -> Unit,
     submit: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OkouActionButton(
-            label = allowLabel(duration),
+            label =
+                if (reset) stringResource(R.string.chat_approval_reset) else allowLabel(duration),
             onClick = submit,
             enabled = !busy,
             pending = busy,
@@ -496,6 +526,7 @@ internal fun ApprovalSummary(
     visual: ConnectorVisual?,
     modifier: Modifier = Modifier,
     status: String? = null,
+    connector: String? = null,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -508,7 +539,9 @@ internal fun ApprovalSummary(
         }
     }
     ConversationApprovalCard(
-        title = stringResource(ConnectorsR.string.connector_connect),
+        title =
+            stringResource(ConnectorsR.string.connector_connect) +
+                (connector?.let { " · $it" } ?: ""),
         icon = UiR.drawable.okou_ic_link,
         leadingIcon =
             if (visual == null) null

@@ -1398,9 +1398,12 @@
     "approval": {
       "allow": "Permitir",
       "approved": "Aprovado",
+      "backToChat": "Voltar ao chat",
       "cancelled": "Cancelado",
       "changed": "As opções mudaram. Revise novamente.",
+      "checkStatus": "Verificar status",
       "completed": "Concluído",
+      "deferred": "Nenhum arquivo solicitado. Você pode reabrir este link.",
       "denied": "Negado",
       "deny": "Negar",
       "details": "Detalhes",
@@ -1412,12 +1415,16 @@
       "devicesOffline": "Nenhum acesso concedido · Offline",
       "devicesPartial": "Acesso permitido a {{granted}} de {{total}} dispositivos · Demais offline",
       "expired": "Expirado",
-      "failed": "Erro ao enviar. Tente de novo.",
+      "linkReview": "Revisar no Link",
       "loading": "Carregando…",
+      "notNow": "Agora não",
       "queued": "Tarefa na fila",
+      "resetCredit": "Usar 1 redefinição",
       "review": "Revisar",
+      "settings": "Abrir configurações",
       "title": "Pedido de aprovação",
-      "unavailable": "Pedido indisponível."
+      "unavailable": "Pedido indisponível.",
+      "uncertain": "Decisão não confirmada. Verifique o status."
     },
     "attachments": {
       "attach": "Anexar",
@@ -2413,7 +2420,7 @@
       "refreshDraft": "Atualizar rascunho",
       "refreshStatus": "Atualizar status",
       "reviewUnavailable": "Esta revisão não está disponível neste espaço de trabalho.",
-      "sendingDescription": "Não foi possível confirmar o envio. Confira o Outlook antes de tentar novamente.",
+      "sendingDescription": "Não foi possível confirmar o envio. Confira o {{provider}} antes de tentar novamente.",
       "sentToast": "E-mail enviado",
       "status": {
         "bounced": "Devolvido",
@@ -2470,7 +2477,6 @@
       "allowFile": "Sempre permitir para este arquivo",
       "allowRecipient": "Sempre permitir para este destinatário",
       "allowTool": "Sempre permitir esta ferramenta",
-      "cancelled": "Cancelada",
       "connectorDenyTitle": "Bloquear esta ação em {{connectorName}}?",
       "denied": "Negado",
       "deny": "Negar",

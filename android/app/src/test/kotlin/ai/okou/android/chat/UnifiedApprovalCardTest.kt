@@ -60,13 +60,16 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             )
 
     @Test
-    fun deviceApprovalChecksIdentityAndSubmitsFromTheCard() =
+    fun groupedDeviceApprovalChecksIdentityAfterReview() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(grouped, view("remote.access", "[]", "approved"))
             var verified = 0
             render(transport) { verified++ }
             server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             compose.onNodeWithText("Only this account").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Access duration").assertDoesNotExist()
+            compose.onNodeWithTag("chat-action-card").performClick()
+            compose.waitForCardText("Build Mac")
             compose.onNodeWithContentDescription("Access duration").performClick()
             compose.onNodeWithText("Allow for 24 hours").performClick()
             compose.runOnIdle { assertEquals(1, server.requestCount) }
@@ -83,7 +86,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     fun detailsPreviewAndExpandWithoutApproving() = withMockApiTransport { server, transport ->
         server.enqueueJson(grouped)
         render(transport)
-        compose.onNodeWithText("Details").performClick()
+        compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Build Mac")
         compose.onNodeWithText("Test Mac").assertDoesNotExist()
         compose.onNodeWithText("Show more").performClick()
@@ -91,6 +94,17 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         compose.onNodeWithText("Devices").performClick()
         compose.onNodeWithText("Run commands").assertExists()
         compose.onNodeWithText("Build Mac").assertDoesNotExist()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun continuationPreservesTheDenial() = withMockApiTransport { server, transport ->
+        server.enqueueJson(
+            view("mcp.elicitation", "[]", "denied")
+                .replace(""""continued":false""", """"continued":true"""),
+        )
+        render(transport)
+        compose.waitForCardText("Denied · Task queued")
         assertEquals(1, server.requestCount)
     }
 
@@ -116,11 +130,11 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             assertEquals(1, server.requestCount)
             server.enqueueJson(view("subscription.reset", "[]", "completed"))
-            compose.onNodeWithText("Allow").performClick()
+            compose.onNodeWithText("Use 1 reset credit").performClick()
             compose.waitForCardText("Completed")
             server.requireRequest("POST", "/api/chat/actions/$id/decision")
             assertEquals(2, server.requestCount)
-            compose.onNodeWithText("Allow").assertDoesNotExist()
+            compose.onNodeWithText("Use 1 reset credit").assertDoesNotExist()
             assertTrue(opened.isEmpty())
         }
 }

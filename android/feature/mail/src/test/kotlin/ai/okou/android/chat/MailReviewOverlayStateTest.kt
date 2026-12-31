@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
-    fun singleDraftDeleteConfirmationAndAttachmentPreviewSurvivePanelRecreation() {
+    fun singleDraftDraftConfirmationAndAttachmentPreviewSurvivePanelRecreation() {
         val attachment = MailDraftAttachment("report.txt", "text/plain", 64L, "att-1")
         withMailFixture(
             draft = mailDraft().copy(attachments = listOf(attachment)),
@@ -59,6 +59,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             openDraft()
             val sendButton = node(hasText("Send") and hasClickAction() and inPanel)
             sendButton.assertIsDisplayed().performClick()
+            text("Send 1").performClick()
             val errorMatcher =
                 hasText("Couldn’t complete the action. Check the draft and try again.") and inPanel
             waitNode(errorMatcher)
@@ -110,6 +111,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             openDraft()
             val beforeSend = onIdle { fixture.reads.size }
             text("Send").performClick()
+            text("Send 1").performClick()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
             text("Your email provider couldn’t send this email right now. Try again later.")
                 .assertTextColor(colors.onSurfaceVariant)
@@ -122,6 +124,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             }
 
             text("Send").performClick()
+            text("Send 1").performClick()
             text("Couldn’t complete the action. Check the draft and try again.")
                 .assertTextColor(colors.error)
         }

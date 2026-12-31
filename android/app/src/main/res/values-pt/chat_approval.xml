@@ -10,7 +10,9 @@
     <string name="chat_approval_completed">Concluído</string>
     <string name="chat_approval_cancelled">Cancelado</string>
     <string name="chat_approval_unavailable">Pedido indisponível.</string>
-    <string name="chat_approval_failed">Erro ao enviar. Tente de novo.</string>
+    <string name="chat_approval_failed">Decisão não confirmada. Verifique o status.</string>
+    <string name="chat_approval_check">Verificar status</string>
+    <string name="chat_approval_reset">Usar 1 redefinição</string>
     <string name="chat_approval_changed">As opções mudaram. Revise novamente.</string>
     <string name="chat_approval_queued">Tarefa na fila</string>
     <string name="chat_approval_details">Detalhes</string>

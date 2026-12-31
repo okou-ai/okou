@@ -1,3 +1,12 @@
+import {
+  historyDialog,
+  triggerSummary,
+  permissionWarning,
+  channelName,
+} from "./chat-action-receipt";
+import { approvalCopy, type ApprovalCopy } from "./chat-action-copy";
+import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -81,7 +90,10 @@ const remoteAccessDialog$ = command(
     owner: ActionOwner,
     request: Extract<ChatAction, { actionType: "remote.access" }>,
     signal: AbortSignal,
-    grouped?: boolean,
+    {
+      grouped,
+      copy = approvalCopy(),
+    }: { grouped?: boolean; copy?: ApprovalCopy },
   ): Promise<ChatActionDialog | undefined> => {
     const directory = await set(
       readRemoteDeviceDirectory$,
@@ -91,9 +103,7 @@ const remoteAccessDialog$ = command(
     );
     signal.throwIfAborted();
     const devices = new Map<string, (typeof directory)[number]>();
-    const details: string[] = [];
     const items = request.arguments.items;
-    let title = "Allow device access?";
     for (const item of items) {
       const device = directory.find((d) => {
         return d.id === item.deviceId;
@@ -109,36 +119,22 @@ const remoteAccessDialog$ = command(
       ) {
         return;
       }
-      if (grouped) {
-        devices.set(device.id, device);
-        continue;
-      }
-      const name = item.service === "control" ? "Control" : "Network";
-      if (items.length === 1) {
-        title = `Allow ${name} on ${device.displayName}?`;
-      }
-      details.push(
-        `${device.displayName} · ${name} (${item.operations.join(", ")}) — ${item.reason}`,
-      );
+      devices.set(device.id, device);
     }
     const { durations } = await get(computerAccessPolicy$);
     signal.throwIfAborted();
-    if (grouped) {
-      const scope = remoteDetails(items, devices);
-      return {
-        ...approval(scope.title, scope.description, [], durations),
-        groups: scope.groups,
-      };
+    const scope = remoteDetails(items, devices, copy);
+    // Store one display name per request item. History never consults the live directory.
+    const details: string[] = grouped ? [copy.scope] : [];
+    if (!grouped) {
+      for (const item of items) {
+        details.push(devices.get(item.deviceId)!.displayName);
+      }
     }
-    return approval(
-      title,
-      items.length === 1
-        ? items[0]!.reason
-        : `${items.length} device permissions`,
-      details,
-      durations,
-      items.length > 1,
-    );
+    return {
+      ...approval(scope.title, scope.description, details, durations, true),
+      ...(grouped ? { groups: scope.groups } : {}),
+    };
   },
 );
 
@@ -157,12 +153,15 @@ const connectorPermissionDialog$ = command(
       return `${i.connectorSlug} · ${i.permission}`;
     });
     const batch = request.arguments.items.length > 1;
+    const warnings = permissionWarning(request.arguments.items);
     const dialog = approval(
-      !batch ? `Allow ${details[0]}?` : "Allow connector permissions?",
+      batch
+        ? "Allow " + details.length + " connector permissions together?"
+        : "Allow " + details[0] + "?",
       "Applies across all chats and accounts for each connector.",
-      grouped && batch ? [] : details,
+      [...warnings, ...(batch && !grouped ? details : [])],
       memberDurations,
-      batch,
+      true,
     );
     if (grouped && batch) {
       dialog.groups = permissionGroups(request.arguments.items);
@@ -182,32 +181,53 @@ const connectorAccountDialog$ = command(
       .select({
         name: connectors.displayName,
         slug: connectors.connectorSlug,
-        id: connectors.id,
+        username: connectors.externalUsername,
+        custom: orgCustomConnectors.displayName,
       })
       .from(connectors)
+      .leftJoin(
+        orgCustomConnectors,
+        and(
+          eq(orgCustomConnectors.id, connectors.customConnectorId),
+          eq(orgCustomConnectors.orgId, owner.orgId),
+        ),
+      )
       .where(accountGuard(owner, request));
     signal.throwIfAborted();
     if (!account) {
       return;
     }
     return approval(
-      `Allow access to ${account.name ?? account.slug ?? "this account"}?`,
-      "Applies to all chats.",
-      [account.id],
+      "Allow access to " +
+        (account.slug ?? account.custom ?? "this service") +
+        "?",
+      "Account access applies to all chats. Switching accounts is separate.",
+      [
+        ...new Set(
+          [account.name, account.username].filter((name): name is string => {
+            return Boolean(name);
+          }),
+        ),
+      ],
       memberDurations,
       true,
     );
   },
 );
 
+// A deleted draft closes review, but only the send receipt can report success
+// or queue a continuation. Never infer a send from a missing draft.
 const emailReviewDialog$ = command(
   async (
     { get },
     owner: ActionOwner,
     request: Extract<ChatAction, { actionType: "email.review" }>,
-    threadId: string | null,
+    {
+      threadId,
+      includeProgress,
+    }: { threadId: string | null; includeProgress?: boolean },
     signal: AbortSignal,
-  ): Promise<ChatActionDialog | undefined> => {
+  ): Promise<{ dialog: ChatActionDialog; closed: boolean } | undefined> => {
     const owned = and(
       eq(chatThreads.userId, owner.userId),
       eq(chatThreads.orgId, owner.orgId),
@@ -217,7 +237,11 @@ const emailReviewDialog$ = command(
     const args = request.arguments;
     if ("batchId" in args) {
       const [batch] = await get(db$)
-        .select({ title: mailDraftBatches.title })
+        .select({
+          title: mailDraftBatches.title,
+          ids: mailDraftBatches.mailDraftIds,
+          thread: mailDraftBatches.chatThreadId,
+        })
         .from(mailDraftBatches)
         .innerJoin(
           chatThreads,
@@ -225,20 +249,75 @@ const emailReviewDialog$ = command(
         )
         .where(and(eq(mailDraftBatches.id, args.batchId), owned));
       signal.throwIfAborted();
-      return batch ? review("Review email drafts", batch.title) : undefined;
+      if (!batch) {
+        return;
+      }
+      const summary = batch.title + " · " + batch.ids.length + " drafts";
+      const dialog = review("Review email drafts", summary);
+      let closed = false;
+      if (includeProgress) {
+        const drafts = await get(db$)
+          .select({ status: mailDrafts.status })
+          .from(mailDrafts)
+          .where(
+            and(
+              eq(mailDrafts.chatThreadId, batch.thread),
+              inArray(mailDrafts.id, batch.ids),
+            ),
+          );
+        signal.throwIfAborted();
+        let sent = 0;
+        let removed = 0;
+        for (const draft of drafts) {
+          if (draft.status === "sent") {
+            sent++;
+          }
+          if (draft.status === "deleted" || draft.status === "trashed") {
+            removed++;
+          }
+        }
+        const remaining = batch.ids.length - sent - removed;
+        if (removed > 0 && remaining === 0) {
+          closed = true;
+          dialog.title = "Email review closed";
+        }
+        if (sent || removed) {
+          dialog.description =
+            summary +
+            " · " +
+            sent +
+            " sent · " +
+            removed +
+            " removed · " +
+            remaining +
+            " unresolved";
+        }
+      }
+      return { dialog, closed };
     }
     const [draft] = await get(db$)
-      .select({ id: mailDrafts.id })
+      .select({
+        subject: mailDrafts.subject,
+        provider: mailDrafts.provider,
+        status: mailDrafts.status,
+      })
       .from(mailDrafts)
       .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
       .where(and(eq(mailDrafts.id, args.draftId), owned));
     signal.throwIfAborted();
-    return draft
-      ? review(
-          "Review email draft",
-          "Check recipients, content and attachments before sending.",
-        )
-      : undefined;
+    if (!draft) {
+      return;
+    }
+    const closed = draft.status === "deleted" || draft.status === "trashed";
+    return {
+      closed,
+      dialog: review(
+        closed ? "Email draft removed" : "Review email draft",
+        [draft.provider === "gmail" ? "Gmail" : "Outlook", draft.subject]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    };
   },
 );
 
@@ -263,6 +342,7 @@ const connectorAuthorizeDialog$ = command(
             "Verify the account and requested scopes before continuing.",
           ),
           connectorTarget: pending.target,
+          details: [pending.connector, ...pending.scopes],
         }
       : undefined;
   },
@@ -279,10 +359,22 @@ const connectorConnectDialog$ = command(
     if (connectorSlug.startsWith("custom:") && !connectionId) {
       return;
     }
+    let label = connectorSlug;
     if (connectionId) {
       const [account] = await get(db$)
-        .select({ id: connectors.id })
+        .select({
+          name: connectors.displayName,
+          username: connectors.externalUsername,
+          custom: orgCustomConnectors.displayName,
+        })
         .from(connectors)
+        .leftJoin(
+          orgCustomConnectors,
+          and(
+            eq(orgCustomConnectors.id, connectors.customConnectorId),
+            eq(orgCustomConnectors.orgId, owner.orgId),
+          ),
+        )
         .where(
           and(
             eq(connectors.id, connectionId),
@@ -297,9 +389,19 @@ const connectorConnectDialog$ = command(
       if (!account) {
         return;
       }
+      label = [
+        account.custom ??
+          (connectorSlug.startsWith("custom:")
+            ? "Custom connector"
+            : connectorSlug),
+        account.name,
+        account.username,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     }
     return review(
-      `${connectionId ? "Reconnect" : "Connect"} ${connectorSlug}`,
+      (connectionId ? "Reconnect " : "Connect ") + label,
       "Review the account and complete sign-in.",
     );
   },
@@ -351,8 +453,19 @@ const mcpElicitationDialog$ = command(
     return row
       ? {
           ...review(
-            "Review tool request",
-            "Check the tool and requested inputs.",
+            "confirmation" in payload
+              ? "Review tool access"
+              : "Review tool input",
+            "confirmation" in payload
+              ? payload.grant
+                ? payload.grant.slug +
+                  " · " +
+                  payload.grant.toolName +
+                  " · All accounts and chats in this workspace"
+                : "Review the provider's request before continuing."
+              : [payload.source, payload.title ?? payload.message]
+                  .filter(Boolean)
+                  .join(" · "),
           ),
           actions: [{ id: "respond" }],
         }
@@ -451,11 +564,11 @@ const walletApprovalDialog$ = command(
     return {
       ...review(
         "Review " + (spend.test ? "test " : "") + "purchase on Link",
-        spend.merchantName +
-          " · " +
-          (spend.amount / 100).toFixed(2) +
+        (spend.amount / 100).toFixed(2) +
           " " +
-          spend.currency.toUpperCase(),
+          spend.currency.toUpperCase() +
+          " · " +
+          spend.merchantName,
       ),
       details: [spend.merchantUrl, "Approval does not confirm payment."],
       actions: [{ id: "open" }],
@@ -501,8 +614,8 @@ function threadDialog(
     case "gmail.trigger": {
       return threadId
         ? review(
-            "Review Gmail trigger",
-            request.arguments.mailbox ?? "Choose a Gmail account.",
+            "Review recurring Gmail automation",
+            triggerSummary(request.arguments),
           )
         : undefined;
     }
@@ -511,7 +624,7 @@ function threadDialog(
         ? {
             ...review(
               "Connect Link wallet",
-              "Review and authorize access on Link.",
+              "Wallet connection only. Each purchase requires separate approval.",
             ),
             actions: [{ id: "open" }],
           }
@@ -521,16 +634,23 @@ function threadDialog(
 }
 
 export const actionDialog$ = command(
-  (
+  async (
     { set },
     owner: ActionOwner,
     request: ChatAction,
-    { threadId, grouped }: { threadId: string | null; grouped?: boolean },
+    {
+      threadId,
+      grouped,
+      copy,
+    }: { threadId: string | null; grouped?: boolean; copy?: ApprovalCopy },
     signal: AbortSignal,
-  ): ChatActionDialog | undefined | Promise<ChatActionDialog | undefined> => {
+  ): Promise<ChatActionDialog | undefined> => {
     switch (request.actionType) {
       case "remote.access": {
-        return set(remoteAccessDialog$, owner, request, signal, grouped);
+        return set(remoteAccessDialog$, owner, request, signal, {
+          grouped,
+          copy,
+        });
       }
       case "connector.permission": {
         return set(connectorPermissionDialog$, owner, request, signal, grouped);
@@ -548,7 +668,15 @@ export const actionDialog$ = command(
           : undefined;
       }
       case "email.review": {
-        return set(emailReviewDialog$, owner, request, threadId, signal);
+        const mail = await set(
+          emailReviewDialog$,
+          owner,
+          request,
+          { threadId },
+          signal,
+        );
+        signal.throwIfAborted();
+        return mail?.dialog;
       }
       case "connector.authorize": {
         return set(
@@ -563,7 +691,7 @@ export const actionDialog$ = command(
       case "channel.connect": {
         return {
           ...review(
-            `Connect ${request.arguments.channel}`,
+            "Connect " + channelName(request.arguments.channel),
             "Open settings and confirm the connection to continue.",
           ),
           actions: [{ id: "open" }],
@@ -572,7 +700,13 @@ export const actionDialog$ = command(
       case "bank.access": {
         return threadId
           ? {
-              ...review("Review bank access", request.arguments.reason),
+              ...review(
+                "Review read-only bank access",
+                request.arguments.reason,
+              ),
+              details: [
+                "Choose accounts and a duration, then continue the task.",
+              ],
               actions: [{ id: "continue" }],
             }
           : undefined;
@@ -868,34 +1002,21 @@ export const createChatAction$ = command(
   },
 );
 
-function resetReceipt(row: ActionRow) {
-  const receipt =
-    row.result && "receipt" in row.result ? row.result.receipt : undefined;
-  switch (receipt) {
-    case "reset": {
-      return "Codex usage reset";
-    }
-    case "noCredit": {
-      return "No reset credit available";
-    }
-    case "nothingToReset": {
-      return "No usage needed resetting";
-    }
-    case "alreadyRedeemed": {
-      return "Reset credit already redeemed";
-    }
-    default: {
-      return "Reset approved, provider confirmation pending";
-    }
-  }
-}
-
 function applyCurrentPolicy(
   status: ChatActionView["status"],
   row: ActionRow,
   request: ChatAction,
-  issued: ChatActionDialog,
-  dialog: ChatActionDialog,
+  {
+    issued,
+    dialog,
+    copy,
+    grouped,
+  }: {
+    grouped?: boolean;
+    issued: ChatActionDialog;
+    dialog: ChatActionDialog;
+    copy: ApprovalCopy;
+  },
 ) {
   if (status === "pending" && request.actionType === "remote.access") {
     const original = issued.actions.find((item) => {
@@ -915,13 +1036,7 @@ function applyCurrentPolicy(
     }
   }
   if (status !== "pending") {
-    if (
-      request.actionType === "subscription.reset" &&
-      (status === "approved" || status === "completed")
-    ) {
-      dialog.title = resetReceipt(row);
-      dialog.description = dialog.title;
-    }
+    historyDialog(row, request, dialog, status, copy);
     dialog.actions = [];
   }
   if (
@@ -930,8 +1045,84 @@ function applyCurrentPolicy(
   ) {
     dialog.reviewRequired = true;
   }
+  if (request.actionType === "remote.access" && !row.chatThreadId) {
+    dialog.details.push(copy.external);
+  }
+  if ((grouped || status !== "pending") && row.presentation !== null) {
+    addApprovalContext(dialog, row.presentation, copy.context);
+    if (status === "pending" && dialog.groups?.length) {
+      dialog.reviewRequired = true;
+    }
+  }
   return true;
 }
+
+function parseIssuedAction(row: ActionRow) {
+  const request = chatActionSchema.safeParse({
+    actionType: row.actionType,
+    arguments:
+      row.actionType === "channel.connect" && "teamsFiles" in row.arguments
+        ? { channel: row.arguments.channel }
+        : row.arguments,
+  }).data;
+  const issued = chatActionDialogSchema.safeParse(row.dialog).data;
+  if (
+    !request ||
+    !issued ||
+    (request.actionType === "connector.authorize" &&
+      request.arguments.attemptId !== row.providerAttemptId)
+  ) {
+    return;
+  }
+  return { request, issued };
+}
+
+// A Link decision can precede settlement. Read the last verified status for
+// this purchase without polling Link or re-opening the approval.
+const receiptForDisplay$ = command(
+  async (
+    { get },
+    row: ActionRow,
+    request: ChatAction,
+    signal: AbortSignal,
+  ): Promise<ActionRow> => {
+    if (
+      request.actionType !== "wallet.approval" ||
+      row.outcome !== "completed" ||
+      request.arguments.requestId !== row.id ||
+      !row.result ||
+      !("receipt" in row.result) ||
+      !["approved", "submitted"].includes(row.result.receipt)
+    ) {
+      return row;
+    }
+    const [spend] = await get(db$)
+      .select({ status: linkWalletSpends.status })
+      .from(linkWalletSpends)
+      .where(
+        and(
+          eq(linkWalletSpends.id, row.id),
+          eq(linkWalletSpends.orgId, row.orgId),
+          eq(linkWalletSpends.userId, row.userId),
+        ),
+      );
+    signal.throwIfAborted();
+    if (
+      !spend ||
+      ![
+        "submitted",
+        "succeeded",
+        "failed",
+        "canceled",
+        "expired",
+        "denied",
+      ].includes(spend.status)
+    ) {
+      return row;
+    }
+    return { ...row, result: { receipt: spend.status } };
+  },
+);
 
 export const loadChatAction$ = command(
   async (
@@ -941,30 +1132,28 @@ export const loadChatAction$ = command(
     signal: AbortSignal,
     grouped?: boolean,
   ): Promise<{ row: ActionRow; view: ChatActionView } | undefined> => {
-    const [row] = await get(db$)
-      .select()
+    const [loaded] = await get(db$)
+      .select({ action: actions, locale: orgMembersMetadata.locale })
       .from(actions)
+      .leftJoin(
+        orgMembersMetadata,
+        and(
+          eq(orgMembersMetadata.userId, actions.userId),
+          eq(orgMembersMetadata.orgId, actions.orgId),
+        ),
+      )
       .where(ownerCondition(owner, id));
     signal.throwIfAborted();
+    const row = loaded?.action;
+    const copy = approvalCopy(loaded?.locale);
     if (!row || row.schemaVersion !== 1) {
       return;
     }
-    const request = chatActionSchema.safeParse({
-      actionType: row.actionType,
-      arguments:
-        row.actionType === "channel.connect" && "teamsFiles" in row.arguments
-          ? { channel: row.arguments.channel }
-          : row.arguments,
-    }).data;
-    const issued = chatActionDialogSchema.safeParse(row.dialog).data;
-    if (
-      !request ||
-      !issued ||
-      (request.actionType === "connector.authorize" &&
-        request.arguments.attemptId !== row.providerAttemptId)
-    ) {
+    const parsed = parseIssuedAction(row);
+    if (!parsed) {
       return;
     }
+    const { request, issued } = parsed;
     if (row.chatThreadId) {
       const [source] = await get(db$)
         .select({ id: chatEvents.id })
@@ -982,25 +1171,53 @@ export const loadChatAction$ = command(
     }
     const status =
       row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
-    const dialog =
-      status === "pending"
-        ? await set(
-            actionDialog$,
-            owner,
-            request,
-            { threadId: row.chatThreadId, grouped },
-            signal,
-          )
-        : issued;
+    let dialog = issued;
+    let closed = false;
+    if (status === "pending") {
+      if (request.actionType === "email.review") {
+        const mail = await set(
+          emailReviewDialog$,
+          owner,
+          request,
+          { threadId: row.chatThreadId, includeProgress: true },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!mail) {
+          return;
+        }
+        dialog = mail.dialog;
+        closed = mail.closed;
+      } else {
+        const live = await set(
+          actionDialog$,
+          owner,
+          request,
+          {
+            threadId: row.chatThreadId,
+            grouped: grouped || request.actionType === "remote.access",
+            copy,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!live) {
+          return;
+        }
+        dialog = live;
+      }
+    }
+    const displayRow = await set(receiptForDisplay$, row, request, signal);
     signal.throwIfAborted();
-    if (!dialog) {
+    if (
+      !applyCurrentPolicy(status, displayRow, request, {
+        issued,
+        dialog,
+        copy,
+        grouped,
+      })
+    ) {
       return;
-    }
-    if (!applyCurrentPolicy(status, row, request, issued, dialog)) {
-      return;
-    }
-    if (grouped && status === "pending" && row.presentation !== null) {
-      addApprovalContext(dialog, row.presentation);
     }
     return {
       row,
@@ -1010,7 +1227,7 @@ export const loadChatAction$ = command(
         schemaVersion: 1,
         threadId: row.chatThreadId,
         expiresAt: row.expiresAt.toISOString(),
-        status,
+        status: closed ? "cancelled" : status,
         continued: row.continuationEventId !== null,
         dialog,
       },

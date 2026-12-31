@@ -1,4 +1,6 @@
-import { mockReview } from "./chat-action-fixture.ts";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import userEvent from "@testing-library/user-event";
+import { mockReview, reviewId, reviewView } from "./chat-action-fixture.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/contracts/banking";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -72,6 +74,59 @@ async function expectBank(summary: string) {
     );
   });
 }
+test("Continue consumes the bank approval and shows a single queued receipt", async () => {
+  const user = userEvent.setup();
+  const purpose = "Review this month's cash flow";
+  context.mocks.api(
+    bankingWorkspaceContract.accessRequestStatus,
+    ({ respond, query }) => {
+      expect(query.actionId).toBe(reviewId);
+      return respond(200, {
+        connection: {
+          id: THREAD_ID,
+          status: "active",
+          accounts: [
+            {
+              id: THREAD_ID,
+              name: "Travel",
+              institutionName: "Bank",
+              type: "checking",
+              last4: "1234",
+              repairRequired: false,
+            },
+          ],
+          repairInstitutions: [],
+        },
+        grant: {
+          status: "active",
+          purpose,
+          accountIds: [THREAD_ID],
+          expiresAt: "2031-02-01T11:01:00.000Z",
+        },
+        session: null,
+      });
+    },
+  );
+  let count = 0;
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    count++;
+    expect(body).toStrictEqual({ choice: "continue" });
+    return respond(
+      200,
+      reviewView(
+        { actionType: "bank.access", arguments: { reason: purpose } },
+        reviewId,
+        { threadId: THREAD_ID, status: "approved", continued: true },
+      ),
+    );
+  });
+  await setupPage({ context, host: "app.okou.ai", path: bankingLink() });
+  await user.click(await screen.findByText("View details"));
+  await user.click(await screen.findByText("Continue"));
+  await screen.findByText("Task queued", { selector: "[role=status]" });
+  expect(screen.queryByText("Continue")).toBeNull();
+  expect(count).toBe(1);
+});
 test("The authenticated bank page follows provider notifications before and after reconnect", async () => {
   let pending = false;
   context.mocks.api(

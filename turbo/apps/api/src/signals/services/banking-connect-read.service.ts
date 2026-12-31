@@ -6,7 +6,16 @@ import {
   bankingConnectSessions,
 } from "@okouai/db/schema/banking";
 import { command } from "ccstate";
-import { and, desc, eq, isNull, or, type InferSelectModel } from "drizzle-orm";
+import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
+import {
+  and,
+  desc,
+  eq,
+  isNull,
+  or,
+  sql,
+  type InferSelectModel,
+} from "drizzle-orm";
 
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
@@ -62,10 +71,24 @@ export const findBankingConnection$ = command(
   },
 );
 
+function matchingActionCondition(owner: BankingOwner, actionId?: string) {
+  return actionId
+    ? sql`EXISTS (
+        SELECT 1 FROM ${actions}
+        WHERE ${actions.id} = ${actionId}
+          AND ${actions.orgId} = ${owner.orgId}
+          AND ${actions.userId} = ${owner.userId}
+          AND ${actions.actionType} = 'bank.access'
+          AND ${actions.createdAt} <= ${bankingAgentEnablements.updatedAt}
+      )`
+    : undefined;
+}
+
 export const bankingManagementStatusBody$ = command(
   async (
     { get, set },
     owner: BankingOwner,
+    actionId?: string,
   ): Promise<BankingWorkspaceStatus> => {
     const db = get(db$);
 
@@ -106,6 +129,7 @@ export const bankingManagementStatusBody$ = command(
             eq(bankingAgentEnablements.orgId, owner.orgId),
             eq(bankingAgentEnablements.userId, owner.userId),
             eq(bankingAgentEnablements.connectionId, connection.id),
+            matchingActionCondition(owner, actionId),
           ),
         )
         .limit(1),

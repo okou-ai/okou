@@ -1398,9 +1398,12 @@
     "approval": {
       "allow": "Autoriser",
       "approved": "Autorisée",
+      "backToChat": "Retour au chat",
       "cancelled": "Annulée",
       "changed": "Options modifiées. Vérifiez-les.",
+      "checkStatus": "Vérifier le statut",
       "completed": "Terminée",
+      "deferred": "Aucun fichier demandé. Vous pouvez rouvrir ce lien.",
       "denied": "Refusée",
       "deny": "Refuser",
       "details": "Détails",
@@ -1412,12 +1415,16 @@
       "devicesOffline": "Aucun accès accordé · Hors ligne",
       "devicesPartial": "Accès autorisé à {{granted}} appareils sur {{total}} · Les autres sont hors ligne",
       "expired": "Expirée",
-      "failed": "Échec de l’envoi. Réessayez.",
+      "linkReview": "Vérifier sur Link",
       "loading": "Chargement…",
+      "notNow": "Plus tard",
       "queued": "Tâche en attente",
+      "resetCredit": "Utiliser 1 réinitialisation",
       "review": "Vérifier",
+      "settings": "Ouvrir les réglages",
       "title": "Demande d’autorisation",
-      "unavailable": "Demande indisponible."
+      "unavailable": "Demande indisponible.",
+      "uncertain": "Décision non confirmée. Vérifiez le statut."
     },
     "attachments": {
       "attach": "Joindre",
@@ -2413,7 +2420,7 @@
       "refreshDraft": "Actualiser le brouillon",
       "refreshStatus": "Actualiser le statut",
       "reviewUnavailable": "Cette vérification n’est pas disponible dans cet espace de travail.",
-      "sendingDescription": "L’envoi n’a pas pu être confirmé. Vérifiez Outlook avant de réessayer.",
+      "sendingDescription": "L’envoi n’a pas pu être confirmé. Vérifiez {{provider}} avant de réessayer.",
       "sentToast": "E-mail envoyé",
       "status": {
         "bounced": "Non remis",
@@ -2470,7 +2477,6 @@
       "allowFile": "Toujours autoriser pour ce fichier",
       "allowRecipient": "Toujours autoriser pour ce destinataire",
       "allowTool": "Toujours autoriser cet outil",
-      "cancelled": "Annulée",
       "connectorDenyTitle": "Bloquer cette action dans {{connectorName}} ?",
       "denied": "Refusé",
       "deny": "Refuser",

@@ -1,3 +1,7 @@
+import {
+  MailConfirmationHeading,
+  MailRecipientLines,
+} from "./mail-confirmation.tsx";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
@@ -20,10 +24,7 @@ import {
   cn,
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Skeleton,
 } from "@okouai/ui";
 import {
@@ -852,40 +853,6 @@ function MailDraftBatchEmailActions({
   );
 }
 
-function BatchRecipientLines({ draft }: { readonly draft: MailReviewDraft }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {draft.to.length > 0 ? (
-        <span className="block">
-          {t(
-            ($) => {
-              return $.chat.mail.toRecipients;
-            },
-            { recipients: draft.to.join(", ") },
-          )}
-        </span>
-      ) : null}
-      {draft.cc.length > 0 ? (
-        <span className="block">
-          {t(($) => {
-            return $.chat.mail.cc;
-          })}{" "}
-          {draft.cc.join(", ")}
-        </span>
-      ) : null}
-      {draft.bcc.length > 0 ? (
-        <span className="block">
-          {t(($) => {
-            return $.chat.mail.bcc;
-          })}{" "}
-          {draft.bcc.join(", ")}
-        </span>
-      ) : null}
-    </>
-  );
-}
-
 function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
   const { t } = useTranslation();
   return (
@@ -903,7 +870,7 @@ function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
         )}
       </div>
       {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
-        <BatchRecipientLines draft={draft} />
+        <MailRecipientLines draft={draft} />
       ) : null}
       <MailBounceNotice draft={draft} className="mt-1" />
     </div>
@@ -1281,61 +1248,6 @@ function BatchFooterProgress({
   );
 }
 
-function BatchConfirmationHeading({
-  sending,
-  quantity,
-  singleDraft,
-  trash,
-}: {
-  readonly trash: boolean;
-  readonly sending: boolean;
-  readonly quantity: number;
-  readonly singleDraft: MailReviewDraft | null | undefined;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DialogHeader>
-      <DialogTitle>
-        {sending
-          ? t(
-              ($) => {
-                return $.chat.mail.batch.sendTitle;
-              },
-              { count: quantity },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.batch.discardTitle;
-              },
-              { count: quantity },
-            )}
-      </DialogTitle>
-      <DialogDescription className="break-words">
-        {sending ? (
-          singleDraft ? (
-            <BatchRecipientLines draft={singleDraft} />
-          ) : (
-            t(($) => {
-              return $.chat.mail.batch.separateEmails;
-            })
-          )
-        ) : trash ? (
-          t(($) => {
-            return $.chat.mail.gmailTrashDescription;
-          })
-        ) : (
-          t(
-            ($) => {
-              return $.chat.mail.manager.deleteDescription;
-            },
-            { quantity },
-          )
-        )}
-      </DialogDescription>
-    </DialogHeader>
-  );
-}
-
 function MailDraftBatchConfirmation({
   signals,
   confirming,
@@ -1390,7 +1302,7 @@ function MailDraftBatchConfirmation({
             : true;
         }}
       >
-        <BatchConfirmationHeading
+        <MailConfirmationHeading
           sending={sending}
           quantity={quantity}
           singleDraft={singleDraft}

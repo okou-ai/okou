@@ -1392,9 +1392,12 @@
     "approval": {
       "allow": "Allow",
       "approved": "Approved",
+      "backToChat": "Back to chat",
       "cancelled": "Cancelled",
       "changed": "Options changed. Review before approving.",
+      "checkStatus": "Check status",
       "completed": "Completed",
+      "deferred": "No files requested. You can reopen this link.",
       "denied": "Denied",
       "deny": "Deny",
       "details": "Details",
@@ -1406,12 +1409,16 @@
       "devicesOffline": "No access granted · Offline",
       "devicesPartial": "Allowed access to {{granted}} of {{total}} devices · Others offline",
       "expired": "Expired",
-      "failed": "Could not submit. Try again.",
+      "linkReview": "Review on Link",
       "loading": "Loading request…",
+      "notNow": "Not now",
       "queued": "Task queued",
+      "resetCredit": "Use 1 reset credit",
       "review": "Review",
+      "settings": "Open settings",
       "title": "Approval request",
-      "unavailable": "Unable to load this request."
+      "unavailable": "Unable to load this request.",
+      "uncertain": "Decision unconfirmed. Check the request status."
     },
     "attachments": {
       "attach": "Attach",
@@ -2388,7 +2395,7 @@
       "refreshDraft": "Refresh draft",
       "refreshStatus": "Refresh status",
       "reviewUnavailable": "This review is unavailable in this workspace.",
-      "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
+      "sendingDescription": "Sending could not be confirmed. Check {{provider}} before trying again.",
       "sentToast": "Email sent",
       "status": {
         "bounced": "Bounced",
@@ -2445,7 +2452,6 @@
       "allowFile": "Always allow this file",
       "allowRecipient": "Always allow for this recipient",
       "allowTool": "Always allow this tool",
-      "cancelled": "Cancelled",
       "connectorDenyTitle": "Block this action in {{connectorName}}?",
       "denied": "Denied",
       "deny": "Deny",
