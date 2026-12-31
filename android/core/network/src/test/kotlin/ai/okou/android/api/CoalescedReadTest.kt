@@ -673,6 +673,55 @@ class CoalescedReadTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoalescedReadBudgetTest {
     @Test
+    fun overdueRetryWaitsForAnEligibleDispatchAndKeepsItsRemainingAttempts() = runTest {
+        var ready = true
+        val times = mutableListOf<Long>()
+        val slot =
+            SlotHarness(this, canRead = { ready }, allowFailure = true) {
+                times += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+        slot.refresh()
+        advanceTimeBy(1_000)
+        ready = false
+        slot.pause()
+        advanceTimeBy(10_000)
+        slot.join()
+        runCurrent()
+        assertEquals(listOf(0L), times)
+
+        ready = true
+        slot.join()
+        slot.pause()
+        advanceTimeBy(1_000)
+        slot.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 12_000L, 21_000L), times)
+        assertEquals(1, slot.failures.size)
+        assertEquals(1, slot.finishes)
+    }
+
+    @Test
+    fun changingOwnerRetiresAnOverdueRetryWithoutHoldingTheReplacement() = runTest {
+        val times = mutableListOf<Long>()
+        val slot =
+            SlotHarness(this) { attempt ->
+                times += currentTime
+                if (attempt <= 2) throw httpError(429, retryAfter = 9)
+                "replacement"
+            }
+        slot.refresh()
+        advanceTimeBy(1_000)
+        slot.pause()
+        advanceTimeBy(10_000)
+        slot.replace()
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 11_000L, 20_000L), times)
+        assertEquals(listOf("replacement"), slot.results)
+        assertEquals(1, slot.finishes)
+    }
+
+    @Test
     fun resumeAndSyncDuringBackoffUseTheRemainingAttemptsAtTheirOriginalTimes() = runTest {
         val times = mutableListOf<Long>()
         val slot =
@@ -795,6 +844,8 @@ private class SlotHarness(
     fun refresh() = slot.refresh()
 
     fun join() = slot.join()
+
+    fun pause() = slot.pause()
 
     fun replace(keepScheduledRetry: Boolean = false) = slot.replace(keepScheduledRetry)
 
