@@ -16,9 +16,6 @@ class BrowserConversationLinksTest {
     private fun url(value: String) =
         checkNotNull(TrustedPlatformUrls.parseTrustedPlatformUrl(value)).withFormQuerySpaces()
 
-    private fun authorize(value: String) =
-        classifyBrowserAuthorizationLink(url(value), threadId.uppercase())
-
     private fun userAction(value: String) =
         classifyBrowserUserActionLink(value, url(value), threadId.uppercase())
 
@@ -44,9 +41,7 @@ class BrowserConversationLinksTest {
 
     @Test
     fun eachActionClaimsOnlyItsOwnPrefixAndRequiresItsOwnExactToken() {
-        assertNull(authorize(input + callback))
         assertNull(userAction(authorization + callback))
-        assertNull(authorize("/browser/authorize"))
         assertNull(userAction("/browser/actions"))
         for (badSuffix in
             listOf(
@@ -57,15 +52,9 @@ class BrowserConversationLinksTest {
                 suffix.replace("-", "%2D"),
                 "$suffix/nested",
             )) {
-            val auth = authorization.removeSuffix(suffix) + badSuffix
             val action = input.removeSuffix(suffix) + badSuffix + callback
-            assertEquals(auth, BrowserAuthorizationLink.Unavailable, authorize(auth))
             assertEquals(action, BrowserUserActionLink.Unavailable, userAction(action))
         }
-        assertEquals(
-            BrowserAuthorizationLink.Unavailable,
-            authorize("/browser/authorize/$inputToken"),
-        )
         assertEquals(
             BrowserUserActionLink.Unavailable,
             userAction("/browser/actions/$authorizationToken$callback"),
@@ -73,11 +62,8 @@ class BrowserConversationLinksTest {
     }
 
     @Test
-    fun onlyAuthorizationAllowsOmittingTheCallbackAndPreservesContextCasing() {
-        val target = BrowserAuthorizationTarget(authorizationToken, threadId.uppercase(), null)
-        assertEquals(target, authorize(authorization))
+    fun userActionRequiresCallbackAndPreservesContextCasing() {
         assertEquals(BrowserUserActionLink.Unavailable, userAction(input))
-        assertEquals(target.copy(prompt = "Resume + check"), authorize(authorization + callback))
         val request = BrowserUserActionRequest(inputToken, threadId, "Resume + check")
         assertEquals(request, userAction(input + callback))
     }
@@ -97,14 +83,8 @@ class BrowserConversationLinksTest {
                 "$callback#fragment",
                 "$callback#",
             )) {
-            assertEquals(
-                query,
-                BrowserAuthorizationLink.Unavailable,
-                authorize(authorization + query),
-            )
             assertEquals(query, BrowserUserActionLink.Unavailable, userAction(input + query))
         }
-        assertEquals(BrowserAuthorizationLink.Unavailable, authorize("$authorization#fragment"))
     }
 
     @Test
@@ -123,9 +103,5 @@ class BrowserConversationLinksTest {
                 userAction(input + prefix + invalid),
             )
         }
-        assertEquals(
-            BrowserAuthorizationTarget(authorizationToken, threadId.uppercase(), "${decoded}a"),
-            authorize(authorization + prefix + prompt + "a"),
-        )
     }
 }

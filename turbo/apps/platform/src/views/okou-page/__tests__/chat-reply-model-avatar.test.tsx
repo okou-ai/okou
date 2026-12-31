@@ -142,24 +142,22 @@ async function workRow(timer: string | RegExp) {
   return label.closest<HTMLElement>("[data-chat-run-work]")!;
 }
 
-test("Each reply uses its own model avatar independently of work history", async () => {
+test("Each reply shows its model logo once when it replaces the portrait", async () => {
   await openReplies(
     [{ model: "auto" }, { model: gpt, step: "Reading entries" }],
     true,
   );
   const okou = await replyAvatar("Answer 0");
   expect(okou.querySelector("img")?.src).toContain("/okou-logo-mark-dark-");
+  const avatar = await replyAvatar("Answer 1");
+  expect(avatar.querySelector("img")?.src).toContain("/openai-");
   const gptRow = await workRow("5.6 Luna worked for 2 sec");
-  expect(
-    within(gptRow).getByRole("img", { name: "GPT 5.6 Luna" }),
-  ).toBeInTheDocument();
+  expect(within(gptRow).queryByRole("img")).not.toBeInTheDocument();
   const toggle = await findFastControl("button", "Expand work history", gptRow);
   click(toggle);
   await expect(
     screen.findByText("Reading entries"),
   ).resolves.toBeInTheDocument();
-  const avatar = await replyAvatar("Answer 1");
-  expect(avatar.querySelector("img")?.src).toContain("/openai-");
 });
 
 test("Each timer shows its own model logo and the portrait still opens My Okou", async () => {

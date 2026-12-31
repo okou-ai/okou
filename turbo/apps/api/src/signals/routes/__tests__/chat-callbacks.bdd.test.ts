@@ -3047,9 +3047,6 @@ describe("CHAT-02: completed chat callback chain", () => {
         ["run.completed", null],
       ]);
       expect(
-        channelsPublishedTo(context.mocks, "desktopShellAuthorizationChanged"),
-      ).not.toHaveLength(0);
-      expect(
         generated.title.filter((request) => {
           return request.includes(prompt);
         }),

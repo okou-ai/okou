@@ -1,3 +1,4 @@
+import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { createClerkClient } from "@clerk/backend";
 import {
   derivePlatformServiceOrigin,
@@ -1182,50 +1183,43 @@ async function handleRequest(
   );
 }
 
+const SHARED_PAGE_KEYS = new Map([
+  [
+    "connectors",
+    [
+      "scope",
+      "keywords",
+      "category",
+      "terminal",
+      "desktop",
+      "localAgent",
+      "remoteDevice",
+      "remoteResource",
+    ],
+  ],
+  ["slack", ["w", "u", "c", "t", "prompt"]],
+  ["discord", ["discord", "discord_error", "guild_id"]],
+  ["telegram", ["bot", "tgUser", "ts", "sig", "tgUserName", "tgDisplayName"]],
+  ["github", ["installation", "ghUser", "ghLogin", "ts", "sig"]],
+  ["teams", ["tenantId", "teamsUserId", "teamsAadObjectId", "teamId"]],
+  ["agentphone", ["handle", "agent", "ts", "sig", "channel"]],
+  ["wechat", ["token"]],
+  ["feishu", ["connect", "installationId", "openId", "chatId", "ts", "sig"]],
+  ["lark", ["connect", "installationId", "openId", "chatId", "ts", "sig"]],
+]);
+
 // Check document routes before auth redirects and the SPA fallback. Keep
 // provider returns, encrypted browser input and ordinary settings available.
-function ordinaryChatForm(url) {
-  const id =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-  const payload = url.searchParams.get("payload");
-  if (
-    url.href.length > 8192 ||
-    !id.test(url.pathname.slice("/elicitation/".length)) ||
-    url.searchParams.size !== 2 ||
-    !id.test(url.searchParams.get("threadId") ?? "") ||
-    !payload ||
-    !/^[A-Za-z0-9_-]+$/u.test(payload)
-  )
-    return false;
-  try {
-    const form = JSON.parse(
-      globalThis.atob(payload.replaceAll("-", "+").replaceAll("_", "/")),
-    );
-    const fields = form?.requestedSchema?.properties;
-    const workspace =
-      /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
-    return (
-      form?.v === 1 &&
-      !Object.hasOwn(form, "confirmation") &&
-      fields &&
-      typeof fields === "object" &&
-      Object.keys(fields).length > 0 &&
-      !(
-        workspace.test(form.source) &&
-        ("decision" in fields || "approval_choice" in fields)
-      )
-    );
-  } catch {
-    return false;
-  }
-}
-
 function validActionDocument(url) {
   const path = url.pathname;
-  if (path.startsWith("/elicitation/")) return ordinaryChatForm(url);
+  if (path === "/actions" || path === "/elicitation") return false;
+  if (path.startsWith("/elicitation/")) {
+    return parseElicitationActionUrlParts(url, url.href) !== null;
+  }
   if (path.startsWith("/actions/")) {
     return (
       !url.search &&
+      !url.hash &&
       /^\/actions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
         path,
       )
@@ -1241,20 +1235,30 @@ function validActionDocument(url) {
     return /^\/browser\/actions\/[^/]+$/u.test(path);
   if (path.startsWith("/banking/"))
     return /^\/banking\/connect\/return(?:\/[^/]+)?$/u.test(path);
-  if (path.startsWith("/connectors/")) {
+  if (path.startsWith("/connectors/") && path !== "/connectors/") {
     return /^\/connectors\/(?:oauth\/return|[^/]+\/(?:callback(?:\/[^/]+)?|metadata\.json|redirecting))$/u.test(
       path,
     );
   }
   if (
+    /^\/connectors\/?$/u.test(path) ||
     /^\/(?:github|telegram)\/connect\/?$/u.test(path) ||
     /^\/chats\/[^/]+\/?$/u.test(path) ||
     /^\/settings\/(?:slack|telegram|discord|lark|wechat|whatsapp|feishu|teams|email|agentphone|github)\/?$/u.test(
       path,
     )
   ) {
+    // Only the provider that owns a shared page may supply its linking
+    // parameters. The provider still checks signatures and account identity.
+    const channel =
+      path.split("/")[1] === "settings"
+        ? path.split("/")[2]
+        : path.split("/")[1];
+    const keys = SHARED_PAGE_KEYS.get(channel);
     return Array.from(url.searchParams.keys()).every((key) => {
+      if (url.searchParams.getAll(key).length !== 1) return false;
       return (
+        keys?.includes(key) ||
         /^(?:pnl_|utm_|__clerk)/u.test(key) ||
         [
           "settings",

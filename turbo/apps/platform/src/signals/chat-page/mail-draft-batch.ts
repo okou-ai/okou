@@ -14,7 +14,6 @@ import type {
   StoredMailDraftBatch,
 } from "@okouai/api-contracts/contracts/mail";
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
-import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import { accept } from "../../lib/accept.ts";
@@ -176,8 +175,6 @@ type BatchBulk = ReturnType<typeof createMailBulkSignals<MailDraftBatchRow>>;
 
 export interface MailDraftBatchSignals extends BatchBulk {
   readonly batchId: string;
-  readonly originalUrl: string;
-  readonly href: string;
   readonly threadId: string | undefined;
   /** Pure async read of `GET /api/mail/batches/:batchId`. */
   readonly storedBatch$: Computed<Promise<StoredMailDraftBatch | null>>;
@@ -481,11 +478,8 @@ function createReviewRows(
           continue;
         }
         changed = true;
-        const draftHref = `/mail/drafts/${mailDraftId}`;
         const draft = set(registry.register$, {
           mailDraftId,
-          href: draftHref,
-          originalUrl: new URL(draftHref, window.location.origin).href,
         });
         const { row$, snapshot$, failedRow$ } = createMailDraftBatchRow(
           draft,
@@ -894,9 +888,6 @@ export function createMailDraftBatchSignals(
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
 ): MailDraftBatchSignals {
-  const url = mailDraftBatchRefUrl(window.location.origin, batchId);
-  const originalUrl = url.href;
-  const href = `${url.pathname}${url.search}`;
   const checkpoint = gmailBatchSelection(batchId);
 
   const summary = createBatchSummarySignals(batchId, threadId === undefined);
@@ -947,8 +938,6 @@ export function createMailDraftBatchSignals(
 
   return {
     batchId,
-    originalUrl,
-    href,
     threadId,
     ...summary.card,
     ...review,

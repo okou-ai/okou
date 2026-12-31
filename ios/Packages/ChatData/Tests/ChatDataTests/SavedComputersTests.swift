@@ -18,7 +18,7 @@ final class SavedComputersTests: XCTestCase {
             {"userId":"\(owner)","orgId":"\(workspace)","reset":true,"throughSeq":2,"more":false,
             "upserts":[{"id":"\(id)","displayName":"Studio","osVersion":"macOS 15"}],"deletes":[],
             "live":{"owned":[{"id":"\(id)","connections":[{"id":"\(id)","kind":"desktop"}]}],
-            "shared":[{"id":"\(shared)","displayName":"Team","connections":[],"sharedWithMe":true}]}}
+            "shared":[{"id":"\(shared)","displayName":"Lab","connections":[],"sharedWithMe":true}]}}
             """)
       }
       if request.url?.query?.contains("since=2") == true {
@@ -37,8 +37,8 @@ final class SavedComputersTests: XCTestCase {
           """)
     }
     let first = try await directory.open(api).refreshComputers { _ in }
-    XCTAssertEqual(first?.map(\.displayName), ["Studio", "Team"])
-    XCTAssertEqual(first?.first?.connections.first?.displayName, "Studio")
+    XCTAssertEqual(first?.map(\.displayName), ["Lab", "Studio"])
+    XCTAssertEqual(first?.last?.connections.first?.displayName, "Studio")
     var titles: [[String]] = []
     let removed = try await directory.open(api).refreshComputers {
       titles.append($0.map(\.displayName))

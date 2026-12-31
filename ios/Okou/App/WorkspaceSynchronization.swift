@@ -355,7 +355,6 @@ final class WorkspaceSynchronization {
         if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled,
           let conversation = selectedConversation
         {
-          conversation.permissionActions.resources.invalidate()
           let connectors = conversation.modelSelection?.connectors
           await connectors?.refresh()
           await connectors?.permissions?.refresh()

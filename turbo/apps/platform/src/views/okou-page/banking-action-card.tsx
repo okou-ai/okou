@@ -17,7 +17,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n/index.ts";
-import { useCardReceipt } from "./use-card-receipt.ts";
+import { useCardReceiptLabel } from "./use-card-receipt.ts";
 import {
   ChatActionCard,
   ChatActionCardBody,
@@ -86,10 +86,12 @@ function useBankingCardController(
 ): BankingCardController {
   const viewSignal = useViewSignal();
   const ui = useGet(signals.uiState$);
-  const receipt = useCardReceipt(signals);
   const updateUi = useSet(signals.updateUiState$);
   const [action, runAction] = useLoadableSet(signals.runAction$);
   const [followup, sendFollowup] = useLoadableSet(signals.continue$);
+  const receipt = useCardReceiptLabel(
+    followup.state === "hasData" ? "sent" : null,
+  );
   const busy = action.state === "loading" || followup.state === "loading";
   const activeGrant = status.grant?.status === "active" ? status.grant : null;
   const healthyAccounts =

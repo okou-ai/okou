@@ -1,27 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
-    <string name="chat_remote_approval_failed">Impossibile consentire l’accesso.</string>
-    <string name="chat_remote_allowed">Accesso consentito</string>
-    <string name="chat_remote_mac_access_scope">In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.</string>
-    <string name="chat_remote_approving">Concessione dell’accesso…</string>
-    <string name="chat_remote_service_control">Controlla questo computer</string>
-    <string name="chat_remote_service_exec">Esegui comandi</string>
-    <string name="chat_remote_service_fs">Accedi ai file</string>
-    <string name="chat_remote_service_forward">Inoltra qualsiasi porta TCP raggiungibile</string>
     <string name="chat_remote_service_desktop">Desktop remoto</string>
-    <string name="chat_remote_service_resources">Risorse</string>
-    <string name="chat_remote_fortnight">14 giorni</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d dispositivo</item>
-        <item quantity="many">%1$d dispositivi</item>
-        <item quantity="other">%1$d dispositivi</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d autorizzazione</item>
-        <item quantity="many">%1$d autorizzazioni</item>
-        <item quantity="other">%1$d autorizzazioni</item>
-    </plurals>
     <string name="computers_filter">Filtra computer</string>
     <string name="computers_scope_mine">I miei computer</string>
     <string name="computers_connect">Collega</string>
@@ -177,7 +156,4 @@
     <string name="computers_help_no_sessions">Desktop e terminale non sono disponibili su questo computer.</string>
     <string name="computer_viewer_desktop">Desktop</string>
     <string name="computer_viewer_zoom">Ingrandisci</string>
-    <string name="chat_remote_device">Dispositivo</string>
-    <string name="chat_remote_scope">Ambito di accesso</string>
-    <string name="chat_remote_all_chats">Consenti l’accesso in tutte le tue chat.</string>
 </resources>

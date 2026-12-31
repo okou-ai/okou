@@ -55,7 +55,7 @@ import {
 import { checkReverification$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
 import { createChatAction$ } from "./chat-actions";
-import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
+
 import { decisionWrite$, type ActionRow } from "./chat-action-continuation";
 import { nowDate } from "../../lib/time";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
@@ -279,35 +279,14 @@ const loadToolForm$ = command(
   },
 );
 
-// The answer and the Chat event are separate writes. Recover only the same
-// callback for the owner, never a new answer token or the provider response.
-function toolCallback(
-  state: PendingToolCall,
-  requestId: string,
-  answer: McpElicitationResult,
-) {
-  const declined = refused(answer);
-  const message = toolCallbackMessage(state, requestId, declined);
-  return { message, refused: declined };
-}
-
 const unavailable = notFound("Confirmation is no longer available");
 export const readToolForm$ = command(
   async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
     const form = await set(loadToolForm$, owner, requestId, signal);
-    if (!form) {
+    if (!form || form.kind === "tool-answered") {
       return unavailable;
     }
     const payload = confirmationPayload(form.state);
-    if (form.kind === "tool-answered") {
-      return {
-        status: 200 as const,
-        body: {
-          payload,
-          callback: toolCallback(form.state, requestId, form.answer),
-        },
-      };
-    }
     return {
       status: 200 as const,
       body: {
@@ -349,7 +328,7 @@ const validateToolAnswer$ = command(
         body.answer.content,
       );
       if (!result.valid) {
-        return badRequestMessage("Invalid confirmation answer");
+        return conflict("Invalid confirmation answer");
       }
       answer = { action: "accept", content: result.content };
     } else {
@@ -367,7 +346,7 @@ export const answerToolForm$ = command(
     owner: Owner,
     body: ToolAnswer,
     signal: AbortSignal,
-    action?: ActionRow,
+    action: ActionRow,
   ) => {
     const pending = await set(loadToolForm$, owner, body.requestId, signal);
     if (pending?.kind !== "tool-pending" || pending.token !== body.token) {
@@ -389,26 +368,24 @@ export const answerToolForm$ = command(
     if (encryptedInvocation === null) {
       return formTooLarge;
     }
-    const receipt = toolCallback(state, body.requestId, answer);
-    const write = action
-      ? await set(
-          decisionWrite$,
-          { ...action, resumePrompt: receipt.message },
-          { choice: receipt.refused ? "deny" : "approve" },
-          signal,
-        )
-      : undefined;
+    const declined = refused(answer);
+    const write = await set(
+      decisionWrite$,
+      {
+        ...action,
+        resumePrompt: toolCallbackMessage(state, body.requestId, declined),
+      },
+      { choice: declined ? "deny" : "approve" },
+      signal,
+    );
     signal.throwIfAborted();
-    if (action && !write) {
+    if (!write) {
       return unavailable;
     }
     // Only the first submission can replace the pending ciphertext we read.
     const answerable = and(
       formOwner(owner, body.requestId),
       eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
-      action
-        ? undefined
-        : sql`NOT EXISTS (SELECT 1 FROM ${chatActionRequests} WHERE action_type='mcp.elicitation' AND chat_thread_id=${owner.chatThreadId} AND arguments->>'elicitationId'=${body.requestId} AND arguments->'payload'->>'confirmation'='member')`,
     );
     const db = set(writeDb$);
     if (state.prompt.kind === "okou" && answer.action === "accept") {
@@ -446,18 +423,12 @@ export const answerToolForm$ = command(
       }
       await set(publishConnectorPermissionChanges$, grantOwner, signal);
     } else {
-      const [saved] = write
-        ? parseRawRows(
-            idRowSchema,
-            await db.execute(sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${forms} WHERE ${answerable})`)}),
+      const [saved] = parseRawRows(
+        idRowSchema,
+        await db.execute(sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${forms} WHERE ${answerable})`)}),
       answered AS (UPDATE ${forms} SET encrypted_invocation=${encryptedInvocation} WHERE ${answerable} AND EXISTS (SELECT 1 FROM claimed) RETURNING id)
       ${write.continuation} SELECT id FROM answered`),
-          )
-        : await db
-            .update(forms)
-            .set({ encryptedInvocation })
-            .where(answerable)
-            .returning({ id: forms.id });
+      );
       signal.throwIfAborted();
       if (!saved) {
         return conflict("Confirmation was already answered");
@@ -465,7 +436,7 @@ export const answerToolForm$ = command(
     }
     return {
       status: 200 as const,
-      body: toolCallback(state, body.requestId, answer),
+      body: {},
     };
   },
 );

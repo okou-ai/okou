@@ -1,9 +1,9 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -76,8 +76,8 @@ function mockLaunchProject(folder?: { connectionId: string; path: string }) {
 
 const connectionId = "11111111-1111-4111-8111-111111111111";
 function mockLocalProject() {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: connectionId,
@@ -94,7 +94,7 @@ function mockLocalProject() {
           ],
         },
       ],
-    });
+    };
   });
   mockLaunchProject({
     connectionId,

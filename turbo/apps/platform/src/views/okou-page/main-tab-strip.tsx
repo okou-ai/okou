@@ -79,7 +79,7 @@ interface TabProps<T> {
   readonly activeId: string;
   readonly label: string;
   readonly activate: (tab: T) => void;
-  readonly close: (id: string, neighbor: T) => void;
+  readonly close: (id: string) => void;
   readonly renderName: (tab: T) => ReactNode;
   readonly move: (from: string, to: string) => void;
   readonly activeTitle?: ReactNode;
@@ -123,8 +123,7 @@ export function MainTabStrip<
               aria-label={label}
               className="h-11 w-max justify-start"
             >
-              {tabs.map((tab, index) => {
-                const neighbor = tabs[index + 1] ?? tabs[index - 1];
+              {tabs.map((tab) => {
                 const selected = tab.id === activeId;
                 return (
                   <div
@@ -134,7 +133,7 @@ export function MainTabStrip<
                     {...dragHandlers(tab.id, move)}
                     onAuxClick={(event) => {
                       if (event.button === 1) {
-                        close(tab.id, neighbor);
+                        close(tab.id);
                       }
                     }}
                   >
@@ -151,7 +150,7 @@ export function MainTabStrip<
                         if (event.key === "Delete") {
                           event.preventDefault();
                           focusAfterTabClose(tab.id, event.currentTarget);
-                          close(tab.id, neighbor);
+                          close(tab.id);
                         }
                       }}
                     >
@@ -169,7 +168,7 @@ export function MainTabStrip<
                       selected={selected}
                       onClose={(trigger) => {
                         focusAfterTabClose(tab.id, trigger);
-                        close(tab.id, neighbor);
+                        close(tab.id);
                       }}
                     />
                   </div>

@@ -394,11 +394,8 @@ const registerBatchDrafts$ = command(
   ) => {
     // A selection from the thread-wide list can include drafts with no mounted card.
     const drafts = mails.map(({ mailDraftId }) => {
-      const href = `/mail/drafts/${mailDraftId}`;
       return set(registry.register$, {
         mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
       });
     });
     set(registry.subscribe$, ownerSignal);

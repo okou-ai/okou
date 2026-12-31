@@ -741,8 +741,6 @@ private fun MessageBody(
                 beforeParsedLayout,
                 readOnlyOptions = optionsText,
                 externalActions = externalActions,
-                isOutputReply = message.isOutputReply(),
-                hasSourceSeqId = message.sourceSeqId != null,
             )
         else null to true
     if (followsCard) {

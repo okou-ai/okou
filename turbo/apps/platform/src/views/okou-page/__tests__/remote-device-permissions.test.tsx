@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import {
   computerUseHostsContract,
@@ -36,8 +37,8 @@ test("an updated device name does not discard a newer inline edit", async () => 
     accessExpiresAt: null,
     connections: [],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   await setupPage({
     context,
@@ -72,8 +73,8 @@ test("renames a device inline in device details and retains the draft after a fa
     accessExpiresAt: null,
     connections: [],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   const rejectFirstSave = createDeferredPromise<void>(context.signal);
   let attempts = 0;
@@ -145,8 +146,8 @@ test("deletes a device from the detail footer only after confirming", async () =
       ],
     },
   ];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   const deleted: string[] = [];
   context.mocks.api(remoteDevicesContract.delete, ({ params, respond }) => {
@@ -208,8 +209,8 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     connections: [],
   };
   const policies: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   context.mocks.api(
     remoteDevicesContract.setAccess,
@@ -274,8 +275,8 @@ test("a device row lets the owner grant and revoke access from the same menu", a
     accessExpiresAt: null as string | null,
     connections: [],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   context.mocks.api(remoteDevicesContract.setAccess, ({ body, respond }) => {
     device = {
@@ -308,8 +309,8 @@ test("Remote access shows the paired computer's online status independently of i
   const id = "d0000000-0000-4000-8000-000000000002";
   const displayName = "Build Mac";
   const lastSeenAt = new Date(now()).toISOString();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -326,7 +327,7 @@ test("Remote access shows the paired computer's online status independently of i
           ],
         },
       ],
-    });
+    };
   });
   const host = computerUseHostSchema.parse({
     id,
@@ -361,8 +362,8 @@ test("one computer's unavailable presence leaves other computers' presence visib
     { id: "d0000000-0000-4000-8000-000000000012", displayName: "Studio Mac" },
   ];
   const [reachable] = computers;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: computers.map((computer) => {
         return {
           ...computer,
@@ -377,7 +378,7 @@ test("one computer's unavailable presence leaves other computers' presence visib
           ],
         };
       }),
-    });
+    };
   });
   context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
     if (params.hostId !== reachable?.id) {
@@ -429,8 +430,8 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
       },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: paired ? [device] : [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: paired ? [device] : [] };
   });
 
   await setupPage({ context, path: "/connectors?scope=remote-control" });
@@ -454,8 +455,8 @@ test.each([
   "device row exposes supported links and its menu restores focus (desktop=$desktop, terminal=$terminal)",
   async ({ desktop, terminal, links }) => {
     const user = userEvent.setup();
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id: deviceId,
@@ -477,7 +478,7 @@ test.each([
             ],
           },
         ],
-      });
+      };
     });
     await setupPage({ context, path: "/connectors?scope=remote-control" });
     const trigger = await screen.findByLabelText("More options for Build Mac");
@@ -544,8 +545,8 @@ test("a computer row opens permissions directly and changes Control without gran
       { service: "desktop", action: "deny", expiresAt: null },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   const changes: unknown[] = [];
   context.mocks.api(
@@ -599,8 +600,8 @@ test("updates the available Mac permission durations and blocks Control", async 
   let accessDurations = ["1h", "24h", "7d", "14d"];
   const user = userEvent.setup();
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -624,7 +625,7 @@ test("updates the available Mac permission durations and blocks Control", async 
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -666,8 +667,8 @@ test("updates the available Mac permission durations and blocks Control", async 
 test("an always-allowed Mac can stop TCP forwarding from its permissions menu", async () => {
   const user = userEvent.setup();
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -695,7 +696,7 @@ test("an always-allowed Mac can stop TCP forwarding from its permissions menu", 
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -734,8 +735,8 @@ test("the owner can select a workspace member without granting any service", asy
       },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   const date = new Date(now()).toISOString();
   context.mocks.api(orgMembersContract.members, ({ respond }) => {
@@ -785,8 +786,8 @@ test("the owner can select a workspace member without granting any service", asy
 
 async function setupSharedMachine(terminal: boolean, desktop = false) {
   const user = userEvent.setup();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -809,7 +810,7 @@ async function setupSharedMachine(terminal: boolean, desktop = false) {
           ],
         },
       ],
-    });
+    };
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("tab", /Shared with me/));

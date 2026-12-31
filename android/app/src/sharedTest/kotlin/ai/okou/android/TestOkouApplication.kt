@@ -392,11 +392,8 @@ open class TestOkouApplication : OkouApplication() {
             override val connectors = connectorService
             override val conversationActions = fixture?.conversationActions
             override val mailDrafts = fixture?.mailDrafts
-            override val browserAuthorizations = fixture?.browserAuthorizations
             override val browserSessions = fixture?.browserSessions
             override val browserUserActions = fixture?.browserUserActions
-            override val memberConfirmations = fixture?.memberConfirmations
-            override val remoteDevices = fixture?.remoteDevices
             override val remoteDeviceDirectory = remoteDeviceDirectoryService
             override val chromeProfileDiscovery = fixture?.chromeProfileDiscovery
 

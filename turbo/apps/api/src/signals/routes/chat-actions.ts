@@ -15,7 +15,10 @@ import {
 } from "@okouai/db/schema/banking";
 import { bankingConnectionCondition } from "../services/banking-connect-read.service";
 import { bankingEnabled$ } from "./banking";
-import { answerToolForm$ } from "../services/connector-tool-form.service";
+import {
+  answerToolForm$,
+  readToolForm$,
+} from "../services/connector-tool-form.service";
 import {
   validateElicitationContent,
   formatElicitationIntentMessage,
@@ -88,6 +91,32 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   return result ? { status: 200 as const, body: result.view } : missing;
 });
+
+const readToolConfirmation$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const { actionId } = get(
+      pathParamsOf(chatActionsContract.toolConfirmation),
+    );
+    const owner = get(organizationAuthContext$);
+    const action = await set(loadChatAction$, owner, actionId, signal);
+    signal.throwIfAborted();
+    if (
+      !action?.row.chatThreadId ||
+      action.view.status !== "pending" ||
+      action.view.request.actionType !== "mcp.elicitation" ||
+      !("confirmation" in action.view.request.arguments.payload)
+    ) {
+      return missing;
+    }
+    return set(
+      readToolForm$,
+      { ...owner, chatThreadId: action.row.chatThreadId },
+      action.view.request.arguments.elicitationId,
+      signal,
+    );
+  },
+);
 
 function validChoice(view: ChatActionView, decision: ChatActionDecision) {
   const option = view.dialog.actions.find((item) => {
@@ -353,7 +382,6 @@ const respondAction$ = command(
           chatThreadId: row.chatThreadId,
         },
         {
-          threadId: row.chatThreadId,
           requestId: elicitationId,
           grant: payload.grant,
           token,
@@ -363,7 +391,7 @@ const respondAction$ = command(
         row,
       );
       signal.throwIfAborted();
-      if (result.status === 403) {
+      if (result.status === 403 || result.status === 400) {
         return result;
       }
       return result.status === 200;
@@ -468,6 +496,10 @@ export const chatActionsRoutes: readonly RouteEntry[] = [
       },
       create$,
     ),
+  },
+  {
+    route: chatActionsContract.toolConfirmation,
+    handler: authRoute(ownerAuth, readToolConfirmation$),
   },
   { route: chatActionsContract.get, handler: authRoute(ownerAuth, read$) },
   { route: chatActionsContract.decide, handler: authRoute(ownerAuth, decide$) },

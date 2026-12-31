@@ -28,6 +28,7 @@ import {
   linkWalletConnections,
   linkWalletSpends,
 } from "@okouai/db/schema/link-wallet";
+import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/schema/chat-thread";
 import { now, nowDate } from "../../lib/time";
@@ -44,6 +45,27 @@ import { walletApprovalPrompt } from "./link-wallet-continuation.service";
 const L = logger("LinkApproval");
 const FINAL_CHECK_GRACE_MS = 120_000;
 
+// A purchase and its ledger survive the cutover. Only an issued Action
+// can start or recover an automatic continuation in the original thread.
+function pendingWalletAction() {
+  return exists(
+    new QueryBuilder()
+      .select({ id: actions.id })
+      .from(actions)
+      .where(
+        and(
+          eq(actions.id, linkWalletSpends.id),
+          eq(actions.orgId, linkWalletSpends.orgId),
+          eq(actions.userId, linkWalletSpends.userId),
+          eq(actions.chatThreadId, linkWalletSpends.approvalThreadId),
+          eq(actions.schemaVersion, 1),
+          eq(actions.actionType, "wallet.approval"),
+          isNull(actions.outcome),
+        ),
+      ),
+  );
+}
+
 const approvalToObserve$ = command(
   async ({ get }, spendId: string, signal: AbortSignal) => {
     if (!isLinkApprovalConfigured()) {
@@ -58,6 +80,7 @@ const approvalToObserve$ = command(
         and(
           eq(linkWalletSpends.id, spendId),
           isNotNull(linkWalletSpends.approvalThreadId),
+          pendingWalletAction(),
           isNotNull(linkWalletSpends.approvalRunId),
           gte(
             linkWalletSpends.expiresAt,
@@ -291,6 +314,7 @@ export const recoverLinkApprovalWorkflows$ = command(
         .where(
           and(
             isNotNull(linkWalletSpends.approvalThreadId),
+            pendingWalletAction(),
             gt(
               linkWalletSpends.expiresAt,
               new Date(nowDate().getTime() - FINAL_CHECK_GRACE_MS),

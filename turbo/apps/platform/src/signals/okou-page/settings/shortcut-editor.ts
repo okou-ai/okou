@@ -51,7 +51,7 @@ export const saveShortcut$ = command(
     const overrides: ShortcutOverrides = {};
     if (change !== "reset") {
       Object.assign(overrides, get(shortcutOverrides$));
-      if (change.binding === installedShortcutDefaults[change.action]) {
+      if ((change.binding ?? "") === installedShortcutDefaults[change.action]) {
         delete overrides[change.action];
       } else {
         overrides[change.action] = change.binding;

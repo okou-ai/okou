@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { changeThreadActivity } from "../../../mocks/mock-helpers.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
@@ -5,7 +6,6 @@ import {
   customConnector,
   mockSavedConnectorAccounts,
 } from "./connector-page-test-helpers.ts";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId as computer,
@@ -1533,8 +1533,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [computer, crypto.randomUUID()].map((id) => {
         const displayName = id === computer ? "Build Mac" : "Other Mac";
         return {
@@ -1565,7 +1565,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
           ],
         };
       }),
-    });
+    };
   });
   const service = createChatRunFixtures(context).installRunChat({
     chatEvents: [
@@ -1677,8 +1677,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
 test("side chat activity distinguishes an offline computer from a shared device and opens the shared dashboard", async () => {
   const run = crypto.randomUUID();
   const shared = crypto.randomUUID();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [computer, shared].map((id) => {
         const displayName = id === computer ? "Build Mac" : "Studio Mac";
         return {
@@ -1699,7 +1699,7 @@ test("side chat activity distinguishes an offline computer from a shared device 
           ],
         };
       }),
-    });
+    };
   });
   mockLiveDiagnostics(run, {
     panel: { connectors: [], connections: [computer, shared] },

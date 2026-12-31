@@ -59,7 +59,6 @@ import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.chat.rememberWorkspaceComposerDestination
 import ai.okou.android.chat.rememberWorkspaceComposerModelControls
-import ai.okou.android.chat.rememberWorkspaceExternalActions
 import ai.okou.android.chat.toConversationPresentation
 import ai.okou.android.chat.toModelLabelMap
 import ai.okou.android.chat.workspaceConversationUsageRows
@@ -1308,11 +1307,7 @@ private fun WorkspaceConversationTranscriptHost(
                 val modelOptions =
                     models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options
                 val modelLabels = remember(modelOptions) { modelOptions.toModelLabelMap() }
-                val externalActions =
-                    rememberWorkspaceExternalActions(
-                        remoteAccessVerified = frame.workspaceReady,
-                        allowTriggers = hasComposer && confirmedTarget != null,
-                    )
+                val externalActions = remember { WorkspaceExternalActions() }
                 val externalLinks =
                     rememberConversationLinkHost(
                         threadId = threadId,

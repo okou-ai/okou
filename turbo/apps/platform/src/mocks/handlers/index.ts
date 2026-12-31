@@ -101,7 +101,6 @@ import {
   apiUserTemplatesHandlers,
   resetMockUserTemplates,
 } from "./api-user-templates.ts";
-import { apiWalletHandlers } from "./api-wallet.ts";
 import { apiWebFilesHandlers } from "./api-web-files.ts";
 import { apiWorkflowsHandlers, resetMockWorkflows } from "./api-workflows.ts";
 import { chatThreadEmojiHandlers } from "./chat-thread-emoji.ts";
@@ -168,7 +167,6 @@ export const handlers = [
       },
     });
   }),
-  ...apiWalletHandlers,
   ...apiWebFilesHandlers,
 ];
 

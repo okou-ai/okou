@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.13.0](https://github.com/okou-ai/okou/compare/app-v1.12.1...app-v1.13.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
+
+### Bug Fixes
+
+* **desktop:** close the active main tab with command-w ([#61760](https://github.com/okou-ai/okou/issues/61760)) ([8b6c3d5](https://github.com/okou-ai/okou/commit/8b6c3d55f8dc52005d1cc393afd3011a0e8afbc4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1077.0
+    * @okouai/ui bumped to 1.40.14
+
 ## [1.12.1](https://github.com/okou-ai/okou/compare/app-v1.12.0...app-v1.12.1) (2026-12-31)
 
 

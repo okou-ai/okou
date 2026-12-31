@@ -1,4 +1,7 @@
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { toolConfirmation } from "./helpers/tool-confirmation";
+import { v5 as uuidv5 } from "uuid";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -795,13 +798,6 @@ describe("chat event snapshots", () => {
     owner: ApiTestUser,
     compact: () => Promise<unknown>,
   ) {
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      {
-        remoteDeviceLocalSync: true,
-      },
-    );
     const devices = createComputerUseBddApi(context);
     const client = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDeviceSyncContract,
@@ -2962,19 +2958,21 @@ describe("Connector tool catalog promotion", () => {
       threadId: reviewed.threadId,
       requestId: secondCall.body.requestId,
     };
-    const form = await accept(api.toolForm({ headers, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Missing pending Gmail grant");
-    }
+    const form = await accept(
+      toolConfirmation(context, headers, query.requestId),
+      [200],
+    );
     setup.restoreBaseline();
     expect((await setup.sync()).body.outcome).toBe("accepted");
     await accept(
-      api.answerToolForm({
+      setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      ).decide({
         headers,
+        params: { actionId: uuidv5("mcp.elicitation", query.requestId) },
         body: {
-          ...query,
+          choice: "respond",
           token: form.body.token,
-          grant: form.body.payload.grant,
           answer: { action: "accept", content: { duration: "1h" } },
         },
       }),
