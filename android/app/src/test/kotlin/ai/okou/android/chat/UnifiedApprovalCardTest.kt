@@ -239,10 +239,10 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             open(transport)
             server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             assertTrue(opened.isEmpty())
-            compose.onNodeWithText("Review").performClick()
+            compose.onApprovalText("Review").assertIsEnabled().performClick()
             text("Only this account").assertIsDisplayed()
             desc("Close").performClick()
-            waitGone(hasText("Review"))
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
             compose.runOnIdle {
                 assertEquals(listOf(BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$id"), opened)
             }
@@ -253,9 +253,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     fun reviewIsDisabledWithoutAWebDestination() = withMockApiTransport { server, transport ->
         server.enqueueJson(view("gmail.trigger", "[]"))
         open(transport, links.copy(canOpenNonMail = false))
-        text("Review").assertIsNotEnabled()
+        compose.onApprovalText("Review").assertIsNotEnabled()
         desc("Close").performClick()
-        waitGone(hasText("Review"))
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
         assertEquals(1, server.requestCount)
     }
 
@@ -264,17 +264,17 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view("gmail.trigger", "[]"))
             open(transport)
-            val review = text("Review").clickAction()
+            val review = compose.onApprovalText("Review").clickAction()
             compose.runOnIdle {
                 activeThread = "another-chat"
                 assertTrue(review())
                 activeThread = thread
             }
-            clickBeforeNextFrame(desc("Close"), text("Review"))
-            waitGone(hasText("Review"))
+            clickBeforeNextFrame(desc("Close"), compose.onApprovalText("Review"))
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
             assertTrue(opened.isEmpty())
-            tag("chat-action-card").performClick()
-            awaitLabel("Review").performClick()
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Review").performClick()
             assertEquals(listOf(BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$id"), opened)
             assertEquals(1, server.requestCount)
         }

@@ -22,7 +22,6 @@ import ai.okou.android.connectors.ConnectorVisualMark
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
-import ai.okou.android.designsystem.components.content.OkouApprovalSheet
 import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
 import ai.okou.android.designsystem.components.content.OkouApprovalTone
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -302,10 +301,9 @@ private fun ApprovalCardContent(
             }
         }
     }
-    OkouApprovalSheet(
+    ConversationApprovalSheet(
         title = stringResource(R.string.chat_approval_title),
-        closeLabel = stringResource(UiR.string.updates_close),
-        onDismissRequest = { open = false },
+        onDismiss = { open = false },
         dismissible = !busy,
         feedback = reviewHost?.feedback?.takeIf { reviewHost.activeSheet === sheet },
         footer =
@@ -674,7 +672,7 @@ internal fun ApprovalSummary(
         contentModifier = Modifier.testTag("chat-action-card").focusRequester(focus),
         onOpen =
             if (enabled) {
-                { links?.open(link, focusKey) }
+                { links.open(link, focusKey) }
             } else null,
     ) {
         Text(

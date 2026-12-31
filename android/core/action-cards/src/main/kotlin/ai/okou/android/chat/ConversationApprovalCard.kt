@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.core.actioncards.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
@@ -111,6 +112,7 @@ fun ConversationApprovalSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    feedback: SettingsSheetFeedback? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -120,6 +122,7 @@ fun ConversationApprovalSheet(
         onDismissRequest = onDismiss,
         modifier = modifier.testTag(ConversationApprovalSheetTag),
         dismissible = dismissible,
+        feedback = feedback,
         footer = footer,
         content = content,
     )
