@@ -11,6 +11,37 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.138.0](https://github.com/okou-ai/okou/compare/api-v3.137.0...api-v3.138.0) (2026-12-31)
+
+
+### Features
+
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+* steer active runs to wrap up on low subscription quota ([#61669](https://github.com/okou-ai/okou/issues/61669)) ([b19d54b](https://github.com/okou-ai/okou/commit/b19d54b051bee9051844f384345a83839a64a4c5))
+
+
+### Bug Fixes
+
+* **api:** avoid duplicate warnings for rejected fal callbacks ([#61647](https://github.com/okou-ai/okou/issues/61647)) ([c985877](https://github.com/okou-ai/okou/commit/c9858774059895e43bb96cd5d50861edfe9b4e1d))
+* **api:** distinguish interrupted browser window checks on lease and reuse ([#61652](https://github.com/okou-ai/okou/issues/61652)) ([68577a3](https://github.com/okou-ai/okou/commit/68577a39a5fe0a94f2cccfd3a66cce4ee3322863))
+* **api:** preserve push registrations on ambiguous fcm errors and quiet token expiry ([#61640](https://github.com/okou-ai/okou/issues/61640)) ([cfb7a60](https://github.com/okou-ai/okou/commit/cfb7a605ed8b1fc914d8431b57a4018c02a26edb))
+
+
+### Refactoring
+
+* unify the google rollout for gmail, drive and slides ([#61150](https://github.com/okou-ai/okou/issues/61150)) ([9eb6acb](https://github.com/okou-ai/okou/commit/9eb6acbb4c9427d21adfff0459774e1763c38a42))
+* use the personal artifact directory on all clients ([#61629](https://github.com/okou-ai/okou/issues/61629)) ([9d49d67](https://github.com/okou-ai/okou/commit/9d49d67de77a5aa1ce5fc9dc359b849b55c46572))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.0
+    * @okouai/core bumped to 8.1073.0
+    * @okouai/db bumped to 3.64.0
+    * @okouai/pi-agent-runtime bumped to 1.59.115
+
 ## [3.137.0](https://github.com/okou-ai/okou/compare/api-v3.136.2...api-v3.137.0) (2026-12-31)
 
 

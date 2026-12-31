@@ -15,6 +15,8 @@ type GlobalShortcutCallback = (e: KeyboardEvent) => void | Promise<void>;
 
 interface GlobalShortcutBinding {
   readonly allowInEditableTarget?: boolean;
+  /** A shortcut owned by a dialog still yields to any other open dialog. */
+  readonly allowedDialog?: string;
   readonly shouldHandle?: (e: KeyboardEvent) => boolean;
   readonly run: GlobalShortcutCallback;
 }
@@ -70,8 +72,7 @@ export function setupGlobalShortcut<T extends GlobalShortcutBindings>(
           node instanceof HTMLElement &&
           node.dataset.browserSessionCdpViewer !== undefined
         );
-      }) ||
-      hasOpenDialog(doc)
+      })
     ) {
       return;
     }
@@ -79,6 +80,9 @@ export function setupGlobalShortcut<T extends GlobalShortcutBindings>(
     for (const binding of entries) {
       const shortcut = shortcutBinding(binding.action, shortcuts);
       if (shortcut && matchShortcut(shortcut, e)) {
+        if (hasOpenDialog(doc, binding.allowedDialog)) {
+          return;
+        }
         if (binding.shouldHandle?.(e) === false) {
           continue;
         }

@@ -91,6 +91,13 @@ data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
 data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
 
+data class ArtifactMentionContext(
+    val visibleThreads: Map<String, String?>,
+    val ranked: Boolean = false,
+    val threadId: String? = null,
+    val projectThreads: Set<String> = emptySet(),
+)
+
 class ArtifactThumbnailRead(
     val originalVersion: String?,
     val image: ArtifactContent.Image? = null,
@@ -355,11 +362,13 @@ class ArtifactService(
     suspend fun mentionCandidates(
         keyword: String,
         localOnly: Boolean = false,
-        visibleThreads: () -> Map<String, String?>,
+        context: () -> ArtifactMentionContext,
     ): List<ArtifactMentionItem> {
         val directory = if (localOnly) directorySource.current else directorySource.read()
         if (directory == null) return emptyList()
-        return withContext(Dispatchers.Default) { directory.mentions(keyword, visibleThreads()) }
+        return withContext(Dispatchers.Default) {
+            directory.mentions(keyword, context())
+        }
     }
 
     private val directorySource = ArtifactDirectorySource()

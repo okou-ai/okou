@@ -2353,6 +2353,31 @@ describe("Native Computer Use session authentication", () => {
       [204],
     );
     const personal = await api.startComputerUseHost(recipient);
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...recipient, orgId: owner.orgId },
+      {
+        remoteDeviceLocalSync: true,
+      },
+    );
+    signInDesktop(recipient);
+    const sync = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDeviceSyncContract,
+    );
+    const before = await accept(
+      sync.read({
+        headers: sessionHeaders,
+        query: { live: "1" },
+      }),
+      [200],
+    );
+    expect(before.body).toMatchObject({
+      upserts: [{ id: personal.hostId }],
+      live: {
+        owned: [{ id: personal.hostId }],
+        shared: [{ id: deviceId, sharedWithMe: true }],
+      },
+    });
     const desktop = await api.startComputerUseHost(owner);
     signInDesktop(owner);
     await accept(
@@ -2369,6 +2394,21 @@ describe("Native Computer Use session authentication", () => {
     expect((await readListedHost(api, recipient, personal.hostId)).id).toBe(
       personal.hostId,
     );
+    signInDesktop(recipient);
+    const after = await accept(
+      sync.read({
+        headers: sessionHeaders,
+        query: { live: "1", since: before.body.throughSeq },
+      }),
+      [200],
+    );
+    expect(after.body).toMatchObject({
+      throughSeq: before.body.throughSeq,
+      reset: false,
+      upserts: [],
+      deletes: [],
+      live: { owned: [{ id: personal.hostId }], shared: [] },
+    });
   });
 
   it("records the kind of each host in a member's audit history", async () => {

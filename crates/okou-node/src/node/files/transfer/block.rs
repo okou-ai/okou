@@ -13,29 +13,66 @@ pub(super) fn packed(size: u64) -> bool {
 }
 
 // Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
-// past MAX_BYTES when consecutive blocks creep closer to the 8 MiB ceiling.
+// past `cap_limit` when consecutive blocks creep closer to the protocol ceiling.
 pub(super) fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
+    ensure_scratch_len_capped(buf, len, MAX_BYTES as usize);
+}
+
+pub(super) fn ensure_scratch_len_capped(buf: &mut Vec<u8>, len: usize, cap_limit: usize) {
     if buf.len() >= len {
         return;
     }
     if buf.capacity() < len {
-        let cap = buf
-            .capacity()
-            .saturating_mul(2)
-            .min(MAX_BYTES as usize)
-            .max(len);
+        let cap = buf.capacity().saturating_mul(2).min(cap_limit).max(len);
         *buf = Vec::new();
         buf.reserve_exact(cap);
     }
     buf.resize(len, 0);
 }
 
-pub(super) fn compress(
+// Reserve spare capacity for appending bytes without Vec's default doubling
+// overshooting `cap_limit` (e.g., turning an 8 MiB batch into a 16 MiB buffer).
+pub(super) fn reserve_bounded(buf: &mut Vec<u8>, additional: usize, cap_limit: usize) {
+    let needed = buf.len().saturating_add(additional);
+    if buf.capacity() >= needed {
+        return;
+    }
+    let cap = buf.capacity().saturating_mul(2).min(cap_limit).max(needed);
+    buf.reserve_exact(cap - buf.len());
+}
+
+pub(super) fn compress_to_scratch(
     compressor: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
+    scratch: &mut Vec<u8>,
+) -> io::Result<Option<usize>> {
+    let bound = zstd::compress_bound(data.len());
+    scratch.clear();
+    if scratch.capacity() < bound {
+        let cap = scratch
+            .capacity()
+            .saturating_mul(2)
+            .min(zstd::compress_bound(super::delta::MAX_PACKED_REUSE_RAW))
+            .max(bound);
+        *scratch = Vec::new();
+        scratch.reserve_exact(cap);
+    }
+    let written = compressor.compress_to_buffer(data, scratch)?;
+    Ok((written < data.len()).then_some(written))
+}
+
+pub(super) fn compress_into(
+    compressor: &mut zstd::bulk::Compressor<'_>,
+    data: &[u8],
+    scratch: &mut Vec<u8>,
 ) -> io::Result<Option<Vec<u8>>> {
-    let encoded = compressor.compress(data)?;
-    Ok((encoded.len() < data.len()).then_some(encoded))
+    let Some(written) = compress_to_scratch(compressor, data, scratch)? else {
+        return Ok(None);
+    };
+    let encoded = scratch
+        .get(..written)
+        .ok_or_else(|| io::Error::other("Compressed transfer block buffer unavailable"))?;
+    Ok(Some(encoded.to_vec()))
 }
 
 #[derive(Default)]
@@ -45,6 +82,39 @@ pub(super) struct Decoder {
 }
 
 impl Decoder {
+    pub(super) async fn read_wire(
+        &mut self,
+        io: &mut (impl AsyncRead + Unpin),
+        wire_len: usize,
+        cap_limit: usize,
+    ) -> files::Result<()> {
+        ensure_scratch_len_capped(&mut self.wire, wire_len, cap_limit);
+        let Some(buf) = self.wire.get_mut(..wire_len) else {
+            return Err(io::Error::other("Wire transfer block buffer unavailable").into());
+        };
+        io.read_exact(buf).await?;
+        Ok(())
+    }
+
+    pub(super) fn wire_slice(&self, wire_len: usize) -> Option<&[u8]> {
+        self.wire.get(..wire_len)
+    }
+
+    pub(super) fn decompress_wire(
+        &mut self,
+        wire_len: usize,
+        raw_len: usize,
+    ) -> io::Result<Vec<u8>> {
+        let Some(wire) = self.wire.get(..wire_len) else {
+            return Err(io::Error::other("Wire transfer block buffer unavailable"));
+        };
+        let decompressor = match &mut self.decompressor {
+            Some(decompressor) => decompressor,
+            None => self.decompressor.insert(zstd::bulk::Decompressor::new()?),
+        };
+        decompressor.decompress(wire, raw_len)
+    }
+
     pub(super) async fn read(
         &mut self,
         io: &mut (impl AsyncRead + Unpin),
@@ -64,22 +134,9 @@ impl Decoder {
             return Ok((wire.into(), size as u64));
         }
         let mut scratch = std::mem::take(self);
-        ensure_scratch_len(&mut scratch.wire, size);
-        let Some(buf) = scratch.wire.get_mut(..size) else {
-            return Err(io::Error::other("Wire transfer block buffer unavailable").into());
-        };
-        io.read_exact(buf).await?;
+        scratch.read_wire(io, size, MAX_BYTES as usize).await?;
         let (bytes, scratch) = tokio::task::spawn_blocking(move || {
-            let decompressor = match &mut scratch.decompressor {
-                Some(decompressor) => decompressor,
-                None => scratch
-                    .decompressor
-                    .insert(zstd::bulk::Decompressor::new()?),
-            };
-            let Some(wire) = scratch.wire.get(..size) else {
-                return Err(io::Error::other("Wire transfer block buffer unavailable"));
-            };
-            let bytes = decompressor.decompress(wire, expected)?;
+            let bytes = scratch.decompress_wire(size, expected)?;
             Ok::<_, io::Error>((bytes, scratch))
         })
         .await
@@ -89,5 +146,60 @@ impl Decoder {
         }
         *self = scratch;
         Ok((bytes.into(), size as u64))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compress_into_reuses_scratch_and_returns_exact_length() {
+        let mut compressor = zstd::bulk::Compressor::new(-1).unwrap();
+        let mut scratch = Vec::new();
+        let compressible = vec![b'a'; 256 * 1024];
+
+        let first = compress_into(&mut compressor, &compressible, &mut scratch)
+            .unwrap()
+            .unwrap();
+        assert!(first.len() < compressible.len());
+        assert_eq!(first.capacity(), first.len());
+        let scratch_cap = scratch.capacity();
+        assert!(scratch_cap >= zstd::compress_bound(compressible.len()));
+
+        let second = compress_into(&mut compressor, &compressible, &mut scratch)
+            .unwrap()
+            .unwrap();
+        assert_eq!(second, first);
+        assert_eq!(scratch.capacity(), scratch_cap);
+
+        // Incompressible data returns None and leaves scratch reusable.
+        let mut state: u64 = 0x1234_5678_9abc_def0;
+        let noisy: Vec<u8> = (0..16 * 1024)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                (state >> 33) as u8
+            })
+            .collect();
+        assert!(
+            compress_into(&mut compressor, &noisy, &mut scratch)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(scratch.capacity(), scratch_cap);
+    }
+
+    #[test]
+    fn reserve_bounded_caps_growth_at_protocol_limit() {
+        let mut buf = Vec::new();
+        let limit = 1024 * 1024;
+        for _ in 0..160 {
+            reserve_bounded(&mut buf, 6 * 1024, limit);
+            buf.extend_from_slice(&[7u8; 6 * 1024]);
+        }
+        assert_eq!(buf.len(), 160 * 6 * 1024);
+        assert!(buf.capacity() <= limit);
     }
 }

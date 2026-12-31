@@ -1304,7 +1304,7 @@
     {"method":"PUT","path":"/api/remote-devices/:deviceId/service-access","pathParams":1,"body":34},
     {"method":"POST","path":"/api/remote-devices/batch-approval","body":37},
     {"method":"GET","path":"/api/remote-devices/directory"},
-    {"method":"GET","path":"/api/remote-devices/sync","query":39}
+    {"method":"GET","path":"/api/remote-devices/sync","query":40}
   ],
   "rules": [
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
@@ -1346,7 +1346,8 @@
     {"maxLength":400,"minLength":1,"trim":true,"types":["string"]},
     {"additionalProperties":2,"properties":{"actionId":0,"threadId":0,"items":35,"callbackPrompt":36,"expiresIn":24},"required":["actionId","threadId","items","callbackPrompt","expiresIn"],"types":["object"]},
     {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
-    {"properties":{"since":38},"types":["object"]}
+    {"pattern":"^1$","types":["string"]},
+    {"properties":{"since":38,"live":39},"types":["object"]}
   ]
 },
 {

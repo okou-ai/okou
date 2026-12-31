@@ -31,7 +31,7 @@ struct WorkspaceMentionMenu: View {
     let artifactRequest = directory.flatMap { directory in
       keyword.map {
         ComposerMentionSearch.ArtifactRequest(
-          keyword: $0, threads: source.threads, directory: directory)
+          keyword: $0, source: source, directory: directory)
       }
     }
     let request = keyword.flatMap { source.request(for: $0) }

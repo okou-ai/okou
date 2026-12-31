@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.21.3](https://github.com/okou-ai/okou/compare/app-worker-v1.21.2...app-worker-v1.21.3) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.0
+    * @okouai/core bumped to 8.1073.0
+
 ## [1.21.2](https://github.com/okou-ai/okou/compare/app-worker-v1.21.1...app-worker-v1.21.2) (2026-12-31)
 
 

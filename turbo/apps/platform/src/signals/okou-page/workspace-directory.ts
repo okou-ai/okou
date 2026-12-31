@@ -17,7 +17,8 @@ import {
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+import { activePanelTabId$, panelTabId } from "../chat-page/panel-tabs.ts";
+import type { PanelTab } from "../external/panel-tab-store.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -29,6 +30,7 @@ import {
 } from "../external/connectors.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import {
+  panelPinned$,
   panelSearchParams$,
   sidebarSection$,
   sidebarSearchParams$,
@@ -49,8 +51,42 @@ import {
 } from "./settings/custom-connectors.ts";
 import {
   desktopWorkspaceMode$,
+  type SidebarNavigationDirection,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
+
+// Follow the rendered filter and group order, skipping headers and row menus.
+// The open panel marks its row with aria-current. Keep focus in the editor.
+function selectDirectoryRow(
+  section: "devices" | "artifacts",
+  direction: SidebarNavigationDirection,
+) {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
+    ),
+  );
+  const current = rows.findIndex((row) => {
+    return row.getAttribute("aria-current") === "true";
+  });
+  const step = direction === "next" ? 1 : -1;
+  const target =
+    current === -1 ? rows.at(step === 1 ? 0 : -1) : rows[current + step];
+  target?.scrollIntoView({ block: "nearest" });
+  target?.click();
+}
+
+export const selectAdjacentDevice$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("devices", direction);
+  },
+);
+
+export const selectAdjacentArtifact$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("artifacts", direction);
+  },
+);
 
 export const directoryFilters = {
   connectors: ["all", "connected", "attention", "custom"],
@@ -329,7 +365,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
   });
 });
 
-type Resource =
+export type DirectoryResource =
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
   | {
@@ -340,17 +376,31 @@ type Resource =
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource) => {
+  ({ get, set }, resource: DirectoryResource, tabs?: readonly PanelTab[]) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
-      return;
+    const params = panelParams(resource);
+    // Open the requested view, but keep a matching tab's pin. The current
+    // URL owns changes that have not yet reached the saved tab strip.
+    if (get(desktopWorkspaceMode$)) {
+      const id = panelTabId(params);
+      const pinned =
+        id === get(activePanelTabId$)
+          ? get(panelPinned$)
+          : tabs?.some((tab) => {
+              return (
+                tab.id === id &&
+                new URLSearchParams(tab.query).get("pnl_pinned") === "1"
+              );
+            });
+      if (pinned) {
+        params.set("pnl_pinned", "1");
+      }
     }
     set(prepareNarrowPanelScroll$);
-    set(navigatePanel$, panelParams(resource));
+    set(navigatePanel$, params);
   },
 );
 
