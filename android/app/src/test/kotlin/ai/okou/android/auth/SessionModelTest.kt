@@ -184,7 +184,10 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     val original = model.readyWorkspace()
                     val originalCards = requireNotNull(original.actionCards).trackIn(trackedScopes)
                     val actions = requireNotNull(originalCards.codexResets)
-                    actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
+                    actions.reset(
+                        codexResetRequest,
+                        requireNotNull(actions.readAccount().readyReview),
+                    )
                     submissionStarted.await()
 
                     runStep { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
@@ -893,7 +896,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNotSame(ready.composer, selected.composer)
             assertNotSame(ready.entries, model.readyWorkspace().entries)
             assertNotSame(ready.entries.realtime, model.readyWorkspace().entries.realtime)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             val replacement = checkNotNull(model.workspaceCache)
             expectFailure<CancellationException> { lease.saveUnread(unread) }
             assertNotEquals(unread, replacement.loadUnread())
@@ -911,7 +914,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
             assertNull(model.workspaceCache)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             expectFailure<CancellationException> { lease.loadUnread() }
         }
     }
@@ -1342,7 +1345,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertTrue(shares.pending.value.isEmpty())
                 assertEquals(1, invitationReads)
                 assertTrue(resources.single().closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 val loading = model.assertRetired(Stage.LoadingWorkspace)
                 assertNull(loading.opening)
                 open(preferences)
@@ -1460,7 +1463,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                     )
                 assertNull(retired.opening)
                 assertTrue(resources.single().closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 assertEquals(destination, taps.pending.value)
 
                 open(activation)
@@ -1587,7 +1590,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertEquals("org-b", replacement.identity.workspaceId)
                 assertNotSame(cached.chats, replacement.chats)
                 assertTrue(original.closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 assertTrue(token.isCancelled)
 
                 open(delayed)

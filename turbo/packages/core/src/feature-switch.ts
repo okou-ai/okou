@@ -424,6 +424,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
   },
+  [FeatureSwitchKey.SubscriptionUsageReminder]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Ask the agent to wrap up when subscription quota is running low.",
+    enabled: true,
+  },
 };
 
 interface ResolvedHashes {

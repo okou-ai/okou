@@ -576,10 +576,6 @@ const postFalBuiltInGenerationWebhook$ = command(
         token: query.token,
       })
     ) {
-      L.warn("Fal built-in generation webhook rejected invalid token", {
-        generationId: params.generationId,
-        visualKey: query.visualKey,
-      });
       return jsonError("Invalid token", 401);
     }
 

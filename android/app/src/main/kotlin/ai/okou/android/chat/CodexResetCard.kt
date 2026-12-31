@@ -22,14 +22,14 @@ internal fun CodexResetCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry.busy,
-            enabled = entry.reviewableAccount != null,
+            busy = entry.cardLoading,
+            enabled = entry.cardEnabled,
         )
     CodexResetApprovalCard(
         entry = entry,
         focusRequester = focus.requester,
         modifier = modifier.then(focus.focusTracker),
-        onReview = { account -> focus.open(ConversationCardOverlay.Reset(request, account)) },
+        onReview = { review -> focus.open(ConversationCardOverlay.Reset(request, review)) },
         onRetry = { model.retryReset(request) },
     )
 }

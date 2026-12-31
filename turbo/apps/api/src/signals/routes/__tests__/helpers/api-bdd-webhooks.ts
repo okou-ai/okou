@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
 import { integrationsHeartbeatContract } from "@okouai/api-contracts/contracts/integrations-heartbeat";
@@ -17,11 +17,12 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import type StripeSDK from "stripe";
 import { Webhook } from "svix";
+import { vi } from "vitest";
 import type { infer as zInfer } from "zod";
 
 import { createApp } from "../../../../app-factory";
 import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
-import { now } from "../../../../lib/time";
+import { now, nowDate } from "../../../../lib/time";
 import { mockStripeClient } from "../../../external/stripe-client";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
@@ -71,11 +72,11 @@ interface EventConsumerSignatureHeaders {
   readonly "x-okou-timestamp": string;
 }
 
-interface SvixHeaders {
+type SvixHeaders = {
   readonly "svix-id": string;
   readonly "svix-timestamp": string;
   readonly "svix-signature": string;
-}
+};
 
 interface SandboxWebhookHeaders {
   readonly authorization?: string;
@@ -95,6 +96,7 @@ interface GithubWebhookResponse {
 }
 
 type BuiltInGenerationProvider = "fal";
+const CLERK_WEBHOOK_SECRET = `whsec_${randomBytes(32).toString("base64")}`;
 const RESEND_WEBHOOK_SECRET = "whsec_test";
 interface StripeWebhookResponse {
   readonly status: 200 | 500;
@@ -138,17 +140,16 @@ function eventConsumerSignatureHeaders(
   };
 }
 
-function resendSvixHeaders(body: unknown): SvixHeaders {
+function svixHeaders(
+  secret: string,
+  body: string,
+  timestamp: Date,
+): SvixHeaders {
   const id = `msg_${randomUUID()}`;
-  const timestamp = new Date(now());
   return {
     "svix-id": id,
     "svix-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
-    "svix-signature": new Webhook(RESEND_WEBHOOK_SECRET).sign(
-      id,
-      timestamp,
-      serializedContractBody(body),
-    ),
+    "svix-signature": new Webhook(secret).sign(id, timestamp, body),
   };
 }
 
@@ -310,12 +311,26 @@ export function createWebhookCallbackApi(context: TestContext) {
     },
 
     configureClerkWebhookSecret(): void {
-      mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
+      mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", CLERK_WEBHOOK_SECRET);
     },
 
-    rejectNextClerkWebhookVerification(): void {
-      context.mocks.clerk.verifyWebhook.mockRejectedValueOnce(
-        new Error("Invalid Clerk webhook verification"),
+    verifyNextClerkWebhookWithSdk(): void {
+      context.mocks.clerk.verifyWebhook.mockImplementationOnce(
+        async (...args) => {
+          const { verifyWebhook } = await vi.importActual<
+            typeof import("@clerk/backend/webhooks")
+          >("@clerk/backend/webhooks");
+          return Reflect.apply(verifyWebhook, undefined, args);
+        },
+      );
+    },
+
+    signedClerkWebhookHeaders(body: string): SvixHeaders {
+      // Clerk checks delivery freshness against wall time even when the app clock is mocked.
+      return svixHeaders(
+        CLERK_WEBHOOK_SECRET,
+        body,
+        new Date(vi.getRealSystemTime()),
       );
     },
 
@@ -395,7 +410,11 @@ export function createWebhookCallbackApi(context: TestContext) {
     },
 
     signedResendWebhookHeaders(body: unknown): SvixHeaders {
-      return resendSvixHeaders(body);
+      return svixHeaders(
+        RESEND_WEBHOOK_SECRET,
+        serializedContractBody(body),
+        nowDate(),
+      );
     },
 
     async requestResendInboundWebhook(
@@ -583,6 +602,21 @@ export function createWebhookCallbackApi(context: TestContext) {
   };
 }
 
+export async function deliverSignedClerkWebhook(
+  context: TestContext,
+  event: ClerkWebhookEvent,
+) {
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureClerkWebhookSecret();
+  const body = serializedContractBody({ object: "event", ...event });
+  webhooks.verifyNextClerkWebhookWithSdk();
+  return await webhooks.requestClerkWebhook(
+    body,
+    webhooks.signedClerkWebhookHeaders(body),
+    [200],
+  );
+}
+
 export async function deliverOrganizationCreated(
   context: TestContext,
   creator: { readonly orgId: string | null; readonly userId: string },
@@ -599,9 +633,7 @@ export async function deliverOrganizationCreated(
       maxAllowedMemberships: 3,
     });
   }
-  const webhooks = createWebhookCallbackApi(context);
-  webhooks.configureClerkWebhookSecret();
-  webhooks.verifyNextClerkWebhook({
+  await deliverSignedClerkWebhook(context, {
     type: "organization.created",
     data: {
       id: creator.orgId,
@@ -609,5 +641,4 @@ export async function deliverOrganizationCreated(
       created_at: createdAt,
     },
   });
-  await webhooks.requestClerkWebhook("{}", {}, [200]);
 }
