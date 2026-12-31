@@ -86,16 +86,11 @@ export function insufficientCredits(
   return httpError(402, "INSUFFICIENT_CREDITS", message);
 }
 
-export function paidPlanRequired(
-  modelName = "Claude Sonnet 5.5",
-  guidance?: string,
-) {
+export function paidPlanRequired(modelName: string, guidance: string) {
   return httpError(
     402,
     "PRO_REQUIRED",
-    guidance
-      ? `${modelName} requires a paid plan. ${guidance}`
-      : `${modelName} requires a paid plan.`,
+    `${modelName} requires a paid plan. ${guidance}`,
   );
 }
 

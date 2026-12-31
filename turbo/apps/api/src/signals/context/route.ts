@@ -24,7 +24,7 @@ export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
 
 const L = logger("SignalRoute");
 
-export interface JsonResponseObservation {
+interface JsonResponseObservation {
   readonly byteLength: number;
   readonly serializationDurationMs: number;
 }

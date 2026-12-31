@@ -25,7 +25,7 @@ interface OperationTimingAttrs {
 }
 
 interface SandboxOperationAttrs extends OperationTimingAttrs {
-  readonly sandboxType: "runner" | "docker" | "chat";
+  readonly sandboxType: "runner" | "chat";
   readonly runId?: string;
   readonly userId?: string;
 }
