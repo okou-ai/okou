@@ -275,6 +275,7 @@ function firstAccountPage(
 
 function accountPages(
   query$: State<ConnectorAccountQuery | null>,
+  search$: State<string>,
   includeBuiltinScopeMismatch: boolean,
   refreshVersion$?: Computed<number>,
 ) {
@@ -297,56 +298,17 @@ function accountPages(
     }
     return get(lastPage$) ?? (await get(firstPage$));
   });
-  return { lastPage$, localLimit$, checkedAccounts$, firstPage$, accounts$ };
-}
-
-export function createConnectorAccountListSignals(
-  options: {
-    readonly includeBuiltinScopeMismatch?: true;
-    readonly refreshVersion$?: Computed<number>;
-  } = {},
-) {
-  const includeBuiltinScopeMismatch =
-    options.includeBuiltinScopeMismatch === true;
-  const query$ = state<ConnectorAccountQuery | null>(null);
-  const search$ = state("");
-  const resetTarget$ = resetSignal();
-  const { lastPage$, localLimit$, checkedAccounts$, firstPage$, accounts$ } =
-    accountPages(query$, includeBuiltinScopeMismatch, options.refreshVersion$);
+  const clearPages$ = command(({ set }) => {
+    set(lastPage$, null);
+    set(localLimit$, CONNECTOR_ACCOUNT_PAGE_SIZE);
+  });
   const reload$ = command(({ get, set }, _signal: AbortSignal) => {
     const query = get(query$);
     if (query) {
-      set(lastPage$, null);
-      set(localLimit$, CONNECTOR_ACCOUNT_PAGE_SIZE);
+      set(clearPages$);
       set(query$, { target: query.target, search: get(search$) });
     }
   });
-  const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
-  const setTarget$ = command(
-    ({ get, set }, target: ConnectorAccountTarget, signal: AbortSignal) => {
-      const current = get(query$);
-      if (
-        current &&
-        connectorAccountTargetKey(current.target) ===
-          connectorAccountTargetKey(target)
-      ) {
-        return;
-      }
-      const owner = set(resetTarget$, signal);
-      set(search$, "");
-      set(lastPage$, null);
-      set(localLimit$, CONNECTOR_ACCOUNT_PAGE_SIZE);
-      set(query$, { target, search: "" });
-      set(subscribe$, owner);
-    },
-  );
-  const clearTarget$ = command(({ set }) => {
-    set(resetTarget$);
-    set(query$, null);
-    set(search$, "");
-    set(lastPage$, null);
-  });
-  const setSearch$ = createAccountSearch(query$, search$, reload$);
   const loadMore$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       const query = get(query$);
@@ -402,6 +364,51 @@ export function createConnectorAccountListSignals(
       }
     },
   );
+  return { accounts$, reload$, loadMore$, clearPages$ };
+}
+
+export function createConnectorAccountListSignals(
+  options: {
+    readonly includeBuiltinScopeMismatch?: true;
+    readonly refreshVersion$?: Computed<number>;
+  } = {},
+) {
+  const includeBuiltinScopeMismatch =
+    options.includeBuiltinScopeMismatch === true;
+  const query$ = state<ConnectorAccountQuery | null>(null);
+  const search$ = state("");
+  const resetTarget$ = resetSignal();
+  const { accounts$, reload$, loadMore$, clearPages$ } = accountPages(
+    query$,
+    search$,
+    includeBuiltinScopeMismatch,
+    options.refreshVersion$,
+  );
+  const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
+  const setTarget$ = command(
+    ({ get, set }, target: ConnectorAccountTarget, signal: AbortSignal) => {
+      const current = get(query$);
+      if (
+        current &&
+        connectorAccountTargetKey(current.target) ===
+          connectorAccountTargetKey(target)
+      ) {
+        return;
+      }
+      const owner = set(resetTarget$, signal);
+      set(search$, "");
+      set(clearPages$);
+      set(query$, { target, search: "" });
+      set(subscribe$, owner);
+    },
+  );
+  const clearTarget$ = command(({ set }) => {
+    set(resetTarget$);
+    set(query$, null);
+    set(search$, "");
+    set(clearPages$);
+  });
+  const setSearch$ = createAccountSearch(query$, search$, reload$);
   return {
     search$: computed((get) => {
       return get(search$);
