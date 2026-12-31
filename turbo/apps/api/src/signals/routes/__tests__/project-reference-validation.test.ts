@@ -56,7 +56,7 @@ describe("project reference admission through chat send", () => {
   })(chatEventsContract);
   const chatThreadsClient = setupAppWithRoutes({
     context,
-    routes: [...chatThreadCreateRoutes, ...chatThreadRoutes],
+    routes: chatThreadCreateRoutes,
   })(chatThreadsContract);
   const chatThreadEventsClient = setupAppWithRoutes({
     context,

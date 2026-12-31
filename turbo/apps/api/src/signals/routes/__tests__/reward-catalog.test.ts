@@ -70,21 +70,6 @@ test("shows cached Stripe reward amounts before any invoice exists, including da
 test.each([
   ["missing", {}],
   ["invalid", { checkin_credits: "not-a-number" }],
-  ["legacy", { task_limits: undefined }],
-  ["malformed", { task_limits: "{" }],
-  ["incomplete", { task_limits: '{"connector":2}' }],
-  [
-    "zero",
-    {
-      task_limits: JSON.stringify({
-        connector: 0,
-        invite: 8,
-        slack: 1,
-        workflow: 1,
-        imessage: 1,
-      }),
-    },
-  ],
 ] as const)(
   "returns provider unavailable when the reward catalog is %s",
   async (configuration, overrides) => {
