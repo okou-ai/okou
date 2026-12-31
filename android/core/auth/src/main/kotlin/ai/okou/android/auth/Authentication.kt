@@ -30,6 +30,12 @@ data class AuthenticationState(
     val membershipAccess: List<MembershipAccess>? = null,
 )
 
+fun AuthenticationState.effectiveForSession(): AuthenticationState {
+    val activeWorkspaceId = session?.workspaceId ?: return copy(membershipAccess = null)
+    val access = membershipAccess ?: return this
+    return copy(membershipAccess = access.filter { it.workspaceId == activeWorkspaceId })
+}
+
 data class MembershipAccess(
     val workspaceId: String,
     val role: String,

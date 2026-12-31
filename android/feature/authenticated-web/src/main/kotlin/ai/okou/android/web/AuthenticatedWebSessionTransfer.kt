@@ -12,12 +12,12 @@ data class AuthenticatedWebSessionScope(
     val launchToken: String,
 )
 
-internal enum class AuthenticatedWebTransferResult {
+enum class AuthenticatedWebTransferResult {
     Success,
     Failed,
 }
 
-internal fun interface AuthenticatedWebSessionTransfer {
+fun interface AuthenticatedWebSessionTransfer {
     suspend fun loadInWebView(
         scope: AuthenticatedWebSessionScope,
         webView: WebView,
@@ -25,7 +25,7 @@ internal fun interface AuthenticatedWebSessionTransfer {
     ): AuthenticatedWebTransferResult
 }
 
-internal object ClerkAuthenticatedWebSessionTransfer : AuthenticatedWebSessionTransfer {
+object ClerkAuthenticatedWebSessionTransfer : AuthenticatedWebSessionTransfer {
     override suspend fun loadInWebView(
         scope: AuthenticatedWebSessionScope,
         webView: WebView,

@@ -7,6 +7,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
+import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.auth.ExternalWorkspaceSwitches.Activation
@@ -263,11 +264,8 @@ private fun WorkspaceInvitation.toMembership(id: String = workspaceId): Workspac
 internal fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
     this?.sessionId == other?.sessionId && this?.userId == other?.userId
 
-internal fun AuthenticationState.effectiveForSession(): AuthenticationState {
-    val activeWorkspaceId = session?.workspaceId ?: return copy(membershipAccess = null)
-    val access = membershipAccess ?: return this
-    return copy(membershipAccess = access.filter { it.workspaceId == activeWorkspaceId })
-}
+private fun AuthenticatedWebProfileStore.observeOrganizationRole(role: OrganizationRole) =
+    observeOrganizationRole(isAdmin = role == OrganizationRole.ADMIN)
 
 /** One owner for authorization, pending work and the currently permitted workspace resource. */
 class SessionModel(
@@ -887,7 +885,7 @@ class SessionModel(
                 return
             }
             if (membershipsComplete && launchMemberships == null) {
-                if (role != null) authenticatedWebProfileStore?.observeRole(role)
+                if (role != null) authenticatedWebProfileStore?.observeChooserRole(role)
                 confirmMemberships(session.userId, memberships)
             }
             if (identity == null || role == null) {
@@ -910,7 +908,8 @@ class SessionModel(
             val organization =
                 if (selected.hasPermissions) null else preparation.organization(owner) ?: return
             preparation.ensureCurrent()
-            if (organization != null) authenticatedWebProfileStore?.observeRole(organization.role)
+            if (organization != null)
+                authenticatedWebProfileStore?.observeOrganizationRole(organization.role)
             val prepared = prepareModels(owner, scoped, role, local)
             open(prepared, memberships, organization, local)
         }
@@ -1408,7 +1407,7 @@ class SessionModel(
                         returnToPickerAfterRemoval(snapshot, memberships)
                         return@launch
                     }
-                    authenticatedWebProfileStore?.observeRole(selected.role)
+                    authenticatedWebProfileStore?.observeChooserRole(selected.role)
                     confirmMemberships(session.userId, memberships)
                     setUiState(
                         mutable.value.copy(
@@ -1533,7 +1532,7 @@ class SessionModel(
                         val state = mutable.value
                         val ready = state.ready ?: continue
                         if (ready.organization != updated) {
-                            authenticatedWebProfileStore?.observeRole(updated.role)
+                            authenticatedWebProfileStore?.observeOrganizationRole(updated.role)
                             setUiState(state.copy(ready = ready.copy(organization = updated)))
                         }
                     } catch (cancelled: CancellationException) {
@@ -1566,7 +1565,7 @@ class SessionModel(
         val store = checkNotNull(presentation)
         val metadata =
             preparation.metadata(owner, opened.organization) { organization ->
-                authenticatedWebProfileStore?.observeRole(organization.role)
+                authenticatedWebProfileStore?.observeOrganizationRole(organization.role)
                 val state = mutable.value
                 val memberships =
                     state.memberships.ifEmpty {
@@ -1816,7 +1815,7 @@ class SessionModel(
                     val state = mutable.value
                     val ready = state.ready ?: return@launch
                     if (ready.organization != updated) {
-                        authenticatedWebProfileStore?.observeRole(updated.role)
+                        authenticatedWebProfileStore?.observeOrganizationRole(updated.role)
                         setUiState(state.copy(ready = ready.copy(organization = updated)))
                     }
                 } finally {
