@@ -19,12 +19,12 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class ConversationLongReplyTest : ContentComposeFixture() {
-    private var inputMode by mutableStateOf(InputMode.Touch)
+internal abstract class LongReplyFixture : ContentComposeFixture() {
+    protected var inputMode by mutableStateOf(InputMode.Touch)
     private val input = testInputModeManager({ inputMode })
 
     @Composable
-    private fun Timeline(
+    protected fun Timeline(
         entry: ConversationMessage,
         position: LazyListState,
         highlight: ConversationFindHighlight? = null,
@@ -61,6 +61,21 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         }
     }
 
+    protected fun mixedReply(sections: Int): String = buildString {
+        for (section in sections downTo 1) {
+            append("Section $section. A paragraph above code and a table.\n\n")
+            append("```text\nvalue = $section\n```\n\n")
+            append("| Key | Region | Count | Cost |\n| --- | --- | ---: | ---: |\n")
+            repeat(8) { row ->
+                append("| Item $section.$row | North | ${section * row} | $row.50 |\n")
+            }
+            append("\n")
+        }
+        append("End of reply")
+    }
+}
+
+internal class ConversationLongReplyTest : LongReplyFixture() {
     @Test
     fun distantSectionsDoNotIncreaseInitialTablesOrMoveTheTail() {
         var sections by mutableIntStateOf(4)
@@ -353,7 +368,9 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         }
         text("Paragraph 1").assertDoesNotExist()
     }
+}
 
+internal class ConversationLongReplyFindTest : LongReplyFixture() {
     @Test
     fun findOpensAFoldedBodyAndFoldingItAgainReleasesItsMeasuredHeight() {
         val source =
@@ -498,7 +515,9 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         text("End of reply").assertDoesNotExist()
         onIdle { assertEquals(heightAtReveal, turnHeight()) }
     }
+}
 
+internal class ConversationLongReplyStreamingTest : LongReplyFixture() {
     // Cell padding alone pushes the last column past the 320dp viewport.
     private val wideTable = "| X ".repeat(14) + "| Last |\n" + "| --- ".repeat(15) + "|"
 
@@ -587,18 +606,5 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         waitExists(hasText("New paragraph"))
         text("New paragraph").assertIsDisplayed()
         text("Item 4.0").assertDoesNotExist()
-    }
-
-    private fun mixedReply(sections: Int): String = buildString {
-        for (section in sections downTo 1) {
-            append("Section $section. A paragraph above code and a table.\n\n")
-            append("```text\nvalue = $section\n```\n\n")
-            append("| Key | Region | Count | Cost |\n| --- | --- | ---: | ---: |\n")
-            repeat(8) { row ->
-                append("| Item $section.$row | North | ${section * row} | $row.50 |\n")
-            }
-            append("\n")
-        }
-        append("End of reply")
     }
 }
