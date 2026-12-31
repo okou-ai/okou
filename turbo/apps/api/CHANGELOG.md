@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.136.2](https://github.com/okou-ai/okou/compare/api-v3.136.1...api-v3.136.2) (2026-12-31)
+
+
+### Refactoring
+
+* remove standalone remote agent sessions ([#61584](https://github.com/okou-ai/okou/issues/61584)) ([7cdf5a3](https://github.com/okou-ai/okou/commit/7cdf5a33ebe1fa1195d49e2bab49bda6c631cf44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.1
+    * @okouai/core bumped to 8.1071.1
+    * @okouai/db bumped to 3.62.1
+    * @okouai/pi-agent-runtime bumped to 1.59.113
+
 ## [3.136.1](https://github.com/okou-ai/okou/compare/api-v3.136.0...api-v3.136.1) (2026-12-31)
 
 
