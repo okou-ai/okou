@@ -56,7 +56,6 @@ import {
 import { Input } from "@okouai/ui/components/ui/input";
 import {
   Popover,
-  PopoverClose,
   PopoverContent,
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
@@ -1321,30 +1320,22 @@ function FeishuBotMenu({
       />
       <PopoverContent align="end" className="flex w-40 flex-col gap-0.5 p-2">
         {isAdmin ? (
-          <PopoverClose
-            nativeButton={false}
-            role="link"
-            render={
-              <Link
-                pathname={
-                  bot.id
-                    ? platform === "lark"
-                      ? ROUTES.settingsLarkSetupBot
-                      : ROUTES.settingsFeishuSetupBot
-                    : platform === "lark"
-                      ? ROUTES.settingsLarkSetup
-                      : ROUTES.settingsFeishuSetup
-                }
-                options={
-                  bot.id
-                    ? { pathParams: { installationId: bot.id } }
-                    : {
-                        searchParams: new URLSearchParams({ appId: bot.appId }),
-                      }
-                }
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
-              />
+          <Link
+            pathname={
+              bot.id
+                ? platform === "lark"
+                  ? ROUTES.settingsLarkSetupBot
+                  : ROUTES.settingsFeishuSetupBot
+                : platform === "lark"
+                  ? ROUTES.settingsLarkSetup
+                  : ROUTES.settingsFeishuSetup
             }
+            options={
+              bot.id
+                ? { pathParams: { installationId: bot.id } }
+                : { searchParams: new URLSearchParams({ appId: bot.appId }) }
+            }
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
           >
             {bot.setupCompleted
               ? t(($) => {
@@ -1353,7 +1344,7 @@ function FeishuBotMenu({
               : t(($) => {
                   return $.connectors.providerSettings.feishuLark.manage;
                 })}
-          </PopoverClose>
+          </Link>
         ) : null}
         {bot.isConnected ? (
           <button
@@ -2038,7 +2029,7 @@ function feishuSettingsHasError(...states: readonly string[]): boolean {
 export function FeishuSettingsPage() {
   const { t } = useTranslation();
   const platform = useGet(feishuPlatform$);
-  const inSettings = !!useGet(channelDetail$);
+  const channel = useGet(channelDetail$);
   const customEnabled = useLastResolved(feishuCustomEnabled$) ?? false;
   const dataLoadable = useLastLoadable(feishuOrgData$);
   const botsLoadable = useLastLoadable(feishuInstallations$);
@@ -2064,20 +2055,25 @@ export function FeishuSettingsPage() {
         })}
         backPath={ROUTES.works}
         backLabel={t(($) => {
-          return inSettings
+          return channel
             ? $.appShell.sidebar.rail.works
             : $.connectors.providerSettings.feishuLark.backToIntegrations;
         })}
       />
       <main className="flex-1 overflow-auto px-4 pb-safe-or-8 pt-3 sm:px-6">
         <div className="mx-auto flex max-w-[900px] flex-col gap-4">
-          <FeishuBotsCard
-            bots={bots}
-            isAdmin={isAdmin}
-            loading={loading}
-            hasError={hasError}
-          />
-          {customEnabled ? <FeishuUninstallDialog bots={bots} /> : null}
+          {/* Leave the FAQ mounted, but close portaled bot actions on setup navigation. */}
+          {!channel?.bot && (
+            <>
+              <FeishuBotsCard
+                bots={bots}
+                isAdmin={isAdmin}
+                loading={loading}
+                hasError={hasError}
+              />
+              {customEnabled ? <FeishuUninstallDialog bots={bots} /> : null}
+            </>
+          )}
           {customEnabled ? <FeishuSetupFaq /> : null}
         </div>
       </main>

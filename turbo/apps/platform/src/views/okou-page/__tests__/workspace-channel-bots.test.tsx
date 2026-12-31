@@ -11,6 +11,7 @@ import {
 import { installation, providerContract } from "./provider-bot-fixtures.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
+import { expectNativeMetaClick } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 const thread = chatListThread(1, "Launch checklist");
@@ -19,6 +20,7 @@ const chat = "/chats/" + thread.id;
 async function openChannels(
   path: string,
   bot?: ReturnType<typeof installation>,
+  configureMocks?: () => void,
 ) {
   for (const provider of ["feishu", "lark"] as const) {
     mockFeishu(
@@ -29,6 +31,7 @@ async function openChannels(
       provider,
     );
   }
+  configureMocks?.();
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
@@ -110,6 +113,39 @@ test.each([
     );
   },
 );
+
+test("the guide link keeps native keyboard and new-tab behavior inside the bot menu", async () => {
+  const user = userEvent.setup();
+  const bot = installation("lark");
+  const dialog = await openChannels("/settings/lark", bot);
+  const trigger = await findAction(
+    "button",
+    "More options for Harbor dispatch",
+    dialog,
+  );
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const link = await findAction("link", "Review guide");
+  expect(link).toHaveAttribute(
+    "href",
+    "/?settings=channels&channelProvider=lark&channelBot=" + bot.id,
+  );
+  link.focus();
+  await user.keyboard(" ");
+  expect(link).toHaveFocus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+  await user.keyboard("{Enter}");
+  const guide = await findAction("link", "Review guide");
+  await expectNativeMetaClick(context, guide);
+  expect(location.search).toBe("?settings=channels&channelProvider=lark");
+  guide.focus();
+  await user.keyboard("{Enter}");
+  await within(dialog).findByRole("heading", { name: "Lark review guide" });
+  expect(guide).not.toBeInTheDocument();
+});
 
 test("a saved Feishu draft remains in Channels until the admin leaves Settings", async () => {
   const bot = {
@@ -225,13 +261,18 @@ test("a removed Feishu bot returns to the list without opening an empty draft", 
 test("leaving a Lark draft cancels validation without affecting the next bot", async () => {
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
-  const dialog = await openChannels(chat + "?settings=channels");
-  context.mocks.api(
-    providerContract("lark").checkAppId,
-    async ({ request, respond }) => {
-      started.resolve(request.signal);
-      await release.promise;
-      return respond(200, { available: true });
+  const dialog = await openChannels(
+    chat + "?settings=channels",
+    undefined,
+    () => {
+      context.mocks.api(
+        providerContract("lark").checkAppId,
+        async ({ request, respond }) => {
+          started.resolve(request.signal);
+          await release.promise;
+          return respond(200, { available: true });
+        },
+      );
     },
   );
   const settings = within(dialog);
