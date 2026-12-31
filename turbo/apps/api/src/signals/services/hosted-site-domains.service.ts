@@ -42,7 +42,7 @@ import {
   deleteHostedDomain,
   findHostedDomain,
   readHostedDomain,
-  useHostedDomainHttpValidation,
+  refreshHostedDomainValidation,
   hostedDomainIngressConfigured,
 } from "../external/hosted-domain-provider";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
@@ -680,28 +680,103 @@ function hostedDomainCertificateCheck(
           : "HTTPS certificate setup usually takes a few minutes; no additional DNS records are needed."),
   };
 }
+async function checkHostedDomainDns(
+  domain: Domain,
+  verification: HostedDomainVerification,
+  signal: AbortSignal,
+) {
+  const { observedValues: txt, ...ownership } = await verifyDomainOwnership(
+    domain.hostname,
+    domain.challenge,
+    signal,
+  );
+  verification.checks.ownership = ownership;
+  if (ownership.status !== "passed") {
+    return { TXT: txt };
+  }
+  const { observedValues, ...dns } = await verifyDomainRouting(
+    domain.hostname,
+    target(),
+    apexAddresses().map((value) => {
+      return value.toLowerCase();
+    }),
+    signal,
+  );
+  verification.checks.dns = dns;
+  return { TXT: txt, CNAME: observedValues };
+}
+
+function checkDomainRecords(
+  domain: Domain,
+  verification: HostedDomainVerification,
+  observations: Partial<Record<"TXT" | "CNAME", string[]>>,
+  bounded: AbortSignal,
+  signal: AbortSignal,
+): Promise<HostedDomainVerification["recordChecks"]> {
+  const records = domainRecords(domain);
+  return Promise.all(
+    records.map(async (record) => {
+      // The settings panel and automatic rechecks must see the same answers
+      // as the ownership and routing decisions, including a flattened apex.
+      if (record.type === "TXT" || record.type === "CNAME") {
+        const check =
+          record.type === "TXT"
+            ? verification.checks.ownership
+            : verification.checks.dns;
+        if (check.status !== "not_checked") {
+          return {
+            ...record,
+            ...check,
+            checkedAt: verification.checkedAt,
+            observedValues: observations[record.type] ?? [],
+          };
+        }
+      }
+      const checked = await settleIncludingAbort(
+        verifyHostedDomainRecord(record, verification.checkedAt, bounded),
+      );
+      signal.throwIfAborted();
+      if (checked.ok) {
+        return checked.value;
+      }
+      if (!(checked.error instanceof HostedDomainDependencyError)) {
+        throw checked.error;
+      }
+      return {
+        ...record,
+        checkedAt: verification.checkedAt,
+        observedValues: [],
+        status: "unavailable" as const,
+        message: "We could not check this record. Click Verify to try again.",
+      };
+    }),
+  );
+}
+
 const checkHostedDomain$ = command(
   async (
     { set },
-    domain: Domain,
+    { domain, background }: { domain: Domain; background: boolean },
     verification: HostedDomainVerification,
     bounded: AbortSignal,
     signal: AbortSignal,
   ) => {
-    verification.checks.ownership = await verifyDomainOwnership(
-      domain.hostname,
-      domain.challenge,
-      bounded,
+    const dns = await settleIncludingAbort(
+      checkHostedDomainDns(domain, verification, bounded),
     );
-    if (verification.checks.ownership.status === "passed") {
-      verification.checks.dns = await verifyDomainRouting(
-        domain.hostname,
-        target(),
-        apexAddresses().map((value) => {
-          return value.toLowerCase();
-        }),
-        bounded,
-      );
+    signal.throwIfAborted();
+    if (!dns.ok) {
+      applyHostedDomainVerificationFailure(verification, dns.error);
+    }
+    verification.recordChecks = await checkDomainRecords(
+      domain,
+      verification,
+      dns.ok ? dns.value : {},
+      bounded,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (dns.ok && verification.checks.ownership.status === "passed") {
       let provider = await set(provisionHostedDomain$, domain, bounded, signal);
       signal.throwIfAborted();
       if (
@@ -715,12 +790,23 @@ const checkHostedDomain$ = command(
         };
         return;
       }
-      if (
-        provider.ssl.method === "txt" &&
-        provider.ssl.status !== "active" &&
-        verification.checks.dns.status === "passed"
-      ) {
-        provider = await useHostedDomainHttpValidation(provider, bounded);
+      // Only an owner's Verify action may restart a moved binding. Background
+      // checks must not keep resetting Cloudflare's validation backoff.
+      const refresh =
+        provider.status === "moved"
+          ? !background && domain.providerId !== null
+          : provider.ssl.method === "txt" && provider.ssl.status !== "active";
+      if (refresh && verification.checks.dns.status === "passed") {
+        // A failed refresh cannot preserve a previously verified binding once
+        // Cloudflare has confirmed that the hostname moved away.
+        if (provider.status === "moved") {
+          verification.checks.provider = {
+            status: "failed",
+            message:
+              "The domain moved away. Click Verify to restart activation.",
+          };
+        }
+        provider = await refreshHostedDomainValidation(provider, bounded);
         signal.throwIfAborted();
       }
       verification.checks.provider = {
@@ -754,12 +840,15 @@ function applyHostedDomainVerificationFailure(
   }
   verification.status = "unavailable";
   if (isProviderNotFoundError(error)) {
-    verification.status = "incomplete";
     verification.checks.provider = {
       status: "failed",
       message:
         "The provider binding was removed. Remove and reconnect this domain.",
     };
+  }
+  if (verification.checks.provider.status === "failed") {
+    verification.status = "incomplete";
+    return;
   }
   const check = Object.values(verification.checks).find((item) => {
     return item.status === "not_checked" || item.status === "pending";
@@ -937,35 +1026,18 @@ const checkAndSaveDomain$ = command(
       ),
     ]);
     const attempt = await settleIncludingAbort(
-      set(checkHostedDomain$, domain, verification, bounded, signal),
+      set(
+        checkHostedDomain$,
+        { domain, background },
+        verification,
+        bounded,
+        signal,
+      ),
     );
     signal.throwIfAborted();
     if (!attempt.ok) {
       applyHostedDomainVerificationFailure(verification, attempt.error);
     }
-    const records = domainRecords(domain);
-    verification.recordChecks = await Promise.all(
-      records.map(async (record) => {
-        const checked = await settleIncludingAbort(
-          verifyHostedDomainRecord(record, verification.checkedAt, bounded),
-        );
-        signal.throwIfAborted();
-        if (checked.ok) {
-          return checked.value;
-        }
-        if (!(checked.error instanceof HostedDomainDependencyError)) {
-          throw checked.error;
-        }
-        return {
-          ...record,
-          checkedAt: verification.checkedAt,
-          observedValues: [],
-          status: "unavailable" as const,
-          message: "We could not check this record. Click Verify to try again.",
-        };
-      }),
-    );
-    signal.throwIfAborted();
     let lastSnapshot = domain;
     if (routingPrerequisitesPassed(verification.checks)) {
       if (
