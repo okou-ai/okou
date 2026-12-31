@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.155.0](https://github.com/okou-ai/okou/compare/ios-v0.154.0...ios-v0.155.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
 ## [0.154.0](https://github.com/okou-ai/okou/compare/ios-v0.153.0...ios-v0.154.0) (2026-12-31)
 
 

@@ -42,15 +42,27 @@ export interface GmailSelection {
   readonly oauth: ReturnType<typeof oauthDetails>;
 }
 
-const target$ = state<{ readonly automationId: string } | null>(null);
+interface GmailEnableTarget {
+  readonly automationId: string;
+  readonly surface: string;
+}
+const target$ = state<GmailEnableTarget | null>(null);
 export const gmailEnableTarget$ = computed((get) => {
   return get(target$);
 });
-export const selectGmailEnable$ = command(({ set }, id: string | null) => {
-  if (id !== null) {
-    set(enableGmailTrigger.open$);
+export const selectGmailEnable$ = command(
+  ({ set }, target: GmailEnableTarget | null) => {
+    if (target) {
+      set(enableGmailTrigger.open$);
+    }
+    set(target$, target);
+  },
+);
+
+export const closeGmailEnable$ = command(({ get, set }, surface: string) => {
+  if (get(target$)?.surface === surface) {
+    set(target$, null);
   }
-  set(target$, id === null ? null : { automationId: id });
 });
 
 export interface GmailOptions {

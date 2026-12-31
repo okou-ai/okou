@@ -2213,7 +2213,7 @@ interface AvailableCustomConnectorOAuth2AccessToken {
   readonly kind: "available";
   readonly encryptedAccessToken: string;
   readonly tokenExpiresAt: Date | null;
-  readonly status: "current" | "refreshed";
+  readonly status: "current" | "refreshed" | "reloaded";
 }
 
 type CustomConnectorOAuth2AccessTokenResolution =
@@ -2223,6 +2223,7 @@ type CustomConnectorOAuth2AccessTokenResolution =
 
 function storedConnectionAccessToken(
   connection: StoredConnection,
+  status: "current" | "reloaded",
 ):
   AvailableCustomConnectorOAuth2AccessToken | { readonly kind: "unavailable" } {
   if (!connection.encryptedAccessToken) {
@@ -2232,7 +2233,7 @@ function storedConnectionAccessToken(
     kind: "available",
     encryptedAccessToken: connection.encryptedAccessToken,
     tokenExpiresAt: connection.tokenExpiresAt,
-    status: "current",
+    status,
   };
 }
 
@@ -2272,10 +2273,8 @@ function currentAfterLostPublication(
   if (current.needsReconnect) {
     return { kind: "reconnect-required" };
   }
-  const accessToken = storedConnectionAccessToken(current);
-  return accessToken.kind === "available" &&
-    connectionAccessTokenIsCurrent(current)
-    ? accessToken
+  return connectionAccessTokenIsCurrent(current)
+    ? storedConnectionAccessToken(current, "reloaded")
     : { kind: "unavailable" };
 }
 
@@ -2611,7 +2610,7 @@ const resolveCustomConnectorOAuth2AccessToken$ = command(
     if (!connection) {
       return { kind: "unavailable" };
     }
-    const accessToken = storedConnectionAccessToken(connection);
+    const accessToken = storedConnectionAccessToken(connection, "current");
     if (
       !connection.needsReconnect &&
       accessToken.kind === "available" &&

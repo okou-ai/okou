@@ -12,17 +12,11 @@ import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
-import {
-  recordedCardCallback$,
-  runChatActionCallback$,
-  type ChatActionCallback,
-} from "./action-callback.ts";
-
-export interface BankingActionDescriptor extends ChatActionCallback {
-  readonly actionId?: string;
+export interface BankingActionDescriptor {
+  readonly actionId: string;
   readonly reason: string;
   readonly originalUrl: string;
-  readonly callbackPrompt: string;
+
   readonly threadId: string;
 }
 
@@ -161,50 +155,29 @@ function createBankingContinueSignal(
   queued$: ReturnType<typeof state<boolean>>,
 ) {
   const actionId = descriptor.actionId;
-  if (actionId) {
-    return command(async ({ get, set }, signal: AbortSignal) => {
-      if (get(queued$)) {
-        return;
-      }
-      const result = await accept(
-        get(apiClient$)(chatActionsContract).decide({
-          params: { actionId },
-          body: { choice: "continue" },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      if (
-        result.body.actionId !== actionId ||
-        result.body.threadId !== descriptor.threadId ||
-        result.body.status !== "approved" ||
-        !result.body.continued
-      ) {
-        throw new Error("Bank access was not confirmed");
-      }
-      set(queued$, true);
-    });
-  }
-  const callbackIds = descriptor.callbackIds ?? {
-    clientEventId: crypto.randomUUID(),
-    chatThreadSortEventId: crypto.randomUUID(),
-  };
-  return command(async ({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (await set(recordedCardCallback$, descriptor, signal)) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    if (get(queued$)) {
       return;
     }
-    await set(
-      runChatActionCallback$,
-      {
-        threadId: descriptor.threadId,
-        callbackPrompt: descriptor.callbackPrompt,
-        callbackIds,
-      },
+    const result = await accept(
+      get(apiClient$)(chatActionsContract).decide({
+        params: { actionId },
+        body: { choice: "continue" },
+        fetchOptions: { signal },
+      }),
+      [200],
       signal,
     );
+    signal.throwIfAborted();
+    if (
+      result.body.actionId !== actionId ||
+      result.body.threadId !== descriptor.threadId ||
+      result.body.status !== "approved" ||
+      !result.body.continued
+    ) {
+      throw new Error("Bank access was not confirmed");
+    }
+    set(queued$, true);
   });
 }
 

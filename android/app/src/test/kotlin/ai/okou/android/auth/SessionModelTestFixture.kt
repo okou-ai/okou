@@ -47,7 +47,6 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
         override val conversation: RunControlService = chats
         override val historyWarming: ChatHistoryWarmingService = chats
         override val artifacts = canonical.artifacts
-        override var remoteDevices: RemoteDeviceActionService? = null
         override var remoteDeviceDirectory: RemoteDeviceDirectoryService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
         override var connectors: ai.okou.android.connectors.ConnectorService? = null

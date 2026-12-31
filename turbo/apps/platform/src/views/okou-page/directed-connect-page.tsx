@@ -32,9 +32,9 @@ import { assistantName$ } from "../../signals/branding.ts";
 import { canConnectCustomDirectly } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import {
-  activeChatConnectorAction$,
+  directedCustomReconnectDialog$,
   type CustomReconnectConnectorSignals,
-} from "../../signals/chat-page/connector-action-block.ts";
+} from "../../signals/connectors-page/directed-custom-reconnect.ts";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 import {
   CustomConnectorConnectDialog,
@@ -371,7 +371,7 @@ function CustomDirectedReconnectCard({
       ? loadable.data
       : null;
   const [pending, activate] = useLoadableSet(signals.activate$);
-  const active = useGet(activeChatConnectorAction$);
+  const active = useGet(directedCustomReconnectDialog$);
   const signal = useGet(pageSignal$);
   const accountLabel = useConnectorAccountLabel();
   return (

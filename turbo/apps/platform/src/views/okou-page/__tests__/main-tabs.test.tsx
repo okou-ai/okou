@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import {
   act,
@@ -12,6 +13,8 @@ import type {
   DesktopApplicationMenu,
   DesktopMenuCommand,
 } from "../../../lib/desktop-menu.ts";
+import { mockNow } from "../../../lib/time.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   click,
   fill,
@@ -110,6 +113,45 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
     ).toBeNull();
   });
   expect(location.pathname).toBe(notesPath);
+});
+
+test("Command-Shift brackets cycle main tabs in order and restore the chat draft", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await setupPage(workspace(launchPath));
+  const previous = { key: "{", metaKey: true, shiftKey: true };
+  const next = { key: "}", metaKey: true, shiftKey: true };
+  await fill(await findComposerEditor(), "Check the notes");
+  await addTab();
+  click(continuitySidebarLink(notes.id));
+  await tab("Release notes");
+  await addTab();
+
+  fireEvent.keyDown(await findComposerEditor(), next);
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Check the notes",
+    );
+  });
+  fireEvent.keyDown(document, previous);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  fireEvent.keyDown(document, previous);
+  await waitFor(() => {
+    expect(location.pathname).toBe(notesPath);
+    expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  fireEvent.keyDown(document, next);
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
 });
 
 function projectWorkspace(panel = "") {
@@ -267,6 +309,32 @@ test("Dragging a chat changes the order restored on the next visit", async () =>
     "aria-selected",
     "true",
   );
+});
+
+test("Home keeps the offer and rewards below the tabs while progress loads", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  const progress = createDeferredPromise<void>(context.signal);
+  context.mocks.api(getStartedContract.progress, async ({ respond }) => {
+    await progress.promise;
+    return respond(200, { completed: 3, total: 6 });
+  });
+  await setupPage(workspace("/"));
+  const header = (await findFastControl("button", "New tab")).closest("header");
+  expect(header).toBeInTheDocument();
+  expect(header).not.toContainElement(screen.getByText("Holiday"));
+  expect(header).not.toContainElement(screen.getByText("Get more credits"));
+
+  progress.resolve();
+  const entry = await screen.findByTestId("get-started-entry");
+  expect(entry).toHaveTextContent("3/6");
+  expect(header).not.toContainElement(entry);
+});
+
+test("Without workspace mode Home keeps the offer and rewards in the header", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  await setupPage(workspace("/", false));
+  const entry = await screen.findByTestId("get-started-entry");
+  expect(entry.closest("header")).toContainElement(screen.getByText("Holiday"));
 });
 
 test("Without workspace mode the current conversation keeps its original header", async () => {

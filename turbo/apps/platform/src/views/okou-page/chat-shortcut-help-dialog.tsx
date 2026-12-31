@@ -6,6 +6,7 @@ import {
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
+import { canUseMainTabs$ } from "../../signals/chat-page/main-tabs.ts";
 import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import {
   desktopChatList$,
@@ -45,6 +46,8 @@ type ShortcutLabelId =
   | "sendMessage"
   | "setIcon"
   | "showShortcuts"
+  | "switchToNextTab"
+  | "switchToPreviousTab"
   | "switchToNextPanel"
   | "switchToPreviousPanel"
   | "togglePanel"
@@ -78,6 +81,8 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: "toggleWorkspacePanel",
     labelId: "togglePanel",
   },
+  { key: "switchToPreviousTab", labelId: "switchToPreviousTab" },
+  { key: "switchToNextTab", labelId: "switchToNextTab" },
   { key: "switchToPreviousPanel", labelId: "switchToPreviousPanel" },
   { key: "switchToNextPanel", labelId: "switchToNextPanel" },
   {
@@ -294,6 +299,12 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     showShortcuts: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
+    switchToNextTab: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextTab;
+    }),
+    switchToPreviousTab: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousTab;
+    }),
     switchToNextPanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
     }),
@@ -322,6 +333,7 @@ interface ShortcutContext {
   readonly desktopChatList: boolean;
   readonly workspaceMode: boolean;
   readonly canNavigateSidebar: boolean;
+  readonly canUseMainTabs: boolean;
   readonly canTogglePanel: boolean;
   readonly hasCurrentChatLink: boolean;
 }
@@ -358,6 +370,12 @@ function localizeShortcutSections(
             return (
               context.hasCurrentChatLink && bindings.copyLink.binding !== ""
             );
+          }
+          if (
+            shortcut.labelId === "switchToPreviousTab" ||
+            shortcut.labelId === "switchToNextTab"
+          ) {
+            return context.canUseMainTabs;
           }
           if (shortcut.labelId === "togglePanel") {
             return context.canTogglePanel;
@@ -404,6 +422,7 @@ export function ChatShortcutHelpDialog() {
   const setShortcutHelpOpen = useSet(setChatShortcutHelpOpen$);
   const activeRoute = useGet(activeRoute$);
   const hasCurrentChatLink = useGet(hasCurrentChatLink$);
+  const canUseMainTabs = useGet(canUseMainTabs$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
   const desktopChatList = useGet(desktopChatList$);
   const workspaceMode = useGet(desktopWorkspaceMode$);
@@ -416,6 +435,7 @@ export function ChatShortcutHelpDialog() {
         desktopChatList,
         workspaceMode,
         canNavigateSidebar,
+        canUseMainTabs,
         canTogglePanel,
         hasCurrentChatLink,
       },

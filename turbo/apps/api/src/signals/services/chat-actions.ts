@@ -43,7 +43,7 @@ import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { db$, writeDb$, type ReadonlyDb } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { activeAgentRun$ } from "../auth/remote";
 import {
@@ -1058,46 +1058,50 @@ function parseIssuedAction(row: ActionRow) {
 
 // A Link decision can precede settlement. Read the last verified status for
 // this purchase without polling Link or re-opening the approval.
-async function receiptForDisplay(
-  db: ReadonlyDb,
-  row: ActionRow,
-  request: ChatAction,
-) {
-  if (
-    request.actionType !== "wallet.approval" ||
-    row.outcome !== "completed" ||
-    request.arguments.requestId !== row.id ||
-    !row.result ||
-    !("receipt" in row.result) ||
-    !["approved", "submitted"].includes(row.result.receipt)
-  ) {
-    return row;
-  }
-  const [spend] = await db
-    .select({ status: linkWalletSpends.status })
-    .from(linkWalletSpends)
-    .where(
-      and(
-        eq(linkWalletSpends.id, row.id),
-        eq(linkWalletSpends.orgId, row.orgId),
-        eq(linkWalletSpends.userId, row.userId),
-      ),
-    );
-  if (
-    !spend ||
-    ![
-      "submitted",
-      "succeeded",
-      "failed",
-      "canceled",
-      "expired",
-      "denied",
-    ].includes(spend.status)
-  ) {
-    return row;
-  }
-  return { ...row, result: { receipt: spend.status } };
-}
+const receiptForDisplay$ = command(
+  async (
+    { get },
+    row: ActionRow,
+    request: ChatAction,
+    signal: AbortSignal,
+  ): Promise<ActionRow> => {
+    if (
+      request.actionType !== "wallet.approval" ||
+      row.outcome !== "completed" ||
+      request.arguments.requestId !== row.id ||
+      !row.result ||
+      !("receipt" in row.result) ||
+      !["approved", "submitted"].includes(row.result.receipt)
+    ) {
+      return row;
+    }
+    const [spend] = await get(db$)
+      .select({ status: linkWalletSpends.status })
+      .from(linkWalletSpends)
+      .where(
+        and(
+          eq(linkWalletSpends.id, row.id),
+          eq(linkWalletSpends.orgId, row.orgId),
+          eq(linkWalletSpends.userId, row.userId),
+        ),
+      );
+    signal.throwIfAborted();
+    if (
+      !spend ||
+      ![
+        "submitted",
+        "succeeded",
+        "failed",
+        "canceled",
+        "expired",
+        "denied",
+      ].includes(spend.status)
+    ) {
+      return row;
+    }
+    return { ...row, result: { receipt: spend.status } };
+  },
+);
 
 export const loadChatAction$ = command(
   async (
@@ -1182,7 +1186,7 @@ export const loadChatAction$ = command(
         dialog = live;
       }
     }
-    const displayRow = await receiptForDisplay(get(db$), row, request);
+    const displayRow = await set(receiptForDisplay$, row, request, signal);
     signal.throwIfAborted();
     if (
       !applyCurrentPolicy(status, displayRow, request, {

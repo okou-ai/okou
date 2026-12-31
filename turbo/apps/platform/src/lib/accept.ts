@@ -1,3 +1,4 @@
+import type { AcceptedResponse } from "@okouai/api-contracts/client/types";
 import { CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES } from "@okouai/api-contracts/validators/custom-connectors";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
@@ -176,8 +177,8 @@ interface AcceptOptions<T> {
  * Awaits a typed API response and returns it if the status code is in `codes`.
  * Otherwise throws an `ApiError` and, by default, shows a toast. A 401
  * reaching this layer propagates without a toast or further retries.
- * A force-upgrade response (426) aborts the root lifecycle before reaching
- * `accept()`.
+ * An Okou force-upgrade response (426) aborts the root lifecycle before
+ * reaching `accept()`. A provider 426 remains available to proxy callers.
  *
  * Browser network failures propagate without showing their raw error message.
  *
@@ -199,7 +200,7 @@ async function accept<
   codes: S[],
   signal?: AbortSignal,
   options: AcceptOptions<T> = {},
-): Promise<Extract<T, { status: S }>> {
+): Promise<AcceptedResponse<T, S>> {
   const showErrorToast = options.showErrorToast ?? true;
   // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared request-error presentation boundary.
   const result = await onRejection(promise, (error) => {
@@ -211,7 +212,7 @@ async function accept<
     }
   });
   if ((codes as number[]).includes(result.status)) {
-    return result as Extract<T, { status: S }>;
+    return result as AcceptedResponse<T, S>;
   }
   if (result.status === 401 && options.onUnauthorized) {
     signal?.throwIfAborted();

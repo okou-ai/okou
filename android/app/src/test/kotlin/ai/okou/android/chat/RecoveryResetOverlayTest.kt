@@ -19,7 +19,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
-internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
+internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     private fun button(label: String) = hasText(label) and hasClickAction()
 

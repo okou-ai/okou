@@ -8,22 +8,10 @@ enum MessageActionBody {
   enum Block: Equatable {
     case markdown(AttributedString)
     case chatAction(UUID, URL)
-    case connector(ChatConnectorAction)
-    case permission(ChatPermissionAction)
-    case permissionBatch(ChatPermissionBatchAction)
-    case unavailablePermission(String)
-    case gmailAttachment(ChatGmailAttachmentRequest)
-    case mailDraft(String)
-    case mailDraftBatch(ChatMailDraftBatchAction)
-    case computerAuthorization(ChatComputerAuthorizationAction)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
     case elicitation(ChatElicitation?)
-    case bankingAction(ChatBankingAction)
-    case walletAction(ChatWalletAction)
-    case subscriptionReset(ChatSubscriptionResetAction)
     case planUpgrade(ChatPlanUpgradeAction)
-    case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
   }
 
   static func approvalBlock(_ value: String, webURL: URL) -> Block? {
@@ -33,8 +21,7 @@ enum MessageActionBody {
 
   static func blocks(
     _ content: AttributedString, webURL: URL, threadID: String,
-    permissionMember: WorkspaceMemberID?, isStreaming: Bool = false,
-    gmailAttachment: ChatGmailAttachmentRequest? = nil
+    isStreaming: Bool = false
   )
     -> [Block]
   {

@@ -13,6 +13,7 @@ import { TreePine } from "lucide-react";
 import {
   Button,
   cn,
+  PanelActions,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -26,6 +27,7 @@ import type {
   HomeExploreCard,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
@@ -215,7 +217,7 @@ function ExploreCapabilityCard({
 }
 
 /**
- * Holiday 20% off pill in the home header, in icy sky blue and deep pine;
+ * Holiday 20% off pill on the home page, in icy sky blue and deep pine;
  * clicking opens the CHRISTMAS20 dialog.
  */
 function ChristmasOfferEntry() {
@@ -635,6 +637,18 @@ export function CapabilityHomePage({
   const pageSignal = useGet(pageSignal$);
   const landingReady = useGet(forkLandingReady$);
   const markLanding = useSet(markForkLanding$);
+  // Use the same first-render decision as MainTabs, even while rewards load.
+  const workspace = useGet(desktopWorkspaceMode$);
+  const actions = (
+    <>
+      <ChristmasOfferEntry />
+      <GetStartedEntry
+        onCreate={(kind) => {
+          detach(openCapability(kind, pageSignal), Reason.DomCallback);
+        }}
+      />
+    </>
+  );
   return (
     <ChatPageLayout
       header={
@@ -642,14 +656,9 @@ export function CapabilityHomePage({
           <SidebarReveal />
           <MainTabs />
           <ChatPageActions>
-            <div className="flex min-w-0 items-center gap-2">
-              <ChristmasOfferEntry />
-              <GetStartedEntry
-                onCreate={(kind) => {
-                  detach(openCapability(kind, pageSignal), Reason.DomCallback);
-                }}
-              />
-            </div>
+            {!workspace && (
+              <div className="flex min-w-0 items-center gap-2">{actions}</div>
+            )}
           </ChatPageActions>
         </>
       }
@@ -659,6 +668,11 @@ export function CapabilityHomePage({
         </ChatComposerFooter>
       }
     >
+      {workspace && (
+        <PanelActions className="@container/chat-header h-14 justify-end gap-2 px-6 pt-6">
+          {actions}
+        </PanelActions>
+      )}
       <CapabilityHomeContent signals={signals} heading={heading} />
     </ChatPageLayout>
   );

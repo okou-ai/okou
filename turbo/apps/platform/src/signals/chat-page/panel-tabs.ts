@@ -1,6 +1,7 @@
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
+import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
@@ -24,7 +25,7 @@ import {
 } from "../okou-page/workspace-directory-panel.ts";
 import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
 import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
-import { panelRouteParams$, panelRouter } from "../route.ts";
+import { panelRouteParams$, panelRouter, sideChatId } from "../route.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
 import {
@@ -220,6 +221,16 @@ const savedPanelTabs$ = computed(async (get) => {
   return owner ? await readPanelTabs(owner) : [];
 });
 
+// A conversation can own only one composer. Check again on activation
+// because a menu can still show the last list while navigation settles.
+function canRestore(tab: PanelTab, main: string | null) {
+  return (
+    isPanel(tab.icon) &&
+    tab.icon !== "start" &&
+    (!main || sideChatId(new URLSearchParams(tab.query)) !== main)
+  );
+}
+
 // Publish the active resource and the corresponding saved rows together.
 // Mixing a restored URL with the previous rows can remove a focused tab
 // while IndexedDB is still saving the one we just left.
@@ -235,17 +246,7 @@ export const panelTabs$ = computed(async (get) => {
     throw saved.reason;
   }
   const stored = saved.value.filter((tab) => {
-    // The guide is an empty state. A chat already in the main pane cannot
-    // also own a second composer in this pane.
-    return (
-      isPanel(tab.icon) &&
-      tab.icon !== "start" &&
-      !(
-        main &&
-        tab.icon === "chat" &&
-        new URLSearchParams(tab.query).get("pnl_threadId") === main
-      )
-    );
+    return canRestore(tab, main);
   });
   // Only saved rows have activity timestamps. The live URL always comes first.
   const recent: PanelTab[] = stored
@@ -301,6 +302,7 @@ async function saveTab(
   pending: Promise<void> | undefined,
   id: string,
   tab: Snapshot | null,
+  time: number,
 ) {
   const [identity, [title]] = await Promise.all([
     owner,
@@ -314,6 +316,7 @@ async function saveTab(
     identity,
     id,
     tab ? { ...tab, title: name || panelLabel(tab.icon) } : null,
+    time,
   );
 }
 
@@ -321,8 +324,19 @@ type Snapshot = Omit<PanelTab, "title"> & {
   title: Promise<string | null | undefined>;
 };
 
+// Waiting on titles can make several writes land in the same millisecond.
+// Stamp each interaction in order before enqueuing its write.
+const lastInteraction$ = state(0);
 const persist$ = command(({ get, set }, id: string, tab: Snapshot | null) => {
-  const write = saveTab(get(currentWorkspaceIdentity$), get(pending$), id, tab);
+  const time = Math.max(now(), get(lastInteraction$) + 1);
+  set(lastInteraction$, time);
+  const write = saveTab(
+    get(currentWorkspaceIdentity$),
+    get(pending$),
+    id,
+    tab,
+    time,
+  );
   set(pending$, write);
 });
 
@@ -354,8 +368,10 @@ export const beforePanelChange$ = command(
   },
 );
 
-export const activatePanelTab$ = command(({ set }, tab: PanelTab) => {
-  set(panelRouter.navigate$, new URLSearchParams(tab.query));
+export const activatePanelTab$ = command(({ get, set }, tab: PanelTab) => {
+  if (canRestore(tab, get(currentChatThreadId$))) {
+    set(panelRouter.navigate$, new URLSearchParams(tab.query));
+  }
 });
 
 export const switchPanelTab$ = command(
@@ -381,24 +397,51 @@ export const switchPanelTab$ = command(
 );
 
 export const closePanelTab$ = command(
-  (
+  async (
     { get, set },
     tab: PanelTab,
-    neighbor: PanelTab | undefined,
     trigger: HTMLElement,
+    signal: AbortSignal,
   ) => {
     const { id } = tab;
     const session = get(authenticatedSessionKey$);
-    const selected = get(activePanelTab$)?.id === id;
+    const active = get(activePanelTab$);
+    const selected = active?.id === id;
     const folded = get(panelCollapsed$);
-    focusAfterTabClose(id, trigger);
+    let neighbor: PanelTab | undefined;
     if (selected) {
+      // A preceding close may still be writing to IndexedDB while the
+      // menu and strip render their last resolved list.
+      for (;;) {
+        const snapshot = get(panelTabs$);
+        const { tabs } = await snapshot;
+        signal.throwIfAborted();
+        if (
+          session !== get(authenticatedSessionKey$) ||
+          get(activePanelTab$) !== active
+        ) {
+          return;
+        }
+        if (get(panelTabs$) !== snapshot) {
+          continue;
+        }
+        const index = tabs.findIndex((row) => {
+          return row.id === id;
+        });
+        neighbor = tabs[index + 1] ?? tabs[index - 1];
+        focusAfterTabClose(id, trigger, {
+          count: tabs.length,
+          neighborId: neighbor?.id,
+        });
+        break;
+      }
       const next = new URLSearchParams(neighbor?.query);
       if (neighbor && folded) {
         next.set("pnl_collapsed", "1");
       }
       set(panelRouter.navigate$, next, "close");
     } else {
+      focusAfterTabClose(id, trigger);
       set(persist$, id, null);
     }
     toast.success(
@@ -429,14 +472,9 @@ export const closePanelTab$ = command(
               return;
             }
             set(persist$, id, { ...tab, title: Promise.resolve(tab.title) });
-            const inChat =
-              tab.icon === "chat" &&
-              new URLSearchParams(tab.query).get("pnl_threadId") ===
-                get(currentChatThreadId$);
             if (
               selected &&
               !folded &&
-              !inChat &&
               get(panelGuideAvailable$) &&
               get(activePanelTab$)?.id === neighbor?.id &&
               !get(panelCollapsed$)

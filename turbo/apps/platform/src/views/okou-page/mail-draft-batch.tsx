@@ -143,7 +143,7 @@ export function MailDraftBatchPanel({
       aria-label={title}
       data-testid="mail-draft-batch-panel"
       data-chat-thread-container-id={signals.threadId}
-      data-mail-draft-batch-panel={signals.href}
+      data-mail-draft-batch-panel={signals.batchId}
       tabIndex={-1}
       className="outline-none"
     >
@@ -186,11 +186,11 @@ export function MailDraftBatchPanel({
   );
 }
 
-function mailDraftBatchPanelElement(href: string): HTMLElement | undefined {
+function mailDraftBatchPanelElement(batchId: string): HTMLElement | undefined {
   return [
     ...document.querySelectorAll<HTMLElement>("[data-mail-draft-batch-panel]"),
   ].find((element) => {
-    return element.dataset.mailDraftBatchPanel === href;
+    return element.dataset.mailDraftBatchPanel === batchId;
   });
 }
 
@@ -1297,7 +1297,9 @@ function MailDraftBatchConfirmation({
           // A confirmed queue disables the control that opened the dialog, so
           // focus moves to the batch panel instead of falling to the page.
           // The dialog renders inside that panel, so it is mounted here.
-          return confirming ? mailDraftBatchPanelElement(signals.href) : true;
+          return confirming
+            ? mailDraftBatchPanelElement(signals.batchId)
+            : true;
         }}
       >
         <MailConfirmationHeading

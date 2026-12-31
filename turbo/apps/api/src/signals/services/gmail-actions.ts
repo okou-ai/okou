@@ -28,7 +28,7 @@ export const gmailAction$ = command(
       !current ||
       current.row.chatThreadId !== threadId ||
       !current.row.sourceInputEventId ||
-      current.view.status === "expired"
+      (current.view.status !== "pending" && current.row.outcome !== "approved")
     ) {
       return;
     }

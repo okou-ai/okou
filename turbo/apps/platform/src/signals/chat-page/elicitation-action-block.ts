@@ -1,7 +1,5 @@
 import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
-import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
-import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
+
 import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
@@ -11,8 +9,8 @@ import {
   isSingleSelectEnumField,
   mcpElicitationFieldOptions,
   parseElicitationActionUrlParts,
-  WORKSPACE_SOURCE,
-  readToolCallback,
+  isChatQuestion,
+  type ElicitationActionPayload,
   validateElicitationContent,
   type ElicitationContentValidationResult,
   type McpElicitationAction,
@@ -26,7 +24,7 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { detach, Reason } from "../utils.ts";
-import { i18n } from "../../i18n/index.ts";
+
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
 import {
@@ -52,11 +50,15 @@ import {
   permissionGrantsForConnectors,
   permissionMetadataForApproval,
 } from "../permission-allow/permission-allow-signals.ts";
-import type { ChatEvent } from "./chat-event-types.ts";
+
 import { questionAnswerDocument } from "./chat-question-answer.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
-export interface ElicitationActionDescriptor extends ParsedElicitationActionUrl {
+export interface ElicitationActionDescriptor extends Omit<
+  ParsedElicitationActionUrl,
+  "payload"
+> {
+  readonly payload: ElicitationActionPayload;
   readonly actionId?: string;
   readonly originalUrl: string;
 }
@@ -66,32 +68,20 @@ interface ElicitationForm {
   readonly threadId: string;
   readonly requestId: string;
   readonly payload: McpElicitationPayload;
-  readonly confirmation?: ToolConfirmation & {
-    readonly reconcile$: Command<
-      Promise<boolean>,
-      [string | undefined, AbortSignal]
-    >;
-  };
+  readonly confirmation?: ToolConfirmation;
 }
-
-type ToolReceipt = NonNullable<ReturnType<typeof readToolCallback>>;
-type ToolReceipts = Computed<ReadonlyMap<string, ToolReceipt>>;
 
 interface GrantStatus {
   readonly locked: boolean;
   readonly decided: boolean;
   readonly approved: boolean;
-  readonly verify: boolean;
 }
 
 export const idleGrantStatus$ = computed((): GrantStatus | null => {
   return null;
 });
 
-function createGrant(
-  target: ToolGrant,
-  receipt$: Computed<ToolReceipt | undefined>,
-) {
+function createGrant(target: ToolGrant) {
   const grants$ = permissionGrantsForConnectors([target.slug]);
   const expiresAt$ = computed(async (get) => {
     const grants = await get(grants$);
@@ -101,15 +91,6 @@ function createGrant(
   });
   return {
     target,
-    history$: computed((get): GrantStatus => {
-      const receipt = get(receipt$);
-      return {
-        locked: false,
-        decided: !!receipt,
-        approved: receipt?.refused === false,
-        verify: false,
-      };
-    }),
     expiresAt$,
     metadata$: permissionMetadataForApproval(target.slug),
   };
@@ -121,7 +102,6 @@ export interface ElicitationActionSignals {
   readonly questionDescriptor?: ElicitationActionDescriptor;
   readonly member: boolean;
   readonly followup$: Computed<CardReceipt | null>;
-  readonly toolReceipt$: Computed<ToolReceipt | undefined>;
   readonly providerMetadata$: ReturnType<typeof permissionMetadataForApproval>;
   readonly grant?: ReturnType<typeof createGrant>;
   readonly form$: Computed<FormResult | Promise<FormResult> | undefined>;
@@ -131,7 +111,7 @@ export interface ElicitationActionSignals {
 
 export type ElicitationCardReceiptState =
   "pending" | "submitted" | "unavailable";
-export type ElicitationResponseAction = McpElicitationAction | "notify";
+export type ElicitationResponseAction = McpElicitationAction;
 export type ElicitationInFlightAction = ElicitationResponseAction | null;
 type ElicitationResponse =
   | {
@@ -209,18 +189,10 @@ export function parseElicitationActionUrl(
   }
 
   const parts = parseElicitationActionUrlParts(url, value);
-  if (
-    parts &&
-    ("confirmation" in parts.payload || !isChatQuestion(parts.payload))
-  ) {
+  if (!parts) {
     return { status: "unrelated" };
   }
-  if (
-    !parts ||
-    "confirmation" in parts.payload ||
-    !context ||
-    !chatActionIdMatches(parts.threadId, context.threadId)
-  ) {
+  if (!context || !chatActionIdMatches(parts.threadId, context.threadId)) {
     return { status: "invalid", originalUrl: value };
   }
 
@@ -404,161 +376,9 @@ function createElicitationDraftSignals(
   };
 }
 
-// An accepted DENY_ONCE is a refusal. Both delivery and retry use the saved server decision.
-function memberNotification({
-  message,
-  refused,
-}: {
-  message: string;
-  refused: boolean;
-}) {
-  const text = refused
-    ? i18n.t(($) => {
-        return $.chat.elicitation.decisionDeclined;
-      })
-    : i18n.t(($) => {
-        return $.chat.elicitation.decisionApproved;
-      });
-  const userMessage: UserMessageInputDocument = {
-    version: 1,
-    parts: [
-      { type: "additional_info", text: message },
-      { type: "text", text },
-    ],
-  };
-  return { callbackPrompt: message, userMessage };
-}
-
-function createElicitationCallbackSignals(
-  descriptor: ElicitationForm,
-  chatQuestion: boolean,
-) {
-  const { threadId, requestId, payload, confirmation: form } = descriptor;
-  const callback$ = state(
-    form && "callback" in form ? form.callback : undefined,
-  );
-  const answerUnconfirmed$ = state(false);
-  const savedDecision$ = computed((get) => {
-    const callback = get(callback$);
-    if (!callback) {
-      return null;
-    }
-    return callback.refused ? ("refused" as const) : ("approved" as const);
-  });
-
-  const prepareCallback$ = command(
-    async (
-      { get, set },
-      result: McpElicitationResult | "notify",
-      signal: AbortSignal,
-    ) => {
-      if (result === "notify") {
-        const callback = get(callback$);
-        return callback ? memberNotification(callback) : null;
-      }
-      if (!form) {
-        const callbackPrompt = formatElicitationIntentMessage({
-          elicitationId: requestId,
-          title: payload.title,
-          source: payload.source,
-          ...result,
-          requestedSchema: payload.requestedSchema,
-        });
-        return {
-          callbackPrompt,
-          userMessage: chatQuestion
-            ? questionAnswerDocument(requestId, payload, result)
-            : undefined,
-        };
-      }
-      if ("callback" in form) {
-        return null;
-      }
-      // A lost POST response can hide a committed answer. Reconcile it before
-      // another attempt, and let the user explicitly notify Chat if it won.
-      if (
-        get(answerUnconfirmed$) &&
-        !(await set(form.reconcile$, form.token, signal))
-      ) {
-        return null;
-      }
-      if (form.source === "okou" && result.action === "accept") {
-        if (!(await set(reverify$, signal))) {
-          return null;
-        }
-        signal.throwIfAborted();
-      }
-      set(answerUnconfirmed$, true);
-      const response = await accept(
-        get(apiClient$)(mcpConnectorsContract).answerToolForm({
-          body: {
-            requestId,
-            threadId,
-            token: form.token,
-            grant: form.payload.grant,
-            answer: result,
-          },
-          fetchOptions: { signal },
-        }),
-        [200, 404, 409],
-        signal,
-      );
-      signal.throwIfAborted();
-      if (response.status !== 200) {
-        await set(form.reconcile$, undefined, signal);
-        return null;
-      }
-      set(callback$, response.body);
-      return memberNotification(response.body);
-    },
-  );
-
-  return {
-    savedDecision$,
-    prepareCallback$,
-    answerUnconfirmed$: computed((get) => {
-      return get(answerUnconfirmed$);
-    }),
-  };
-}
-
-function isChatQuestion(payload: McpElicitationPayload): boolean {
-  const { properties } = payload.requestedSchema;
-  return (
-    Object.keys(properties).length > 0 &&
-    !(
-      payload.source &&
-      WORKSPACE_SOURCE.test(payload.source) &&
-      ("decision" in properties || "approval_choice" in properties)
-    )
-  );
-}
-
-function createToolReceipt(
-  requestId: string,
-  grant: ToolGrant | undefined,
-  answered$: Computed<boolean>,
-  callbacks$?: ToolReceipts,
-) {
-  return computed((get) => {
-    if (!callbacks$ || !get(answered$)) {
-      return;
-    }
-    const receipt = get(callbacks$).get(requestId);
-    if (
-      grant &&
-      (receipt?.slug !== grant.slug || receipt.toolName !== grant.toolName)
-    ) {
-      return;
-    }
-    return receipt;
-  });
-}
-
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
-  callbacks$?: ToolReceipts,
 ): ElicitationActionSignals {
   const { threadId, requestId } = descriptor;
   const followup$ = computed((get) => {
@@ -578,23 +398,20 @@ export function createElicitationActionSignals(
           answeredInTranscript$,
         ),
   );
-  const toolReceipt$ = createToolReceipt(
-    requestId,
-    target,
-    answeredInTranscript$,
-    callbacks$,
-  );
-  const grant = target ? createGrant(target, toolReceipt$) : undefined;
+  const grant = target ? createGrant(target) : undefined;
   const providerMetadata$ = computed(async (get) => {
     const form = await get(formState$);
-    const slug = form?.payload.source ?? get(toolReceipt$)?.slug;
+    const slug = form?.payload.source;
     return slug ? get(permissionMetadataForApproval(slug)) : null;
   });
   const readConfirmation$ = command(
     async ({ get }, signal: AbortSignal): Promise<ToolConfirmation | null> => {
+      if (!descriptor.actionId) {
+        return null;
+      }
       const response = await accept(
-        get(apiClient$)(mcpConnectorsContract).toolForm({
-          query: { threadId, requestId },
+        get(apiClient$)(chatActionsContract).toolConfirmation({
+          params: { actionId: descriptor.actionId },
           fetchOptions: { signal },
         }),
         [200, 404],
@@ -610,8 +427,7 @@ export function createElicitationActionSignals(
       if (
         actual?.slug !== grant?.target.slug ||
         actual?.toolName !== grant?.target.toolName ||
-        ("source" in confirmation &&
-          (confirmation.source === "okou") !== Boolean(grant))
+        (confirmation.source === "okou") !== Boolean(grant)
       ) {
         return null;
       }
@@ -627,35 +443,12 @@ export function createElicitationActionSignals(
           requestId,
           actionId: descriptor.actionId,
           payload: confirmation.payload,
-          confirmation: { ...confirmation, reconcile$ },
+          confirmation,
         },
         answeredInTranscript$,
       )
     );
   }
-  const reconcile$ = command(
-    async (
-      { get, set },
-      retryToken: string | undefined,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      const current = await set(readConfirmation$, signal);
-      if (get(answeredInTranscript$)) {
-        return false;
-      }
-      // Only an ambiguous write with the same pending token can be retried.
-      // A rejected decision may have lost to another tab. Check its receipt
-      // through the same saved-form path as a newly opened card.
-      if (current && "token" in current && current.token === retryToken) {
-        return true;
-      }
-      set(
-        formState$,
-        current && "callback" in current ? memberForm(current) : null,
-      );
-      return false;
-    },
-  );
   const read$ = command(async ({ set }, signal: AbortSignal) => {
     return memberForm(await set(readConfirmation$, signal));
   });
@@ -672,11 +465,9 @@ export function createElicitationActionSignals(
   return {
     member,
     grant,
-    toolReceipt$,
     followup$,
     providerMetadata$,
-    questionDescriptor:
-      !member && isChatQuestion(payload) ? descriptor : undefined,
+    questionDescriptor: !descriptor.actionId ? descriptor : undefined,
     form$: computed((get) => {
       return get(formState$);
     }),
@@ -689,7 +480,6 @@ function createQuestionSignals(
   payload: McpElicitationPayload,
   draft: ReturnType<typeof createElicitationDraftSignals>,
   locked$: Computed<boolean>,
-  savedDecision$: ElicitationFormSignals["savedDecision$"],
 ) {
   const { validation$ } = draft;
   const showValidationState$ = state(false);
@@ -741,7 +531,7 @@ function createQuestionSignals(
       value: McpElicitationContentValue | undefined,
       autoAdvance: boolean,
     ) => {
-      if (get(locked$) || get(savedDecision$) !== null) {
+      if (get(locked$)) {
         return;
       }
       set(draft.setFieldValue$, key, value);
@@ -796,11 +586,7 @@ function createReceiptSignal(
     if (answered) {
       return "submitted";
     }
-    // Only an already saved member decision could have a Chat callback.
-    if (
-      descriptor.actionId ||
-      (descriptor.confirmation && "token" in descriptor.confirmation)
-    ) {
+    if (descriptor.actionId) {
       return "pending";
     }
     const result = await accept(
@@ -825,12 +611,7 @@ const sendActionAnswer$ = command(
     signal: AbortSignal,
   ) => {
     const form = descriptor.confirmation;
-    if (
-      form &&
-      "source" in form &&
-      form.source === "okou" &&
-      result.action === "accept"
-    ) {
+    if (form && form.source === "okou" && result.action === "accept") {
       if (!(await set(reverify$, signal))) {
         return false;
       }
@@ -842,7 +623,7 @@ const sendActionAnswer$ = command(
         body: {
           choice: "respond",
           answer: result,
-          token: form && "token" in form ? form.token : undefined,
+          token: form?.token,
         },
         fetchOptions: { signal },
       }),
@@ -869,24 +650,18 @@ const sendActionAnswer$ = command(
 type Submission = boolean | "approved" | "refused";
 function sendOutcome(
   descriptor: ElicitationForm,
-  prepareCallback$: ReturnType<
-    typeof createElicitationCallbackSignals
-  >["prepareCallback$"],
   submitted$: ReturnType<typeof state<Submission>>,
 ) {
   const { requestId, threadId } = descriptor;
   const performSendOutcome$ = command(
     async (
       { set },
-      result: McpElicitationResult | "notify",
+      result: McpElicitationResult,
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
 
       if (descriptor.actionId) {
-        if (result === "notify") {
-          return;
-        }
         const sent = await set(
           sendActionAnswer$,
           descriptor,
@@ -900,16 +675,22 @@ function sendOutcome(
         }
         return;
       }
-      const callback = await set(prepareCallback$, result, signal);
-      signal.throwIfAborted();
-      if (callback === null) {
+      if (descriptor.confirmation || !isChatQuestion(descriptor.payload)) {
         return;
       }
+      const { payload } = descriptor;
       await set(
         runChatActionCallback$,
         {
           threadId,
-          ...callback,
+          callbackPrompt: formatElicitationIntentMessage({
+            elicitationId: requestId,
+            title: payload.title,
+            source: payload.source,
+            ...result,
+            requestedSchema: payload.requestedSchema,
+          }),
+          userMessage: questionAnswerDocument(requestId, payload, result),
           callbackIds: {
             clientEventId: requestId,
             chatThreadSortEventId: requestId,
@@ -933,15 +714,10 @@ function createElicitationFormSignals(
   const draft = createElicitationDraftSignals(payload, chatQuestion);
   const { setFieldValue$, ...draftSignals } = draft;
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
-  const {
-    savedDecision$: previousDecision$,
-    prepareCallback$,
-    answerUnconfirmed$,
-  } = createElicitationCallbackSignals(descriptor, chatQuestion);
   const submitted$ = state<Submission>(false);
   const savedDecision$ = computed((get) => {
     const receipt = get(submitted$);
-    return typeof receipt === "string" ? receipt : get(previousDecision$);
+    return typeof receipt === "string" ? receipt : null;
   });
   const answered$ = computed((get) => {
     return Boolean(get(submitted$)) || get(answeredInTranscript$);
@@ -950,14 +726,10 @@ function createElicitationFormSignals(
     return get(answered$) || get(inFlightActionState$) !== null;
   });
   const { validateSubmission$, clearValidation$, ...steps } =
-    createQuestionSignals(payload, draft, locked$, savedDecision$);
+    createQuestionSignals(payload, draft, locked$);
   const receipt$ = createReceiptSignal(descriptor, answered$);
 
-  const performSendOutcome$ = sendOutcome(
-    descriptor,
-    prepareCallback$,
-    submitted$,
-  );
+  const performSendOutcome$ = sendOutcome(descriptor, submitted$);
 
   const respond$ = command(
     async (
@@ -967,17 +739,12 @@ function createElicitationFormSignals(
     ): Promise<void> => {
       signal.throwIfAborted();
       const { action } = response;
-      if (
-        get(locked$) ||
-        (action !== "notify" && get(savedDecision$) !== null)
-      ) {
+      if (get(locked$)) {
         return;
       }
 
-      let result: McpElicitationResult | "notify";
-      if (action === "notify") {
-        result = action;
-      } else if (action === "accept") {
+      let result: McpElicitationResult;
+      if (action === "accept") {
         if (response.duration !== undefined) {
           set(setFieldValue$, "duration", response.duration);
         }
@@ -1013,16 +780,11 @@ function createElicitationFormSignals(
     grantStatus$: computed((get): GrantStatus => {
       const locked = get(locked$);
       const decision = get(savedDecision$);
-      const decided =
-        get(answered$) ||
-        (decision !== null &&
-          (!locked || get(inFlightActionState$) === "notify"));
+      const decided = get(answered$);
       return {
         locked,
         decided,
         approved: decided && decision === "approved",
-        // A lost write response requires a fresh read before offering another decision.
-        verify: !locked && !decision && get(answerUnconfirmed$),
       };
     }),
     savedDecision$,
@@ -1037,44 +799,11 @@ function createElicitationFormSignals(
 
 export function createElicitationActionCardSignalsRegistry(
   receipts$: CardInputReceipts,
-  chatEvents$: Computed<readonly ChatEvent[]>,
 ): ElicitationActionCardSignalsRegistry {
-  const callbacks$ = computed((get) => {
-    const callbacks = new Map<string, ToolReceipt>();
-    for (const event of get(chatEvents$)) {
-      if (event.seqId === undefined || event.eventType !== "input.prompt") {
-        continue;
-      }
-      const { parts } = event.userMessage;
-      const [part, decision] = parts;
-      if (
-        part?.type !== "text" &&
-        !(part?.type === "additional_info" && decision?.type === "text")
-      ) {
-        continue;
-      }
-      // A claimed prompt replaces the queued input and keeps its original ID here.
-      const requestId = (event.revokesEventId ?? event.id).toLowerCase();
-      const receipt = readToolCallback(part.text, requestId);
-      if (!receipt) {
-        continue;
-      }
-      // Only the server's preference and model annotations may follow a receipt.
-      const metadata = parts.slice(part.type === "text" ? 1 : 2);
-      if (
-        metadata.every((item) => {
-          return item.type === "model" || isPresentationPreferenceContext(item);
-        })
-      ) {
-        callbacks.set(requestId, receipt);
-      }
-    }
-    return callbacks;
-  });
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
     (descriptor) => {
-      return createElicitationActionSignals(descriptor, receipts$, callbacks$);
+      return createElicitationActionSignals(descriptor, receipts$);
     },
     (signals) => {
       return signals.load$;

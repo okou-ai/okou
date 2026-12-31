@@ -1,3 +1,4 @@
+import { retiredIosApprovalRoutes } from "../retired-ios-approvals";
 import {
   createConnectorBddApi,
   mockSlackConnectorOAuth,
@@ -12,7 +13,7 @@ import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-action
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { createRouteMocks } from "./helpers/route-test";
 import { builtinConnectorsRoutes } from "../connectors";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -79,7 +80,16 @@ async function pending() {
       await accept(policies.accountPolicies({ headers, query: target }), [200])
     ).body[0];
   };
-  return { client, params, user, org, login, policy, url: created.body.url };
+  return {
+    client,
+    params,
+    connectionId,
+    user,
+    org,
+    login,
+    policy,
+    url: created.body.url,
+  };
 }
 test("binds the URL to the approver and organization and leaves the account disabled on preview", async () => {
   const { client, params, user, org, login, url, policy } = await pending();
@@ -114,6 +124,35 @@ test("binds the URL to the approver and organization and leaves the account disa
   login(user, org);
   await expect(policy()).resolves.toMatchObject({ enabled: false });
 });
+test("retired account approval leaves the live Action pending and the grant disabled", async () => {
+  const { client, params, connectionId, policy } = await pending();
+  const response = await setupRawAppRequest({
+    context,
+    routes: retiredIosApprovalRoutes,
+  })(`/api/connector-account-access/${connectionId}/approve`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ target, expiresIn: "always" }),
+  });
+  expect(response.status).toBe(404);
+  expect(response.body).toMatchObject({
+    error: { code: "NOT_FOUND" },
+  });
+  await expect(policy()).resolves.toMatchObject({ enabled: false });
+  expect(
+    (await accept(client.get({ headers, params }), [200])).body.status,
+  ).toBe("pending");
+  await accept(
+    client.decide({
+      headers,
+      params,
+      body: { choice: "approve", duration: "1h" },
+    }),
+    [200],
+  );
+  await expect(policy()).resolves.toMatchObject({ enabled: true });
+});
+
 test("commits one decision under concurrent submissions and never extends a grant on replay", async () => {
   const { client, params, policy } = await pending();
   const approve = () => {

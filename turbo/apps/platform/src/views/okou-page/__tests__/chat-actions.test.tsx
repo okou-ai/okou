@@ -125,6 +125,38 @@ test.each([409, 403] as const)(
     expect(writes).toBe(1);
   },
 );
+test("a retry from another copy of the approval replaces the failure on both cards", async () => {
+  const view = request();
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  let unavailable = true;
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    if (unavailable) {
+      return respond(500, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Unavailable" },
+      });
+    }
+    return respond(200, {
+      ...view,
+      status: "approved",
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await chat("[Review](" + url + ")\n\nReview again\n\n[Review](" + url + ")");
+  const cards = await screen.findAllByTestId("chat-action-card");
+  expect(cards).toHaveLength(2);
+  await userEvent.click(await within(cards[0]).findByText("Allow for 1 hour"));
+  await within(cards[0]).findByText(
+    "Decision unconfirmed. Check the request status.",
+  );
+  unavailable = false;
+  await userEvent.click(within(cards[1]).getByText("Review"));
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.click(dialog.getByText("Allow for 1 hour"));
+  await within(cards[1]).findByText("Approved");
+  expect(within(cards[0]).getByText("Approved")).toBeInTheDocument();
+});
 test("a single-duration batch requires opening details on the standalone page", async () => {
   const user = userEvent.setup();
   const view = request();
@@ -159,8 +191,33 @@ test("historical, modified and foreign URLs stay ordinary links without action r
     reads++;
     return respond(200, request());
   });
+  const member = btoa(
+    JSON.stringify({ v: 1, confirmation: "member" }),
+  ).replaceAll("=", "");
   const links = [
     "https://app.okou.ai/mail/drafts/" + id,
+    "https://app.okou.ai/mail/drafts/batch?ids=" + id,
+    "https://app.okou.ai/elicitation/" +
+      id +
+      "?payload=" +
+      member +
+      "&threadId=" +
+      RUN_THREAD_ID,
+    "https://app.okou.ai/browser/authorize/" + id,
+    "https://app.okou.ai/computer-use/shell/authorize/" + id,
+    "https://app.okou.ai/connectors/gmail/connect",
+    "https://app.okou.ai/connectors/accounts/" + id + "/member-approval",
+    "https://app.okou.ai/connectors/gmail/authorize",
+    "https://app.okou.ai/connectors/gmail/reconnect/" + id,
+    "https://app.okou.ai/connectors/permissions/batch?items=old",
+    "https://app.okou.ai/settings/slack?threadId=" +
+      RUN_THREAD_ID +
+      "&callbackPrompt=old",
+    "https://app.okou.ai/subscriptions/" + id + "/reset",
+    "https://app.okou.ai/banking/access",
+    "https://app.okou.ai/chats/" + RUN_THREAD_ID + "#gmail-trigger?trigger=old",
+    "https://checkout.stripe.com/c/pay/" + id,
+    "https://link.com/pay/" + id,
     "https://app.okou.ai/connectors/permissions?permission=search",
     "https://app.okou.ai/chats/" +
       RUN_THREAD_ID +
@@ -190,7 +247,15 @@ test("historical, modified and foreign URLs stay ordinary links without action r
       })
       .join("\n\n"),
   );
-  await screen.findByText("Original 8");
+  await screen.findByText("Original " + (links.length - 1));
+  for (const [index, href] of links.entries()) {
+    const anchor = screen.getByText("Original " + index).closest("a");
+    const target = anchor?.getAttribute("href");
+    expect(target).toBeTruthy();
+    expect(new URL(target ?? "", "https://app.okou.ai").href).toBe(
+      new URL(href, "https://app.okou.ai").href,
+    );
+  }
   expect(screen.queryByTestId("chat-action-card")).toBeNull();
   expect(reads).toBe(0);
 });

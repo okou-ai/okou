@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { replayArtifactPage } from "@okouai/core/artifact-replay";
 import type { ArtifactSyncPage } from "@okouai/api-contracts/contracts/artifact-sync";
-import { artifactCache } from "../../external/artifact-idb.ts";
+import { openArtifactCache } from "../../external/artifact-idb.ts";
 import { localArtifactPage, replayFavorites } from "../owned-artifacts.ts";
 
 describe("personal artifact directory", () => {
@@ -37,16 +37,16 @@ describe("personal artifact directory", () => {
     };
     const page = localArtifactPage(first.upserts, query);
     expect(
-      page.artifacts.map((row) => {
-        return row.id;
+      page.rows.map((row) => {
+        return row.artifact.id;
       }),
     ).toStrictEqual(["two"]);
     expect(
       localArtifactPage(first.upserts, {
         ...query,
         cursor: page.nextCursor!,
-      }).artifacts.map((row) => {
-        return row.id;
+      }).rows.map((row) => {
+        return row.artifact.id;
       }),
     ).toStrictEqual(["one"]);
   });
@@ -72,7 +72,7 @@ describe("personal artifact directory", () => {
   });
   it("restores relation-only rows after restart and protects both member keys from stale tabs", async () => {
     const signal = AbortSignal.any([]);
-    const fresh = artifactCache(scope, signal);
+    const fresh = await openArtifactCache(scope, signal);
     const row = { artifactId: "one", createdAt: "2026-12-01T00:00:00.000000Z" };
     const snapshot = {
       reset: true,
@@ -83,17 +83,23 @@ describe("personal artifact directory", () => {
     };
     const saved = replayFavorites(undefined, snapshot);
     await fresh.saveFavorites(undefined, saved);
-    await fresh.close();
-    const restarted = artifactCache(scope, signal);
+    fresh.close();
+    const restarted = await openArtifactCache(scope, signal);
     const restored = await restarted.readFavorites();
     expect(restored?.rows.get("one")).toBe(row.createdAt);
     expect(restored?.throughSeq).toBe(2);
-    const otherUser = artifactCache({ ...scope, userId: "another" }, signal);
-    const otherOrg = artifactCache({ ...scope, orgId: "another" }, signal);
+    const otherUser = await openArtifactCache(
+      { ...scope, userId: "another" },
+      signal,
+    );
+    const otherOrg = await openArtifactCache(
+      { ...scope, orgId: "another" },
+      signal,
+    );
     await expect(otherUser.readFavorites()).resolves.toBeUndefined();
     await expect(otherOrg.readFavorites()).resolves.toBeUndefined();
-    await otherUser.close();
-    await otherOrg.close();
+    otherUser.close();
+    otherOrg.close();
     expect(() => {
       return replayFavorites(restored, {
         ...snapshot,
@@ -109,7 +115,7 @@ describe("personal artifact directory", () => {
       deletes: ["one"],
     });
     await restarted.saveFavorites(restored, cleared);
-    const stale = artifactCache(scope, signal);
+    const stale = await openArtifactCache(scope, signal);
     expect((await stale.saveFavorites(undefined, saved))?.rows.size).toBe(0);
     const replacement = replayFavorites(cleared, {
       ...snapshot,
@@ -119,14 +125,14 @@ describe("personal artifact directory", () => {
     expect((await stale.readFavorites())?.throughSeq).toBe(1);
     await restarted.retire();
     await expect(stale.readFavorites()).resolves.toBeUndefined();
-    await stale.close();
+    stale.close();
   });
 
   it("persists rows and cursor together, isolates scopes and rejects stale writers", async () => {
     const signal = AbortSignal.any([]);
-    const firstTab = artifactCache(scope, signal);
-    const second = artifactCache(scope, signal);
-    const other = artifactCache({ ...scope, orgId: "other" }, signal);
+    const firstTab = await openArtifactCache(scope, signal);
+    const second = await openArtifactCache(scope, signal);
+    const other = await openArtifactCache({ ...scope, orgId: "other" }, signal);
     const current = replayArtifactPage(scope, undefined, first);
     await firstTab.save(undefined, current);
     const restored = await second.read();
@@ -146,7 +152,7 @@ describe("personal artifact directory", () => {
     );
     await second.retire();
     await expect(firstTab.read()).resolves.toBeUndefined();
-    await firstTab.close();
-    await other.close();
+    firstTab.close();
+    other.close();
   });
 });

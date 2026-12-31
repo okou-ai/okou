@@ -8,7 +8,6 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
@@ -41,7 +40,6 @@ internal constructor(
     val workflows: WorkflowModel?,
     internal val workflowDrafts: WorkspaceWorkflowDrafts?,
     val connectors: ConnectorModel?,
-    internal val connectorPermissions: WorkspaceConnectorPermissions,
     val computers: RemoteDeviceDirectoryModel?,
     internal val featureSwitches: WorkspaceFeatureSwitches,
     val settings: WorkspaceSettingsModel,
@@ -96,7 +94,6 @@ internal fun ViewModelStore.workspaceEntries(
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
     readWorkspaceAdmin: suspend () -> Boolean,
-    actionCards: () -> ConversationActionCards?,
 ): WorkspaceEntryModels {
     val (chats, history) = chatModels
     val realtime = realtime()
@@ -213,19 +210,18 @@ internal fun ViewModelStore.workspaceEntries(
                     }
             }
         }
-    val connectorPermissions = workspaceModel {
-        WorkspaceConnectorPermissions(realtime.changes, authorized)
-    }
     val connectors =
         owner.connectors?.let { service ->
             workspaceModel {
                 ConnectorModel(
                     service,
                     authorized = authorized,
-                    permissionInvalidations = connectorPermissions.invalidations,
+                    permissionInvalidations =
+                        realtime.changes.mapNotNull {
+                            if (it.resync || it.connectorPermissions) Unit else null
+                        },
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.connectorInvalidation() },
-                    onPermissionsSaved = connectorPermissions::editorSaved,
                     sessionFailure = onFailure,
                 )
             }
@@ -245,7 +241,6 @@ internal fun ViewModelStore.workspaceEntries(
                 onFailure,
             ) {
                 connectors.directoryChanged()
-                connectorPermissions.directoryChanged()
             }
         }
     }
@@ -268,10 +263,6 @@ internal fun ViewModelStore.workspaceEntries(
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },
-                    onDirectoryMutated = {
-                        if (authorized())
-                            actionCards()?.remoteDeviceActions?.onDirectoryInvalidated()
-                    },
                     onSessionFailure = onFailure,
                 )
             }
@@ -283,7 +274,6 @@ internal fun ViewModelStore.workspaceEntries(
         workflows,
         workflows?.let { workspaceModel { WorkspaceWorkflowDrafts(authorized) } },
         connectors,
-        connectorPermissions,
         computers,
         featureSwitches,
         settings,

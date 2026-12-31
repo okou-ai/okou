@@ -1,8 +1,6 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  mcpConnectorsContract,
-  type ToolConfirmation,
-} from "@okouai/api-contracts/contracts/mcp-connectors";
+import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { screen, within } from "@testing-library/react";
 
 import { expect, test } from "vitest";
@@ -163,7 +161,7 @@ test.each([
     const requestId = crypto.randomUUID();
     const token = crypto.randomUUID();
     const threadId = RUN_THREAD_ID;
-    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
       return respond(200, {
         token,
         source: "provider",
@@ -269,7 +267,7 @@ test.each([
   "Workspace approval for %s %s keeps the scope of %s %s",
   async (source, tool, value, original, label) => {
     const requestId = crypto.randomUUID();
-    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
       return respond(200, {
         token: crypto.randomUUID(),
         source: "provider",
@@ -337,7 +335,7 @@ async function openGmailApproval(
 ) {
   const requestId = crypto.randomUUID();
   const payload = workspaceApprovalPayload(false, "google-gmail-mcp");
-  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+  context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
     return respond(200, {
       token: crypto.randomUUID(),
       source: "provider",
@@ -446,7 +444,7 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
   const requestId = crypto.randomUUID();
   const token = crypto.randomUUID();
   const threadId = RUN_THREAD_ID;
-  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+  context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
     return respond(200, {
       token,
       source: "provider",

@@ -813,17 +813,6 @@ export const publishPresentationTemplatesChangedForOrgSafely$ = command(
   },
 );
 
-/** Re-read authorization card eligibility after a committed thread/run change. */
-export const publishDesktopShellAuthorizationChangedSafely$ = command(
-  ({ set }, target: RealtimeMember): Promise<void> => {
-    return set(
-      publishMemberSignal$,
-      target,
-      "desktopShellAuthorizationChanged",
-    );
-  },
-);
-
 /**
  * Notify an open chat thread that server-owned detail fields changed without a
  * request from that client. The client re-fetches the authoritative detail.

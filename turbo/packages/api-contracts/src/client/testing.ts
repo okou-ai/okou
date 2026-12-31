@@ -89,14 +89,8 @@ import {
 } from "./billing";
 import { browserUserActionsContract as OriginalBrowserUserActionsContract } from "../contracts/browser-user-actions";
 import { browserUserActionsContract } from "./browser-user-actions";
-import {
-  browserAuthorizationRequestsContract as OriginalBrowserAuthorizationRequestsContract,
-  browserContract as OriginalBrowserContract,
-} from "../contracts/browser";
-import {
-  browserAuthorizationRequestsContract,
-  browserContract,
-} from "./browser";
+import { browserContract as OriginalBrowserContract } from "../contracts/browser";
+import { browserContract } from "./browser";
 import { buildInfoContract as OriginalBuildInfoContract } from "../contracts/build-info";
 import { buildInfoContract } from "./build-info";
 import { builtInGenerationContract as OriginalBuiltInGenerationContract } from "../contracts/built-in-generation";
@@ -188,13 +182,11 @@ import { codexDeviceAuthContract } from "./codex-device-auth";
 import { composerDraftContract as OriginalComposerDraftContract } from "../contracts/composer-draft";
 import { composerDraftContract } from "./composer-draft";
 import {
-  computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
   deviceNodeContract as OriginalDeviceNodeContract,
 } from "../contracts/computer-use";
 import {
-  computerUseAuthorizationRequestsContract,
   computerUseHostsContract,
   computerUseSessionHostsContract,
   deviceNodeContract,
@@ -333,8 +325,6 @@ import {
   dataRouterHistoryContract,
   runDataRouterRequestContract,
 } from "./data-router";
-import { desktopShellAuthorizationContract as OriginalDesktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
-import { desktopShellAuthorizationContract } from "./desktop-shell-authorization";
 import { desktopUpdatesContract as OriginalDesktopUpdatesContract } from "../contracts/desktop-updates";
 import { desktopUpdatesContract } from "./desktop-updates";
 import { discordGatewayContract as OriginalDiscordGatewayContract } from "../contracts/discord-gateway";
@@ -677,8 +667,6 @@ import { slackOauthCallbackContract as OriginalSlackOauthCallbackContract } from
 import { slackOauthCallbackContract } from "./slack-oauth-callback";
 import { slackOauthContract as OriginalSlackOauthContract } from "../contracts/slack-oauth";
 import { slackOauthContract } from "./slack-oauth";
-import { sshAuthorizationContract as OriginalSshAuthorizationContract } from "../contracts/ssh-authorization";
-import { sshAuthorizationContract } from "./ssh-authorization";
 import { teamsBotContract as OriginalTeamsBotContract } from "../contracts/teams-bot";
 import { teamsBotContract } from "./teams-bot";
 import { teamsBrowserConnectContract as OriginalTeamsBrowserConnectContract } from "../contracts/teams-browser-connect";
@@ -709,8 +697,6 @@ import { userPreferencesContract as OriginalUserPreferencesContract } from "../c
 import { userPreferencesContract } from "./user-preferences";
 import { userTemplatesContract as OriginalUserTemplatesContract } from "../contracts/user-templates";
 import { userTemplatesContract } from "./user-templates";
-import { vncAuthorizationContract as OriginalVncAuthorizationContract } from "../contracts/vnc-authorization";
-import { vncAuthorizationContract } from "./vnc-authorization";
 import { vncConnectionsContract as OriginalVncConnectionsContract } from "../contracts/vnc-connections";
 import { vncConnectionsContract } from "./vnc-connections";
 import { voiceIoPolishSegmentsContract as OriginalVoiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
@@ -856,10 +842,6 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalBillingUsagePackMigrationContract,
   ],
   [browserUserActionsContract, OriginalBrowserUserActionsContract],
-  [
-    browserAuthorizationRequestsContract,
-    OriginalBrowserAuthorizationRequestsContract,
-  ],
   [browserContract, OriginalBrowserContract],
   [buildInfoContract, OriginalBuildInfoContract],
   [builtInGenerationContract, OriginalBuiltInGenerationContract],
@@ -911,10 +893,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cliAuthTokenContract, OriginalCliAuthTokenContract],
   [codexDeviceAuthContract, OriginalCodexDeviceAuthContract],
   [composerDraftContract, OriginalComposerDraftContract],
-  [
-    computerUseAuthorizationRequestsContract,
-    OriginalComputerUseAuthorizationRequestsContract,
-  ],
   [computerUseHostsContract, OriginalComputerUseHostsContract],
   [computerUseSessionHostsContract, OriginalComputerUseSessionHostsContract],
   [deviceNodeContract, OriginalDeviceNodeContract],
@@ -1046,10 +1024,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [customConnectorsContract, OriginalCustomConnectorsContract],
   [dataRouterHistoryContract, OriginalDataRouterHistoryContract],
   [runDataRouterRequestContract, OriginalRunDataRouterRequestContract],
-  [
-    desktopShellAuthorizationContract,
-    OriginalDesktopShellAuthorizationContract,
-  ],
   [desktopUpdatesContract, OriginalDesktopUpdatesContract],
   [discordGatewayContract, OriginalDiscordGatewayContract],
   [discordInteractionsContract, OriginalDiscordInteractionsContract],
@@ -1310,7 +1284,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [slackInteractiveContract, OriginalSlackInteractiveContract],
   [slackOauthCallbackContract, OriginalSlackOauthCallbackContract],
   [slackOauthContract, OriginalSlackOauthContract],
-  [sshAuthorizationContract, OriginalSshAuthorizationContract],
   [teamsBotContract, OriginalTeamsBotContract],
   [teamsBrowserConnectContract, OriginalTeamsBrowserConnectContract],
   [teamsConnectContract, OriginalTeamsConnectContract],
@@ -1329,7 +1302,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [userModelPreferenceContract, OriginalUserModelPreferenceContract],
   [userPreferencesContract, OriginalUserPreferencesContract],
   [userTemplatesContract, OriginalUserTemplatesContract],
-  [vncAuthorizationContract, OriginalVncAuthorizationContract],
   [vncConnectionsContract, OriginalVncConnectionsContract],
   [voiceIoPolishSegmentsContract, OriginalVoiceIoPolishSegmentsContract],
   [voiceIoQuotaContract, OriginalVoiceIoQuotaContract],

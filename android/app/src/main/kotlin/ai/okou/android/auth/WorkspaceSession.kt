@@ -22,7 +22,6 @@ import ai.okou.android.chat.CanonicalChatComposerService
 import ai.okou.android.chat.CanonicalChatListService
 import ai.okou.android.chat.CanonicalConversationService
 import ai.okou.android.chat.CanonicalRealtimeService
-import ai.okou.android.chat.CanonicalRemoteDeviceActionService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
@@ -32,7 +31,6 @@ import ai.okou.android.chat.ComputerChromeProfile
 import ai.okou.android.chat.ConversationRunUsageService
 import ai.okou.android.chat.ConversationShareService
 import ai.okou.android.chat.RealtimeService
-import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.SearchArtifactHit
@@ -90,16 +88,7 @@ interface WorkspaceSession : Closeable {
     val conversationActions: WorkspaceConversationActionService?
         get() = null
 
-    val gmailAttachments: ai.okou.android.chat.GmailAttachmentService?
-        get() = null
-
-    val gmailTriggers: ai.okou.android.chat.GmailTriggerService?
-        get() = null
-
     val mailDrafts: ai.okou.android.chat.MailDraftService?
-        get() = null
-
-    val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService?
         get() = null
 
     val browserSessions: ai.okou.android.chat.BrowserSessionService?
@@ -108,16 +97,10 @@ interface WorkspaceSession : Closeable {
     val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
         get() = null
 
-    val memberConfirmations: ai.okou.android.chat.MemberConfirmationService?
-        get() = null
-
     val workflowService: WorkflowService?
         get() = null
 
     val approvals: ai.okou.android.chat.ApprovalService?
-        get() = null
-
-    val remoteDevices: RemoteDeviceActionService?
         get() = null
 
     val remoteDeviceDirectory: RemoteDeviceDirectoryService?
@@ -200,18 +183,10 @@ class CanonicalWorkspaceSession(
         WorkspaceConversationActionService(
             api,
             readBilling = settings::recoveryBilling,
-            readSubscription = settings::personalSubscription,
-            resetSubscription = settings::resetSubscription,
         )
-    override val memberConfirmations =
-        ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
-    override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)
-    override val gmailTriggers = ai.okou.android.chat.GmailTriggerService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val approvals = ai.okou.android.chat.ApprovalService(transport, api::reverify)
-    override val remoteDevices: RemoteDeviceActionService =
-        CanonicalRemoteDeviceActionService(transport, api::reverify)
     private val remoteDeviceWorkspaceResources =
         object : RemoteDeviceWorkspaceResources {
             override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
@@ -285,9 +260,6 @@ class CanonicalWorkspaceSession(
             ai.okou.android.chat.BrowserInputFileSource(imageContext),
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
-    override val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService
-        get() = browserServices.authorizations
-
     override val browserSessions: ai.okou.android.chat.BrowserSessionService
         get() = browserServices.sessions
 

@@ -5,13 +5,13 @@ import type {
 } from "@okouai/api-contracts/validators/chat-actions";
 import { setupConnectorAuthorizationPage$ } from "../connectors-page/connector-authorization-page-setup.ts";
 import { createThreadConnectorSignals } from "./thread-connector-signals.ts";
-import { createGmailAttachmentRegistry } from "./gmail-attachment.ts";
+import { createGmailAttachmentSignals } from "./gmail-attachment.ts";
 import { createGmailTriggerSignals } from "./gmail-trigger.ts";
 import { createElicitationActionSignals } from "./elicitation-action-block.ts";
 import { ElicitationActionCard } from "../../views/okou-page/elicitation-action-card.tsx";
 import { GmailAttachmentCard } from "../../views/okou-page/gmail-attachment-card.tsx";
 import { GmailTriggerCard } from "../../views/okou-page/gmail-trigger-card.tsx";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { createElement, type ReactNode } from "react";
 import { isChatActionLocation } from "../integration-continuation.ts";
 import { i18n } from "../../i18n/index.ts";
@@ -115,15 +115,13 @@ export const setupActionPage$ = command(
         const stored = await set(batch.preparePanel$, true, signal);
         signal.throwIfAborted();
         content = createElement(MailDraftBatchPage, {
-          key: batch.href,
+          key: batch.batchId,
           signals: batch,
           available: stored !== null,
         });
       } else {
         const draft = createMailDraftSignals({
           mailDraftId: args.draftId,
-          originalUrl,
-          href: originalUrl,
         });
         set(draft.subscribeChanges$, signal);
         set(draft.openDetails$, signal);
@@ -172,9 +170,6 @@ const gmailReview$ = command(
     { id, originalUrl, threadId }: ThreadAction,
     signal: AbortSignal,
   ) => {
-    const receipts$ = computed(() => {
-      return new Map();
-    });
     const source = {
       originalUrl: new URL(originalUrl, location.origin).href,
       threadId: threadId,
@@ -185,9 +180,9 @@ const gmailReview$ = command(
       return createElement(GmailTriggerCard, { signals: trigger });
     }
     const shared = createThreadConnectorSignals();
-    const attachment = set(
-      createGmailAttachmentRegistry(receipts$, shared).register$,
+    const attachment = createGmailAttachmentSignals(
       { ...source, ...request.arguments },
+      shared,
     );
     set(shared.subscribe$, signal);
     return createElement(GmailAttachmentCard, { signals: attachment });
@@ -209,8 +204,7 @@ const threadReview$ = command(
       const bank = createBankingSignals({
         originalUrl,
         reason: request.arguments.reason,
-        threadId: threadId,
-        callbackPrompt: "",
+        threadId,
         actionId: id,
       });
       set(bank.subscribe$, signal);

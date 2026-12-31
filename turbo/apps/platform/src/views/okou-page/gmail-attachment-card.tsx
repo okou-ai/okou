@@ -29,7 +29,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     status === "submitted" ||
     (status === "ready" && account?.kind === "submitted");
   const cancelled = status === "cancelled";
-  const done = submitted || cancelled || status === "closed";
+  const done = submitted || cancelled;
   const unavailable =
     access.state === "hasError" ||
     account?.kind === "unavailable" ||
@@ -193,9 +193,7 @@ export function GmailAttachmentCard({
             ) : (
               <PermissionResult allowed={submitted}>
                 {t(($) => {
-                  return submitted
-                    ? $.chat.gmailAttachment.submitted
-                    : $.chat.gmailAttachment.closed;
+                  return $.chat.gmailAttachment.submitted;
                 })}
               </PermissionResult>
             )}

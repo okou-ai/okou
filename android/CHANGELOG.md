@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.242.0](https://github.com/okou-ai/okou/compare/android-v0.241.0...android-v0.242.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
 ## [0.241.0](https://github.com/okou-ai/okou/compare/android-v0.240.0...android-v0.241.0) (2026-12-31)
 
 
