@@ -24,7 +24,7 @@ import {
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
@@ -154,7 +154,8 @@ test("a single permission keeps the original request alongside the catalog descr
     return respond(200, view);
   });
   await chat(url);
-  await userEvent.click(await screen.findByText("Review"));
+  const review = await screen.findByText("Review");
+  click(review);
   const dialog = within(await screen.findByRole("dialog"));
   await dialog.findByText("Read shared files.");
   expect(dialog.getByRole("heading", { name: "Slack" })).toBeInTheDocument();
@@ -195,7 +196,8 @@ test("a receipt explains known permissions, keeps unknown keys and leaves task c
     return respond(200, view);
   });
   await chat(url);
-  await userEvent.click(await screen.findByText("Details"));
+  const details = await screen.findByText("Details");
+  click(details);
   const dialog = within(await screen.findByRole("dialog"));
   await dialog.findByText("Read shared files.");
   expect(dialog.getByText("files:read")).toBeInTheDocument();

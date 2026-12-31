@@ -11,6 +11,12 @@ forms, Options, and attachment pickers, see
 subscription usage resets in chat recovery, see
 [Usage resets](models.md#usage-resets).
 
+For a reviewed request, show the decision with a glyph and text. Use
+`circle-check` for approval or completion, `circle-x` for denial or
+cancellation, and `hourglass` for expiry. In the sheet, show `Task queued` on
+its own row when a follow-up is waiting, even after a denial. It describes the
+next chat turn and does not confirm that the task finished.
+
 ## Cloud Browser authorization
 
 Verify the source chat before enabling approval. On Android offer `Allow Cloud
@@ -86,6 +92,15 @@ above the card, including standalone Markdown labels. Omit the bare URL.
 Open the original `/actions/:actionId` for review. Opening it grants no access.
 A default account cannot satisfy an add or reconnect request. Only a matching
 provider receipt completes the action. Disable expired or unavailable requests.
+
+### Connector permission review
+
+When a service provides a permission description, lead with the service name
+and description. Keep the original request visible for a single permission.
+In grouped requests and receipts, show the exact permission key below its
+description. Preserve any explanation already supplied with the request.
+When a description is unavailable, keep the original wording readable and
+the review usable. Keep task context separate from the scope being granted.
 
 ### Member access and firewall permissions
 
@@ -285,6 +300,8 @@ continuation after wallet consent.
 - Check the scope before allowing computer access from a link or a batch.
   Include offline or unavailable devices and expiring permissions. Verify that
   retry preserves granted access and narrower durations need fresh confirmation.
+- Check single and grouped permissions with and without descriptions. Confirm
+  the original scope stays visible and a queued follow-up preserves the decision.
 - Change accounts during connector reconnect and verify firewall grant duration,
   revocation, and partial-failure preservation.
 - Grant access to one bank account, verify only that account is shared while the

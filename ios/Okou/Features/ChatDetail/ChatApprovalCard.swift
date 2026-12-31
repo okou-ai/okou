@@ -16,20 +16,32 @@ struct ChatApprovalCard: View {
   @State private var busy = false
   @State private var errorMessage: String?
 
-  private var decision: (label: String, icon: String, tone: OkouApprovalStatusRow.Tone)? {
+  private struct Decision {
+    let label: String
+    let icon: String
+    let tone: OkouApprovalStatusRow.Tone
+  }
+
+  private var decision: Decision? {
     guard let view else { return nil }
     switch view.status {
     case "pending": return nil
     case "approved":
-      return (String(localized: "Approved", table: "Approval"), "circle-check", .success)
-    case "denied": return (String(localized: "Denied"), "circle-x", .muted)
-    case "expired": return (String(localized: "Expired"), "hourglass", .muted)
+      return Decision(
+        label: String(localized: "Approved", table: "Approval"), icon: "circle-check",
+        tone: .success)
+    case "denied":
+      return Decision(label: String(localized: "Denied"), icon: "circle-x", tone: .muted)
+    case "expired":
+      return Decision(label: String(localized: "Expired"), icon: "hourglass", tone: .muted)
     case "completed":
       let label =
         view.isConnectorAuthorization
         ? String(localized: "Connected") : String(localized: "Completed", table: "Approval")
-      return (label, "circle-check", .success)
-    default: return (String(localized: "Cancelled", table: "Approval"), "circle-x", .muted)
+      return Decision(label: label, icon: "circle-check", tone: .success)
+    default:
+      return Decision(
+        label: String(localized: "Cancelled", table: "Approval"), icon: "circle-x", tone: .muted)
     }
   }
 

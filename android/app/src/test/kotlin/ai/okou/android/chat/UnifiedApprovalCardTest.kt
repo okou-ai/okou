@@ -2,9 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.connectors.ConnectorFirewallPolicy
-import ai.okou.android.connectors.ConnectorPermission
-import ai.okou.android.connectors.ConnectorPermissionCatalog
+import ai.okou.android.connectors.ConnectorService
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -12,8 +10,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -32,9 +29,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
     private fun render(
         transport: ApiTransport,
-        permissionCatalog: ((String) -> Flow<ConnectorPermissionCatalog?>)? = null,
         verify: suspend () -> Unit = { error("Unexpected verification") },
     ) {
+        val connectors = ConnectorService(transport, verify)
         val handler =
             object : UriHandler {
                 override fun openUri(uri: String) {
@@ -50,7 +47,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         ) {
             ConversationActionCardStores(
                 approvals = ApprovalService(transport, verify),
-                permissionCatalog = permissionCatalog,
+                permissionCatalog = { slug -> flow { emit(connectors.permissionCatalog(slug)) } },
             )
         }
         compose.waitForCardText("Verified request")
@@ -158,31 +155,21 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
                         """"reviewRequired":true,"groups":[{"type":"group","icon":"connector","title":"slack","previewCount":4,"items":[{"label":"files:read"},{"label":"other:read"}]}]""",
                     ),
             )
-            val slugs = mutableListOf<String>()
-            val catalog =
-                ConnectorPermissionCatalog(
-                    label = "Slack",
-                    icon = null,
-                    permissions = listOf(ConnectorPermission("files:read", "Read shared files.")),
-                    categories = null,
-                    displayOrder = emptyList(),
-                    permissionDefault = ConnectorFirewallPolicy.Ask,
-                    unknownPolicy = ConnectorFirewallPolicy.Ask,
-                    overrides = emptyMap(),
-                )
-            render(
-                transport,
-                permissionCatalog = { slug ->
-                    slugs.add(slug)
-                    flowOf(catalog)
-                },
+            server.enqueueJson(
+                """{"permissions":{"connectorSlug":"slack","label":"Slack",
+                "icon":{"url":"https://example.com/slack.svg","invertInDarkMode":false},
+                "permissionCount":1,"categories":null,
+                "permissions":[{"name":"files:read","description":"Read shared files."}],
+                "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}""",
             )
-            compose.runOnIdle { assertTrue(slugs.isEmpty()) }
+            render(transport)
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            assertEquals(1, server.requestCount)
             compose.onNodeWithTag("chat-action-card").performClick()
             compose.waitForCardText("Read shared files.")
             compose.onNodeWithText("files:read").assertExists()
             compose.onNodeWithText("other:read").assertExists()
-            compose.runOnIdle { assertEquals(listOf("slack"), slugs) }
+            server.requireRequest("GET", "/api/connector-catalog/slack/permissions")
         }
 
     @Test
