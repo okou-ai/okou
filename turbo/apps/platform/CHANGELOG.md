@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.15.1](https://github.com/okou-ai/okou/compare/app-v1.15.0...app-v1.15.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** let members return to chat throughout connector setup ([#61712](https://github.com/okou-ai/okou/issues/61712)) ([f63154f](https://github.com/okou-ai/okou/commit/f63154fd688ac8b25d1cd0fc21ad8376e890b521))
+* **app:** reveal linked chats in the sidebar ([#61788](https://github.com/okou-ai/okou/issues/61788)) ([c93d17a](https://github.com/okou-ai/okou/commit/c93d17a7337ddc8f1a714b020bf578fb428830a9))
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.0.0
+    * @okouai/core bumped to 8.1079.1
+    * @okouai/ui bumped to 1.40.18
+
 ## [1.15.0](https://github.com/okou-ai/okou/compare/app-v1.14.1...app-v1.15.0) (2026-12-31)
 
 
