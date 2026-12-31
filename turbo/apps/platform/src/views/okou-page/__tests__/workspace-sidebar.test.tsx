@@ -260,6 +260,9 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   expect(within(panel()).queryByText("Spare Mac")).toBeNull();
   const editor = await findComposerEditor();
   expect(fireEvent.keyDown(editor, { key: "3", ctrlKey: true })).toBeTruthy();
+  expect(
+    fireEvent.keyDown(editor, { key: "}", shiftKey: true, ctrlKey: true }),
+  ).toBeTruthy();
   expect(fireEvent.keyDown(editor, { key: "k", ctrlKey: true })).toBeTruthy();
   fireEvent.keyDown(editor, { key: "F", ctrlKey: true, shiftKey: true });
   await expect(
@@ -2257,6 +2260,86 @@ test("Pinning two artifacts keeps their own URLs, order and close actions", asyn
   });
   expect(query().get("pnl_artifactId")).toBe(plans.id);
   expect(query().get("sb_type")).toBe("artifacts");
+});
+
+test("Command-Shift brackets follow the panel tabs and open the ends of the folded list", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Pin panel"));
+  click(await button("Build Mac"));
+  await findFastControl("tab", "Build Mac · Dashboard", panel());
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Pin panel"));
+  await findFastControl("tab", "Build Mac", panel());
+
+  const previous = { key: "{", metaKey: true, shiftKey: true };
+  const next = { key: "}", metaKey: true, shiftKey: true };
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this draft");
+  editor.focus();
+  fireEvent.keyDown(editor, previous);
+  await findFastControl("tab", "Build Mac · Dashboard", panel());
+  expect(editor).toHaveFocus();
+  fireEvent.keyDown(editor, next);
+  await within(panel()).findByText("Ship the build");
+  expect(query().get("pnl_pinned")).toBe("1");
+
+  click(await button("Toggle right panel"));
+  await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
+  fireEvent.keyDown(document, previous);
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  expect(query().has("pnl_collapsed")).toBeFalsy();
+  click(await button("Toggle right panel"));
+  await button("Panel tabs");
+  fireEvent.keyDown(document, next);
+  await within(panel()).findByText("Ship the build");
+  expect(query().has("pnl_collapsed")).toBeFalsy();
+  expect(location.pathname).toBe(threadPath);
+  expect(query().get("sb_type")).toBe("artifacts");
+  expect(editor).toHaveTextContent("Keep this draft");
+
+  fireEvent.keyDown(document, next);
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  fireEvent.keyDown(document, previous);
+  await within(panel()).findByText("Ship the build");
+});
+
+test("Ctrl-Shift-] restores a single folded panel only after shortcut help closes", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  const heading = await within(panel()).findByRole("heading", {
+    name: "Spare Mac",
+  });
+  click(await button("Toggle right panel"));
+  await button("Panel tabs");
+  expect(heading).not.toBeVisible();
+  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
+  const help = await screen.findByRole("dialog", {
+    name: "Keyboard Shortcuts",
+  });
+  expect(
+    within(help).getByText("Previous panel").parentElement,
+  ).toHaveTextContent("CtrlShift[");
+  expect(within(help).getByText("Next panel").parentElement).toHaveTextContent(
+    "CtrlShift]",
+  );
+  const next = { key: "]", ctrlKey: true, shiftKey: true };
+  expect(fireEvent.keyDown(help, next)).toBeTruthy();
+  const user = userEvent.setup();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(help).not.toBeInTheDocument();
+  });
+  fireEvent.keyDown(document.body, next);
+  await waitFor(() => {
+    expect(heading).toBeVisible();
+  });
+  expect(query().has("pnl_pinned")).toBeFalsy();
 });
 
 test("Folding saves an unpinned device, while opening over a preview discards it", async () => {

@@ -41,6 +41,8 @@ type ShortcutLabelId =
   | "sendMessage"
   | "setIcon"
   | "showShortcuts"
+  | "switchToNextPanel"
+  | "switchToPreviousPanel"
   | "togglePanel"
   | "togglePanelPin"
   | "toggleSidebar"
@@ -77,6 +79,8 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: "togglePanelPin",
     labelId: "togglePanelPin",
   },
+  { key: "mod+shift+[", labelId: "switchToPreviousPanel" },
+  { key: "mod+shift+]", labelId: "switchToNextPanel" },
   {
     key: "newChat",
     labelId: "newChat",
@@ -280,6 +284,12 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     showShortcuts: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
+    switchToNextPanel: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
+    }),
+    switchToPreviousPanel: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
+    }),
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
@@ -331,6 +341,16 @@ function localizeShortcutSections(
           }
           if (shortcut.labelId === "togglePanel") {
             return context.canTogglePanel;
+          }
+          if (
+            shortcut.labelId === "switchToPreviousPanel" ||
+            shortcut.labelId === "switchToNextPanel"
+          ) {
+            return (
+              context.workspaceMode &&
+              context.desktopChatList &&
+              context.canTogglePanel
+            );
           }
           if (shortcut.labelId === "togglePanelPin") {
             return context.canTogglePanelPin;
