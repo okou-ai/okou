@@ -738,8 +738,7 @@ suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null
 
 private const val GlidingRows = 8
 
-// When messages arrive or disappear, the same visible row can move to another index between
-// frames. Estimate unseen rows from the old gap, excluding the known end spacer.
+// The same visible row can move to a different index as messages arrive or disappear.
 private fun LazyListItemInfo.hiddenStride(
     target: Int,
     targetHeight: Int?,
@@ -747,14 +746,18 @@ private fun LazyListItemInfo.hiddenStride(
     remaining: Float,
 ): Float {
     val rows = index - target
-    val pixels = offset - remaining.roundToInt()
-    return when {
-        rows <= 0 -> 0f
-        targetHeight == null -> pixels.toFloat() / rows
-        // The end spacer alone says nothing about the height of incoming messages.
-        rows == 1 -> info.viewportStride(target)
-        else -> (pixels - targetHeight - info.mainAxisItemSpacing).toFloat() / (rows - 1)
-    }
+    if (rows <= 0) return 0f
+    // The end spacer alone says nothing about the height of incoming messages.
+    val samples = if (targetHeight == null) rows else rows - 1
+    if (samples == 0) return info.viewportStride(target)
+    val gap = offset - remaining.roundToInt()
+    val pixels = gap - (targetHeight?.let { it + info.mainAxisItemSpacing } ?: 0)
+    if (pixels <= 0) return 0f
+
+    // The previous gap covers only the old rows. Give new rows their own share of the
+    // viewport so a short status row cannot set the pace for an entire incoming reply.
+    val added = (info.visibleItemsInfo.first().index - index).coerceAtLeast(0)
+    return (pixels + added * info.viewportStride(target)) / (samples + added)
 }
 
 private fun LazyListLayoutInfo.viewportStride(target: Int): Float =

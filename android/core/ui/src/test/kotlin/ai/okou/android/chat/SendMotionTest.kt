@@ -250,6 +250,11 @@ internal class SendMotionTest : CoreUiContentFixture() {
         checkGlideWithNewRows(replyHeight = 320.dp, tallRow = 0)
     }
 
+    @Test
+    fun farGlideScrollsPastALongArrivalAfterAShortMessage() {
+        checkGlideWithNewRows(replyHeight = 1200.dp, tallRow = 1)
+    }
+
     private fun checkGlideWithNewRows(replyHeight: Dp, tallRow: Int = 12) {
         var added by mutableIntStateOf(0)
         showListWithArrivals({ added }) {
