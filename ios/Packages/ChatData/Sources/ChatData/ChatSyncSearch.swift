@@ -16,19 +16,29 @@ extension ChatSync {
   public func refreshArtifactDirectory() async throws -> ArtifactIndex? {
     guard let member = client.member else { return nil }
     var directory = artifactDirectory
+    var replaced = false
     while true {
-      let query =
-        directory.map { [URLQueryItem(name: "since", value: String($0.throughSeq))] } ?? []
+      var query = [
+        URLQueryItem(
+          name: "favoritesSince", value: String(directory?.favorites?.throughSeq ?? -1))
+      ]
+      if let directory {
+        query.append(URLQueryItem(name: "since", value: String(directory.throughSeq)))
+      }
       let page: ArtifactDirectory.Page = try await client.request(
         "/api/artifacts/sync", query: query)
       try Task.checkCancellation()
       directory = try ArtifactDirectory.applying(page, to: directory, for: member)
-      if !page.more { break }
+      replaced = replaced || page.reset || page.favorites?.reset == true
+      if !page.more && page.favorites?.more != true { break }
     }
-    guard let directory, directory.throughSeq != artifactDirectory?.throughSeq else { return nil }
-    artifactDirectory = directory
+    guard let directory,
+      replaced || directory.throughSeq != artifactDirectory?.throughSeq
+        || directory.favorites?.throughSeq != artifactDirectory?.favorites?.throughSeq
+    else { return nil }
     try await cache?.saveArtifactDirectory(directory)
     try Task.checkCancellation()
+    artifactDirectory = directory
     return ArtifactIndex(directory)
   }
 
@@ -89,6 +99,7 @@ public struct ChatSearchArtifact: Codable, Equatable, Identifiable, Sendable {
   public let sourceUrl: String?
   public let aliasUrl: String?
   let createdAt: String?
+  public internal(set) var favoritedAt: String?
 
   public init(
     id: String, kind: String, title: String, thumbnail: Thumbnail? = nil, sourceUrl: String? = nil,

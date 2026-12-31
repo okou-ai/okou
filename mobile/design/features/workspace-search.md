@@ -83,8 +83,9 @@ promotion, counts and shortcuts to other categories.
 - **Artifacts** show a type glyph, name and kind. Open the
   [preview](artifacts.md#preview-framing-and-containers). Android shows
   first-page hits in `All`. The full directory supports paging, type and
-  [Favorites](artifacts.md#favorites-and-deletion). On iOS, use the web
-  Artifacts page for an address the app cannot open.
+  [Favorites](artifacts.md#favorites-and-deletion). On iOS, show a trailing
+  star on matching personal favorites. Use the web Artifacts page for an
+  address the app cannot open.
 - **Connectors** match connected services and accounts, including account
   names and identities, and user-managed custom endpoints and prefixes.
   Exclude integration-managed services. List connected matches before

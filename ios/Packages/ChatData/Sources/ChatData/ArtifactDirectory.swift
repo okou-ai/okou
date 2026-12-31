@@ -7,12 +7,50 @@ struct ArtifactDirectory: Codable, Sendable {
     let threadId: String?
   }
 
+  struct Favorites: Codable, Sendable {
+    let throughSeq: Int64
+    let rows: [String: String]
+  }
+
+  struct FavoritePage: Decodable, Sendable {
+    struct Relation: Decodable, Sendable {
+      let artifactId: String
+      let createdAt: String
+    }
+
+    let reset: Bool
+    let throughSeq: Int64
+    let more: Bool
+    let upserts: [Relation]
+    let deletes: [String]
+
+    func applying(to previous: Favorites?) throws -> Favorites {
+      guard throughSeq >= 0 else { throw URLError(.badServerResponse) }
+      if !reset {
+        guard let previous, throughSeq >= previous.throughSeq else {
+          throw URLError(.badServerResponse)
+        }
+        if throughSeq == previous.throughSeq {
+          guard !more && upserts.isEmpty && deletes.isEmpty else {
+            throw URLError(.badServerResponse)
+          }
+          return previous
+        }
+      }
+      var rows = reset ? [:] : previous?.rows ?? [:]
+      for id in deletes { rows[id] = nil }
+      for row in upserts { rows[row.artifactId] = row.createdAt }
+      return Favorites(throughSeq: throughSeq, rows: rows)
+    }
+  }
+
   struct Page: Decodable, Sendable {
     let userId: String
     let orgId: String
     let reset: Bool
     let throughSeq: Int64
     let more: Bool
+    let favorites: FavoritePage?
     let upserts: [Row]
     let deletes: [String]
   }
@@ -21,6 +59,7 @@ struct ArtifactDirectory: Codable, Sendable {
   let orgId: String
   let throughSeq: Int64
   let rows: [String: Row]
+  let favorites: Favorites?
 
   func belongs(to member: WorkspaceMemberID) -> Bool {
     userId == member.userID && orgId == member.workspaceID
@@ -40,13 +79,15 @@ struct ArtifactDirectory: Codable, Sendable {
         guard !page.more && page.upserts.isEmpty && page.deletes.isEmpty else {
           throw URLError(.badServerResponse)
         }
-        return previous
       }
     }
+    let favorites = try page.favorites?.applying(to: previous?.favorites)
     var rows = page.reset ? [:] : previous?.rows ?? [:]
     for id in page.deletes { rows[id] = nil }
     for row in page.upserts { rows[row.artifact.id] = row }
-    return Self(userId: page.userId, orgId: page.orgId, throughSeq: page.throughSeq, rows: rows)
+    return Self(
+      userId: page.userId, orgId: page.orgId, throughSeq: page.throughSeq, rows: rows,
+      favorites: favorites)
   }
 }
 
@@ -56,7 +97,12 @@ public struct ArtifactIndex: Equatable, Sendable {
   private let threadIDs: [String: String]
 
   init(_ directory: ArtifactDirectory) {
-    let artifacts = directory.rows.values.map(\.artifact)
+    // Project onto the owned rows only. A relation has no title or preview authority.
+    let artifacts = directory.rows.values.map { row in
+      var artifact = row.artifact
+      artifact.favoritedAt = directory.favorites?.rows[artifact.id]
+      return artifact
+    }
     searchable = artifacts.filter { $0.kind != "shared-thread" }.sorted {
       ($0.createdAt ?? "", $0.id) > ($1.createdAt ?? "", $1.id)
     }

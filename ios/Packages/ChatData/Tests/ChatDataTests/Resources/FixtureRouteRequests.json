@@ -2,7 +2,7 @@
   {"method":"GET","route":"/api/artifact-references/:reference","target":"/api/artifact-references/aaaaaaaaaa"},
   {"method":"GET","route":"/api/artifacts/by-url","target":"/api/artifacts/by-url?url=a"},
   {"method":"GET","route":"/api/artifacts/catalog"},
-  {"method":"GET","route":"/api/artifacts/sync","target":"/api/artifacts/sync?since=2"},
+  {"method":"GET","route":"/api/artifacts/sync","target":"/api/artifacts/sync?since=2&favoritesSince=1"},
   {"method":"GET","route":"/api/banking/access-requests/current"},
   {"method":"POST","route":"/api/banking/workspace/connect-sessions","body":{"mode":"connect"},"bodyCases":[{"name":"fix with institution","valid":true,"body":{"mode":"fix","institutionLoginId":"fixture"}},{"name":"fix without institution","valid":false,"body":{"mode":"fix"}},{"name":"connect with institution","valid":false,"body":{"mode":"connect","institutionLoginId":"fixture"}}]},
   {"method":"POST","route":"/api/banking/workspace/grant","body":{"accountIds":["53000000-0000-4000-8000-000000000019"],"duration":"1h","purpose":"a"}},
