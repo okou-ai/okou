@@ -754,17 +754,49 @@ async fn concurrent_downloads(concurrency: usize, directories: usize) {
 }
 
 #[cfg(target_os = "linux")]
-fn open_fd_count() -> usize {
-    fs::read_dir("/proc/self/fd")
-        .map(|d| d.count())
-        .unwrap_or(0)
+struct FdPeakSampler {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    peak: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    handle: std::thread::JoinHandle<()>,
+}
+
+#[cfg(target_os = "linux")]
+impl FdPeakSampler {
+    fn open_fd_count() -> usize {
+        fs::read_dir("/proc/self/fd")
+            .map(|d| d.count())
+            .unwrap_or(0)
+    }
+
+    fn start() -> Self {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let peak = Arc::new(AtomicUsize::new(Self::open_fd_count()));
+        let s = stop.clone();
+        let p = peak.clone();
+        let handle = std::thread::spawn(move || {
+            while !s.load(Ordering::Relaxed) {
+                p.fetch_max(Self::open_fd_count(), Ordering::Relaxed);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        });
+        Self { stop, peak, handle }
+    }
+
+    fn finish(self) -> usize {
+        use std::sync::atomic::Ordering;
+
+        self.stop.store(true, Ordering::Relaxed);
+        self.handle.join().unwrap();
+        self.peak.load(Ordering::Relaxed)
+    }
 }
 
 #[tokio::test]
 async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
     use nix::sys::resource::{Resource, setrlimit};
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     const CHILD: &str = "OKOU_TREE_LIMITED_PEER";
     if std::env::var_os(CHILD).is_some() {
@@ -777,28 +809,14 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         if crate::config::open_file_limit().unwrap().rlim_max >= 1024 {
             setrlimit(Resource::RLIMIT_NOFILE, 1024, 1024).unwrap();
             #[cfg(target_os = "linux")]
-            let (stop, peak, sampler) = {
-                let stop = Arc::new(AtomicBool::new(false));
-                let peak = Arc::new(AtomicUsize::new(open_fd_count()));
-                let s = stop.clone();
-                let p = peak.clone();
-                let handle = std::thread::spawn(move || {
-                    while !s.load(Ordering::Relaxed) {
-                        p.fetch_max(open_fd_count(), Ordering::Relaxed);
-                        std::thread::sleep(std::time::Duration::from_millis(2));
-                    }
-                });
-                (stop, peak, handle)
-            };
+            let sampler = FdPeakSampler::start();
             // 6 concurrent multi-directory transfers (170 dirs × 4 files each)
             // under RLIMIT_NOFILE=1024 must succeed with zero EMFILE and stay
             // well within process headroom.
             concurrent_downloads(6, 170).await;
             #[cfg(target_os = "linux")]
             {
-                stop.store(true, Ordering::Relaxed);
-                sampler.join().unwrap();
-                let peak_fds = peak.load(Ordering::Relaxed);
+                let peak_fds = sampler.finish();
                 assert!(
                     peak_fds <= 768,
                     "expected concurrent 1024-FD transfers to leave headroom, peaked at {peak_fds}"
@@ -809,26 +827,12 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
 
         setrlimit(Resource::RLIMIT_NOFILE, 256, 256).unwrap();
         #[cfg(target_os = "linux")]
-        let (stop, peak, sampler) = {
-            let stop = Arc::new(AtomicBool::new(false));
-            let peak = Arc::new(AtomicUsize::new(open_fd_count()));
-            let s = stop.clone();
-            let p = peak.clone();
-            let handle = std::thread::spawn(move || {
-                while !s.load(Ordering::Relaxed) {
-                    p.fetch_max(open_fd_count(), Ordering::Relaxed);
-                    std::thread::sleep(std::time::Duration::from_millis(2));
-                }
-            });
-            (stop, peak, handle)
-        };
+        let sampler = FdPeakSampler::start();
         // 4 concurrent multi-directory transfers under RLIMIT_NOFILE=256.
         concurrent_downloads(4, 170).await;
         #[cfg(target_os = "linux")]
         {
-            stop.store(true, Ordering::Relaxed);
-            sampler.join().unwrap();
-            let peak_fds = peak.load(Ordering::Relaxed);
+            let peak_fds = sampler.finish();
             assert!(
                 peak_fds <= 224,
                 "expected concurrent 256-FD transfers to stay bounded, peaked at {peak_fds}"

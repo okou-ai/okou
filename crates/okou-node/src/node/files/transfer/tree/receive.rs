@@ -2189,6 +2189,15 @@ impl Pending {
     ) -> files::Result<()> {
         let mut remaining = match self {
             Self::Single(stage, attrs, deferred_parent, deferred_target) => {
+                let _lease = if deferred_target {
+                    Some(
+                        FD_POOL
+                            .acquire_publish(open_dirs.load(Ordering::Acquire), 1, directory_limit)
+                            .await,
+                    )
+                } else {
+                    None
+                };
                 if deferred_target {
                     let parent = deferred_parent.as_ref().ok_or_else(|| {
                         Error::Internal("Missing deferred target directory".into())
@@ -2207,6 +2216,7 @@ impl Pending {
                     native::run_change(move |cancelled| parent.complete_file_op(cancelled, &open))
                         .await?;
                 }
+                drop(_lease);
                 return Ok(());
             }
             Self::TouchSingle(file, fits_single) => {
@@ -2478,7 +2488,7 @@ impl Commit {
             let caches = caches.cloned();
             let open_dirs = self.open_dirs;
             native::run_change(move |cancelled| {
-                // Drop kept verify directory handles before tail links/dirs open any write handles.
+                // Verify skipped files before tail links/dirs open any write handles.
                 self.skipped.verify(cancelled)?;
                 for link in self.skipped_links {
                     native::check_active(cancelled)?;

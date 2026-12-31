@@ -161,9 +161,9 @@ impl FdPool {
             let notified = self.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
+            let cap = transfer_fd_cap();
             {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                let cap = transfer_fd_cap();
                 let avail = cap.saturating_sub(state.held_fds + state.leased_fds);
                 let granted = if avail >= min_scan {
                     Some(avail.min(desired_scan))
@@ -202,9 +202,9 @@ impl FdPool {
             let notified = self.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
+            let cap = transfer_fd_cap();
             {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                let cap = transfer_fd_cap();
                 let avail = cap.saturating_sub(state.held_fds + state.leased_fds);
                 let granted = if avail >= desired_extra_dirs + desired_pubs {
                     Some((desired_extra_dirs, desired_pubs))
