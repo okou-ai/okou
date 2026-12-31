@@ -69,6 +69,11 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   );
   await openModels(true);
   const group = await providerGroup("Grok");
+  expect(group.getByText("No accounts connected.")).toBeVisible();
+  expect(group.getByAltText("")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/settings/icons/grok-"),
+  );
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
   await within(dialog).findByText("TEST-CODE");
@@ -76,7 +81,9 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   expect(link).toHaveAttribute("href", browserUrl);
   expect(starts).toStrictEqual([{ scope: "personal", mode: "add" }]);
   release.resolve();
-  await (await providerGroup("Grok")).findByText(account.label);
+  const linked = await providerGroup("Grok");
+  await linked.findByText(account.label);
+  expect(linked.queryByText("No accounts connected.")).toBeNull();
   expect(completions).toStrictEqual(["session", "session"]);
   expect(dialog).not.toBeInTheDocument();
 });

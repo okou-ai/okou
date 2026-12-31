@@ -6315,7 +6315,6 @@
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
         "estimatedUsage": "Codex에서 사용량을 알려줄 때까지 추정치가 표시됩니다.",
         "globalReset": "전체 초기화",
-        "grokPreview": "현재는 로그인만 지원합니다. Grok으로 작업을 실행할 수 없습니다.",
         "grokTitle": "Grok",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",

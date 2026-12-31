@@ -6387,7 +6387,6 @@
         "disconnectTitle": "¿Desconectar {{account}}?",
         "estimatedUsage": "Estimación hasta que Codex informe del uso.",
         "globalReset": "Restablecimiento global",
-        "grokPreview": "Solo inicio de sesión. Grok aún no puede ejecutar tareas.",
         "grokTitle": "Grok",
         "loadError": "No se pudieron cargar tus cuentas.",
         "loadingAccounts": "Cargando cuentas…",
