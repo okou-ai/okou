@@ -267,19 +267,21 @@ test("a saved plan still resumes computer setup when the task switch is enabled"
   ).not.toBeInTheDocument();
 });
 
-test("the app prompt waits for a confirmed OAuth account", async () => {
+test("the app prompt uses the client picked during permissions after OAuth completes", async () => {
   const auth = onboardingOAuth(context, "github", "GitHub");
   await start(
     "/onboarding/experience?flow=developer&devGoal=apps&devTool=codex&devStage=target",
   );
   click(await screen.findByText("GitHub"));
+  await findAction("button", "Connect GitHub");
+  click(await findAction("tab", "Claude Code"));
   click(await findAction("button", "Connect GitHub"));
   await waitFor(() => {
     expect(auth.popup.location.href).toBe(auth.url);
   });
   expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();
   auth.authorize();
-  await screen.findByRole("heading", { name: "Back to Codex" });
+  await screen.findByRole("heading", { name: "Back to Claude Code" });
   await expect(findAction("button", "Copy prompt")).resolves.toBeEnabled();
 });
 

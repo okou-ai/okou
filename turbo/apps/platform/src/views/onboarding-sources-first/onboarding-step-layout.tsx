@@ -1,6 +1,6 @@
 import { PersonalSubscriptionDialogs } from "../okou-page/subscription-linking.tsx";
 import type { ReactNode } from "react";
-import { Button, IconButton } from "@okouai/ui";
+import { Button, cn, IconButton } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronLeft } from "lucide-react";
@@ -82,6 +82,7 @@ function OnboardingTrustPoints({
 
 /** The step's left column: what it asks, and why it is worth answering. */
 function OnboardingStepExplanation({
+  guide,
   title,
   description,
   mobileTitle,
@@ -91,6 +92,7 @@ function OnboardingStepExplanation({
   supplement,
   illustration,
 }: {
+  readonly guide: boolean;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly mobileTitle?: string;
@@ -102,7 +104,7 @@ function OnboardingStepExplanation({
 }) {
   const mobile = useMobileOnboarding();
   const body = mobile ? (mobileDescription ?? description) : description;
-  return (
+  const intro = (
     <>
       <h1
         className={`${illustration ? "mt-8" : "mt-12"} text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] lg:text-[34px]`}
@@ -114,6 +116,17 @@ function OnboardingStepExplanation({
           {body}
         </p>
       ) : null}
+    </>
+  );
+  return (
+    <>
+      {guide ? (
+        <div className="flex min-h-36 flex-col max-[360px]:min-h-44">
+          {intro}
+        </div>
+      ) : (
+        intro
+      )}
       {illustration}
       {mobile ? null : <OnboardingTrustPoints points={trustPoints} />}
       {!mobile && footnote ? (
@@ -203,6 +216,7 @@ function OnboardingStepTopBar({
  * indicator while the step scrolls.
  */
 function OnboardingStepActions({
+  guide,
   primaryAction,
   primaryLabel,
   onPrimary,
@@ -215,8 +229,9 @@ function OnboardingStepActions({
   secondaryBusy,
   onBack,
 }: {
+  readonly guide: boolean;
   readonly primaryAction?: ReactNode;
-  readonly primaryLabel: string;
+  readonly primaryLabel: ReactNode;
   readonly onPrimary: () => void;
   readonly primaryDisabled: boolean;
   readonly primaryBusy: boolean;
@@ -238,7 +253,12 @@ function OnboardingStepActions({
     return null;
   }
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8">
+    <div
+      className={cn(
+        "flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8",
+        primaryAction === false && "max-sm:hidden",
+      )}
+    >
       {onBack ? (
         <Button
           type="button"
@@ -254,7 +274,13 @@ function OnboardingStepActions({
       ) : (
         <span className="max-sm:hidden" />
       )}
-      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:flex-1">
+      {/* Keep the guide's exit beside Back even when there is no next button. */}
+      <div
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-2",
+          guide ? "flex-1" : "justify-end max-sm:flex-1",
+        )}
+      >
         {secondaryAction ? (
           <div className="max-sm:hidden">{secondaryAction}</div>
         ) : secondaryLabel && onSecondary ? (
@@ -277,11 +303,46 @@ function OnboardingStepActions({
             onClick={onPrimary}
             disabled={primaryDisabled}
             pending={primaryBusy}
-            className="h-auto min-h-10 min-w-[132px] max-w-full py-2 whitespace-normal max-sm:w-full"
+            className={cn(
+              "h-auto min-h-10 min-w-[132px] max-w-full py-2 whitespace-normal max-sm:w-full",
+              guide && "sm:ml-auto",
+            )}
           >
             {primaryLabel}
           </Button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function OnboardingStepBody({
+  guide,
+  mobileFooter,
+  children,
+}: {
+  readonly guide: boolean;
+  readonly mobileFooter?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const mobile = useMobileOnboarding();
+  return (
+    <div
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8",
+        guide && "sm:[scrollbar-gutter:stable] lg:pt-20",
+      )}
+    >
+      <div
+        className={cn(
+          "flex min-h-full flex-col",
+          !guide && "sm:justify-center",
+        )}
+      >
+        {children}
+        {mobile && mobileFooter ? (
+          <div className="mt-5">{mobileFooter}</div>
+        ) : null}
       </div>
     </div>
   );
@@ -293,6 +354,8 @@ function OnboardingStepActions({
  * cards that answer it.
  */
 interface OnboardingStepLayoutProps {
+  /** Keep controls anchored while a guide changes content in place. */
+  readonly guide?: boolean;
   readonly currentStep: number;
   readonly totalSteps: number;
   readonly showProgress?: boolean;
@@ -303,7 +366,7 @@ interface OnboardingStepLayoutProps {
   /** Secondary information follows the task on small screens. */
   readonly mobileFooter?: ReactNode;
   readonly primaryAction?: ReactNode;
-  readonly primaryLabel: string;
+  readonly primaryLabel: ReactNode;
   readonly onPrimary: () => void;
   readonly primaryDisabled?: boolean;
   readonly primaryBusy?: boolean;
@@ -322,6 +385,7 @@ interface OnboardingStepLayoutProps {
 }
 
 export function OnboardingStepLayout({
+  guide = false,
   currentStep,
   totalSteps,
   showProgress = true,
@@ -346,7 +410,6 @@ export function OnboardingStepLayout({
   children,
 }: OnboardingStepLayoutProps) {
   const { t } = useTranslation();
-  const mobile = useMobileOnboarding();
   const progress = showProgress ? (
     <OnboardingStepProgress current={currentStep} total={totalSteps} />
   ) : null;
@@ -378,7 +441,10 @@ export function OnboardingStepLayout({
       </div>
       <main
         key={currentStep}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,calc(50%_-_1.75rem))_minmax(0,calc(50%_+_1.75rem))] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,calc(50%_-_1.75rem))_minmax(0,calc(50%_+_1.75rem))] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
+          guide && "max-lg:[scrollbar-gutter:stable]",
+        )}
       >
         <OnboardingStepTopBar
           progress={progress}
@@ -397,6 +463,7 @@ export function OnboardingStepLayout({
           <div className="lg:mx-auto lg:w-full lg:max-w-[480px]">
             {progress ? <div className="max-sm:hidden">{progress}</div> : null}
             <OnboardingStepExplanation
+              guide={guide}
               title={title}
               description={description}
               mobileTitle={mobileTitle}
@@ -412,17 +479,11 @@ export function OnboardingStepLayout({
             phone drops the sheet: the step runs full-bleed and scrolls as one
             page, so the answers are never squeezed under the question. */}
         <div className="m-2 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background max-sm:m-0 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:rounded-none max-sm:border-0 lg:ml-0 lg:mt-2">
-          <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8">
-            {/* Centred while it fits, scrolled from the top when it does
-                not. */}
-            <div className="flex min-h-full flex-col justify-center max-sm:justify-start">
-              {children}
-              {mobile && mobileFooter ? (
-                <div className="mt-5">{mobileFooter}</div>
-              ) : null}
-            </div>
-          </div>
+          <OnboardingStepBody guide={guide} mobileFooter={mobileFooter}>
+            {children}
+          </OnboardingStepBody>
           <OnboardingStepActions
+            guide={guide}
             primaryAction={primaryAction}
             primaryLabel={primaryLabel}
             onPrimary={onPrimary}

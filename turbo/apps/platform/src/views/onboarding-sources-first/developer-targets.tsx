@@ -8,6 +8,7 @@ import { finishPhoneOnboarding$ } from "../../signals/onboarding/onboarding-acti
 import { useTranslation } from "react-i18next";
 import {
   Button,
+  cn,
   IconButton,
   Tabs,
   TabsList,
@@ -98,6 +99,7 @@ function TargetLayout({
       : computerUseInstallIllustrationImg;
   return (
     <OnboardingStepLayout
+      guide
       currentStep={phone ? 1 : preview ? 4 : ready ? 3 : 2}
       totalSteps={phone ? 2 : 4}
       illustration={<GuidePath scene={scene} />}
@@ -113,53 +115,12 @@ function TargetLayout({
         }
       }}
       primaryLabel={
-        preview
-          ? t(($) => {
-              return $.onboarding.developer.tryAnother;
-            })
-          : endLabel
-      }
-      onPrimary={
-        preview
-          ? () => {
-              show(false);
-            }
-          : end
-      }
-      secondaryLabel={preview ? endLabel : undefined}
-      onSecondary={preview ? end : undefined}
-      primaryAction={
-        preview ? undefined : (
-          <Button
-            type="button"
-            variant="quiet"
-            size="lg"
-            className="max-sm:w-full"
-            onClick={end}
-          >
-            {endLabel}
-          </Button>
-        )
-      }
-    >
-      <div className="mx-auto grid w-full max-w-[640px] grid-cols-1 gap-3 wrap-anywhere sm:gap-4">
-        {!phone && !target ? (
-          <ClientTabs client={client}>
-            <div className="grid min-w-0 grid-cols-1 gap-3 sm:gap-4">
-              {children}
-            </div>
-          </ClientTabs>
+        preview ? (
+          t(($) => {
+            return $.onboarding.developer.tryAnother;
+          })
         ) : (
-          children
-        )}
-        {ready && !preview && (
-          <Button
-            size="lg"
-            className="h-auto min-h-10 w-full py-2 whitespace-normal"
-            onClick={() => {
-              show(true);
-            }}
-          >
+          <>
             <Play aria-hidden />
             {t(
               ($) => {
@@ -171,7 +132,25 @@ function TargetLayout({
                 }),
               },
             )}
-          </Button>
+          </>
+        )
+      }
+      onPrimary={() => {
+        show(!preview);
+      }}
+      primaryAction={ready ? undefined : false}
+      secondaryLabel={endLabel}
+      onSecondary={end}
+    >
+      <div className="mx-auto grid w-full max-w-[640px] grid-cols-1 gap-3 wrap-anywhere sm:gap-4">
+        {!phone && !ready ? (
+          <ClientTabs client={client}>
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:gap-4">
+              {children}
+            </div>
+          </ClientTabs>
+        ) : (
+          children
         )}
       </div>
     </OnboardingStepLayout>
@@ -288,6 +267,7 @@ function PhoneHandoff({ name }: { readonly name: string }) {
   const url = new URL(ROUTES.computers, window.location.origin).href;
   return (
     <OnboardingStepLayout
+      guide
       currentStep={2}
       totalSteps={2}
       illustration={<GuidePath scene={channelIosAppIllustrationImg} />}
@@ -419,11 +399,14 @@ function ClientPrompt({
 
 function DeveloperInstall({ last = false }: { readonly last?: boolean }) {
   const { t } = useTranslation();
+  // Allow for a wrapped download button on narrow cards and the Linux command on wide ones.
+  const panel =
+    "min-h-44 content-center rounded-xl bg-nested-fill p-4 @[260px]:min-h-36 @[420px]:min-h-28";
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-5">
       <Tabs
         defaultValue="mac"
-        className="min-w-0 [&_a]:h-auto [&_a]:min-h-9 [&_a]:max-w-full [&_a]:py-1.5 [&_a]:whitespace-normal [&_button]:max-w-full [&_button]:whitespace-normal"
+        className="@container min-w-0 [&_a]:h-auto [&_a]:min-h-9 [&_a]:max-w-full [&_a]:py-1.5 [&_a]:whitespace-normal [&_button]:max-w-full [&_button]:whitespace-normal"
       >
         <TabsList className="w-full">
           <TabsTrigger value="mac" className="grow">
@@ -438,7 +421,9 @@ function DeveloperInstall({ last = false }: { readonly last?: boolean }) {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="mac" className="mt-4 min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl bg-nested-fill p-4">
+          <div
+            className={cn(panel, "flex min-w-0 flex-wrap items-center gap-3")}
+          >
             <div className="flex min-w-[180px] flex-1 items-center gap-3">
               <span
                 aria-hidden
@@ -467,7 +452,12 @@ function DeveloperInstall({ last = false }: { readonly last?: boolean }) {
           <PairingDemo platform="mac" />
         </TabsContent>
         <TabsContent value="linux" className="mt-4 min-w-0">
-          <div className="rounded-xl bg-nested-fill p-4 [&_button]:h-auto [&_button]:min-h-8 [&_button]:py-1 [&_code]:border [&_code]:border-border [&_code]:bg-card">
+          <div
+            className={cn(
+              panel,
+              "grid grid-cols-1 [&_button]:h-auto [&_button]:min-h-8 [&_button]:py-1 [&_code]:border [&_code]:border-border [&_code]:bg-card",
+            )}
+          >
             <LinuxInstall />
           </div>
           <PairingDemo platform="linux" />

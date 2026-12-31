@@ -50,18 +50,18 @@ export function ClientMark({
 
 export function ClientTabs({
   client,
-  className,
+  panelClassName,
   children,
 }: {
   readonly client: DeveloperClient;
-  readonly className?: string;
+  readonly panelClassName?: string;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
   const select = useSet(selectDeveloperClient$);
   return (
     <Tabs
-      className={cn("@container min-w-0", className)}
+      className="@container min-w-0"
       value={client}
       onValueChange={(value) => {
         if (value === "codex" || value === "claude" || value === "cursor") {
@@ -93,7 +93,10 @@ export function ClientTabs({
           );
         })}
       </TabsList>
-      <TabsContent value={client} className="mt-4 min-w-0 sm:mt-6">
+      <TabsContent
+        value={client}
+        className={cn("mt-4 min-w-0 sm:mt-6", panelClassName)}
+      >
         {children}
       </TabsContent>
     </Tabs>

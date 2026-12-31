@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 import { useSet } from "ccstate-react";
-import {
-  chooseDeveloperTarget$,
-  finishDeveloperGuide$,
-} from "../../signals/onboarding/developer-guide.ts";
+import { chooseDeveloperTarget$ } from "../../signals/onboarding/developer-guide.ts";
 import { useTranslation } from "react-i18next";
 import { Button, cn, CopyButton, surfaceVariants } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -171,24 +168,6 @@ export function SwitchDevice({ disabled }: { readonly disabled?: boolean }) {
       <ArrowLeftRight aria-hidden className="hidden min-[360px]:block" />
       {t(($) => {
         return $.onboarding.developer.changeComputer;
-      })}
-    </Button>
-  );
-}
-
-export function SetUpLater() {
-  const { t } = useTranslation();
-  const finish = useSet(finishDeveloperGuide$);
-  return (
-    <Button
-      type="button"
-      variant="quiet"
-      size="lg"
-      className="max-sm:w-full"
-      onClick={finish}
-    >
-      {t(($) => {
-        return $.onboarding.developer.later;
       })}
     </Button>
   );

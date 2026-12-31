@@ -23,7 +23,6 @@ import {
   GuideRow,
   GuideDisclosure,
   CopyExample,
-  SetUpLater,
 } from "./developer-guide-parts.tsx";
 import {
   emptyChatImg,
@@ -111,7 +110,7 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
   return (
     <ClientTabs
       client={client}
-      className={surfaceVariants({
+      panelClassName={surfaceVariants({
         className: "p-5 sm:p-6",
       })}
     >
@@ -183,6 +182,7 @@ export function DeveloperGuidePage() {
   };
   return (
     <OnboardingStepLayout
+      guide
       currentStep={1}
       totalSteps={4}
       showProgress={connecting}
@@ -218,17 +218,13 @@ export function DeveloperGuidePage() {
               return open("choose");
             }
       }
-      primaryLabel={
-        connecting
-          ? t(($) => {
-              return $.onboarding.sourcesFirst.common.continue;
-            })
-          : later
-      }
-      onPrimary={connecting ? next : finish}
-      secondaryLabel={connecting ? later : undefined}
-      onSecondary={connecting ? finish : undefined}
-      primaryAction={connecting ? undefined : <SetUpLater />}
+      primaryLabel={t(($) => {
+        return $.onboarding.sourcesFirst.common.continue;
+      })}
+      onPrimary={next}
+      primaryAction={connecting ? undefined : false}
+      secondaryLabel={later}
+      onSecondary={finish}
     >
       <div className="mx-auto grid w-full max-w-[640px] gap-3 sm:gap-4">
         {connecting ? (

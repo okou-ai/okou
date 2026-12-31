@@ -114,6 +114,7 @@ export function PhoneDemo({ name }: { readonly name: string }) {
   const choose = useSet(chooseDeveloperTarget$);
   return (
     <OnboardingStepLayout
+      guide
       currentStep={preview ? 3 : 2}
       totalSteps={3}
       illustration={<GuidePath scene={channelIosAppIllustrationImg} />}
