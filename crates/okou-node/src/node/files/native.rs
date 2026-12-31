@@ -1774,6 +1774,29 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn put_requires_a_successful_sync_before_publishing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = context(dir.path());
+        let mut upload = native(&ctx)
+            .open_write("~/note".into(), WriteMode::Create)
+            .await
+            .unwrap();
+        upload.append(Bytes::from_static(b"new")).await.unwrap();
+        upload.file.flush().await.unwrap();
+
+        // The write succeeded. O_PATH still names the stage but fsync fails with EBADF.
+        let stage = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH)
+            .open(dir.path().join(&upload.stage.name))
+            .unwrap();
+        upload.file = tokio::fs::File::from_std(stage);
+        assert!(matches!(upload.commit().await, Err(Error::Internal(_))));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
     #[tokio::test]
     async fn a_deferred_write_error_preserves_the_destination() {
         let dir = tempfile::tempdir().unwrap();
@@ -1950,6 +1973,7 @@ mod tests {
         let new_a = dir.path().join("new-a");
         let new_b = dir.path().join("new-b");
         fs::write(&existing_a, b"old-a").unwrap();
+        let old_reader = fs::File::open(&existing_a).unwrap();
         fs::set_permissions(&existing_a, fs::Permissions::from_mode(0o750)).unwrap();
         fs::write(&existing_b, b"old-b").unwrap();
         fs::set_permissions(&existing_b, fs::Permissions::from_mode(0o640)).unwrap();
@@ -1993,6 +2017,7 @@ mod tests {
         ];
         publish_group(batch.into_iter(), None, &cancelled).unwrap();
 
+        assert_eq!(io::read_to_string(old_reader).unwrap(), "old-a");
         assert_eq!(fs::read(&existing_a).unwrap(), b"updated-a");
         assert_eq!(existing_a.metadata().unwrap().mode() & 0o777, 0o750);
         assert_eq!(fs::read(&existing_b).unwrap(), b"updated-b");
@@ -2064,6 +2089,7 @@ mod tests {
             err,
             Error::PreconditionFailed(Conflict::VersionMismatch)
         ));
+        assert_eq!(fs::read(&first).unwrap(), b"v2-first");
         assert_eq!(fs::read(&stale).unwrap(), b"competing-writer");
         assert_eq!(fs::read(&trailing).unwrap(), b"v1-trailing");
         assert_eq!(fs::read_dir(&sub).unwrap().count(), 4);

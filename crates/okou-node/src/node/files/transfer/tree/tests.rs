@@ -4286,154 +4286,150 @@ async fn tree_reuse_pipelined_multi_batch_transitions_and_cache_overflow_over_sm
 }
 
 #[tokio::test]
+async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Case {
+        RejectBeforeSignature,
+        MalformedReceipt,
+        RejectCommit,
+        RejectCommitAndChangeSource,
+        RejectSignature,
+        CommittedBeforeSignature,
+    }
+
+    // Force two batches in one window. Both files match the basis in either scan order.
+    let body = vec![b'x'; 5 * 1024 * 1024];
+    let mut raw = Vec::new();
+    delta::Signature::from_slice(&body, true, &tokio_util::sync::CancellationToken::new())
+        .unwrap()
+        .encode_into(&mut raw);
+    for case in [
+        Case::RejectBeforeSignature,
+        Case::MalformedReceipt,
+        Case::RejectCommit,
+        Case::RejectCommitAndChangeSource,
+        Case::RejectSignature,
+        Case::CommittedBeforeSignature,
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().to_owned();
+        fs::write(src.join("f0.bin"), &body).unwrap();
+        fs::write(src.join("f1.bin"), &body).unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_receiver = async {
+            let entries = read_manifest(&mut peer).await.unwrap();
+            if matches!(case, Case::RejectCommitAndChangeSource) {
+                let Some(Entry::File(next, _)) = entries.get(2) else {
+                    panic!("expected the second file");
+                };
+                fs::write(src.join(next), b"changed after manifest").unwrap();
+            }
+            frame::write_json(
+                &mut peer,
+                &Requests {
+                    copy: vec![0],
+                    compare: vec![],
+                    reuse: vec![1],
+                },
+            )
+            .await
+            .unwrap();
+            let mut dec = block::Decoder::default();
+            let _ = dec.read(&mut peer, body.len()).await.unwrap();
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                stream::COMMIT
+            );
+            if matches!(case, Case::RejectSignature | Case::CommittedBeforeSignature) {
+                frame::write_json(&mut peer, &stream::COMMITTED)
+                    .await
+                    .unwrap();
+            }
+            if matches!(
+                case,
+                Case::RejectCommit
+                    | Case::RejectCommitAndChangeSource
+                    | Case::CommittedBeforeSignature
+            ) {
+                delta::write_signature_frame(&mut peer, &raw, &mut None)
+                    .await
+                    .unwrap();
+            }
+            let err = match case {
+                Case::MalformedReceipt => {
+                    frame::write_json(&mut peer, &json!({"failed": {"code": "conflict"}}))
+                        .await
+                        .unwrap();
+                    return;
+                }
+                Case::CommittedBeforeSignature => {
+                    assert_eq!(peer.read_u32().await.unwrap(), 1);
+                    assert_eq!(peer.read_u32().await.unwrap(), 1);
+                    assert_eq!(peer.read_u8().await.unwrap(), delta::PACKED_UNCHANGED);
+                    assert_eq!(
+                        frame::read_json::<String>(&mut peer).await.unwrap(),
+                        stream::COMMIT
+                    );
+                    frame::write_json(&mut peer, &stream::COMMITTED)
+                        .await
+                        .unwrap();
+                    return;
+                }
+                // Distinguish this rejection from the sender's own version mismatch.
+                Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => {
+                    Error::InsufficientSpace
+                }
+                Case::RejectCommit | Case::RejectSignature => {
+                    Error::PreconditionFailed(Conflict::VersionMismatch)
+                }
+            };
+            frame::write_json(
+                &mut peer,
+                &stream::Receipt::Failure {
+                    failed: err.details().1.into(),
+                },
+            )
+            .await
+            .unwrap();
+        };
+        let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
+        })
+        .await
+        .expect("sender must not deadlock waiting for a packed reuse receipt");
+        let expected = match case {
+            Case::CommittedBeforeSignature => {
+                assert_eq!(sent.unwrap().batches, 2);
+                continue;
+            }
+            Case::MalformedReceipt => {
+                assert!(
+                    matches!(sent, Err(TransferError::UnknownOutcome)),
+                    "{sent:?}"
+                );
+                continue;
+            }
+            Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => "insufficient_space",
+            Case::RejectCommit | Case::RejectSignature => "version_mismatch",
+        };
+        assert!(
+            matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains(expected)),
+            "{case:?} expected {expected}, got {sent:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadlock() {
     use std::time::{Duration, UNIX_EPOCH};
 
     let t1 = UNIX_EPOCH + Duration::new(1_720_100_000, 111_000_000);
     let t2 = UNIX_EPOCH + Duration::new(1_720_100_200, 222_000_000);
 
-    // Fault 1: Receiver publish(k) fails after sig_{k+1} is already sent on 64 KiB duplex.
-    // Verified by driving sender directly against a mock receiver that sends sig_{k+1}
-    // followed by Receipt::Failure while sender is preparing/writing packed_{k+1}.
-    {
-        let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        fs::create_dir_all(&src).unwrap();
-        // 2 batches in one window: f0 (5 MiB) + f1 (5 MiB) -> batch 0 = [f0], batch 1 = [f1].
-        let body0 = vec![b'a'; 5 * 1024 * 1024];
-        let body1 = vec![b'b'; 5 * 1024 * 1024];
-        fs::write(src.join("f0.bin"), &body0).unwrap();
-        fs::write(src.join("f1.bin"), &body1).unwrap();
-        fs::File::open(src.join("f0.bin"))
-            .unwrap()
-            .set_modified(t2)
-            .unwrap();
-        fs::File::open(src.join("f1.bin"))
-            .unwrap()
-            .set_modified(t2)
-            .unwrap();
-
-        let (mut peer, io) = duplex(64 * 1024);
-        let mock_receiver = async {
-            let entries = read_manifest(&mut peer).await.unwrap();
-            assert!(!entries.is_empty());
-            frame::write_json(
-                &mut peer,
-                &Requests {
-                    copy: vec![0],
-                    compare: vec![],
-                    reuse: vec![1],
-                },
-            )
-            .await
-            .unwrap();
-            // Drain batch 0 (packed pure copy of f0) and COMMIT_0.
-            let mut dec = block::Decoder::default();
-            let _ = dec.read(&mut peer, body0.len()).await.unwrap();
-            assert_eq!(
-                frame::read_json::<String>(&mut peer).await.unwrap(),
-                stream::COMMIT
-            );
-            // Send a valid signature frame for batch 1 (f1), then immediately fail publish(0)
-            // with Receipt::Failure (NO COMMITTED_0) without draining packed_1!
-            let sig1 = delta::Signature::from_slice(
-                &body1,
-                true,
-                &tokio_util::sync::CancellationToken::new(),
-            )
-            .unwrap();
-            let mut raw_sig = Vec::new();
-            sig1.encode_into(&mut raw_sig);
-            let mut comp = None;
-            delta::write_signature_frame(&mut peer, &raw_sig, &mut comp)
-                .await
-                .unwrap();
-            let err = Error::PreconditionFailed(Conflict::VersionMismatch);
-            frame::write_json(
-                &mut peer,
-                &stream::Receipt::Failure {
-                    failed: err.details().1.into(),
-                },
-            )
-            .await
-            .unwrap();
-        };
-        let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
-        })
-        .await
-        .expect("Fault 1 must not deadlock on 64 KiB duplex");
-        assert!(
-            matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
-            "expected version_mismatch from Fault 1, got {sent:?}"
-        );
-    }
-
-    // Fault 2: Receiver aborts reuse prefetch for batch 1 (sig_gen fails) after publishing batch 0,
-    // sending COMMITTED_0 first and then Receipt::Failure on the fallback signature read.
-    {
-        let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        fs::create_dir_all(&src).unwrap();
-        let body0 = vec![b'x'; 5 * 1024 * 1024];
-        let body1 = vec![b'y'; 5 * 1024 * 1024];
-        fs::write(src.join("f0.bin"), &body0).unwrap();
-        fs::write(src.join("f1.bin"), &body1).unwrap();
-        fs::File::open(src.join("f0.bin"))
-            .unwrap()
-            .set_modified(t2)
-            .unwrap();
-        fs::File::open(src.join("f1.bin"))
-            .unwrap()
-            .set_modified(t2)
-            .unwrap();
-
-        let (mut peer, io) = duplex(64 * 1024);
-        let mock_receiver = async {
-            let _ = read_manifest(&mut peer).await.unwrap();
-            frame::write_json(
-                &mut peer,
-                &Requests {
-                    copy: vec![0],
-                    compare: vec![],
-                    reuse: vec![1],
-                },
-            )
-            .await
-            .unwrap();
-            let mut dec = block::Decoder::default();
-            let _ = dec.read(&mut peer, body0.len()).await.unwrap();
-            assert_eq!(
-                frame::read_json::<String>(&mut peer).await.unwrap(),
-                stream::COMMIT
-            );
-            // Send COMMITTED_0 directly (aborting reuse prefetch), then Receipt::Failure(sig_err).
-            frame::write_json(&mut peer, &stream::COMMITTED)
-                .await
-                .unwrap();
-            let err = Error::PreconditionFailed(Conflict::VersionMismatch);
-            frame::write_json(
-                &mut peer,
-                &stream::Receipt::Failure {
-                    failed: err.details().1.into(),
-                },
-            )
-            .await
-            .unwrap();
-        };
-        let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
-        })
-        .await
-        .expect("Fault 2 must not deadlock");
-        assert!(
-            matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
-            "expected version_mismatch from Fault 2, got {sent:?}"
-        );
-    }
-
-    // Fault 3: Sender's batch 1 source file mutates while batch 0 is committing/publishing on
-    // receiver -> batch 0 must still commit cleanly and neither peer may deadlock.
+    // A sender abort during preparation of batch 1 must leave batch 0 committed.
     {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");
@@ -4461,9 +4457,7 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
             .set_modified(t1)
             .unwrap();
 
-        // Intercept sender's stream using a proxy? Simpler: drive receiver directly against
-        // a mock sender that commits batch 0, receives sig_1 + COMMITTED_0, then drops stream
-        // to simulate sender failing prepare_reuse_packed(1) after receiving COMMITTED_0!
+        // Simulate a sender that observes the receipt before detecting the source change.
         let dest = Target::pin(dst.clone()).await.unwrap();
         let (mut peer, io) = duplex(64 * 1024);
         let mock_sender = async {
@@ -4500,7 +4494,7 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
             )
         })
         .await
-        .expect("Fault 3 must not deadlock");
+        .expect("sender abort must not leave the receiver waiting");
         assert!(
             received.is_err(),
             "receiver must fail when batch 1 payload is aborted"
@@ -4511,8 +4505,7 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
         assert_eq!(fs::read(dst.join("f1.bin")).unwrap(), body1_old);
     }
 
-    // Fault 4: Real receiver sig_gen(1) fails (batch 1 basis unlinked before publish(0) finishes)
-    // -> receiver still commits batch 0, sends COMMITTED_0, then sends Receipt::Failure!
+    // If the next basis disappears, the receiver acknowledges batch 0 before reporting failure.
     {
         let tmp = tempfile::tempdir().unwrap();
         let dst = tmp.path().join("dst");
@@ -4565,7 +4558,7 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
             )
         })
         .await
-        .expect("Fault 4 must not deadlock");
+        .expect("missing basis must not leave the sender waiting");
         assert!(received.is_err());
         // Batch 0 committed cleanly despite batch 1 sig_gen failure!
         assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), body0);
