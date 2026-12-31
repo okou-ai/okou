@@ -668,6 +668,8 @@ const realtimeTokenHandlers = registrationHandlers(
   },
 );
 
+type DeviceHostHandler = Command<Promise<unknown>, [AbortSignal]>;
+
 // Pre-endpoint Desktop installations send one last stop while handling 426.
 // A generation cannot identify the current endpoint. Acknowledge the session
 // without touching host state. Remove once these installations have drained.
@@ -678,7 +680,10 @@ const generationStopRoute = Object.freeze({
     .extend({ connectionGeneration: number().int().positive() }),
 });
 const generationStopBody$ = bodyResultOf(generationStopRoute);
-export const desktopGenerationStop = Object.freeze({
+export const desktopGenerationStop: {
+  readonly body: typeof generationStopRoute.body;
+  readonly handler: DeviceHostHandler;
+} = Object.freeze({
   body: generationStopRoute.body,
   handler: hostRoute(
     "session",
@@ -827,10 +832,7 @@ const syncPersonalSkills$ = createSyncSkillsHandler("personal");
 const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 
 export const deviceHostHandlers: Readonly<
-  Record<
-    keyof typeof deviceNodeContract,
-    Command<Promise<unknown>, [AbortSignal]>
-  >
+  Record<keyof typeof deviceNodeContract, DeviceHostHandler>
 > = {
   register: hostRoute("session-or-node", register$),
   state: stateHandlers.v3,
