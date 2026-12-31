@@ -580,10 +580,8 @@ function appendRunEvents(
     eventRows: args.rows.eventRows,
   });
   appendLifecycleEvent({
-    profile: args.profile,
     threadId: args.threadId,
     runId,
-    runIndex: args.runIndex,
     eventCount,
     baseCreatedAt,
     failed,
@@ -648,10 +646,8 @@ function appendUsageEvent(args: {
 }
 
 function appendLifecycleEvent(args: {
-  readonly profile: ThreadProfile;
   readonly threadId: string;
   readonly runId: string;
-  readonly runIndex: number;
   readonly eventCount: number;
   readonly baseCreatedAt: Date;
   readonly failed: boolean;

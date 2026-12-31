@@ -32,7 +32,7 @@ export const DUMMY_CODEX_IDEMPOTENCY_KEY =
   "11111111-2222-4333-8444-555555555555";
 export const DUMMY_CLAUDE_ACCESS_TOKEN = "parity-claude-access-token";
 export const DUMMY_AGY_ACCESS_TOKEN = "parity-agy-access-token";
-export const DUMMY_AGY_PROJECT = "parity-project-123";
+const DUMMY_AGY_PROJECT = "parity-project-123";
 
 const TRANSPORT_ONLY_HEADERS = new Set([
   "host",
