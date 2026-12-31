@@ -1,6 +1,5 @@
 import { strictObject } from "zod";
 import {
-  type IosCompatibilityPolicy,
   iosBuildIdentitySchema,
   iosCompatibilityPolicySchema,
 } from "../contracts/ios-client-compatibility";
@@ -26,7 +25,6 @@ export function iosGatePolicy(
   currentInput: unknown,
   baseInput: unknown,
   availabilityInput: unknown,
-  unusedRoutes?: readonly string[],
 ) {
   const current = iosCompatibilityPolicySchema.parse(currentInput);
   const base = iosCompatibilityPolicySchema.parse(baseInput);
@@ -64,12 +62,6 @@ export function iosGatePolicy(
   }
 
   return {
-    iosRetiredRoutes: retiredRoutesForBuild325(
-      current,
-      base,
-      available["app-store"] !== undefined,
-      unusedRoutes,
-    ),
     iosAppStoreFloor: {
       floor: store,
       baseFloor: base.appStoreMinimumSupportedVersion,
@@ -77,37 +69,4 @@ export function iosGatePolicy(
     iosAppStorePublishedVersion: available["app-store"]?.publishedVersion,
     iosPolicyErrors: errors,
   };
-}
-
-// No App Store release preceded build 325. Remove these proofs with its audit.
-function retiredRoutesForBuild325(
-  current: IosCompatibilityPolicy,
-  base: IosCompatibilityPolicy,
-  hasPublicRelease: boolean,
-  unusedRoutes?: readonly string[],
-): string[] {
-  const beta = current.testFlightMinimumSupportedVersion;
-  if (
-    !unusedRoutes ||
-    current.appStoreMinimumSupportedVersion !== null ||
-    base.appStoreMinimumSupportedVersion !== null ||
-    base.testFlightMinimumSupportedVersion !== beta
-  )
-    return [];
-
-  // Build 325 predates this route. TestFlight 0.139.0 uses workspace search.
-  if (beta === "0.139.0" && !hasPublicRelease) {
-    return ["GET /api/chat-threads/:id/artifact-mention-candidates"];
-  }
-  if (beta !== "0.105.0") return [];
-  return [
-    "GET /api/remote-devices",
-    "POST /api/remote-devices",
-    "POST /api/chat-threads/:threadId/remote-device-approval",
-    "PUT /api/remote-devices/:deviceId/channels/:kind/:channelId",
-    "PUT /api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    "GET /api/user-preferences",
-  ].filter((route) => {
-    return unusedRoutes.includes(route);
-  });
 }

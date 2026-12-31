@@ -78,7 +78,6 @@ export interface RuntimeApiGateInput {
   readonly desktopTransforms: readonly ClientResponseTransform[];
   readonly iosAppStoreFloor?: NativeFloorChange;
   readonly iosAppStorePublishedVersion?: string | undefined;
-  readonly iosRetiredRoutes?: readonly string[];
   readonly iosPolicyErrors?: readonly string[];
   readonly iosSubmissionErrors?: readonly string[];
   readonly iosTransforms?: readonly ClientResponseTransform[];
@@ -147,18 +146,6 @@ export function evaluateRuntimeApiGate(
   const ios = nativeContext(input, nativeClients.ios, errors);
   const android = nativeContext(input, nativeClients.android, errors);
   const findings = input.findings.map((finding) => {
-    if (
-      finding.owner === "ios" &&
-      finding.kind === "route-removed" &&
-      input.iosRetiredRoutes?.includes(finding.route)
-    ) {
-      return {
-        ...finding,
-        outcome: "proven" as const,
-        resolution:
-          "No prior App Store release. The pinned build 325 audit and deployed TestFlight minimum exclude this route from iOS usage.",
-      };
-    }
     return classifyFinding(
       finding,
       finding.owner === "android"
