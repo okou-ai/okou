@@ -380,6 +380,8 @@ export const switchPanelTab$ = command(
   },
 );
 
+const closeNotice$ = state<string | number | null>(null);
+
 export const closePanelTab$ = command(
   (
     { get, set },
@@ -401,7 +403,12 @@ export const closePanelTab$ = command(
     } else {
       set(persist$, id, null);
     }
-    toast.success(
+    // Reusing an exiting toast also removes the new Undo when its animation ends.
+    const previous = get(closeNotice$);
+    if (previous !== null) {
+      toast.dismiss(previous);
+    }
+    const notice = toast.success(
       i18n.t(
         ($) => {
           return $.appShell.panelTabClosed;
@@ -410,12 +417,15 @@ export const closePanelTab$ = command(
       ),
       {
         ...TEXT_TOAST_ACTION,
-        id: "panel-tab-closed",
         action: {
           label: i18n.t(($) => {
             return $.chat.toasts.undo;
           }),
           onClick: onDomEventFn(async () => {
+            if (get(closeNotice$) !== notice) {
+              return;
+            }
+            set(closeNotice$, null);
             // Never replace a newer selection or bring a tab into another workspace.
             const saved = get(savedPanelTabs$);
             const rows = await saved;
@@ -447,5 +457,6 @@ export const closePanelTab$ = command(
         },
       },
     );
+    set(closeNotice$, notice);
   },
 );
