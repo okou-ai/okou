@@ -4,7 +4,7 @@ import { shortcutUpdateSchema } from "../keyboard-shortcuts";
 test.each([
   { rename: "x" },
   { rename: "mod+k" },
-  { rename: "mod+alt+s" },
+  { rename: "mod+shift+b" },
   { rename: "mod+j", newChat: "mod+j" },
   { rename: "f2" },
   { rename: "mod+shift+e" },
@@ -21,6 +21,14 @@ test("freeing a default allows another action to claim it", () => {
   const update = {
     platform: "mac",
     overrides: { newChat: null, rename: "mod+n", newProject: "ctrl+j" },
+  };
+  expect(shortcutUpdateSchema.parse(update)).toStrictEqual(update);
+});
+
+test("old pin preferences can coexist with a reassigned shortcut", () => {
+  const update = {
+    platform: "linux",
+    overrides: { togglePanelPin: "mod+alt+j", rename: "mod+alt+j" },
   };
   expect(shortcutUpdateSchema.parse(update)).toStrictEqual(update);
 });

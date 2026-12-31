@@ -81,7 +81,6 @@
       "title": "Abrir no painel direito"
     },
     "panelTabs": "Abas do painel",
-    "pinPanel": "Fixar painel",
     "pwaNavigation": {
       "back": "Voltar",
       "backToChats": "Voltar aos chats",
@@ -115,7 +114,6 @@
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
         "togglePanel": "Mostrar ou ocultar o painel direito",
-        "togglePanelPin": "Fixar / desafixar painel",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
       },
@@ -172,8 +170,7 @@
         "organizationFallback": "Organização",
         "switch": "Trocar de espaço de trabalho"
       }
-    },
-    "unpinPanel": "Desafixar painel"
+    }
   },
   "artifacts": {
     "access": {

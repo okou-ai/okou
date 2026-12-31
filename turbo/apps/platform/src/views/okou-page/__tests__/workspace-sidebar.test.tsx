@@ -268,7 +268,7 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
   ).resolves.toBeInTheDocument();
 });
 
-test("New chat keeps the unpinned panel and the current sidebar in the link and on click", async () => {
+test("New chat keeps the open panel and the current sidebar in the link and on click", async () => {
   const query = "?sb_type=chats&pnl_type=device&pnl_deviceId=" + spareId;
   await openWorkspace(threadPath + query + "&view=all#notes");
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
@@ -286,7 +286,7 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   ).toBeInTheDocument();
 });
 
-test("Sending the first message keeps the unpinned panel beside the new chat", async () => {
+test("Sending the first message keeps the open panel beside the new chat", async () => {
   const query = "?sb_type=chats&pnl_type=device&pnl_deviceId=" + spareId;
   await openWorkspace("/" + query);
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
@@ -457,7 +457,7 @@ test("Command-Shift-O from Skills starts a fresh chat with the current directory
   ).toBeInTheDocument();
 });
 
-test("The sidebar owns the directories while the pinned guide follows the current chat", async () => {
+test("The sidebar owns the directories while the guide follows the current chat", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   await openWorkspace("/");
   click(await button("Toggle right panel"));
@@ -473,7 +473,6 @@ test("The sidebar owns the directories while the pinned guide follows the curren
   await button("Device");
   await button("Artifact");
 
-  click(await button("Pin panel"));
   click(await findFastControl("link", "Launch checklist"));
   await findFastControl("button", "Cloud browser", panel());
   expect(panel()).not.toHaveTextContent("Open from the sidebar");
@@ -502,12 +501,9 @@ test("Connector search stays usable while the directory loads and filters the ar
   expect(queryFastControl("button", "GitHub")).toBeNull();
 });
 
-test("Switching directories preserves the draft editor, project actions and pinned side chat without new history entries", async () => {
+test("Switching directories preserves the draft editor, project actions and side chat without new history entries", async () => {
   await openWorkspace(
-    threadPath +
-      "?pnl_type=chat&pnl_threadId=" +
-      other.id +
-      "&pnl_pinned=1#review",
+    threadPath + "?pnl_type=chat&pnl_threadId=" + other.id + "#review",
   );
   expect(screen.queryByTestId("labeled-nav-rail")).toBeNull();
   await expect(button("Switch workspace")).resolves.toBeInTheDocument();
@@ -943,14 +939,11 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
     within(panel()).findByRole("heading", { name: "Spare Mac" }),
   ).resolves.toBeInTheDocument();
   expect(query().get("pnl_type")).toBe("device");
-  click(await button("Pin panel"));
   click(await button("Build Mac"));
   expect(query().get("pnl_connectionId")).toBe(connectionId);
   expect(query().get("pnl_type")).toBe("dashboard");
-  expect(query().get("pnl_pinned")).toBe("1");
   click(await button("Spare Mac"));
   expect(query().get("pnl_type")).toBe("device");
-  expect(query().get("pnl_pinned")).toBe("1");
   expect(location.pathname).toBe(threadPath);
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
@@ -1021,28 +1014,30 @@ test("The device sidebar shows an unlock indicator only for active control and r
   await screen.findByRole("tooltip", { name: "Always allowed" });
 });
 
-test("Device tabs keep the latest pin choice in both directions", async () => {
+test("Reopening a device from the directory restores its project in the same tab", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Build Mac"));
-  const pin = await button("Pin panel");
-  expect(pin).toHaveAttribute("aria-pressed", "false");
   click(await findFastControl("tab", "Projects"));
+  click(await button("Spare Mac"));
+  await findFastControl("tab", "Build Mac", panel());
+  click(await button("Build Mac"));
+  await expect(
+    findFastControl("tab", "Projects", panel()),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+  expect(query().get("pnl_connectionId")).toBe(connectionId);
   expect(query().get("pnl_type")).toBe("project");
-  expect(pin).toHaveAttribute("aria-pressed", "false");
-
-  click(pin);
-  click(await findFastControl("tab", "Build Mac · Dashboard"));
-  expect(query().get("pnl_type")).toBe("dashboard");
-  expect(pin).toHaveAttribute("aria-pressed", "true");
-  expect(query().get("pnl_pinned")).toBe("1");
+  const rail = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(queryAllByRoleFast("tab", rail)).toHaveLength(2);
 });
 
-test("Searching from a pinned dashboard switches computers without changing the chat or directory search", async () => {
+test("Searching from a dashboard switches computers without changing the chat or directory search", async () => {
   const user = userEvent.setup();
   const otherConnection = crypto.randomUUID();
   const page = workspacePage(
     threadPath +
-      "?sb_type=devices&sb_search=Build&pnl_type=dashboard&pnl_pinned=1&pnl_connectionId=" +
+      "?sb_type=devices&sb_search=Build&pnl_type=dashboard&pnl_connectionId=" +
       connectionId,
     true,
     [pairedDevice("Studio Mac", otherConnection)],
@@ -1072,12 +1067,10 @@ test("Searching from a pinned dashboard switches computers without changing the 
     findFastControl("tab", "Studio Mac · Dashboard"),
   ).resolves.toHaveAttribute("aria-selected", "true");
   expect(query().get("pnl_connectionId")).toBe(otherConnection);
-  expect(query().get("pnl_pinned")).toBe("1");
   expect(query().get("sb_search")).toBe("Build");
   expect(location.pathname).toBe(threadPath);
   click(await button("Build Mac"));
   expect(query().get("pnl_connectionId")).toBe(connectionId);
-  expect(query().get("pnl_pinned")).toBe("1");
 });
 
 test("The device arrow switches from Projects to a different dashboard and skips offline devices", async () => {
@@ -1116,7 +1109,6 @@ test("The device arrow switches from Projects to a different dashboard and skips
   ).resolves.toHaveAttribute("aria-selected", "true");
   expect(query().get("pnl_type")).toBe("dashboard");
   expect(query().has("pnl_projectId")).toBeFalsy();
-  expect(query().has("pnl_pinned")).toBeFalsy();
 });
 
 test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {
@@ -1163,7 +1155,7 @@ test("A directory link restores the search and filter independently of the fulls
   );
   click(await button("Exit fullscreen"));
   expect(query().has("pnl_fullscreen")).toBeFalsy();
-  expect(query().get("pnl_pinned")).toBe("1");
+  expect(query().has("pnl_pinned")).toBeFalsy();
   const search = await screen.findByPlaceholderText("Search devices");
   expect(search).toHaveValue("Spare");
   await expect(button("Spare Mac")).resolves.toBeInTheDocument();
@@ -1298,13 +1290,11 @@ test("An explicit shared chat opens a summary before leaving the workspace", asy
   expect(location.pathname).toBe(threadPath);
 });
 
-test("Only pinning lets a device follow a different chat", async () => {
+test("A device stays open when switching chats in either direction", async () => {
   await openWorkspace(
     threadPath + "?sb_type=devices&pnl_type=device&pnl_deviceId=" + spareId,
   );
-  const pin = "Pin panel";
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button(pin));
   click(await button("Okou"));
   click(await findFastControl("link", "Release notes"));
   await waitFor(() => {
@@ -1313,15 +1303,14 @@ test("Only pinning lets a device follow a different chat", async () => {
   await expect(
     within(panel()).findByRole("heading", { name: "Spare Mac" }),
   ).resolves.toBeInTheDocument();
-  click(await button(pin));
   click(await findFastControl("link", "Launch checklist"));
   await waitFor(() => {
     expect(location.pathname).toBe(threadPath);
   });
-  expect(query().has("pnl_type")).toBeFalsy();
+  expect(query().get("pnl_deviceId")).toBe(spareId);
   expect(
-    within(panel()).queryByRole("heading", { name: "Spare Mac" }),
-  ).toBeNull();
+    within(panel()).getByRole("heading", { name: "Spare Mac" }),
+  ).toBeVisible();
 });
 
 test("Creating a custom connector refreshes the sidebar and keeps the current draft", async () => {
@@ -1496,12 +1485,11 @@ test("A permission draft survives an account change and a revoked saved rule ret
   });
 });
 
-test("Permissions open from a row and leave the pinned device and sidebar search intact", async () => {
+test("Permissions open from a row and leave the device and sidebar search intact", async () => {
   const page = workspacePage(
     threadPath +
       "?sb_type=connectors&sb_search=gm&pnl_type=device&pnl_deviceId=" +
-      spareId +
-      "&pnl_pinned=1",
+      spareId,
   );
   memberPolicies(
     context,
@@ -1524,7 +1512,6 @@ test("Permissions open from a row and leave the pinned device and sidebar search
     expect(dialog).not.toBeInTheDocument();
   });
   expect(device).toBeVisible();
-  expect(query().get("pnl_pinned")).toBe("1");
   expect(query().get("sb_search")).toBe("gm");
   expect(location.pathname).toBe(threadPath);
 });
@@ -2212,7 +2199,7 @@ test("Closing a device outside the filtered directory returns focus to search", 
   await button("Spare Mac");
 });
 
-test("Pinning two artifacts keeps their own URLs, order and close actions", async () => {
+test("Opening two artifacts keeps their own URLs, order and close actions", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const plans = artifact({
     id: "a0000000-0000-4000-a000-000000000005",
@@ -2245,27 +2232,23 @@ test("Pinning two artifacts keeps their own URLs, order and close actions", asyn
   await setupPage(page);
   click(await button("Release.txt"));
   await within(panel()).findByText("Ship the build");
-  click(await button("Pin panel"));
   click(await button("Plans.txt"));
   await within(panel()).findByText("Review the plan");
   expect(query().get("pnl_artifactId")).toBe(plans.id);
-  expect(query().has("pnl_pinned")).toBeFalsy();
-  click(await button("Pin panel"));
   const user = userEvent.setup();
   const releaseTab = await findFastControl("tab", "Release.txt", panel());
   (await findFastControl("tab", "Plans.txt", panel())).focus();
-  await user.keyboard("{ArrowLeft}{Enter}");
+  await user.keyboard("{ArrowUp}{Enter}");
   await within(panel()).findByText("Ship the build");
   expect(releaseTab).toHaveFocus();
   expect(query().getAll("pnl_artifactId")).toStrictEqual([documentId]);
-  expect(query().get("pnl_pinned")).toBe("1");
   expect(within(panel()).queryByText("Review the plan")).toBeNull();
   await findFastControl("tab", "Plans.txt", panel());
   window.history.back();
   await within(panel()).findByText("Review the plan");
   expect(
     queryAllByRoleFast("tab", panel()).map((tab) => {
-      return tab.textContent;
+      return tab.getAttribute("aria-label");
     }),
   ).toStrictEqual(["Release.txt", "Plans.txt"]);
   click(await button("Close Release.txt"));
@@ -2276,56 +2259,51 @@ test("Pinning two artifacts keeps their own URLs, order and close actions", asyn
   expect(query().get("sb_type")).toBe("artifacts");
 });
 
-test("Folding saves an unpinned device, while opening over a preview discards it", async () => {
+test("The picker restores either tab after folding and switching resources", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   click(await button("Toggle right panel"));
-  const tabs = await button("Panel tabs");
-  expect(tabs).toHaveTextContent("1");
+  await button("Panel tabs");
   click(await button("Artifact"));
   click(await button("Release.txt"));
   await within(panel()).findByText("Ship the build");
   click(await findFastControl("tab", "Spare Mac", panel()));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   expect(query().has("pnl_collapsed")).toBeFalsy();
-  expect(query().has("pnl_pinned")).toBeFalsy();
   expect(query().get("sb_type")).toBe("artifacts");
-  await waitFor(() => {
-    expect(within(panel()).queryByRole("tablist")).toBeNull();
-  });
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
+  await findFastControl("tab", "Release.txt", panel());
   click(await button("Toggle right panel"));
   click(await button("Panel tabs"));
-  const menu = await screen.findByRole("menu");
-  expect(queryAllByRoleFast("menuitem", menu)).toHaveLength(1);
-  click(await findFastControl("menuitem", "Release.txt", menu));
+  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
+  await expect(
+    findFastControl("button", "Spare Mac", menu),
+  ).resolves.toHaveAttribute("aria-current", "true");
+  click(await findFastControl("button", "Release.txt", menu));
   expect(query().get("pnl_artifactId")).toBe(documentId);
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });
 
-test("Closing the current tab reveals its pinned neighbor without bringing the closed file back", async () => {
+test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Pin panel"));
   click(await button("Artifact"));
   click(await button("Release.txt"));
   await within(panel()).findByText("Ship the build");
-  click(await button("Pin panel"));
   click(await button("Close Release.txt"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  expect(query().get("pnl_pinned")).toBe("1");
   expect(query().get("sb_type")).toBe("artifacts");
   click(await button("Toggle right panel"));
   click(await button("Panel tabs"));
-  const menu = await screen.findByRole("menu");
-  expect(
-    queryAllByRoleFast("menuitem", menu).map((tab) => {
-      return tab.textContent;
-    }),
-  ).toStrictEqual(["Spare Mac"]);
+  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
+  await findFastControl("button", "Spare Mac", menu);
+  expect(queryFastControl("button", "Release.txt", menu)).toBeNull();
+  click(await findFastControl("button", "Close Spare Mac", menu));
+  await waitFor(() => {
+    expect(query().has("pnl_type")).toBeFalsy();
+  });
+  expect(query().get("sb_type")).toBe("artifacts");
 });
 
 test("Starting a new chat keeps an in-flight sidebar page and its file results", async () => {

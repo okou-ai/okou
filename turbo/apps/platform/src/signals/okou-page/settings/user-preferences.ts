@@ -41,7 +41,9 @@ export const editableShortcutPlatform$ = computed((get) => {
 });
 export const shortcutOverrides$ = computed((get): ShortcutOverrides => {
   const platform = get(editableShortcutPlatform$);
-  return platform ? (get(savedShortcuts$)?.[platform] ?? {}) : {};
+  const overrides = platform ? get(savedShortcuts$)?.[platform] : undefined;
+  const { togglePanelPin: _retired, ...current } = overrides ?? {};
+  return current;
 });
 export const shortcuts$ = computed((get) => {
   return resolveShortcuts(get(shortcutOverrides$), get(installedApp$));

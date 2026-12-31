@@ -12,7 +12,6 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
-  togglePanelPin: "mod+alt+s",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",
@@ -45,7 +44,8 @@ export const bindingSchema = string()
   );
 
 const overridesSchema = partialRecord(
-  zEnum(shortcutActions),
+  // Older installed clients can still send their saved pin binding.
+  zEnum([...shortcutActions, "togglePanelPin"] as const),
   bindingSchema.nullable(),
 );
 export type ShortcutOverrides = zInfer<typeof overridesSchema>;

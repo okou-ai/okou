@@ -1,3 +1,5 @@
+import type { PanelTab } from "../external/panel-tab-store.ts";
+import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
@@ -20,7 +22,10 @@ import {
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+import {
+  expandWorkspacePanel$,
+  openThreadRemote$,
+} from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -348,13 +353,24 @@ type Resource =
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource) => {
+  ({ get, set }, resource: Resource, tab?: PanelTab) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
     if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
+      if (
+        get(desktopWorkspaceMode$) &&
+        get(panelSearchParams$).get("pnl_connectionId") ===
+          resource.connectionId
+      ) {
+        set(expandWorkspacePanel$);
+      } else if (tab) {
+        set(prepareNarrowPanelScroll$);
+        set(activatePanelTab$, tab);
+      } else {
+        set(openThreadRemote$, undefined, resource);
+      }
       return;
     }
     set(prepareNarrowPanelScroll$);

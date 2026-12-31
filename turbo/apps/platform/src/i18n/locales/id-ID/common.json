@@ -80,7 +80,6 @@
       "title": "Buka di panel kanan"
     },
     "panelTabs": "Tab panel",
-    "pinPanel": "Sematkan panel",
     "pwaNavigation": {
       "back": "Kembali",
       "backToChats": "Kembali ke obrolan",
@@ -114,7 +113,6 @@
         "setIcon": "Atur ikon (Ctrl+Shift+1-9)",
         "showShortcuts": "Tampilkan pintasan",
         "togglePanel": "Tampilkan atau sembunyikan panel kanan",
-        "togglePanelPin": "Sematkan / lepas sematan panel",
         "togglePin": "Sematkan / lepas sematan chat",
         "toggleSidebar": "Alihkan sidebar"
       },
@@ -171,8 +169,7 @@
         "organizationFallback": "Organisasi",
         "switch": "Ganti ruang kerja"
       }
-    },
-    "unpinPanel": "Lepas sematan panel"
+    }
   },
   "artifacts": {
     "access": {

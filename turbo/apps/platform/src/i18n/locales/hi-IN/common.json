@@ -80,7 +80,6 @@
       "title": "दाएँ पैनल में खोलें"
     },
     "panelTabs": "पैनल टैब",
-    "pinPanel": "पैनल पिन करें",
     "pwaNavigation": {
       "back": "पीछे",
       "backToChats": "चैट पर वापस जाएँ",
@@ -114,7 +113,6 @@
         "setIcon": "आइकन सेट करें (Ctrl+Shift+1-9)",
         "showShortcuts": "शॉर्टकट दिखाएँ",
         "togglePanel": "दायाँ पैनल दिखाएँ या छिपाएँ",
-        "togglePanelPin": "पैनल पिन / अनपिन करें",
         "togglePin": "चैट पिन / अनपिन करें",
         "toggleSidebar": "साइडबार टॉगल करें"
       },
@@ -171,8 +169,7 @@
         "organizationFallback": "संगठन",
         "switch": "वर्कस्पेस बदलें"
       }
-    },
-    "unpinPanel": "पैनल अनपिन करें"
+    }
   },
   "artifacts": {
     "access": {

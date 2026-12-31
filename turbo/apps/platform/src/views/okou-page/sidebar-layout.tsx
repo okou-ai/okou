@@ -578,6 +578,7 @@ function useWorkspacePanel(): WorkspacePanel {
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
   const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
   const library = useGet(artifactCatalogSidebar.open$);
+  const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const list = useGet(mailListPanel$);
   const mail = useGet(mailPanelTarget$);
 
@@ -608,6 +609,7 @@ function useWorkspacePanel(): WorkspacePanel {
   if (library) {
     return {
       open: true,
+      fullscreen: libraryFullscreen,
       content: <ArtifactCatalogSidebar />,
       animateEntry: false,
     };

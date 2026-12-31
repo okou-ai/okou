@@ -1,3 +1,4 @@
+import { rememberPanelTab$ } from "./panel-tabs.ts";
 import { isPanel } from "../panel-routes.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
@@ -216,6 +217,9 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (changed || panel.kind === "node") {
     // Route delivery is synchronous. Each panel owns its setup until navigation.
     detach(set(setupPanel$, changed, signal), Reason.Daemon);
+    if (changed) {
+      set(rememberPanelTab$);
+    }
   } else if (id === "image") {
     detach(set(selectGalleryImage$, signal), Reason.Daemon);
   } else if (id === "mail" || id === "mail-batch") {

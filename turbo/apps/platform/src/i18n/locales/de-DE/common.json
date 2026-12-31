@@ -80,7 +80,6 @@
       "title": "Im rechten Bereich öffnen"
     },
     "panelTabs": "Panel-Tabs",
-    "pinPanel": "Panel anheften",
     "pwaNavigation": {
       "back": "Zurück",
       "backToChats": "Zurück zu Chats",
@@ -114,7 +113,6 @@
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
         "togglePanel": "Rechten Bereich ein- oder ausblenden",
-        "togglePanelPin": "Panel anheften / lösen",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"
       },
@@ -171,8 +169,7 @@
         "organizationFallback": "Organisation",
         "switch": "Arbeitsbereich wechseln"
       }
-    },
-    "unpinPanel": "Panel lösen"
+    }
   },
   "artifacts": {
     "access": {

@@ -80,7 +80,6 @@
       "title": "Open in the right panel"
     },
     "panelTabs": "Panel tabs",
-    "pinPanel": "Pin panel",
     "pwaNavigation": {
       "back": "Back",
       "backToChats": "Back to chats",
@@ -114,7 +113,6 @@
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
         "togglePanel": "Toggle right panel",
-        "togglePanelPin": "Pin / unpin panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },
@@ -171,8 +169,7 @@
         "organizationFallback": "Organization",
         "switch": "Switch workspace"
       }
-    },
-    "unpinPanel": "Unpin panel"
+    }
   },
   "artifacts": {
     "access": {

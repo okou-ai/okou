@@ -1,12 +1,15 @@
 import { revealViewTab$ } from "../../signals/view-router.ts";
-import { useGet, useLoadable, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
+  Input,
+  Popover,
+  PopoverContent,
+  PopoverItem,
+  PopoverTrigger,
+  PopoverTitle,
+  PopoverClose,
+  TooltipHint,
   PanelAction,
   ScrollArea,
   ScrollBar,
@@ -16,9 +19,9 @@ import {
   cn,
 } from "@okouai/ui";
 import {
-  AppWindow,
+  Check,
   Bot,
-  ChevronDown,
+  Ellipsis,
   FileText,
   Folder,
   Globe,
@@ -28,7 +31,6 @@ import {
   Monitor,
   PanelRight,
   Paperclip,
-  Pin,
   Terminal,
   X,
   Zap,
@@ -38,7 +40,8 @@ import {
   activatePanelTab$,
   activePanelTabId$,
   closePanelTab$,
-  hiddenPanelCount$,
+  setPanelTabSearch$,
+  panelTabSearch$,
   panelTabs$,
 } from "../../signals/chat-page/panel-tabs.ts";
 import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
@@ -66,57 +69,136 @@ const icons = {
   automations: Zap,
 } as const;
 
-function TabName({ tab }: { readonly tab: PanelTab }) {
-  const Icon = icons[tab.icon];
-  return (
-    <>
-      <Icon aria-hidden />
-      <span className="truncate">{tab.title}</span>
-    </>
-  );
-}
-
 function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   const { t } = useTranslation();
-  const count = useLoadable(hiddenPanelCount$);
+  const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
+  const close = useSet(closePanelTab$);
+  const search = useGet(panelTabSearch$);
+  const setSearch = useSet(setPanelTabSearch$);
   if (!tabs.length) {
     return null;
   }
+  const label = t(($) => {
+    return $.appShell.panelTabs;
+  });
+  const searchable = tabs.length > 6;
+  const term = searchable ? search.trim().toLocaleLowerCase() : "";
+  const entries = tabs
+    .filter((tab) => {
+      return tab.title.toLocaleLowerCase().includes(term);
+    })
+    .sort((a, b) => {
+      if (a.id === activeId) {
+        return -1;
+      }
+      if (b.id === activeId) {
+        return 1;
+      }
+      return (b.lastActive ?? 0) - (a.lastActive ?? 0);
+    });
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
+    <Popover
+      onOpenChange={() => {
+        setSearch("");
+      }}
+    >
+      <PopoverTrigger
         render={
-          <Button
-            size="sm"
-            variant="quiet"
-            className="gap-1 px-2 text-muted-foreground"
-            aria-label={t(($) => {
-              return $.appShell.panelTabs;
-            })}
-          />
+          <PanelAction
+            aria-label={label}
+            className="shrink-0 aria-expanded:bg-state-selected"
+          >
+            <Ellipsis />
+          </PanelAction>
         }
-      >
-        <AppWindow aria-hidden />
-        {count.state === "hasData" ? count.data : tabs.length}
-        <ChevronDown aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-w-72">
-        {tabs.map((tab) => {
-          return (
-            <DropdownMenuItem
-              key={tab.id}
-              onClick={() => {
-                activate(tab);
-              }}
-            >
-              <TabName tab={tab} />
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      />
+      <PopoverContent align="end" className="w-72 p-1 text-sm">
+        <PopoverTitle className="flex items-center gap-2 px-2 py-2">
+          {label}
+          <span aria-hidden className="text-muted-foreground tabular-nums">
+            {tabs.length}
+          </span>
+        </PopoverTitle>
+        {searchable && (
+          <Input
+            type="search"
+            aria-label={label}
+            placeholder={label}
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+            }}
+          />
+        )}
+        <div className="max-h-[50vh] overflow-y-auto overscroll-contain">
+          {entries.length === 0 && (
+            <p className="p-3 text-muted-foreground">
+              {t(($) => {
+                return $.sidebar.noResults;
+              })}
+            </p>
+          )}
+          {entries.map((tab) => {
+            const Icon = icons[tab.icon];
+            const selected = tab.id === activeId;
+            const index = tabs.indexOf(tab);
+            return (
+              <div
+                key={tab.id}
+                className={cn(
+                  "flex items-center rounded-lg",
+                  selected && "bg-state-selected text-selected-foreground",
+                )}
+              >
+                <PopoverClose
+                  render={
+                    <PopoverItem
+                      className="min-w-0 flex-1 text-inherit"
+                      aria-current={selected}
+                      onClick={() => {
+                        activate(tab);
+                      }}
+                    />
+                  }
+                >
+                  <Icon aria-hidden />
+                  <span className="truncate">{tab.title}</span>
+                  {selected && <Check aria-hidden className="ml-auto" />}
+                </PopoverClose>
+                <PanelAction
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label={t(
+                    ($) => {
+                      return $.artifacts.actions.closeNamed;
+                    },
+                    { title: tab.title },
+                  )}
+                  onClick={(event) => {
+                    close(
+                      tab.id,
+                      tabs[index + 1] ?? tabs[index - 1],
+                      event.currentTarget,
+                    );
+                  }}
+                >
+                  <X />
+                </PanelAction>
+              </div>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
+}
+
+function shortTitle(title: string) {
+  // Preserve the distinguishing suffix of names such as dgx-spark-1/2.
+  const chars = Array.from(title);
+  return chars.length <= 6
+    ? title
+    : chars.slice(0, 3).join("") + "…" + chars.slice(-2).join("");
 }
 
 function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
@@ -130,6 +212,8 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   }
   return (
     <Tabs
+      orientation="vertical"
+      data-panel-rail=""
       value={activeId}
       onValueChange={(id) => {
         const next = tabs.find((tab) => {
@@ -139,13 +223,12 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
           activate(next);
         }
       }}
-      className="shrink-0 border-b border-border bg-background px-2"
+      className="flex w-12 shrink-0 flex-col border-l border-divider bg-background pt-14 mac-control:[app-region:no-drag]"
     >
-      {/* The Mac window's drag strip covers this row. Exclude the tabs. */}
-      <ScrollArea.Root className="overflow-clip mac-control:[app-region:no-drag]">
+      <ScrollArea.Root className="min-h-0 flex-1 overflow-clip">
         <ScrollArea.Viewport
           focusable={false}
-          className="data-has-overflow-x:overscroll-x-contain"
+          className="h-full overscroll-y-contain"
         >
           <ScrollArea.Content>
             <TabsList
@@ -153,85 +236,80 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
               aria-label={t(($) => {
                 return $.appShell.panelTabs;
               })}
-              className="h-11 w-max justify-start"
+              className="flex h-auto w-full flex-col justify-start gap-1 px-0.5 py-1"
             >
               {tabs.map((tab, index) => {
+                const Icon = icons[tab.icon];
                 const neighbor = tabs[index + 1] ?? tabs[index - 1];
-                const pinned =
-                  new URLSearchParams(tab.query).get("pnl_pinned") === "1";
-                const selected = tab.id === activeId;
                 return (
                   <div
                     key={tab.id}
-                    ref={selected ? reveal : undefined}
-                    className="group/tab relative h-full min-w-24 max-w-48 shrink py-1.5"
+                    ref={tab.id === activeId ? reveal : undefined}
+                    className="group/tab relative w-full"
                   >
-                    <TabsTrigger
-                      value={tab.id}
-                      data-tab-id={tab.id}
-                      className="w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset"
-                      onKeyDown={(event) => {
-                        if (event.key === "Delete") {
-                          event.preventDefault();
-                          close(tab.id, neighbor, event.currentTarget);
-                        }
+                    <TooltipHint
+                      side="left"
+                      render={
+                        <TabsTrigger
+                          value={tab.id}
+                          data-tab-id={tab.id}
+                          aria-label={tab.title}
+                          className="h-13 w-full flex-col gap-1 overflow-hidden px-0 text-[10px] leading-3 focus-visible:ring-inset data-active:text-selected-foreground"
+                          onKeyDown={(event) => {
+                            if (event.key === "Delete") {
+                              event.preventDefault();
+                              close(tab.id, neighbor, event.currentTarget);
+                            }
+                          }}
+                        >
+                          <Icon aria-hidden />
+                          <span className="max-w-full truncate">
+                            {shortTitle(tab.title)}
+                          </span>
+                        </TabsTrigger>
+                      }
+                    >
+                      {tab.title}
+                    </TooltipHint>
+                    <PanelAction
+                      className="absolute -right-0.5 -top-0.5 size-5 bg-background text-muted-foreground pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 hover:text-foreground pointer-coarse:hidden"
+                      aria-label={t(
+                        ($) => {
+                          return $.artifacts.actions.closeNamed;
+                        },
+                        { title: tab.title },
+                      )}
+                      onClick={(event) => {
+                        close(tab.id, neighbor, event.currentTarget);
                       }}
                     >
-                      <TabName tab={tab} />
-                    </TabsTrigger>
-                    <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
-                      {pinned && (
-                        <Pin
-                          aria-hidden
-                          className="pointer-events-none absolute size-3.5 justify-self-center fill-current text-muted-foreground group-focus-within/tab:hidden group-hover/tab:hidden pointer-coarse:hidden left-1"
-                        />
-                      )}
-                      <PanelAction
-                        className={cn(
-                          "size-6 text-muted-foreground hover:text-foreground",
-                          (pinned || !selected) &&
-                            "pointer-fine:opacity-0 pointer-fine:group-hover/tab:opacity-100 pointer-fine:group-focus-within/tab:opacity-100",
-                        )}
-                        aria-label={t(
-                          ($) => {
-                            return $.artifacts.actions.closeNamed;
-                          },
-                          { title: tab.title },
-                        )}
-                        onClick={(event) => {
-                          close(tab.id, neighbor, event.currentTarget);
-                        }}
-                      >
-                        <X />
-                      </PanelAction>
-                    </span>
+                      <X />
+                    </PanelAction>
                   </div>
                 );
               })}
             </TabsList>
           </ScrollArea.Content>
         </ScrollArea.Viewport>
-        <ScrollBar orientation="horizontal" />
+        <ScrollBar />
       </ScrollArea.Root>
     </Tabs>
   );
 }
 
-function PanelTabList() {
+function PanelTabList({ menu }: { readonly menu: boolean }) {
   const result = useLastLoadable(panelTabs$);
-  return result.state === "hasData" ? (
-    <TabStrip tabs={result.data.tabs} />
-  ) : null;
-}
-
-function PanelTabMenu() {
-  const result = useLoadable(panelTabs$);
-  return result.state === "hasData" ? (
+  if (result.state !== "hasData") {
+    return null;
+  }
+  return menu ? (
     <TabMenu tabs={result.data.tabs} />
-  ) : null;
+  ) : (
+    <TabStrip tabs={result.data.tabs} />
+  );
 }
 
 export function PanelTabs({ menu = false }: { readonly menu?: boolean }) {
   const session = useGet(authenticatedSessionKey$);
-  return menu ? <PanelTabMenu key={session} /> : <PanelTabList key={session} />;
+  return <PanelTabList key={session} menu={menu} />;
 }

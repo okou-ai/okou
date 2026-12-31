@@ -80,7 +80,6 @@
       "title": "오른쪽 패널에서 열기"
     },
     "panelTabs": "패널 탭",
-    "pinPanel": "패널 고정",
     "pwaNavigation": {
       "back": "뒤로",
       "backToChats": "채팅 목록으로 돌아가기",
@@ -114,7 +113,6 @@
         "setIcon": "아이콘 설정 (Ctrl+Shift+1-9)",
         "showShortcuts": "단축키 표시",
         "togglePanel": "오른쪽 패널 표시 전환",
-        "togglePanelPin": "패널 고정 / 고정 해제",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
       },
@@ -171,8 +169,7 @@
         "organizationFallback": "조직",
         "switch": "워크스페이스 전환"
       }
-    },
-    "unpinPanel": "패널 고정 해제"
+    }
   },
   "artifacts": {
     "access": {

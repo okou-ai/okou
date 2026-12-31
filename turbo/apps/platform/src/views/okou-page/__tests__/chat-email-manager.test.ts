@@ -393,7 +393,6 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await manage();
   await started.promise;
   const emails = list();
-  await press("Pin panel", emails);
   await openWorkspaceChannels();
   expect(emails).toBeInTheDocument();
   expect(reads).toBe(1);

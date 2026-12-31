@@ -14,6 +14,7 @@ export interface PanelTab {
   readonly query: string;
   readonly icon: PanelType;
   readonly title: string;
+  readonly lastActive?: number;
 }
 
 interface PanelDatabase extends DBSchema {
@@ -91,12 +92,14 @@ export async function writePanelTab(
         return;
       }
       const previous = await track(tx.store.get(key));
+      const time = now();
       await track(
         tx.store.put({
           ...tab,
           userId,
           orgId,
-          opened: previous?.opened ?? now(),
+          opened: previous?.opened ?? time,
+          lastActive: time,
         }),
       );
     },

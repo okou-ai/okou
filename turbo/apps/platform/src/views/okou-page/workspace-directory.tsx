@@ -1,3 +1,4 @@
+import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -242,6 +243,7 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const paired = device.connections[0];
   const host = useDeviceHost(paired);
   const showDetails = useSet(openDirectoryResource$);
+  const tabs = useLastResolved(directoryDeviceTabs$);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
@@ -286,7 +288,10 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
         if (offline) {
           showDetails({ type: "device", deviceId: device.id });
         } else {
-          showDetails({ type: "dashboard", connectionId: paired.id });
+          showDetails(
+            { type: "dashboard", connectionId: paired.id },
+            tabs?.get(paired.id),
+          );
         }
       }}
     />
