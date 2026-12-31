@@ -803,8 +803,10 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         assert_eq!(transfer_fd_cap_for_limit(Some(4096)), MAX_POOL_FDS);
         assert_eq!(transfer_fd_cap_for_limit(Some(1024)), 512);
         assert_eq!(transfer_fd_cap_for_limit(Some(256)), 160);
-        assert_eq!(transfer_fd_cap_for_limit(Some(128)), 96);
+        assert_eq!(transfer_fd_cap_for_limit(Some(255)), 160);
+        assert_eq!(transfer_fd_cap_for_limit(Some(128)), 80);
         assert_eq!(transfer_fd_cap_for_limit(Some(64)), 32);
+        assert_eq!(transfer_fd_cap_for_limit(Some(32)), 16);
 
         if crate::config::open_file_limit().unwrap().rlim_max >= 1024 {
             setrlimit(Resource::RLIMIT_NOFILE, 1024, 1024).unwrap();
@@ -855,7 +857,7 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         // a lease drops, and still grant a floor when active_leases == 0.
         setrlimit(Resource::RLIMIT_NOFILE, 128, 128).unwrap();
         let cap_128 = transfer_fd_cap_for_limit(Some(128));
-        assert_eq!(cap_128, 96);
+        assert_eq!(cap_128, 80);
         let first = FD_POOL
             .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
             .await;

@@ -59,12 +59,10 @@ fn transfer_fd_cap() -> usize {
 
 fn transfer_fd_cap_for_limit(rlim_cur: Option<usize>) -> usize {
     match rlim_cur {
-        Some(limit) if limit >= 1024 => (limit / 2).min(MAX_POOL_FDS),
-        Some(limit) if limit >= 256 => {
-            let headroom = (limit / 3).max(96);
-            limit.saturating_sub(headroom).min(MAX_POOL_FDS)
+        Some(limit) => {
+            let headroom = (limit.saturating_mul(3) / 8).max(32);
+            limit.saturating_sub(headroom).clamp(16, MAX_POOL_FDS)
         }
-        Some(limit) => limit.saturating_sub(32).max(16),
         None => 128,
     }
 }

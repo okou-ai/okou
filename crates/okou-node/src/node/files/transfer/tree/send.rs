@@ -1251,7 +1251,9 @@ fn verify_commit_items(
                         verify_version(extra_ver, &current)?;
                     }
                 }
-            } else if native::stat_id(&current) != (dir.dev, dir.ino) {
+            } else if FileType::from_raw_mode(current.st_mode) != FileType::Directory
+                || native::stat_id(&current) != (dir.dev, dir.ino)
+            {
                 return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
             }
             for &check_idx in child_indices {
@@ -1276,7 +1278,9 @@ fn verify_commit_items(
                 }
             } else if !child_indices.is_empty() {
                 let current = statat(CWD, dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
-                if native::stat_id(&current) != (dir.dev, dir.ino) {
+                if FileType::from_raw_mode(current.st_mode) != FileType::Directory
+                    || native::stat_id(&current) != (dir.dev, dir.ino)
+                {
                     return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
                 }
             }

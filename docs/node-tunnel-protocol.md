@@ -1176,12 +1176,12 @@ batches arrive.
 
 Both endpoints share a process-wide descriptor budget derived dynamically from
 the process soft file descriptor limit, reserving headroom for sockets and
-non-transfer services across every limit tier (`512` shared transfer slots at
-`>= 1,024` descriptors, `min(rlim_cur - max(rlim_cur / 3, 96), 512)` for
-`256..1,023`, and `max(rlim_cur - 32, 16)` below `256`). Each transfer caps its
-own local preparation and writeback bursts (`32` open directories and `32`
-concurrent staged publication descriptors), acquiring pool leases only for local
-filesystem phases and never across network I/O.
+non-transfer services across every limit tier
+(`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
+shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
+`128`). Each transfer caps its own local preparation and writeback bursts (`32`
+open directories and `32` concurrent staged publication descriptors), acquiring
+pool leases only for local filesystem phases and never across network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
 handles on `"leave"` and between windows rather than retaining verification
 handles across network round trips. At commit time, both endpoints group
