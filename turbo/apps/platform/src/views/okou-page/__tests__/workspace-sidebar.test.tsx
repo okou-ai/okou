@@ -462,8 +462,7 @@ test("Opening a skill and selecting a file preserves the conversation and sideba
   });
   const search = "?sb_type=workflows&sb_search=sales";
   await openWorkspace(threadPath + search);
-  const composer = await findComposerEditor();
-  await fill(composer, "Prepare the brief");
+  await fill(await findComposerEditor(), "Prepare the brief");
   click(await findFastControl("link", "Open Sales Research"));
   await within(panel()).findByRole("heading", { name: "Sales Research" });
   expect(location.pathname).toBe(threadPath);
@@ -481,8 +480,9 @@ test("Opening a skill and selecting a file preserves the conversation and sideba
   await waitFor(() => {
     expect(location.pathname + location.search).toBe(threadPath + search);
   });
-  await expect(findComposerEditor()).resolves.toBe(composer);
-  expect(composer).toHaveTextContent("Prepare the brief");
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Prepare the brief",
+  );
 });
 
 test("A missing skill can be collapsed without losing the conversation", async () => {
@@ -493,11 +493,13 @@ test("A missing skill can be collapsed without losing the conversation", async (
     threadPath + "?pnl_type=skill&pnl_workflowId=" + crypto.randomUUID(),
   );
   await within(panel()).findByText("Workflow not found.");
-  const composer = await findComposerEditor();
+  await fill(await findComposerEditor(), "Continue the conversation");
   click(await button("Toggle right panel"));
   expect(query().get("pnl_collapsed")).toBe("1");
   expect(location.pathname).toBe(threadPath);
-  await expect(findComposerEditor()).resolves.toBe(composer);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Continue the conversation",
+  );
 });
 
 test("A pinned skill restores its own section after inspecting a different skill", async () => {

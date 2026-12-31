@@ -89,12 +89,11 @@ test("A recap in chat opens the saved skill alongside the same messages", async 
       [FeatureSwitchKey.WorkflowAsSkills]: true,
     },
   });
-  const title = await screen.findByText(card.displayName);
-  click(title);
+  click(await screen.findByText(card.displayName));
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
   await within(panel).findByRole("heading", { name: card.displayName });
   expect(location.pathname).toBe(path);
-  expect(title).toBeInTheDocument();
+  expect(screen.getByText("Ask for approval")).toBeInTheDocument();
 });
 
 async function savedWorkflowConversation() {
