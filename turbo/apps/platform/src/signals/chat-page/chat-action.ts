@@ -1,3 +1,9 @@
+import type { WorkspaceOAuth } from "@okouai/api-contracts/validators/workspace-operation";
+import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
+import {
+  connectBuiltinConnectorOAuthAuthCode$,
+  getOnlyAvailableCatalogBrowserAuthMethodDetail,
+} from "../okou-page/settings/connectors.ts";
 import { detach, Reason } from "../utils.ts";
 import {
   createMailDraftCardSignalsRegistry,
@@ -10,7 +16,14 @@ import {
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { command, computed, state, type Computed, type Command } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Computed,
+  type Command,
+  type State,
+} from "ccstate";
 import { isChatActionLocation } from "../integration-continuation.ts";
 import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
 import {
@@ -211,29 +224,109 @@ function watchReturn(reload$: ReturnType<typeof state<number>>) {
     );
   });
 }
-function decisionBody(view: ChatActionView, decision: ChatActionDecision) {
-  return decision.choice === "approve" &&
-    view.request.actionType === "remote.access"
-    ? {
-        ...decision,
-        reviewedPolicy: view.dialog.actions
-          .find((item) => {
-            return item.id === "approve";
-          })
-          ?.durations.join(","),
-      }
-    : decision;
-}
+// An OAuth callback can authorize this single reviewed operation only on
+// the same account. The API independently checks the returned connection.
+const authorizeWorkspace$ = command(
+  async ({ get, set }, access: WorkspaceOAuth, signal: AbortSignal) => {
+    const { connectorSlug, connectionId, intent } = access;
+    if (intent === "ready") {
+      return connectionId;
+    }
+    if (intent === "reconnect" && !connectionId) {
+      return;
+    }
+    const response = await accept(
+      get(apiClient$)(connectorCatalogContract).get({
+        params: { connectorSlug },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    const connector = response.body.connector;
+    const method = getOnlyAvailableCatalogBrowserAuthMethodDetail(connector);
+    if (!method || connector.slug !== connectorSlug) {
+      throw new Error("Google connection unavailable");
+    }
+    const result = await set(
+      connectBuiltinConnectorOAuthAuthCode$,
+      {
+        connectorSlug,
+        method,
+        options: {
+          account: connectionId
+            ? { intent: "reconnect", connectionId }
+            : { intent: "add" },
+          recoveryConnector: connector,
+          connectorLabel: connector.label,
+          connectorIcon: connector.icon,
+        },
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result) {
+      return;
+    }
+    result.attemptSignal.throwIfAborted();
+    if (connectionId && result.connectionId !== connectionId) {
+      throw new Error("Different Google account");
+    }
+    return result.connectionId;
+  },
+);
 
-export function createChatActionSignals(descriptor: ActionDescriptor) {
-  const { actionId } = descriptor;
-  const params = { actionId };
-  const saved$ = state<ChatActionView | null | undefined>(undefined);
-  const selected$ = state<ComputerAccessDuration | undefined>(undefined);
-  const details$ = state<object | null>(null);
-  const changed$ = state(false);
-  const reload$ = state(0);
-  const view$ = computed(async (get) => {
+type ApprovalView = ChatActionView & { workspace?: WorkspaceOAuth };
+
+const prepareDecision$ = command(
+  async (
+    { set },
+    view: ApprovalView,
+    decision: ChatActionDecision,
+    signal: AbortSignal,
+  ): Promise<ChatActionDecision | undefined> => {
+    if (decision.choice !== "approve") {
+      return decision;
+    }
+    if (view.workspace) {
+      const authorizedConnectionId = await set(
+        authorizeWorkspace$,
+        view.workspace,
+        signal,
+      );
+      return authorizedConnectionId
+        ? { choice: "workspace", authorizedConnectionId }
+        : undefined;
+    }
+    if (
+      ["remote.access", "connector.account", "connector.permission"].includes(
+        view.request.actionType,
+      )
+    ) {
+      const verified = await set(reverify$, signal);
+      signal.throwIfAborted();
+      if (!verified) {
+        return;
+      }
+    }
+    if (view.request.actionType !== "remote.access") {
+      return decision;
+    }
+    const approve = view.dialog.actions.find((item) => {
+      return item.id === "approve";
+    });
+    return { ...decision, reviewedPolicy: approve?.durations.join(",") };
+  },
+);
+
+function approvalView(
+  descriptor: ActionDescriptor,
+  saved$: State<ChatActionView | null | undefined>,
+  reload$: State<number>,
+) {
+  const params = { actionId: descriptor.actionId };
+  return computed(async (get): Promise<ApprovalView | null> => {
     const saved = get(saved$);
     if (saved !== undefined) {
       return saved;
@@ -248,10 +341,43 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       undefined,
       { showErrorToast: false },
     );
-    return response.status === 200
-      ? validateAction(descriptor, response.body)
+    if (response.status !== 200) {
+      return null;
+    }
+    const view = validateAction(descriptor, response.body);
+    const target = view.dialog.connectorTarget;
+    if (
+      view.status !== "pending" ||
+      view.request.actionType !== "mcp.elicitation" ||
+      !("confirmation" in view.request.arguments.payload) ||
+      target?.kind !== "builtin"
+    ) {
+      return view;
+    }
+    // Installed clients display the member confirmation and open its original
+    // URL. Only the signed-in Web surface loads the connection to approve.
+    const access = await accept(
+      get(apiClient$)(chatActionsContract).workspaceAccess({ params }),
+      [200, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+    return access.status === 200 &&
+      access.body.connectorSlug === target.connectorSlug
+      ? { ...view, workspace: access.body }
       : null;
   });
+}
+
+export function createChatActionSignals(descriptor: ActionDescriptor) {
+  const { actionId } = descriptor;
+  const params = { actionId };
+  const saved$ = state<ChatActionView | null | undefined>(undefined);
+  const reload$ = state(0);
+  const view$ = approvalView(descriptor, saved$, reload$);
+  const selected$ = state<ComputerAccessDuration | undefined>(undefined);
+  const details$ = state<object | null>(null);
+  const changed$ = state(false);
   const submit$ = command(
     async (
       { get, set },
@@ -264,19 +390,15 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       if (view?.status !== "pending") {
         return;
       }
+      const body = await set(prepareDecision$, view, decision, signal);
+      signal.throwIfAborted();
       if (
-        decision.choice === "approve" &&
-        ["remote.access", "connector.account", "connector.permission"].includes(
-          view.request.actionType,
-        )
+        !body ||
+        (body.choice === "workspace" &&
+          (get(details$) !== surface || (await get(view$)) !== view))
       ) {
-        const verified = await set(reverify$, signal);
-        signal.throwIfAborted();
-        if (!verified) {
-          return;
-        }
+        return;
       }
-      const body = decisionBody(view, decision);
       const submit = async () => {
         const response = await accept(
           get(apiClient$)(chatActionsContract).decide({

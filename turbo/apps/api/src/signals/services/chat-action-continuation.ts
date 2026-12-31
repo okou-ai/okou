@@ -1,3 +1,6 @@
+import { alias } from "drizzle-orm/pg-core";
+import { env } from "../../lib/env";
+import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { webChatContextId } from "./web-chat-queue-context.service";
 import { command } from "ccstate";
@@ -20,6 +23,53 @@ import { db$ } from "../external/db";
 
 export type ActionRow = typeof actions.$inferSelect;
 export type ActionOwner = Pick<ActionRow, "orgId" | "userId">;
+
+// Bind the review to an approval link published by the issuing Run.
+export const publishedChatAction$ = command(
+  async (
+    { get },
+    {
+      threadId,
+      id,
+      sourceInputEventId,
+    }: { threadId: string; id: string; sourceInputEventId: string },
+    signal: AbortSignal,
+  ) => {
+    const input = alias(chatEvents, "action_origin");
+    const url = new URL("/actions/" + id, env("APP_URL")).href;
+    const outputs = await get(db$)
+      .select({ content: canonicalChatEventContent() })
+      .from(chatEvents)
+      .innerJoin(
+        input,
+        and(
+          eq(input.runId, chatEvents.runId),
+          eq(input.chatThreadId, chatEvents.chatThreadId),
+        ),
+      )
+      .where(
+        and(
+          eq(input.id, sourceInputEventId),
+          eq(chatEvents.chatThreadId, threadId),
+          eq(chatEvents.eventType, "output.message"),
+        ),
+      );
+    signal.throwIfAborted();
+    if (
+      !outputs.some((output) => {
+        return output.content?.split("\n").some((line) => {
+          const value = line.trim();
+          return (
+            value === url || /^\[[^\]]+\]\(([^)]+)\)$/u.exec(value)?.[1] === url
+          );
+        });
+      })
+    ) {
+      return;
+    }
+    return url;
+  },
+);
 
 export function ownerCondition(owner: ActionOwner, id: string) {
   return and(
@@ -184,9 +234,15 @@ export const decisionWrite$ = command(
           outcome=${denied ? "denied" : completed ? "completed" : "approved"},
           result=${JSON.stringify(completed ? { receipt } : decision)}::jsonb${facts ? sql` || ${facts}` : sql``},
           continuation_event_id=${eventId}::uuid`;
+        const eligible =
+          explicit && row.actionType === "google.workspace"
+            ? sql`outcome='approved' AND resume_on='explicit' AND continuation_event_id IS NULL`
+            : explicit
+              ? sql`outcome IS NULL AND resume_on='explicit' AND continuation_event_id IS NULL`
+              : sql`outcome IS NULL`;
         return sql`UPDATE ${actions} SET ${result}
    WHERE ${ownerCondition(row, row.id)} AND schema_version=1 AND expires_at>${nowDate().toISOString()}::timestamptz
-   AND ${explicit ? sql`outcome IS NULL AND resume_on='explicit' AND continuation_event_id IS NULL` : sql`outcome IS NULL`}
+   AND ${eligible}
    AND ${guard} AND (${resource}) RETURNING id`;
       },
       continuation,

@@ -335,6 +335,17 @@ data class ChatActionDecisionVariant5(
     val `choice`: ChatActionDecisionVariant5Choice,
 ) : ChatActionDecision
 
+@Serializable
+enum class ChatActionDecisionVariant6Choice {
+    @SerialName("workspace") WORKSPACE,
+}
+
+@Serializable
+data class ChatActionDecisionVariant6(
+    val `choice`: ChatActionDecisionVariant6Choice,
+    val `authorizedConnectionId`: String,
+) : ChatActionDecision
+
 object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {
     override val descriptor =
         buildClassSerialDescriptor("ai.okou.android.api.generated.ChatActionDecision")
@@ -363,6 +374,9 @@ object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {
                 (value["choice"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("continue")
                 } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException("Unknown or ambiguous ChatActionDecision variant")
@@ -372,6 +386,7 @@ object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {
             2 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant3.serializer(), value)
             3 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant4.serializer(), value)
             4 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant5.serializer(), value)
+            5 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant6.serializer(), value)
             else -> throw SerializationException("Unknown ChatActionDecision variant")
         }
     }
@@ -388,6 +403,8 @@ object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {
                 encoder.encodeSerializableValue(ChatActionDecisionVariant4.serializer(), value)
             is ChatActionDecisionVariant5 ->
                 encoder.encodeSerializableValue(ChatActionDecisionVariant5.serializer(), value)
+            is ChatActionDecisionVariant6 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant6.serializer(), value)
         }
     }
 }

@@ -1397,6 +1397,7 @@
       "changed": "選択肢が変更されました。再度確認してください。",
       "checkStatus": "状態を確認",
       "completed": "完了",
+      "connectAndAllow": "接続して許可",
       "deferred": "ファイルはリクエストされていません。このリンクは再度開けます。",
       "denied": "拒否済み",
       "deny": "拒否",
