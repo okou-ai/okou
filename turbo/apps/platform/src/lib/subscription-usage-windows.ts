@@ -104,7 +104,7 @@ export function subscriptionUsageWindows(
   );
 }
 
-export function subscriptionUsageModelWindows(
+function subscriptionUsageModelWindows(
   usage: SubscriptionUsage | null | undefined,
 ): readonly Extract<SubscriptionUsageDisplayWindow, { kind: "model" }>[] {
   const weekly = usage?.weekly;

@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { Element, Nodes } from "hast";
 
-export const TABLE_WORKBOOK_CONTENT_TYPE =
+const TABLE_WORKBOOK_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function cellText(node: Nodes): string {

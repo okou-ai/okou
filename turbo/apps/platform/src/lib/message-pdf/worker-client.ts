@@ -7,7 +7,7 @@ import type {
   PdfWorkerResponse,
 } from "./types.ts";
 
-export class DocumentExportWorkerError extends Error {
+class DocumentExportWorkerError extends Error {
   constructor(
     readonly format: DocumentExportFormat,
     readonly phase: DocumentExportFailurePhase,

@@ -6,10 +6,7 @@ import type {
 } from "./storage-upload-error.ts";
 import { monotonicNow, now } from "./time.ts";
 
-export type FetchResourceOptions = Omit<
-  RequestInit,
-  "credentials" | "signal"
-> & {
+type FetchResourceOptions = Omit<RequestInit, "credentials" | "signal"> & {
   readonly targetAddressSpace?: "loopback" | "local" | "public";
 };
 

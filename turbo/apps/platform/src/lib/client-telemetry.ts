@@ -14,8 +14,7 @@ const CLIENT_TELEMETRY_SERVICE_NAME = "Okou-app";
 const NANOSECONDS_PER_MILLISECOND = 1_000_000;
 const L = logger("ClientTelemetry");
 
-export type ClientTelemetryOutcome =
-  "aborted" | "error" | "started" | "success";
+type ClientTelemetryOutcome = "aborted" | "error" | "started" | "success";
 type ClientTelemetryStatusCode = "ERROR" | "OK";
 type ClientTelemetryAttributeValue = number | string;
 type ClientTelemetryAttributes = Readonly<
