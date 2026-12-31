@@ -112,7 +112,7 @@ type ComposerEditorSignals = Pick<
   readonly forwardComposer: boolean;
 };
 
-export interface ComposerWorkspaceSkillsContext {
+interface ComposerWorkspaceSkillsContext {
   readonly workspaceId: string;
   readonly skills: readonly WorkspaceSkill[];
 }

@@ -17,7 +17,7 @@ interface CustomReconnectConnectorActionDescriptor {
   readonly connectionId: string;
 }
 
-export type ReconnectConnectorStatus<Definition> =
+type ReconnectConnectorStatus<Definition> =
   | { readonly kind: "unavailable" }
   | {
       readonly kind: "ready";

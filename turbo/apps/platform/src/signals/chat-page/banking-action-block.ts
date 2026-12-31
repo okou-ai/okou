@@ -12,7 +12,7 @@ import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
-export interface BankingActionDescriptor {
+interface BankingActionDescriptor {
   readonly actionId: string;
   readonly reason: string;
   readonly originalUrl: string;

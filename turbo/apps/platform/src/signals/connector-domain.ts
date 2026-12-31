@@ -13,7 +13,7 @@ import type { ConnectorPermissions } from "@okouai/api-contracts/contracts/conne
 
 export type PlatformConnectorConnectionStatus =
   "not-connected" | "connected" | "scope-mismatch" | "reconnect-required";
-export type PlatformConnectorConnection = ConnectorAccountConnection;
+type PlatformConnectorConnection = ConnectorAccountConnection;
 
 /** Active UI state derived from canonical accounts, never catalog wire status. */
 interface BuiltinConnectorAccountView {

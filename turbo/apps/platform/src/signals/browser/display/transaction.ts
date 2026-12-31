@@ -68,7 +68,7 @@ export interface DisplayCompletion {
   readonly presentation: PresentationReceipt;
 }
 
-export interface DisplayTransaction {
+interface DisplayTransaction {
   readonly execute$: Command<
     Promise<DisplayResult>,
     [ExecutionPolicy, AbortSignal]

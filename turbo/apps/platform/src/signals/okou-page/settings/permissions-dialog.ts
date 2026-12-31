@@ -88,7 +88,7 @@ type DraftEditArgs<Edit extends (args: never) => PermissionDraftIntent> = Omit<
 >;
 
 /** One member edit to the drawer's permission draft. */
-export type PermissionDrawerDraftEdit =
+type PermissionDrawerDraftEdit =
   | ({ readonly kind: "permission-policy" } & DraftEditArgs<
       typeof setPermissionDraftPolicy
     >)

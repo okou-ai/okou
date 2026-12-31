@@ -86,7 +86,7 @@ import {
 // `usage` is the credit balance surface and keeps its id so existing
 // `?settings=usage` links stay valid; `usage-records` is the usage history that
 // used to live at the bottom of it.
-export const SETTINGS_SECTIONS = [
+const SETTINGS_SECTIONS = [
   "preference",
   "my-okou",
   "chat",
@@ -471,7 +471,7 @@ export const dismissBillingPlans$ = command(({ get, set }) => {
   set(setBillingSubPage$, false);
 });
 
-export const setSettingsDialogOpen$ = command(
+const setSettingsDialogOpen$ = command(
   async ({ get, set }, open: boolean, source: AbortSignal) => {
     if (!open) {
       set(closeSettingsModal$);

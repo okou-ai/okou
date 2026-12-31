@@ -27,7 +27,7 @@ export interface SelectTemplatePreview extends TemplatePreviewSelection {
   readonly item: BuiltinPresentationTemplateItem;
 }
 
-export interface AdvanceTemplatePreviewBeat {
+interface AdvanceTemplatePreviewBeat {
   readonly delta: 1 | -1;
   readonly slideCount: number;
 }

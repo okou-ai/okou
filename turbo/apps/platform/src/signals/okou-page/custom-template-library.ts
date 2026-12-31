@@ -123,7 +123,7 @@ export const loadCustomTemplateCatalog$ = command(
 );
 
 /** Invalidate the catalog after a mutation or resource notification. */
-export const reloadCustomTemplates$ = command(({ get, set }) => {
+const reloadCustomTemplates$ = command(({ get, set }) => {
   set(catalogVersion$, get(catalogVersion$) + 1);
 });
 

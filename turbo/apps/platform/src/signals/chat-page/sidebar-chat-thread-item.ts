@@ -25,8 +25,8 @@ import { detach, onRef, Reason } from "../utils.ts";
 export type SidebarChatThreadIndicatorState =
   "running" | "muted" | "unread" | "draft";
 
-export type SidebarChatThreadPaneIndicator = "main" | "panel";
-export type SidebarChatThreadTargetPane = "main" | "panel";
+type SidebarChatThreadPaneIndicator = "main" | "panel";
+type SidebarChatThreadTargetPane = "main" | "panel";
 
 export interface SidebarChatThreadItemSignals {
   readonly threadId: string;

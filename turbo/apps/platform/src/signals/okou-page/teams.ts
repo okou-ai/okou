@@ -33,20 +33,18 @@ const request$ = state<{
 } | null>(null);
 const previous$ = state<TeamsConnectionState | null>(null);
 
-export const readTeamsStatus$ = command(
-  async ({ get }, signal: AbortSignal) => {
-    const { client, assertCurrent } = await get(teamsClient$);
-    signal.throwIfAborted();
-    assertCurrent();
-    const result = await accept(
-      client.getStatus({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    assertCurrent();
-    return result.body;
-  },
-);
+const readTeamsStatus$ = command(async ({ get }, signal: AbortSignal) => {
+  const { client, assertCurrent } = await get(teamsClient$);
+  signal.throwIfAborted();
+  assertCurrent();
+  const result = await accept(
+    client.getStatus({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  assertCurrent();
+  return result.body;
+});
 
 const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
@@ -114,11 +112,9 @@ export const teamsOrgData$ = computed((get) => {
     : NEVER_RESOLVED_PROMISE;
 });
 
-export const refreshTeamsOrg$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    await set(refresh$, signal);
-  },
-);
+const refreshTeamsOrg$ = command(async ({ set }, signal: AbortSignal) => {
+  await set(refresh$, signal);
+});
 
 function hasTeamsStatusChanged(
   previous: TeamsConnectionState | null,

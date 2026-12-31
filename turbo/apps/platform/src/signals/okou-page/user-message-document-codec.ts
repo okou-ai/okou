@@ -48,7 +48,7 @@ export const TEMPLATE_ATTACHMENT_NODE_NAME = "templateAttachment";
 export const INLINE_TEMPLATE_NODE_NAME = "inlineTemplate";
 const FEEDBACK_ITEM_NODE_NAME = "feedbackItem";
 
-export interface EditorDocumentContext {
+interface EditorDocumentContext {
   readonly attachments?: readonly PersistedAttachment[];
   readonly voiceClipIds?: readonly string[];
 }
@@ -63,7 +63,7 @@ export interface EditorDocumentSnapshot {
   ) => EditorDraftDocument | null;
 }
 
-export interface EditorDraftDocument {
+interface EditorDraftDocument {
   readonly userMessage: UserMessageInputDocument;
 }
 

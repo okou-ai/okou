@@ -14,7 +14,7 @@ import type { Point } from "../display/geometry.ts";
 import { imagePoint } from "./geometry.ts";
 import { sameDirection, samePointerState } from "./coalescing.ts";
 
-export type ContinuousSample = { readonly details: PointerDetails } & (
+type ContinuousSample = { readonly details: PointerDetails } & (
   | {
       readonly type: "mouseMoved";
       readonly clientX: number;

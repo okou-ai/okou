@@ -42,7 +42,7 @@ export const setChatListQuery$ = command(
   },
 );
 
-export const clearChatListQuery$ = command(({ set }) => {
+const clearChatListQuery$ = command(({ set }) => {
   set(resetChatListQueryDebounce$);
   set(internalDebouncedChatListQuery$, Promise.resolve(""));
   set(internalChatListQuery$, "");

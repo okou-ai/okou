@@ -11,7 +11,7 @@ import type { ApiClientFactory } from "../api-client.ts";
 type Review = MailReviewDraft | null;
 type Receipts = Map<string, DeferredPromise<Review>>;
 
-export interface MailReviewStreamItem {
+interface MailReviewStreamItem {
   readonly mailDraftId: string;
   readonly draft: Review;
 }

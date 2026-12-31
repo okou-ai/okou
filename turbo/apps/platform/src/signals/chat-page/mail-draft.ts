@@ -51,7 +51,7 @@ const MAIL_DRAFT_CHANGED_PREFIX = "mailDraftChanged:";
 const mailNoticeSchema = object({ name: string().nullable(), data: unknown() });
 
 /** The connectors a mail draft can be waiting for. */
-export const MAIL_CONNECTOR_SLUGS = [
+const MAIL_CONNECTOR_SLUGS = [
   "gmail",
   "google-gmail-mcp",
   "outlook-mail",
@@ -93,7 +93,7 @@ export interface MailInlineImagePreview {
  * image lists. The part lookup happens here, so the sidebar walks these lists
  * directly instead of resolving parts by id while rendering.
  */
-export interface MailAttachmentPreviews {
+interface MailAttachmentPreviews {
   readonly attachments: readonly MailAttachmentPartPreview[];
   readonly inlineImages: readonly MailInlineImagePreview[];
 }
@@ -122,7 +122,7 @@ export function isGmailTrashBlock(
 export type MailDraftOutcome =
   "queued" | "failed" | "unknown" | "deleted" | GmailTrashBlock;
 
-export interface MailDraftMutationResult {
+interface MailDraftMutationResult {
   readonly action: "send" | "delete";
   readonly outcome:
     | "sent"

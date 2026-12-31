@@ -38,7 +38,7 @@ export interface ConnectorAccountMutationOptions {
   readonly useDefaultConnectorProjection?: true;
 }
 
-export interface DefaultConnectorAccountMutationOptions {
+interface DefaultConnectorAccountMutationOptions {
   readonly account: PlatformConnectorAccountMutationIntent;
   readonly useDefaultConnectorProjection: true;
 }
@@ -591,7 +591,7 @@ export const confirmConnectorAccountDeletion$ = command(
   },
 );
 
-export const resetConnectorAccountManagerDrafts$ = command(({ set }) => {
+const resetConnectorAccountManagerDrafts$ = command(({ set }) => {
   set(resetConnectorAccountRenameSave$);
   set(internalAccountActionsFocus$, null);
   set(internalConnectorAccountManagerDraftGeneration$, (generation) => {

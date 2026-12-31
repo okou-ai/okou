@@ -23,7 +23,7 @@ import { detachedNavigateTo$ } from "../route.ts";
 import { openSettingsDialogAt$ } from "./settings/settings-dialog.ts";
 import { reloadSlackOrg$ } from "./slack.ts";
 
-export type GetStartedQuestStatus = "todo" | "inReview" | "done";
+type GetStartedQuestStatus = "todo" | "inReview" | "done";
 export interface GetStartedQuest {
   readonly key: GetStartedQuestKey;
   readonly offersSlackAlternative?: boolean;

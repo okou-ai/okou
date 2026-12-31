@@ -310,7 +310,7 @@ export interface WorkflowComposerSignals {
   readonly feedback: ComposerFeedbackSignals;
 }
 
-export type ComposerTemplateAttachmentType =
+type ComposerTemplateAttachmentType =
   | "custom"
   | "document"
   | "presentation"
@@ -1581,7 +1581,7 @@ function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-export interface PromptTextOptions {
+interface PromptTextOptions {
   /** Mark the appended text once so the person sees where the chip put it. */
   readonly landed?: boolean;
 }
