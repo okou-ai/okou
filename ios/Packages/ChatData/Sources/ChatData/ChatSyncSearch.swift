@@ -2,6 +2,36 @@ import ChatDomain
 import Foundation
 
 extension ChatSync {
+  public func cachedArtifactDirectory() async throws -> ArtifactIndex? {
+    guard let member = client.member else { return nil }
+    if artifactDirectory == nil, let saved = try await cache?.loadArtifactDirectory(),
+      saved.belongs(to: member)
+    {
+      try Task.checkCancellation()
+      artifactDirectory = saved
+    }
+    return artifactDirectory.map(ArtifactIndex.init)
+  }
+
+  public func refreshArtifactDirectory() async throws -> ArtifactIndex? {
+    guard let member = client.member else { return nil }
+    var directory = artifactDirectory
+    while true {
+      let query =
+        directory.map { [URLQueryItem(name: "since", value: String($0.throughSeq))] } ?? []
+      let page: ArtifactDirectory.Page = try await client.request(
+        "/api/artifacts/sync", query: query)
+      try Task.checkCancellation()
+      directory = try ArtifactDirectory.applying(page, to: directory, for: member)
+      if !page.more { break }
+    }
+    guard let directory, directory.throughSeq != artifactDirectory?.throughSeq else { return nil }
+    artifactDirectory = directory
+    try await cache?.saveArtifactDirectory(directory)
+    try Task.checkCancellation()
+    return ArtifactIndex(directory)
+  }
+
   public func searchMessages(keyword: String) async throws -> [ChatSearchResult] {
     struct Response: Decodable { let results: [ChatSearchResult] }
     let response: Response = try await client.request(
@@ -60,8 +90,8 @@ public struct ChatSearchWorkflow: Decodable, Equatable, Identifiable, Sendable {
 }
 
 /// A result from the artifact catalog in workspace search.
-public struct ChatSearchArtifact: Decodable, Equatable, Identifiable, Sendable {
-  public struct Thumbnail: Decodable, Equatable, Sendable { public let url: String }
+public struct ChatSearchArtifact: Codable, Equatable, Identifiable, Sendable {
+  public struct Thumbnail: Codable, Equatable, Sendable { public let url: String }
   /// As many as the web's search shows.
   public static let searchLimit = 25
   public let id: String
@@ -71,6 +101,7 @@ public struct ChatSearchArtifact: Decodable, Equatable, Identifiable, Sendable {
   public let thumbnail: Thumbnail?
   public let sourceUrl: String?
   public let aliasUrl: String?
+  let createdAt: String?
 
   public init(
     id: String, kind: String, title: String, thumbnail: Thumbnail? = nil, sourceUrl: String? = nil,
@@ -82,5 +113,6 @@ public struct ChatSearchArtifact: Decodable, Equatable, Identifiable, Sendable {
     self.thumbnail = thumbnail
     self.sourceUrl = sourceUrl
     self.aliasUrl = aliasUrl
+    self.createdAt = nil
   }
 }

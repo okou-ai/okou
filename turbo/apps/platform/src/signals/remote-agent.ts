@@ -26,7 +26,7 @@ import {
 } from "./terminal-stream.ts";
 import {
   panelRouteParams$,
-  replacePanelParams$,
+  updatePanelSearchParams$,
   searchParams$,
   replaceSearchParams$,
 } from "./route.ts";
@@ -68,7 +68,7 @@ function createSelection(standalone: boolean) {
     } else {
       params.delete(key);
     }
-    set(standalone ? replaceSearchParams$ : replacePanelParams$, params);
+    set(standalone ? replaceSearchParams$ : updatePanelSearchParams$, params);
   });
 
   return { session$, select$ };

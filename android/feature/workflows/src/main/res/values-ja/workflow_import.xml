@@ -9,4 +9,5 @@
     <string name="workflow_imported">非公開ワークフローとしてインポート済み</string>
     <string name="workflow_copy_failed">指示をコピーできませんでした。もう一度お試しください。</string>
     <string name="workflow_import_results_failed">インポートしたスキルを更新できませんでした。</string>
+    <string name="skill_imported">非公開スキルとしてインポート済み</string>
 </resources>

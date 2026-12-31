@@ -1537,6 +1537,12 @@ The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
 delivers the native libraries for the device's ABI. The Play mapping is
 `app/build/outputs/mapping/play/mapping.txt`.
 
+On Android 10+, an authorized ADB shell can use `simpleperf` to sample the
+official APK distributed through the website, in-app updates and GitHub Releases.
+Both manual formats also allow profiling, even after redistribution. Automatic
+Google Play releases keep shell profiling disabled. All four builds keep release
+optimizations enabled and debugging disabled.
+
 Play installs include all 12 supported app locales so a workspace can switch
 languages offline even when the device uses a different language. This adds
 translations to the initial download. ABI and screen density splits stay

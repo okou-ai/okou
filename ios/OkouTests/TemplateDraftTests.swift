@@ -121,7 +121,7 @@ final class TemplateDraftTests: XCTestCase {
     draft.text = "A spring launch"
     draft.choose(.website)
     let source = ComposerTemplateSource(
-      commands: commands, store: models.stateStore, switches: models.featureSwitches,
+      commands: commands, store: models.stateStore,
       didFail: { XCTFail("\($0)") })
     let host = UIHostingController(
       rootView: StoreProvider(models.stateStore) {

@@ -8,8 +8,12 @@ export const mobileChatViewport$ = computed((get) => {
   return get(mobileViewport$);
 });
 
+export const homeDirectory$ = computed((get) => {
+  return !get(composeRequested$);
+});
+
 export const pwaChatListVisible$ = computed((get) => {
-  return get(mobileViewport$) && !get(composeRequested$);
+  return get(mobileViewport$) && get(homeDirectory$);
 });
 
 // Prompt links open their prepared composer. The chat home

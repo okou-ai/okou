@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { onboardingOAuth } from "./onboarding-catalog-test-helpers.ts";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import {
@@ -102,8 +103,13 @@ test("standard onboarding restores imported skills after refresh and continues t
   expect(JSON.stringify(saved())).not.toContain("vm0_skillimport_");
   const url = location.pathname + location.search;
   cleanup();
-  await setupPage({ context: createTestRuntime(context), path: url });
+  await setupPage({
+    context: createTestRuntime(context),
+    path: url,
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
+  });
   await expect(screen.findByText("Weekly budget")).resolves.toBeVisible();
+  expect(screen.getByText("Imported as an Okou workflow.")).toBeInTheDocument();
   const prompt = await screen.findByLabelText(label);
   expect(prompt.textContent).not.toBe(firstPrompt);
   expect(prompt).toHaveTextContent('select "Not now"');

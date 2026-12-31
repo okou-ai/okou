@@ -256,9 +256,17 @@ function MailMessageHeader({ draft }: { readonly draft: MailDraft }) {
             )
           }
         >
-          {t(($) => {
-            return $.chat.mail.status[status];
-          })}
+          {status === "deleted"
+            ? t(($) => {
+                return $.chat.mail.status.deleted;
+              })
+            : status === "draft"
+              ? t(($) => {
+                  return $.chat.mail.status.draft;
+                })
+              : t(($) => {
+                  return $.chat.mail.status[status];
+                })}
         </MailDraftStatusBadge>
       </div>
       <div className="mt-4 flex min-w-0 items-center gap-3">

@@ -26,6 +26,9 @@ import { buildRunModel } from "./chat-model-builders.ts";
 import { findComposer } from "./chat-message-experience-test-helpers.ts";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 const context = testContext();
+const subscriptionScopeNotice =
+  "Your subscription is used only to run your tasks on your Okou cloud computer.";
+
 async function home(enabled = true) {
   await setupPage({
     context,
@@ -105,6 +108,7 @@ test("subscription-linking-010 Google AI opens the Antigravity sign-in for a new
   await expect(
     findAction("link", "Continue with Google", dialog),
   ).resolves.toHaveAttribute("href", browserUrl);
+  expect(within(dialog).getByText(subscriptionScopeNotice)).toBeInTheDocument();
 });
 test("subscription-linking-011 opting out hides Google AI without hiding other plans", async () => {
   await setupPage({
@@ -141,6 +145,7 @@ test("subscription-linking-002 completing Codex returns to Auto without replacin
   );
   const dialog = await screen.findByRole("dialog", { name: "Connect Codex" });
   await within(dialog).findByText("PLAN-8261");
+  expect(within(dialog).getByText(subscriptionScopeNotice)).toBeInTheDocument();
   expect(
     within(dialog).getByText("codex login --device-auth"),
   ).toBeInTheDocument();
@@ -206,6 +211,7 @@ test("subscription-linking-003 linked and unlinked plan groups stay visible befo
   await expect(
     findAction("link", "Open Claude approval page", auth),
   ).resolves.toHaveAttribute("href", approvalUrl);
+  expect(within(auth).getByText(subscriptionScopeNotice)).toBeInTheDocument();
 });
 test("subscription-linking-005 cancelling Claude approval keeps the account menu entry", async () => {
   serveClaudeLogin(context);

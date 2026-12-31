@@ -795,6 +795,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       tracker.track(actor, execution.runId, execution.sandboxToken);
 
       const prompt = execution.appendSystemPrompt ?? "";
+      expect(
+        execution.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS,
+      ).toBeUndefined();
       const orderedSnippets = [
         "# Identity",
         "Your name is Okou.",
@@ -812,7 +815,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou data tools",
         "okou connector search",
         "okou connector custom share",
-        "okou workflow guide",
+        "Workflows, schedules, monitoring, reminders: okou workflow guide",
         "okou wallet guide",
         "okou generate <type> --help",
         "okou generate --help",
@@ -1329,6 +1332,91 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       }
     },
   );
+
+  it("uses Skills for saved instructions on startup and when adding a template to an active run", async () => {
+    const setup = await setupNativeRunMember();
+    await setFeatureSwitches(setup.actor, {
+      [FeatureSwitchKey.WorkflowAsSkills]: true,
+    });
+    const prompt =
+      "Keep the name Workflow review and the GitHub Actions workflow.";
+    const templateId = "workflow-template:auto-inbox-label";
+    const userMessage: UserMessageInputDocument = {
+      version: 1,
+      parts: [
+        { type: "text", text: prompt },
+        {
+          type: "template",
+          titleSnapshot: "Auto-inbox label",
+          template: {
+            type: "workflow",
+            selection: { workflowTemplateId: templateId },
+          },
+        },
+      ],
+    };
+    const launched = await setup.launchChatRun(setup.actor, {
+      prompt,
+      model: CLAUDE_MODEL,
+      userMessage,
+    });
+    const system = launched.execution.appendSystemPrompt ?? "";
+    expect(launched.execution.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS).toBe(
+      "1",
+    );
+    expect(system).toContain("Call saved Okou instructions Skills.");
+    expect(system).toContain("An Automation defines when to run it.");
+    expect(system).toContain("okou skill guide");
+    expect(system).toContain("okou skill automation");
+    expect(system).toContain("Triggers denote existing executions.");
+    const eventId = randomUUID();
+    signIn(setup.actor);
+    await accept(
+      chatEventsApi.send({
+        headers: SESSION_HEADERS,
+        body: {
+          threadId: launched.threadId,
+          prompt,
+          hasTextContent: true,
+          clientEventId: eventId,
+          model: CLAUDE_MODEL,
+          userMessage,
+        },
+      }),
+      [201],
+    );
+    const headers = {
+      authorization: `Bearer ${launched.execution.sandboxToken}`,
+    };
+    const response = await accept(
+      runnersSteerApi.next({ headers, params: { runId: launched.runId } }),
+      [200],
+    );
+    const active = response.body.input;
+    if (!active) {
+      throw new Error("Expected the added skill template on the active run");
+    }
+    expect(active.eventId).toBe(eventId);
+    for (const message of [launched.execution.prompt, active.prompt]) {
+      expect(message).toContain(prompt);
+      expect(message).toContain(templateId);
+      expect(message).toContain("Run okou skill guide");
+      expect(message).toContain("create or remix a skill");
+      expect(message).toContain("Create the skill draft first.");
+      expect(message).toContain(
+        "Keep the draft without an automation until the user confirms",
+      );
+      expect(message).not.toContain("create or remix a workflow");
+    }
+    await accept(
+      runnersSteerApi.steered({
+        headers,
+        params: { runId: launched.runId, eventId },
+        body: {},
+      }),
+      [200],
+    );
+  });
 
   it(
     "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance",

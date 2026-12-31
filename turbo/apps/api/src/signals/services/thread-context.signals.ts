@@ -108,6 +108,7 @@ export function createThreadContext(
     bootstrap,
     pickedEvent$,
     sourceSettings.disabledPaidTools$,
+    sourceSettings.featureSwitches$,
   );
   const runIds$ = createRunIds();
   const threadContinuation$ = createThreadContinuation(

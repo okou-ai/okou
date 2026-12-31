@@ -3,14 +3,16 @@ import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
+  endSidebarMove$,
+  panelRouteParams$,
   pathParams$,
   sidebarSearchParams$,
-  replaceSidebarParams$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
 import { panelCollapsed$, panelSession$ } from "../chat-page/panel-location.ts";
-import { workspaceSidebar$ } from "./workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "./workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
@@ -42,13 +44,23 @@ export const desktopChatList$ = computed((get) => {
   const layout = get(pageLayout$);
   return (
     !get(mobileChatViewport$) &&
-    (layout === "chat" || (layout === "sidebar" && get(workspaceSidebar$)))
+    (layout === "chat" || (layout === "sidebar" && get(desktopWorkspaceMode$)))
+  );
+});
+
+// The hosted app ships separately. Only a Mac helper that can move the
+// native buttons may give the workspace sheet the top of the window.
+export const macWorkspaceTitlebar$ = computed((get) => {
+  return (
+    !!window.okouDesktop?.setWorkspaceTitlebar &&
+    get(desktopChatList$) &&
+    get(desktopWorkspaceMode$)
   );
 });
 
 export const sidebarWithPanel$ = computed((get) => {
   return (
-    get(workspaceSidebar$) && !!get(panelSession$) && !get(panelCollapsed$)
+    get(desktopWorkspaceMode$) && !!get(panelSession$) && !get(panelCollapsed$)
   );
 });
 
@@ -69,7 +81,7 @@ export const setSidebarDrawerOpen$ = command(({ get, set }, open: boolean) => {
   } else {
     params.delete("sb_open");
   }
-  set(replaceSidebarParams$, params);
+  set(updateSidebarSearchParams$, params);
 });
 
 // Keyboard and desktop menu actions follow the button CSS exposes.
@@ -87,6 +99,7 @@ export const showChatListToggle$ = computed((get) => {
 
 export const toggleSidebarOff$ = command(
   ({ get, set }, drawer: boolean, signal: AbortSignal) => {
+    set(endSidebarMove$);
     if (drawer || get(sidebarDrawerOpen$)) {
       set(setSidebarDrawerOpen$, !get(sidebarDrawerOpen$));
       return;
@@ -113,7 +126,18 @@ export function isChatRoute(key: RouteKey | null): boolean {
   );
 }
 
-// Remember only the page. The router carries the current window’s pinned panel.
+// New chat replaces only the main page in the workspace sidebar layout.
+export const workspaceNewChatOptions$ = computed((get) => {
+  if (!get(desktopWorkspaceMode$)) {
+    return undefined;
+  }
+  // Keep the chosen directory and filters, but reveal the composer behind the drawer.
+  const searchParams = new URLSearchParams(get(sidebarSearchParams$));
+  searchParams.delete("sb_open");
+  return { panel: get(panelRouteParams$), searchParams };
+});
+
+// Only the original rail returns to a remembered page.
 type ChatRailDestination =
   | {
       readonly pathname: typeof ROUTES.home | typeof ROUTES.forYou;
@@ -137,6 +161,9 @@ const internalLastVisitedChatPage$ = state<ChatRailDestination>({
 });
 
 export const recordLastVisitedChatPage$ = command(({ get, set }) => {
+  if (get(desktopWorkspaceMode$)) {
+    return;
+  }
   const route = get(activeRoute$);
   if (route === "home") {
     set(internalLastVisitedChatPage$, {

@@ -41,7 +41,7 @@ async fn run(node: Arc<NodeContext>, client: Arc<Client>) {
     if agent_tools::tools().is_none() {
         return;
     }
-    let mut presence = client.catalog.subscribe();
+    let mut presence = client.presence();
     while presence.wait_for(|active| *active).await.is_ok() {
         tokio::select! {
             ()=node.shutdown.cancelled()=>return,

@@ -91,6 +91,7 @@ const firstPartyCors: MiddlewareHandler = cors({
     "Range",
     "X-Vercel-Protection-Bypass",
     CONNECTOR_RETURN_HEADER,
+    "X-Okou-Chat-Action",
     // Previously loaded App tabs can still send this header until reload.
     // It has no effect on routing.
     "X-Okou-API-Route",

@@ -1,4 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { initSentry } from "../../../lib/sentry.ts";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -42,6 +44,47 @@ const context = testContext();
 const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 const { mockResourceHost } = createRemoteDeviceApprovalHelpers(context);
+
+test("saved computers are read-only until the live directory confirms membership", async () => {
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
+  });
+  context.mocks.api(remoteDeviceSyncContract.read, ({ query, respond }) => {
+    return respond(200, {
+      userId: "test-user-123",
+      orgId: "org_default",
+      throughSeq: 1,
+      reset: query.since === undefined,
+      more: false,
+      deletes: [],
+      upserts:
+        query.since === undefined
+          ? [
+              {
+                id: deviceId,
+                displayName: "Saved Studio",
+                hostKind: "desktop",
+                osVersion: "macOS 15",
+                appVersion: "2.0.0",
+                supportedCapabilities: ["node.service.v1"],
+              },
+            ]
+          : [],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, { devices: [] });
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const name = await screen.findByText("Saved Studio");
+  expect(name.closest("a,button")).toBeNull();
+  pending.resolve();
+  await waitFor(() => {
+    expect(screen.queryByText("Saved Studio")).not.toBeInTheDocument();
+  });
+});
 
 function mockResourceDirectory() {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {

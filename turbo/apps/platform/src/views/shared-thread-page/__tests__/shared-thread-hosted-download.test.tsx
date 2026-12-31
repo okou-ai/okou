@@ -12,7 +12,6 @@ import { findAction } from "../../okou-page/__tests__/connector-integrations-tes
 import {
   serveGrantedPublication,
   grantedPublicationMembers,
-  captureDownloadFailure,
 } from "../../okou-page/__tests__/hosted-download-grant-boundaries.ts";
 import {
   catPng,
@@ -90,7 +89,6 @@ test.each(["site", "reference"] as const)(
   "an unavailable public %s cannot download its readable preview",
   async (kind) => {
     const browser = context.mocks.browser.blobDownload();
-    captureDownloadFailure(context);
     serveGrantedPublication(context);
     context.mocks.api(hostContract.publicFiles, ({ respond }) => {
       return respond(404, {
@@ -222,7 +220,6 @@ test("closing a public preview cancels its transfer and a later download complet
 
 test("a failed public member reports failure without a partial ZIP and permits an independent retry", async () => {
   const browser = context.mocks.browser.blobDownload();
-  captureDownloadFailure(context);
   const metadata = serveGrantedPublication(context, { multiBatch: true });
   const release = context.mocks.deferred<void>();
   let failing = true;
@@ -273,7 +270,6 @@ test.each(["revoked", "redeployed"] as const)(
   "an anonymous download stops when renewal sees %s content",
   async (slow) => {
     const browser = context.mocks.browser.blobDownload();
-    captureDownloadFailure(context);
     serveGrantedPublication(context, { slow });
     await openPublication();
     await expect(

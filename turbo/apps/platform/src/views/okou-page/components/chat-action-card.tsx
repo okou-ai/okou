@@ -116,6 +116,7 @@ function ChatActionCardLine({
         />
       )}
       <span
+        data-chat-summary=""
         role={error ? "alert" : undefined}
         className={cn("min-w-0", alone && !details ? ALONE_CLASS : "truncate")}
         title={typeof children === "string" ? children : undefined}
@@ -181,6 +182,7 @@ export function ChatActionCardBody({
         <ChatActionCardIcon>{icon}</ChatActionCardIcon>
         <div className="min-w-0 flex-1 mac-window:select-text">
           <div
+            data-chat-summary=""
             className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
             title={typeof title === "string" ? title : undefined}
           >

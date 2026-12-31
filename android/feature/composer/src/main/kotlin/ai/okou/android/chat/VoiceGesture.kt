@@ -100,22 +100,20 @@ import kotlin.math.hypot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-internal data class VoiceTargets(val text: Offset, val send: Offset, val radius: Float) {
-    fun translated(offset: Offset) = copy(text = text + offset, send = send + offset)
+internal data class VoiceTargets(val send: Offset, val radius: Float) {
+    fun translated(offset: Offset) = copy(send = send + offset)
 
     fun hit(position: Offset) =
         when {
             (position - send).getDistance() <= radius -> VoiceAction.Send
-            (position - text).getDistance() <= radius -> VoiceAction.Text
             else -> VoiceAction.Draft
         }
 }
 
 private val FullFeedbackHeight = 244.dp
 
-/** Place both targets in the recording surface, leaving the entire mic touch area neutral. */
+/** Leave the entire microphone touch area neutral. */
 internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceTargets {
-    // Leave a gap below the recording hint and between the two bubbles.
     val feedback = (FullFeedbackHeight + 16.dp).value * density
     val gap = 8f * density
     val short = origin.y < 238f * density
@@ -142,10 +140,9 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
         // With a landscape IME the mic can be almost at the top. Clamping Send above it
         // would put the release target under a stationary thumb.
         val near = radius + 32f * density
-        return VoiceTargets(center(near + 2 * radius + gap, 0f), center(near, 0f), radius)
+        return VoiceTargets(center(near, 0f), radius)
     }
-    // As the mic rises, move the arc inward until it straddles the thumb. Only use
-    // space below the mic that is actually available in this window.
+    // Keep the release target in reach as the keyboard moves the microphone.
     val reach = radius * 2.55f
     val side = radius * .44f
     val halfSpacing = radius + gap
@@ -154,7 +151,6 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
     val roomBelow = (size.height - inset - origin.y + side) / (halfSpacing + side)
     val shift = minOf(needed, roomBelow).coerceIn(0f, 1f)
     return VoiceTargets(
-        text = center(lerp(reach, inward, shift), lerp(side, -halfSpacing, shift)),
         send = center(lerp(side, inward, shift), lerp(reach, halfSpacing, shift)),
         radius = radius,
     )
@@ -333,7 +329,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 .onGloballyPositioned {
                     popup = it.positionOnScreen()
                 },
-            // The mic and both targets use screen offsets from the physical left edge.
+            // The mic and Send use screen offsets from the physical left edge.
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
             if (!origin.isSpecified) return@BoxWithConstraints
@@ -385,8 +381,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 with(density) {
                     when (capture.mode) {
                         VoiceMode.Message -> targets.send.y - targets.radius
-                        VoiceMode.Draft -> minOf(targets.text.y - targets.radius, origin.y - mic)
-                        VoiceMode.Dictation -> origin.y - mic
+                        VoiceMode.Draft -> origin.y - mic
                     }.toDp()
                 }
             val compact = available < FullFeedbackHeight * density.fontScale
@@ -396,11 +391,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     val rightHand = origin.x >= size.width / 2f
                     val reserved =
                         with(density) {
-                            val showText =
-                                capture.mode != VoiceMode.Dictation && capture.canTranscribe
-                            val x = if (showText) targets.text.x else origin.x
-                            val radius = if (showText) targets.radius else mic
-                            ((if (rightHand) size.width - x else x) + radius).toDp()
+                            ((if (rightHand) size.width - origin.x else origin.x) + mic).toDp()
                         }
                     Modifier.fillMaxSize()
                         .absolutePadding(
@@ -441,7 +432,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 val hint =
                     when (capture.releaseAction(capture.action)) {
                         VoiceAction.Draft -> R.string.voice_release_draft
-                        VoiceAction.Text -> R.string.voice_release_text
                         VoiceAction.Send -> R.string.voice_release_send
                     }
                 Text(
@@ -456,14 +446,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         Modifier.contentFade(hint).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (capture.mode != VoiceMode.Dictation && capture.canTranscribe)
-                VoiceBubble(
-                    targets.text,
-                    targets.radius,
-                    UiR.drawable.okou_ic_speech_to_text,
-                    R.string.voice_text,
-                    capture.action == VoiceAction.Text,
-                )
             if (capture.mode == VoiceMode.Message)
                 VoiceBubble(
                     targets.send,

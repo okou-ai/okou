@@ -16,10 +16,12 @@ export function resolveThreadGenerationTemplates(args: {
   readonly explicitTemplates?: readonly LiveGenerationTemplate[];
   readonly includeManagedImageInstructions: boolean;
   readonly hasCustomPresentation: boolean;
+  readonly workflowAsSkills: boolean;
 }): string {
   const options = {
     includeManagedImageInstructions: args.includeManagedImageInstructions,
     hasCustomPresentation: args.hasCustomPresentation,
+    workflowAsSkills: args.workflowAsSkills,
   };
   const explicitTemplates = args.explicitTemplates ?? [];
   const built =

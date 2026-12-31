@@ -4,12 +4,22 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
+import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
+import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,26 +43,6 @@ private val adminMemberDestinations =
         SettingsDestination.MemberCreditBalances,
         SettingsDestination.CreditUsage,
     )
-
-private class DismissedOrderSlot {
-    var active: Long? = null
-        private set
-
-    private var queued: Long? = null
-
-    fun record(dismissedAtStart: Long?, running: Boolean) {
-        if (running) {
-            queued = dismissedAtStart
-        } else {
-            active = dismissedAtStart
-            queued = dismissedAtStart
-        }
-    }
-
-    fun promoteOnStart() {
-        active = queued
-    }
-}
 
 @OptIn(ExperimentalSerializationApi::class)
 @JsonIgnoreUnknownKeys
@@ -134,7 +124,7 @@ class CreditBalanceSettings(
     initialWorkspaceAdmin: Boolean,
     private val readWorkspaceAdmin: suspend () -> Boolean,
     private val authorized: () -> Boolean,
-    onSessionFailure: (Exception) -> Unit,
+    private val onSessionFailure: (Exception) -> Unit,
     private val onAdminAccessChanged: (Boolean) -> Unit,
     private val cache: WorkspaceSettingsCache? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
@@ -156,20 +146,20 @@ class CreditBalanceSettings(
     private var restoreJob: Job? = null
     private var restored = cache == null
 
-    private val usagePackDismissed = DismissedOrderSlot()
-    private val workspaceDismissed = DismissedOrderSlot()
-    private val orgMembersDismissed = DismissedOrderSlot()
+    // A final failure also settles queued refreshes. Carry the dismissal at the latest request
+    // through retries and any follow-up access check for that same refresh.
+    private var usagePackDismissedOrder: Long? = null
+    private var workspaceDismissedOrder: Long? = null
+    private var orgMembersDismissedOrder: Long? = null
     private var billingRevision = 0L
-    private var workspaceAccessRevision: Long? = null
-    private var workspaceMembersRequested = false
-    private var orgMembersSkipAdminCheck = false
+    private var membersRequested = false
+    private var roleCheck: RoleCheck? = null
 
     private val usagePackRead =
         CoalescedRead(
             scope = scope,
             canRead = ::canReadUsagePack,
             onStart = {
-                usagePackDismissed.promoteOnStart()
                 val membersStale = memberCreditsSnapshots.getFresh(Unit) == null
                 mutable.update { current ->
                     current.copy(
@@ -190,17 +180,14 @@ class CreditBalanceSettings(
                     )
                 }
             },
-            read = {
-                usagePackDismissed.promoteOnStart()
-                service.usagePackCredits()
-            },
+            read = service::usagePackCredits,
             onSuccess = ::publishUsagePack,
             onFailure = { _, denied ->
                 if (denied) {
                     saveUsagePack(null)
                     memberCreditsSnapshots.clear()
                 }
-                val dismissedAtStart = usagePackDismissed.active
+                val dismissedAtStart = usagePackDismissedOrder
                 val current = mutable.value
                 val pack =
                     current.usagePack.failedRead(denied) { current.balanceNotice(dismissedAtStart) }
@@ -224,12 +211,9 @@ class CreditBalanceSettings(
         )
 
     private val workspaceCreditsRead =
-        CoalescedRead(
-            scope = scope,
+        adminRead(
             canRead = ::canReadWorkspaceCredits,
             onStart = {
-                workspaceDismissed.promoteOnStart()
-                workspaceAccessRevision = null
                 mutable.update { current ->
                     val credits = current.workspaceCredits
                     current.copy(
@@ -243,16 +227,9 @@ class CreditBalanceSettings(
                 }
             },
             read = {
-                workspaceDismissed.promoteOnStart()
-                // A retry can consume a resync while the directory is still busy.
-                if (workspaceAccessRevision != billingRevision) {
-                    val dismissedAtStart = workspaceDismissed.active
-                    if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@CoalescedRead null
-                    workspaceAccessRevision = billingRevision
-                    if (workspaceMembersRequested) {
-                        workspaceMembersRequested = false
-                        refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)
-                    }
+                if (membersRequested) {
+                    membersRequested = false
+                    refreshOrgMembers(workspaceDismissedOrder)
                 }
                 service.recoveryBilling()
             },
@@ -271,31 +248,24 @@ class CreditBalanceSettings(
                 }
                 saveWorkspaceCredits(ConfirmedSetting(summary, readAt))
             },
-            onFailure = { _, denied ->
-                if (denied) saveWorkspaceCredits(null)
-                val dismissedAtStart = workspaceDismissed.active
-                val current = mutable.value
-                val failed =
-                    current.workspaceCredits.failedRead(denied) {
-                        current.balanceNotice(dismissedAtStart)
-                    }
-                mutable.update { it.copy(workspaceCredits = failed) }
+            onFailure = { error, invalidated ->
+                failBalance(error.isAccessDeniedFailure())
+                // A billing denial settles this read. A newer membership change still applies.
+                if (invalidated) recheckAfterBillingFailure()
             },
             onFinish = {
-                workspaceMembersRequested = false
+                membersRequested = false
                 mutable.update {
                     it.copy(workspaceCredits = it.workspaceCredits.withoutActiveRead())
                 }
             },
-            onSessionFailure = onSessionFailure,
         )
 
     private val orgMembersRead =
-        CoalescedRead(
-            scope = scope,
+        adminRead(
             canRead = ::canReadOrgMembers,
+            recheckOnRetry = true,
             onStart = {
-                orgMembersDismissed.promoteOnStart()
                 val fresh = orgMembersSnapshots.getFresh(Unit)
                 mutable.update { current ->
                     if (!current.showWorkspaceCredits) current
@@ -311,39 +281,22 @@ class CreditBalanceSettings(
                     }
                 }
             },
-            read = {
-                orgMembersDismissed.promoteOnStart()
-                // A retry can consume a new invalidation. Only the first attempt can
-                // share the workspace balance's role check.
-                if (orgMembersSkipAdminCheck) {
-                    orgMembersSkipAdminCheck = false
-                } else if (!confirmWorkspaceCreditAccess(orgMembersDismissed.active)) {
-                    return@CoalescedRead null
-                }
-                service.orgMembers()
-            },
+            read = service::orgMembers,
             onSuccess = { members ->
                 orgMembersSnapshots.put(Unit, members)
                 mutable.update { it.copy(orgMembers = SettingsRead(members)) }
             },
-            onFailure = { error, denied ->
+            onFailure = { error, invalidated ->
                 if ((error as? ApiFailure.Http)?.status == 403) {
                     revokeAdminAccess()
                 } else {
-                    if (denied) orgMembersSnapshots.clear()
-                    val dismissedAtStart = orgMembersDismissed.active
-                    val current = mutable.value
-                    val failed =
-                        current.orgMembers.failedRead(denied) {
-                            current.memberNotice(dismissedAtStart)
-                        }
-                    mutable.update { it.copy(orgMembers = failed) }
+                    failDirectory(error.isAccessDeniedFailure())
+                    if (invalidated) recheckAfterDirectoryFailure()
                 }
             },
             onFinish = {
                 mutable.update { it.copy(orgMembers = it.orgMembers.withoutActiveRead()) }
             },
-            onSessionFailure = onSessionFailure,
         )
 
     fun visible(destination: SettingsDestination?) {
@@ -354,6 +307,7 @@ class CreditBalanceSettings(
         if (destination !in adminMemberDestinations) {
             if (destination != null) inAdminMemberSection = false
             orgMembersRead.cancel()
+            cancelRoleCheck()
         } else if (!inAdminMemberSection) {
             inAdminMemberSection = true
             hydrateAdminMemoryCaches()
@@ -385,21 +339,28 @@ class CreditBalanceSettings(
         // Both cards belong to the same refresh even when one must wait for an earlier read.
         val dismissedAtStart = mutable.value.dismissedOrder
         if (canReadUsagePack()) {
-            usagePackDismissed.record(dismissedAtStart, usagePackRead.running)
+            usagePackDismissedOrder = dismissedAtStart
             usagePackRead.refresh()
         }
+
+        // Keep the directory's last role check until a new admin read needs one.
+        val refreshBalance =
+            canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)
+        if (!billing && !refreshBalance) return
+
+        if (roleCheck?.result?.isCompleted == true) roleCheck = null
         if (billing) {
             billingRevision++
             // A running directory read can outlive the balance page. Queue its own follow-up
             // before a page change can cancel the workspace read.
             if (visible == SettingsDestination.CreditBalance && !orgMembersRead.running) {
-                workspaceMembersRequested = true
+                membersRequested = true
             } else {
-                refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
+                refreshOrgMembers(dismissedAtStart)
             }
         }
-        if (canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)) {
-            workspaceDismissed.record(dismissedAtStart, workspaceCreditsRead.running)
+        if (refreshBalance) {
+            workspaceDismissedOrder = dismissedAtStart
             workspaceCreditsRead.refresh()
         }
     }
@@ -407,6 +368,7 @@ class CreditBalanceSettings(
     fun revokeAdminAccess() {
         workspaceCreditsRead.cancel()
         orgMembersRead.cancel()
+        cancelRoleCheck()
         evictSnapshots()
         saveWorkspaceCredits(null)
         mutable.update {
@@ -428,6 +390,7 @@ class CreditBalanceSettings(
         usagePackRead.cancel()
         workspaceCreditsRead.cancel()
         orgMembersRead.cancel()
+        cancelRoleCheck()
         evictSnapshots()
         mutable.update {
             it.copy(
@@ -497,6 +460,7 @@ class CreditBalanceSettings(
     }
 
     private fun refresh() {
+        if (roleCheck?.result?.isCompleted == true) roleCheck = null
         val dismissedAtStart = mutable.value.dismissedOrder
         refreshUsagePack(dismissedAtStart)
         refreshWorkspaceCredits(dismissedAtStart)
@@ -505,13 +469,13 @@ class CreditBalanceSettings(
                 (visible == SettingsDestination.MemberCreditBalances ||
                     visible == SettingsDestination.CreditUsage)
         ) {
-            refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
+            refreshOrgMembers(dismissedAtStart)
         }
     }
 
     private fun refreshUsagePack(dismissedAtStart: Long?) {
         if (!canReadUsagePack() || usagePackRead.running) return
-        usagePackDismissed.record(dismissedAtStart, running = false)
+        usagePackDismissedOrder = dismissedAtStart
         usagePackRead.join()
     }
 
@@ -564,54 +528,213 @@ class CreditBalanceSettings(
 
     private fun refreshWorkspaceCredits(dismissedAtStart: Long?) {
         if (!canReadWorkspaceCredits() || workspaceCreditsRead.running) return
-        workspaceMembersRequested = !orgMembersRead.running
-        workspaceDismissed.record(dismissedAtStart, running = false)
+        membersRequested = !orgMembersRead.running
+        workspaceDismissedOrder = dismissedAtStart
         workspaceCreditsRead.join()
     }
 
-    private fun refreshOrgMembers(dismissedAtStart: Long?, skipAdminCheck: Boolean) {
+    private fun refreshOrgMembers(dismissedAtStart: Long?) {
         if (!canReadOrgMembers()) return
-        orgMembersSkipAdminCheck = skipAdminCheck
-        orgMembersDismissed.record(dismissedAtStart, orgMembersRead.running)
+        orgMembersDismissedOrder = dismissedAtStart
         orgMembersRead.refresh()
     }
 
-    private suspend fun confirmWorkspaceCreditAccess(dismissedAtStart: Long?): Boolean {
-        val revision = billingRevision
-        val admin = readWorkspaceAdmin()
-        currentCoroutineContext().ensureActive()
-        if (!authorized()) return false
-        // A billing change or resync queued a fresh check. An older grant cannot cover it.
-        if (admin && revision != billingRevision) return false
-        val current = mutable.value
-        if (admin != current.showWorkspaceCredits) {
-            if (!admin) {
-                revokeAdminAccess()
-            } else {
-                val freshMembers = memberCreditsSnapshots.getFresh(Unit)
-                mutable.update {
-                    it.copy(
-                        showWorkspaceCredits = true,
-                        workspaceCredits =
-                            SettingsRead(
-                                initialReadStartedAt = it.workspaceCredits.initialReadStartedAt,
-                            ),
-                        memberCredits =
-                            if (freshMembers != null) SettingsRead(freshMembers)
-                            else SettingsRead(),
-                    )
+    private fun failBalance(denied: Boolean) {
+        if (denied) saveWorkspaceCredits(null)
+        mutable.update { current ->
+            val failed =
+                current.workspaceCredits.failedRead(denied) {
+                    current.balanceNotice(workspaceDismissedOrder)
                 }
-                onAdminAccessChanged(true)
-                if (
-                    visible in creditBalanceDestinations &&
-                        !usagePackRead.running &&
-                        mutable.value.memberCredits.value == null
-                ) {
-                    refreshUsagePack(dismissedAtStart)
-                }
-            }
+            current.copy(workspaceCredits = failed)
         }
-        return admin
+    }
+
+    private fun failDirectory(denied: Boolean) {
+        if (denied) orgMembersSnapshots.clear()
+        mutable.update { current ->
+            val failed =
+                current.orgMembers.failedRead(denied) {
+                    current.memberNotice(orgMembersDismissedOrder)
+                }
+            current.copy(orgMembers = failed)
+        }
+    }
+
+    private fun recheckAfterBillingFailure() {
+        // Billing exhausted, but an independent directory refresh can still use the new grant.
+        if (membersRequested) refreshOrgMembers(workspaceDismissedOrder)
+        else if (!orgMembersRead.running) checkRole()
+    }
+
+    private fun recheckAfterDirectoryFailure() {
+        // A scheduled balance retry will check access at its original deadline. Otherwise
+        // only the grant needs refreshing, even though the directory itself has settled.
+        if (!workspaceCreditsRead.running) checkRole()
+    }
+
+    private fun <T : Any> adminRead(
+        canRead: () -> Boolean,
+        recheckOnRetry: Boolean = false,
+        onStart: () -> Unit,
+        read: suspend () -> T,
+        onSuccess: (T) -> Unit,
+        onFailure: (error: Exception, grantInvalidated: Boolean) -> Unit,
+        onFinish: () -> Unit,
+    ): CoalescedRead<T> {
+        var grant: RoleCheck? = null
+        var roleRetries = 0
+        var dataRetries = 0
+        lateinit var request: CoalescedRead<T>
+        request =
+            CoalescedRead(
+                scope = scope,
+                canRead = canRead,
+                onStart = {
+                    grant = null
+                    roleRetries = 0
+                    dataRetries = 0
+                    onStart()
+                },
+                read = {
+                    if (recheckOnRetry || grant?.revision != billingRevision) {
+                        val check = checkRole(dataRetries + roleRetries, previous = grant)
+                        val error = check.result.await()
+                        currentCoroutineContext().ensureActive()
+                        if (!canRead()) return@CoalescedRead null
+                        // An exhausted lookup settles queued demand. Only a successful grant
+                        // needs to be current before dispatching protected data.
+                        if (error == null && check.revision != billingRevision)
+                            return@CoalescedRead null
+                        request.takePending()
+                        if (error != null) {
+                            onFailure(error, false)
+                            return@CoalescedRead null
+                        }
+                        if (!mutable.value.showWorkspaceCredits) return@CoalescedRead null
+                        grant = check
+                        roleRetries += check.retries
+                    }
+                    read()
+                },
+                // The lookup and the protected read spend one bounded retry budget.
+                retryDelay = { error, retries ->
+                    dataRetries = retries + 1
+                    error.boundedApiRetryDelayMillis(retries + roleRetries)
+                },
+                rerunPendingOnFailure = { remaining ->
+                    rerunWhileRetriesRemain(remaining - roleRetries)
+                },
+                onSuccess = onSuccess,
+                onFailure = { error, _ ->
+                    val invalidated =
+                        grant?.revision != billingRevision && !error.isWorkspaceSessionFailure()
+                    onFailure(error, invalidated)
+                },
+                onSessionFailure = onSessionFailure,
+                onFinish = {
+                    grant = null
+                    onFinish()
+                },
+            )
+        return request
+    }
+
+    private fun cancelRoleCheck() {
+        roleCheck?.result?.cancel()
+        roleCheck = null
+    }
+
+    // Directory retries revalidate their own grant. If a newer lookup already exists, join it
+    // even if it has just settled so both readers observe the same result.
+    private fun checkRole(spent: Int = 0, previous: RoleCheck? = null): RoleCheck {
+        val current = roleCheck
+        if (current != null && current !== previous) return current
+        val check = RoleCheck(spent)
+        roleCheck = check
+        check.result.start()
+        return check
+    }
+
+    // This task belongs to the credit section. Switching pages can cancel a data read without
+    // losing the membership retries or shortening a server-directed wait.
+    private inner class RoleCheck(spent: Int) {
+        var revision = billingRevision
+            private set
+
+        var retries = 0
+            private set
+
+        val result: Deferred<Exception?> =
+            scope.async(start = CoroutineStart.LAZY) {
+                var admin = false
+                val failure =
+                    retryBoundedRead<Exception>(
+                        canRead = ::canReadOrgMembers,
+                        retryDelay = { error, index ->
+                            // A resync that arrived during a failed lookup still needs a current
+                            // answer. It can use only the remaining attempts of this check.
+                            val invalidated =
+                                revision != billingRevision && !error.isAuthorizationLostFailure()
+                            if (invalidated || error.isTransientApiFailure()) {
+                                boundedRetryDelayMillis(spent + index, error)?.also { retries++ }
+                            } else null
+                        },
+                    ) {
+                        try {
+                            admin = readCurrentRole()
+                            null
+                        } catch (error: Exception) {
+                            error
+                        }
+                    }
+                currentCoroutineContext().ensureActive()
+                if (canReadOrgMembers()) {
+                    when {
+                        failure == null -> publishWorkspaceRole(admin)
+                        failure.isWorkspaceSessionFailure() -> onSessionFailure(failure)
+                        failure.isAccessDeniedFailure() -> revokeAdminAccess()
+                    }
+                }
+                failure
+            }
+
+        private suspend fun readCurrentRole(): Boolean {
+            // A resync can invalidate a grant while the lookup is in flight.
+            var admin: Boolean
+            do {
+                revision = billingRevision
+                admin = readWorkspaceAdmin()
+                currentCoroutineContext().ensureActive()
+            } while (admin && revision != billingRevision && canReadOrgMembers())
+            return admin
+        }
+    }
+
+    private fun publishWorkspaceRole(admin: Boolean) {
+        if (admin == mutable.value.showWorkspaceCredits) return
+        if (!admin) {
+            revokeAdminAccess()
+            return
+        }
+        val freshMembers = memberCreditsSnapshots.getFresh(Unit)
+        mutable.update {
+            it.copy(
+                showWorkspaceCredits = true,
+                workspaceCredits =
+                    SettingsRead(initialReadStartedAt = it.workspaceCredits.initialReadStartedAt),
+                memberCredits =
+                    if (freshMembers != null) SettingsRead(freshMembers) else SettingsRead(),
+            )
+        }
+        onAdminAccessChanged(true)
+        if (
+            visible in creditBalanceDestinations &&
+                !usagePackRead.running &&
+                mutable.value.memberCredits.value == null
+        ) {
+            refreshUsagePack(usagePackDismissedOrder)
+        }
     }
 
     companion object {

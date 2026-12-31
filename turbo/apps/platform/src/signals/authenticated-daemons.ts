@@ -1,4 +1,9 @@
+import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
+import {
+  startArtifactDirectory$,
+  retireArtifactDirectory$,
+} from "./artifacts-page/owned-artifacts.ts";
 import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
@@ -72,6 +77,8 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   // watchOrgSwitch$ bootstraps the next member in a new document. Retire
   // this member's transport before a pending renewal can use the new session.
   if (change === "replaced") {
+    set(retireComputers$);
+    set(retireArtifactDirectory$);
     set(resetMemberRealtime$);
   }
   set(resetForYouFeedVersion$);
@@ -102,6 +109,17 @@ const initializeAuthenticatedRealtime$ = command(
       return false;
     }
 
+    detach(
+      set(startComputers$, signal),
+      Reason.Daemon,
+      "personal computer directory",
+    );
+    // A cached directory can render before the transport finishes connecting.
+    detach(
+      set(startArtifactDirectory$, signal),
+      Reason.Daemon,
+      "personal artifact directory",
+    );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
     await set(setupRealtime$, signal);

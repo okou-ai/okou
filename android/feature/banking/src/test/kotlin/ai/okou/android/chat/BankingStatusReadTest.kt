@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -17,6 +18,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class BankingStatusReadTest {
     private val key = BankingCardKey.forCard(bankingRequest, "message", bankingUrl)
+    private val other = BankingCardKey.forCard(bankingRequest, "other", bankingUrl)
     private val resync = ChatChanges(resync = true)
     private val accessChanged = ChatChanges(bankingAccess = true)
     private val active = bankingStatusFixture(granted = true)
@@ -63,6 +65,59 @@ internal class BankingStatusReadTest {
         assertTrue(model.openEditor(key, bankingRequest))
         model.activate(key)
         return model
+    }
+
+    @Test
+    fun distinctCardsShareAnInFlightReadButRefreshAfterItSettles() = runTest {
+        val read = SuspendGate()
+        val model =
+            model(scope = this + UnconfinedTestDispatcher(testScheduler)) {
+                if (times.size == 1) {
+                    read.hold()
+                    active
+                } else revoked
+            }
+        completeOnExit(read.release) {
+            model.activate(key)
+            assertTrue(read.started.isCompleted)
+            model.activate(other)
+        }
+        advanceUntilIdle()
+        assertEquals(1, times.size)
+        assertEquals(active, model.currentCard(key, bankingRequest).workspace.status)
+        assertEquals(active, model.currentCard(other, bankingRequest).workspace.status)
+
+        model.deactivate(other)
+        model.activate(other)
+        advanceUntilIdle()
+        assertEquals(2, times.size)
+        assertEquals(revoked, model.state.value.status)
+    }
+
+    @Test
+    fun cardActivatedDuringSaveRequestsFreshStatusAfterTheWrite() = runTest {
+        val save = SuspendGate()
+        val model =
+            model(
+                saveGrant = {
+                    save.hold()
+                    active
+                },
+            ) {
+                if (times.size == 1) bankingStatusFixture() else revoked
+            }
+        model.activate(key)
+        runCurrent()
+        completeOnExit(save.release) {
+            model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
+            save.started.await()
+            model.activate(other)
+            runCurrent()
+            assertEquals(1, times.size)
+        }
+        advanceUntilIdle()
+        assertEquals(2, times.size)
+        assertEquals(revoked, model.state.value.status)
     }
 
     @Test
@@ -252,10 +307,18 @@ internal class BankingStatusReadTest {
 
     @Test
     fun resyncDoesNotRestartRateLimitedStatusReads() = runTest {
-        val model = model { throw httpError(429, retryAfter = 9) }
-        model.activate(key)
-        advanceTimeBy(1_000L)
-        model.onChatChanges(resync)
+        val last = SuspendGate()
+        val model = model {
+            if (times.size == 3) last.hold()
+            throw httpError(429, retryAfter = 9)
+        }
+        completeOnExit(last.release) {
+            model.activate(key)
+            advanceTimeBy(1_000L)
+            model.onChatChanges(resync)
+            last.started.await()
+            model.onChatChanges(resync)
+        }
         advanceUntilIdle()
 
         assertEquals(listOf(0L, 9_000L, 18_000L), times)
@@ -339,7 +402,7 @@ internal class BankingStatusReadTest {
         first.activate(key)
         advanceTimeBy(1_000L)
         first.deactivate(key)
-        first.activate(BankingCardKey.forCard(bankingRequest, "other", bankingUrl))
+        first.activate(other)
         advanceTimeBy(9_000L)
         assertEquals(listOf(0L, 9_000L), times)
 

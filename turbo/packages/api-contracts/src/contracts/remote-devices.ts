@@ -20,9 +20,8 @@ import {
   computerUseHostStatusSchema,
 } from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
+import { MAX_COMPUTER_UPDATES } from "../validators/computer-version";
 import { computerAccessDurationSchema } from "../validators/computer-access";
-
-export const REMOTE_AGENT_TOKEN_PREFIX = "vm0_remote_agent_";
 
 const servicePolicy = object({
   service: remoteServiceSchema,
@@ -129,6 +128,11 @@ const directory = object({ devices: array(wireDevice) });
 
 const deviceName = string().trim().min(1).max(120);
 const devicePath = object({ deviceId: uuid() });
+const updateVersion = string().min(1).max(64);
+const updateTarget = devicePath
+  .extend({ currentVersion: updateVersion })
+  .strict();
+export type ComputerUpdateTarget = Infer<typeof updateTarget>;
 const errors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
@@ -148,8 +152,9 @@ const batchRequest = object({
   items: string().min(1).max(8192),
   callbackPrompt: string().trim().min(1).max(400),
 }).strict();
+export type RemoteRunBatchRequest = Infer<typeof batchRequest>;
 export type RemoteBatchRequest =
-  Infer<typeof batchRequest> | Infer<typeof accessRequest>;
+  RemoteRunBatchRequest | Infer<typeof accessRequest>;
 
 export const remoteDevicesContract = c.router({
   list: {
@@ -183,7 +188,7 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/:deviceId/update",
     pathParams: devicePath,
     headers: authHeadersSchema,
-    body: object({ currentVersion: string().min(1).max(64) }).strict(),
+    body: object({ currentVersion: updateVersion }).strict(),
     responses: {
       ...errors,
       202: c.noBody(),
@@ -191,12 +196,17 @@ export const remoteDevicesContract = c.router({
       503: apiErrorSchema,
     },
   },
-  listForAgent: {
-    method: "GET",
-    path: "/api/remote-devices/agent-directory",
-    query: object({ inspect: union([literal("all"), uuid()]).optional() }),
+  updateMany: {
+    method: "POST",
+    path: "/api/remote-devices/updates",
     headers: authHeadersSchema,
-    responses: { ...errors, 200: object({ devices: array(agentWireDevice) }) },
+    body: object({
+      devices: array(updateTarget).min(1).max(MAX_COMPUTER_UPDATES),
+    }).strict(),
+    responses: {
+      ...errors,
+      200: object({ sent: array(uuid()) }),
+    },
   },
   listForRun: {
     method: "GET",
@@ -231,23 +241,6 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     body: remoteAudience,
     responses: { ...errors, 204: c.noBody(), 503: apiErrorSchema },
-  },
-  createAgentSession: {
-    method: "POST",
-    path: "/api/remote-devices/agent-sessions",
-    headers: authHeadersSchema,
-    body: object({ connect: boolean() }).strict(),
-    responses: {
-      ...errors,
-      200: object({ token: string(), expiresAt: number().int() }),
-    },
-  },
-  requestAccess: {
-    method: "POST",
-    path: "/api/remote-devices/approval-requests",
-    headers: authHeadersSchema,
-    body: accessRequest,
-    responses: { ...errors, 204: c.noBody() },
   },
   accessRequest: {
     method: "GET",

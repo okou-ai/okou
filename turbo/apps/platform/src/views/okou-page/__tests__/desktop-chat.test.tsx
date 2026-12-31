@@ -1,3 +1,4 @@
+import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
   readSingleRichClipboardWrite,
   readClipboardItemText,
@@ -75,6 +76,7 @@ import {
   acme,
   design,
   directory,
+  invited,
   switchButton,
   switchMenu,
 } from "./switcher-directory-fixture.ts";
@@ -87,6 +89,7 @@ test("the Mac window sends the selected workspace to its verified owner", async 
     return Promise.resolve();
   });
   const menu = await switchMenu();
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(false);
   expect(bridge.verify).toHaveBeenCalledWith("taylor", acme.id);
   click(await findFastControl("menuitem", design.name, menu));
   expect(bridge.manageAccount.mock.calls).toStrictEqual([
@@ -97,6 +100,40 @@ test("the Mac window sends the selected workspace to its verified owner", async 
   expect(
     within(trigger).getByRole("img", { name: acme.name }),
   ).toBeInTheDocument();
+});
+
+test("the Mac workspace sidebar keeps the window buttons in place and switches workspaces from the account menu", async () => {
+  const bridge = desktop();
+  await directory(
+    context,
+    () => {
+      return Promise.resolve();
+    },
+    { workspaceMode: true },
+  );
+  const toggle = await findFastControl("button", "Hide sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(toggle);
+  const reveal = await findFastControl("button", "Show sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(reveal);
+  const account = await findFastControl("button", "Taylor");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  expect(screen.queryByLabelText("Switch workspace")).toBeNull();
+  expect(
+    within(account).getByTestId("pending-invitations-badge"),
+  ).toBeInTheDocument();
+  click(account);
+  const workspace = await findFastControl("menuitem", "Switch workspace");
+  expect(workspace).toHaveTextContent(acme.name);
+  click(workspace);
+  await expect(screen.findByText(invited.name)).resolves.toBeInTheDocument();
+  expect(screen.getByText("Join")).toBeInTheDocument();
+  click(await findFastControl("menuitem", design.name));
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([
+    ["switchWorkspace", design.id],
+  ]);
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
 });
 
 test("Sign out from the avatar menu signs out the Mac instead of the embedded session", async () => {
@@ -111,7 +148,7 @@ test("Sign out from the avatar menu signs out the Mac instead of the embedded se
 
 test("connector recovery asks Desktop to manage the account only on a click", async () => {
   const bridge = desktop();
-  await setupPage({ context, path: "/connectors/oauth/confirm" });
+  await setupPage({ context, path: mockReview(context, null) });
   const button = await findButton("Switch account");
   expect(bridge.manageAccount).not.toHaveBeenCalled();
   click(button);
@@ -194,7 +231,7 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
   );
   await setupPage({
     context,
-    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+    path: mockAuthorization(context, attemptId),
   });
   await screen.findByText("Work GitHub");
   click(await findButton("Reconnect"));
@@ -238,7 +275,7 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
   );
   await setupPage({
     context,
-    path: `/connectors/oauth/confirm?attemptId=${attemptId}`,
+    path: mockAuthorization(context, attemptId),
   });
   click(await findButton("Connect"));
   await screen.findByRole("alert");
@@ -454,6 +491,7 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
     }),
   ).toStrictEqual(["Personal", "App", "Workspace"]);
   const app = view.getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
   await expect(
     findFastControl("button", "General", app),
   ).resolves.toHaveAttribute("aria-current", "page");
@@ -774,7 +812,9 @@ test("a browser opening a local Mac settings link stays in personal preferences"
   await setupPage({ context, path: "/?settings=this-mac" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");
-  expect(within(settings).queryByRole("group", { name: "App" })).toBeNull();
+  const app = within(settings).getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
+  expect(queryFastControl("button", "General", app)).toBeNull();
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 

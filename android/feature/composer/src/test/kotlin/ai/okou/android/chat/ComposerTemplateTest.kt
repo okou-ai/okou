@@ -40,7 +40,6 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     fun resumeKeepsEachSourceOnItsOwnRetryScheduleUntilDismissed() = runTest {
         val builtinTimes = mutableListOf<Long>()
         val workspaceTimes = mutableListOf<Long>()
-        val imageTimes = mutableListOf<Long>()
         fun limited(times: MutableList<Long>): Nothing {
             times += currentTime
             throw httpError(429, retryAfter = 9)
@@ -51,14 +50,13 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
                 this,
                 { true },
                 { throw it },
-                { limited(imageTimes) },
             )
         catalog.show()
         advanceTimeBy(1_000)
         catalog.close(keepScheduledRetry = true)
         advanceTimeBy(1_000)
         settleAfter { catalog.show() }
-        for (times in listOf(builtinTimes, workspaceTimes, imageTimes)) {
+        for (times in listOf(builtinTimes, workspaceTimes)) {
             assertEquals(listOf(0L, 9_000L, 18_000L), times)
         }
         assertEquals(2, catalog.state.failureCount)
@@ -84,7 +82,7 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
                 if (times.size <= 3) throw httpError(429, retryAfter = 9)
                 custom
             }
-        val catalog = ComposerTemplateCatalog(service, this, { true }, { throw it }, { false })
+        val catalog = ComposerTemplateCatalog(service, this, { true }, { throw it })
         settleAfter { catalog.show() }
         catalog.refreshWorkspace()
         runStep { last.complete(Unit) }
@@ -99,40 +97,10 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun pendingImageCategoriesOnlyDelayRestrictedChoicesAndFinalResults() = runTest {
-        val poster = builtins.choices().single { it.title == "Poster" }
-        for (enabled in listOf(true, false, null)) {
-            val categories = CompletableDeferred<Boolean>()
-            val service = ComposerTemplateService({ builtins }, { custom })
-            val catalog =
-                ComposerTemplateCatalog(service, this, { true }, {}, { categories.await() })
-            runStep { catalog.show() }
-            val partial = catalog.state
-            assertFalse(partial.complete)
-            assertTrue(partial.matching("Poster").isEmpty())
-            assertFalse(catalog.available(poster))
-            assertTrue(catalog.available(partial.matching("Watercolor").single()))
-            assertTrue(catalog.available(partial.matching("Lin").single()))
-
-            if (enabled == null) categories.completeExceptionally(httpError(403))
-            else categories.complete(enabled)
-            advanceUntilIdle()
-            assertTrue(catalog.state.complete)
-            assertEquals(enabled == true, catalog.available(poster))
-            assertEquals(
-                if (enabled == true) listOf(poster) else emptyList(),
-                catalog.state.matching("Poster"),
-            )
-            catalog.close()
-        }
-    }
-
-    @Test
     fun aWorkspaceChangeInvalidatesTheOldIdEvenBeforeTheReadCompletes() = runTest {
         var current = true
         var visible = custom
         var denied = false
-        var categories = false
         val catalog =
             ComposerTemplateCatalog(
                 ComposerTemplateService({ builtins }) {
@@ -142,13 +110,12 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
                 this,
                 { current },
                 {},
-                { categories },
             )
         settleAfter { catalog.show() }
         val previous = catalog.state.workspace.items.single()
         val deck = catalog.state.builtins.items.first()
         val poster = builtins.choices().single { it.title == "Poster" }
-        assertFalse(catalog.available(poster))
+        assertTrue(catalog.available(poster))
         assertTrue(catalog.state.builtins.items.any { it.title == "Watercolor" })
         assertTrue(catalog.available(previous))
         visible = listOf(custom.single().copy(id = "94275ba7-29a4-41c4-8248-b623171b1302"))
@@ -166,7 +133,6 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         assertTrue(catalog.available(deck))
         catalog.close()
         assertTrue(catalog.state.builtins.items.isEmpty())
-        categories = true
         settleAfter { catalog.show() }
         assertTrue(catalog.available(poster))
         current = false

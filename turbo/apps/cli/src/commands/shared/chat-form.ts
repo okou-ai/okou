@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   buildElicitationActionUrl,
+  WORKSPACE_SOURCE,
   mcpElicitationPayloadSchema,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -137,6 +138,17 @@ elicitationId, action (accept, decline or cancel) and accepted content.`,
         if (!parsed.success) {
           throw new Error(
             `Invalid form: ${parsed.error.issues[0]?.message ?? "schema validation failed"}`,
+          );
+        }
+        const { source, requestedSchema } = parsed.data;
+        if (
+          source &&
+          WORKSPACE_SOURCE.test(source) &&
+          ("decision" in requestedSchema.properties ||
+            "approval_choice" in requestedSchema.properties)
+        ) {
+          throw new Error(
+            "A Google Workspace approval must come from the pending MCP call.",
           );
         }
         const elicitationId = randomUUID();

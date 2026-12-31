@@ -1,3 +1,4 @@
+import { artifactMutation } from "./artifact-mutation";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
@@ -233,6 +234,7 @@ export const consumeVideoUpload$ = command(
         ),
       )
       .returning({
+        streamSeq: artifactMutation(),
         id: artifacts.id,
         orgId: artifacts.orgId,
         authorUserId: artifacts.authorUserId,

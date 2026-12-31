@@ -59,6 +59,7 @@ describe("okou mail", () => {
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", undefined);
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
@@ -324,7 +325,7 @@ describe("okou mail", () => {
           return HttpResponse.json(
             {
               mailDraftId: MAIL_DRAFT_ID,
-              mailDraftUrl: `https://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`,
+              mailDraftUrl: `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
             },
             { status: 200 },
           );
@@ -336,7 +337,7 @@ describe("okou mail", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      `Example reply:\n\nYour email draft is ready to review and send.\n\nhttps://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`,
+      `Example reply:\n\nYour email draft is ready to review and send.\n\nhttps://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
     );
     expect(output).toContain(
       "without rewriting, shortening, reconstructing, or omitting any query parameters",
@@ -345,7 +346,7 @@ describe("okou mail", () => {
   });
 
   it("binds a Gmail draft to the specified MCP connection and prints the returned review link", async () => {
-    const mailDraftUrl = `https://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`;
+    const mailDraftUrl = `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`;
     server.use(
       http.post(
         "http://localhost:3000/api/mail/drafts/link",
@@ -388,7 +389,7 @@ describe("okou mail", () => {
           });
           return HttpResponse.json({
             mailDraftId: MAIL_DRAFT_ID,
-            mailDraftUrl: `https://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`,
+            mailDraftUrl: `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
           });
         },
       ),
@@ -402,23 +403,27 @@ describe("okou mail", () => {
       "outlook",
     ]);
     expect(mockConsoleLog).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `https://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`,
-      ),
+      expect.stringContaining(`https://app.okou.ai/actions/${MAIL_DRAFT_ID}`),
     );
   });
 
-  it("adds a callback prompt to the review URL for a single draft", async () => {
+  it("submits the callback separately from the single-draft URL", async () => {
     server.use(
-      http.post("http://localhost:3000/api/mail/drafts/link", () => {
-        return HttpResponse.json(
-          {
-            mailDraftId: MAIL_DRAFT_ID,
-            mailDraftUrl: `https://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}?source=gmail`,
-          },
-          { status: 200 },
-        );
-      }),
+      http.post(
+        "http://localhost:3000/api/mail/drafts/link",
+        async ({ request }) => {
+          expect(await request.json()).toMatchObject({
+            resumePrompt: "Confirm the email was sent",
+          });
+          return HttpResponse.json(
+            {
+              mailDraftId: MAIL_DRAFT_ID,
+              mailDraftUrl: `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
+            },
+            { status: 200 },
+          );
+        },
+      ),
     );
 
     await mailCommand.parseAsync([
@@ -432,12 +437,9 @@ describe("okou mail", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     const reviewUrl = new URL(output.match(/^https:\/\/\S+$/m)?.[0] ?? "");
-    expect(reviewUrl.pathname).toBe(`/mail/drafts/${MAIL_DRAFT_ID}`);
-    expect(Array.from(reviewUrl.searchParams.entries())).toStrictEqual([
-      ["source", "gmail"],
-      ["callbackPrompt", "Confirm the email was sent"],
-      ["threadId", THREAD_ID],
-    ]);
+    expect(reviewUrl.pathname + reviewUrl.search).toBe(
+      `/actions/${MAIL_DRAFT_ID}`,
+    );
     expect(output).toContain("end the current turn");
     expect(output).toContain("exact callback URL above verbatim");
     expect(output).toContain("omitting any query parameters");

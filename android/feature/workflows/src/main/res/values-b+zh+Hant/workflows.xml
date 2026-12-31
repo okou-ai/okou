@@ -133,4 +133,15 @@
     <string name="workflow_subject_required">輸入要比對的郵件主旨文字。</string>
     <string name="workflow_calendar_id_required">輸入日曆 ID。</string>
     <string name="workspace_workflows">工作流</string>
+    <string name="skill_catalog_refresh_failed">暫時無法更新技能目錄，顯示已載入內容</string>
+    <string name="skill_empty">還沒有技能</string>
+    <string name="skill_empty_scope">此範圍暫無技能</string>
+    <string name="skill_instructions_heading">技能說明</string>
+    <string name="skill_no_matches">沒有符合的技能</string>
+    <string name="skill_scope_filter">按技能範圍篩選</string>
+    <string name="skill_select">選擇技能查看詳細資料</string>
+    <string name="skill_shadowed">此命令對應你的私人技能。</string>
+    <string name="skill_unavailable">技能無法使用</string>
+    <string name="skill_write_conflict">儲存時此技能已更新。你的變更已保留。</string>
+    <string name="workspace_skills">技能</string>
 </resources>

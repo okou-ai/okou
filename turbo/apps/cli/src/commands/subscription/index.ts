@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
 import {
@@ -12,7 +12,6 @@ import {
   switchSubscription,
 } from "../../lib/api/domains/subscriptions";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { getPlatformOrigin } from "../../lib/platform-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 
 const SWITCH_EFFECT =
@@ -184,17 +183,16 @@ const resetLinkCommand = new Command("reset-link")
           "Manual reset is unavailable for this subscription. Use `okou subscription show` to check its natural reset time.",
         );
       }
-      const url = new URL(
-        `/subscriptions/${id}/reset`,
-        await getPlatformOrigin(),
-      );
-      url.searchParams.set("idempotencyKey", randomUUID());
+      const url = await requestChatAction({
+        actionType: "subscription.reset",
+        arguments: { accountId: id },
+      });
       if (options.json) {
         console.log(
           JSON.stringify(
             {
               subscriptionId: id,
-              url: url.toString(),
+              url: url,
               requiresUserConfirmation: true,
             },
             null,
@@ -202,7 +200,7 @@ const resetLinkCommand = new Command("reset-link")
           ),
         );
       } else {
-        console.log(url.toString());
+        console.log(url);
         printLinkInstruction({
           endTurn: true,
           note: "Opening it does not reset usage; the user must click Reset.",

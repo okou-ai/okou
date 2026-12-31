@@ -201,8 +201,9 @@ impl Tools {
                     agent: s["agent"].clone(),
                     cwd: s["cwd"].clone(),
                     state: state.to_owned(),
-                    // Interactive Codex can open its history picker without an ID.
-                    resumable: s["native_id"].is_string() || s["agent"] == "codex",
+                    // Interactive Codex and Antigravity can open native history without an ID.
+                    resumable: s["native_id"].is_string()
+                        || matches!(s["agent"].as_str(), Some("codex" | "antigravity")),
                 }
             })
             .collect())
@@ -1004,7 +1005,7 @@ esac"#,
             }
             assert_eq!(sessions[0]["resumable"], true);
             assert_eq!(sessions[500]["resumable"], true);
-            assert_eq!(sessions[501]["resumable"], false);
+            assert_eq!(sessions[501]["resumable"], true);
             assert_eq!(sessions[502]["state"], "idle");
         };
         tokio::select! {
@@ -1246,22 +1247,23 @@ done
     #[cfg(bundled_agent_tools)]
     #[tokio::test]
     async fn packaged_agents_survive_a_stream_disconnect() {
-        exercise_packaged_agent("claude").await;
-        exercise_packaged_agent("codex").await;
+        exercise_packaged_agent("claude", "claude", "conversation-resumed").await;
+        exercise_packaged_agent("codex", "codex", "history-picker").await;
+        exercise_packaged_agent("antigravity", "agy", "history-picker").await;
     }
 
     #[cfg(bundled_agent_tools)]
-    async fn exercise_packaged_agent(agent: &str) {
+    async fn exercise_packaged_agent(agent: &str, binary: &str, expected: &str) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let dir = PathBuf::from(env!("OKOU_AGENT_TOOLS"));
         executable(
-            &home.join(agent),
+            &home.join(binary),
             r#"#!/bin/sh
 stty -echo
 case "${0##*/} $*" in
-    "codex --no-daemon"|"claude --session-id "*) echo "agent-started" ;;
-    "codex --no-daemon resume") echo "history-picker" ;;
+    "codex --no-daemon"|"claude --session-id "*|"agy --no-server") echo "agent-started" ;;
+    "codex --no-daemon resume"|"agy --no-server --prompt-interactive /resume") echo "history-picker" ;;
     "claude --resume "*) echo "conversation-resumed" ;;
     *) exit 1 ;;
 esac
@@ -1331,17 +1333,13 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                             .unwrap();
                         receive(&mut client, "stopped").await;
                         let list = receive(&mut client, "agents").await;
+                        assert!(list["agents"].as_array().unwrap().contains(&json!(agent)));
                         assert_eq!(list["sessions"][0]["state"], "ended");
                         assert_eq!(list["sessions"][0]["resumable"], true);
                         write_json(&mut client, &json!({"type":"resume","name":"demo"}))
                             .await
                             .unwrap();
                         receive(&mut client, "snapshot").await;
-                        let expected = if agent == "codex" {
-                            "history-picker"
-                        } else {
-                            "conversation-resumed"
-                        };
                         displayed(&mut client, expected).await;
                     }
                 };

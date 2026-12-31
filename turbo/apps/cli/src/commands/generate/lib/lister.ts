@@ -7,7 +7,7 @@ import {
 import { getPlatformOrigin } from "../../../lib/platform-url";
 import { isPaidToolEnabled } from "../../../lib/command/paid-tools";
 import {
-  connectorSetupAction,
+  connectorSetupLink,
   printConnectorSetup,
   connectorActionCallbackAvailable,
 } from "../../connector/action-url";
@@ -46,7 +46,7 @@ const BUILT_IN_GENERATION_COMMANDS: Partial<
   image: {
     label: "Built-in image generation",
     command: "okou generate image --provider built-in -h",
-    description: `Models: Uses ${IMAGE_MODEL_SETTING_SUMMARY}. Available: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}`,
+    description: `Models: Uses ${IMAGE_MODEL_SETTING_SUMMARY}. Available: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}. Where enabled, qwen-image-3.5 replaces qwen-image-3.`,
   },
   presentation: {
     label: "Built-in presentation generation",
@@ -134,7 +134,10 @@ interface GenerationCandidate {
   reason: string;
   account?: string;
   authMethod?: string;
-  action?: { label: string; setup: ReturnType<typeof connectorSetupAction> };
+  action?: {
+    label: string;
+    setup: Awaited<ReturnType<typeof connectorSetupLink>>;
+  };
 }
 
 function getBuiltInCommand(
@@ -164,11 +167,11 @@ function getGenerationConnectors<T extends ConnectorCatalogItem>(
     });
 }
 
-function toCurrentCandidate(params: {
+async function toCurrentCandidate(params: {
   connector: ConnectorCatalogItem;
   hasSavedAccounts: boolean;
   platformOrigin: string;
-}): GenerationCandidate {
+}): Promise<GenerationCandidate> {
   const { connector, hasSavedAccounts, platformOrigin } = params;
   return {
     connectorSlug: connector.slug,
@@ -184,7 +187,7 @@ function toCurrentCandidate(params: {
         }
       : {
           label: `Connect ${connector.label}`,
-          setup: connectorSetupAction(platformOrigin, connector.slug),
+          setup: await connectorSetupLink(platformOrigin, connector.slug),
         },
   };
 }
@@ -205,11 +208,11 @@ function runUnavailableReason(lookup: RunUnavailableAccountLookup): string {
   }
 }
 
-function toRunCandidate(params: {
+async function toRunCandidate(params: {
   connector: ConnectorCatalogItem;
   lookup: RunConnectorAccountLookup;
   platformOrigin: string;
-}): GenerationCandidate {
+}): Promise<GenerationCandidate> {
   const { connector, lookup, platformOrigin } = params;
   if (lookup.state !== "available") {
     return {
@@ -229,7 +232,7 @@ function toRunCandidate(params: {
   const action = needsReconnect
     ? {
         label: `Reconnect ${connector.label}`,
-        setup: connectorSetupAction(
+        setup: await connectorSetupLink(
           platformOrigin,
           connector.slug,
           lookup.connectionId,
@@ -419,7 +422,7 @@ export async function runLister(
     loadGenerationCatalog(connectorGenerationType, runBound),
     getPlatformOrigin(),
   ]);
-  let candidates: GenerationCandidate[] = [];
+  const candidates: GenerationCandidate[] = [];
   if (connectorGenerationType && catalog.kind === "run") {
     const connectors = getGenerationConnectors(
       connectorGenerationType,
@@ -430,17 +433,19 @@ export async function runLister(
         return { kind: "builtin", connectorSlug: connector.slug };
       }),
     );
-    candidates = connectors.map((connector, index) => {
+    for (const [index, connector] of connectors.entries()) {
       const lookup = lookups[index];
       if (!lookup) {
         throw new Error("Missing run account lookup for generation connector");
       }
-      return toRunCandidate({
-        connector,
-        lookup,
-        platformOrigin,
-      });
-    });
+      candidates.push(
+        await toRunCandidate({
+          connector,
+          lookup,
+          platformOrigin,
+        }),
+      );
+    }
   } else if (connectorGenerationType && catalog.kind === "current") {
     const connectors = getGenerationConnectors(
       connectorGenerationType,
@@ -453,13 +458,15 @@ export async function runLister(
         return connector.slug;
       }),
     );
-    candidates = connectors.map((connector) => {
-      return toCurrentCandidate({
-        connector,
-        hasSavedAccounts: savedSlugs.has(connector.slug),
-        platformOrigin,
-      });
-    });
+    for (const connector of connectors) {
+      candidates.push(
+        await toCurrentCandidate({
+          connector,
+          hasSavedAccounts: savedSlugs.has(connector.slug),
+          platformOrigin,
+        }),
+      );
+    }
   }
   const ready = candidates.filter((candidate) => {
     return (

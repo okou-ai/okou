@@ -75,7 +75,7 @@ function localCopy(entry) {
 }
 
 function installContextMenu(win, origin, ready, electron) {
-  const { Menu, ipcMain, shell, dialog, clipboard, ClipboardItem } = electron;
+  const { Menu, shell, dialog, clipboard, ClipboardItem } = electron;
   const contents = win.webContents;
   const saved = new Map();
   const allowed = (event) => ready() && trustedFrame(event, contents, origin);
@@ -158,7 +158,7 @@ function installContextMenu(win, origin, ready, electron) {
       transfers.clear();
     }
   });
-  ipcMain.handle("chat:menu", (event, actions, file) => {
+  contents.ipc.handle("chat:menu", (event, actions, file) => {
     if (
       !allowed(event) ||
       !Array.isArray(actions) ||
@@ -219,7 +219,7 @@ function installContextMenu(win, origin, ready, electron) {
 
   // One native choice authorizes exactly one delivery. The renderer resolves
   // the original attachment under the same access rules as a normal download.
-  ipcMain.handle("chat:deliver", async (event, id, data) => {
+  contents.ipc.handle("chat:deliver", async (event, id, data) => {
     const request = pending.get(id);
     if (!allowed(event) || !request) return false;
     pending.delete(id);
@@ -253,7 +253,8 @@ function installContextMenu(win, origin, ready, electron) {
     return true;
   });
 
-  contents.session.on("will-download", (event, item, owner) => {
+  const session = contents.session;
+  function download(event, item, owner) {
     if (owner !== contents) return;
     const [url] = item.getURLChain();
     const request = transfers.get(url);
@@ -290,7 +291,9 @@ function installContextMenu(win, origin, ready, electron) {
       if (!temporary) saved.set(request.key, file);
       if (request.action === "openFile") void open(file.path);
     });
-  });
+  }
+  session.on("will-download", download);
+  contents.once("destroyed", () => session.off("will-download", download));
 }
 
 module.exports = { installContextMenu };

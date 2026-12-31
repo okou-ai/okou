@@ -398,6 +398,45 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     @Test
+    fun refreshKeepsAnOlderAnchorWhenAnotherWriterReplacesHistoryAtTheSameCursor() =
+        sessionTest { lease, service, model ->
+            // The first message and last read boundary are on different pages. Usage advances
+            // the cursor without moving the read boundary.
+            val middle = history(2..129).rows
+            val anchor = ConversationAnchor(middle.first().id, 28f)
+            val tail = row("usage", 131, type = "usage.recorded", payload = "null")
+            fun snapshot(version: String): Checkpoint {
+                val end = row("$version-end", 130, type = "run.completed", payload = "null")
+                val rows = listOf(row("$version-start", 1)) + middle + end + tail
+                return Checkpoint(CHAT_PERSONAL, rows, tail.cursor())
+            }
+
+            lease.save(snapshot("old"))
+            lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
+            val refresh = SuspendGate()
+            service.rowsRead = { _, cursor ->
+                refresh.hold()
+                emptyHistoryPage(cursor)
+            }
+            completeOnExit(refresh.release) {
+                model.open(thread())
+                refresh.started.await()
+                val cached = model.st()
+                assertEquals(ChatListSource.Cache, cached.source)
+                assertEquals(anchor, model.anchor())
+                assertEquals(listOf("old-start", anchor.eventId), cached.ids().take(2))
+                assertEquals("old-end", cached.cachedConfirmation?.readBoundary?.eventId)
+
+                lease.save(snapshot("new").copy(replaced = true), 2345)
+                refresh.release.complete(Unit)
+                val ready = model.awaitPhase(Ready)
+                assertEquals(listOf("new-start", anchor.eventId), ready.ids().take(2))
+                assertEquals("new-end", ready.confirmation?.readBoundary?.eventId)
+                assertEquals(anchor, model.anchor())
+            }
+        }
+
+    @Test
     fun aFreshPageConfirmsAccessWithoutReplacingANewerPrefixAtTheSameCursor() = runTest {
         val root = temporary.newFolder()
         val initial = history(37..37)
@@ -412,6 +451,82 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             lease.deleteHistory(CHAT_PERSONAL, earlier.request)
         }
         assertEquals(restored, openLease(cache(root)).cp())
+    }
+
+    @Test
+    fun warmBatchReadsScopesOnceAndContinuesPastAnOverlappingPush() =
+        driverLeaseTest { driver, lease ->
+            lease.saveChecked(history(1..1), 100)
+            val push = lease.historyBaselines(listOf(CHAT_PERSONAL))
+            val fresh = history(1..2, CHAT_IN_PROJECT)
+            val events =
+                mapOf(
+                    CHAT_IN_PROJECT to fresh.rows,
+                    "unchanged" to emptyList(),
+                    CHAT_PERSONAL to history(2..3).rows,
+                )
+            val batch = lease.historyBaselines(events.keys.toList())
+
+            driver.resetCounts()
+            lease.appendSingle(history(2..2).rows, 200, baselines = push)
+            assertEquals(1, driver.scopeQueries.get())
+            driver.resetCounts()
+            lease.appendWarmedHistories(batch, events, 300) { null }
+            assertEquals(1, driver.scopeQueries.get())
+            assertEquals(noReads, driver.reads())
+            assertEquals(history(1..3), lease.cp())
+            assertEquals(fresh, lease.cp(CHAT_IN_PROJECT))
+            assertNull(lease.cp("unchanged"))
+        }
+
+    @Test
+    fun emptySelectedAndDeniedTailsNeedNoScopeReads() = driverLeaseTest { driver, lease ->
+        val events =
+            mapOf(
+                "unchanged" to emptyList(),
+                CHAT_PERSONAL to checkpoint().rows,
+                CHAT_IN_PROJECT to checkpoint(CHAT_IN_PROJECT).rows,
+            )
+        val batch = lease.historyBaselines(events.keys.toList())
+        lease.deleteHistory(CHAT_IN_PROJECT)
+        driver.resetCounts()
+        lease.appendWarmedHistories(batch, events, 100) { CHAT_PERSONAL }
+        assertEquals(0, driver.scopeQueries.get())
+        assertNull(lease.cp())
+        assertNull(lease.cp(CHAT_IN_PROJECT))
+    }
+
+    @Test
+    fun selectionAndNewerAccessDuringAnAppendExcludeLaterTails() =
+        driverLeaseTest { driver, lease ->
+            val ids = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, "superseded")
+            val batch = lease.historyBaselines(ids)
+            val events = ids.associateWith { checkpoint(it).rows }
+            val newer = lease.beginHistoryRead("superseded")
+            val selected = AtomicReference<String?>()
+            driver.beforeInsert = {
+                selected.set(CHAT_IN_PROJECT)
+                lease.confirmAccess("superseded", newer)
+            }
+            driver.resetCounts()
+            lease.appendWarmedHistories(batch, events, 100, selected::get)
+            assertEquals(1, driver.scopeQueries.get())
+            assertEquals(checkpoint(), lease.cp())
+            assertNull(lease.cp(CHAT_IN_PROJECT))
+            assertNull(lease.cp("superseded"))
+        }
+
+    @Test
+    fun warmBatchReservesOneBindForTheWorkspace() = driverLeaseTest { driver, lease ->
+        val ids = List(999) { "thread-$it" }
+        val batch = lease.historyBaselines(ids)
+        val events = ids.associateWith { checkpoint(it).rows }
+        driver.resetCounts()
+        lease.appendWarmedHistories(batch, events, 100) { null }
+        assertEquals(2, driver.scopeQueries.get())
+        assertEquals(noReads, driver.reads())
+        assertEquals(checkpoint(ids.first()), lease.cp(ids.first()))
+        assertEquals(checkpoint(ids.last()), lease.cp(ids.last()))
     }
 
     @Test

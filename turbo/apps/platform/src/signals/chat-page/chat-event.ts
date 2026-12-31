@@ -28,7 +28,6 @@ import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { waitToPinThread$ } from "./chat-thread-creation.ts";
 import { apiClient$ } from "../api-client.ts";
-import { settle } from "../utils.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import {
@@ -195,11 +194,9 @@ export const setChatThreadPinned$ = command(
     {
       threadId,
       pinned,
-      after,
     }: {
       readonly threadId: string;
       readonly pinned: boolean;
-      readonly after?: Promise<void> | null;
     },
     signal: AbortSignal,
   ) => {
@@ -247,12 +244,6 @@ export const setChatThreadPinned$ = command(
         return;
       }
     }
-    // Render every click immediately, but preserve the order of header saves.
-    if (after) {
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      await settle(after, signal);
-    }
-    signal.throwIfAborted();
     if (!get(chatThreadMetaMap$).has(threadId)) {
       return;
     }

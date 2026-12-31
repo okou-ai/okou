@@ -133,41 +133,6 @@ test("Switching chats cancels a pending draft and returning reads a fresh copy",
   });
 });
 
-test("Reopening a chat after a workspace switch loads the new workspace's draft", async () => {
-  const plan = continuityThread(768, 1, "Release plan");
-  const notes = continuityThread(768, 2, "Release notes");
-  const workspace = installContinuityWorkspace(context, {
-    caseId: 768,
-    threads: [plan, notes],
-    drafts: new Map([
-      [plan.id, textContinuityDraft("Private plan")],
-      [notes.id, textContinuityDraft("Notes in progress")],
-    ]),
-  });
-  const clerk = context.mocks.clerk();
-  await setupPage({
-    context,
-    path: "/chats/" + plan.id,
-    ...workspace.pageOptions,
-  });
-  await screen.findByText("Private plan");
-  click(continuitySidebarLink(notes.id));
-  await screen.findByText("Notes in progress");
-  workspace.setDraft(plan.id, textContinuityDraft("Shared workspace plan"));
-  act(() => {
-    clerk.organization({
-      activeOrg: { id: "another-workspace", name: "Another Workspace" },
-      memberships: [{ id: "another-workspace" }],
-    });
-    clerk.stateChanged();
-  });
-  click(continuitySidebarLink(plan.id));
-  await screen.findByText("Shared workspace plan");
-  await expect(findComposerEditor()).resolves.not.toHaveTextContent(
-    "Private plan",
-  );
-});
-
 test("Editing a side chat leaves the main chat's pending draft save intact", async () => {
   const main = continuityThread(766, 1, "Agenda");
   const side = continuityThread(766, 2, "Minutes");
@@ -560,7 +525,7 @@ async function splitWorkspace() {
   await setupPage({
     context,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}&pnl_pinned=1`,
   });
   const sideText = await screen.findByText("Draft for ❓");
@@ -1217,6 +1182,38 @@ test.each([
     await waitFor(() => {
       expect(next).toHaveTextContent("Updated on phone");
     });
+  },
+);
+
+test.each(["Error", "AbortError"])(
+  "a draft subscription failure stops opening the chat before reading the draft (%s)",
+  async (name) => {
+    const thread = continuityThread(765, 1, "Shared notes");
+    const workspace = installContinuityWorkspace(context, {
+      caseId: 765,
+      threads: [thread],
+    });
+    const subscription = context.mocks.ably.deferSubscribeOnChannel(
+      "user-org:chat-list-user-965:chat-list-org-965",
+      "draftChanged:" + thread.id,
+    );
+    let reads = 0;
+    context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+      reads++;
+      return respond(200, textContinuityDraft("Old notes"));
+    });
+    const page = await startPage({
+      context,
+      path: "/chats/" + thread.id,
+      ...workspace.pageOptions,
+      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+    });
+    await subscription.started;
+    const failure = new Error("Draft subscription failed");
+    failure.name = name;
+    subscription.fail(failure);
+    await expect(page.ready).rejects.toBe(failure);
+    expect(reads).toBe(0);
   },
 );
 

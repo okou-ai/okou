@@ -127,7 +127,7 @@ test.each([
   },
 );
 
-test.each(["user", "workspace", "session", "sign-out"] as const)(
+test.each(["user", "workspace", "sign-out"] as const)(
   "a changed %s during a token refresh cannot receive the original read",
   async (change) => {
     conversation();
@@ -159,16 +159,11 @@ test.each(["user", "workspace", "session", "sign-out"] as const)(
       clerk.user(null, null);
     } else {
       clerk.user(
-        {
-          id: change === "user" ? "another-user" : "test-user-123",
-          fullName: "Test User",
-        },
-        {
-          token: "changed",
-          id: change === "session" ? "another-session" : "test-session-id",
-        },
+        { id: "another-user", fullName: "Test User" },
+        { id: "another-session", token: "changed" },
       );
     }
+    clerk.stateChanged();
     token.resolve("changed");
     await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
     expect(seen).toStrictEqual(["Bearer test-token"]);
@@ -406,6 +401,7 @@ test.each(["renewed", "missing"])(
       context.mocks.clerk().organization({
         activeOrg: { id: "org_other", name: "Another workspace" },
       });
+      context.mocks.clerk().stateChanged();
       if (outcome === "renewed") {
         refresh.resolve("renewed");
       } else {

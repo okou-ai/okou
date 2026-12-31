@@ -1,3 +1,10 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { remoteDevicesRoutes } from "../remote-devices";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactCatalogRoutes } from "../artifact-catalog";
 import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
@@ -776,6 +783,105 @@ describe("chat event snapshots", () => {
     });
   }
 
+  async function expectDeviceRecovery(
+    owner: ApiTestUser,
+    compact: () => Promise<unknown>,
+  ) {
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: requireOrgId(owner) },
+      {
+        remoteDeviceLocalSync: true,
+      },
+    );
+    const devices = createComputerUseBddApi(context);
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDeviceSyncContract,
+    );
+    async function read(since?: number) {
+      const result = await accept(
+        client.read({
+          headers: signIn(owner),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    }
+    const installationId = randomUUID();
+    const { hostId } = await devices.startComputerUseHost(owner, {
+      installationId,
+    });
+    const before = await read();
+    expect(before.upserts).toMatchObject([{ id: hostId }]);
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, compact);
+    // The event has expired. Re-registration must compare against the checkpoint.
+    await devices.startComputerUseHost(owner, { installationId });
+    await expect(read(0)).resolves.toStrictEqual(before);
+    await devices.startComputerUseHost(owner, {
+      installationId,
+      hostName: "New name",
+    });
+    const after = await read(before.throughSeq);
+    expect(after).toMatchObject({
+      reset: false,
+      upserts: [{ id: hostId, displayName: "New name" }],
+    });
+    await expect(read()).resolves.toStrictEqual({ ...after, reset: true });
+  }
+
+  async function expectSharedArtifactRecovery(
+    owner: ApiTestUser,
+    sharedThreadId: string,
+    compact: () => Promise<unknown>,
+  ) {
+    const app = setupApp({ context, routes: artifactCatalogRoutes });
+    const read = async (since?: number) => {
+      const result = await accept(
+        app(artifactSyncContract).read({
+          headers: signIn(owner),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const before = await read();
+    const entry = before.upserts.find((row) => {
+      return row.artifact.sharedThreadId === sharedThreadId;
+    });
+    if (!entry) {
+      throw new Error("Missing shared conversation artifact");
+    }
+    mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+    await compact();
+    clearMockNow();
+    // Retention has retired the creation. An expired cursor needs a full replacement.
+    await expect(read(0)).resolves.toStrictEqual(before);
+    const artifactId = entry.artifact.id;
+    await accept(
+      app(artifactCatalogContract).delete({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const tail = await read(before.throughSeq);
+    expect(tail).toMatchObject({
+      reset: false,
+      deletes: [artifactId],
+      upserts: [],
+    });
+    // A new device must apply the tombstone on top of the stored snapshot.
+    const cold = await read();
+    expect(cold.throughSeq).toBe(tail.throughSeq);
+    expect(
+      cold.upserts.some((row) => {
+        return row.artifact.id === artifactId;
+      }),
+    ).toBeFalsy();
+  }
+
   it("recovers unreadable chat snapshots after retention, replays the MCP sidebar and shares an archived message", async () => {
     const operator = await setupApp({
       context,
@@ -1061,6 +1167,20 @@ describe("chat event snapshots", () => {
       [200],
     );
     expect(read.body.messages).toMatchObject([{ content: source.content }]);
+    function compactDirectories() {
+      return accept(
+        operator(cronCompactChatThreadSnapshotsContract).compact({
+          headers: cronHeaders,
+        }),
+        [200],
+      );
+    }
+    await expectSharedArtifactRecovery(
+      owner,
+      created.body.id,
+      compactDirectories,
+    );
+    await expectDeviceRecovery(owner, compactDirectories);
   });
 });
 

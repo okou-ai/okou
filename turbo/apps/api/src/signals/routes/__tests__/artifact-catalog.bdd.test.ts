@@ -1,3 +1,4 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
@@ -2560,7 +2561,39 @@ describe("artifact catalog with dispatched Runs", () => {
         [200],
       );
 
+      const directory = setupApp({ context, routes: artifactCatalogRoutes })(
+        artifactSyncContract,
+      );
+      const before = await accept(
+        directory.read({ headers: signIn(actor), query: {} }),
+        [200],
+      );
+      expect(before.body.upserts).toContainEqual(
+        expect.objectContaining({
+          threadId,
+          artifact: expect.objectContaining({
+            kind: "shared-thread",
+            sharedThreadId: created.body.id,
+          }),
+        }),
+      );
       await chatFilesApi.deleteThread(actor, threadId);
+      const after = await accept(
+        directory.read({
+          headers: signIn(actor),
+          query: { since: before.body.throughSeq },
+        }),
+        [200],
+      );
+      expect(after.body.upserts).toContainEqual(
+        expect.objectContaining({
+          threadId: null,
+          artifact: expect.objectContaining({
+            kind: "shared-thread",
+            sharedThreadId: created.body.id,
+          }),
+        }),
+      );
       const byThreadAfterDelete = await accept(
         catalogApi(actor).list({
           headers,
@@ -2614,4 +2647,71 @@ describe("artifact catalog with dispatched Runs", () => {
       expect(metaAfterOrgDelete.body.title).toBe("Private launch plan");
     },
   );
+});
+
+describe("Personal artifact sync", () => {
+  it("replays owned uploads and deletions and resets invalid checkpoints", async () => {
+    const member = bdd.user();
+    await grantProPlan(member);
+    const api = setupApp({ context, routes: artifactCatalogRoutes })(
+      artifactSyncContract,
+    );
+    const read = async (since?: number) => {
+      const result = await accept(
+        api.read({
+          headers: signIn(member),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const baseline = await read();
+    expect(baseline.reset).toBeTruthy();
+    await uploadFile(member, {
+      filename: "directory.txt",
+      contentType: "text/plain",
+      size: 10,
+      purpose: "artifact",
+    });
+    const changes = await read(baseline.throughSeq);
+    expect(changes).toMatchObject({
+      reset: false,
+      more: false,
+      upserts: [{ artifact: { title: "directory.txt" } }],
+      deletes: [],
+    });
+    const artifactId = changes.upserts[0]!.artifact.id;
+    const other = bdd.user({ orgId: member.orgId });
+    expect(
+      (await accept(api.read({ headers: signIn(other), query: {} }), [200]))
+        .body.upserts,
+    ).toStrictEqual([]);
+    expect(
+      (
+        await accept(
+          api.read({
+            headers: signIn({ ...member, orgId: "org_other" }),
+            query: {},
+          }),
+          [200],
+        )
+      ).body.upserts,
+    ).toStrictEqual([]);
+    expect((await read()).upserts).toContainEqual(changes.upserts[0]);
+    expect((await read(changes.throughSeq)).upserts).toStrictEqual([]);
+    await accept(
+      catalogApi(member).delete({ headers, params: { artifactId } }),
+      [200],
+    );
+    const removed = await read(changes.throughSeq);
+    expect(removed).toMatchObject({
+      reset: false,
+      upserts: [],
+      deletes: [artifactId],
+    });
+    const reset = await read(removed.throughSeq + 1);
+    expect(reset.reset).toBeTruthy();
+    expect(reset.upserts).toStrictEqual(baseline.upserts);
+  });
 });

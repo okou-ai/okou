@@ -47,6 +47,7 @@ final class ChatModelStore {
   private let lifetime = CCState.State(true)
   private let resources: WorkspaceResources
   var remoteDevices: RemoteDeviceResources { resources.remoteDevices }
+  var artifactDirectory: WorkspaceArtifactDirectory { resources.artifactDirectory }
   var featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed> {
     resources.featureSnapshot.confirmedValue
   }

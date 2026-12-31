@@ -103,6 +103,7 @@ test("a late microphone grant cannot start capture after Mac chat is hidden and 
   await findEnabledButton("Voice input");
   expect(stopped).toHaveBeenCalledTimes(1);
   expect(capture).not.toHaveBeenCalled();
+  expect(screen.queryByText("Could not start recording.")).toBeNull();
 });
 
 async function hidePageWhileRecording() {

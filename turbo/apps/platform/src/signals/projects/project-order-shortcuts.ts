@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { listShortcutOwner } from "../../lib/list-shortcut-owner.ts";
 import { shouldHandleShortcutPress } from "../okou-page/nav.ts";
@@ -57,14 +57,14 @@ export const setupProjectOrderShortcuts$ = command(
     };
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp.binding]: {
+        moveChatPinUp: {
           allowInEditableTarget: true,
           shouldHandle,
           run: (event) => {
             return move(event, -1);
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown.binding]: {
+        moveChatPinDown: {
           allowInEditableTarget: true,
           shouldHandle,
           run: (event) => {
@@ -73,6 +73,11 @@ export const setupProjectOrderShortcuts$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

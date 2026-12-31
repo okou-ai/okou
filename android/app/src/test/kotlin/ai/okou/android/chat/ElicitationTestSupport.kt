@@ -24,12 +24,7 @@ import org.junit.*
 import org.robolectric.annotation.*
 
 internal fun elicitationFixtureRequest(fields: String = "", required: String = "") =
-    (classifyConversationActionUrl(
-            elicitationFixtureLink(fields, required),
-            ActionContext(CHAT_PERSONAL),
-        )
-            as ConversationActionBlock.Elicitation)
-        .request
+    elicitationModelRequest(ordinaryFormPayload(fields, required))
 
 internal fun memberConfirmationFixtureLink(
     payload: String = """{"v":1,"confirmation":"member"}""",
@@ -39,13 +34,7 @@ internal fun memberConfirmationFixtureLink(
 internal fun memberConfirmationFixtureRequest(
     payload: String = """{"v":1,"confirmation":"member"}""",
     thread: String = CHAT_PERSONAL,
-): ElicitationActionRequest =
-    (classifyConversationActionUrl(
-            memberConfirmationFixtureLink(payload, thread),
-            ActionContext(thread),
-        )
-            as ConversationActionBlock.Elicitation)
-        .request
+): ElicitationActionRequest = elicitationModelRequest(payload, thread)
 
 internal fun optionsFixtureRequest(
     payload: String = optionsFixturePayload(),
@@ -269,12 +258,10 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
 }
 
 internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
-    private val resetThreadId = "10000000-0000-7000-8000-000000000001"
     protected val resetAccountId = "22222222-2222-4222-8222-222222222222"
     protected val resetKey = "33333333-3333-4333-8333-333333333333"
     protected val resetRequest = CodexResetRequest(resetAccountId, resetKey)
     protected val resetIdentity = "codex-team-account@example.test"
-    private val resetLink = "/subscriptions/$resetAccountId/reset?idempotencyKey=$resetKey"
     private val activeCardsJob = AtomicReference<Job?>(null)
     protected val activeResetModel = AtomicReference<CodexResetModel?>(null)
 
@@ -319,9 +306,8 @@ internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
         invalidations: Flow<Unit> = emptyFlow(),
         showCard: () -> Boolean = { true },
     ): Unit =
-        compose.renderMarkdownActionCard(
-            threadId = resetThreadId,
-            markdown = "[Reset usage]($resetLink)",
+        compose.renderConversationCard(
+            content = { CodexResetCard(resetRequest) },
             invalidations = invalidations.map { ChatChanges(runModels = true) },
             fontScale = fontScale,
             includeOverlayHost = true,

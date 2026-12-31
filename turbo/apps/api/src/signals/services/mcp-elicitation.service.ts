@@ -1,6 +1,8 @@
 import { command } from "ccstate";
 import type { infer as zInfer } from "zod";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { v5 as uuidv5 } from "uuid";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   MCP_ELICITATION_MAX_INVOCATION_BYTES,
@@ -145,14 +147,22 @@ export const consumeMcpElicitation$ = command(
     } else {
       validatedAnswer = answer;
     }
-    const claimed = await db
-      .delete(mcpElicitations)
-      .where(
-        and(
-          ownedPendingElicitation(owner, requestId, binding.connectionId),
-          eq(mcpElicitations.encryptedInvocation, row.encryptedInvocation),
-        ),
-      );
+    const claimed = await db.delete(mcpElicitations).where(
+      and(
+        ownedPendingElicitation(owner, requestId, binding.connectionId),
+        eq(mcpElicitations.encryptedInvocation, row.encryptedInvocation),
+        // A legacy form has no action. Once issued, the invocation is bound
+        // to the exact member response, including declines and cancellations.
+        sql`NOT EXISTS (SELECT 1 FROM ${chatActionRequests} a
+            WHERE a.id=${uuidv5("mcp.elicitation", requestId)}::uuid AND (
+              a.org_id<>${owner.orgId} OR a.user_id<>${owner.userId}
+              OR a.chat_thread_id IS DISTINCT FROM ${owner.chatThreadId}::uuid
+              OR a.action_type<>'mcp.elicitation' OR a.schema_version<>1
+              OR a.outcome IS NULL OR a.expires_at<=statement_timestamp()
+              OR a.result->'answer' IS DISTINCT FROM ${JSON.stringify(validatedAnswer)}::jsonb
+            ))`,
+      ),
+    );
     signal.throwIfAborted();
     return claimed.rowCount
       ? { status: 200 as const, body: { invocation, answer: validatedAnswer } }

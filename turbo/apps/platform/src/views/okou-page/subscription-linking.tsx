@@ -35,6 +35,7 @@ import { AntigravitySignInDialog } from "./components/settings/antigravity-devic
 import { PersonalClaudeCodeDeviceAuthDialog } from "./components/settings/claude-code-device-auth-dialog.tsx";
 import { PersonalCodexDeviceAuthDialog } from "./components/settings/codex-device-auth-dialog.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
+import { AccountCodexResetDialog } from "./sidebar-subscriptions.tsx";
 
 /** True once the member is known to have no personal subscription. */
 export function useSubscriptionLinkingAvailable(): boolean {
@@ -325,15 +326,14 @@ export function useSubscriptionLinkingEntry() {
   };
 }
 
-// One owner per page shell prevents duplicate authorization dialogs when the
-// composer, the account menu and Settings > Models share the personal
-// subscription flow.
+// Me and the sidebar can be mounted together, so the shell owns the dialogs.
 export function PersonalSubscriptionDialogs() {
   return (
     <>
       <PersonalClaudeCodeDeviceAuthDialog />
       <PersonalCodexDeviceAuthDialog />
       <AntigravitySignInDialog />
+      <AccountCodexResetDialog />
     </>
   );
 }

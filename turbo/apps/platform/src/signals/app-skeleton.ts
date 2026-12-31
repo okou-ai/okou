@@ -10,6 +10,10 @@ import {
   startClientTelemetryMeasurement,
 } from "../lib/client-telemetry.ts";
 
+export const retryStartup$ = command(() => {
+  location.reload();
+});
+
 const contentReadyState$ = state<number | null>(null);
 export const appContentReady$ = computed((get) => {
   return get(contentReadyState$) === get(rootVersion$);

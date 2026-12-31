@@ -214,8 +214,8 @@ test("presentation-template-page-007 opening and closing the page skips the home
   click(await findAction("button", "All capabilities"));
   await findAction("button", "Presentation");
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([]);
-  click(await findAction("button", "Scheduled tasks"));
-  await screen.findByRole("region", { name: "Schedule a task" });
+  click(await findAction("button", "Start research"));
+  await findAction("button", "Compare competitor traffic");
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);
@@ -439,9 +439,6 @@ async function openImageWithPendingCatalog() {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageCategories]: true,
-    },
   });
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Image"));

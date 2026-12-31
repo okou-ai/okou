@@ -1,5 +1,5 @@
-import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
+import { panelSearchParams$, navigatePanel$ } from "../route.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { panelParams } from "./panel-location.ts";
 import { createArtifactFeedback } from "./chat-thread-feedback.ts";
 import { command, computed, state } from "ccstate";
@@ -66,15 +66,13 @@ export interface ToolPanel {
 export const openToolArtifact$ = command(({ get, set }, artifactId: string) => {
   const owner = get(toolPanel$);
   set(
-    updatePanelParams$,
+    navigatePanel$,
     panelParams({
       type: "artifact",
       artifactId,
       threadId: owner?.threadId || undefined,
       artifactSource:
-        !owner?.threadId && get(workspacePanelToggleEnabled$)
-          ? "panel"
-          : undefined,
+        !owner?.threadId && get(workspaceModeEnabled$) ? "panel" : undefined,
     }),
   );
 });

@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm";
 import {
   type ThreadNodeConnectRequest,
+  type ThreadNodeTransport,
   threadNodeBrowserConnectSchema,
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -22,7 +23,11 @@ import { now } from "../../lib/time";
 import type { NodeAssignment } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import {
+  type SandboxRelayState,
+  setResHeader$,
+  setSandboxRelayLog$,
+} from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -112,6 +117,26 @@ function matchesEndpoint(endpointId: string) {
   return sql`${runs.irohTransport} ->> 'endpointId' = ${endpointId}`;
 }
 
+function sandboxRelayFields(
+  transport: ThreadNodeTransport,
+  regions: Record<string, string>,
+): SandboxRelayState {
+  const index = transport.relayStatus?.connectedIndex;
+  if (index === undefined) {
+    return { relay_state: "unreported" };
+  }
+  if (index === null) {
+    return { relay_state: "none_connected" };
+  }
+  // The index refers to the verified request before URL deduplication.
+  // Only log a label from the authorized directory, never a reported host.
+  const url = transport.relayUrls[index];
+  const region = url && regions[new URL(url).host];
+  return typeof region === "string"
+    ? { relay_state: "connected", relay_region: region }
+    : { relay_state: "unmapped" };
+}
+
 function registration(operation: "register" | "state") {
   return command(async ({ get, set }, signal: AbortSignal) => {
     const dispatch = get(dispatch$);
@@ -157,6 +182,13 @@ function registration(operation: "register" | "state") {
     signal.throwIfAborted();
     if (!registered) {
       return missing;
+    }
+    if (operation === "state") {
+      set(
+        setSandboxRelayLog$,
+        dispatch.runId,
+        sandboxRelayFields(body.data.irohTransport, relay.relayRegions),
+      );
     }
     return {
       status: 200 as const,
@@ -300,12 +332,15 @@ export const connectThreadNode$ = command(
     }
     // Runs register just the signed identity. Until the first state update,
     // dialers use the authorized directory while the host comes online.
-    if (relayUrls.length === 0 && directAddrs.length === 0) {
-      const wake = await settle(
+    const relayWakeRequested =
+      relayUrls.length === 0 && directAddrs.length === 0;
+    if (relayWakeRequested) {
+      const { ok: published } = await settle(
         set(requestThreadNodeRelay$, channelName, signal),
         signal,
       );
-      if (!wake.ok) {
+      set(setSandboxRelayLog$, node.runId, { relay_wake_published: published });
+      if (!published) {
         return providerUnavailable("Node wake is temporarily unavailable");
       }
     }
@@ -346,7 +381,7 @@ export const connectThreadNode$ = command(
           nodeId: threadId,
           runId: node.runId,
           endpointId,
-          ...(browser ? { publicationEpoch: epoch } : {}),
+          ...(browser ? { publicationEpoch: epoch, relayWakeRequested } : {}),
           relayUrls: [...relay.relayUrls],
           relayToken: relay.relayToken,
           relayRegions: relay.relayRegions,

@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { requestChatAction } from "../../../lib/api/domains/chat-actions";
 import {
   connectorAccountTargetKey,
-  type ConnectorAccountTarget,
   type ConnectorAccountInspectionResult,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { Command, Option } from "commander";
@@ -15,12 +14,11 @@ import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import { getOkouChatThreadId } from "../../../lib/okou-env";
 import { listRunConnectorAccounts } from "../../../lib/api/domains/run-connector-accounts";
 import { isUuid } from "../../../lib/utils/uuid";
-import { getPlatformOrigin } from "../../../lib/platform-url";
 import { connectorAccountCliLabel } from "../account-label";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
-  finalizeActionUrl,
+  resolveActionCallback,
 } from "../action-url";
 import { printCallbackTurnInstruction } from "../../shared/action-link-instruction";
 import {
@@ -35,18 +33,6 @@ import {
 interface SwitchConnectorAccountRequestOptions {
   readonly connectionId: string;
   readonly callbackPrompt: string;
-}
-
-function addTargetSearchParams(
-  params: URLSearchParams,
-  target: ConnectorAccountTarget,
-): void {
-  params.set("kind", target.kind);
-  if (target.kind === "builtin") {
-    params.set("connectorSlug", target.connectorSlug);
-    return;
-  }
-  params.set("customConnectorId", target.customConnectorId);
 }
 
 function availableInspection(
@@ -167,20 +153,21 @@ Notes:
           connector.slug,
           connectionId,
         );
-        const origin = await getPlatformOrigin();
-        const path = `/connectors/accounts/${encodeURIComponent(connectionId)}/member-approval`;
-        const actionUrl = new URL(path, origin);
-        addTargetSearchParams(actionUrl.searchParams, target);
-        // A new approval must load fresh account status even if its callback repeats.
-        actionUrl.searchParams.set("requestId", randomUUID());
-        const url = finalizeActionUrl(actionUrl, options.callbackPrompt);
+        const callback = resolveActionCallback(options.callbackPrompt);
+        const url = await requestChatAction(
+          {
+            actionType: "connector.account",
+            arguments: { connectionId, target },
+          },
+          callback?.prompt,
+        );
         const label = connectorAccountCliLabel({
           ...inspection,
           connectionId: inspection.connectionId,
         });
 
         console.log(
-          `Allow ${label} for ${connector.label} across your Chats for 1 hour: [Review account access](${url})`,
+          `Allow ${label} for ${connector.label} across your Chats for the duration you choose: [Review account access](${url})`,
         );
         printCallbackTurnInstruction();
       },

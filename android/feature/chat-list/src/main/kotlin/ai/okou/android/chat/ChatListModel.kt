@@ -375,27 +375,37 @@ fun ChatListUiState.projectUnreadChatIds(
     unreadIds: Set<String> = unreadChatIds(),
 ): Set<String> {
     if (unreadIds.isEmpty()) return unreadIds
-    // While archiving, hide the summary until the Project stream supplies the cutoff.
-    val archivingId = projectList.archivingProjectId
-    if (archivingId == null && projects.none { it.lastArchivedAt != null }) return unreadIds
-    val cutoffs =
-        projects
-            .mapNotNull { project ->
-                project.lastArchivedAt?.let { project.id to chatTime(it) }
-            }
-            .toMap()
-    val unreadAt = displayUnreadAt.orEmpty()
-    return unreadIds.toMutableSet().apply {
-        for (thread in threads) {
-            if (thread.id !in this) continue
-            if (archivingId != null && thread.projectId == archivingId) {
-                remove(thread.id)
-                continue
-            }
-            val cutoff = cutoffs[thread.projectId] ?: continue
-            if (unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true) remove(thread.id)
+    val cutoffs = projectUnreadCutoffs()
+    if (projectList.archivingProjectId == null && cutoffs.isEmpty()) return unreadIds
+    val result = unreadIds.toMutableSet()
+    // Replay emits one row per ID. A retained unread also resolves a candidate.
+    var remaining = unreadIds.size
+    for (thread in threads) {
+        if (thread.id !in unreadIds) continue
+        if (!countsAsProjectUnread(thread, cutoffs)) result.remove(thread.id)
+        if (--remaining == 0) break
+    }
+    return result
+}
+
+private fun ChatListUiState.projectUnreadCutoffs(): Map<String, Long> {
+    if (projects.none { it.lastArchivedAt != null }) return emptyMap()
+    return buildMap {
+        for (project in projects) {
+            project.lastArchivedAt?.let { put(project.id, chatTime(it)) }
         }
     }
+}
+
+private fun ChatListUiState.countsAsProjectUnread(
+    thread: ConfirmedChat?,
+    cutoffs: Map<String, Long>,
+): Boolean {
+    val projectId = thread?.projectId ?: return true
+    // While archiving, hide the summary until the Project stream supplies the cutoff.
+    if (projectId == projectList.archivingProjectId) return false
+    val cutoff = cutoffs[projectId] ?: return true
+    return displayUnreadAt?.get(thread.id)?.let { chatTime(it) > cutoff } == true
 }
 
 /**
@@ -445,15 +455,19 @@ fun ChatListUiState.rowActions(
 fun ChatListUiState.canMarkAllRead(): Boolean {
     val unreadAt = indicators?.unreadAt ?: return false
     if (markingAllRead || unreadAt.isEmpty()) return false
-    val unread = projectUnreadChatIds()
+    val unread = unreadChatIds()
     if (unread.isEmpty()) return false
     val candidates = unreadAt.keys.filterTo(hashSetOf()) { it in unread }
     if (candidates.isEmpty()) return false
     val chats = findChatsByIds(threads, candidates)
+    val cutoffs = projectUnreadCutoffs()
     val archivedProjects = projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
     return candidates.any { id ->
         val chat = chats[id]
-        chat?.muted != true && chat?.hidden != true && chat?.projectId !in archivedProjects
+        chat?.muted != true &&
+            chat?.hidden != true &&
+            chat?.projectId !in archivedProjects &&
+            countsAsProjectUnread(chat, cutoffs)
     }
 }
 

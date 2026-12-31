@@ -29,13 +29,13 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
     private val authorizationId = "11111111-1111-4111-8111-111111111111"
     private val consentUrl =
         "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
-    private val consentMarkdown = "[Authorize Link Wallet]($consentUrl)"
+    private val consentRequest = ConversationHandoff.Consent(consentUrl, threadId, "a".repeat(43))
 
     @Test
     fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab(): Unit =
         ChatListApiFixture().use { fixture ->
             val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
-            render(fixture, "[Verify purchase]($url)")
+            render(fixture, request = ConversationHandoff.Hosted(url))
             compose.tapCardAction("Open in Link", fromDialog = true)
             assertCustomTabLaunched(url)
         }
@@ -43,7 +43,7 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
     @Test
     fun walletConsentCanOpenInLinkAfterStatusRetriesAreExhausted() =
         withWalletConsent({ httpStatusResponse(503, retryAfter = "0") }) { fixture, reads ->
-            render(fixture, consentMarkdown)
+            render(fixture, request = consentRequest)
             compose.waitForCardText("Couldn’t check authorization.")
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose.assertStatusColor("Couldn’t check authorization.", colors.onSurfaceVariant)
@@ -56,7 +56,7 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
     @Test
     fun walletConsentShowsConfirmedProviderFailureInErrorColor() =
         withWalletConsent({ statusJson("failed") }) { fixture, _ ->
-            render(fixture, consentMarkdown, dark = true)
+            render(fixture, request = consentRequest, dark = true)
             compose.waitForCardText("Authorization failed")
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
             compose.assertStatusColor("Authorization failed", colors.error)
@@ -94,7 +94,7 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
     fun historyReceiptReconcilesWalletConsentCardWithoutCompositionLocalReceipts() {
         val history = MutableStateFlow(ConversationUiState())
         withWalletConsent { fixture, _ ->
-            render(fixture, consentMarkdown, TestChatComposerService(), history = history)
+            render(fixture, request = consentRequest, history = history)
             compose.waitForCardText("Link Wallet connected")
             text("Continue").assertIsEnabled()
             onIdle { history.value = historyWithInput(threadId, authorizationId) }
@@ -168,7 +168,8 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
 
     private fun render(
         fixture: ChatListApiFixture,
-        markdown: String,
+        markdown: String = "",
+        request: ConversationHandoff? = null,
         composer: ChatComposerService = TestChatComposerService(),
         fontScale: Float = 1f,
         invalidations: Flow<ChatChanges> = emptyFlow(),
@@ -176,8 +177,15 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
         dark: Boolean = false,
         open: Boolean = true,
     ) {
-        compose.renderMarkdownActionCard(threadId, markdown, invalidations, fontScale, dark) { scope
-            ->
+        compose.renderConversationCard(
+            {
+                if (request != null) ConversationHandoffCard(request, androidx.compose.ui.Modifier)
+                else ActionCardMarkdown(markdown, ConversationActionContext(threadId))
+            },
+            invalidations,
+            fontScale,
+            dark,
+        ) { scope ->
             val apkFinancialCards =
                 ApkFinancialCards(
                     conversationHandoffs =

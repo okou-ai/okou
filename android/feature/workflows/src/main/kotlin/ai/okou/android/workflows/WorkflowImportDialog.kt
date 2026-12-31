@@ -8,6 +8,7 @@ import ai.okou.android.OkouFilterChip
 import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestProvider as Provider
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.workflowLabel
 import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +92,11 @@ internal fun WorkflowImportDialog(imports: WorkflowImports) {
                 )
             }
             if (state.imported.isNotEmpty()) {
-                Text(stringResource(R.string.workflow_imported))
+                Text(
+                    stringResource(
+                        workflowLabel(R.string.workflow_imported, R.string.skill_imported),
+                    ),
+                )
                 for (name in state.imported.values) Text(name)
             }
         }

@@ -126,4 +126,5 @@
     <string name="conversation_load_failed">Não foi possível carregar a conversa</string>
     <string name="conversation_load_failed_detail">Verifique sua conexão e tente novamente. Seu rascunho continua aqui.</string>
     <string name="conversation_share_chat">Compartilhar chat</string>
+    <string name="conversation_queue_skill_automation">Automação de skill</string>
 </resources>

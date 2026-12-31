@@ -101,9 +101,8 @@ internal fun ActionCardMarkdown(
         externalActions = externalActions,
     )
 
-internal fun ComposeContentTestRule.renderMarkdownActionCard(
-    threadId: String,
-    markdown: String,
+internal fun ComposeContentTestRule.renderConversationCard(
+    content: @Composable () -> Unit,
     invalidations: Flow<ChatChanges> = emptyFlow(),
     fontScale: Float? = null,
     dark: Boolean = false,
@@ -119,7 +118,7 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
             if (includeOverlayHost) ConversationCardOverlayHost(cards)
             if (showCard())
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    ActionCardMarkdown(markdown, ConversationActionContext(threadId))
+                    content()
                 }
         }
     }

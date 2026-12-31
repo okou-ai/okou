@@ -112,6 +112,8 @@ internal fun ViewModelStore.workspaceEntries(
             onUnavailable = history::forgetWarmedHistory,
         )
     }
+    // Block catalog and mention reads until the workspace resolves its switch and first snapshot.
+    owner.artifacts.prepareDirectory()
     val chatArtifacts =
         workspaceModel("chat-artifacts") {
             ArtifactCatalogModel(
@@ -155,6 +157,22 @@ internal fun ViewModelStore.workspaceEntries(
             readEnabled = { owner.featureSwitches().enabled.toSet() },
             authorized = authorized,
         )
+    }
+    artifacts.viewModelScope.launch {
+        observeArtifactDirectory(
+            owner.artifacts,
+            identity,
+            cache,
+            featureSwitches,
+            realtime.changes,
+            foreground,
+            authorized,
+            onFailure,
+        ) {
+            artifacts.directoryChanged()
+            chatArtifacts.directoryChanged()
+            search.directoryChanged()
+        }
     }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
@@ -232,6 +250,18 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (computers != null) {
+        computers.viewModelScope.launch {
+            observeSavedComputers(
+                computers,
+                identity,
+                cache,
+                featureSwitches,
+                authorized,
+                onFailure,
+            )
+        }
+    }
     return WorkspaceEntryModels(
         artifacts,
         chatArtifacts,

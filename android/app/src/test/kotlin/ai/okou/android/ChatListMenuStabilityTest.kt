@@ -5,6 +5,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatReadPhase as Phase
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
@@ -204,6 +205,29 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
 
 internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun reopeningOnAnotherChatUsesItsHeadingAndActions() {
+        val first = chat(MENU_CHAT_A, "Chat A")
+        val second = chat(MENU_CHAT_B, "Chat B", muted = true)
+        val actions = mutableListOf<Pair<String, ChatRowAction>>()
+        setChatListContent(
+            mutableStateOf(networkList(first, second)),
+            performRowAction = { id, action ->
+                actions += id to action
+                true
+            },
+        )
+        longClickChat(MENU_CHAT_A)
+        text("Mute chat").assertIsDisplayed().press(Key.Escape)
+        tag("workspace_popup").assertDoesNotExist()
+
+        longClickChat(MENU_CHAT_B)
+        tag("workspace_menu_heading").assertTextEquals("Chat B")
+        text("Unmute chat").assertDisplayedAndClick()
+        tag("workspace_popup").assertDoesNotExist()
+        assertEquals(listOf(MENU_CHAT_B to ChatRowAction.Unmute), actions)
+    }
 
     private fun assertClosesWithoutReopening(target: Node, hide: () -> Unit, restore: () -> Unit) {
         hide()

@@ -20,7 +20,6 @@ import {
   backLinkRef$,
   deleteMailDraft$,
 } from "../../signals/chat-page/mail-panel.ts";
-import { ProjectGitPanel } from "../projects/project-git.tsx";
 
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -469,25 +468,6 @@ function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
       closeSidebar$={thread.panel.close$}
       overlay={<BrowserPresence presence={presence} />}
     />
-  );
-}
-
-export function GitPanel({
-  projectId,
-  onClose,
-}: {
-  projectId: string;
-  onClose: () => void;
-}) {
-  return (
-    <Panel>
-      <ProjectGitPanel
-        projectId={projectId}
-        header={(title) => {
-          return <ThreadPanelHeader title={title} onClose={onClose} />;
-        }}
-      />
-    </Panel>
   );
 }
 

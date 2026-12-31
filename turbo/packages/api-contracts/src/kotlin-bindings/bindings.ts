@@ -1,3 +1,4 @@
+import { chatActionsContract } from "../contracts/chat-actions";
 import {
   array,
   boolean,
@@ -100,6 +101,8 @@ import {
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
+import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -704,6 +707,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserAuthorizationRequestsContract.apply,
   },
   ...connectorBindings,
+  {
+    domain: "artifacts",
+    name: "syncArtifacts",
+    response: "ArtifactSyncPage",
+    route: artifactSyncContract.read,
+  },
   {
     domain: "artifacts",
     name: "artifactCatalog",
@@ -1319,6 +1328,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "ComputerStreamRequest",
     response: "ComputerStreamGrant",
     route: nodeTunnelContract.authorizeStream,
+  },
+  {
+    name: "getChatAction",
+    response: "ChatActionView",
+    route: chatActionsContract.get,
+  },
+  {
+    name: "decideChatAction",
+    request: "ChatActionDecision",
+    response: "ChatActionView",
+    route: chatActionsContract.decide,
+    alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
+    name: "syncRemoteDevices",
+    domain: "remote-devices",
+    response: "RemoteDeviceSyncPage",
+    route: remoteDeviceSyncContract.read,
   },
   {
     name: "remoteDeviceDirectory",
@@ -2280,6 +2307,45 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "ChatActionView",
+    schema: chatActionsContract.get.responses[200],
+    direction: "output",
+    readSchema: chatActionsContract.get.responses[200]
+      .omit({ expiresAt: true })
+      .extend({
+        request: object({
+          actionType: string(),
+          arguments: object({
+            draftId: string().optional(),
+            batchId: string().optional(),
+          }).optional(),
+        }),
+        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
+          actions: array(
+            object({ id: string(), durations: array(string()).optional() }),
+          ),
+        }),
+      }),
+  },
+  {
+    name: "ChatActionFormContent",
+    schema:
+      chatActionsContract.decide.body.options[3].shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "ChatActionDecision",
+    schema: chatActionsContract.decide.body,
+    direction: "input",
+  },
+  {
+    name: "ChatActionHandoff",
+    schema: chatActionsContract.decide.responses[202],
+    direction: "output",
+  },
+  {
     domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
@@ -2395,6 +2461,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: artifactSummarySchema,
     direction: "output",
     reusableOutput: true,
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactSyncPage",
+    schema: artifactSyncContract.read.responses[200],
+    direction: "output",
   },
   {
     domain: "artifacts",
@@ -3352,6 +3424,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ComputerStreamGrant",
     domain: "remote-devices",
     schema: nodeTunnelContract.authorizeStream.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceSyncPage",
+    domain: "remote-devices",
+    schema: remoteDeviceSyncContract.read.responses[200],
     direction: "output",
   },
   {

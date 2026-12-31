@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../i18n/index.ts";
 import { managedByDesktop } from "../lib/desktop-chat.ts";
@@ -19,13 +19,9 @@ import {
 } from "./auth.ts";
 import { updateDocumentTitle$ } from "./document-title.ts";
 import { updatePage$ } from "./react-router.ts";
-import { AuthV1LoadError } from "../views/auth-v1/auth-v1-load-error.tsx";
-import { logger } from "./log.ts";
-import { settle } from "./utils.ts";
+import { AuthV1Pending } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { createAuthV1ClerkSignals } from "./auth-v1-clerk.ts";
 import { ROUTES } from "./route-paths.ts";
-
-const L = logger("AuthV1");
 
 function setupAuthV1Page(mode: AuthV1PageMode) {
   return command(async ({ get, set }, signal: AbortSignal) => {
@@ -60,25 +56,30 @@ function setupAuthV1Page(mode: AuthV1PageMode) {
       }
       // The SDK decorates cross-origin development returns with the current
       // browser token. Never send that credential to an unvalidated URL.
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const redirect = await settle(
-        clerk.redirectWithAuth(continuation.href),
-        signal,
+      const redirect = clerk.redirectWithAuth(continuation.href);
+      set(
+        updatePage$,
+        createElement(AuthV1Pending, {
+          request$: computed(() => {
+            return redirect;
+          }),
+        }),
       );
-      if (!redirect.ok) {
-        L.error("Clerk OAuth continuation failed", redirect.error);
-        set(updatePage$, createElement(AuthV1LoadError));
-      }
+      await redirect;
+      signal.throwIfAborted();
       return;
     }
-    // The optional hosted UI can fail before a form exists, so `settle` keeps
-    // cancellation propagating while this route offers a visible reload.
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const uiLoad = await settle(set(ensureClerkUiLoaded$, signal), signal);
-    if (!uiLoad.ok) {
-      set(updatePage$, createElement(AuthV1LoadError));
-      return;
-    }
+    const ui = set(ensureClerkUiLoaded$, signal);
+    set(
+      updatePage$,
+      createElement(AuthV1Pending, {
+        request$: computed(() => {
+          return ui;
+        }),
+      }),
+    );
+    await ui;
+    signal.throwIfAborted();
     const signals = createAuthV1ClerkSignals(clerk, signal);
     set(updatePage$, createElement(AuthV1Page, { mode, signals }));
   });

@@ -98,7 +98,8 @@ internal open class RemoteDeviceDirectoryFixture {
             return renameHandler(deviceId, displayName)
         }
 
-        override suspend fun deleteDevice(deviceId: String) {
+        override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+            beforeWrite()
             deleteCalls += deviceId
             deleteHandler(deviceId)
         }

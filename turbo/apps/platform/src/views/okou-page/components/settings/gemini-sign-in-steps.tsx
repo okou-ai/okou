@@ -159,7 +159,6 @@ function AddressActions({
 export function GeminiSignInSteps({
   browserUrl,
   accountHint,
-  notice,
   started,
   onStart,
   onAddressChange,
@@ -167,7 +166,6 @@ export function GeminiSignInSteps({
 }: AddressProps & {
   readonly browserUrl: string | undefined;
   readonly accountHint: string;
-  readonly notice: string;
   readonly started: boolean;
   readonly onStart: () => void;
 }) {
@@ -267,10 +265,6 @@ export function GeminiSignInSteps({
             </Button>
           )}
         </div>
-        <p className="flex items-start gap-2 border-t pt-3 leading-4">
-          <Info className="mt-0.5 size-3.5 shrink-0" />
-          {notice}
-        </p>
       </div>
     </DeviceAuthTerminal>
   );

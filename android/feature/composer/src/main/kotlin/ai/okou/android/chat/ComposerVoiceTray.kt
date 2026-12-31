@@ -47,13 +47,10 @@ sealed interface VoiceTray {
     data class Recording(
         val waveform: VoiceWaveform,
         val canSend: Boolean,
-        val canTranscribe: Boolean = true,
         val live: Boolean = true,
         val seconds: Int = 0,
         val limitSeconds: Int = MaxVoiceSeconds,
     ) : VoiceTray
-
-    data class Converting(val index: Int = 0, val count: Int = 0) : VoiceTray
 
     data object Sending : VoiceTray
 }
@@ -73,8 +70,7 @@ internal fun RecordingWaveform(waveform: VoiceWaveform, modifier: Modifier, live
 // Reserve the same layout for elapsed time and the final minute in every locale.
 @Composable
 private fun VoiceTray.Recording.needsTimerRow(width: Dp): Boolean {
-    val buttons = if (canSend && canTranscribe) 3 else 2
-    val room = width - (OkouControl.minimumTarget + OkouSpace.xs) * buttons
+    val room = width - (OkouControl.minimumTarget + OkouSpace.xs) * 2
     val maxWidth = with(LocalDensity.current) { room.roundToPx().coerceAtLeast(0) }
     val style = voiceTimerStyle()
     val clock = voiceClipTime(limitSeconds)
@@ -115,15 +111,13 @@ private fun VoiceTrayLayout(
 
 /**
  * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
- * where `+` was and the waveform fills the middle. If neither sending nor dictation is available,
- * the user can still keep the recording as a draft.
+ * where the add button was. When Send is unavailable the user can save a draft.
  */
 @Composable
 fun ComposerVoiceTray(
     tray: VoiceTray,
     onDiscard: () -> Unit,
     onSend: () -> Unit,
-    onText: () -> Unit,
     onSaveDraft: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -155,43 +149,32 @@ fun ComposerVoiceTray(
                     live = tray.live,
                 )
             }
-            if (tray.canSend || !tray.canTranscribe) {
-                WithButtonFocusOutline(
-                    okou.onPrimaryAction,
-                    rippleColor = okou.primaryActionRipple,
-                ) {
-                    FilledIconButton(
-                        onClick = if (tray.canSend) onSend else onSaveDraft,
-                        enabled = enabled,
-                        shape = CircleShape,
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                containerColor = okou.primaryAction,
-                                contentColor = okou.onPrimaryAction,
-                            ),
-                    ) {
-                        Icon(
-                            painterResource(
-                                if (tray.canSend) UiR.drawable.okou_ic_arrow_upward
-                                else UiR.drawable.okou_ic_speech_to_text,
-                            ),
-                            stringResource(
-                                if (tray.canSend) R.string.voice_send_recording
-                                else R.string.voice_save_draft,
-                            ),
-                            Modifier.size(OkouIconSize.toolbar),
-                        )
-                    }
-                }
-            }
-            if (tray.canTranscribe) {
-                ComposerBorderedButton(
-                    UiR.drawable.okou_ic_check,
-                    stringResource(R.string.voice_transcribe),
-                    onText,
-                    Modifier.testTag("finish-voice-input"),
+            WithButtonFocusOutline(
+                okou.onPrimaryAction,
+                rippleColor = okou.primaryActionRipple,
+            ) {
+                FilledIconButton(
+                    onClick = if (tray.canSend) onSend else onSaveDraft,
                     enabled = enabled,
-                )
+                    shape = CircleShape,
+                    colors =
+                        IconButtonDefaults.filledIconButtonColors(
+                            containerColor = okou.primaryAction,
+                            contentColor = okou.onPrimaryAction,
+                        ),
+                ) {
+                    Icon(
+                        painterResource(
+                            if (tray.canSend) UiR.drawable.okou_ic_arrow_upward
+                            else UiR.drawable.okou_ic_speech_to_text,
+                        ),
+                        stringResource(
+                            if (tray.canSend) R.string.voice_send_recording
+                            else R.string.voice_save_draft,
+                        ),
+                        Modifier.size(OkouIconSize.toolbar),
+                    )
+                }
             }
         } else {
             OkouCircularProgressIndicator(
@@ -200,12 +183,7 @@ fun ComposerVoiceTray(
                 strokeWidth = OkouSpace.two,
             )
             Text(
-                when {
-                    tray !is VoiceTray.Converting -> stringResource(R.string.voice_uploading)
-                    tray.count <= 1 -> stringResource(R.string.voice_converting)
-                    else ->
-                        stringResource(R.string.voice_converting_segment, tray.index, tray.count)
-                },
+                stringResource(R.string.voice_uploading),
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 color = okou.tokens.mutedForeground,
                 style = MaterialTheme.typography.bodyMedium,

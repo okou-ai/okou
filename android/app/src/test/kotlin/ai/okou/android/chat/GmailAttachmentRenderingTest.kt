@@ -31,9 +31,9 @@ class GmailAttachmentRenderingTest {
             .startsWithCard
 
     @Test
-    fun onlyCompletedAssistantRequestsPromoteAndLegacyPickerStillWorks() {
+    fun historicalAttachmentsStayInMarkdown() {
         for (link in listOf(url, "[Review]($url)", "[Review](https://app.okou.ai$url)")) {
-            assertTrue(link, renders(link))
+            assertFalse(link, renders(link))
             assertFalse(renders(link, enabled = false))
             assertFalse(renders(link, streaming = true))
             assertFalse(renders(link, id = null))
@@ -42,16 +42,16 @@ class GmailAttachmentRenderingTest {
         assertFalse(renders("https://wrong.invalid$url"))
         val fence = "```"
         assertFalse(renders("$fence\n$url\n$fence"))
-        assertTrue(renders("/chats/$thread#gmail-attachment", enabled = false))
-        assertTrue(renders("/chats/$thread#gmail-attachment"))
+        assertFalse(renders("/chats/$thread#gmail-attachment", enabled = false))
+        assertFalse(renders("/chats/$thread#gmail-attachment"))
     }
 
     @Test
-    fun onlyOneStandaloneTriggerInASavedAssistantOutputCanBeReviewed() {
+    fun historicalTriggersNeverBecomeCards() {
         val trigger = GmailTriggerFixture.url
         val link = "[Review Gmail trigger]($trigger)"
-        assertTrue(renders(trigger))
-        assertTrue(renders(link))
+        assertFalse(renders(trigger))
+        assertFalse(renders(link))
         assertTrue(conversationLink(trigger) is ConversationLink.Web)
         assertFalse(renders(link, enabled = false))
         assertFalse(renders(link, streaming = true))
@@ -89,15 +89,15 @@ class GmailAttachmentRenderingTest {
                     }
                 }
         }
-        assertTrue(hasGmailAction("Please review.\n\n$link"))
-        assertTrue(hasGmailAction("Please review.\n$link"))
-        assertTrue(hasGmailAction("Please review.\n$url"))
-        assertTrue(hasGmailAction("[Help](https://example.org)\n\n$link"))
-        assertTrue(hasGmailAction("> Example\n\n$link"))
-        assertTrue(hasGmailAction("Please review.\r\n\r\n$trigger"))
+        assertFalse(hasGmailAction("Please review.\n\n$link"))
+        assertFalse(hasGmailAction("Please review.\n$link"))
+        assertFalse(hasGmailAction("Please review.\n$url"))
+        assertFalse(hasGmailAction("[Help](https://example.org)\n\n$link"))
+        assertFalse(hasGmailAction("> Example\n\n$link"))
+        assertFalse(hasGmailAction("Please review.\r\n\r\n$trigger"))
         assertFalse(hasGmailAction(link, status = "run.completed"))
         assertFalse(hasGmailAction(link, seq = null))
-        assertTrue(hasGmailAction(url, seq = null))
+        assertFalse(hasGmailAction(url, seq = null))
         assertFalse(hasGmailAction(link, url))
         assertFalse(hasGmailAction(url, link))
         assertFalse(hasGmailAction(trigger, link))

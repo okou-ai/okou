@@ -1,3 +1,4 @@
+import { gmailAction$, completeGmailAction$ } from "../services/gmail-actions";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -48,6 +49,21 @@ const attachmentRequest$ = command(
     }
     // The same card on two devices must produce one input, even after a lost response.
     const inputEventId = gmailAttachmentInputId(threadId, sourceEventId);
+    const action = await set(gmailAction$, threadId, sourceEventId, signal);
+    signal.throwIfAborted();
+    if (action?.request.actionType === "gmail.attachment") {
+      return {
+        orgId,
+        userId,
+        threadId,
+        sourceEventId,
+        inputEventId,
+        linkMcpAccount: policy.reviewed,
+        card: { ...action.request.arguments, originalUrl: action.url },
+        submitted: action.row.outcome === "approved",
+        action: action.row,
+      };
+    }
     const [source] = await get(db$)
       .select({ content: canonicalChatEventContent(), accepted: receipt.id })
       .from(chatEvents)
@@ -178,6 +194,18 @@ const continueWithAttachments$ = command(
     );
     signal.throwIfAborted();
     const text = "Continue with these Gmail attachments for this run only.";
+    if (request.action) {
+      const ok = await set(
+        completeGmailAction$,
+        request.action,
+        inputEventId,
+        { version: 1, parts: [{ type: "text", text }, ...runAttachments] },
+        signal,
+      );
+      return ok
+        ? { status: 201 as const, body: { threadId } }
+        : conflict("Gmail approval changed");
+    }
     return set(
       sendNormalEvent$,
       {

@@ -1197,6 +1197,24 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${workflowDeletion}`,
   );
+  const remoteDeviceMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/remote-device-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${remoteDeviceMutation}`,
+  );
+  const artifactMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/artifact-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `
+--> statement-breakpoint
+${artifactMutation}`,
+  );
   const chatThreadDeletion = await fs.readFile(
     path.join(PACKAGE_DIR, "src/functions/delete-chat-thread-content.sql"),
     "utf-8",
@@ -1553,6 +1571,46 @@ const EXPECTED_PERMANENT_TRIGGERS: readonly PermanentTrigger[] = [];
 const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   {
     schemaName: "public",
+    functionName: "remote_device_directory_row",
+    identityArguments: "h computer_use_hosts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "609cad6b77c588b20ee74579517870cb",
+  },
+  {
+    schemaName: "public",
+    functionName: "remote_device_mutation",
+    identityArguments: "h computer_use_hosts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "e1f14fcbbcc87ee26df5685e87c0692b",
+  },
+  {
+    schemaName: "public",
+    functionName: "artifact_mutation",
+    identityArguments: "a artifacts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "da3b2976ba1fb5407c5a4375be394400",
+  },
+  {
+    schemaName: "public",
+    functionName: "artifact_directory_row",
+    identityArguments: "a artifacts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "6e43b1bd249e25bad4d7c6d3968885d5",
+  },
+  {
+    schemaName: "public",
     functionName: "append_audit_event",
     identityArguments: "event jsonb",
     kind: "f",
@@ -1610,7 +1668,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "0e33c7b6ac7a931796e2cd486a4f1e4d",
+    bodyHash: "41959f4c525c442437cdb10c3aa805fa",
   },
   {
     schemaName: "public",

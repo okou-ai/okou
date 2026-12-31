@@ -62,6 +62,7 @@ LS_TREE_PATHS = (
     ".github/scripts/artifacts",
     ".github/scripts/download-verified.sh",
     ".github/scripts/r2_cache_core.py",
+    ".github/scripts/runner/runner-binary-build/stabilize-ci-versions.py",
     ".github/scripts/report-sccache-stats.sh",
     ".github/scripts/checks/changed-base-ref.sh",
     ".github/scripts/checks/android_launcher.py",

@@ -1,3 +1,4 @@
+import { cronChatActionReceiptsRoutes } from "./routes/cron-chat-action-receipts";
 import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
@@ -54,6 +55,7 @@ import { desktopShellAuthorizationRoutes } from "./routes/desktop-shell-authoriz
 import { connectorAccountRoutes } from "./routes/connector-accounts";
 import { chatConnectorAccessRoutes } from "./routes/chat-connector-access";
 import { runConnectorAccountRoutes } from "./routes/run-connector-accounts";
+import { chatActionsRoutes } from "./routes/chat-actions";
 import { remoteDevicesRoutes } from "./routes/remote-devices";
 import { workspacesRoutes } from "./routes/workspaces";
 import { connectorPermissionsRoutes } from "./routes/connector-permissions";
@@ -322,6 +324,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronExecuteWorkflowAutomationsRoutes,
   ...cronProactiveRoutes,
   ...cronMonitorChatEventQueueRoutes,
+  ...cronChatActionReceiptsRoutes,
   ...cronRenewGmailWatchesRoutes,
   ...cronRenewGoogleFormsWatchesRoutes,
   ...cronRenewGoogleCalendarWatchesRoutes,
@@ -378,6 +381,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatConnectorAccessRoutes,
   ...runConnectorAccountRoutes,
   ...remoteDevicesRoutes,
+  ...chatActionsRoutes,
   ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,

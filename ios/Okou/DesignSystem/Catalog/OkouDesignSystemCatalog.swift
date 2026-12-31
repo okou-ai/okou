@@ -160,7 +160,8 @@
       case .content:
         "Markdown, transcript cards, approval sheets, media tiles and results in a chat."
       case .identity: "Okou and its moods, people, workspaces and partner logos."
-      case .chat: "The chat header, composer, suggestions, dictation, Add to chat and the greeting."
+      case .chat:
+        "The chat header, composer, suggestions, voice recording, Add to chat and the greeting."
       case .chatCards:
         "All chat approval, action and artifact cards with their native detail sheets."
       case .sidebar: "Workspace switcher, chats, and the bottom bar."

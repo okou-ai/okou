@@ -6,7 +6,9 @@ import ai.okou.android.testConfirmedChat
 import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okio.ByteString.Companion.encodeUtf8
 
 const val OptionsTestId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -92,11 +94,19 @@ fun elicitationFixtureLink(
     fields: String = "",
     required: String = "",
     thread: String = CHAT_PERSONAL,
-): String {
-    val payload =
-        """{"v":1,"source":"Example tool","title":"Review  request","message":"確認してください 🔎","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
-    return elicitationLink(payload, thread)
-}
+): String = elicitationLink(ordinaryFormPayload(fields, required), thread)
+
+fun ordinaryFormPayload(fields: String, required: String) =
+    """{"v":1,"source":"Example tool","title":"Review  request","message":"確認してください 🔎","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
+
+/** Build the model input without promoting a historical approval URL in a transcript. */
+fun elicitationModelRequest(payload: String, thread: String = CHAT_PERSONAL) =
+    ElicitationActionRequest(
+        ElicitationTestId,
+        thread,
+        parseElicitationPayload(Json.parseToJsonElement(payload).jsonObject),
+        payload.encodeUtf8().base64Url().trimEnd('='),
+    )
 
 fun elicitationLink(payload: String, thread: String = CHAT_PERSONAL) =
     "/elicitation/$ElicitationTestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"

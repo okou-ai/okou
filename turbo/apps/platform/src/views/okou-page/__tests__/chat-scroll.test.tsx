@@ -1,4 +1,5 @@
-import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { reviewId, reviewView } from "./chat-action-fixture.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
@@ -496,20 +497,39 @@ test("A tall transcript fills its visible history and remains pinned when a new 
 });
 
 test("A Gmail card is still actionable when the original lookup finishes after scrolling back", async () => {
-  const url = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice.pdf`;
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    webFilesContract.gmailAttachmentAccess,
-    async ({ respond }) => {
-      if (started.settled()) {
-        return respond(200, { kind: "submitted" });
-      }
-      started.resolve();
-      await release.promise;
-      return respond(200, { kind: "ready" });
+  const url = "/actions/" + reviewId;
+  const action = reviewView(
+    {
+      actionType: "gmail.attachment",
+      arguments: {
+        connectionId: "0bc97d7a-816c-4aab-995b-d3f4894f32b0",
+        messageId: "19a0b123abcde456",
+        sender: "billing@example.com",
+        filenames: ["invoice.pdf"],
+      },
+    },
+    reviewId,
+    {
+      threadId: RUN_THREAD_ID,
+      dialog: {
+        title: "Review attachments",
+        description: "invoice.pdf",
+        details: [],
+        reviewRequired: true,
+        actions: [],
+      },
     },
   );
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let reads = 0;
+  context.mocks.api(chatActionsContract.get, async ({ params, respond }) => {
+    expect(params.actionId).toBe(reviewId);
+    reads++;
+    started.resolve();
+    await release.promise;
+    return respond(200, action);
+  });
   const events = pagedTurns(28, {
     turn: 28,
     markdown: `[Review attachments](${url})`,
@@ -518,23 +538,24 @@ test("A Gmail card is still actionable when the original lookup finishes after s
     [FeatureSwitchKey.GoogleOAuthRemediation]: true,
   });
   const transcript = within(pane);
-  await transcript.findByText("invoice.pdf");
+  await transcript.findByText("Review attachments");
   await expectTail(pane);
   await started.promise;
   try {
     jumpToHistoryOffset(pane, 0);
     await transcript.findByText("Locator question 1");
-    expect(transcript.queryByText("invoice.pdf")).toBeNull();
+    expect(transcript.queryByText("Review attachments")).toBeNull();
     jumpToHistoryOffset(pane, pane.scrollHeight - pane.clientHeight);
-    await transcript.findByText("invoice.pdf");
+    await transcript.findByText("Review attachments");
   } finally {
     release.resolve();
   }
-  const approve = await findFastControl("button", "Allow once and continue");
-  await waitFor(() => {
-    expect(approve).toBeEnabled();
-  });
-  expect(transcript.queryByText("Files submitted for one run.")).toBeNull();
+  await transcript.findByText("invoice.pdf");
+  await expect(findFastControl("link", "Review")).resolves.toHaveAttribute(
+    "href",
+    url,
+  );
+  expect(reads).toBe(1);
 });
 
 test("Jumping through resized history discards page heights measured at the previous width", async () => {

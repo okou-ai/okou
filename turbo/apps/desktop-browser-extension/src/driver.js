@@ -132,6 +132,25 @@ function field({
 
 function hitTest(x, y) {
   const hit = this.ownerDocument.elementFromPoint(x, y);
+  // Styled radios can draw the circle behind a transparent native input.
+  // Recheck the hit and the associated label after any pending blur.
+  if (Number(getComputedStyle(this).opacity) === 0) {
+    const labeledRadio =
+      hit === this &&
+      this.matches("input[type=radio]") &&
+      Array.from(this.labels).some((label) => {
+        const { width, height } = label.getBoundingClientRect();
+        return (
+          width > 0 &&
+          height > 0 &&
+          label.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        );
+      });
+    if (!labeledRadio) return { reason: "not actionable" };
+  }
   const blocked =
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
@@ -910,6 +929,16 @@ export function controller(
         if (!outcome?.dispatched && !outcome?.native) break;
         if (outcome.native) {
           await nativeClick(send, clickId, p, ticket);
+          // Only a confirmed press can account for page-directed focus. A
+          // navigation may already have discarded this isolated document.
+          if (outcome.trackFocus && !interrupted && version === documentVersion)
+            await call(
+              target.objectId,
+              function (id) {
+                globalThis.okouActivity?.finishClick(id);
+              },
+              [clickId],
+            ).catch(() => null);
           if (ticket?.node && ticket === chooser)
             ticket.input = await chosenInput(send, ticket.node, context);
         }

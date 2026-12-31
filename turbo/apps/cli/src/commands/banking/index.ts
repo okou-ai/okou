@@ -1,3 +1,4 @@
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import chalk from "chalk";
 
@@ -10,10 +11,9 @@ import { getOkouChatThreadId } from "../../lib/okou-env";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
-  finalizeActionUrl,
+  resolveActionCallback,
 } from "../connector/action-url";
 import { printCallbackTurnInstruction } from "../shared/action-link-instruction";
-import { getPlatformOrigin } from "../../lib/platform-url";
 
 interface JsonOption {
   readonly json?: boolean;
@@ -104,11 +104,11 @@ const accessRequestCommand = new Command()
         throw new Error("--reason cannot exceed 500 characters");
       }
 
-      const origin = await getPlatformOrigin();
-      const actionUrl = new URL("/banking/access", origin);
-      actionUrl.searchParams.set("reason", reason);
-      const url = finalizeActionUrl(actionUrl, options.callbackPrompt);
-
+      const callback = resolveActionCallback(options.callbackPrompt);
+      const url = await requestChatAction(
+        { actionType: "bank.access", arguments: { reason } },
+        callback?.prompt,
+      );
       console.log("Banking access requires user approval:");
       console.log(url);
       printCallbackTurnInstruction();

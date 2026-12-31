@@ -60,7 +60,6 @@ import type {
   MailResult,
 } from "../../signals/chat-page/thread-mail.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { smoothMailDraftExpansion$ } from "../../signals/external/feature-switch.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -406,10 +405,9 @@ function useBatchExpansion(
   discarded: boolean,
 ) {
   const expanded = useGet(signals.expanded$).has(row.mailDraftId) && !discarded;
-  const preload = useGet(smoothMailDraftExpansion$) && expanded;
   // Base UI measures on mount, before even a cached Promise can resolve in the panel.
   const detail = useLastLoadable<MailDraft | null | undefined>(
-    preload ? row.signals.draft$ : idleBatchDetail$,
+    expanded ? row.signals.draft$ : idleBatchDetail$,
   );
   let initialDetail: Loadable<MailDraft | null> | undefined;
   if (detail.state === "hasError") {
@@ -420,7 +418,7 @@ function useBatchExpansion(
   return {
     expanded,
     initialDetail,
-    loading: preload && !initialDetail,
+    loading: expanded && !initialDetail,
   };
 }
 

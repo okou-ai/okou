@@ -114,6 +114,9 @@ interface WorkspaceSession :
     val workflowService: WorkflowService?
         get() = null
 
+    val approvals: ai.okou.android.chat.ApprovalService?
+        get() = null
+
     val remoteDevices: RemoteDeviceActionService?
         get() = null
 
@@ -270,6 +273,7 @@ private constructor(
     override val gmailTriggers = ai.okou.android.chat.GmailTriggerService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
+    override val approvals = ai.okou.android.chat.ApprovalService(transport, api::reverify)
     override val remoteDevices: RemoteDeviceActionService =
         CanonicalRemoteDeviceActionService(transport, api::reverify)
     private val remoteDeviceWorkspaceResources =

@@ -1,12 +1,7 @@
-import { command, computed, state } from "ccstate";
+import { command, computed } from "ccstate";
 import { matchShortcut } from "@okouai/ui";
-import {
-  hideKeyboardShortcutHints$,
-  keyboardShortcutHintsVisible$,
-} from "../keyboard-shortcut-hints.ts";
-import { onDomEventFn } from "../utils.ts";
-
-const standaloneDisplayMode$ = state(false);
+import { keyboardShortcutHintsVisible$ } from "../keyboard-shortcut-hints.ts";
+import { standaloneDisplayMode$ } from "./shortcut-display-mode.ts";
 
 export const threadNumberShortcutModifier$ = computed(() => {
   // Safari's macOS web apps consume Command+1-9 before dispatching DOM events.
@@ -26,28 +21,6 @@ export const threadNumberShortcutHintsVisible$ = computed((get) => {
     get(threadNumberShortcutsEnabled$) && get(keyboardShortcutHintsVisible$)
   );
 });
-
-export const setupThreadNumberShortcuts$ = command(
-  ({ set }, signal: AbortSignal) => {
-    const displayModes = [
-      window.matchMedia("(display-mode: standalone)"),
-      window.matchMedia("(display-mode: window-controls-overlay)"),
-    ];
-    const updateDisplayMode = onDomEventFn(() => {
-      set(
-        standaloneDisplayMode$,
-        displayModes.some((mode) => {
-          return mode.matches;
-        }),
-      );
-      set(hideKeyboardShortcutHints$);
-    });
-    updateDisplayMode(undefined);
-    for (const mode of displayModes) {
-      mode.addEventListener("change", updateDisplayMode, { signal });
-    }
-  },
-);
 
 export const threadNumberShortcutIndex$ = command(
   ({ get }, event: KeyboardEvent): number | undefined => {

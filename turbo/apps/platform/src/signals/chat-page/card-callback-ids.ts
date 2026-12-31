@@ -1,7 +1,5 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import type { ChatActionContext } from "./chat-action-context.ts";
-import type { ChatActionCallbackIds } from "./action-callback.ts";
 
 // Java UUID.nameUUIDFromBytes, for compatibility with existing Android
 // receipts only. These IDs never authorize a grant or establish ownership.
@@ -35,29 +33,4 @@ export function optionsRequestId(
       json.trim(),
     ].join("\u0000"),
   );
-}
-
-export function cardCallbackIds(
-  context: ChatActionContext | undefined,
-  originalUrl: string,
-  kind: "banking" | "connector",
-): ChatActionCallbackIds | undefined {
-  if (!context?.eventId) {
-    return undefined;
-  }
-  // An assistant event has one text block. ConversationMessageRow names
-  // it <eventId>/0. Keep the original link, including query encoding.
-  const key = [
-    context.threadId.toLowerCase(),
-    context.eventId + "/0",
-    originalUrl,
-  ].join("\u0000");
-  if (kind === "banking") {
-    return {
-      clientEventId: nameUuid("banking-access:client\u0000" + key),
-      chatThreadSortEventId: nameUuid("banking-access:sort\u0000" + key),
-    };
-  }
-  const id = nameUuid("connector-conversation\u0000" + key);
-  return { clientEventId: id, chatThreadSortEventId: id };
 }

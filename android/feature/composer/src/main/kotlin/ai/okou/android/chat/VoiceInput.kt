@@ -1,7 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.feature.composer.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,16 +12,14 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class VoiceMode {
     Message,
     Draft,
-    Dictation,
 }
 
 // The pending first input and its accepted thread share the same mounted editor.
@@ -49,12 +45,8 @@ internal class VoiceCapture(
     val holding: Boolean,
     val mode: VoiceMode,
     val limitSeconds: Int,
-    private val voiceOnly: () -> Boolean = { false },
 ) {
-    val canTranscribe
-        get() = !voiceOnly()
-
-    val recorder = VoiceRecorder(limitSeconds, dictationOnly = mode == VoiceMode.Dictation)
+    val recorder = VoiceRecorder(limitSeconds)
     var seconds by mutableIntStateOf(0)
     val waveform = VoiceWaveform()
 
@@ -67,13 +59,7 @@ internal class VoiceCapture(
         private set
 
     fun releaseAction(hit: VoiceAction): VoiceAction =
-        when {
-            mode == VoiceMode.Dictation ->
-                if (canTranscribe) VoiceAction.Text else VoiceAction.Draft
-            hit == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
-            hit == VoiceAction.Send && mode == VoiceMode.Draft -> VoiceAction.Draft
-            else -> hit
-        }
+        if (mode == VoiceMode.Draft) VoiceAction.Draft else hit
 
     var upload: VoiceOpusUpload? = null
 
@@ -108,9 +94,10 @@ private data class VoiceEditorSnapshot(
 
 /** What a recording joins. It is sent with the draft it was started from, or stays a draft. */
 private data class VoiceDraftContent(
-    val text: String,
-    val mentions: List<ComposerInlineMention>,
+    val inlineContent: ComposerInlineContent,
     val feedback: List<ComposerFeedbackBlock>,
+    val textGaps: List<ComposerTextGap>,
+    val visualization: VisualizationSelection?,
     val attachments: List<String>,
 )
 
@@ -122,32 +109,13 @@ internal class VoiceInput(
     private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
     private val activeEditor: () -> ComposerTextController = { editor },
-    private val voiceOnly: () -> Boolean = { false },
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
     private val target
         get() = editor.target
 
-    val canTranscribe
-        get() = !voiceOnly()
-
-    private val dictationOnly = target.suggestionId != null
-    // Voice-only mode still permits audio uploads. Only dictation needs the live switch.
-    private val transcriptionService =
-        (service as? CanonicalVoiceService)?.withReadGate {
-            model.isVoiceAuthorized() && canTranscribe
-        } ?: service
     var capture by mutableStateOf<VoiceCapture?>(null)
-        private set
-
-    var conversion by mutableStateOf<VoiceTray.Converting?>(null)
-        private set
-
-    val converting
-        get() = conversion != null
-
-    var insertions by mutableIntStateOf(0)
         private set
 
     var sending by mutableStateOf(false)
@@ -156,7 +124,7 @@ internal class VoiceInput(
     var error by mutableIntStateOf(0)
     var savedAtLimit by mutableStateOf<String?>(null)
     val busy
-        get() = capture != null || converting || sending
+        get() = capture != null || sending
 
     private var pending: Job? = null
 
@@ -187,17 +155,14 @@ internal class VoiceInput(
     }
 
     fun start(holding: Boolean, sendAvailable: Boolean = true) {
-        if (dictationOnly && !canTranscribe) return
         if (busy || !activeEditor().editingEnabled || playback?.isRecording == true) return
         val input = snapshot()
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey) return
         val entry = current.entry(target)
         val content = current.draftContent()
-        if ((dictationOnly || target.fork != null) && entry.pending != null) return
-        val limit =
-            if (dictationOnly) MaxVoiceSeconds
-            else current.attachments(target).voiceCaptureSeconds()
+        if (target.fork != null && entry.pending != null) return
+        val limit = current.attachments(target).voiceCaptureSeconds()
         savedAtLimit = null
         if (limit == 0) {
             error = R.string.voice_limit
@@ -207,11 +172,10 @@ internal class VoiceInput(
         // Neither a receipt nor a chat list refresh may arm Send during a hold.
         val mode =
             when {
-                dictationOnly -> VoiceMode.Dictation
                 sendAvailable && current.canStartSend(target, entry) -> VoiceMode.Message
                 else -> VoiceMode.Draft
             }
-        val session = VoiceCapture(holding, mode, limit, voiceOnly)
+        val session = VoiceCapture(holding, mode, limit)
         capture = session
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val draft = model.draftInput(draftKey, target.key)
@@ -219,7 +183,7 @@ internal class VoiceInput(
             var result: VoiceResult? = null
             try {
                 file = model.newVoiceFile()
-                if (!dictationOnly && service is CanonicalVoiceService) {
+                if (service is CanonicalVoiceService) {
                     session.upload = VoiceOpusUpload(model.viewModelScope, service::patchVoice)
                 }
                 result = captureAudio(session, file)
@@ -233,21 +197,10 @@ internal class VoiceInput(
                         session.interrupted ||
                             draft.editorTarget(model.uiState.value, target) == null ->
                             VoiceAction.Draft
-                        result.action == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
                         result.action == VoiceAction.Send && mode != VoiceMode.Message ->
                             VoiceAction.Draft
                         else -> result.action
                     }
-                if (action == VoiceAction.Text) {
-                    session.upload?.discard()
-                    if (session.holding) editor.editor.keyboardRequested = true
-                    dictate(input, draft, result, null)
-                    return@launch
-                }
-                if (dictationOnly) {
-                    if (result.end == VoiceEnd.Interrupted) error = R.string.voice_record_failed
-                    return@launch
-                }
                 val key = save(draft, result, session.upload) ?: return@launch
                 if (session.interrupted) return@launch
                 when (result.end) {
@@ -289,39 +242,34 @@ internal class VoiceInput(
         recording: VoiceResult,
         upload: VoiceOpusUpload? = null,
     ): String? {
-        if (dictationOnly) return null
         val key = model.addVoice(draft, recording, upload)
         if (key == null) error = R.string.voice_record_failed
         return key
     }
 
-    private fun ComposerState.draftContent() =
-        VoiceDraftContent(
-            entry(target).text,
-            mentions(target),
-            draft(target)?.feedbackBlocks.orEmpty(),
-            attachments(target).map { it.key },
+    private fun ComposerState.draftContent(): VoiceDraftContent {
+        val draft = draft(target)
+        return VoiceDraftContent(
+            inlineContent(target),
+            draft?.feedbackBlocks.orEmpty(),
+            draft?.textGaps.orEmpty(),
+            visualization(target),
+            draft?.attachments.orEmpty().map { it.key },
         )
+    }
 
     private fun sendAfterUpload(
         key: String,
         input: VoiceEditorSnapshot,
         content: VoiceDraftContent,
     ) {
-        // A single emission can contain both upload completion and a newer draft. Check
-        // the same invariants while waiting and again before handing off to the composer.
-        fun ComposerState.pendingClip(): DraftChatAttachment? {
-            if (
-                draftKey(target) != draftKey ||
-                    (input.destination != null &&
-                        entry(target).destinationFor(target) != input.destination) ||
-                    draftContent() != content.copy(attachments = content.attachments + key)
-            )
-                return null
-            val attachments = attachments(target)
-            if (attachments.any { it.failure != null }) return null
-            return attachments.last()
-        }
+        val expected = content.copy(attachments = content.attachments + key)
+        fun ComposerState.matchesDraft(): Boolean =
+            draftKey(target) == draftKey &&
+                (input.destination == null ||
+                    entry(target).destinationFor(target) == input.destination) &&
+                draftContent() == expected &&
+                attachments(target).none { it.failure != null }
         fun unchanged(): Boolean =
             snapshot()?.let { it.copy(edit = it.edit.copy(selection = input.edit.selection)) } ==
                 input
@@ -329,126 +277,20 @@ internal class VoiceInput(
         pending =
             model.viewModelScope.launch {
                 try {
+                    // Uploads can finish in any order. A changed draft or failure ends this send.
                     val state =
-                        model.uiState.first { state ->
-                            val clip = state.pendingClip()
-                            clip == null || clip.reference != null
-                        }
+                        model.uiState
+                            .takeWhile { it.matchesDraft() }
+                            .firstOrNull { state ->
+                                state.attachments(target).all { it.reference != null }
+                            } ?: return@launch
                     sending = false
-                    if (
-                        state.pendingClip()?.reference != null &&
-                            unchanged() &&
-                            state.canSend(target)
-                    ) {
+                    if (unchanged() && state.canSend(target)) {
                         val _ = send()
                     }
                 } finally {
                     sending = false
                 }
             }
-    }
-
-    fun convert(clip: DraftChatAttachment) {
-        if (!canTranscribe) return
-        if (busy || !activeEditor().editingEnabled || playback?.isRecording == true) return
-        val input = snapshot()
-        model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            model.draftInput(draftKey, target.key).use { draft ->
-                dictate(input, draft, null, clip)
-            }
-        }
-    }
-
-    private val textChangedError
-        get() = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
-
-    private suspend fun dictate(
-        input: VoiceEditorSnapshot?,
-        draft: DraftInput,
-        recording: VoiceResult?,
-        clip: DraftChatAttachment?,
-    ) {
-        if (!model.isVoiceAuthorized()) return
-        playback?.stopPlayback()
-        error = 0
-        savedAtLimit = null
-        conversion = VoiceTray.Converting()
-        pending = currentCoroutineContext().job
-        var settled = false
-        try {
-            if (input == null) {
-                error = textChangedError
-                return
-            }
-            if (!canTranscribe) return
-            val range = input.edit.selection
-            val transcript =
-                transcriptionService.dictate(
-                    recording?.file
-                        ?: clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
-                    clip?.reference?.id,
-                    input.edit.content.text,
-                    range.min,
-                    range.max,
-                ) { index, count ->
-                    conversion = VoiceTray.Converting(index, count)
-                }
-            if (!model.isVoiceAuthorized()) {
-                settled = true
-                return
-            }
-            if (!canTranscribe) return
-            if (transcript.isNullOrBlank()) {
-                error =
-                    if (dictationOnly) R.string.dictation_no_speech else R.string.voice_no_speech
-                return
-            }
-            val current = model.uiState.value
-            val destination = draft.editorTarget(current, target)
-            val currentEditor = activeEditor()
-            if (
-                !currentEditor.editingEnabled ||
-                    destination == null ||
-                    snapshot(destination, currentEditor) != input ||
-                    (clip != null && current.attachments(destination).none { it.key == clip.key })
-            ) {
-                error = textChangedError
-                return
-            }
-            currentEditor.applyEdit(input.edit.replaceSelection(transcript), destination)
-            if (clip != null) model.removeAttachment(clip.key, destination.key)
-            insertions++
-            settled = true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            if (!model.isVoiceAuthorized()) {
-                settled = true
-                return
-            }
-            if (failure.isWorkspaceSessionFailure()) {
-                if (recording != null) {
-                    save(draft, recording)
-                    settled = true
-                }
-                model.reportVoiceFailure(failure)
-            } else {
-                error =
-                    if (
-                        failure is VoiceQuotaExceeded ||
-                            failure is ApiFailure.Http &&
-                                (failure.status == 402 || failure.status == 429)
-                    )
-                        if (dictationOnly) R.string.dictation_quota else R.string.voice_quota
-                    else if (dictationOnly) R.string.dictation_failed
-                    else R.string.voice_dictation_failed
-            }
-        } finally {
-            if (!settled && recording != null && model.isVoiceAuthorized()) {
-                save(draft, recording)
-            }
-            pending = null
-            conversion = null
-        }
     }
 }

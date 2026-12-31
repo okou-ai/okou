@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
@@ -740,6 +742,75 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       planType: "pro",
       subscriptionUsage: { fiveHour: { usedPercent: 45 } },
     });
+  });
+
+  it("binds a chat reset to one provider receipt across concurrent decisions", async () => {
+    const run = await startWorkspaceRun(randomUUID());
+    await heartbeat(run);
+    await publishUsage(run.execution.firewallToken, {
+      accountId: run.id,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now(), fiveHourUsed: 100 }),
+    });
+    let consumed = 0;
+    server.use(
+      http.post(DIRECT_CONSUME_URL, () => {
+        consumed++;
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(run.actor.userId, run.actor.orgId, "org:admin");
+    const actions = setupApp({ context, routes: chatActionsRoutes })(
+      chatActionsContract,
+    );
+    const created = await accept(
+      actions.create({
+        headers: userHeaders,
+        body: {
+          schemaVersion: 1,
+          request: {
+            actionType: "subscription.reset",
+            arguments: { accountId: run.id },
+          },
+        },
+      }),
+      [201],
+    );
+    const params = { actionId: created.body.actionId };
+    const read = await accept(
+      actions.get({ headers: userHeaders, params }),
+      [200],
+    );
+    expect(read.body.dialog.reviewRequired).toBeTruthy();
+    expect(read.body.dialog.details).toStrictEqual(
+      expect.arrayContaining([
+        memberEmail,
+        "Remaining resets: 2",
+        "5h remaining: 0%",
+        "Weekly remaining: 70%",
+      ]),
+    );
+    expect(read.body.dialog.details.join(" ")).not.toContain(run.id);
+    expect(consumed).toBe(0);
+    const decide = () => {
+      return accept(
+        actions.decide({
+          headers: userHeaders,
+          params,
+          body: { choice: "approve" },
+        }),
+        [200, 409],
+      );
+    };
+    await Promise.all([decide(), decide()]);
+    expect((await decide()).body).toMatchObject({
+      status: "completed",
+      continued: false,
+      dialog: { title: "Codex usage reset", actions: [] },
+    });
+    expect(consumed).toBe(1);
   });
 
   it("isolates grants, reports, cooldowns and resets between members of one workspace", async () => {

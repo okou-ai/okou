@@ -265,10 +265,9 @@ def build_screen(app, arch):
 ELECTRON_VERSION = "45.8.2"
 ELECTRON_ARCHIVE = f"electron-v{ELECTRON_VERSION}-darwin-arm64.zip"
 ELECTRON_SHA256 = "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e"
-CHAT_APP = "Contents/Helpers/Okou Chat.app"
 
 
-def stage_chat(app, identifier, version):
+def unpack_electron(directory):
     cache = ROOT / ".cache"
     cache.mkdir(exist_ok=True)
     archive = cache / ELECTRON_ARCHIVE
@@ -283,37 +282,53 @@ def stage_chat(app, identifier, version):
             verify_sha256(download, ELECTRON_SHA256)
             download.replace(archive)
     verify_sha256(archive, ELECTRON_SHA256)
-    chat = app / CHAT_APP
-    with tempfile.TemporaryDirectory(dir=cache) as tmp:
-        run("ditto", "-x", "-k", archive, tmp)
-        run("ditto", Path(tmp) / "Electron.app", chat)
-        resources = chat / "Contents/Resources"
-        for license_name in ("LICENSE", "LICENSES.chromium.html"):
-            shutil.copyfile(Path(tmp) / license_name, resources / license_name)
-    (resources / "default_app.asar").unlink()
-    (resources / "app").mkdir()
-    package = json.loads((ROOT / "Chat/package.json").read_text())
-    package.update(productName=app.stem, version=version)
-    (resources / "app/package.json").write_text(json.dumps(package))
-    for name in ("main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs", "application-menu.cjs"):
-        shutil.copyfile(ROOT / "Chat" / name, resources / "app" / name)
-    shutil.copyfile(ROOT / "Resources/icon.icns", resources / "electron.icns")
-    for bundle in [chat, *(chat / "Contents/Frameworks").glob("*.app")]:
-        info_path = bundle / "Contents/Info.plist"
+    run("ditto", "-x", "-k", archive, directory)
+    return directory / "Electron.app/Contents/Frameworks"
+
+
+def stage_electron(app, identifier, version, runtime):
+    contents = app / "Contents"
+    frameworks = contents / "Frameworks"
+    resources = contents / "Resources"
+    electron = runtime / "Electron.app/Contents"
+    run("ditto", electron / "Frameworks", frameworks)
+    # Keep the AppKit entry points in sync with the verified runtime.
+    launch = plistlib.loads((electron / "Info.plist").read_bytes())
+    plist = contents / "Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    for key in ("NSPrincipalClass", "NSMainNibFile"):
+        info[key] = launch[key]
+    plist.write_bytes(plistlib.dumps(info))
+    for license_name in ("LICENSE", "LICENSES.chromium.html"):
+        shutil.copyfile(runtime / license_name, resources / license_name)
+    for helper in frameworks.glob("Electron Helper*.app"):
+        info_path = helper / "Contents/Info.plist"
         info = plistlib.loads(info_path.read_bytes())
         suffix = info["CFBundleIdentifier"].removeprefix("com.github.Electron")
-        info["CFBundleIdentifier"] = identifier + ".chat" + suffix
-        if bundle == chat:
-            info.update(
-                CFBundleName=app.stem,
-                CFBundleDisplayName=app.stem,
-                CFBundleShortVersionString=version,
-                CFBundleVersion=version,
-                LSUIElement=True,
-                NSMicrophoneUsageDescription="Record voice messages when you use the microphone in chat.",
-            )
-            info.pop("CFBundleURLTypes", None)
+        info["CFBundleIdentifier"] = identifier + suffix
         info_path.write_bytes(plistlib.dumps(info))
+
+    package_dir = resources / "app"
+    package_dir.mkdir()
+    package = json.loads((ROOT / "Chat/package.json").read_text())
+    package.update(productName=app.stem, version=version)
+    (package_dir / "package.json").write_text(json.dumps(package))
+    for name in ("host.cjs", "main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs", "application-menu.cjs"):
+        shutil.copyfile(ROOT / "Chat" / name, package_dir / name)
+
+    # Use the installed Node headers only for the stable C ABI. The app exports
+    # okou_dispatch and its linked Electron Framework supplies Node-API.
+    node = Path(subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip())
+    headers = node.resolve().parent.parent / "include/node"
+    if not (headers / "node_api.h").is_file():
+        raise ValueError(f"Missing Node-API headers at {headers}")
+    run(
+        "xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=14.0",
+        "-O2", "-DNAPI_VERSION=8", "-I", headers, "-bundle",
+        "-bundle_loader", contents / "MacOS" / app.stem,
+        "-F", frameworks, "-framework", "Electron Framework",
+        ROOT / "Chat/native.c", "-o", frameworks / "OkouNative.node",
+    )
 
 
 def stage_sparkle_symbols(artifacts, symbols):
@@ -332,6 +347,13 @@ def stage_sparkle_symbols(artifacts, symbols):
 
 
 def build(version, development, output):
+    with tempfile.TemporaryDirectory(prefix="okou-electron-") as directory:
+        runtime = Path(directory)
+        frameworks = unpack_electron(runtime)
+        return build_app(version, development, output, runtime, frameworks)
+
+
+def build_app(version, development, output, runtime, frameworks):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
     if not key.startswith("pk_test_" if development else "pk_live_"):
@@ -373,6 +395,7 @@ def build(version, development, output):
             "-onlyUsePackageVersionsFromResolvedFile",
             *cache_args,
             "CODE_SIGNING_ALLOWED=NO",
+            f"OKOU_ELECTRON_FRAMEWORKS={frameworks}",
             f"OKOU_PRODUCT_NAME={name}",
             f"OKOU_BUNDLE_IDENTIFIER={identifier}",
             f"OKOU_VERSION={version}",
@@ -390,7 +413,7 @@ def build(version, development, output):
     stage_ripgrep(app)
     stage_okou_node(app)
     stage_agent_tools(app)
-    stage_chat(app, identifier, version)
+    stage_electron(app, identifier, version, runtime)
     build_screen(app, "arm64")
     stage_chrome_extension(app, development)
     symbols = app.parent / "dSYMs"
@@ -466,7 +489,7 @@ def sign(app, identity):
         and p.suffix in (".framework", ".app", ".xpc")
     ]
     for path in sorted(bundles, key=lambda p: len(p.parts), reverse=True):
-        if path.suffix == ".app" and path.is_relative_to(app / CHAT_APP):
+        if path.parent == app / "Contents/Frameworks" and path.match("Electron Helper*.app"):
             run(*common, "--entitlements", ROOT / "Chat/Entitlements.plist", path)
         else:
             run(*common, path)
@@ -497,15 +520,15 @@ def verify(app, version, development):
     assert info["CFBundleShortVersionString"] == version
     assert info["CFBundleVersion"] == version
     verify_chrome_extension(app, development, info["OkouChromeExtensionID"])
-    assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
-    chat = app / CHAT_APP / "Contents"
-    chat_info = plistlib.loads((chat / "Info.plist").read_bytes())
-    assert chat_info["CFBundleDisplayName"] == name
-    assert chat_info["CFBundleShortVersionString"] == version
-    assert chat_info["LSUIElement"] is True
-    assert (chat / "Resources/app/main.cjs").is_file()
-    assert (chat / "Frameworks/Electron Framework.framework/Electron Framework").is_file()
-    run("lipo", chat / "MacOS/Electron", "-verify_arch", "arm64")
+    assert not info.get("LSUIElement", False)
+    assert info["NSPrincipalClass"] and info["NSPrincipalClass"] != "NSApplication"
+    assert info["NSMainNibFile"]
+    assert not (app / "Contents/Helpers/Okou Chat.app").exists()
+    assert (app / "Contents/Resources/app/host.cjs").is_file()
+    assert (app / "Contents/Resources/app/main.cjs").is_file()
+    frameworks = app / "Contents/Frameworks"
+    assert (frameworks / "Electron Framework.framework/Electron Framework").is_file()
+    run("lipo", frameworks / "OkouNative.node", "-verify_arch", "arm64")
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
     assert (app / "Contents/Resources/Clerk_ClerkKitUI.bundle").is_dir()
     config = json.loads(

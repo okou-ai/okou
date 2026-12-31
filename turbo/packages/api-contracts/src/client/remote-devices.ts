@@ -54,9 +54,9 @@ export const remoteDevicesContract: ClientDescriptor<
       503: true,
     },
   },
-  listForAgent: {
-    method: "GET",
-    path: "/api/remote-devices/agent-directory",
+  updateMany: {
+    method: "POST",
+    path: "/api/remote-devices/updates",
     statuses: {
       200: true,
       400: true,
@@ -109,28 +109,6 @@ export const remoteDevicesContract: ClientDescriptor<
       403: true,
       404: true,
       503: true,
-    },
-  },
-  createAgentSession: {
-    method: "POST",
-    path: "/api/remote-devices/agent-sessions",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  requestAccess: {
-    method: "POST",
-    path: "/api/remote-devices/approval-requests",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
     },
   },
   accessRequest: {

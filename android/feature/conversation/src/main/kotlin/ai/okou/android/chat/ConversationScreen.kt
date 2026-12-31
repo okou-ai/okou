@@ -224,6 +224,7 @@ fun ConversationRoute(
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
+    onRetryLoad: () -> Unit = model::retry,
     debugRunLinksEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     showReplyAvatars: Boolean = true,
@@ -1368,11 +1369,10 @@ fun ConversationRoute(
                     }
                 }
                 val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
-                // iOS keeps the newest avatar moving after its run ends and holds the older ones.
+                // Playback pauses when the page loses input. Keep the same avatar through Back.
                 val liveAvatarRow by
                     remember(
                         timeline,
-                        interactive,
                         showReplyAvatars,
                         shareSelectionActive,
                         baseTurnActionsFor,
@@ -1383,7 +1383,7 @@ fun ConversationRoute(
                     ) {
                         derivedStateOf {
                             timeline
-                                .takeIf { showReplyAvatars && interactive && !shareSelectionActive }
+                                .takeIf { showReplyAvatars && !shareSelectionActive }
                                 ?.liveAvatarRow { row ->
                                     baseTurnActionsFor(row)
                                         ?.isVisibleFor(
@@ -1831,7 +1831,7 @@ fun ConversationRoute(
                                                     )
                                             firstReadFailed ->
                                                 ConversationLoadFailure(
-                                                    model::retry,
+                                                    onRetryLoad,
                                                     Modifier.height(emptyViewport),
                                                 )
                                             transcript != null && queue.isEmpty() ->

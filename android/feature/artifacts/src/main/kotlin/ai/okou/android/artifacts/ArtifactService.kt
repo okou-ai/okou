@@ -24,6 +24,7 @@ import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactFavoritesQuery
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant1
@@ -362,11 +363,48 @@ class ArtifactService(
 
     suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
 
-    suspend fun mentionCandidates(keyword: String): List<ArtifactMentionItem> {
+    suspend fun mentionCandidates(
+        keyword: String,
+        localOnly: Boolean = false,
+        visibleThreads: () -> Map<String, String?>,
+    ): List<ArtifactMentionItem> {
+        val directory = if (localOnly) directorySource.current else directorySource.read()
+        if (directory != null) {
+            return withContext(Dispatchers.Default) {
+                directory.mentions(keyword, visibleThreads())
+            }
+        }
+        if (localOnly) return emptyList()
         val result = transport.read(service) { searchArtifactMentions(it, queryKeyword = keyword) }
         return result.artifacts.map {
             ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title)
         }
+    }
+
+    private val directorySource = ArtifactDirectorySource()
+
+    val directoryAvailable = directorySource.available
+
+    fun prepareDirectory() = directorySource.prepare()
+
+    fun directoryFailed(error: Exception) = directorySource.failed(error)
+
+    suspend fun installDirectory(snapshot: ArtifactSyncPage?) {
+        directorySource.install(
+            withContext(Dispatchers.Default) { snapshot?.let(::OwnedArtifactDirectory) },
+        )
+    }
+
+    suspend fun refreshDirectory(owner: String, workspace: String): ArtifactSyncPage? {
+        val previous = directorySource.current?.snapshot
+        var next = previous
+        do {
+            val page = transport.read(service) { syncArtifacts(it, next?.throughSeq) }
+            next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
+        } while (page.more)
+        if (next === previous) return null
+        installDirectory(next)
+        return next
     }
 
     suspend fun page(
@@ -403,6 +441,10 @@ class ArtifactService(
                 )
             }
         }
+        directorySource.read()?.let { directory ->
+            return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
+        }
+        if (cursor?.startsWith("owned:") == true) throw ApiFailure.IncompatibleResponse()
         val page =
             transport.read(service) {
                 artifactCatalog(
@@ -806,12 +848,31 @@ class ArtifactService(
         onOriginalVersion: (String?) -> Unit = {},
     ): ArtifactThumbnailRead? {
         if (value == null) return null
+        val localVersion = item?.let { directorySource.current?.coverKey(it, value) }
+        val resizeHeight = if (widthOnlyResize) InlineImageRequest.PAGE_HEIGHT else height ?: edge
+        if (localVersion != null) {
+            for (key in
+                listOf(thumbnailVersionKey(localVersion, edge, resizeHeight), localVersion)) {
+                var memoryKey: MemoryCache.Key? = null
+                images
+                    .cachedBitmapFromDisk(key, key, edge) { memoryKey = it }
+                    ?.let {
+                        onOriginalVersion(localVersion)
+                        return ArtifactThumbnailRead(
+                            localVersion,
+                            ArtifactContent.Image(it, memoryKey),
+                        )
+                    }
+            }
+        }
         val reference = artifactReference(value)?.let { resolveReference(it) }
         val url = parseHttpsUrl(reference?.url ?: value) ?: return null
         val version =
-            (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
+            localVersion
+                ?: (reference?.target?.id ?: item?.catalogImageIdentity)?.let {
+                    imageVersion(it, url)
+                }
         onOriginalVersion(version)
-        val resizeHeight = if (widthOnlyResize) InlineImageRequest.PAGE_HEIGHT else height ?: edge
         // A catalog row can already point to a separate file. Use that file's granted bytes.
         val poster =
             reference
@@ -1359,7 +1420,7 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
 internal fun unavailableFavorite(id: String, saved: Long) =
     ArtifactItem(id, "", ArtifactKind.Unavailable, null, favoritedAt = saved)
 
-private fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
+internal fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
     when (this) {
         is ArtifactCatalogArtifactsItemVariant1 ->
             ArtifactItem(

@@ -1,4 +1,7 @@
 import { userTemplates } from "@okouai/db/schema/user-template";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import { computed, type Computed } from "ccstate";
 import { and, inArray, sql } from "drizzle-orm";
 import {
@@ -40,6 +43,7 @@ export function createRunTemplates(
   auth: { readonly orgId: string; readonly userId: string },
   event$: Computed<Promise<PickedThreadInputEvent | null>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
+  featureSwitches$: AgentRunContextSignals["featureSwitches$"],
 ) {
   return computed(async (get) => {
     const event = await get(event$);
@@ -58,6 +62,10 @@ export function createRunTemplates(
       hasCustomPresentation:
         filter !== undefined &&
         (await get(db$).$count(userTemplates, filter)) > 0,
+      workflowAsSkills: isFeatureEnabled(
+        FeatureSwitchKey.WorkflowAsSkills,
+        await get(featureSwitches$),
+      ),
     });
     if (guidance.status === "invalid") {
       return {

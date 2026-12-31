@@ -683,6 +683,7 @@ internal fun WorkspaceConversationSubpageHost(
                         chatReturn = chrome.chatDocumentReturn,
                         quoteHandler = quoteHandler,
                         forwardQuoteToDocumentOverlay = quoteHandler != null,
+                        onRetry = inputs.retryStartup.takeIf { state.cachedStartupFailed },
                     )
                 if (page.visit != null) {
                     ChatArtifactSequence(
@@ -1004,7 +1005,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 ?.entry(ComposerTarget(suggestionId = cardId))
                                 ?.suggestionOption
                         },
-                    ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                        onRetry = inputs.retryStartup.takeIf { state.cachedStartupFailed },
+                    ) { direction, open, inset, modifier, snackbar, feedback ->
                         if (composer != null) {
                             WorkspaceForYouEditor(
                                 model = forYou,
@@ -1015,7 +1017,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                                 direction = direction,
                                 open = open,
                                 inset = inset,
-                                onVoiceBusy = onVoiceBusy,
                                 modifier = modifier,
                                 snackbar = snackbar,
                                 onOptionsFeedbackInOverlay = feedback,
@@ -1335,6 +1336,7 @@ private fun WorkspaceConversationTranscriptHost(
                     )
                 val threadState =
                     rememberWorkspaceConversationThreadState(inputs.listState, threadId)
+                val startupFailed = state.cachedStartupFailed
                 ConversationRoute(
                     history,
                     threadId,
@@ -1422,6 +1424,7 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                         } else null,
                     remoteAccessVerified = frame.workspaceReady,
+                    onRetryLoad = if (startupFailed) inputs.retryStartup else history::retry,
                     debugRunLinksEnabled = inputs.debugRunLinksEnabled,
                     chatFormsEnabled = inputs.chatFormsEnabled,
                     showReplyAvatars = inputs.showReplyAvatars,

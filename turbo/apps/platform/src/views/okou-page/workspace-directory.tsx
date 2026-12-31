@@ -1,8 +1,39 @@
+import { SidebarList } from "./sidebar-list.tsx";
+import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
+import { AgentPairingDialog } from "./agent-session-pairing.tsx";
+import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, ScrollArea, ScrollBar, Skeleton } from "@okouai/ui";
-import { Monitor, Plus } from "lucide-react";
+import { Button, cn, TooltipHint } from "@okouai/ui";
+import { Laptop, LockKeyholeOpen, Smartphone } from "lucide-react";
+import { ComputerPresenceBadge } from "./computer-identity.tsx";
+import { controlPolicy } from "../../signals/remote-devices.ts";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { computerUpdates$ } from "../../signals/computer-updates.ts";
+import { ComputerUpdatesDialog } from "./computer-updates-dialog.tsx";
+import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
+import {
+  BuiltinConnectorRow,
+  CustomConnectorRow,
+} from "./workspace-connector-actions.tsx";
+import {
+  DirectoryGroupHeader,
+  DirectoryRow,
+  DirectorySkeleton,
+} from "./workspace-directory-row.tsx";
+import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
+import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { ArtifactFavoriteButton } from "./artifact-favorite-menu-item.tsx";
+import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
@@ -11,114 +42,65 @@ import { panelSearchParams$ } from "../../signals/route.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
-  displayMediumDateFormat$,
+  monthDayTimeFormat$,
+  timeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
+  deviceAccessExpiry$,
+  mountDeviceExpiry$,
+  directoryCategory$,
   directoryFilter$,
   directorySearch$,
-  showMoreConnectors$,
   openDirectoryResource$,
   sidebarCatalog,
   sidebarConnectorList$,
   sidebarCustomConnectors$,
-  connectorLimit$,
-  createSidebarConnector$,
 } from "../../signals/okou-page/workspace-directory.ts";
 import type { SidebarSection } from "../../signals/okou-page/workspace-sidebar-mode.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { calendarDay } from "../artifacts-page/calendar-day.ts";
 import {
   artifactGalleryKind,
   artifactKindIcon,
+  useArtifactKindLabel,
 } from "../artifacts-page/artifact-catalog-cover.tsx";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
-import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import {
+  RemoteAccessDialogs,
+  remoteDeviceAccessUntilText,
+  DeviceOptions,
+  useDeviceRow,
   matchesRemoteDevice,
   useDeviceHost,
+  SavedComputers,
 } from "./remote-device-directory.tsx";
-
-function DirectoryRow({
-  icon,
-  title,
-  subtitle,
-  selected,
-  onClick,
-  connected,
-}: {
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly subtitle: string;
-  readonly selected: boolean;
-  readonly onClick: () => void;
-  readonly connected?: boolean;
-}) {
-  return (
-    <Button
-      type="button"
-      data-directory-item=""
-      variant="quiet"
-      aria-label={title}
-      aria-current={selected ? "true" : undefined}
-      className={cn(
-        "h-auto w-full justify-start gap-2.5 rounded-lg px-2 py-2 text-left font-normal",
-        selected && "bg-state-selected",
-      )}
-      onClick={onClick}
-    >
-      <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground">
-        {icon}
-        {connected !== undefined && (
-          <span
-            aria-hidden
-            className={cn(
-              "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-background",
-              connected ? "bg-emerald-500" : "bg-muted-foreground/60",
-            )}
-          />
-        )}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-foreground">{title}</span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {subtitle}
-        </span>
-      </span>
-    </Button>
-  );
-}
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <ScrollArea.Root className="min-h-0 flex-1">
-      <ScrollArea.Viewport
-        focusable={false}
-        className="h-full overscroll-contain"
-      >
-        <ScrollArea.Content className="flex min-w-0 flex-col px-2 pb-2 [&>button]:shrink-0">
-          {children}
-          <p
-            role="status"
-            className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
-          >
-            {t(($) => {
-              return $.sidebar.noResults;
-            })}
-          </p>
-        </ScrollArea.Content>
-      </ScrollArea.Viewport>
-      <ScrollBar />
-    </ScrollArea.Root>
+    <PageScrollArea
+      className={cn(SIDEBAR_INSET_CLASS, "overscroll-contain pt-1 pb-2")}
+    >
+      <SidebarList className="@container min-w-0 [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
+        {children}
+        <p
+          role="status"
+          className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
+        >
+          {t(($) => {
+            return $.sidebar.noResults;
+          })}
+        </p>
+      </SidebarList>
+    </PageScrollArea>
   );
 }
 
-function DirectoryStatus({ failed }: { readonly failed: boolean }) {
+function DirectoryUnavailable() {
   const { t } = useTranslation();
-  return failed ? (
+  return (
     <p
       role="status"
       className="px-3 py-6 text-center text-sm text-muted-foreground"
@@ -127,34 +109,6 @@ function DirectoryStatus({ failed }: { readonly failed: boolean }) {
         return $.appShell.sidebar.workspace.unavailable;
       })}
     </p>
-  ) : (
-    <Skeleton className="mx-3 h-14 rounded-lg" />
-  );
-}
-
-function GroupLabel({ children }: { readonly children: ReactNode }) {
-  return (
-    <h3 className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-      {children}
-    </h3>
-  );
-}
-
-function MoreConnectors() {
-  const { t } = useTranslation();
-  const more = useSet(showMoreConnectors$);
-  return (
-    <Button
-      size="sm"
-      variant="quiet"
-      onClick={() => {
-        more();
-      }}
-    >
-      {t(($) => {
-        return $.connectors.accounts.loadMore;
-      })}
-    </Button>
   );
 }
 
@@ -163,122 +117,122 @@ function ConnectorRows() {
   const custom = useLoadable(sidebarCustomConnectors$);
   const catalog = useLoadable(sidebarConnectorList$);
   const accounts = useLoadable(connectedConnectorTargetKeys$);
-  const selection = useGet(panelSearchParams$);
-  const visible =
-    !useGet(panelCollapsed$) && selection.get("pnl_type") === "connector";
-  const open = useSet(openDirectoryResource$);
+  const category = useGet(directoryCategory$);
   const search = useGet(directorySearch$).trim().toLowerCase();
   const filter = useGet(directoryFilter$);
-  const limit = useGet(connectorLimit$);
   if (
     catalog.state === "loading" ||
     accounts.state === "loading" ||
     custom.state === "loading"
   ) {
-    return <DirectoryStatus failed={false} />;
+    return <DirectorySkeleton variant="connectors" />;
   }
   const targets = accounts.state === "hasData" ? accounts.data : null;
-  const all = [
-    ...(catalog.state === "hasData" ? catalog.data : [])
-      .filter((item) => {
-        return matchesConnectorSearch(search, item);
-      })
-      .map((item) => {
-        return {
-          key: "builtin:" + item.slug,
-          title: item.label,
-          info: item.description,
-          icon: <ConnectorIcon icon={item.icon} size={22} />,
-          selected: selection.get("pnl_connectorSlug") === item.slug,
-          open: () => {
-            return open({ type: "connector", connectorSlug: item.slug });
-          },
-        };
-      }),
-    ...(custom.state === "hasData" && filter !== "attention" ? custom.data : [])
-      .filter((item) => {
-        return item.displayName.toLowerCase().includes(search);
-      })
-      .map((item) => {
-        return {
-          key: "custom:" + item.id,
-          title: item.displayName,
-          info: t(($) => {
-            return $.connectors.catalog.directory.custom;
-          }),
-          icon: (
-            <CustomConnectorIcon
-              id={item.id}
-              iconDataUrl={item.iconDataUrl}
-              displayName={item.displayName}
-              size={22}
-            />
-          ),
-          selected: selection.get("pnl_customConnectorId") === item.id,
-          open: () => {
-            return open({ type: "connector", customConnectorId: item.id });
-          },
-        };
-      }),
-  ];
-  const saved = all.filter((row) => {
-    return targets?.has(row.key) && filter !== "available";
-  });
-  const available = all.filter((row) => {
-    return (
-      (filter === "all" || (filter === "available" && targets)) &&
-      !targets?.has(row.key)
-    );
-  });
-  const rows = (items: typeof all, connected: boolean) => {
-    return items.map((row) => {
-      return (
-        <DirectoryRow
-          key={row.key}
-          icon={row.icon}
-          title={row.title}
-          subtitle={
-            filter === "attention"
-              ? t(($) => {
-                  return $.appShell.sidebar.workspace.attention;
-                })
-              : row.info
-          }
-          connected={targets ? connected : undefined}
-          selected={visible && row.selected}
-          onClick={row.open}
-        />
-      );
-    });
-  };
+  const saved =
+    catalog.state === "hasData" && filter !== "custom"
+      ? catalog.data.filter((item) => {
+          return (
+            targets?.has("builtin:" + item.slug) &&
+            (!category || item.category === category) &&
+            matchesConnectorSearch(search, item)
+          );
+        })
+      : [];
+  const personal =
+    custom.state === "hasData" && filter !== "attention" && !category
+      ? custom.data.filter((item) => {
+          return (
+            (filter !== "connected" || targets?.has("custom:" + item.id)) &&
+            item.displayName.toLowerCase().includes(search)
+          );
+        })
+      : [];
   return (
     <DirectoryScroll>
       {(!targets ||
         catalog.state === "hasError" ||
-        custom.state === "hasError") && <DirectoryStatus failed />}
+        custom.state === "hasError") && <DirectoryUnavailable />}
       {saved.length > 0 && (
-        <GroupLabel>
-          {filter === "attention"
-            ? t(($) => {
-                return $.appShell.sidebar.workspace.attention;
-              })
-            : t(($) => {
-                return $.connectors.accounts.connected;
-              })}
-        </GroupLabel>
-      )}
-      {rows(saved, true)}
-      {available.length > 0 && (
-        <GroupLabel>
+        <DirectoryGroupHeader>
           {t(($) => {
-            return $.chat.capabilityHome.explore;
-          })}
-        </GroupLabel>
+            return filter === "attention"
+              ? $.appShell.sidebar.workspace.attention
+              : $.connectors.accounts.connected;
+          })}{" "}
+          {saved.length}
+        </DirectoryGroupHeader>
       )}
-      {rows(available.slice(0, limit), false)}
-      {available.length > limit && <MoreConnectors />}
+      {saved.map((item) => {
+        return <BuiltinConnectorRow key={item.slug} connector={item} />;
+      })}
+      {personal.length > 0 && (
+        <DirectoryGroupHeader>
+          {t(($) => {
+            return $.connectors.catalog.directory.custom;
+          })}{" "}
+          {personal.length}
+        </DirectoryGroupHeader>
+      )}
+      {personal.map((item) => {
+        return (
+          <CustomConnectorRow
+            key={item.id}
+            connector={item}
+            saved={targets?.has("custom:" + item.id)}
+          />
+        );
+      })}
+      {(search || (!personal.length && !saved.length)) && (
+        <WorkspaceConnectorPicker search />
+      )}
     </DirectoryScroll>
   );
+}
+
+function useDeviceGrant(
+  device: RemoteDirectoryDevice,
+  row: ReturnType<typeof useDeviceRow>,
+) {
+  const { t } = useTranslation();
+  const mountExpiry = useSet(mountDeviceExpiry$);
+  if (!row.allowed) {
+    return;
+  }
+  const until = device.services
+    ? controlPolicy(device.services, row.time)?.expiresAt
+    : device.accessExpiresAt;
+  const label = until
+    ? remoteDeviceAccessUntilText(until)
+    : t(($) => {
+        return $.remoteDevices.alwaysAllowed;
+      });
+  const permission = t(($) => {
+    return $.remoteDevices.agentAccess;
+  });
+  return {
+    description: permission + " · " + label,
+    icon: (
+      <TooltipHint
+        key={until}
+        role="tooltip"
+        side="right"
+        delay={200}
+        render={
+          <span
+            ref={until ? mountExpiry : undefined}
+            data-expires-at={until}
+            className="inline-flex shrink-0 text-nav-copy-muted"
+            role="img"
+            aria-label={permission}
+          >
+            <LockKeyholeOpen aria-hidden />
+          </span>
+        }
+      >
+        {label}
+      </TooltipHint>
+    ),
+  };
 }
 
 function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
@@ -289,33 +243,39 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const showDetails = useSet(openDirectoryResource$);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
-  if (
-    (filter === "online" && host?.status !== "online") ||
-    (filter === "offline" && host?.status !== "offline" && paired)
-  ) {
-    return null;
-  }
+  const row = useDeviceRow(device, now());
+  const grant = useDeviceGrant(device, row);
   const online = host?.status === "online";
   const offline = !paired || host?.status === "offline";
-  const label = online
-    ? t(($) => {
-        return $.remoteDevices.online;
-      })
-    : offline
+  if ((filter === "online" && !online) || (filter === "offline" && !offline)) {
+    return null;
+  }
+  const Icon = paired?.kind === "android" ? Smartphone : Laptop;
+  const presence =
+    online || offline
       ? t(($) => {
-          return $.remoteDevices.offline;
+          return !paired
+            ? $.appShell.sidebar.workspace.unpaired
+            : online
+              ? $.remoteDevices.online
+              : $.remoteDevices.offline;
         })
-      : device.sharedWithMe
-        ? t(($) => {
-            return $.remoteDevices.sharedWithMe;
-          })
-        : paired.displayName;
+      : undefined;
   return (
     <DirectoryRow
-      icon={<Monitor size={19} />}
+      id={`remote-device-${device.id}`}
+      icon={
+        <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
+          <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
+          {host && <ComputerPresenceBadge online={online} />}
+        </span>
+      }
       title={device.displayName}
-      connected={online || offline ? online : undefined}
-      subtitle={label}
+      description={
+        [presence, grant?.description].filter(Boolean).join(" · ") || undefined
+      }
+      titlePrefix={grant?.icon}
+      actions={<DeviceOptions device={device} row={row} surface="sidebar" />}
       selected={
         !collapsed &&
         (params.get("pnl_deviceId") === device.id ||
@@ -333,53 +293,212 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
 }
 
 function DeviceRows() {
-  const list = useLoadable(computerCatalog$);
+  useGet(deviceAccessExpiry$);
+  const filter = useGet(directoryFilter$);
+  const { t } = useTranslation();
+  const list = useLastLoadable(computerCatalog$);
+  const updates = useLastResolved(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
   if (list.state !== "hasData") {
-    return <DirectoryStatus failed={list.state === "hasError"} />;
+    const fallback =
+      list.state === "hasError" ? (
+        <DirectoryUnavailable />
+      ) : (
+        <DirectorySkeleton variant="devices" />
+      );
+    if (filter !== "all" && filter !== "mine") {
+      return fallback;
+    }
+    return (
+      <DirectoryScroll>
+        <SavedComputers
+          term={term}
+          error={list.state === "hasError" ? list.error : undefined}
+        >
+          {fallback}
+        </SavedComputers>
+      </DirectoryScroll>
+    );
   }
+  const devices = list.data.filter((item) => {
+    if (
+      (filter === "mine" && item.sharedWithMe) ||
+      (filter === "shared" && !item.sharedWithMe) ||
+      (filter === "unpaired" && item.connections.length > 0) ||
+      (filter === "updates" && !updates?.has(item.id))
+    ) {
+      return false;
+    }
+    return matchesRemoteDevice(item, term);
+  });
   return (
     <DirectoryScroll>
-      {list.data
-        .filter((item) => {
-          return matchesRemoteDevice(item, term);
-        })
-        .map((device) => {
-          return <DeviceRow key={device.id} device={device} />;
-        })}
+      {[false, true].map((shared) => {
+        const items = devices.filter((device) => {
+          return !!device.sharedWithMe === shared;
+        });
+        const available = items.flatMap(({ id }) => {
+          const update = updates?.get(id);
+          if (
+            !update ||
+            (filter === "online" && !update.online) ||
+            (filter === "offline" && update.online !== false)
+          ) {
+            return [];
+          }
+          return [update];
+        });
+        return (
+          items.length > 0 && (
+            <SidebarList
+              key={String(shared)}
+              className="[&:not(:has([data-directory-item]))]:hidden"
+            >
+              <DirectoryGroupHeader
+                action={
+                  !shared &&
+                  available.length > 0 && (
+                    <ComputerUpdatesDialog updates={available} />
+                  )
+                }
+              >
+                {t(($) => {
+                  return shared
+                    ? $.remoteDevices.sharedWithMe
+                    : $.computers.mine;
+                })}
+              </DirectoryGroupHeader>
+              {items.map((device) => {
+                return <DeviceRow key={device.id} device={device} />;
+              })}
+            </SidebarList>
+          )
+        );
+      })}
     </DirectoryScroll>
   );
+}
+
+function ArtifactRow({
+  artifact,
+  entry,
+  time,
+  selected,
+}: {
+  readonly artifact: ArtifactSummary;
+  readonly entry: CatalogRow;
+  readonly time: string;
+  readonly selected: boolean;
+}) {
+  const open = useSet(openDirectoryResource$);
+  const covers = useLoadable(entry.batch.covers$);
+  const cover =
+    covers.state === "hasData" ? covers.data[artifact.id] : undefined;
+  const kind = artifactGalleryKind(artifact);
+  const label = useArtifactKindLabel(kind);
+  return (
+    <DirectoryRow
+      artifact
+      icon={
+        <>
+          {cover && (
+            <img
+              key={cover}
+              alt=""
+              loading="lazy"
+              className="peer size-full object-cover"
+              src={cover}
+              onError={(event) => {
+                event.currentTarget.hidden = true;
+              }}
+            />
+          )}
+          <span className="peer-[:not([hidden])]:hidden">
+            {artifactKindIcon(kind, 18)}
+          </span>
+        </>
+      }
+      title={artifact.title}
+      subtitle={
+        <>
+          {label} · {time}
+        </>
+      }
+      selected={selected}
+      actions={
+        <ArtifactCatalogRowActions
+          artifact={artifact}
+          entry={entry}
+          workspace
+        />
+      }
+      onClick={() => {
+        open({
+          type: artifact.kind === "shared-thread" ? "sharedThread" : "artifact",
+          artifactId: artifact.id,
+          artifactSource: entry.favoritedAt ? "favorite" : undefined,
+        });
+      }}
+    />
+  );
+}
+
+function artifactPeriod(day: number, today: number) {
+  const period =
+    day === today
+      ? "today"
+      : day === today - 86_400_000
+        ? "yesterday"
+        : "earlier";
+  return period;
 }
 
 function ArtifactRows() {
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const filter = useGet(directoryFilter$);
   const selected = useGet(panelSearchParams$).get("pnl_artifactId");
   const collapsed = useGet(panelCollapsed$);
-  const open = useSet(openDirectoryResource$);
   const calendar = useLastResolved(displayCalendarDayFormat$);
-  const formatter = useLastResolved(displayMediumDateFormat$);
-  if (list.state !== "hasData" || !calendar || !formatter) {
-    return <DirectoryStatus failed={list.state === "hasError"} />;
+  const formatter = useGet(monthDayTimeFormat$);
+  const clock = useGet(timeFormat$);
+  if (list.state === "hasError") {
+    return <DirectoryUnavailable />;
+  }
+  if (list.state === "loading" || !calendar) {
+    return <DirectorySkeleton variant="artifacts" />;
   }
   const today = calendarDay(new Date(now()), calendar);
+  const periodFilter =
+    filter === "today" || filter === "yesterday" || filter === "earlier"
+      ? filter
+      : null;
   const groups = new Map<string, ReactNode[]>();
-  for (const { artifact } of list.data.artifacts) {
+  for (const entry of list.data.artifacts) {
+    const { artifact } = entry;
     if (!artifact) {
+      const unavailable = t(($) => {
+        return $.artifacts.favorites.unavailable;
+      });
+      const rows = groups.get("") ?? [];
+      rows.push(
+        <div
+          key={entry.id}
+          className="flex items-center justify-between gap-2 px-2 text-sm text-muted-foreground"
+        >
+          {unavailable}
+          <ArtifactFavoriteButton artifactId={entry.id} favorited />
+        </div>,
+      );
+      groups.set("", rows);
       continue;
     }
-    const date = new Date(artifact.createdAt);
+    const date = new Date(entry.favoritedAt ?? artifact.createdAt);
     const day = calendarDay(date, calendar);
-    const period =
-      day === today
-        ? "today"
-        : day === today - 86_400_000
-          ? "yesterday"
-          : "earlier";
-    if (filter !== "all" && period !== filter) {
+    const period = artifactPeriod(day, today);
+    if (periodFilter && period !== periodFilter) {
       continue;
     }
     const label =
@@ -396,19 +515,12 @@ function ArtifactRows() {
             });
     const rows = groups.get(label) ?? [];
     rows.push(
-      <DirectoryRow
+      <ArtifactRow
         key={artifact.id}
-        icon={artifactKindIcon(artifactGalleryKind(artifact), 18)}
-        title={artifact.title}
-        subtitle={artifact.sourceChatThread?.title ?? formatter.format(date)}
+        entry={entry}
+        artifact={artifact}
         selected={!collapsed && artifact.id === selected}
-        onClick={() => {
-          return open({
-            type:
-              artifact.kind === "shared-thread" ? "sharedThread" : "artifact",
-            artifactId: artifact.id,
-          });
-        }}
+        time={(day === today ? clock : formatter).format(date)}
       />,
     );
     groups.set(label, rows);
@@ -417,10 +529,10 @@ function ArtifactRows() {
     <DirectoryScroll>
       {[...groups].map(([label, rows]) => {
         return (
-          <div key={label}>
-            <GroupLabel>{label}</GroupLabel>
+          <SidebarList key={label}>
+            {label && <DirectoryGroupHeader>{label}</DirectoryGroupHeader>}
             {rows}
-          </div>
+          </SidebarList>
         );
       })}
       {list.data.nextCursor && (
@@ -450,35 +562,26 @@ export function WorkspaceDirectory({
 }: {
   readonly section: Exclude<SidebarSection, "chats">;
 }) {
-  const { t } = useTranslation();
-  const create = useSet(createSidebarConnector$);
+  const session = useGet(authenticatedSessionKey$);
+  if (section === "connectors") {
+    return <ConnectorRows />;
+  }
+  if (section === "devices") {
+    return (
+      <>
+        <DeviceRows key={session} />
+        <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
+          <RemoteGuideButton variant="neutral" />
+        </div>
+        <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
+        <AgentPairingDialog />
+      </>
+    );
+  }
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {section === "connectors" ? (
-        <ConnectorRows />
-      ) : section === "devices" ? (
-        <DeviceRows />
-      ) : (
-        <ArtifactRows />
-      )}
-      {section === "connectors" && (
-        <Button
-          type="button"
-          variant="quiet"
-          size="sm"
-          className="mx-2 mb-2 justify-start gap-2 text-muted-foreground"
-          onClick={() => {
-            create();
-          }}
-        >
-          <Plus />
-          <span className="truncate">
-            {t(($) => {
-              return $.connectors.custom.create.title;
-            })}
-          </span>
-        </Button>
-      )}
-    </div>
+    <>
+      <ArtifactRows />
+      <ArtifactDeleteDialog origin="workspace" />
+    </>
   );
 }

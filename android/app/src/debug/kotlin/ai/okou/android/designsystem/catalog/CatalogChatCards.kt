@@ -2,17 +2,29 @@ package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.R
+import ai.okou.android.chat.ApprovalSummary
 import ai.okou.android.chat.ConversationActionButtons
 import ai.okou.android.chat.ConversationActionCard
+import ai.okou.android.chat.ConversationActionContext
 import ai.okou.android.chat.ConversationActionNote
 import ai.okou.android.chat.ConversationActionSkeleton
+import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationNoteTone
 import ai.okou.android.chat.ConversationResourceCard
 import ai.okou.android.chat.ConversationResourceCardHeader
 import ai.okou.android.chat.ConversationResourceCardTitle
 import ai.okou.android.chat.ConversationResourceCardTrailingIcon
+import ai.okou.android.chat.ExternalConversationActionBlock
+import ai.okou.android.chat.MarkdownBlock
 import ai.okou.android.chat.MarkdownBlocks
+import ai.okou.android.chat.MarkdownParseHooks
+import ai.okou.android.chat.classifyConversationActionUrl
+import ai.okou.android.chat.classifyStandaloneConversationAction
 import ai.okou.android.chat.markdownBlocks
+import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorVisual
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -25,10 +37,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * The Message cards & sheets page. iOS renders its live card fixture (`ChatCardsGallery`); this
@@ -41,6 +56,79 @@ import androidx.compose.ui.res.painterResource
 internal fun CatalogChatCards() {
     var showsSheet by rememberSavedBoolean()
     OkouCatalogPage(CatalogPage.ChatCards) {
+        OkouCatalogSection("Account confirmation", source = "Okou") {
+            var opened by remember { mutableStateOf<String?>(null) }
+            val github = remember {
+                ConnectorVisual.Brand(
+                    ConnectorBrandIcon(
+                        "https://static.vm0.io/platform/views/zero-page/components/settings/icons/github-4a739019d805.svg"
+                            .toHttpUrl(),
+                        invertInDarkMode = true,
+                        scale = 1f,
+                    ),
+                )
+            }
+            val custom = remember {
+                ConnectorVisual.Custom(
+                    "75000000-0000-4000-8000-000000000010",
+                    "Acme",
+                    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAgUlEQVR4nO3WMQ7AIAwDQN7Q13bh7XTqUhUSm0CIFEuMOIdAastV7+a5SgISEBrwxgXwzVZAL1sAUpYCtFkCQGMKkIbMIESAtpxFDAFoKYPoAtgTofvOBbhfwRGPUFvODlcDRkNmhkMABIF0xvoYWdy5CeAPwfbE/SWzWglIgDvgAU1leYC8S7EDAAAAAElFTkSuQmCC",
+                )
+            }
+            val links =
+                ConversationLinkActions(
+                    open = { link, _ -> opened = (link as ConversationLink.Web).url.encodedPath },
+                    restoreKey = null,
+                    restored = {},
+                )
+            opened?.let { Text("Local preview · $it") }
+            val samples = remember {
+                val context = ConversationActionContext("75000000-0000-4000-8000-000000000000")
+                val base = "/actions/75000000-0000-4000-8000-00000000000"
+                val hooks =
+                    MarkdownParseHooks(
+                        classifyAction = { url, _, _ ->
+                            classifyConversationActionUrl(url, context)
+                        },
+                        standaloneParagraphAction = ::classifyStandaloneConversationAction,
+                    )
+                markdownBlocks(
+                        listOf(
+                                "[Use the **second** GitHub account](${base}1)",
+                                "${base}2",
+                                "[Missing logo](${base}3)",
+                                "${base}4",
+                                "${base}5",
+                            )
+                            .joinToString("\n\n"),
+                        interactiveLinks = true,
+                        parseHooks = hooks,
+                    )
+                    .filterIsInstance<MarkdownBlock.Paragraph>()
+            }
+            for (sample in samples) {
+                val slot = sample.content.actions.singleOrNull() ?: continue
+                val action = slot.payload as? ExternalConversationActionBlock.Approval ?: continue
+                if (slot.retainsLabel) Text(sample.content.text.subSequence(0, slot.start))
+                ApprovalSummary(
+                    action,
+                    links,
+                    action.id,
+                    visual =
+                        when (action.id.last()) {
+                            '1' -> github
+                            '2' -> custom
+                            else -> null
+                        },
+                    status =
+                        when (action.id.last()) {
+                            '4' -> stringResource(R.string.chat_approval_expired)
+                            '5' -> stringResource(R.string.chat_approval_completed)
+                            else -> null
+                        },
+                )
+            }
+        }
         OkouCatalogSection("Action cards", source = "Okou") {
             ConversationActionCard(
                 title = null,

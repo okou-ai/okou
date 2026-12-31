@@ -7,7 +7,7 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { replaceSearchParams$, searchParams$ } from "../route.ts";
-import { onDomEventFn, setLoop, settle } from "../utils.ts";
+import { onDomEventFn, setLoop } from "../utils.ts";
 import { refreshDiscordOrg$ } from "./discord.ts";
 import { discordConnectParams } from "./discord-connect-params.ts";
 import {
@@ -210,17 +210,13 @@ const verifyDiscordAuthorization$ = command(
 );
 
 export const approveDiscordAuthorization$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const proof = get(approvalProof$);
     if (!proof) {
       return;
     }
     // The authenticated endpoint verifies the initiating account and workspace.
-    const request = set(verifyDiscordAuthorization$, proof, signal);
-    set(approvalRequest$, request);
-    // The panel displays the failed request; a rejection must not fail route setup.
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    await settle(request, signal);
+    set(approvalRequest$, set(verifyDiscordAuthorization$, proof, signal));
   },
 );

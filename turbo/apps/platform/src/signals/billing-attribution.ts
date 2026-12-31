@@ -21,7 +21,6 @@ const entryPointSchema = enum_([
   "model_selection",
   "presentation_slide_count",
   "presentation_prompt_limit",
-  "voice_quota",
   "workflow_webhook",
   "member_invitation",
   "member_packages",

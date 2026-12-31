@@ -9,7 +9,7 @@ import {
 } from "./google-workspace-access";
 import { v5 as uuidv5 } from "uuid";
 import { command } from "ccstate";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import {
   discriminatedUnion,
   literal,
@@ -35,7 +35,6 @@ import {
   elicitationRequestStateSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import {
-  buildElicitationActionUrl,
   toolCallbackMessage,
   validateElicitationContent,
   type McpElicitationResult,
@@ -55,7 +54,9 @@ import {
 } from "./connector-tool-access.service";
 import { checkReverification$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
-import { env } from "../../lib/env";
+import { createChatAction$ } from "./chat-actions";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
+import { decisionWrite$, type ActionRow } from "./chat-action-continuation";
 import { nowDate } from "../../lib/time";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import {
@@ -168,16 +169,6 @@ export const saveToolForm$ = command(
       ? uuidv5(randomUUID(), pending.forwardRunId)
       : randomUUID();
     // Neither the invocation nor the member's answer token belongs in Chat.
-    const actionUrl = buildElicitationActionUrl({
-      origin: env("APP_URL"),
-      requestId,
-      threadId: owner.chatThreadId,
-      payload: {
-        v: 1,
-        confirmation: "member",
-        grant: grantTarget(pending),
-      },
-    });
     const encryptedInvocation = await encryptToolForm(
       {
         kind: "tool-pending",
@@ -203,6 +194,30 @@ export const saveToolForm$ = command(
         expiresAt: new Date(nowDate().getTime() + 3_600_000),
       });
     signal.throwIfAborted();
+    const action = await set(
+      createChatAction$,
+      {
+        schemaVersion: 1,
+        request: {
+          actionType: "mcp.elicitation",
+          arguments: {
+            elicitationId: requestId,
+            payload: {
+              v: 1,
+              confirmation: "member",
+              grant: grantTarget(pending),
+            },
+          },
+        },
+      },
+      signal,
+      true,
+    );
+    signal.throwIfAborted();
+    if (!action) {
+      return conflict("Unable to create tool confirmation");
+    }
+    const actionUrl = action.url;
     return {
       status: 200 as const,
       body: {
@@ -304,15 +319,13 @@ export const readToolForm$ = command(
   },
 );
 
-// Only a member session can obtain the token and submit this answer. Agents
-// receive a reference, never a bearer capability or the provider requestState.
-export const answerToolForm$ = command(
-  async ({ set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
-    const pending = await set(loadToolForm$, owner, body.requestId, signal);
-    if (pending?.kind !== "tool-pending" || pending.token !== body.token) {
-      return unavailable;
-    }
-    const { state } = pending;
+const validateToolAnswer$ = command(
+  async (
+    { set },
+    state: PendingToolCall,
+    body: ToolAnswer,
+    signal: AbortSignal,
+  ) => {
     const expectedGrant = grantTarget(state);
     if (
       body.grant?.slug !== expectedGrant?.slug ||
@@ -342,6 +355,31 @@ export const answerToolForm$ = command(
     } else {
       answer = body.answer;
     }
+    return { answer };
+  },
+);
+
+// Only a member session can obtain the token and submit this answer. Agents
+// receive a reference, never a bearer capability or the provider requestState.
+export const answerToolForm$ = command(
+  async (
+    { set },
+    owner: Owner,
+    body: ToolAnswer,
+    signal: AbortSignal,
+    action?: ActionRow,
+  ) => {
+    const pending = await set(loadToolForm$, owner, body.requestId, signal);
+    if (pending?.kind !== "tool-pending" || pending.token !== body.token) {
+      return unavailable;
+    }
+    const { state } = pending;
+    const checked = await set(validateToolAnswer$, state, body, signal);
+    signal.throwIfAborted();
+    if (!("answer" in checked)) {
+      return checked;
+    }
+    const { answer } = checked;
     const encryptedInvocation = await encryptToolForm(
       { kind: "tool-answered", state, answer },
       owner,
@@ -351,10 +389,26 @@ export const answerToolForm$ = command(
     if (encryptedInvocation === null) {
       return formTooLarge;
     }
+    const receipt = toolCallback(state, body.requestId, answer);
+    const write = action
+      ? await set(
+          decisionWrite$,
+          { ...action, resumePrompt: receipt.message },
+          { choice: receipt.refused ? "deny" : "approve" },
+          signal,
+        )
+      : undefined;
+    signal.throwIfAborted();
+    if (action && !write) {
+      return unavailable;
+    }
     // Only the first submission can replace the pending ciphertext we read.
     const answerable = and(
       formOwner(owner, body.requestId),
       eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
+      action
+        ? undefined
+        : sql`NOT EXISTS (SELECT 1 FROM ${chatActionRequests} WHERE action_type='mcp.elicitation' AND chat_thread_id=${owner.chatThreadId} AND arguments->>'elicitationId'=${body.requestId} AND arguments->'payload'->>'confirmation'='member')`,
     );
     const db = set(writeDb$);
     if (state.prompt.kind === "okou" && answer.action === "accept") {
@@ -379,6 +433,7 @@ export const answerToolForm$ = command(
           connectionId: state.connectionId,
           binding: state.binding,
           answerable,
+          write,
           encryptedInvocation,
         },
       );
@@ -391,11 +446,18 @@ export const answerToolForm$ = command(
       }
       await set(publishConnectorPermissionChanges$, grantOwner, signal);
     } else {
-      const [saved] = await db
-        .update(forms)
-        .set({ encryptedInvocation })
-        .where(answerable)
-        .returning({ id: forms.id });
+      const [saved] = write
+        ? parseRawRows(
+            idRowSchema,
+            await db.execute(sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${forms} WHERE ${answerable})`)}),
+      answered AS (UPDATE ${forms} SET encrypted_invocation=${encryptedInvocation} WHERE ${answerable} AND EXISTS (SELECT 1 FROM claimed) RETURNING id)
+      ${write.continuation} SELECT id FROM answered`),
+          )
+        : await db
+            .update(forms)
+            .set({ encryptedInvocation })
+            .where(answerable)
+            .returning({ id: forms.id });
       signal.throwIfAborted();
       if (!saved) {
         return conflict("Confirmation was already answered");

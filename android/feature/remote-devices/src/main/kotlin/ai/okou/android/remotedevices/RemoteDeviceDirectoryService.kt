@@ -18,6 +18,7 @@ import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesI
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemSoftware
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemSoftwareProduct
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceReleases
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.RenameRemoteDeviceRequest
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant1
@@ -54,6 +55,8 @@ interface RemoteDeviceDirectoryService {
     val sessions: ComputerSessionAccess?
         get() = null
 
+    suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage? = null
+
     suspend fun listDevices(): List<RemoteDeviceItem>
 
     suspend fun releases(): RemoteDeviceReleasesInfo
@@ -79,7 +82,7 @@ interface RemoteDeviceDirectoryService {
 
     suspend fun renameDevice(deviceId: String, displayName: String): String
 
-    suspend fun deleteDevice(deviceId: String)
+    suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit)
 
     suspend fun updateDevice(deviceId: String, currentVersion: String)
 }
@@ -97,6 +100,9 @@ class CanonicalRemoteDeviceDirectoryService(
     private val service = transport.createService<RemoteDevicesApi>()
     override val sessions: ComputerSessionAccess =
         CanonicalComputerSessionAccess(transport, service)
+
+    override suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage =
+        transport.read(service) { syncRemoteDevices(it, since) }
 
     override suspend fun listDevices(): List<RemoteDeviceItem> =
         transport.read(service) { remoteDeviceDirectory(it) }.devices.map { it.toDetailItem() }
@@ -205,8 +211,11 @@ class CanonicalRemoteDeviceDirectoryService(
             }
             .displayName
 
-    override suspend fun deleteDevice(deviceId: String) {
-        transport.writeNoContent(service) { deleteRemoteDevice(it, deviceId) }
+    override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(service) {
+            beforeWrite()
+            deleteRemoteDevice(it, deviceId)
+        }
     }
 
     override suspend fun updateDevice(deviceId: String, currentVersion: String) {

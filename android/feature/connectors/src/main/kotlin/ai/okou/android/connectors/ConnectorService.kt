@@ -735,6 +735,20 @@ class ConnectorService(
         }
     }
 
+    /** The authenticated chat action already names the target. Never select a saved account. */
+    internal suspend fun confirmationVisual(target: ConnectorTarget): ConnectorVisual? =
+        when (target) {
+            is ConnectorTarget.Builtin ->
+                detail(target.slug).entry.icon?.let { ConnectorVisual.Brand(it) }
+            is ConnectorTarget.Custom ->
+                conversation
+                    .customConnectorBranding(target.id)
+                    ?.takeIf { it.id == target.id }
+                    ?.let {
+                        ConnectorVisual.Custom(it.id, it.displayName, it.iconDataUrl)
+                    }
+        }
+
     suspend fun detail(target: ConnectorTarget): ConnectorServiceDetail =
         when (target) {
             is ConnectorTarget.Builtin -> detail(target.slug)
@@ -1678,8 +1692,11 @@ class ConnectorService(
         }
     }
 
-    internal suspend fun deleteCustomConnector(id: String) {
-        transport.writeNoContent(service) { customConnectorDelete(it, id) }
+    internal suspend fun deleteCustomConnector(id: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(service) {
+            beforeWrite()
+            customConnectorDelete(it, id)
+        }
     }
 
     internal suspend fun pollDevice(

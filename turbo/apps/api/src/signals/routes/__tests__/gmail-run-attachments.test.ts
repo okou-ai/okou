@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
@@ -56,6 +58,7 @@ async function requestFiles(
     oversized?: boolean;
     missing?: boolean;
     regular?: boolean;
+    action?: boolean;
     expired?: boolean;
   } = {},
 ) {
@@ -75,7 +78,31 @@ async function requestFiles(
       _googleOAuthRemediation: false,
     });
   }
-  const sourceUrl = `${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment?connectionId=${account.connectionId}&messageId=${messageId}&from=billing%40example.com&file=invoice.pdf&file=items.csv`;
+  const issued = options.action
+    ? await accept(
+        setupApp({ context, routes: chatActionsRoutes })(
+          chatActionsContract,
+        ).create({
+          headers: original.sandboxHeaders,
+          body: {
+            schemaVersion: 1,
+            request: {
+              actionType: "gmail.attachment",
+              arguments: {
+                connectionId: account.connectionId,
+                messageId,
+                sender: "billing@example.com",
+                filenames: ["invoice.pdf", "items.csv"],
+              },
+            },
+          },
+        }),
+        [201],
+      )
+    : undefined;
+  const sourceUrl =
+    issued?.body.url ??
+    `${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment?connectionId=${account.connectionId}&messageId=${messageId}&from=billing%40example.com&file=invoice.pdf&file=items.csv`;
   const body = { decision: "allow_once", sourceUrl } as const;
   const calls: string[] = [];
   let restToken = options.regular ? account.token : null;
@@ -188,7 +215,7 @@ async function requestFiles(
   );
   const page = await fixture.chat.listThreadEvents(actor, threadId);
   const reply = eventBackedContents(page.events, runId)[0]!;
-  const params = { threadId, sourceEventId: reply.id };
+  const params = { threadId, sourceEventId: issued?.body.actionId ?? reply.id };
   const headers = fixture.sessionHeaders(actor);
   const storage = fixture.mockPiObjectStore();
   return {
@@ -425,17 +452,8 @@ test.each(["duplicate", "wrongSender", "oversized", "missing"])(
 );
 
 test("approval after completion resumes the same chat once with the requested Gmail files", async () => {
-  const {
-    actor,
-    body,
-    calls,
-    params,
-    headers,
-    threadId,
-    runId,
-    original,
-    reply,
-  } = await requestFiles({ regular: true });
+  const { actor, body, calls, params, headers, threadId, runId, original } =
+    await requestFiles({ regular: true, action: true });
   await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
     lastEventSequence: 0,
   });
@@ -445,7 +463,7 @@ test("approval after completion resumes the same chat once with the requested Gm
     [201],
   );
 
-  const inputId = gmailAttachmentInputId(threadId, reply.id);
+  const inputId = gmailAttachmentInputId(threadId, params.sourceEventId);
   const resumed = await fixture.waitForThreadMessages(
     actor,
     threadId,
