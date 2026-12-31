@@ -53,20 +53,46 @@ class MarkdownDisclosureTest {
 
     @Test
     fun nestedExamplesStayLiteralAndTheNextTopLevelSectionStillFolds() {
-        val source =
-            "<details>\n<summary>Outer</summary>\n" +
-                "<details><summary>One</summary>Example[^a]</details>\n" +
-                "<details>\n<summary>Two</summary>\nVisible\n</details>\n</details>\n" +
-                "<details open>\n<summary>Next</summary>\nActual[^b]\n\n" +
-                "[^b]: Real note\n\n</details>\nAfter\n\n[^a]: Example note"
-        val document = parseHistoryMarkdownDocument(source)
-        val summaries =
-            generateSequence(document.firstChild) { it.next }.filterIsInstance<MarkdownSummary>()
-        assertEquals(listOf("b"), document.footnoteReferences().map { it.label }.toList())
-        val summary = summaries.single()
-        assertEquals("Next", summary.label.literal)
-        assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), summary.disclosure)
-        assertEquals("After", (summary.next.next.firstChild as Text).literal)
+        val outer = "<details><summary>Outer</summary>"
+        val inner = "<details><summary>One</summary>Example[^a]</details>"
+        val starts =
+            listOf(
+                "<details>\n<summary>Outer</summary>\n$inner",
+                "$outer$inner",
+                "${outer}Example \\</details>\n$inner",
+            )
+        for (start in starts) {
+            val source =
+                "$start\n<details>\n<summary>Two</summary>\nVisible\n</details>\n</details>\n" +
+                    "<details open>\n<summary>Next</summary>\nActual[^b]\n\n" +
+                    "[^b]: Real note\n\n</details>\nAfter\n\n[^a]: Example note"
+            val document = parseHistoryMarkdownDocument(source)
+            val summaries =
+                generateSequence(document.firstChild) { it.next }
+                    .filterIsInstance<MarkdownSummary>()
+            assertEquals(source, listOf("Next"), summaries.map { it.label.literal }.toList())
+            val summary = summaries.single()
+            assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), summary.disclosure)
+            assertEquals("After", (summary.next.next.firstChild as Text).literal)
+            val note = document.footnoteReferences().single()
+            assertEquals("b", note.label)
+            assertEquals(1, note.number)
+        }
+    }
+
+    @Test
+    fun anEmptySectionDoesNotShiftTheFollowingSearchTarget() {
+        for (body in listOf("", "  ", "\n\n")) {
+            val source = "<details><summary>Empty</summary>$body</details>\nAfter"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            assertEquals(0, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+            val offset = source.indexOf("After")
+            assertEquals(
+                source,
+                "1",
+                document.workspaceSearchReadingBlock(offset until offset + 5)?.first,
+            )
+        }
     }
 
     @Test
@@ -78,6 +104,7 @@ class MarkdownDisclosureTest {
                 "<details>\nNo label\n</details>",
                 start + start + "Nested\n</details>\n</details>",
                 start + "<summary>Extra</summary>\nLast\n</details>",
+                start + "Example <details><summary>Inner</summary>Text</details>\n</details>",
                 "<details><summary>Check</summary>Example \\</details>",
                 "<details><summary>Check</summary>Example <!DOCTYPE html</details>",
                 "<details><summary>Check</summary><summary>Extra</summary>Last</details>",

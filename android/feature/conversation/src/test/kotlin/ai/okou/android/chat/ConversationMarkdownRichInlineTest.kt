@@ -29,6 +29,26 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun singleAndMultilineDisclosuresKeepTheSameFormattingCopyAndFindTargets() {
+        val body = "**校验值** 3 < 5 and `</details>`"
+        val formatted = (markdownBlocks(body).single() as MarkdownBlock.Paragraph).text
+        val expected = listOf("Check", "校验值 3 < 5 and </details>", "After")
+        val targets = expected.mapIndexed { index, text -> MarkdownFindPassage(index, text) }
+        val sections =
+            listOf(
+                "<details><summary>Check</summary>$body</details>",
+                "<details>\n<summary>Check</summary>\n$body\n</details>",
+            )
+        for (section in sections) {
+            val source = "$section\n**After**"
+            val blocks = markdownBlocks(source, interactiveLinks = true, foldSections = true)
+            assertEquals(source, formatted, (blocks[1] as MarkdownBlock.Paragraph).text)
+            assertCopy(expected.joinToString("\n\n"), source)
+            assertEquals(source, targets, passages(source))
+        }
+    }
+
+    @Test
     fun anUnfinishedDisclosureKeepsLaterContentVisibleWhileStreaming() {
         val source = "<details>\n<summary>Check</summary>\n\nFirst\n\nLast\n\n</det"
         val parts =

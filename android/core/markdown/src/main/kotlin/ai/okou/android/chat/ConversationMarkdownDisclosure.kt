@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
@@ -7,6 +8,7 @@ import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.Text
 import org.commonmark.parser.InlineParser
+import org.commonmark.parser.SourceLine
 import org.commonmark.parser.SourceLines
 import org.commonmark.parser.block.AbstractBlockParser
 import org.commonmark.parser.block.BlockContinue
@@ -32,21 +34,34 @@ private const val ClosingTag = """</details\s*>"""
 // A header may share a line with the opener, or with a whole single-line section.
 private val disclosureLine =
     Regex(
-        """(?:($OpeningTag)\s*)?(?:$SummaryTag(?:(.*)$ClosingTag)?)?|$ClosingTag""",
+        """(?:($OpeningTag)\s*)?(?:$SummaryTag(.*$ClosingTag)?)?|$ClosingTag""",
         RegexOption.IGNORE_CASE,
     )
 
 private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
-private val compactCloser = Regex(ClosingTag, RegexOption.IGNORE_CASE)
-
-private fun Node.containsDisclosureTag(): Boolean =
-    if (this is HtmlInline) disclosureTag.matchesAt(literal, 0)
-    else generateSequence(firstChild) { it.next }.any { it.containsDisclosureTag() }
+private val inlineCloser = Regex(ClosingTag, RegexOption.IGNORE_CASE)
 
 // Remain literal HTML until both ends and a label have been found at document level.
 private class DisclosureLine(val opening: Boolean?, val label: Text?) : HtmlBlock() {
-    val isCloser
-        get() = opening == null && label == null
+    var closes = opening == null && label == null
+        private set
+
+    fun parseBody(parser: InlineParser, tail: SourceLine) {
+        val body = Paragraph()
+        parser.parse(SourceLines.of(tail), body)
+        // A suffix inside an escape, code or another HTML token cannot close the section.
+        val end = body.lastChild as? HtmlInline
+        if (end != null && inlineCloser.matches(end.literal)) {
+            closes = true
+            val length = tail.content.length - end.literal.length
+            if (tail.content.indexOfFirst { !it.isWhitespace() } == length) return
+            tail.sourceSpan?.subSpan(0, length)?.let(body::addSourceSpan)
+            end.unlink()
+            (body.lastChild as? BareConversationLink)?.terminate()
+        }
+        // Keep inline formatting and any nested tags available until the group is resolved.
+        appendChild(body)
+    }
 }
 
 // CommonMark's built-in HTML block would eat everything up to the next blank line.
@@ -78,15 +93,8 @@ internal object DisclosureBlockFactory : BlockParserFactory {
                     override fun parseInlines(inlineParser: InlineParser) {
                         val range = groups[4]?.range ?: return
                         if (node.parent !is Document) return
-                        // Let CommonMark distinguish the closer from escaped text and code.
-                        // Only the body contributes to the paragraph's source span.
                         val tail = line.substring(start + range.first, start + literal.length)
-                        val paragraph = Paragraph()
-                        node.appendChild(paragraph)
-                        line.sourceSpan
-                            ?.subSpan(start + range.first, start + range.last + 1)
-                            ?.let(paragraph::addSourceSpan)
-                        inlineParser.parse(SourceLines.of(tail), paragraph)
+                        node.parseBody(inlineParser, tail)
                     }
                 },
             )
@@ -97,25 +105,28 @@ internal object DisclosureBlockFactory : BlockParserFactory {
 // Keep body blocks as siblings. Find, Copy and the code reader address the same blocks
 // whether or not the reader has expanded the summary.
 internal fun Node.resolveDisclosures() {
-    var depth = 0
-    var opener: DisclosureLine? = null
-    var header: DisclosureLine? = null
-    var bodySize = 0
+    val resolver = DisclosureResolver()
     var child = firstChild
     while (child != null) {
-        val line = child
-        child = line.next
+        val block = child
+        child = block.next
+        resolver.accept(block)
+    }
+}
+
+private class DisclosureResolver : AbstractVisitor() {
+    private var depth = 0
+    private var opener: DisclosureLine? = null
+    private var header: DisclosureLine? = null
+    private var bodySize = 0
+
+    fun accept(line: Node) {
         if (line !is DisclosureLine) {
-            bodySize++
-            continue
+            readBodyBlock(line)
+            return
         }
 
-        // A nested opener invalidates the whole group until its outer closer.
-        if (line.opening != null) {
-            depth++
-            opener = if (depth == 1) line else null
-            header = null
-        }
+        if (line.opening != null) open(line)
         if (line.label != null) {
             if (header != null || (line !== opener && line.previous !== opener)) opener = null
             header = line
@@ -123,26 +134,52 @@ internal fun Node.resolveDisclosures() {
         }
 
         // Literal examples must not contribute images or footnotes to the reply.
-        val compact = line.firstChild as? Paragraph
-        compact?.unlink()
-        if (!line.isCloser && compact == null) continue
-        if (depth == 0) continue
-        depth--
-        val start = opener ?: continue
-        val title = header ?: continue
-        val label = title.label?.takeIf { it.literal.isNotBlank() } ?: continue
-        if (compact != null) {
-            val closer = compact.lastChild as? HtmlInline ?: continue
-            if (!compactCloser.matches(closer.literal)) continue
-            closer.unlink()
-            if (compact.containsDisclosureTag()) continue
-            (compact.lastChild as? BareConversationLink)?.terminate()
+        val body = line.firstChild
+        if (body != null) {
+            body.unlink()
+            readBodyBlock(body)
+            if (!line.closes) opener = null
         }
-        val disclosure =
-            MarkdownDisclosure(checkNotNull(start.opening), if (compact == null) bodySize else 1)
-        val summary = MarkdownSummary(label, disclosure)
+        if (line.closes && close()) replaceMarkers(line, body)
+    }
+
+    private fun readBodyBlock(block: Node) {
+        if (depth == 0) return
+        bodySize++
+        if (block is Paragraph) block.accept(this)
+    }
+
+    // Tags inside the body make it ambiguous. Balance them so a later sibling
+    // cannot fold until the real outer closer has been reached.
+    override fun visit(node: HtmlInline) {
+        val tag = disclosureTag.matchAt(node.literal, 0)?.value ?: return
+        opener = null
+        when {
+            tag.equals("<details", ignoreCase = true) -> open(null)
+            tag.equals("</details", ignoreCase = true) -> close()
+        }
+    }
+
+    private fun open(line: DisclosureLine?) {
+        depth++
+        opener = if (depth == 1) line else null
+        header = null
+    }
+
+    private fun close(): Boolean {
+        if (depth == 0) return false
+        depth--
+        return depth == 0
+    }
+
+    private fun replaceMarkers(line: DisclosureLine, body: Node?) {
+        val start = opener ?: return
+        val title = header ?: return
+        val label = title.label?.takeIf { it.literal.isNotBlank() } ?: return
+        val summary =
+            MarkdownSummary(label, MarkdownDisclosure(checkNotNull(start.opening), bodySize))
         start.insertBefore(summary)
-        if (compact != null) summary.insertAfter(compact)
+        if (body != null) summary.insertAfter(body)
         start.unlink()
         if (title !== start) title.unlink()
         if (line !== title) line.unlink()
