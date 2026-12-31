@@ -51,7 +51,7 @@ import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
-import { panelTabs$ } from "../../signals/chat-page/panel-tabs.ts";
+import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
 import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
@@ -252,11 +252,16 @@ function useDeviceGrant(
   };
 }
 
-function useOpenDirectoryResource() {
-  const tabs = useLastResolved(panelTabs$);
+function useOpenDevice() {
+  const tabs = useLastResolved(directoryDeviceTabs$);
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
-    open(resource, tabs?.tabs);
+    open(
+      resource,
+      resource.type === "node" && resource.connectionId
+        ? tabs?.get(resource.connectionId)
+        : undefined,
+    );
   };
 }
 
@@ -328,7 +333,7 @@ function DeviceRow({
 }
 
 function DeviceRows() {
-  const open = useOpenDirectoryResource();
+  const open = useOpenDevice();
   useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
@@ -494,7 +499,7 @@ function artifactPeriod(day: number, today: number) {
 }
 
 function ArtifactRows() {
-  const open = useOpenDirectoryResource();
+  const open = useSet(openDirectoryResource$);
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);

@@ -80,8 +80,8 @@
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
     },
+    "panelTabClosed": "« {{title}} » a été fermé",
     "panelTabs": "Onglets du panneau",
-    "pinPanel": "Épingler le panneau",
     "pwaNavigation": {
       "back": "Retour",
       "backToChats": "Retour aux discussions",
@@ -119,7 +119,6 @@
         "switchToNextPanel": "Panneau suivant",
         "switchToPreviousPanel": "Panneau précédent",
         "togglePanel": "Afficher ou masquer le panneau de droite",
-        "togglePanelPin": "Épingler / détacher le panneau",
         "togglePin": "Épingler / détacher la discussion",
         "toggleSidebar": "Activer/désactiver la barre latérale"
       },
@@ -177,8 +176,7 @@
         "organizationFallback": "Organisation",
         "switch": "Changer d'espace de travail"
       }
-    },
-    "unpinPanel": "Détacher le panneau"
+    }
   },
   "artifacts": {
     "access": {

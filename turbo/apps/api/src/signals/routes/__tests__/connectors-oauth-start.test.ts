@@ -1636,7 +1636,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       display_name: "Zoom User",
       email: "zoom-user@example.test",
     });
-    await signInWithSwitch(FeatureSwitchKey.ZoomConnector);
+    signIn();
 
     const started = await connectThroughApp("zoom");
 

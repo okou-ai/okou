@@ -6,10 +6,7 @@ import {
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
-import {
-  canTogglePanelPin$,
-  canToggleWorkspacePanel$,
-} from "../../signals/chat-page/workspace-panel-shortcut.ts";
+import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import {
   desktopChatList$,
   sidebarNavigationTarget$,
@@ -51,7 +48,6 @@ type ShortcutLabelId =
   | "switchToNextPanel"
   | "switchToPreviousPanel"
   | "togglePanel"
-  | "togglePanelPin"
   | "toggleSidebar"
   | "togglePin"
   | "unreadOnly"
@@ -81,10 +77,6 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
   {
     key: "toggleWorkspacePanel",
     labelId: "togglePanel",
-  },
-  {
-    key: "togglePanelPin",
-    labelId: "togglePanelPin",
   },
   { key: "switchToPreviousPanel", labelId: "switchToPreviousPanel" },
   { key: "switchToNextPanel", labelId: "switchToNextPanel" },
@@ -311,9 +303,6 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
-    togglePanelPin: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.togglePanelPin;
-    }),
     toggleSidebar: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
     }),
@@ -334,7 +323,6 @@ interface ShortcutContext {
   readonly workspaceMode: boolean;
   readonly canNavigateSidebar: boolean;
   readonly canTogglePanel: boolean;
-  readonly canTogglePanelPin: boolean;
   readonly hasCurrentChatLink: boolean;
 }
 
@@ -384,9 +372,6 @@ function localizeShortcutSections(
               context.canTogglePanel
             );
           }
-          if (shortcut.labelId === "togglePanelPin") {
-            return context.canTogglePanelPin;
-          }
           return (
             context.desktopChatList || shortcut.labelId !== "toggleSidebar"
           );
@@ -420,7 +405,6 @@ export function ChatShortcutHelpDialog() {
   const activeRoute = useGet(activeRoute$);
   const hasCurrentChatLink = useGet(hasCurrentChatLink$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
-  const canTogglePanelPin = useGet(canTogglePanelPin$);
   const desktopChatList = useGet(desktopChatList$);
   const workspaceMode = useGet(desktopWorkspaceMode$);
   const canNavigateSidebar = useGet(sidebarNavigationTarget$) !== null;
@@ -433,7 +417,6 @@ export function ChatShortcutHelpDialog() {
         workspaceMode,
         canNavigateSidebar,
         canTogglePanel,
-        canTogglePanelPin,
         hasCurrentChatLink,
       },
     );

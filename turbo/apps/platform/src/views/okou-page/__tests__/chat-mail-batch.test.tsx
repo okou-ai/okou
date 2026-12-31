@@ -201,7 +201,7 @@ test("Folding a batch preserves the expanded draft and the reviewer's selection"
   click(selected);
   click(await findMailButton("Expand all", panel));
   const body = await within(panel).findByText("Message contents 1");
-  click(await findMailButton("Toggle right panel", panel));
+  click(await findMailButton("Toggle right panel"));
   await waitFor(() => {
     expect(body).not.toBeVisible();
   });

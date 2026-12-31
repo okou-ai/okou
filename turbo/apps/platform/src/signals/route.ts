@@ -103,7 +103,7 @@ export function withoutPanel(params: URLSearchParams) {
 export function panelQuery(params: URLSearchParams) {
   const panel = new URLSearchParams(
     [...params].filter(([key]) => {
-      return isPanelParam(key);
+      return isPanelParam(key) && key !== "pnl_pinned";
     }),
   );
   return panel.toString();
@@ -116,18 +116,9 @@ export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
 });
 
-export const panelPinned$ = computed((get) => {
-  return (
-    get(desktopWorkspaceMode$) &&
-    get(panelRouteParams$).get("pnl_pinned") === "1"
-  );
-});
-
-// Presentation and pin changes do not redeliver an active resource.
 // Folding still needs to reach the panel owner.
 const panelLocationQuery$ = computed((get) => {
   const params = new URLSearchParams(get(panelQuery$));
-  params.delete("pnl_pinned");
   params.delete("pnl_fullscreen");
   return params.toString();
 });
@@ -214,7 +205,7 @@ function mergeSearchParams(
     }
   }
   for (const [key, value] of panel ?? []) {
-    if (isPanelParam(key)) {
+    if (isPanelParam(key) && key !== "pnl_pinned") {
       params.append(key, value);
     }
   }
@@ -311,43 +302,6 @@ const pushPanel$ = writeSearchParams(pushState, "panel");
 const closeTab$ = writeSearchParams(replaceState, "panel", true);
 const replacePanel$ = writeSearchParams(replaceState, "panel");
 
-function pinPanel(params: URLSearchParams) {
-  const result = new URLSearchParams(params);
-  result.set("pnl_pinned", "1");
-  return result;
-}
-
-function isDevicePanel(type: string | null) {
-  return type === "node";
-}
-
-// Switching tabs or devices keeps the panel's current pin. Only opening
-// a device from outside that panel uses the destination's default.
-const devicePanelPin$ = computed((get) => {
-  const type = get(panelRouteParams$).get("pnl_type");
-  return isDevicePanel(type) ? get(panelPinned$) : undefined;
-});
-
-export const withDefaultPanelPin$ = computed((get) => {
-  const enabled = get(desktopWorkspaceMode$);
-  const devicePin = get(devicePanelPin$);
-  return (params: URLSearchParams) => {
-    if (!enabled) {
-      return params;
-    }
-    const type = params.get("pnl_type");
-    if (devicePin !== undefined && isDevicePanel(type)) {
-      return devicePin ? pinPanel(params) : params;
-    }
-    const pinned =
-      type === "chat" ||
-      (type === "node" &&
-        params.has("pnl_tool") &&
-        params.get("pnl_tool") !== "dashboard");
-    return pinned ? pinPanel(params) : params;
-  };
-});
-
 export const toggleNodeFullscreen$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(panelRouteParams$));
   if (params.get("pnl_type") !== "node") {
@@ -364,32 +318,9 @@ export const toggleNodeFullscreen$ = command(({ get, set }) => {
 function sameDevicePanel(current: URLSearchParams, next: URLSearchParams) {
   return current.get("pnl_type") === "node" && next.get("pnl_type") === "node";
 }
-export const navigatePanel$ = command(
-  ({ get, set }, params: URLSearchParams, mode?: "restore" | "close") => {
-    if (mode === "close") {
-      set(closeTab$, params);
-      return;
-    }
-    if (mode !== "restore" && sameDevicePanel(get(panelRouteParams$), params)) {
-      set(updatePanelSearchParams$, params);
-      return;
-    }
-    set(
-      pushPanel$,
-      mode === "restore" ? params : get(withDefaultPanelPin$)(params),
-    );
-  },
-);
-
-// A local selection (including the dashboard/terminal toggle) belongs to
-// this resource. Navigating to a different resource goes through navigatePanel$.
 export const updatePanelSearchParams$ = command(
   ({ get, set }, params: URLSearchParams) => {
     const current = get(panelRouteParams$);
-    if (params.get("pnl_type") !== current.get("pnl_type")) {
-      set(replacePanel$, get(withDefaultPanelPin$)(params));
-      return;
-    }
     if (
       sameDevicePanel(current, params) &&
       current.get("pnl_fullscreen") === "1"
@@ -397,18 +328,21 @@ export const updatePanelSearchParams$ = command(
       params = new URLSearchParams(params);
       params.set("pnl_fullscreen", "1");
     }
-    set(
-      replacePanel$,
-      current.get("pnl_pinned") === "1" ? pinPanel(params) : params,
-    );
+    set(replacePanel$, params);
   },
 );
 
-export const togglePanelPin$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(panelRouteParams$));
-  params.delete("pnl_pinned");
-  set(replacePanel$, get(panelPinned$) ? params : pinPanel(params));
-});
+export const navigatePanel$ = command(
+  ({ get, set }, params: URLSearchParams, mode?: "close") => {
+    if (mode === "close") {
+      set(closeTab$, params);
+    } else if (sameDevicePanel(get(panelRouteParams$), params)) {
+      set(updatePanelSearchParams$, params);
+    } else {
+      set(pushPanel$, params);
+    }
+  },
+);
 
 export const captureArtifactReferral$ = command(
   ({ get, set }, signal: AbortSignal) => {
@@ -601,13 +535,10 @@ const workflowPanelHref$ = computed((get) => {
     );
     if (
       panel.get("pnl_type") === "skill" &&
-      panel.get("pnl_workflowId") === workflowId
+      panel.get("pnl_workflowId") === workflowId &&
+      panel.get("pnl_fullscreen") === "1"
     ) {
-      for (const key of ["pnl_pinned", "pnl_fullscreen"]) {
-        if (panel.get(key) === "1") {
-          skill.set(key, "1");
-        }
-      }
+      skill.set("pnl_fullscreen", "1");
     }
     return current
       ? routePath(current, mergeSearchParams(page, skill, sidebar), fragment)
@@ -615,8 +546,8 @@ const workflowPanelHref$ = computed((get) => {
   };
 });
 
-// In-place edits keep the current panel. Only a pin carries it to another
-// workspace page. Explicit panel links and browser history own their targets.
+// Desktop workspace panes navigate independently. Explicit panel links
+// and browser history still own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouter$)?.routes;
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
@@ -635,7 +566,7 @@ export const routeHref$ = computed((get) => {
   const current = get(pathname$);
   const href = get(panelHref$);
   const skillHref = get(workflowPanelHref$);
-  const keepPanel = get(panelPinned$);
+  const keepPanel = get(desktopWorkspaceMode$);
   const unified = get(workspaceModeEnabled$);
   const asSkills = get(workflowAsSkills$);
   const sidebar = new URLSearchParams(get(sidebarSearchParams$));

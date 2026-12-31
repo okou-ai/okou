@@ -1867,7 +1867,7 @@ test("the desktop toolbar folds and restores the panel in view-only mode without
   click(await findFastControl("button", "Open Remote Desktop", panel));
   const input = await within(panel).findByLabelText("Remote input");
   expect(input).toHaveAttribute("aria-pressed", "true");
-  click(await findFastControl("button", "Toggle right panel", panel));
+  click(await findFastControl("button", "Toggle right panel"));
   await waitFor(() => {
     expect(panel).not.toBeVisible();
   });
@@ -3103,9 +3103,7 @@ test.each([
       click(await findFastControl("button", "Enter fullscreen"));
       const exit = await findFastControl("button", "Exit fullscreen");
       fireEvent.keyDown(exit, { key: "Escape" });
-      click(await findFastControl("button", "Pin panel"));
       click(await findFastControl("button", "Toggle right panel"));
-      expect(location.search).toContain("pnl_pinned=1");
       expect(location.search).toContain("pnl_collapsed=1");
     } finally {
       if (!gate.settled()) {
@@ -4383,7 +4381,7 @@ test("the standalone Agent requires host capability", async () => {
 });
 
 test.each(["Terminal", "Agent", "Desktop"])(
-  "opening %s in an unpinned device panel keeps it unpinned",
+  "opening %s stays on the same device",
   async (tab) => {
     const connectionId = crypto.randomUUID();
     mockDevice(connectionId, false, true);
@@ -4412,15 +4410,13 @@ test.each(["Terminal", "Agent", "Desktop"])(
           : "New terminal",
     );
     const params = new URLSearchParams(location.search);
+    expect(params.get("pnl_type")).toBe("node");
     expect(params.get("pnl_tool")).toBe(tab.toLowerCase());
-    expect(params.has("pnl_pinned")).toBeFalsy();
-    await expect(
-      findFastControl("button", "Pin panel"),
-    ).resolves.toHaveAttribute("aria-pressed", "false");
+    expect(params.get("pnl_connectionId")).toBe(connectionId);
   },
 );
 
-test("quick switches between a pinned Agent session and another computer’s dashboard follow each click", async () => {
+test("quick switches between an Agent session and another computer’s dashboard follow each click", async () => {
   const mac = crypto.randomUUID();
   const desk = crypto.randomUUID();
   mockDevice(mac, false, true, desk);
@@ -4432,7 +4428,7 @@ test("quick switches between a pinned Agent session and another computer’s das
   arrangeDesktop({ ids: [], requests: [], agent: true });
   await setupPage({
     context,
-    path: `/?sb_type=devices&pnl_type=node&pnl_tool=agent&pnl_connectionId=${mac}&pnl_agentSession=two&pnl_pinned=1`,
+    path: `/?sb_type=devices&pnl_type=node&pnl_tool=agent&pnl_connectionId=${mac}&pnl_agentSession=two`,
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   await findFastControl("button", /two/);
@@ -4453,12 +4449,11 @@ test("quick switches between a pinned Agent session and another computer’s das
   expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
     mac,
   );
-  expect(new URLSearchParams(location.search).get("pnl_pinned")).toBe("1");
   expect(queryFastControl("tab", "Desk")).toBeNull();
   expect(queryFastControl("tab", "Build Mac")).toBeNull();
 });
 
-test("the terminal keeps its selected shell across pages until unpinned", async () => {
+test("the terminal keeps its selected shell across pages and new chats", async () => {
   const connectionId = crypto.randomUUID();
   const shell = crypto.randomUUID();
   mockDevice(connectionId);
@@ -4474,18 +4469,12 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await findFastControl("button", "Build Mac"));
-  const label = "Pin panel";
-  click(await findFastControl("button", label));
   click(await findFastControl("button", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
-  const pin = await findFastControl("button", label);
-  expect(pin).toHaveAttribute("aria-pressed", "true");
   input.focus();
   expect(
     fireEvent.keyDown(input, { key: "{", ctrlKey: true, shiftKey: true }),
   ).toBeTruthy();
-  await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
-  expect(pin).toHaveAttribute("aria-pressed", "true");
   await waitFor(() => {
     expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
       shell,
@@ -4493,12 +4482,9 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   });
   click(await findFastControl("button", "Okou"));
   await openWorkspaceFeed();
-  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(screen.getByLabelText("Terminal input")).toBeEnabled();
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
-  click(await findFastControl("button", label));
-  expect(screen.getByLabelText("Terminal input")).toBe(input);
-  expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
-  const unpinned = location.search;
+  const query = location.search;
   fireEvent.keyDown(document, {
     key: "O",
     code: "KeyO",
@@ -4506,12 +4492,12 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     shiftKey: true,
   });
   await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/" + unpinned);
+    expect(location.pathname + location.search).toBe("/" + query);
   });
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
   await openWorkspaceFeed();
-  expect(location.search).toBe("");
-  expect(screen.queryByLabelText("Terminal input")).toBeNull();
+  expect(location.search).toBe(query);
+  expect(screen.getByLabelText("Terminal input")).toBeEnabled();
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {

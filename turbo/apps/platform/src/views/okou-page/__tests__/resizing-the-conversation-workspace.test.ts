@@ -302,7 +302,6 @@ test.each([
   "Navigation cancels a held sidebar resize with a $width px chat list even when the panel stays open",
   async ({ x, width }) => {
     const { panel, list, user } = await workspace(1000, true);
-    click(await findFastControl("button", "Pin panel"));
     const column = screen
       .getByTestId("chat-list-column")
       .closest<HTMLElement>('[data-sidebar-layout-owner="chat-list"]')!;
