@@ -143,22 +143,29 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         // Direct scrolling bypasses nested pre-scroll. Robolectric also leaves the
         // prefetch queue idle, as can happen when the next frame has no spare time.
         val entry = ConversationMessage(testReply(mixedReply(14)))
-        val position = LazyListState(1)
-        compose.setOkouContent { Timeline(entry, position) }
+        var position by mutableStateOf(LazyListState(1))
+        compose.setOkouContent { key(position) { Timeline(entry, position) } }
         val end = text("End of reply")
         val before = end.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val step = onIdle { (position.layoutInfo.viewportSize.height * .78f).toInt() }
-        var distance = 0
-        for (delta in listOf(step, step, -step, -step)) {
-            distance += delta
-            onIdle { position.dispatchRawDelta(delta.toFloat()) }
-            onIdle {
-                assertEquals(1, position.firstVisibleItemIndex)
-                assertEquals(distance, position.firstVisibleItemScrollOffset)
+        val page = onIdle { position.layoutInfo.viewportSize.height }
+        fun roundTrip(first: Int, second: Int) {
+            var distance = 0
+            for (delta in listOf(first, second, -second, -first)) {
+                distance += delta
+                onIdle { position.dispatchRawDelta(delta.toFloat()) }
+                onIdle {
+                    assertEquals(1, position.firstVisibleItemIndex)
+                    assertEquals(distance, position.firstVisibleItemScrollOffset)
+                }
+                text("Item 14.0").assertDoesNotExist()
             }
-            text("Item 14.0").assertDoesNotExist()
+            assertEquals(before, end.assertIsDisplayed().getUnclippedBoundsInRoot())
         }
-        assertEquals(before, end.assertIsDisplayed().getUnclippedBoundsInRoot())
+        val step = (page * .78f).toInt()
+        roundTrip(step, step)
+        // Start fresh so the first trip's extra blocks cannot cover the next page.
+        onIdle { position = LazyListState(1) }
+        roundTrip(page / 2, page)
     }
 
     @Test

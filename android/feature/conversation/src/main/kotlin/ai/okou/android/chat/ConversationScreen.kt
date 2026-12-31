@@ -2136,7 +2136,7 @@ internal fun LazyListState.replyMarkdownDemand(
     // The reply can still be in the bottom padding after an older row becomes first.
     if (first > itemIndex) return MarkdownDemand.Top(viewportHeight)
     val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
-    return MarkdownDemand.Viewport(viewportHeight, offset)
+    return MarkdownDemand.Viewport(viewportHeight, offset, keepNextPage = !isScrollInProgress)
 }
 
 // The next item in reverse order starts at the reply's top edge.

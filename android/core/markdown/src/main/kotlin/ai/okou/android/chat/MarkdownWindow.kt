@@ -60,7 +60,11 @@ sealed interface MarkdownDemand {
 
     data class Full(override val offset: Int) : MarkdownDemand
 
-    data class Viewport(val height: Int, override val offset: Int = 0) : MarkdownDemand
+    data class Viewport(
+        val height: Int,
+        override val offset: Int = 0,
+        val keepNextPage: Boolean = false,
+    ) : MarkdownDemand
 }
 
 fun (() -> MarkdownDemand).expandMarkdownWhen(requested: () -> Boolean): () -> MarkdownDemand = {
@@ -130,17 +134,18 @@ private class BlockWindow(private val first: Int, tops: List<Int>, private val s
                 )
             }
             is MarkdownDemand.Viewport -> {
-                // Refill to a screen of slack when less than half remains. Keep the
-                // origin and destination of a drag until the list publishes its offset.
+                // During a gesture keep both ends of a large step until the list publishes
+                // its offset. Between gestures a direct page step can bypass pre-scroll.
                 val height = request.height
                 val reserve = height / 2
+                val required = if (request.keepNextPage) height else reserve
                 val visibleTop = request.offset + height
                 val target = visibleTop + height
                 val below =
                     if (trailing == null) 0 else (request.offset - trailing).coerceAtLeast(0)
                 val end = below + minOf(0, advance)
                 BlockPlan(
-                    first > 0 && top < visibleTop + maxOf(reserve, advance) ||
+                    first > 0 && top < visibleTop + maxOf(required, advance) ||
                         skipped > 0 && end < bottom + reserve ||
                         beforeFirst > target + height ||
                         below > afterLast + height + reserve,
