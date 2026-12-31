@@ -53,7 +53,7 @@ import {
   createRemoteDeviceApprovalHelpers,
   deviceId as offlineConnectionId,
 } from "./remote-device-approval-test-helpers.ts";
-import { desktop } from "./desktop-chat-test-helpers.ts";
+import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
 import sidebarStyles from "./project-row-fixture.css?inline";
@@ -925,13 +925,17 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
   );
 });
 
-function pairedDevice(displayName: string, id: string): RemoteDeviceWireItem {
+function pairedDevice(
+  displayName: string,
+  id: string,
+  kind: "desktop" | "standalone" = "desktop",
+): RemoteDeviceWireItem {
   return {
     id: crypto.randomUUID(),
     displayName,
     accessAllowed: false,
     accessExpiresAt: null,
-    connections: [{ id, kind: "desktop", displayName, lastSeenAt: null }],
+    connections: [{ id, kind, displayName, lastSeenAt: null }],
   };
 }
 
@@ -1500,26 +1504,71 @@ test("The device toolbar opens the installer without replacing the active chat",
   expect(location.pathname).toBe(threadPath);
 });
 
-test("Inspecting the sharing scope with a click or Enter keeps the other device open", async () => {
+test("The current Mac and an offline Mac without sharing support show an owner-only scope", async () => {
+  const localId = crypto.randomUUID();
+  macComputer({ connectionId: localId, status: "online" });
+  const page = workspacePage(threadPath + "?sb_type=devices", true, [
+    pairedDevice("Local Mac", localId),
+    pairedDevice("Office Mac", offlineConnectionId),
+  ]);
+  const disconnect =
+    createRemoteDeviceApprovalHelpers(context).mockResourceHost();
+  disconnect();
+  await setupPage(page);
+  const office = await button("Office Mac");
+  await waitFor(() => {
+    expect(office).toHaveAccessibleDescription("Offline");
+  });
+  for (const name of ["Local Mac", "Office Mac"]) {
+    await expect(
+      button("More options for " + name),
+    ).resolves.toHaveAccessibleDescription("Sharing scope · Only me");
+  }
+  click(await button("More options for Local Mac"));
+  const menu = await screen.findByRole("menu");
+  expect(queryFastControl("menuitem", /Share device/, menu)).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("An offline node's menu opens sharing without switching devices", async () => {
   const user = userEvent.setup();
-  await openWorkspace(threadPath + "?sb_type=devices");
+  const page = workspacePage(threadPath + "?sb_type=devices", true, [
+    {
+      ...pairedDevice("Build node", offlineConnectionId, "standalone"),
+      sharing: { scope: "organization" },
+    },
+  ]);
+  const disconnect =
+    createRemoteDeviceApprovalHelpers(context).mockResourceHost();
+  disconnect();
+  await setupPage(page);
   click(await button("Spare Mac"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  const scope = await button("Build Mac · Sharing scope · Only me");
-  await user.click(scope);
-  const label = await screen.findByText("Only me");
-  expect(query().get("pnl_deviceId")).toBe(spareId);
+  const node = await button("Build node");
+  await waitFor(() => {
+    expect(node).toHaveAccessibleDescription("Offline");
+  });
+  const trigger = await button("More options for Build node");
+  expect(trigger).toHaveAccessibleDescription(
+    "Sharing scope · Entire organization",
+  );
+  await user.click(trigger);
+  const menu = await screen.findByRole("menu");
+  expect(
+    queryFastControl("menuitem", /Share device/, menu),
+  ).toHaveAccessibleName("Share device Entire organization");
   await user.keyboard("{Escape}");
   await waitFor(() => {
-    expect(label).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
-  expect(scope).toHaveFocus();
   await user.keyboard("{Enter}");
-  await screen.findByText("Only me");
+  click(await findFastControl("menuitem", /Share device/));
+  await screen.findByRole("dialog", { name: "Share device · Build node" });
+  await user.keyboard("{Escape}");
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
   expect(query().get("pnl_deviceId")).toBe(spareId);
-  expect(
-    within(panel()).getByRole("heading", { name: "Spare Mac" }),
-  ).toBeInTheDocument();
 });
 
 test("The same device can be renamed from its sidebar menu while its details are open", async () => {

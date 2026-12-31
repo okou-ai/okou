@@ -556,15 +556,45 @@ interface DeviceOptionsProps {
   readonly row: DeviceRow;
   readonly device: RemoteDirectoryDevice;
 }
+
+const sharingIcons = Object.freeze({
+  private: UserRound,
+  organization: Building2,
+  members: UsersRound,
+});
+
+function deviceMenuScope(
+  device: RemoteDirectoryDevice,
+  surface: DeviceMenuSurface,
+) {
+  if (device.sharedWithMe) {
+    return;
+  }
+  // Computers without sharing support are owner-only. Only a policy from
+  // the directory makes that scope editable.
+  const kind = device.connections[0]?.kind;
+  if (
+    surface === "sidebar" &&
+    !device.sharing &&
+    (kind === "desktop" || kind === "standalone")
+  ) {
+    return "private";
+  }
+  return device.sharing?.scope;
+}
+
 function DeviceMenuTrigger({
   device,
   surface = "directory",
+  indicator,
 }: {
   readonly surface?: DeviceMenuSurface;
   readonly device: RemoteDirectoryDevice;
+  readonly indicator?: RemoteAudience["scope"];
 }) {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteDeviceRename$);
+  const Icon = indicator && sharingIcons[indicator];
   return (
     <DropdownMenuTrigger
       ref={mount}
@@ -578,8 +608,15 @@ function DeviceMenuTrigger({
           iconSize={surface === "sidebar" ? "md" : "sm"}
           className={cn(
             "shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0",
-            surface === "sidebar" && SIDEBAR_MENU_REVEAL_CLASS,
+            indicator && "group/device-menu",
+            surface === "sidebar" && !indicator && SIDEBAR_MENU_REVEAL_CLASS,
           )}
+          aria-description={
+            indicator &&
+            `${t(($) => {
+              return $.remoteDevices.sharingScope;
+            })} · ${sharingScopeLabel(indicator)}`
+          }
           aria-label={t(
             ($) => {
               return $.remoteDevices.moreOptions;
@@ -589,7 +626,20 @@ function DeviceMenuTrigger({
         />
       }
     >
-      <MoreHorizontal aria-hidden />
+      {Icon ? (
+        <>
+          <Icon
+            aria-hidden
+            className="size-3.5! group-hover:hidden group-focus-visible/device-menu:hidden group-data-[popup-open]/device-menu:hidden"
+          />
+          <MoreHorizontal
+            aria-hidden
+            className="hidden group-hover:block group-focus-visible/device-menu:block group-data-[popup-open]/device-menu:block"
+          />
+        </>
+      ) : (
+        <MoreHorizontal aria-hidden />
+      )}
     </DropdownMenuTrigger>
   );
 }
@@ -604,7 +654,7 @@ function sharingScopeLabel(scope: RemoteAudience["scope"]) {
   });
 }
 
-export function DeviceSharingScope({
+function DeviceSharingScope({
   device,
 }: {
   readonly device: RemoteDirectoryDevice;
@@ -614,12 +664,7 @@ export function DeviceSharingScope({
     return null;
   }
   const { scope } = device.sharing;
-  const Icon =
-    scope === "private"
-      ? UserRound
-      : scope === "organization"
-        ? Building2
-        : UsersRound;
+  const Icon = sharingIcons[scope];
   const label = sharingScopeLabel(scope);
   const title = t(($) => {
     return $.remoteDevices.sharingScope;
@@ -651,17 +696,16 @@ export function DeviceSharingScope({
 
 function ShareDeviceMenuItem({
   device,
+  scope,
 }: {
   readonly device: RemoteDirectoryDevice;
+  readonly scope: RemoteAudience["scope"];
 }) {
   const { t } = useTranslation();
   const share = useSet(editSharing$);
-  if (!device.sharing) {
-    return null;
-  }
-  const { scope } = device.sharing;
   return (
     <DropdownMenuItem
+      disabled={!device.sharing}
       onClick={() => {
         share(device);
       }}
@@ -708,11 +752,9 @@ export function DeviceOptions({
   const signal = useViewSignal();
   const policy = useDevicePolicy(device);
   const history = useDeviceHistoryItem(device);
+  const scope = deviceMenuScope(device, surface);
   const hasActions =
-    surface !== "directory" ||
-    !device.services ||
-    !device.sharedWithMe ||
-    !!device.sharing;
+    surface !== "directory" || !device.services || !device.sharedWithMe;
   const openRename = useSet(openRemoteDeviceRename$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
@@ -731,7 +773,11 @@ export function DeviceOptions({
         {surface === "directory" ? (
           <DeviceCardContent device={device} row={row} />
         ) : (
-          <DeviceMenuTrigger device={device} surface={surface} />
+          <DeviceMenuTrigger
+            device={device}
+            surface={surface}
+            indicator={surface === "sidebar" ? scope : undefined}
+          />
         )}
         <DropdownMenuContent
           align="end"
@@ -750,12 +796,10 @@ export function DeviceOptions({
               onChange={policy.onChange}
             />
           )}
-          <ShareDeviceMenuItem device={device} />
+          {scope && <ShareDeviceMenuItem device={device} scope={scope} />}
           {!device.sharedWithMe && (
             <>
-              {(!device.services || device.sharing) && (
-                <DropdownMenuSeparator />
-              )}
+              {(!device.services || scope) && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 onClick={() => {
                   openRename(device.id, surface);

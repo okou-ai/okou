@@ -70,7 +70,6 @@ import {
 import {
   RemoteAccessDialogs,
   remoteDeviceAccessUntilText,
-  DeviceSharingScope,
   DeviceOptions,
   useDeviceRow,
   matchesRemoteDevice,
@@ -275,12 +274,7 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
         [presence, grant?.description].filter(Boolean).join(" · ") || undefined
       }
       titlePrefix={grant?.icon}
-      actions={
-        <>
-          <DeviceSharingScope device={device} />
-          <DeviceOptions device={device} row={row} surface="sidebar" />
-        </>
-      }
+      actions={<DeviceOptions device={device} row={row} surface="sidebar" />}
       selected={
         !collapsed &&
         (params.get("pnl_deviceId") === device.id ||
