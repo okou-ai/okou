@@ -95,13 +95,13 @@ internal class CachedCjkMarkdownParsers(
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
-        val parser =
+        fun parserFor(input: String) =
             when {
                 parseMath || links != null || checkLabels || disclosures != null ->
                     builder(spans)
                         .apply {
                             if (disclosures != null) customBlockParserFactory(disclosures)
-                            if (parseMath) supportMath(source)
+                            if (parseMath) supportMath(input)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
                             if (repairCjk) repairCjkDelimiters(source)
@@ -111,8 +111,10 @@ internal class CachedCjkMarkdownParsers(
                 "~~" in source -> cjkEmphasisAndStrike
                 else -> cjkEmphasis
             }
+
+        var input = source
         while (true) {
-            val document = parser.parse(source)
+            val document = parserFor(input).parse(input)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
             }
@@ -122,9 +124,14 @@ internal class CachedCjkMarkdownParsers(
             val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
             if (disclosures != null) {
                 document.resolveDisclosures(source, disclosures)
-                if (disclosures.prepareReparse()) continue
+                val replay = disclosures.prepareReparse(source)
+                if (replay != null) {
+                    input = replay
+                    continue
+                }
             }
             if (definitions != null) document.resolveFootnotes(definitions)
+            disclosures?.restoreLineNumbers(document)
             return document
         }
     }

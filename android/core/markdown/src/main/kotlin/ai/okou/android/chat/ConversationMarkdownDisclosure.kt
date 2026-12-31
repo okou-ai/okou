@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import org.commonmark.node.AbstractVisitor
-import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
 import org.commonmark.node.Heading
@@ -19,6 +18,7 @@ import org.commonmark.parser.block.BlockParserFactory
 import org.commonmark.parser.block.BlockStart
 import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.parser.block.ParserState
+import org.commonmark.text.Characters
 import org.jsoup.nodes.Entities
 
 data class MarkdownDisclosure(val initiallyOpen: Boolean, val bodySize: Int)
@@ -41,7 +41,7 @@ private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 
 // Remain literal HTML until both ends and a label have been found at document level.
 private class DisclosureLine(
-    val index: Int,
+    val offset: Int,
     val opening: Boolean?,
     val label: Text?,
     val closes: Boolean,
@@ -52,8 +52,10 @@ private class DisclosureLine(
     }
 
     // Only for balancing tags in literal examples. Keep these nodes out of the document.
-    var literalInlines: Node? = null
+    var literalInlines: LiteralInlines? = null
 }
+
+private class LiteralInlines : CustomNode()
 
 private open class LiteralLineParser(private val node: HtmlBlock) : AbstractBlockParser() {
     override fun getBlock() = node
@@ -61,54 +63,73 @@ private open class LiteralLineParser(private val node: HtmlBlock) : AbstractBloc
     override fun tryContinue(state: ParserState): BlockContinue? = BlockContinue.none()
 }
 
-// End the paragraph without consuming any of the new line. CommonMark tries block
-// starts again inside a container. This one accepts no children and leaves no node.
-private class ParagraphBoundary : AbstractBlockParser() {
-    private val marker = object : CustomBlock() {}
-
-    override fun getBlock() = marker
-
-    override fun isContainer() = true
-
-    override fun tryContinue(state: ParserState): BlockContinue? = BlockContinue.none()
-
-    override fun closeBlock() = marker.unlink()
-}
-
 // One instance per document. Only CommonMark knows which lines can start blocks.
 internal class DisclosureBlockFactory : BlockParserFactory {
-    private val candidates = mutableSetOf<Int>()
-    private val boundaries = mutableSetOf<Int>()
     private val unpairedBodies = mutableSetOf<Int>()
     private val pairedLines = mutableSetOf<Int>()
+    private val inlineClosers = mutableListOf<Int>()
     private var replay = false
 
-    fun confirm(line: Int) {
-        pairedLines.add(line)
-        unpairedBodies.remove(line)
+    fun confirm(offset: Int) {
+        pairedLines.add(offset)
+        unpairedBodies.remove(offset)
     }
 
-    // Apply all paragraph boundaries and restore rejected headers in a single pass.
-    // Reuse the original pairs, since restoring a literal line can expose tags in code.
-    fun prepareReparse(): Boolean {
-        if (replay) return false
-        replay = unpairedBodies.isNotEmpty() || boundaries.isNotEmpty()
-        return replay
+    fun splitBefore(offset: Int) {
+        inlineClosers.add(offset)
     }
 
-    fun startBlockAt(line: Int) {
-        if (line in candidates) boundaries.add(line)
+    // Reuse only confirmed pairs. Give CommonMark the real end of each body line
+    // before it decides on headings, dividers and the next paragraph. Replace the
+    // opening '<' of each inline closer so all input offsets remain unchanged.
+    fun prepareReparse(source: String): String? {
+        if (replay || (unpairedBodies.isEmpty() && inlineClosers.isEmpty())) return null
+        replay = true
+        if (inlineClosers.isEmpty()) return source
+        val input = StringBuilder(source)
+        for (offset in inlineClosers) input[offset] = '\n'
+        return input.toString()
+    }
+
+    // The code reader looks up the original line endings by line number.
+    fun restoreLineNumbers(document: Node) {
+        if (inlineClosers.isEmpty()) return
+        document.accept(
+            object : AbstractVisitor() {
+                override fun visitChildren(parent: Node) {
+                    val spans = parent.sourceSpans
+                    val first = spans.firstOrNull()
+                    if (first != null && first.inputIndex > inlineClosers.first()) {
+                        // No block crosses a confirmed closer or starts on an inserted
+                        // newline. The insertion point counts the preceding newlines.
+                        val added = -inlineClosers.binarySearch(first.inputIndex) - 1
+                        parent.sourceSpans = spans.map {
+                            SourceSpan.of(
+                                it.lineIndex - added,
+                                it.columnIndex,
+                                it.inputIndex,
+                                it.length,
+                            )
+                        }
+                    }
+                    super.visitChildren(parent)
+                }
+            },
+        )
     }
 
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
         val start = state.nextNonSpaceIndex
         val line = state.line
         val span = checkNotNull(line.sourceSpan)
-        val index = span.lineIndex
-        val matched = matchedBlockParser.matchedBlockParser.block
-        if (matched is Paragraph && matched.parent is Document) {
-            if (index in boundaries) return BlockStart.of(ParagraphBoundary()).atIndex(state.index)
-            candidates.add(index)
+        val lineStart = span.inputIndex
+        if (
+            replay &&
+                line.content.firstOrNull() == '/' &&
+                inlineClosers.binarySearch(lineStart - 1) >= 0
+        ) {
+            val end = DisclosureLine(lineStart, null, null, true, "<" + line.content)
+            return BlockStart.of(LiteralLineParser(end)).atIndex(start)
         }
         if (
             state.indent >= 4 ||
@@ -119,7 +140,7 @@ internal class DisclosureBlockFactory : BlockParserFactory {
         // Isolate even unsupported wrappers. Their real tags still affect nesting, and
         // CommonMark's HTML block would otherwise take the following section with them.
         val literal = line.content.subSequence(start, line.content.length).trimEnd().toString()
-        if (replay && index !in pairedLines) {
+        if (replay && lineStart !in pairedLines) {
             val raw = HtmlBlock().apply { this.literal = literal }
             return BlockStart.of(LiteralLineParser(raw)).atIndex(start)
         }
@@ -137,13 +158,13 @@ internal class DisclosureBlockFactory : BlockParserFactory {
         val bodyStart = afterOpening + (summary?.value?.length ?: 0)
         val closes = closingTag.matches(literal.subSequence(bodyStart, literal.length).trimStart())
         val node =
-            DisclosureLine(index, opening?.let { it.groups[1] != null }, label, closes, literal)
+            DisclosureLine(lineStart, opening?.let { it.groups[1] != null }, label, closes, literal)
         // Consume only the prefix on a fresh line. Inside a container or another
         // header, the example stays literal. CommonMark starts the body at its
         // original column and can continue the paragraph on subsequent lines.
         val hasTail = !closes && bodyStart < literal.length
         val startsBody = state.index == 0 && label != null && hasTail
-        if (startsBody) unpairedBodies.add(index)
+        if (startsBody) unpairedBodies.add(lineStart)
         return BlockStart.of(
                 object : LiteralLineParser(node) {
                     override fun isContainer() = startsBody
@@ -151,7 +172,7 @@ internal class DisclosureBlockFactory : BlockParserFactory {
                     override fun parseInlines(inlineParser: InlineParser) {
                         if (node.parent is Document && (startsBody || !hasTail)) return
                         val raw = line.substring(start, start + literal.length)
-                        val inlines = object : CustomNode() {}
+                        val inlines = LiteralInlines()
                         inlineParser.parse(SourceLines.of(raw), inlines)
                         node.literalInlines = inlines
                     }
@@ -210,6 +231,9 @@ private class DisclosureResolver(
     // Tags inside the body make it ambiguous. Balance them so a later sibling
     // cannot fold until the real outer closer has been reached.
     override fun visit(node: HtmlInline) {
+        // A paragraph can extend past a confirmed closer. Only a wrapper at
+        // the start of a literal line can open another group from depth zero.
+        if (depth == 0 && node.parent !is LiteralInlines) return
         val tag = disclosureTag.matchAt(node.literal, 0)?.value ?: return
         when {
             tag.equals("<details", ignoreCase = true) -> open(null)
@@ -240,11 +264,14 @@ private class DisclosureResolver(
         start.insertBefore(summary)
         start.consume()
         if (title !== start) title.consume()
-        if (end is DisclosureLine && end !== title) end.consume()
+        if (end is DisclosureLine && end !== title) {
+            (end.previous?.lastChild as? BareConversationLink)?.terminate()
+            end.consume()
+        }
     }
 
     private fun DisclosureLine.consume() {
-        factory.confirm(index)
+        factory.confirm(offset)
         unlink()
     }
 
@@ -254,38 +281,17 @@ private class DisclosureResolver(
         if (block !is Paragraph && block !is Heading) return false
         if (block.parent !is Document) return false
         val end = sourceSpans.singleOrNull() ?: return false
-        val spans = block.sourceSpans
-        val index = spans.indexOfFirst { it.lineIndex == end.lineIndex }
-        val line = spans[index]
-        if (
-            source
-                .subSequence(end.inputIndex + end.length, line.inputIndex + line.length)
-                .isNotBlank()
-        )
-            return false
-
-        // Drop trailing spaces and the Markdown line break, which has no source span.
-        while (
-            next != null &&
-                (next.sourceSpans.firstOrNull()?.lineIndex ?: end.lineIndex) == end.lineIndex
-        ) next.unlink()
-        (previous as? BareConversationLink)?.terminate()
-        val body = if (index == spans.lastIndex) block else splitBeforeCloser(spans.drop(index + 1))
-        body.sourceSpans = spans.take(index) + line.subSpan(0, end.inputIndex - line.inputIndex)
-        unlink()
+        val line = block.sourceSpans.first { it.lineIndex == end.lineIndex }
+        val rest = source.subSequence(end.inputIndex + end.length, line.inputIndex + line.length)
+        if (rest.isNotBlank()) return false
+        // CommonMark skips block starts on lines beginning with a letter. If
+        // the paragraph already ends here, removing the tag cannot change its layout.
+        if (block is Paragraph && next == null && Characters.isLetter(source, line.inputIndex)) {
+            (previous as? BareConversationLink)?.terminate()
+            block.sourceSpans =
+                block.sourceSpans.dropLast(1) + line.subSpan(0, end.inputIndex - line.inputIndex)
+            unlink()
+        } else factory.splitBefore(end.inputIndex)
         return true
-    }
-
-    // Plain continuation text keeps its paragraph or Setext heading. Where a
-    // paragraph could have suppressed a block start (e.g. indented code or a link
-    // definition), let CommonMark reconsider the line after the confirmed closer.
-    private fun HtmlInline.splitBeforeCloser(following: List<SourceSpan>): Paragraph {
-        factory.startBlockAt(following.first().lineIndex)
-        val block = parent
-        val body = Paragraph()
-        block.insertBefore(body)
-        while (block.firstChild !== this) body.appendChild(block.firstChild)
-        block.sourceSpans = following
-        return body
     }
 }

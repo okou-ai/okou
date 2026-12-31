@@ -149,16 +149,19 @@ class MarkdownDisclosureTest {
 
     @Test
     fun indentedCodeAfterAnInlineCloserStaysLiteralAndKeepsItsLineEndings() {
-        val section = "<details><summary>Build</summary>\r\nDone</details>\r\n"
+        val section =
+            "<details><summary>Build</summary>## Done ##</details>\n" +
+                "<details><summary>Notes</summary>\r\nDone</details>\r\n"
         val source = section + "    **Example**\r\n    ![Image](sample.png)\nAfter"
         val document = parseWorkspaceSearchMarkdownDocument(source)
         assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
         assertEquals(
             "**Example**\r\n![Image](sample.png)\n",
-            conversationMarkdownCode(source, "2")?.text,
+            conversationMarkdownCode(source, "4")?.text,
         )
         val offset = source.indexOf("After")
-        assertEquals("3", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+        assertEquals("5", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+        assertEquals(5, document.lastChild.sourceSpans.single().lineIndex)
     }
 
     @Test
@@ -228,14 +231,20 @@ class MarkdownDisclosureTest {
     }
 
     @Test
-    fun aHeadingCanEndTheBodyWithoutLosingItsLevel() {
-        val source = "<details><summary>Build</summary>\n## Done</details>\nAfter"
-        val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
-        assertEquals(1, summary.disclosure.bodySize)
-        val heading = summary.next as Heading
-        assertEquals(2, heading.level)
-        assertEquals("Done", (heading.lastChild as Text).literal)
-        assertEquals("After", (heading.next.firstChild as Text).literal)
+    fun headingsAndDividersKeepTheirMarkdownAtTheEndOfTheBody() {
+        for (body in listOf("## Done", "## Done ##", "Done\n---", "Done\n===", "***", "---")) {
+            val source = "<details><summary>Build</summary>\n$body</details>\nAfter"
+            val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            if (body == "***" || body == "---") {
+                assertTrue(source, summary.next is ThematicBreak)
+            } else {
+                val heading = summary.next as Heading
+                assertEquals(source, if (body.endsWith("===")) 1 else 2, heading.level)
+                assertEquals("Done", (heading.lastChild as Text).literal)
+            }
+            assertEquals("After", (summary.next.next.firstChild as Text).literal)
+        }
     }
 
     @Test
