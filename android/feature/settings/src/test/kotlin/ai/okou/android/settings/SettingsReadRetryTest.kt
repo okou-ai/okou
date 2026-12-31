@@ -5,6 +5,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -101,13 +102,7 @@ internal class SettingsReadRetryTest {
         val item = LabFeatureSwitch("feature", true, "", "", FeatureSwitchRolloutStage.INTERNAL)
         val confirmed = LabFeatureSwitchCatalog(listOf(item))
         val reads = RateLimitedReads(testScheduler).apply { catalog = confirmed }
-        val service =
-            object : FeatureSwitchService by reads {
-                override suspend fun resetFeatureSwitches() = Unit
-
-                override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-                    throw httpError(400)
-            }
+        val service = resetService(reads::labFeatureSwitches)
         val notices = mutableListOf<SettingsNotice>()
         val clock = TestTimeSource()
         val model = showSwitches(service, notices::add, clock)
@@ -121,8 +116,6 @@ internal class SettingsReadRetryTest {
         model.setForeground(false)
         runCurrent()
 
-        val defaults = LabFeatureSwitchCatalog(listOf(item.copy(enabled = false)))
-        reads.catalog = defaults
         model.setForeground(true)
         assertTrue(model.state.value.catalog.refreshing)
         model.toggle("feature", false)
@@ -131,10 +124,60 @@ internal class SettingsReadRetryTest {
         assertEquals(confirmed, model.state.value.catalog.value)
         assertTrue(model.state.value.catalog.refreshing)
         runCurrent()
+
+        // The first post-reset GET was also rate limited. The defaults are still outstanding.
+        val defaults = LabFeatureSwitchCatalog(listOf(item.copy(enabled = false)))
+        reads.catalog = defaults
+        model.toggle("feature", false)
+        advanceTimeBy(9_000)
+        assertEquals(listOf(0L, 9_000L), reads.times)
+        assertEquals(List(2) { SettingsNotice.FeatureSwitchSaveFailed }, notices)
+        assertEquals(confirmed, model.state.value.catalog.value)
+        assertTrue(model.state.value.catalog.refreshing)
+        runCurrent()
         assertEquals(defaults, model.state.value.catalog.value)
         assertFalse(model.state.value.catalog.refreshing)
         model.hide()
     }
+
+    @Test
+    fun aRejectedToggleReplacesAnInterruptedResetReadOnlyUntilItSettles() = runTest {
+        val item = LabFeatureSwitch("feature", true, "", "", FeatureSwitchRolloutStage.INTERNAL)
+        val defaults = LabFeatureSwitchCatalog(listOf(item.copy(enabled = false)))
+        var reads = 0
+        val service = resetService {
+            when (++reads) {
+                1 -> LabFeatureSwitchCatalog(listOf(item))
+                2 -> awaitCancellation()
+                else -> defaults
+            }
+        }
+        val notices = mutableListOf<SettingsNotice>()
+        val model = showSwitches(service, notices::add)
+        runCurrent()
+        model.resetAll()
+        runCurrent()
+        assertEquals(2, reads)
+        model.toggle("feature", false)
+        runCurrent()
+        assertEquals(defaults, model.state.value.catalog.value)
+
+        model.toggle("feature", true)
+        advanceUntilIdle()
+        assertEquals(List(2) { SettingsNotice.FeatureSwitchSaveFailed }, notices)
+        assertEquals(3, reads)
+        model.hide()
+    }
+
+    private fun resetService(read: suspend () -> LabFeatureSwitchCatalog) =
+        object : FeatureSwitchService {
+            override suspend fun labFeatureSwitches() = read()
+
+            override suspend fun resetFeatureSwitches() = Unit
+
+            override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+                throw httpError(400)
+        }
 
     private fun TestScope.checkRetries(
         service: RateLimitedReads,

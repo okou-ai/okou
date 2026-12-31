@@ -45,6 +45,7 @@ class FeatureSwitchSettings(
     private var foreground = true
     private var confirmedAt: TimeMark? = null
     private var writeJob: Job? = null
+    // Reset returns no defaults. A later edit can interrupt the refresh even after dispatch.
     private var refreshAfterWrite = false
 
     private val catalogRead =
@@ -62,17 +63,15 @@ class FeatureSwitchSettings(
                     )
                 }
             },
-            read = {
-                // Another write can finish before a resumed retry actually dispatches.
-                refreshAfterWrite = false
-                service.labFeatureSwitches()
-            },
+            read = service::labFeatureSwitches,
             onSuccess = { catalog ->
+                refreshAfterWrite = false
                 confirmedAt = clock.markNow()
                 mutable.value = FeatureSwitchState(SettingsRead(catalog))
                 onEffective(catalog.items.associate { it.key to it.enabled })
             },
             onFailure = { _, denied ->
+                refreshAfterWrite = false
                 if (denied) confirmedAt = null
                 mutable.update { it.copy(catalog = it.catalog.failedRead(denied)) }
             },
