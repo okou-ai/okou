@@ -24,18 +24,23 @@ pub(crate) fn observe(
             dir,
             shell: node.shell_env().await,
         };
-        if let Err(error) = observe_tools(&node.agent_events, &tools, &publish).await {
-            tracing::warn!(%error, "Agent session discovery stopped");
-            publish(false);
-        }
+        observe_tools(&node.agent_events, &tools, publish).await;
     }))
 }
 
-pub(super) async fn observe_tools(
-    events: &Events,
-    tools: &Tools,
-    publish: impl Fn(bool),
-) -> io::Result<()> {
+pub(super) async fn observe_tools(events: &Events, tools: &Tools, publish: impl Fn(bool)) {
+    while let Err(error) = listen(events, tools, &publish).await {
+        // Core restart ends the event pipe. Arm the wakeup before closing
+        // existing subscriptions so an immediate reconnect cannot be missed.
+        let next = events.subscribed.notified();
+        let _ = events.changes.send(Arc::new(Change::Stopped));
+        tracing::warn!(%error, "Agent session discovery stopped");
+        publish(false);
+        next.await;
+    }
+}
+
+async fn listen(events: &Events, tools: &Tools, publish: impl Fn(bool)) -> io::Result<()> {
     let mut cmd = tools.helper("herdr-core");
     cmd.args(["events", "--json"])
         .stdin(Stdio::null())
@@ -56,7 +61,7 @@ pub(super) async fn observe_tools(
                     present = Some(next);
                     publish(next);
                 }
-                let _ = events.0.send(Arc::new(Change::Reload(sessions)));
+                let _ = events.changes.send(Arc::new(Change::Reload(sessions)));
             }
             Err(error) => tracing::warn!(%error, "Cannot read local Agent sessions"),
         }
@@ -80,7 +85,7 @@ pub(super) async fn observe_tools(
             if kind == Some("status")
                 && let Some(address) = event.pointer("/params/terminal").and_then(Value::as_str)
             {
-                let _ = events.0.send(Arc::new(Change::Status {
+                let _ = events.changes.send(Arc::new(Change::Status {
                     address: address.to_owned(),
                     state: event
                         .pointer("/params/data/status/state")

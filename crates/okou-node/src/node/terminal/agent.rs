@@ -21,7 +21,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, Interest, unix::AsyncFd},
-    sync::broadcast,
+    sync::{Notify, broadcast},
     time::timeout,
 };
 use uuid::Uuid;
@@ -339,6 +339,7 @@ impl Catalog {
         out: &mut (impl AsyncWrite + Unpin),
     ) -> io::Result<()> {
         match change {
+            Change::Stopped => Err(io::ErrorKind::BrokenPipe.into()),
             Change::Status { address, state } => {
                 let Some(entry) = self
                     .sessions
@@ -393,15 +394,30 @@ async fn run(mut cmd: Command) -> io::Result<Value> {
     .await?
 }
 
-pub(in crate::node) struct Events(broadcast::Sender<Arc<Change>>);
+pub(in crate::node) struct Events {
+    changes: broadcast::Sender<Arc<Change>>,
+    subscribed: Notify,
+}
 
 impl Default for Events {
     fn default() -> Self {
-        Self(broadcast::channel(32).0)
+        Self {
+            changes: broadcast::channel(32).0,
+            subscribed: Notify::new(),
+        }
+    }
+}
+
+impl Events {
+    fn subscribe(&self) -> broadcast::Receiver<Arc<Change>> {
+        let changes = self.changes.subscribe();
+        self.subscribed.notify_waiters();
+        changes
     }
 }
 
 enum Change {
+    Stopped,
     Status { address: String, state: String },
     Reload(Vec<Entry>),
 }
@@ -593,7 +609,7 @@ async fn serve_tools(
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
-    let mut changes = events.0.subscribe();
+    let mut changes = events.subscribe();
     let mut buffer = [0u8; 8192];
     let mut catalog = Catalog {
         can_install: matches!(client, Client::Web),
@@ -631,7 +647,7 @@ async fn serve_tools(
                     match changed {
                         Ok(change) => catalog.apply(&change, &mut out).await?,
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            changes = changes.resubscribe();
+                            changes = events.subscribe();
                             catalog.sessions = tools.sessions().await?;
                             catalog.send(&mut out).await?;
                         }
@@ -684,7 +700,7 @@ async fn serve_tools(
             }
             Request::List => {
                 watching = true;
-                changes = changes.resubscribe();
+                changes = events.subscribe();
                 catalog.agents = tools.installed().await?;
                 catalog.sessions = tools.sessions().await?;
                 catalog.send(&mut out).await?;
@@ -704,7 +720,7 @@ async fn serve_tools(
                     }
                 }
                 if !attach || viewer.is_none() {
-                    changes = changes.resubscribe();
+                    changes = events.subscribe();
                     catalog.sessions = tools.sessions().await?;
                     catalog.send(&mut out).await?;
                 }
@@ -815,6 +831,56 @@ fi
         };
         tokio::select! {
             result = observe => panic!("monitor stopped: {result:?}"),
+            result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_subscribers_can_reconnect_after_core_exits() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let tools = install_tools(home);
+        executable(
+            &home.join("kantutani"),
+            r#"#!/bin/sh
+if [ "$1" = list ]; then
+  echo '[{"name":"one","state":"live","address":"t1"}]'
+else
+  echo '[]'
+fi
+"#,
+        );
+        let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let events = Events::default();
+        let verify = async {
+            for state in ["working", "idle"] {
+                let mut writer = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(home.join("events"))
+                    .unwrap();
+                let (mut client, server) = tokio::io::duplex(65536);
+                let watch = async move {
+                    write_json(&mut client, &json!({"type":"list"}))
+                        .await
+                        .unwrap();
+                    receive(&mut client, "agents").await;
+                    let event = json!({"params":{"type":"status","terminal":"t1","data":{"status":{"state":state}}}});
+                    writeln!(writer, "{event}").unwrap();
+                    assert_eq!(receive(&mut client, "agentStatus").await["state"], state);
+                    // A Core restart closes the event pipe without a final event.
+                    drop(writer);
+                    assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+                };
+                let (result, ()) = tokio::join!(
+                    serve_tools(server, &tools, &directories, &events, Client::Web),
+                    watch
+                );
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+            }
+        };
+        tokio::select! {
+            result = presence::observe_tools(&events, &tools, |_| {}) => panic!("monitor stopped: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
