@@ -407,7 +407,11 @@ describe.each([
         const response = await client.proxy({
           params: { connectionId: "00000000-0000-4000-8000-000000276861" },
           headers: {},
-          body: { connectorSlug: "github", method: "GET", path: "/user" },
+          body: {
+            connectorSlug: "github",
+            method: "GET",
+            url: "https://api.github.com/user",
+          },
         });
         expectTypeOf(response.status).toEqualTypeOf<number>();
         expectTypeOf(response.body).toBeUnknown();

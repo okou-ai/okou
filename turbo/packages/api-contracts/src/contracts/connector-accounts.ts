@@ -11,6 +11,7 @@ import {
   record,
   string,
   union,
+  url,
   uuid,
   type infer as zInfer,
 } from "zod";
@@ -149,9 +150,8 @@ const connectorAccountPathParamsSchema = object({
 });
 
 const proxyRequest = object({
-  base: string().min(1).optional(),
+  url: url({ protocol: /^https$/u }),
   method: zEnum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
-  path: string().startsWith("/"),
   body: json().optional(),
   headers: record(
     string()
@@ -271,7 +271,7 @@ export const connectorAccountsContract = c.router({
     // local error with an entirely different body.
     responses: { default: c.type<unknown>() },
     summary:
-      "Call the selected account's provider API with current connector permissions",
+      "Call a registered HTTPS URL with the selected account's current connector permissions",
   },
   scopeDiff: {
     method: "GET",

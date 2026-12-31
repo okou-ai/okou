@@ -3,16 +3,8 @@ import {
   type ConnectorAccountProxyBody,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { isSensitiveAwsDiagnosticQueryKey } from "@okouai/connectors/firewall-expander";
-import {
-  matchFirewallBaseUrl,
-  isFirewallRequestAllowedByPolicy,
-} from "@okouai/connectors/firewall-rule-matcher";
-import {
-  hasBaseUrlParams,
-  hasUnsafeFirewallPath,
-  type Firewall,
-  type FirewallApi,
-} from "@okouai/connectors/firewall-types";
+import { matchCredentialedFirewallRequest } from "@okouai/connectors/firewall-rule-matcher";
+import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import {
   isFeatureEnabled,
   type FeatureSwitchContext,
@@ -66,63 +58,23 @@ import { safeUrlParse, settle } from "../utils";
 const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
 const route = connectorAccountsContract.proxy;
 
-function parseProviderUrl(href: string) {
-  const url = safeUrlParse(href);
+function parseProviderUrl(input: ConnectorAccountProxyBody) {
+  const url = safeUrlParse(input.url);
   if (
     !url ||
-    url.protocol !== "https:" ||
     url.username ||
     url.password ||
-    url.href !== href
+    input.url.includes("#") ||
+    (input.method === "GET" && input.body !== undefined)
   ) {
+    return null;
+  }
+  // Reject path normalization before policy matching. A bare HTTPS origin
+  // with an optional query is equivalent to its root URL.
+  if (url.href !== input.url && url.origin + url.search !== input.url) {
     return null;
   }
   return url;
-}
-
-function providerRequest(input: ConnectorAccountProxyBody, firewall: Firewall) {
-  const { method, path, body } = input;
-  if (method === "GET" && body !== undefined) {
-    return null;
-  }
-  const base = (input.base ?? firewall.apis[0]?.base ?? "").replace(/\/$/u, "");
-  const relativePath = path.split("?", 1)[0]!;
-  if (
-    !base ||
-    hasBaseUrlParams(base) ||
-    /[?#]/u.test(base) ||
-    path.startsWith("//") ||
-    path.includes("#") ||
-    hasUnsafeFirewallPath(relativePath, "request")
-  ) {
-    return null;
-  }
-
-  const url = parseProviderUrl(base + path);
-  if (!url) {
-    return null;
-  }
-  // The optional base selects a registered API, including a concrete
-  // instance of a parameterized base. It cannot change the account host.
-  const api = firewall.apis.find((candidate) => {
-    return matchFirewallBaseUrl(base, candidate.base)?.relativePath === "/";
-  });
-  if (!api) {
-    return null;
-  }
-  // "/" selects the registered endpoint itself. A trailing slash can
-  // identify a different resource, including for a webhook.
-  if (relativePath === "/" && !api.base.endsWith("/")) {
-    url.pathname = url.pathname.slice(0, -1);
-  }
-  if (
-    !matchFirewallBaseUrl(url.href, api.base) ||
-    overridesCredentials(api, url, input)
-  ) {
-    return null;
-  }
-  const headers = connectorRequestHeaders(api, input);
-  return headers ? { url, api, relativePath, headers } : null;
 }
 
 function overridesCredentials(
@@ -224,39 +176,26 @@ type Account = Exclude<
   null | { kind: "denied" }
 >;
 
-function allowed(
+function accountAllowsApi(
   account: Account,
-  { api, url, headers }: { api: FirewallApi; url: URL; headers: Headers },
-  input: ConnectorAccountProxyBody,
+  base: string,
   features: FeatureSwitchContext,
 ) {
-  const { firewall, policy } = account;
-  const base = api.base;
-  if (account.kind === "builtin") {
-    const { connectorSlug, snapshot } = account.selection;
-    if (
-      !runnerCredentialsAllowed(snapshot, connectorSlug, {
-        base,
-        routingVariables: account.config.baseUrlVars ?? {},
-      }) ||
-      (isGmailConnector(connectorSlug) && workspaceMcpOnly(features)) ||
-      (isLegacyFileConnector(connectorSlug) &&
-        blocksLegacyFileRoute(features, connectorSlug, {
-          connectorSlug,
-          base,
-        }))
-    ) {
-      return false;
-    }
+  if (account.kind === "custom") {
+    return true;
   }
-  return isFirewallRequestAllowedByPolicy({
-    firewall,
-    policy,
-    method: input.method,
-    url: url.href,
-    base,
-    aws: api.auth.awsSigv4 ? awsRequestContext(url, headers) : undefined,
-  });
+  const { connectorSlug, snapshot } = account.selection;
+  return (
+    runnerCredentialsAllowed(snapshot, connectorSlug, {
+      base,
+      routingVariables: account.config.baseUrlVars ?? {},
+    }) &&
+    !(isGmailConnector(connectorSlug) && workspaceMcpOnly(features)) &&
+    !(
+      isLegacyFileConnector(connectorSlug) &&
+      blocksLegacyFileRoute(features, connectorSlug, { connectorSlug, base })
+    )
+  );
 }
 
 function policyDue(nextRefreshAt: string | null | undefined) {
@@ -269,7 +208,6 @@ const authorize$ = command(
   async (
     { get, set },
     input: ConnectorAccountProxyBody,
-    expectedUrl: string | null,
     signal: AbortSignal,
   ) => {
     const { connectionId } = get(pathParamsOf(route));
@@ -282,25 +220,58 @@ const authorize$ = command(
     if (account.kind === "denied") {
       return denied;
     }
-    const target = providerRequest(input, account.firewall);
-    if (!target) {
-      return badRequestMessage("Invalid connector API request");
+    const invalid = badRequestMessage("Invalid connector API request");
+    const url = parseProviderUrl(input);
+    if (!url) {
+      return invalid;
     }
-    if (expectedUrl !== null && target.url.href !== expectedUrl) {
-      return notFound("Connector account changed");
+
+    const { firewall, policy } = account;
+    const match = matchCredentialedFirewallRequest({
+      firewall,
+      policy,
+      method: input.method,
+      url: url.href,
+      aws: firewall.apis.some((api) => {
+        return api.auth.awsSigv4;
+      })
+        ? awsRequestContext(url, new Headers(input.headers))
+        : undefined,
+    });
+    if (match.kind === "invalid") {
+      return invalid;
+    }
+    if (match.kind === "denied") {
+      return denied;
+    }
+    const { api, relativePath } = match;
+    if (
+      relativePath.startsWith("//") ||
+      overridesCredentials(api, url, input)
+    ) {
+      return invalid;
+    }
+    const headers = connectorRequestHeaders(api, input);
+    if (!headers) {
+      return invalid;
     }
     const features = await get(features$);
     signal.throwIfAborted();
-    if (!allowed(account, target, input, features)) {
+    if (!accountAllowsApi(account, api.base, features)) {
       return denied;
     }
-    return { account, connectionId, target, features };
+    return {
+      account,
+      connectionId,
+      target: { api, url, relativePath, headers },
+      features,
+    };
   },
 );
 
 const validateDestination$ = command(
   async ({ set }, input: ConnectorAccountProxyBody, signal: AbortSignal) => {
-    const access = await set(authorize$, input, null, signal);
+    const access = await set(authorize$, input, signal);
     if ("status" in access) {
       return access;
     }
@@ -323,7 +294,7 @@ const validateDestination$ = command(
     // DNS can outlive a grant. Re-evaluate the remaining policy before any
     // credential read or refresh, keeping the already validated destination.
     return policyDue(account.nextRefreshAt)
-      ? await set(authorize$, input, url.href, signal)
+      ? await set(authorize$, input, signal)
       : access;
   },
 );
@@ -372,9 +343,6 @@ const prepare$ = command(
         return current;
       }
       const changed = notFound("Connector account changed");
-      if (current.target.url.href !== target.url.href) {
-        return changed;
-      }
       target = current.target;
       nextRefreshAt = current.account.nextRefreshAt;
       if (material.kind === "reload") {
@@ -461,12 +429,7 @@ const proxy$ = command(
     }
     // Credential reads, private base resolution and signing are asynchronous.
     if (policyDue(prepared.nextRefreshAt)) {
-      const current = await set(
-        authorize$,
-        input,
-        prepared.target.url.href,
-        signal,
-      );
+      const current = await set(authorize$, input, signal);
       if ("status" in current) {
         return current;
       }
