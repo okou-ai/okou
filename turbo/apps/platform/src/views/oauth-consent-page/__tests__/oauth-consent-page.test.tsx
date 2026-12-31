@@ -163,6 +163,28 @@ const mcpPath = consentPath({
   resource: "https://api.okou.ai/mcp",
 });
 
+test.each([
+  [
+    "MCP signup",
+    mcpPath + "#okou-mcp-signup",
+    { mcpSignupClientId: "oauth-client-7f3a" },
+  ],
+  ["ordinary MCP consent", mcpPath, {}],
+  ["other resource", CONSENT_PATH + "#okou-mcp-signup", {}],
+] as const)(
+  "passes only the signup hint during verification for %s",
+  async (_, path, expected) => {
+    const requests: unknown[] = [];
+    context.mocks.api(orgContract.verifyConsent, ({ body, respond }) => {
+      requests.push(body);
+      return respond(200, { ok: true });
+    });
+    await setupPage({ context, host: "app.okou.ai", path });
+    await screen.findByTestId("clerk-oauth-consent");
+    expect(requests).toStrictEqual([expected]);
+  },
+);
+
 function newUser() {
   context.mocks.data.onboardingStatus({
     needsOnboarding: true,
