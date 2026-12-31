@@ -1,5 +1,6 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Bot,
@@ -41,6 +42,24 @@ import {
   verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
 
+// The popup is portaled outside the sidebar's autocapture boundary.
+function AgentMenuContent({
+  children,
+  className,
+}: {
+  readonly children: ReactNode;
+  readonly className: string;
+}) {
+  return (
+    <DropdownMenuContent
+      align="end"
+      className={cn("ph-no-capture max-w-[var(--available-width)]", className)}
+    >
+      {children}
+    </DropdownMenuContent>
+  );
+}
+
 export function AgentSessionMenu({
   device,
   offline,
@@ -72,10 +91,7 @@ export function AgentSessionMenu({
       >
         <Bot aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="ph-no-capture w-72 max-w-[var(--available-width)]"
-      >
+      <AgentMenuContent className="w-72">
         {hosts.map((host) => {
           return (
             <AgentSessionGroup
@@ -86,7 +102,7 @@ export function AgentSessionMenu({
             />
           );
         })}
-      </DropdownMenuContent>
+      </AgentMenuContent>
     </DropdownMenu>
   );
 }
@@ -240,10 +256,7 @@ export function AgentRowMenu({
           }
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="ph-no-capture w-60 max-w-[var(--available-width)]"
-      >
+      <AgentMenuContent className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>
             <span className="flex items-center gap-2">
@@ -263,7 +276,7 @@ export function AgentRowMenu({
           </DropdownMenuLabel>
           <AgentDeviceActions deviceId={session.deviceId} threadId={threadId} />
         </DropdownMenuGroup>
-      </DropdownMenuContent>
+      </AgentMenuContent>
     </DropdownMenu>
   );
 }
