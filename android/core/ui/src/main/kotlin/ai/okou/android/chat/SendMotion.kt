@@ -694,7 +694,7 @@ suspend fun LazyListState.glideTo(
     startHeight: (Int) -> Int? = { null },
     itemHeight: (Int) -> Int? = startHeight,
 ) {
-    var jumpRemaining = 0f
+    var jumpStart = 0f
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
         // Skip hidden rows but let LazyColumn measure the one nearest the viewport.
         // Otherwise that row can need composition and layout on the first moving frame.
@@ -713,10 +713,14 @@ suspend fun LazyListState.glideTo(
         }
         scrollToItem(start, offset)
         // After skipping rows we still start one screen away, unless the list hit its far edge.
-        if (start > index && canScrollForward) jumpRemaining = -info.viewportSize.height.toFloat()
+        if (start > index && canScrollForward) jumpStart = -info.viewportSize.height.toFloat()
     }
     scroll {
-        if (estimateScrollTo(index, itemHeight) == 0f) return@scroll
+        val initial = estimateScrollTo(index, itemHeight)
+        if (initial == 0f) return@scroll
+        // A more negative estimate would move farther than the one-screen jump. Keep using
+        // the known distance for missing heights as shorter rows enter and change the average.
+        var jumpRemaining = if (initial < jumpStart) jumpStart else 0f
         var previous = 0f
         var carry = 0f
         animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
@@ -777,10 +781,7 @@ internal fun LazyListState.estimateScrollTo(
         var distance = first.offset.toFloat()
         for (item in index until first.index) {
             val height = itemHeight(item)
-            // A hidden row in a one-screen jump cannot span several screens. Using a long
-            // visible reply as its size can pull skipped rows into the first moving frame.
-            if (height == null && jumpRemaining < 0f && averageStride > info.viewportSize.height)
-                return jumpRemaining
+            if (height == null && jumpRemaining < 0f) return jumpRemaining
             distance -= height?.let { it + spacing } ?: averageStride
         }
         return distance

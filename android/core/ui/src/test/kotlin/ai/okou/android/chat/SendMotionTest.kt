@@ -163,6 +163,27 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun farGlideKeepsItsPaceAsShortRowsEnterBesideALongReply() {
+        // Only the long reply is visible at first. Each entering row lowers the visible average.
+        showReverseList(count = 40, height = 480.dp) { if (it == 13) 1300.dp else 36.dp }
+        val recent = compose.runOnIdle { measured.filterKeys { it <= 4 } }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
+        compose.withManualClock {
+            compose.runOnIdle {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
+                assertEquals(13, state.firstVisibleItemIndex)
+            }
+            // Halfway through the glide we should still have about half a screen left.
+            compose.mainClock.advanceTimeBy(128)
+            val first = state.firstVisibleItemIndex
+            assertTrue("First visible row at mid-glide: $first", first in 5..9)
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
     fun farGlideUsesTheRemeasuredCardHeightForMotionBesideATallReply() {
         showReverseList(count = 40) { if (it == 2) 4000.dp else 40.dp }
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
