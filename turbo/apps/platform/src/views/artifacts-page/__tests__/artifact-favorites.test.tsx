@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
@@ -22,6 +23,7 @@ import {
 } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   getCatalogMain,
@@ -82,12 +84,7 @@ test.each(["Grid view", "List view"])(
     let favorited = false;
     const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
     const firstPage = artifact({ id: SHARED_ID, title: "Launch brief.txt" });
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      return respond(200, {
-        artifacts: query.cursor ? [document] : [firstPage],
-        nextCursor: query.cursor ? null : "launch-plan-page",
-      });
-    });
+    serveArtifactDirectory(context, acrossPages(firstPage, document));
     context.mocks.api(
       artifactFavoritesContract.status,
       ({ query, respond }) => {
@@ -192,22 +189,18 @@ test("Library shows both pages while star statuses are pending and retries a fai
   const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
   const releaseFirst = context.mocks.deferred<void>();
   const releaseNext = context.mocks.deferred<void>();
-  const documentCursors: (string | undefined)[] = [];
   let failNextStatus = true;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (query.category === "image") {
-      return respond(200, { artifacts: [], nextCursor: null });
-    }
-    documentCursors.push(query.cursor);
-    return respond(200, {
-      artifacts: query.cursor ? [nextPage] : [firstPage],
-      nextCursor: query.cursor ? null : "launch-plan-page",
-    });
-  });
+  serveArtifactDirectory(
+    context,
+    acrossPages(
+      { ...firstPage, category: "document" },
+      { ...nextPage, category: "document" },
+    ),
+  );
   context.mocks.api(
     artifactFavoritesContract.status,
     async ({ query, respond }) => {
-      if (query.artifactIds === OWN_ID) {
+      if (query.artifactIds.split(",").includes(OWN_ID)) {
         await releaseFirst.promise;
       }
       if (query.artifactIds === SHARED_ID && failNextStatus) {
@@ -284,12 +277,6 @@ test("Library shows both pages while star statuses are pending and retries a fai
   await waitFor(() => {
     expect(getButtonByName("Remove from favorites", viewport)).toBeEnabled();
   });
-  expect(documentCursors).toStrictEqual([
-    undefined,
-    "launch-plan-page",
-    undefined,
-    "launch-plan-page",
-  ]);
 });
 
 test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {
@@ -365,12 +352,7 @@ test("Returning to Favorites waits for fresh access before showing a shared card
       nextCursor: null,
     });
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title: "Own notes.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [artifact({ title: "Own notes.txt" })]);
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
@@ -398,9 +380,7 @@ test("Returning to Favorites waits for fresh access before showing a shared card
 test("Library menus toggle a favorite and only the toast action opens Favorites", async () => {
   let favorited = false;
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [document], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [document]);
   context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
     expect(query.artifactIds).toBe(OWN_ID);
     return respond(200, { favorites: { [OWN_ID]: favorited } });
@@ -843,9 +823,7 @@ test("A copied favorite preview in the regular library checks current access and
     kind: "hosted-site",
     title: "Shared dashboard",
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
       ...hostedSiteArtifactDetail(site, {
@@ -912,9 +890,10 @@ test("Switching collections shows the loading skeleton until the new collection 
   const favoritesRequested = context.mocks.deferred<void>();
   const favoritesAnswered = context.mocks.deferred<void>();
   let title = "Obsolete prefetch.txt";
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [document], nextCursor: "next-page" });
-  });
+  serveArtifactDirectory(
+    context,
+    acrossPages(document, artifact({ id: SHARED_ID })),
+  );
   context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
     return respond(200, { favorites: { [OWN_ID]: false } });
   });
@@ -979,12 +958,7 @@ test("Paging through Library does not fetch Favorites and a failed first visit c
   const first = artifact({ title: "Latest list.txt" });
   const second = artifact({ id: crypto.randomUUID(), title: "Older list.txt" });
   let attempts = 0;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: [query.cursor ? second : first],
-      nextCursor: query.cursor ? null : "older",
-    });
-  });
+  serveArtifactDirectory(context, acrossPages(first, second));
   context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
     attempts++;
     if (attempts === 1) {
@@ -1055,12 +1029,9 @@ test("Returning to an interrupted Favorites category reloads its first page", as
 
 test("A token refresh keeps the current Library entry available", async () => {
   const user = { id: "library-owner", fullName: "Library owner" };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ id: OWN_ID, title: "Meeting notes.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ id: OWN_ID, title: "Meeting notes.txt" }),
+  ]);
   await setupPage({
     context,
     path: "/artifacts",
@@ -1081,9 +1052,7 @@ test("Changing accounts cancels a pending Library deletion before the page reloa
   const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
   const pending = context.mocks.deferred<AbortSignal>();
   const finish = context.mocks.deferred<void>();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [previous], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [previous]);
   context.mocks.api(
     artifactCatalogContract.delete,
     async ({ request, respond }) => {

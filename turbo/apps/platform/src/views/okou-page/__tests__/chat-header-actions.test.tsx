@@ -1,4 +1,3 @@
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
   chatThreadMetadataContract,
@@ -103,9 +102,7 @@ function header(title: string) {
 }
 test("a side chat over Artifacts allows sharing and closing without a primary chat", async () => {
   mailbox();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   await setupPage({
     context,
     path: "/artifacts?pnl_type=chat&pnl_threadId=" + RUN_THREAD_ID,
@@ -129,9 +126,7 @@ test.each([
   "a %s link loads the requested thread over the artifact library without a chat",
   async (panel, name, empty) => {
     const id = crypto.randomUUID();
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts: [], nextCursor: null });
-    });
+
     context.mocks.api(browserContract.get, ({ params, respond }) => {
       expect(params.threadId).toBe(id);
       return respond(404, {

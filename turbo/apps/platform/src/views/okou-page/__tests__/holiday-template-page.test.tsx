@@ -1,4 +1,3 @@
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
@@ -566,9 +565,7 @@ test("A retired holiday card cannot change the replacement card or its saved pro
 test("A retained holiday gallery can customize a card after returning to the same chat through history", async () => {
   const threadId = "a5790000-0000-4000-8000-000000000012";
   mockChatLifecycle(context, { threadId, chatEvents: [] });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   await setupPage({
     context,
     path: "/chats/" + threadId,

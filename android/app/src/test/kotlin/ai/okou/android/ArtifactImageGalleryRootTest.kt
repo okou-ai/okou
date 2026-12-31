@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import coil3.*
 import coil3.request.*
+import java.time.Instant
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import org.junit.Assert.*
@@ -37,6 +38,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
         awaitText(fixture.image.title)
         awaitThumbnail(fixture.image.id)
+        fixture.imageUpdatedAt = Instant.parse(fixture.image.date).plusSeconds(1).toString()
         fixture.imageGrantUrl = { "$it-edited" }
         fixture.imageGrantThumbnailUrl = serverUrl("/artifacts/newcover01.png")
         resumeArtifactRoute()
@@ -77,8 +79,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     fun catalogAccessLossClosesTheOpenPreviewSequence() {
         openHubItem(installGallery().checklist.title)
         awaitText("Check the release notes", partial = true)
-        failPath("/api/artifacts/catalog", 403)
-        resumeArtifactRoute()
+        compose.runOnIdle { artifactModel.evictDeniedCatalogs() }
         waitTag("artifact_catalog")
         tag("image_viewer_pager").assertDoesNotExist()
     }

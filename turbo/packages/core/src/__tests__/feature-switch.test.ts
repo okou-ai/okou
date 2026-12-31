@@ -68,7 +68,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
-    FeatureSwitchKey.ArtifactLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
@@ -353,9 +352,6 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.ArtifactLocalSync].rolloutStage).toBe(
-      "beta",
-    );
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(

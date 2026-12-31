@@ -154,6 +154,8 @@ export const iosClientContracts: readonly {
   { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },
   { id: "ios.composerDraftContract.get", route: composerDraftContract.get },
   { id: "ios.composerDraftContract.patch", route: composerDraftContract.patch },
+  // Installed iOS builds still decode the empty catalog and mention lists.
+  // Keep both contracts until the supported floors require directory readers.
   {
     id: "ios.artifactCatalogContract.list",
     route: artifactCatalogContract.list,

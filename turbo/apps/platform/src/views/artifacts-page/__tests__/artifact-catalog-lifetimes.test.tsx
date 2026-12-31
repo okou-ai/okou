@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -45,110 +46,6 @@ function delayedRead() {
   };
 }
 
-test.each([
-  "category switches",
-  "sort reversals",
-  "realtime refreshes",
-] as const)(
-  "The Library keeps the latest first page and cursor after rapid %s",
-  async (change) => {
-    const original = delayedRead();
-    const replacement = delayedRead();
-    let pending: typeof original | undefined = original;
-    const latest = artifact({ title: "Latest launch plan.txt" });
-    const earlier = artifact({
-      id: crypto.randomUUID(),
-      title: "Earlier launch notes.txt",
-    });
-
-    context.mocks.api(
-      artifactCatalogContract.list,
-      async ({ query, respond }) => {
-        const switching = pending === replacement;
-        const images = switching && change === "category switches";
-        expect(query).toStrictEqual({
-          limit: 60,
-          category: images ? "image" : "document",
-          direction: switching && change === "sort reversals" ? "asc" : "desc",
-          keyword: "launch",
-          ...(query.cursor ? { cursor: "earlier" } : {}),
-        });
-        if (pending) {
-          await pending.hold();
-          return respond(200, {
-            artifacts: [
-              images
-                ? artifact({
-                    id: crypto.randomUUID(),
-                    kind: "image",
-                    title: "Old launch sketch.png",
-                  })
-                : artifact({ title: "Outdated launch plan.txt" }),
-            ],
-            nextCursor: "outdated",
-          });
-        }
-        if (query.cursor) {
-          return respond(200, { artifacts: [earlier], nextCursor: null });
-        }
-        return respond(200, { artifacts: [latest], nextCursor: "earlier" });
-      },
-    );
-
-    await setupArtifactCatalogPage(context, {
-      path: "/artifacts?category=document&direction=desc&q=launch",
-    });
-    await screen.findByRole("status", { name: "Loading artifacts" });
-    await waitFor(() => {
-      expect(
-        context.mocks.ably.hasSubscription("artifact:changed"),
-      ).toBeTruthy();
-    });
-
-    const changeQuery = (step: "first" | "second") => {
-      if (change === "category switches") {
-        click(category(step === "second" ? "Documents & PDF" : "Images"));
-      } else if (change === "sort reversals") {
-        click(
-          getButtonByName(
-            step === "second"
-              ? "Created Sort descending"
-              : "Created Sort ascending",
-            getCatalogMain(),
-          ),
-        );
-      } else {
-        context.mocks.ably.trigger("artifact:changed", {
-          artifactId: latest.id,
-        });
-      }
-    };
-
-    await original.started;
-    pending = replacement;
-    changeQuery("first");
-    await replacement.started;
-    pending = undefined;
-    changeQuery("second");
-    await findArtifactAction(latest.title);
-
-    // Both obsolete responses arrive late, with the oldest arriving last.
-    await replacement.finish();
-    await original.finish();
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await findArtifactAction(earlier.title);
-    expect(screen.getByText(latest.title)).toBeInTheDocument();
-    expect(
-      screen.queryByText("Outdated launch plan.txt"),
-    ).not.toBeInTheDocument();
-    expect(category("Documents & PDF")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(new URLSearchParams(location.search).get("direction")).toBe("desc");
-  },
-);
-
 test("A delayed Favorites response cannot replace the reopened list", async () => {
   const reading = delayedRead();
   const plan = artifact({ title: "Work plan.txt" });
@@ -159,9 +56,7 @@ test("A delayed Favorites response cannot replace the reopened list", async () =
   const old = { ...saved, title: "Superseded favorite.txt" };
   let current = old;
 
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [plan], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [plan]);
   context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
     const item = current;
     if (item === old) {
@@ -204,12 +99,10 @@ test("A delayed Favorites response cannot replace the reopened list", async () =
 async function openSidebarPreview() {
   const image = artifact({ kind: "image", title: "Ridge.png" });
   const note = artifact({ id: crypto.randomUUID(), title: "Trail notes.txt" });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: [query.category === "document" ? note : image],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    { ...note, category: "document" },
+    { ...image, category: "image" },
+  ]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(
       200,

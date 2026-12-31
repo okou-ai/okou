@@ -83,8 +83,7 @@ final class WorkspaceResources {
     self.userModels = userModels
     self.features = features
     artifactDirectory = WorkspaceArtifactDirectory(
-      store: store, sync: sync, features: featureSnapshot, featureSwitches: features.value,
-      lifecycleTasks: lifecycleTasks)
+      store: store, sync: sync, lifecycleTasks: lifecycleTasks)
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
       "For you summary", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
