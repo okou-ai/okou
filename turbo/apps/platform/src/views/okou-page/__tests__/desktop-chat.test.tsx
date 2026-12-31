@@ -283,7 +283,11 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
   const popup = context.mocks.browser.authWindow();
   Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
   context.mocks.browser.open(popup);
-  click(await findButton("Connect"));
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  click(await findButton("Reconnect"));
   await waitFor(() => {
     expect(popup.location.href).toBe(authorizationUrl);
   });

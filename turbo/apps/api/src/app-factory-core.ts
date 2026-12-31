@@ -16,6 +16,7 @@ import {
 } from "@okouai/api-contracts/contracts/client-headers";
 import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { MCP_VOICE_UPLOAD_TOOL } from "@okouai/api-contracts/contracts/mcp-server";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
@@ -593,7 +594,18 @@ export function createAppWithRoutes({
     }
   });
   app.use("*", previewAutomationBypassMiddleware);
-  app.use("/mcp", bodyLimit({ maxSize: 64 * 1024 }));
+  const mcpLimit = bodyLimit({ maxSize: 64 * 1024 });
+  // Up to 256 base64 packets of 1,700 characters plus the JSON-RPC envelope.
+  // The modern MCP transport checks both headers against the request body.
+  const voiceLimit = bodyLimit({ maxSize: 512 * 1024 });
+  app.use("/mcp", (context, next) => {
+    const { headers } = context.req.raw;
+    const voice =
+      headers.get("mcp-protocol-version") === "2026-07-28" &&
+      headers.get("mcp-method") === "tools/call" &&
+      headers.get("mcp-name") === MCP_VOICE_UPLOAD_TOOL;
+    return voice ? voiceLimit(context, next) : mcpLimit(context, next);
+  });
 
   // Only Node owns a buffered application logger. Workers emit structured logs.
   app.use("*", async (c, next) => {

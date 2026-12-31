@@ -13,12 +13,18 @@ import {
   compileTestWorker,
   type TestWorkerFactory,
 } from "../../../../scripts/worker-test-runtime.mjs";
-import { accept, testContext } from "../../../__tests__/test-context";
+import {
+  accept,
+  testContext,
+  withStorageBindings,
+} from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import type { StorageBindings } from "../../../lib/request-runtime";
 import type { VoicePatch } from "../../../lib/voice-ogg";
-import { createUploadsVoiceRoutes } from "../uploads-voice";
+import { uploadsVoiceRoutes } from "../uploads-voice";
 import { webFileUrlRoutes } from "../web-file-url";
+import { createBddApi } from "./helpers/api-bdd";
+import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -57,12 +63,107 @@ describe("private voice uploads in workerd", () => {
   });
 
   function patch(body: VoicePatch) {
-    const routes = createUploadsVoiceRoutes(() => {
-      return storage;
+    const client = setupApp({ context, routes: uploadsVoiceRoutes })(
+      uploadsContract,
+    );
+    return withStorageBindings(context, storage, () => {
+      return client.voice({ body, headers });
     });
-    const client = setupApp({ context, routes })(uploadsContract);
-    return client.voice({ body, headers });
   }
+
+  const mcp = createMcpWebApi(context);
+
+  function upload(token: string, body: VoicePatch) {
+    return withStorageBindings(context, storage, () => {
+      return mcp.call(token, "upload_voice_chunk", body);
+    });
+  }
+
+  it("pf-094 uploads Opus in order through MCP, sends the clip and restricts playback to the owner", async () => {
+    const member = createBddApi(context).user({ orgRole: "org:member" });
+    const issue = mcp.authorize(member);
+    const token = issue();
+    const peer = issue({ sub: "user_" + randomUUID() });
+    const recordingId = randomUUID();
+    // RFC 6716 code 3, one silence frame padded to 240 bytes. The full
+    // five-second batch exceeds the ordinary 64 KiB MCP envelope.
+    const padded = Buffer.concat([
+      Buffer.from([0xfb, 0x41, 235, 0xff, 0xfe]),
+      Buffer.alloc(235),
+    ]).toString("base64");
+    const first = {
+      recordingId,
+      offset: 0,
+      packets: Array.from({ length: 250 }, () => {
+        return padded;
+      }),
+    };
+    const staged = await upload(token, first);
+    expect(staged.structuredContent).toStrictEqual({ offset: 250 });
+    const tail = {
+      recordingId,
+      offset: 250,
+      packets: ["+P/+"],
+      samples: 80_128,
+    };
+    const completed = await upload(token, tail);
+    const receipt = uploadsContract.voice.responses[200].parse(
+      completed.structuredContent,
+    );
+    expect(receipt.offset).toBe(251);
+    expect(receipt.fileId).toBeTruthy();
+    expect((await upload(token, tail)).structuredContent).toStrictEqual(
+      receipt,
+    );
+
+    const clip = { fileId: receipt.fileId };
+    const sent = await mcp.call(token, "send_chat_message", {
+      userMessage: { version: 1, parts: [{ type: "voice", clips: [clip] }] },
+    });
+    expect(sent.structuredContent).toMatchObject({
+      threadId: expect.any(String),
+    });
+    const url = "https://r2.example.test/signed-voice.ogg";
+    context.mocks.s3.getSignedUrl.mockResolvedValue(url);
+    await expect(
+      mcp.call(token, "get_voice_playback_url", clip),
+    ).resolves.toMatchObject({
+      structuredContent: { url },
+    });
+    await expect(
+      mcp.call(peer, "get_voice_playback_url", clip),
+    ).resolves.toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: "NOT_FOUND" } },
+    });
+  });
+
+  it("discards a staged MCP recording and rejects its delayed final call", async () => {
+    const token = mcp.authorize(createBddApi(context).user())({
+      scope: "okou:chat:send",
+    });
+    const recordingId = randomUUID();
+    const staged = await upload(token, { recordingId, offset: 0, packets });
+    expect(staged.structuredContent).toStrictEqual({ offset: 250 });
+    const discard = await upload(token, {
+      recordingId,
+      offset: 250,
+      packets: [],
+      discard: true,
+    });
+    expect(discard.structuredContent).toStrictEqual({ offset: 0 });
+    await expect(
+      upload(token, {
+        recordingId,
+        offset: 250,
+        packets: ["+P/+"],
+        samples: 80_128,
+      }),
+    ).resolves.toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: "CONFLICT" } },
+    });
+  });
 
   it("uploads-voice-001 stages a private prefix, isolates owners and completes one trimmed clip across lost replies", async () => {
     const member = createRouteMocks(context).clerk;

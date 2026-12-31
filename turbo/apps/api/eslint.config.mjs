@@ -83,8 +83,6 @@ const crossRequestStateOwners = {
     "schemaDescriptions",
     "listProjectThreadsSchemas",
     "createChatThreadSchemas",
-    "prepareVoiceUploadSchemas",
-    "completeVoiceUploadSchemas",
     "getVoicePlaybackUrlSchemas",
   ],
   "src/signals/external/s3.ts": ["contentBundleSigning"],

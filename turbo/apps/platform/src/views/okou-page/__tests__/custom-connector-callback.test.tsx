@@ -5,7 +5,6 @@ import { expect, test } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { customConnector } from "./connector-page-test-helpers.ts";
-import { findButton } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
 const iconDataUrl =
@@ -46,8 +45,8 @@ test("an OAuth callback identifies the connected custom connector and retains it
   await screen.findByRole("heading", { name: "Acme API connected" });
   const icon = screen.getByRole("img", { name: "Acme API" });
   expect(icon).toHaveAttribute("src", iconDataUrl);
-  expect(icon).toHaveAttribute("width", "20");
-  expect(icon).toHaveAttribute("height", "20");
+  expect(icon).toHaveAttribute("width", "38");
+  expect(icon).toHaveAttribute("height", "38");
   const result = new URL(location.href);
   expect(result.pathname).toBe("/connectors/custom/callback/success");
   expect(result.searchParams.get("customConnectorId")).toBe(connector.id);
@@ -76,7 +75,12 @@ test.each(["success", "error"] as const)(
       "src",
       iconDataUrl,
     );
-    await expect(findButton("Close window")).resolves.toBeInTheDocument();
+    expect(
+      screen.queryByText("Reconnect", { selector: "a" })?.getAttribute("href"),
+    ).toBe(status === "error" ? "/connectors?scope=custom" : undefined);
+    expect(
+      screen.getByText("Return to Okou", { selector: "a" }),
+    ).toHaveAttribute("href", "/");
   },
 );
 
@@ -110,7 +114,10 @@ test("an unavailable connector leaves the receipt and a generic connector icon u
   expect(
     screen.getByRole("img", { name: "Custom connector" }),
   ).toBeInTheDocument();
-  await expect(findButton("Close window")).resolves.toBeInTheDocument();
+  expect(screen.getByText("Return to Okou", { selector: "a" })).toHaveAttribute(
+    "href",
+    "/",
+  );
 });
 
 test.each(["", `?customConnectorId=${crypto.randomUUID()}`])(
@@ -125,6 +132,8 @@ test.each(["", `?customConnectorId=${crypto.randomUUID()}`])(
     expect(
       screen.getByRole("img", { name: "Custom connector" }),
     ).toBeInTheDocument();
-    await expect(findButton("Close window")).resolves.toBeInTheDocument();
+    expect(
+      screen.getByText("Return to Okou", { selector: "a" }),
+    ).toHaveAttribute("href", "/");
   },
 );

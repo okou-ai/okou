@@ -17,7 +17,10 @@ import { isChatActionLocation } from "../integration-continuation.ts";
 import { i18n } from "../../i18n/index.ts";
 import { ApprovalGroups } from "../../views/okou-page/approval-groups.tsx";
 import { ApprovalCard } from "../../views/okou-page/approval-card.tsx";
-import { NotFoundPage } from "../../views/not-found-page.tsx";
+import {
+  ConnectorRequestPage,
+  InvalidActionPage,
+} from "../../views/okou-page/connector-request-page.tsx";
 import { MailDraftPage } from "../../views/mail-draft/mail-draft-page.tsx";
 import { MailDraftBatchPage } from "../../views/mail-draft/mail-draft-batch-page.tsx";
 import { BankingActionCard } from "../../views/okou-page/banking-action-card.tsx";
@@ -63,7 +66,7 @@ export const setupActionPage$ = command(
         hash: get(hash$),
       })
     ) {
-      set(updatePage$, createElement(NotFoundPage), "standalone");
+      set(updatePage$, createElement(InvalidActionPage), "standalone");
       await set(hideAppSkeleton$, signal);
       return;
     }
@@ -81,31 +84,49 @@ export const setupActionPage$ = command(
       return;
     }
     const request = view.status === "pending" ? view.request : undefined;
-    if (request && view.dialog.driveUpload) {
-      set(signals.subscribeDrive$, signal);
-    }
     let content: ReactNode = createElement(ApprovalCard, { signals });
     if (request?.actionType === "connector.authorize") {
       await set(
         setupConnectorAuthorizationPage$,
         request.arguments.attemptId,
+        view.threadId,
         signal,
       );
       return;
     }
     if (request?.actionType === "connector.connect") {
-      set(bindDirectedAction$, request.arguments, signal);
+      set(
+        bindDirectedAction$,
+        { ...request.arguments, threadId: view.threadId },
+        signal,
+      );
       await set(setupDirectedConnectPage$, signal);
       return;
     }
-    if (request && view.threadId && !view.dialog.driveUpload) {
-      content =
-        set(
-          threadReview$,
-          request,
-          { id, originalUrl, threadId: view.threadId },
-          signal,
-        ) ?? content;
+    if (
+      view.request.actionType === "connector.connect" ||
+      view.request.actionType === "connector.authorize"
+    ) {
+      set(
+        updatePage$,
+        createElement(ConnectorRequestPage, { view }),
+        "standalone",
+      );
+      await set(hideAppSkeleton$, signal);
+      return;
+    }
+    if (request) {
+      if (view.dialog.driveUpload) {
+        set(signals.subscribeDrive$, signal);
+      } else if (view.threadId) {
+        content =
+          set(
+            threadReview$,
+            request,
+            { id, originalUrl, threadId: view.threadId },
+            signal,
+          ) ?? content;
+      }
     }
     if (request?.actionType === "email.review") {
       const args = request.arguments;
