@@ -90,6 +90,8 @@ include(":core:auth")
 
 include(":core:chat")
 
+include(":core:chat-cache")
+
 include(":core:markdown")
 
 include(":core:media")

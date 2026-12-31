@@ -162,7 +162,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
             val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
             try {
                 val cacheDirectory = temporary.newFolder()
-                ChatCacheStore(context, cacheDirectory, dispatcher).useCache { cache ->
+                testChatCacheStore(cacheDirectory, dispatcher).useCache { cache ->
                     val directory = journalDirectory ?: temporary.newFolder()
                     val journal = ComposerJournalStore(context, directory, dispatcher)
                     try {
