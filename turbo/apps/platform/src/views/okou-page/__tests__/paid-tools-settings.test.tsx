@@ -357,7 +357,7 @@ test("paid-tools-settings-017 enabling image generation restores the saved Ideog
   });
   expect(model).toHaveTextContent("Ideogram 4");
   click(model);
-  await screen.findByRole("option", { name: "Qwen Image 3 $$" });
+  await screen.findByRole("option", { name: "Qwen Image 3.5 $" });
   expect(screen.queryByRole("option", { name: /Ideogram 4/u })).toBeNull();
 });
 test("paid-tools-settings-019 a failed preference write leaves Seedream 5.5 selected and explains the failure", async () => {
@@ -370,10 +370,10 @@ test("paid-tools-settings-019 a failed preference write leaves Seedream 5.5 sele
 test("paid-tools-settings-020 disabling image generation discards an unsaved Qwen choice and clears its error", async () => {
   rejectImageSave();
   const settings = await openTools();
-  const model = await selectModel(settings, /Qwen Image 3/u);
+  const model = await selectModel(settings, /Qwen Image 3\.5/u);
   const view = within(settings);
   await view.findByText("Your image model was not saved.");
-  expect(model).toHaveTextContent("Qwen Image 3");
+  expect(model).toHaveTextContent("Qwen Image 3.5");
   click(view.getByRole("switch", { name: "Image generation" }));
   await waitFor(() => {
     return expect(model).toBeDisabled();
@@ -450,7 +450,7 @@ async function startPendingSave(field: (typeof saveFields)[number]) {
     return token.promise;
   });
   if (field === "image model") {
-    await selectModel(settings, /Qwen Image 3/);
+    await selectModel(settings, /Qwen Image 3\.5/);
   } else {
     click(web);
   }
@@ -513,7 +513,7 @@ test("paid-tools-settings-025 tool rows show the switches and save the selected 
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
-  const model = await selectModel(settings, /Qwen Image 3/u);
+  const model = await selectModel(settings, /Qwen Image 3\.5/u);
   await expect(saved.promise).resolves.toBe(
     "alibaba/qwen-image-3/text-to-image",
   );

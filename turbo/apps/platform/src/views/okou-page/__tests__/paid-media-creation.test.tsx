@@ -53,7 +53,11 @@ async function findImagePicker(label: string) {
 
 test("The composer can turn off image generation and restore the same model", async () => {
   preferences();
-  await setupPage({ context, path: "/" });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.QwenImage35]: false },
+  });
   click(await findFastControl("button", "Image"));
   click(await findImagePicker("Off"));
   click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));

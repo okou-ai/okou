@@ -98,7 +98,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
