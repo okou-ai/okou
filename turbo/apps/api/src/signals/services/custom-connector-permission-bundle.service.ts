@@ -17,6 +17,27 @@ import {
   type FeishuConnectorIdentity,
 } from "./feishu-custom-connector-permissions";
 
+import {
+  TEAMS_FILES_BUNDLE,
+  TEAMS_FILES_PERMISSION,
+} from "./teams-file-connector";
+
+export function teamsFilePermissionBundle(): CustomConnectorPermissionBundle {
+  return {
+    ref: TEAMS_FILES_BUNDLE,
+    connectorSlug: "teams-files",
+    permissionNames: new Set([TEAMS_FILES_PERMISSION]),
+    permissions: [
+      {
+        name: TEAMS_FILES_PERMISSION,
+        description: "Download shared files you can read in Microsoft Teams.",
+        rules: ["GET /{shareId}/driveItem/content"],
+      },
+    ],
+    defaultPolicies: { [TEAMS_FILES_PERMISSION]: "allow" },
+  };
+}
+
 const PERMISSION_BUNDLE_REF_PATTERN = /^builtin:([^@]+)@1$/u;
 
 type FirewallPermissions = NonNullable<
@@ -34,7 +55,10 @@ export interface CustomConnectorPermissionBundle {
 export function customConnectorPermissionBundleDependencySlug(
   ref: string,
 ): ConnectorSlug | null {
-  if (ref === FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF) {
+  if (
+    ref === FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF ||
+    ref === TEAMS_FILES_BUNDLE
+  ) {
     return null;
   }
   const match = PERMISSION_BUNDLE_REF_PATTERN.exec(ref);
@@ -47,6 +71,9 @@ export async function loadCustomConnectorPermissionBundle(args: {
   readonly ref: CustomConnectorPermissionBundleRef;
   readonly connector?: FeishuConnectorIdentity;
 }): Promise<CustomConnectorPermissionBundle | null> {
+  if (args.ref === TEAMS_FILES_BUNDLE) {
+    return teamsFilePermissionBundle();
+  }
   if (args.ref === FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF) {
     return {
       ref: args.ref,

@@ -592,15 +592,13 @@ public actor HostRuntime {
       return
     case "realtime-token":
       route = ApiRoutes.nodeV3RealtimeToken
-    case "v3-access", "agent-catalog":
+    case "v3-access":
       route = ApiRoutes.computerUseHostV3Access(hostId: connection.id)
     default: return
     }
     do {
-      let body: JSONValue =
-        message["route"].string == "agent-catalog" ? .object(["catalog": .bool(true)]) : .object([:])
       let result = try await request(
-        route, connection: connection, body: body, timeout: 10, generation: current)
+        route, connection: connection, body: .object([:]), timeout: 10, generation: current)
       guard generation == current, acceptingCommands, !Task.isCancelled else { return }
       if await rejectAuthority(result) { return }
       await node.respondToNode(id, body: result.status == 200 ? result.body : .null)

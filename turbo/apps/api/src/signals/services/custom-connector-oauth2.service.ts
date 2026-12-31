@@ -56,7 +56,11 @@ import {
   isIntegrationManagedCustomConnectorProviderAdapter,
   type CustomConnectorOAuthProviderAdapter,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   isOAuthProviderHttpError,
   OAuthProviderHttpError,
@@ -69,6 +73,12 @@ import { orgCustomConnectorDcrRegistrations } from "@okouai/db/schema/org-custom
 import { secrets } from "@okouai/db/schema/secret";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import { env } from "../../lib/env";
+import {
+  TEAMS_FILE_SCOPES,
+  TEAMS_TOKEN_URL,
+  teamsFileGrantedScopes,
+} from "./teams-file-connector";
 import { nowDate } from "../../lib/time";
 import {
   connectorOAuthAccountIds,
@@ -652,6 +662,10 @@ async function refreshCustomConnectorOAuth2Token(
     grant_type: "refresh_token",
     refresh_token: args.refreshToken,
   });
+  if (args.config.providerAdapter === "teams") {
+    form.set("scope", TEAMS_FILE_SCOPES.join(" "));
+    return await requestToken({ ...args, form }, signal);
+  }
   applyStaticOAuthTokenResource(form, args.config);
   return await requestAndEnrichStaticCustomOAuthToken(
     { ...args, form, boundedForRefresh: true },
@@ -1769,6 +1783,15 @@ export async function decryptCustomConnectorOAuth2Credentials(
   if (!connector.oauthConfig) {
     return null;
   }
+  if (connector.oauthConfig.providerAdapter === "teams") {
+    const { clientId, tokenUrl } = connector.oauthConfig;
+    const clientSecret = env("MICROSOFT_OAUTH_CLIENT_SECRET");
+    return tokenUrl === TEAMS_TOKEN_URL &&
+      clientId === env("MICROSOFT_OAUTH_CLIENT_ID") &&
+      clientSecret
+      ? { clientId, clientSecret }
+      : null;
+  }
   if (connector.oauthConfig.tokenEndpointAuthMethod === "none") {
     if (connector.oauthConfig.encryptedClientSecret !== null) {
       return null;
@@ -2005,6 +2028,7 @@ function customOAuthConnectionTarget(
 }
 
 interface StoreCustomConnectorOAuth2ConnectionArgs {
+  readonly teamsLink?: SQL;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -2062,6 +2086,9 @@ export const storeCustomConnectorOAuth2Connection$ = command(
       dbMode: "write",
     });
     signal.throwIfAborted();
+    if ((contract.providerAdapter === "teams") !== Boolean(args.teamsLink)) {
+      throw new Error("Teams credentials require a verified Teams account");
+    }
     const { resolution, accountRevision } = await set(
       resolveConnectorConnectionMutation$,
       {
@@ -2087,6 +2114,7 @@ export const storeCustomConnectorOAuth2Connection$ = command(
     const query = customOAuthConnectionPublicationSql({
       getStartedTaskEventId,
       ...contractRef,
+      integrationLink: args.teamsLink,
       userId: args.userId,
       definitionUpdatedAt: args.definitionUpdatedAt,
       providerAdapter: contract.providerAdapter,
@@ -2523,6 +2551,22 @@ const requestProviderRefreshToken$ = command(
         reason: "authorization_expired_or_revoked",
       });
     }
+    if (connector.oauthConfig.providerAdapter === "teams") {
+      const token = refreshResult.value;
+      const scopes = teamsFileGrantedScopes(token.scopes);
+      if (!scopes || !token.expiresAt || token.expiresAt <= nowDate()) {
+        return await set(markCustomOAuthRefreshReconnect$, {
+          connectionId: connection.id,
+          observedEncryptedRefreshToken: encryptedRefreshToken,
+          reason: "authorization_expired_or_revoked",
+        });
+      }
+      return {
+        kind: "refreshed",
+        refreshToken,
+        token: { ...token, idToken: null, scopes },
+      };
+    }
     return { kind: "refreshed", refreshToken, token: refreshResult.value };
   },
 );
@@ -2657,7 +2701,14 @@ export const resolveCurrentCustomConnectorOAuth2AccessToken$ = command(
       }),
     );
     signal.throwIfAborted();
-    if (!connector || !connector.enabled) {
+    if (
+      !connector?.enabled ||
+      (connector.oauthConfig?.providerAdapter === "teams" &&
+        !isFeatureEnabled(
+          FeatureSwitchKey.TeamsFileConnector,
+          args.featureContext,
+        ))
+    ) {
       return { kind: "unavailable" };
     }
     return await set(

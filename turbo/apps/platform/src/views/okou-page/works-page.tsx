@@ -26,7 +26,9 @@ import type { TelegramBot } from "@okouai/api-contracts/contracts/integrations-t
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Popover,
+  PopoverClose,
   PopoverContent,
+  PopoverItem,
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
 import {
@@ -184,6 +186,19 @@ function ProviderCardActions({
           onDisconnect={onDisconnect}
           onUninstall={isAdmin && isInstalled ? onUninstall : undefined}
         >
+          {independentIdentity && connectUrl ? (
+            <PopoverClose
+              render={<PopoverItem />}
+              disabled={disconnecting}
+              onClick={() => {
+                openFreshOAuth(connectUrl);
+              }}
+            >
+              {t(($) => {
+                return $.connectors.card.updatePermissions;
+              })}
+            </PopoverClose>
+          ) : null}
           {needsInstallation && installUrl ? (
             <button
               type="button"

@@ -1,3 +1,4 @@
+import { teamsFileAccount } from "./teams-custom-connector.service";
 import { command } from "ccstate";
 import { and, eq, gt, isNull, isNotNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
@@ -68,6 +69,11 @@ export const openChannelAction$ = command(
 
 function channelReceipt() {
   const channel = sql`${actions.arguments}->>'channel'`;
+  const files = teamsFileAccount({
+    orgId: sql`${actions.orgId}`,
+    userId: sql`${actions.userId}`,
+  });
+  const target = sql`${actions.arguments}->'teamsFiles'`;
   const owned = sql`c.user_id=${actions.userId} AND c.org_id=${actions.orgId}`;
   // An explicit click also covers a user who connected in another tab.
   // A later explicit setup for the same account supersedes the earlier one.
@@ -85,8 +91,12 @@ function channelReceipt() {
  WHERE i.org_id=${actions.orgId} AND c.user_id=${actions.userId} AND i.status='active')
  WHEN 'slack' THEN EXISTS(SELECT 1 FROM ${slackOrgConnections} c JOIN ${slackOrgInstallations} i ON i.slack_workspace_id=c.slack_workspace_id
  WHERE i.org_id=${actions.orgId} AND c.user_id=${actions.userId} AND (c.org_id IS NULL OR c.org_id=i.org_id))
- WHEN 'teams' THEN EXISTS(SELECT 1 FROM ${teamsOrgConnections} c JOIN ${teamsOrgInstallations} i ON i.teams_tenant_id=c.teams_tenant_id
- WHERE ${owned} AND i.org_id=c.org_id)
+ WHEN 'teams' THEN CASE WHEN ${target} IS NOT NULL THEN
+ EXISTS(SELECT 1 FROM ${files}
+ WHERE ${files.customConnectorId}::text=${target}->>'customConnectorId'
+ AND (${target}->>'connectionId' IS NULL OR ${files.connectionId}::text=${target}->>'connectionId'))
+ ELSE EXISTS(SELECT 1 FROM ${teamsOrgConnections} c JOIN ${teamsOrgInstallations} i ON i.teams_tenant_id=c.teams_tenant_id
+ WHERE ${owned} AND i.org_id=c.org_id) END
  WHEN 'discord' THEN EXISTS(SELECT 1 FROM ${discordOrgConnections} c JOIN ${discordOrgInstallations} i ON i.guild_id=c.guild_id
  WHERE ${owned} AND i.org_id=c.org_id)
  WHEN 'lark' THEN EXISTS(SELECT 1 FROM ${feishuOrgConnections} c JOIN ${feishuOrgInstallations} i ON i.id=c.installation_id

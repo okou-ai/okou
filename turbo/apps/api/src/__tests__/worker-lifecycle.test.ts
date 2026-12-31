@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
-import { http, HttpResponse, passthrough } from "msw";
+import { http, HttpResponse } from "msw";
 import { channel } from "node:diagnostics_channel";
 import { expect, onTestFinished, test } from "vitest";
 
@@ -35,17 +35,6 @@ import {
   workerHost,
 } from "./worker-host";
 import { testContext } from "./test-context";
-import { compileTestWorker } from "../../scripts/worker-test-runtime.mjs";
-import { apiTestEnvironment } from "./test-environment";
-import type { StorageBindings } from "../lib/request-runtime";
-import { createComputerUseBddApi } from "../signals/routes/__tests__/helpers/api-bdd-computer-use";
-import { publicPlanLifecycle } from "../signals/routes/__tests__/helpers/public-plan-lifecycle";
-import { makeIrohTransport } from "../signals/routes/__tests__/helpers/iroh-host";
-import { updateFeatureSwitchesForUser } from "../signals/routes/__tests__/helpers/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
-import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 const context = testContext();
 
@@ -268,177 +257,6 @@ test("worker-lifecycle-011 keeps database checkout failures private on reads and
       error: "Internal server error",
     });
   }
-});
-
-test("admits only the owner's computers with live sessions to the Agent directory with the home list off", async () => {
-  const { user: member } = createBddApi(context);
-  const owner = { ...member(), orgId: `org_${randomUUID()}` };
-  const headers = { authorization: "Bearer clerk-session" };
-  const hosts = createComputerUseBddApi(context);
-  const register = async (
-    user: ReturnType<typeof member>,
-    hasLocalAgentSession: boolean,
-    installationId = randomUUID(),
-  ) => {
-    const { connection } = await hosts.startComputerUseHost(user, {
-      installationId,
-      hasLocalAgentSession,
-      supportedCapabilities: [
-        NODE_TUNNEL_V3_CAPABILITY,
-        "node.v3.presence.v1",
-        "node.service.v1",
-        "node.resources.v1",
-        "node.terminal.v1",
-        // Legacy hints must not grant admission to an idle computer.
-        ...(hasLocalAgentSession
-          ? []
-          : ["node.agent.v1", "node.agent.catalog.v1"]),
-      ],
-      irohTransport: makeIrohTransport(installationId).transport,
-    });
-    return connection;
-  };
-  await publicPlanLifecycle(context, owner).update("active");
-  const installation = randomUUID();
-  const { hostId: active } = await register(owner, true, installation);
-  const { hostId: idle } = await register(owner, false);
-  const { hostId: other } = await register(member(), true);
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.LocalCodingAgents]: false,
-  });
-  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-  const build = await compileTestWorker(
-    'export { AgentCatalogRelay } from "./src/lib/agent-catalog-relay"; export default {};',
-  );
-  const database = new URL(env("DATABASE_URL"));
-  database.password ||= "postgres";
-  const worker = build({
-    name: "agent-catalog",
-    hyperdrives: { HYPERDRIVE: database.href },
-    bindings: {
-      ...apiTestEnvironment,
-      DATABASE_URL: "postgres://localhost/vm0_test",
-    },
-    durableObjects: {
-      AGENT_CATALOG: { className: "AgentCatalogRelay", useSQLite: true },
-    },
-  });
-  onTestFinished(() => {
-    return worker.dispose();
-  });
-  const agentCatalog = await worker.getDurableObjectNamespace("AGENT_CATALOG");
-  const host = workerHost({
-    agentCatalog: agentCatalog as unknown as StorageBindings["AGENT_CATALOG"],
-  });
-  const route = remoteDevicesContract.agentCatalog;
-  const subscribe = (connections: string[], server = host) => {
-    return server.request(route.path, {
-      method: route.method,
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ connections }),
-    });
-  };
-  const unavailable = await subscribe([active], workerHost());
-  expect(unavailable.status).toBe(503);
-  const result = await subscribe([idle, active, other]);
-  expect(result.status).toBe(200);
-  const body = route.responses[200].parse(await result.json());
-  expect(body.connections).toStrictEqual([active]);
-  // Miniflare upgrades sockets through its local platform proxy.
-  server.use(
-    http.get(
-      /^http:\/\/127\.0\.0\.1:\d+\/cdn-cgi\/local\/platform-proxy$/u,
-      () => {
-        return passthrough();
-      },
-    ),
-  );
-  const id = agentCatalog.idFromString(
-    body.url.slice(body.url.lastIndexOf("/") + 1),
-  );
-  async function connect(key: string) {
-    const response = await agentCatalog
-      .get(id)
-      .fetch("https://catalog.internal/live", {
-        headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": key },
-      });
-    const socket = response.webSocket;
-    if (!socket) {
-      throw new Error("Expected a directory subscription");
-    }
-    const messages = new ReadableStream<unknown>({
-      start(controller) {
-        socket.addEventListener("message", ({ data }) => {
-          controller.enqueue(JSON.parse(String(data)));
-        });
-      },
-    }).getReader();
-    socket.accept();
-    return { socket, messages };
-  }
-  const { socket, messages } = await connect(body.key);
-  const offline = { from: active, online: false };
-  expect((await messages.read()).value).toMatchObject(offline);
-  // A manual retry must settle even when there is no host to reply.
-  socket.send(JSON.stringify({ to: active, box: "subscription" }));
-  expect((await messages.read()).value).toMatchObject(offline);
-  const rejected = await subscribe([idle, other]);
-  expect(rejected.status).toBe(400);
-
-  // The already-open Home page must receive the new registration without
-  // requesting another viewer ticket or refreshing the device list.
-  const access = computerUseSessionHostsContract.v3Access;
-  const requestCatalog = (endpointId: string) => {
-    return host.request(access.path.replace(":hostId", active), {
-      method: access.method,
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ endpointId, catalog: true }),
-    });
-  };
-  const { endpointId: originalEndpoint } = await register(
-    owner,
-    true,
-    installation,
-  );
-  const original = await requestCatalog(originalEndpoint);
-  expect(original.status).toBe(200);
-  const oldLease = access.responses[200].parse(await original.json()).catalog;
-  if (!oldLease) {
-    throw new Error("Expected a host ticket before restart");
-  }
-  const restarted = await register(owner, true, installation);
-  expect((await requestCatalog(originalEndpoint)).status).toBe(409);
-  const grant = await requestCatalog(restarted.endpointId);
-  expect(grant.status).toBe(200);
-  const { catalog } = access.responses[200].parse(await grant.json());
-  if (!catalog) {
-    throw new Error("Expected a host ticket");
-  }
-  const computer = await connect(catalog.key);
-  const late = await agentCatalog
-    .get(id)
-    .fetch("https://catalog.internal/live", {
-      headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": oldLease.key },
-    });
-  expect(late.status).toBe(409);
-  expect((await messages.read()).value).toMatchObject({
-    from: active,
-    online: true,
-  });
-  socket.send(JSON.stringify({ to: active, box: "subscribe" }));
-  const request = (await computer.messages.read()).value;
-  if (!request || typeof request !== "object" || !("from" in request)) {
-    throw new Error("Expected a viewer subscription");
-  }
-  computer.socket.send(
-    JSON.stringify({ to: request.from, box: "new snapshot" }),
-  );
-  expect((await messages.read()).value).toMatchObject({
-    from: active,
-    box: "new snapshot",
-  });
-  computer.socket.close(1000);
-  socket.close(1000);
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
