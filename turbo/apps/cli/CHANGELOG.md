@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.80.0](https://github.com/okou-ai/okou/compare/cli-v11.79.0...cli-v11.80.0) (2026-12-31)
+
+
+### Features
+
+* review batch drive uploads in a chat card ([#61759](https://github.com/okou-ai/okou/issues/61759)) ([ab2eb95](https://github.com/okou-ai/okou/commit/ab2eb958d5c7852b996990d5468f13384c4910d2))
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 4.2.0
+    * @okouai/core bumped to 8.1080.0
+    * @okouai/pi-agent-runtime bumped to 1.59.126
+
 ## [11.79.0](https://github.com/okou-ai/okou/compare/cli-v11.78.5...cli-v11.79.0) (2026-12-31)
 
 

@@ -3720,7 +3720,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.58.4"
+version = "1.58.5"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3778,7 +3778,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node-android"
-version = "0.4.28"
+version = "0.4.29"
 dependencies = [
  "futures-util",
  "hyper",
@@ -4438,7 +4438,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.288.47"
+version = "0.288.48"
 dependencies = [
  "api-contracts",
  "async-trait",

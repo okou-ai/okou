@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.156.1](https://github.com/okou-ai/okou/compare/ios-v0.156.0...ios-v0.156.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** show device access and controls on local agent mentions ([#61815](https://github.com/okou-ai/okou/issues/61815)) ([ff9d980](https://github.com/okou-ai/okou/commit/ff9d980232942511d5a6c7ddc85cb77d98d38bd3))
+* **chat:** keep action links in new windows and route approvals through the server ([#61813](https://github.com/okou-ai/okou/issues/61813)) ([c150b77](https://github.com/okou-ai/okou/commit/c150b773ec8ee170b1e045b05048939ccdc2b4fe))
+* **ci:** require internal and external availability for testflight upgrades ([#61844](https://github.com/okou-ai/okou/issues/61844)) ([460f6d6](https://github.com/okou-ai/okou/commit/460f6d6d2bb75114075734bd2bed271e21f9e354))
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+* retire composer voice dictation ([#61862](https://github.com/okou-ai/okou/issues/61862)) ([899e6c7](https://github.com/okou-ai/okou/commit/899e6c7ec46906c0e834594d104fa503d1c6cbd9))
+
 ## [0.156.0](https://github.com/okou-ai/okou/compare/ios-v0.155.4...ios-v0.156.0) (2026-12-31)
 
 
