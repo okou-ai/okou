@@ -128,6 +128,7 @@ fn scan(
     if cached.is_some() && cached == stamp.as_deref() {
         return Ok(stamp);
     }
+    listing.directory = Some((meta.dev(), meta.ino()));
     let prefix_len = root.join("").as_os_str().len();
     for item in fs::read_dir(root)? {
         let item = item?;
@@ -423,14 +424,7 @@ impl Backend for Native<'_> {
 
     async fn search(self, path: String, query: String, limit: usize) -> Result<Value> {
         let root = resolve(&self.ctx.directories, &path)?;
-        // Stat can succeed after directory read access is revoked. Check the
-        // same access as list before serving even a warm search, without walking it.
-        tokio::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY)
-            .open(&root)
-            .await?;
-        let result = self.ctx.fs_index.search(&root, &query, limit).await;
+        let result = self.ctx.fs_index.search(&root, &query, limit).await?;
         serde_json::to_value(result).map_err(|err| Error::Internal(err.to_string()))
     }
 
@@ -1304,14 +1298,15 @@ impl Upload {
         self.file.flush().await?;
         let file = self.file.into_std().await;
         run_change(move |cancelled| {
+            let parent = (self.stage.directory.dev, self.stage.directory.ino);
             let version = self
                 .stage
                 .publish(&file, &self.path, self.mode, attributes, cancelled)?;
             let Some(host) = self.host else {
                 return Ok(version);
             };
-            host.index.invalidate();
-            host.pages.invalidate();
+            host.index.invalidate_upload(&self.path, parent);
+            host.pages.invalidate_upload(parent);
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
@@ -1368,6 +1363,225 @@ mod tests {
         Native {
             ctx,
             labels: ActivityLabels::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches() {
+        let Some(home) = okou_node_test_support::search_test_home().unwrap() else {
+            return;
+        };
+        fs::write(
+            home.join(".gitconfig"),
+            "[core]\nexcludesfile = ~/rules/global\n",
+        )
+        .unwrap();
+        let ctx = context(&home);
+        fs::create_dir_all(home.join("a/sub")).unwrap();
+        fs::create_dir(home.join("b")).unwrap();
+        std::os::unix::fs::symlink(home.join("a"), home.join("alias")).unwrap();
+        let search = async |path: &str| {
+            native(&ctx)
+                .search(path.into(), "note".into(), 10)
+                .await
+                .unwrap()["items"]
+                .clone()
+        };
+        let upload = async |path: &str, contents| {
+            let mut file = native(&ctx)
+                .open_write(path.into(), WriteMode::Replace)
+                .await
+                .unwrap();
+            file.append(Bytes::from_static(contents)).await.unwrap();
+            file.commit().await.unwrap();
+        };
+        for root in ["~/a", "~/a/sub", "~/alias/sub", "~/b"] {
+            assert_eq!(search(root).await, serde_json::json!([]));
+        }
+        let check_b = async || {
+            let before = ctx.fs_index.scans();
+            assert_eq!(search("~/b").await, serde_json::json!([]));
+            assert_eq!(ctx.fs_index.scans(), before);
+        };
+        upload("~/alias/sub/note", b"hello").await;
+        assert_eq!(search("~/a").await[0]["path"], "sub/note");
+        assert_eq!(search("~/a/sub").await[0]["path"], "note");
+        assert_eq!(search("~/alias/sub").await[0]["path"], "note");
+        check_b().await;
+
+        // Another application can create a directory after the walk. The
+        // next node upload there must be visible even through a root alias.
+        fs::create_dir(home.join("a/sub/new")).unwrap();
+        upload("~/a/sub/new/note", b"hello").await;
+        assert_eq!(search("~/alias/sub").await.as_array().unwrap().len(), 2);
+
+        // Moving the same workspace into a replacement parent preserves the
+        // workspace inode, but the new parent's rules still apply to it.
+        fs::rename(home.join("a"), home.join("previous")).unwrap();
+        fs::create_dir(home.join("a")).unwrap();
+        fs::rename(home.join("previous/sub"), home.join("a/sub")).unwrap();
+        upload("~/a/.gitignore", b"note\n").await;
+        assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
+        check_b().await;
+
+        // A deployment can switch the workspace link between two releases.
+        fs::create_dir_all(home.join("next/sub")).unwrap();
+        std::os::unix::fs::symlink(home.join("next"), home.join("switch")).unwrap();
+        fs::rename(home.join("switch"), home.join("alias")).unwrap();
+        upload("~/next/sub/new-note", b"").await;
+        assert_eq!(search("~/alias/sub").await[0]["path"], "new-note");
+
+        fs::write(home.join("b/note"), "").unwrap();
+        upload("~/b/another-note", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // Move the project and leave a link at its old address. Both the
+        // requested path and the opened directory identity stay the same.
+        fs::create_dir(home.join("archive")).unwrap();
+        fs::rename(home.join("b"), home.join("archive/b")).unwrap();
+        std::os::unix::fs::symlink(home.join("archive/b"), home.join("b")).unwrap();
+        upload("~/archive/.gitignore", b"note\n").await;
+        assert_eq!(
+            search("~/b").await,
+            serde_json::json!([{"path":"another-note","kind":"file"}])
+        );
+        upload("~/archive/.gitignore", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // The configured parent did not exist during the last scan. Write
+        // through a different name both before and after it has been indexed.
+        fs::create_dir(home.join("rules")).unwrap();
+        std::os::unix::fs::symlink(home.join("rules"), home.join("other")).unwrap();
+        upload("~/other/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+        upload("~/other/global", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // Neither a sibling nor a namesake of a Git input changes the rules.
+        let before = ctx.fs_index.scans();
+        for path in [
+            "~/other/sidecar",
+            "~/next/config",
+            "~/next/global",
+            "~/next/exclude",
+        ] {
+            upload(path, b"").await;
+            assert_eq!(search("~/b").await.as_array().unwrap().len(), 2, "{path}");
+            assert_eq!(ctx.fs_index.scans(), before, "{path}");
+        }
+
+        // A config sync can replace an existing rule directory between uploads.
+        fs::rename(home.join("rules"), home.join("old-rules")).unwrap();
+        fs::create_dir(home.join("rules")).unwrap();
+        upload("~/other/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+
+        // Another process can redirect core.excludesFile before the next PUT.
+        upload("~/other/global", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+        fs::write(
+            home.join(".gitconfig"),
+            "[core]\nexcludesfile = ~/rules/team\n",
+        )
+        .unwrap();
+        upload("~/other/team", b"*note\n").await;
+        // A later, unrelated PUT must not hide the change to the active rules.
+        upload("~/next/sidecar", b"").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn uploads_follow_project_rule_links_installed_after_a_search() {
+        let Some(tmp) = crate::node::fs_search::search_test_dir() else {
+            return;
+        };
+        let home = tmp.path();
+        let ctx = context(home);
+        let rules = home.join("shared/rules");
+        for dir in [
+            "project/src",
+            "outer/sub",
+            "repo/.git/info",
+            "worktree",
+            "shared/info",
+            "other",
+        ] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        fs::write(&rules, "").unwrap();
+        let search = async |root: &str| {
+            native(&ctx)
+                .search(format!("~/{root}"), "note".into(), 10)
+                .await
+                .unwrap()["items"]
+                .clone()
+        };
+        let roots = ["project", "outer/sub", "repo", "worktree"];
+        for (root, path) in roots.into_iter().zip(["src/note", "note", "note", "note"]) {
+            fs::write(home.join(root).join(path), "").unwrap();
+            assert_eq!(search(root).await[0]["path"], path);
+        }
+        assert_eq!(search("other").await, serde_json::json!([]));
+        // A checkout links the same empty rules before the file service writes them.
+        for link in [
+            "project/src/.ignore",
+            "outer/.gitignore",
+            "repo/.git/info/exclude",
+            "shared/info/exclude",
+        ] {
+            std::os::unix::fs::symlink(&rules, home.join(link)).unwrap();
+        }
+        fs::write(home.join("worktree/.git"), "gitdir: ../shared\n").unwrap();
+        let mut file = native(&ctx)
+            .open_write("~/shared/rules".into(), WriteMode::Replace)
+            .await
+            .unwrap();
+        file.append(Bytes::from_static(b"note\n")).await.unwrap();
+        file.commit().await.unwrap();
+        // Reusing one snapshot cannot validate the other workspaces' local rules.
+        let before = ctx.fs_index.scans();
+        assert_eq!(search("other").await, serde_json::json!([]));
+        assert_eq!(ctx.fs_index.scans(), before);
+        for root in roots {
+            assert_eq!(search(root).await, serde_json::json!([]), "{root}");
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_can_change_rules_outside_the_walk() {
+        let Some(tmp) = crate::node::fs_search::search_test_dir() else {
+            return;
+        };
+        let home = tmp.path();
+        let ctx = context(home);
+        for dir in ["linked", "repo/.git/info", "repo/src", "parent/sub"] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        fs::write(home.join("rules"), "").unwrap();
+        std::os::unix::fs::symlink(home.join("rules"), home.join("linked/.ignore")).unwrap();
+        for (root, rule) in [
+            ("linked", "rules"),
+            // Both repositories are outside the workspace. Only one exists at warm-up.
+            ("repo/src", "repo/.git/info/exclude"),
+            ("parent/sub", "parent/.git/info/exclude"),
+        ] {
+            fs::write(home.join(root).join("note"), "").unwrap();
+            let search = async || {
+                native(&ctx)
+                    .search(format!("~/{root}"), "note".into(), 10)
+                    .await
+                    .unwrap()
+            };
+            assert_eq!(search().await["items"][0]["path"], "note");
+            // Git can initialize a repository above a warm workspace.
+            fs::create_dir_all(home.join(rule).parent().unwrap()).unwrap();
+            let mut file = native(&ctx)
+                .open_write(format!("~/{rule}"), WriteMode::Replace)
+                .await
+                .unwrap();
+            file.append(Bytes::from_static(b"note\n")).await.unwrap();
+            file.commit().await.unwrap();
+            assert_eq!(search().await["items"], serde_json::json!([]));
         }
     }
 

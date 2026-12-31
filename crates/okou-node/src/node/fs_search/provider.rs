@@ -104,7 +104,7 @@ fn scan(
             }
         }
     }
-    Ok(Snapshot::from_files(files, truncated))
+    Ok(Arc::new(Snapshot::from_files(files, truncated)))
 }
 
 pub struct ProviderIndex {
@@ -124,12 +124,13 @@ impl ProviderIndex {
         }
     }
 
-    pub fn invalidate(&self) {
+    pub fn retain_mounts(&self, independent: &[String]) {
         self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .1
-            .invalidate();
+            .entries
+            .retain(|path, _| crate::node::files::in_mounts(path, independent));
     }
 
     /// Run on the provider's blocking worker. Never hold the index lock over
@@ -155,7 +156,7 @@ impl ProviderIndex {
                 cache.invalidate();
                 *revision = scope.revision;
             }
-            cache.lookup(root, Instant::now(), None)
+            cache.lookup(root, None, Instant::now(), None)
         };
         let (snapshot, publish) = match lookup {
             Lookup::Hit(snapshot) => (snapshot, None),

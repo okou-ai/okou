@@ -123,7 +123,9 @@ async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
 
 #[tokio::test]
 async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old_file() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = crate::node::fs_search::search_test_dir() else {
+        return;
+    };
     let path = temp.path().join("target");
     fs::create_dir(&path).unwrap();
     fs::write(path.join("old"), b"original").unwrap();
@@ -136,6 +138,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             .index
             .search(&path, "fresh", 10)
             .await
+            .unwrap()
             .items
             .is_empty()
     );
@@ -152,7 +155,16 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "committed"
         );
-        assert_eq!(caches.index.search(&path, "fresh", 10).await.items.len(), 1);
+        assert_eq!(
+            caches
+                .index
+                .search(&path, "fresh", 10)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
         send_entries(&mut peer, &vec![file("old"), json!("leave")]).await;
         let _: Value = frame::read_json(&mut peer).await.unwrap();
         peer.write_all(b"two").await.unwrap();
@@ -461,7 +473,9 @@ async fn buffered_commits_preserve_concurrent_changes_and_existing_modes() {
 
 #[tokio::test]
 async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = crate::node::fs_search::search_test_dir() else {
+        return;
+    };
     let path = temp.path();
     let caches = Caches {
         index: Default::default(),
@@ -472,6 +486,7 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
             .index
             .search(path, "fresh", 10)
             .await
+            .unwrap()
             .items
             .is_empty()
     );
@@ -489,7 +504,16 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
         assert_eq!(reply["failed"]["partial"], true);
         assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
         assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
-        assert_eq!(caches.index.search(path, "fresh", 10).await.items.len(), 1);
+        assert_eq!(
+            caches
+                .index
+                .search(path, "fresh", 10)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
     };
     let dest = Target::pin(path.to_owned()).await.unwrap();
     let (result, ()) = tokio::join!(

@@ -1059,9 +1059,17 @@ ownership.
   and live write access are available. Cancelling before commit discards
   the temporary file.
 
-Every successful change invalidates the host's search snapshots, including
-both paths of a rename, aliases and Android home. The next search rebuilds
-its index. Older scans cannot repopulate the cache after invalidation.
+Every committed change, including partial progress on a failed operation,
+invalidates affected search snapshots and directory windows. This covers
+both sides of a move, aliases, inherited ignore rules and Android home.
+The next affected search rebuilds its index. Older scans cannot repopulate
+the cache after invalidation.
+
+Native uploads may preserve windows for other directories and search
+snapshots that do not depend on the pinned destination directory. Android
+may preserve independent local folder selections. Unknown relationships
+require invalidation. Reuse never extends a window's lifetime or replaces
+live access and directory checks.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are

@@ -24,6 +24,16 @@ use super::http::{self, Request, Response, ResponseBody};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+// Android addresses start with / or ~/, followed by an opaque mount ID.
+// Virtual home has no mount of its own and depends on every selection.
+fn mount_id(path: &std::path::Path) -> Option<&str> {
+    path.iter().nth(1)?.to_str()
+}
+
+pub(crate) fn in_mounts(path: &std::path::Path, mounts: &[String]) -> bool {
+    mount_id(path).is_some_and(|id| mounts.iter().any(|mount| id == mount))
+}
+
 pub(super) const FEATURES: &[&str] = &[
     "stat",
     "entries",

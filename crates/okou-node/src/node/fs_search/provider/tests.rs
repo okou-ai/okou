@@ -29,7 +29,9 @@ fn paths(result: &SearchResult) -> Vec<&str> {
 
 #[tokio::test]
 async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = search_test_dir() else {
+        return;
+    };
     let root = temp.path();
     let rules = b"*.bak\n\xff\n*.log\n";
     fs::write(root.join(".gitignore"), rules).unwrap();
@@ -38,7 +40,8 @@ async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
     }
     let native = Arc::new(WorkspaceFileIndex::default())
         .search(root, "", 10)
-        .await;
+        .await
+        .unwrap();
     assert_eq!(paths(&native), ["note"]);
     assert!(native.truncated);
     let provider = ProviderIndex::new(2)
@@ -66,7 +69,9 @@ async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
 // read a directory by its handle. Only the first query may enumerate it.
 #[tokio::test]
 async fn provider_matches_native_walk_and_ranking_across_queries() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = search_test_dir() else {
+        return;
+    };
     let root = temp.path();
     for dir in ["empty", "ignored", "build", "only-logs", "src", "other"] {
         fs::create_dir(root.join(dir)).unwrap();
@@ -143,7 +148,11 @@ async fn provider_matches_native_walk_and_ranking_across_queries() {
                 || Ok(()),
             )
             .unwrap();
-        assert_eq!(actual, native.search(root, query, limit).await, "{query}");
+        assert_eq!(
+            actual,
+            native.search(root, query, limit).await.unwrap(),
+            "{query}"
+        );
         if query.is_empty() {
             assert_eq!(
                 paths(&actual),
@@ -316,7 +325,7 @@ fn a_scan_started_before_commit_cannot_replace_the_fresh_snapshot() {
             10,
             workspace(1),
             |_| {
-                index.invalidate();
+                index.retain_mounts(&["m2".into()]);
                 let fresh = index.search(
                     "/m1",
                     "",
