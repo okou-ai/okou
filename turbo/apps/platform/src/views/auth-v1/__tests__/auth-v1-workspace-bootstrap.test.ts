@@ -278,7 +278,7 @@ test("Switching accounts while Debug IndexedDB diagnostics are open reloads with
   });
   const settings = await screen.findByRole("dialog");
   const details = await within(settings).findByText("IndexedDB storage", {
-    selector: "summary span",
+    selector: "button span",
   });
   click(details);
   await expect(

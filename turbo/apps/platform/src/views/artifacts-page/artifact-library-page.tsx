@@ -939,7 +939,9 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
           {items.map((index) => {
             return (
               <div key={index}>
-                {index > 0 ? <div className="mx-3 border-t border-border" /> : null}
+                {index > 0 ? (
+                  <div className="mx-3 border-t border-border" />
+                ) : null}
                 <div className="flex items-center gap-3 px-3 py-3">
                   <Skeleton className="size-8 shrink-0 rounded-lg" />
                   <Skeleton className="h-3.5 w-2/5" />
