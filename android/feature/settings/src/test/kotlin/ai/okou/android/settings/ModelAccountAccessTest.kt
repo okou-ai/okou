@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -42,7 +43,13 @@ private fun googleSession(token: String = "g", expiresIn: Int = 60) =
 private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
     prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
+private fun ModelAccountAccess.reviewDisconnect(id: String = google.id): AccountPrompt.Disconnect {
+    requestDisconnect(id)
+    return prompt.value as AccountPrompt.Disconnect
+}
+
 class ModelAccountAccessTest {
+    private val other = google.copy(id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
     private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
     private val tokenSteps = ConcurrentLinkedQueue<suspend () -> Unit>()
@@ -145,6 +152,11 @@ class ModelAccountAccessTest {
         assertEquals(listOf<String?>(null), changes)
     }
 
+    private fun ModelAccountAccess.refreshAccounts(vararg accounts: ModelAccountSubscription) {
+        state = state.copy(accounts = SettingsRead(accounts.toList()))
+        reconcileAccounts()
+    }
+
     private suspend fun ModelAccountAccess.replaceDuringTokenLookup(submit: () -> Unit) {
         val resolving = CompletableDeferred<Unit>()
         val token = CompletableDeferred<Unit>()
@@ -154,24 +166,111 @@ class ModelAccountAccessTest {
         }
         submit()
         resolving.await()
-        val replacement = google.copy(accountEmail = "replacement@example.com")
-        state = state.copy(accounts = SettingsRead(listOf(replacement)))
-        reconcileAccounts()
+        refreshAccounts(google.copy(accountEmail = "replacement@example.com"))
         token.complete(Unit)
         assertNull(prompt.value)
         assertTrue(changes.isEmpty())
     }
 
     @Test
+    fun removedAccountCannotDisconnectAnotherAccount() =
+        assertFreshDisconnectRequired(other) { refreshAccounts(other) }
+
+    @Test
+    fun changedIdentityRequiresFreshDisconnectEvenWithTheSameId() {
+        val replacement = google.copy(accountEmail = "replacement@example.com")
+        assertFreshDisconnectRequired(replacement) { refreshAccounts(replacement) }
+    }
+
+    @Test
+    fun restoredAccountRequiresFreshDisconnectEvenBeforeTheNextFrame() =
+        assertFreshDisconnectRequired(google) {
+            refreshAccounts()
+            refreshAccounts(google)
+        }
+
+    private fun assertFreshDisconnectRequired(
+        target: ModelAccountSubscription,
+        refresh: ModelAccountAccess.() -> Unit,
+    ) = withAccess { server, access ->
+        access.refreshAccounts(google, other)
+        val old = access.reviewDisconnect()
+        var displayed: AccountPrompt? = null
+        backgroundScope.launch { access.prompt.collect { displayed = it } }
+        runCurrent()
+        assertSame(old, displayed)
+
+        access.refresh()
+        assertNull(access.prompt.value)
+        access.disconnect(old)
+        access.dismissDisconnect(old)
+        val fresh = access.reviewDisconnect(target.id)
+        // The collector skips the closed state between reviews.
+        runCurrent()
+        assertSame(fresh, displayed)
+        access.disconnect(old)
+        access.dismissDisconnect(old)
+        runCurrent()
+        assertSame(fresh, access.prompt.value)
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        access.disconnect(fresh)
+        access.prompt.first { it == null }
+        server.requireRequest("DELETE", "/api/me/model-provider-accounts/${target.id}")
+        assertEquals(1, server.requestCount)
+        assertEquals(listOf(target.id), changes)
+    }
+
+    @Test
+    fun disconnectRechecksTheDisplayedIdentityAtConfirmation() = withAccess { server, access ->
+        val reviewed = access.reviewDisconnect()
+        val changed = google.copy(accountEmail = "changed@example.com")
+        state = state.copy(accounts = SettingsRead(listOf(changed)))
+        access.disconnect(reviewed)
+        assertNull(access.prompt.value)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun retiredDisconnectCannotDismissResetOrCancelSignIn() = withAccess { server, access ->
+        val old = access.reviewDisconnect()
+        access.dismissDisconnect(old)
+        val eligible =
+            other.copy(
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                needsReconnect = false,
+                subscriptionResetSupported = true,
+                subscriptionResetCredits = 1,
+            )
+        access.refreshAccounts(google, eligible)
+        access.requestReset(eligible.id)
+        val reset = access.prompt.value as AccountPrompt.Reset
+        access.disconnect(old)
+        access.dismissDisconnect(old)
+        assertTrue(access.dismissReset(reset))
+
+        server.enqueue(googleSession())
+        server.enqueueJson("""{"status":"complete","created":false}""")
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        val link = access.awaitLink(LinkPhase.Waiting)
+        access.disconnect(old)
+        access.dismissDisconnect(old)
+        assertSame(link, access.prompt.value)
+        access.submit("valid")
+        access.prompt.first { it == null }
+        assertEquals(listOf<String?>(null), changes)
+    }
+
+    @Test
     fun disconnectDuringTokenLookupRequiresFreshConfirmationForTheReplacement() =
         withAccess { server, access ->
-            access.requestDisconnect(google.id)
-            access.replaceDuringTokenLookup { access.disconnect() }
+            val reviewed = access.reviewDisconnect()
+            access.replaceDuringTokenLookup { access.disconnect(reviewed) }
             assertEquals(0, server.requestCount)
 
             server.enqueue(MockResponse().setResponseCode(204))
-            access.requestDisconnect(google.id)
-            access.disconnect()
+            access.disconnect(access.reviewDisconnect())
             access.prompt.first { it == null }
             server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
             assertEquals(1, server.requestCount)
@@ -180,21 +279,30 @@ class ModelAccountAccessTest {
 
     @Test
     fun disconnectWaitsForConfirmationAndOnlyRemovesAfterSuccess() = withAccess { server, access ->
-        access.requestDisconnect(google.id)
-        access.dismiss()
+        val cancelled = access.reviewDisconnect()
+        access.dismissDisconnect(cancelled)
+        assertNull(access.prompt.value)
         assertEquals(0, server.requestCount)
         server.enqueue(
             """{"error":{"message":"Try again","code":"CONFLICT"}}""".toJsonResponse(409),
         )
         server.enqueue(MockResponse().setResponseCode(204))
-        access.requestDisconnect(google.id)
-        access.disconnect()
-        access.disconnect()
-        access.prompt.first { it is AccountPrompt.Disconnect && it.failed }
+        val reviewed = access.reviewDisconnect()
+        access.disconnect(reviewed)
+        val pending = access.prompt.value as AccountPrompt.Disconnect
+        assertTrue(pending.pending)
+        access.disconnect(reviewed)
+        access.disconnect(pending)
+        access.dismissDisconnect(pending)
+        assertSame(pending, access.prompt.value)
+        val failed = access.prompt.first { it is AccountPrompt.Disconnect && it.failed }
         assertTrue(changes.isEmpty())
-        access.disconnect()
+        access.disconnect(reviewed)
+        assertSame(failed, access.prompt.value)
+        access.disconnect(failed as AccountPrompt.Disconnect)
         access.prompt.first { it == null }
         assertEquals(listOf(google.id), changes)
+        assertEquals(2, server.requestCount)
         repeat(2) {
             server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
         }
@@ -238,8 +346,7 @@ internal class ModelAccountRefreshTest {
 
     private suspend fun TestCoroutineScheduler.disconnect(access: ModelAccountAccess) {
         withContext(Dispatchers.Main + this) {
-            access.requestDisconnect(google.id)
-            access.disconnect()
+            access.disconnect(access.reviewDisconnect())
             access.prompt.first { it == null }
         }
     }

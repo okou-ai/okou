@@ -232,8 +232,8 @@ internal fun ModelAccountDialogs(
                 confirmEnabled = !current.pending,
                 dismissEnabled = !current.pending,
                 destructive = true,
-                onDismiss = access::dismiss,
-                onConfirm = access::disconnect,
+                onDismiss = { access.dismissDisconnect(current) },
+                onConfirm = { access.disconnect(current) },
                 actionStatus =
                     if (current.failed) {
                         {
