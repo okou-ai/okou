@@ -646,13 +646,21 @@ fun SettingsMenuTrigger(
     }
 }
 
+/** Lets a lazy Settings page remember which section owns an overlay or its focus return. */
+val LocalSettingsRowPin = compositionLocalOf<((Boolean) -> Unit)?> { null }
+
 // A resize can scroll the trigger offscreen while its sheet still owns the window.
 @Composable
 internal fun PinSettingsRow() {
-    val container = LocalPinnableContainer.current
-    DisposableEffect(container) {
-        val pin = container?.pin()
-        onDispose { pin?.release() }
+    val container = LocalPinnableContainer.current ?: return
+    val onPin = LocalSettingsRowPin.current
+    DisposableEffect(container, onPin) {
+        val pin = container.pin()
+        onPin?.invoke(true)
+        onDispose {
+            pin.release()
+            onPin?.invoke(false)
+        }
     }
 }
 
