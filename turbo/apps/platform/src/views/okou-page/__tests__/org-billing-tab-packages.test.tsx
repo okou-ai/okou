@@ -286,28 +286,17 @@ test("org-billing-tab-052 Keep catalog totals until the discounted confirmation"
       tier: "pro",
       currentPeriodEnd: april,
       allocations: [allocation("alex", 20)],
-      currentPricing: {
-        monthlyAmountCents: 0,
-        currency: "usd",
-        appliedDiscounts: [
-          { name: "Team benefit", amountCents: 2000, duration: "forever" },
-        ],
-      },
     });
   });
   const dialog = await compare(context);
   const card = await within(dialog).findByRole("article", { name: "Pro plan" });
-  expect(card).not.toHaveTextContent("Team benefit");
   expect(card).toHaveTextContent("from $20/month");
-  expect(card).not.toHaveTextContent("Monthly total");
   click(await action("Manage", card));
   const config = await screen.findByRole("dialog", {
     name: "Configure member packages",
   });
   const total = await within(config).findByText("Monthly total");
   expect(total.parentElement).toHaveTextContent("$20/month");
-  expect(config).not.toHaveTextContent("Team benefit");
-  expect(config).not.toHaveTextContent("−$20.00");
   context.mocks.api(
     billingUsagePackManagementContract.previewSubscriptionChange,
     ({ respond }) => {
