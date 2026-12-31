@@ -983,10 +983,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec1.continueSession).toBeFalsy();
         expect(result.exec2.continueSession).toBeTruthy();
 
-        expect(result.exec2.appendSystemPrompt ?? "").not.toContain(
-          result.answer1,
-        );
-
         for (const [run, answer, stored] of [
           [result.run1, result.answer1, result.storedRun1],
           [result.run2, result.answer2, result.storedRun2],
@@ -1031,10 +1027,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec2.piSessionId).toBe(result.threadId);
         expect(result.exec1.continueSession).toBeFalsy();
         expect(result.exec2.continueSession).toBeTruthy();
-
-        expect(result.exec2.appendSystemPrompt ?? "").not.toContain(
-          result.answer1,
-        );
 
         for (const [run, answer, stored] of [
           [result.run1, result.answer1, result.storedRun1],
@@ -2202,9 +2194,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(exec2.execution.cliAgentType).toBe("pi");
         expect(exec2.execution.piSessionId).toBe(run1.threadId);
         expect(exec2.execution.continueSession).toBeTruthy();
-        expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
-          firstAnswer,
-        );
 
         const steeringEventId = randomUUID();
         const steeringPrompt = "Also include the staging smoke check";

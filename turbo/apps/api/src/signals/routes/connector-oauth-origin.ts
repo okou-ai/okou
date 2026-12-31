@@ -1,5 +1,4 @@
 import { connectorAuthCodeGrantCallbackOrigin } from "@okouai/connectors/connector-auth-method";
-import { isConnectorAppOauthCallbackEnabled } from "@okouai/connectors/app-oauth-callback";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 
 import { env } from "../../lib/env";
@@ -20,10 +19,7 @@ export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   // Providers of Web-origin connectors register the App callback, so clients
   // that omit the target (the CLI and Android) use it as well. Everything else
   // returns to the API directly.
-  if (
-    (args.callbackTarget === "app" || callbackOrigin === "web") &&
-    isConnectorAppOauthCallbackEnabled(args.connectorSlug)
-  ) {
+  if (args.callbackTarget === "app" || callbackOrigin === "web") {
     return new URL(
       `/connectors/${encodeURIComponent(args.connectorSlug)}/callback`,
       env("APP_URL"),

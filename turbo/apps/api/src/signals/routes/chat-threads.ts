@@ -14,7 +14,6 @@ import {
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { uuid } from "zod";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -57,24 +56,15 @@ import { chatThreadUnpinRoutes } from "./chat-threads-unpin";
 import { chatThreadArchiveAndMuteRoutes } from "./chat-threads-archive-and-mute";
 import { chatResponseFeedbackRoutes } from "./chat-response-feedback";
 
-const chatThreadIdSchema = uuid();
 const catchUpChatEventsBody$ = bodyResultOf(chatThreadEventsContract.catchUp);
 
 function chatThreadNotFound() {
   return notFound("Chat thread not found");
 }
 
-function isValidChatThreadId(id: string): boolean {
-  return chatThreadIdSchema.safeParse(id).success;
-}
-
 const getChatThreadInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const params = get(pathParamsOf(chatThreadByIdContract.get));
-
-  if (!isValidChatThreadId(params.id)) {
-    return chatThreadNotFound();
-  }
 
   const thread = await get(
     chatThreadReadState({

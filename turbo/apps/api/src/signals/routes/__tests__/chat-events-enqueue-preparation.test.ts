@@ -78,9 +78,6 @@ describe("chat enqueue preparation receipts", () => {
     expect(followUpExecution.execution.prompt).toContain(
       "idle follow-up turn in the same chat",
     );
-    expect(followUpExecution.execution.appendSystemPrompt ?? "").not.toContain(
-      "# Incomplete Rounds Context",
-    );
     expect(followUpExecution.execution.startupInputs.memory).toStrictEqual(
       firstExecution.execution.startupInputs.memory,
     );

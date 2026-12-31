@@ -36,10 +36,6 @@
       "import": "./src/connector-catalog/entry-columns.ts",
       "types": "./src/connector-catalog/entry-columns.ts"
     },
-    "./app-oauth-callback": {
-      "import": "./src/app-oauth-callback.ts",
-      "types": "./src/app-oauth-callback.ts"
-    },
     "./firewall-expander": {
       "import": "./src/firewall-expander.ts",
       "types": "./src/firewall-expander.ts"

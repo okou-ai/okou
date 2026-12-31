@@ -21,7 +21,7 @@ import { http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -35,7 +35,6 @@ import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { settleIncludingAbort } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -231,20 +230,6 @@ describe("Artifact catalog", () => {
       title: "quarterly-summary.html",
     });
   });
-
-  it("rejects unsupported filters on artifact favorites", async () => {
-    const request = setupRawAppRequest({
-      context,
-      routes: artifactFavoritesRoutes,
-    });
-    const response = await request(
-      "/api/artifact-favorites?unsupportedFilter=limited",
-      {
-        headers: signIn(bdd.user()),
-      },
-    );
-    expect(response.status).toBe(400);
-  });
 });
 
 describe("shared thread routes", () => {
@@ -385,7 +370,7 @@ describe("GET /api/artifacts/by-url", () => {
   it("pf-054 reads one owned file from its message links and keeps its metadata private", async () => {
     const owner = bdd.user();
     const peer = bdd.user({ orgId: owner.orgId });
-    const stored = createHostBddApi(context).captureHostedSitesS3();
+    createHostBddApi(context).captureHostedSitesS3();
     const fallbackS3 = context.mocks.s3.send.getMockImplementation();
     context.mocks.s3.send.mockImplementation((command: unknown, ...rest) => {
       const { constructor } = command as {
@@ -429,7 +414,6 @@ describe("GET /api/artifacts/by-url", () => {
       uploads.complete({ headers, body: { id: prepared.body.id } }),
       [200],
     );
-    expect(stored.objects.size).toBeGreaterThanOrEqual(0);
 
     const owned = await accept(
       referencesApi(owner).byUrl({

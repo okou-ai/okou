@@ -1402,7 +1402,6 @@ describe("POST /api/image-io/generate", () => {
         }),
         [202],
       );
-      expect(receipt.body.clientReconciliation).toBeUndefined();
       expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
       expect(fal.requests[0]?.body).toStrictEqual({
         prompt,

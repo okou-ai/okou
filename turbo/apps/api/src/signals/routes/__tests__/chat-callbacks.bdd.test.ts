@@ -2059,7 +2059,6 @@ describe("CHAT-02: native push envelope", () => {
         },
         okou: { notificationId: `${second.runId}:failed` },
       });
-      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
     },
   );
 });

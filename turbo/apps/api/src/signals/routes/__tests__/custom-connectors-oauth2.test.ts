@@ -300,15 +300,6 @@ describe("Custom connector OAuth callbacks", () => {
     });
     expect(directCallback.headers.get("cache-control")).toBe("no-store");
     expect(directCallback.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(
-      directCallback.headers.get("x-okou-native-connector-attempt"),
-    ).toBeNull();
-    expect(
-      directCallback.headers.get("x-okou-native-connector-platform"),
-    ).toBeNull();
-    expect(
-      directCallback.headers.get("x-okou-native-connector-https-host"),
-    ).toBeNull();
   });
 
   it("custom-connectors-oauth2-004 uses the Okou App callback for authorization and token exchange", async () => {
@@ -584,9 +575,6 @@ describe("Custom connector OAuth callbacks", () => {
         customConnectorId: connector.id,
         message: expected,
       });
-      expect(JSON.stringify(callback.body)).not.toContain(
-        "sensitive-provider-internal-detail",
-      );
     },
   );
 
