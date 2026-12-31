@@ -134,7 +134,7 @@ export function AgentEmpty() {
       {supported ? (
         <>
           <Button
-            className="w-full bg-foreground text-background hover:bg-foreground/90"
+            className="w-full"
             onClick={() => {
               return show("new");
             }}
