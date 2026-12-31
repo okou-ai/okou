@@ -185,7 +185,11 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         providerClis: SUBSCRIPTION_CLIS,
       };
 
-      if (member.subscriptions.length === 0) {
+      // Widen the public list only once the native readers can decode Grok.
+      const published = member.subscriptions.filter((subscription) => {
+        return subscription.type !== "grok";
+      });
+      if (published.length === 0) {
         return {
           ...payload,
           models: [auto],
@@ -195,13 +199,10 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       const capabilities = await set(loadOrgPlanCapabilities$, params.orgId);
       signal.throwIfAborted();
 
-      const subscriptionModels = buildSubscriptionV2Models(
-        member.subscriptions,
-        {
-          catalog,
-          personalPlanRestricted: capabilities?.status !== "active",
-        },
-      );
+      const subscriptionModels = buildSubscriptionV2Models(published, {
+        catalog,
+        personalPlanRestricted: capabilities?.status !== "active",
+      });
 
       return {
         ...payload,

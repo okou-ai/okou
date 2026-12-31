@@ -52,7 +52,10 @@ import {
 import { createConnectorAdmissionSignals } from "./thread-connector-environment.signals";
 import { modelProviderPermissionManifest } from "./permission-manifest.service";
 import { FirewallBaseUrlResolutionError } from "@okouai/connectors/firewall-types";
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import {
+  isBuiltInModelProviderType,
+  isPersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
 import type {
@@ -241,7 +244,6 @@ import {
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 import { PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE } from "./platform-task-thread.service";
-import { isPersonalSubscriptionProviderType } from "./model-provider-account.service";
 import type { ModelFirstPin } from "./model-selection.service";
 
 import { teamsDeliveryFromContext } from "./teams-queued-launch-context.service";

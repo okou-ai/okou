@@ -109,7 +109,7 @@ function assertRoute(route: RouteRow): void {
   assert.ok(
     route.service_tiers.every((tier) => {
       return (
-        tier === "priority" ||
+        (tier === "priority" && route.subscription_type !== "grok") ||
         (tier === "ultrafast" &&
           route.subscription_type === "codex-oauth-token")
       );
@@ -159,12 +159,20 @@ function assertRoutes(
     assert.ok(row, `${route.model}: route without a catalog model`);
     assert.equal(row.replaced_by, null, `${route.model}: retired model route`);
     assertRoute(route);
+    if (route.provider_type === "grok") {
+      assert.equal(
+        route.enabled,
+        false,
+        "Grok needs a supported Runner before rollout",
+      );
+    }
     assert.ok(
       (route.provider_type === route.subscription_type &&
         [
           "claude-code-oauth-token",
           "codex-oauth-token",
           "antigravity",
+          "grok",
         ].includes(route.provider_type)) ||
         (route.provider_type === "built-in" &&
           route.concrete_provider_type === "openrouter-codex" &&

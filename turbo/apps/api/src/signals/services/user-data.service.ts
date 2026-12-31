@@ -151,6 +151,9 @@ export function userModelPreference({
       row?.selectedImageModel,
     );
     const modelSettings = modelSettingsSchema.parse(row?.modelSettings ?? {});
+    for (const hidden of catalog.hiddenModels) {
+      delete modelSettings[hidden];
+    }
     return {
       selectedModel,
       modelSettings,

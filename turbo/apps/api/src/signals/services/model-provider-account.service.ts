@@ -1,6 +1,8 @@
 import {
   getFrameworkForType,
   type ModelProviderListResponse,
+  type PersonalSubscriptionProviderType,
+  isPersonalSubscriptionProviderType,
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
@@ -71,34 +73,24 @@ const CODEX_TYPE = "codex-oauth-token";
 const CLAUDE_CODE_TYPE = "claude-code-oauth-token";
 const ANTIGRAVITY_TYPE = "antigravity";
 const GROK_TYPE = "grok";
-// Grok can hold a private identity before it has a runnable model route.
-export type StoredAccountType =
-  PersonalSubscriptionProviderType | typeof GROK_TYPE;
+export const GROK_ACCOUNT_SECRET_NAMES = [
+  "GROK_ACCESS_TOKEN",
+  "GROK_REFRESH_TOKEN",
+] as const;
 const CODEX_ACCOUNT_ID_SECRET = "CHATGPT_ACCOUNT_ID";
 const ACCOUNT_CONFLICT_MESSAGE =
   "The subscription account changed concurrently. Refresh and try again.";
 
-export type PersonalSubscriptionProviderType =
-  typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE | typeof ANTIGRAVITY_TYPE;
+// Only providers with a runtime participate in generic credentials and usage.
+export type RuntimeSubscriptionProviderType = Exclude<
+  PersonalSubscriptionProviderType,
+  "grok"
+>;
 
-/** Connected member subscription accounts read together for one queued model route. */
-export interface MemberModelAccountSnapshot {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accounts: readonly Pick<
-    typeof modelProviderAccounts.$inferSelect,
-    "id" | "modelProviderId" | "orgId" | "userId" | "type" | "isActive"
-  >[];
-}
-
-export function isPersonalSubscriptionProviderType(
-  type: string,
-): type is PersonalSubscriptionProviderType {
-  return (
-    type === CODEX_TYPE ||
-    type === CLAUDE_CODE_TYPE ||
-    type === ANTIGRAVITY_TYPE
-  );
+export function isRuntimeSubscriptionProviderType(
+  type: string | null,
+): type is RuntimeSubscriptionProviderType {
+  return isPersonalSubscriptionProviderType(type) && type !== GROK_TYPE;
 }
 
 export type PersonalProviderAccountMutation =
@@ -146,7 +138,7 @@ function normalizedEmail(value: string | null | undefined): string | null {
 }
 
 export function accountResponse(account: AccountRow): ModelProviderResponse {
-  const type = account.type as PersonalSubscriptionProviderType;
+  const type = account.type as RuntimeSubscriptionProviderType;
   return {
     id: account.id,
     modelProviderId: account.modelProviderId,
@@ -184,7 +176,7 @@ function accountSummary(
 }
 
 async function encryptAccountSecrets(
-  type: StoredAccountType,
+  type: PersonalSubscriptionProviderType,
   values: Readonly<Record<string, string>>,
   featureSwitchContext: FeatureSwitchContext,
   signal: AbortSignal,
@@ -254,7 +246,7 @@ export function personalModelProviderAccounts(
 }
 
 function accountMetadataValues(args: {
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly metadata: PersonalProviderAccountMetadata | undefined;
   readonly secretValues: Readonly<Record<string, string>>;
 }) {
@@ -296,7 +288,7 @@ function sameClaudeIdentity(
 
 function identityMatches(
   account: AccountRow,
-  type: StoredAccountType,
+  type: PersonalSubscriptionProviderType,
   metadata: ReturnType<typeof accountMetadataValues>,
 ): boolean {
   if (type === CODEX_TYPE) {
@@ -320,7 +312,7 @@ function identityMatches(
 function selectMutationTarget(args: {
   readonly accounts: readonly AccountRow[];
   readonly mode: PersonalProviderAccountMutation;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly metadata: ReturnType<typeof accountMetadataValues>;
 }):
   | AccountRow
@@ -361,7 +353,7 @@ function selectMutationTarget(args: {
 
 function planAccountMutation(args: {
   readonly accounts: readonly AccountRow[];
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly authMethod: string | null;
   readonly mode: PersonalProviderAccountMutation;
   readonly metadata: ReturnType<typeof accountMetadataValues>;
@@ -409,7 +401,7 @@ type UpsertPersonalAccountArgs = {
   readonly authSession?: DeviceAuthSessionPublication;
   readonly orgId: string;
   readonly userId: string;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly authMethod: string | null;
   readonly secretValues: Readonly<Record<string, string>>;
   readonly metadata?: PersonalProviderAccountMetadata;
@@ -448,7 +440,7 @@ async function resolveConnectionIdentityMetadata(
 interface PreparedPersonalAccountPublication {
   readonly orgId: string;
   readonly userId: string;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly providerId: string | null;
   readonly plan: ReturnType<typeof planAccountMutation>;
   readonly identities: readonly {
@@ -943,9 +935,9 @@ export const storePersonalAccount$ = command(
     args: UpsertPersonalAccountArgs,
     signal: AbortSignal,
   ): Promise<UpsertPersonalAccountResult> => {
-    const allowedNames =
+    const allowedNames: readonly string[] =
       args.type === GROK_TYPE
-        ? ["GROK_ACCESS_TOKEN", "GROK_REFRESH_TOKEN"]
+        ? GROK_ACCOUNT_SECRET_NAMES
         : args.authMethod
           ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
           : getAllowedSecretNamesForType(args.type);
@@ -1017,7 +1009,7 @@ export const upsertPersonalModelProviderAccount$ = command(
   async (
     { set },
     args: UpsertPersonalAccountArgs & {
-      readonly type: PersonalSubscriptionProviderType;
+      readonly type: RuntimeSubscriptionProviderType;
     },
     signal: AbortSignal,
   ) => {
@@ -1212,7 +1204,7 @@ type PersonalAccountDisconnectSelection =
   | { readonly kind: "account" | "grok"; readonly id: string }
   | {
       readonly kind: "provider";
-      readonly type: PersonalSubscriptionProviderType;
+      readonly type: RuntimeSubscriptionProviderType;
     };
 
 interface PersonalAccountDisconnection {
@@ -1436,7 +1428,7 @@ export const disconnectPersonalModelProviderAccounts$ = command(
       !first ||
       !(args.selection.kind === "grok"
         ? first.type === GROK_TYPE
-        : isPersonalSubscriptionProviderType(first.type))
+        : isRuntimeSubscriptionProviderType(first.type))
     ) {
       return notFound("Resource not found");
     }
@@ -1554,7 +1546,7 @@ export interface PersonalSubscriptionAccountScope {
   readonly orgId: string;
   readonly userId: string;
   readonly accountId: string;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly runId?: string;
 }
 
@@ -1619,7 +1611,7 @@ export const readPersonalSubscriptionAccountCiphertexts$ = command(
 
 export class SubscriptionCredentialDecryptionError extends Error {
   constructor(
-    readonly providerType: StoredAccountType,
+    readonly providerType: PersonalSubscriptionProviderType,
     cause: unknown,
   ) {
     super("Failed to decrypt personal subscription credentials", { cause });

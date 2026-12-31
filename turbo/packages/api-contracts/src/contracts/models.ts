@@ -24,6 +24,7 @@ export const v2ModelProviderSchema = zEnum([
   "claude",
   "codex",
   "antigravity",
+  "grok",
 ]);
 export type V2ModelProvider = zInfer<typeof v2ModelProviderSchema>;
 
@@ -90,7 +91,15 @@ export const modelsV2Contract = c.router({
     path: "/api/v2/models",
     headers: authHeadersSchema,
     responses: {
-      200: v2ModelsResponseSchema,
+      // Prepare readers first. Installed Android and iOS model pickers still
+      // decode the published provider enum strictly (#61895, #61896).
+      200: v2ModelsResponseSchema.extend({
+        models: array(
+          v2ModelItemSchema.extend({
+            provider: v2ModelProviderSchema.exclude(["grok"]),
+          }),
+        ),
+      }),
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,

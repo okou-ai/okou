@@ -1037,6 +1037,9 @@ const publishCopiedWorkflow$ = command(
         )
       : null;
     signal.throwIfAborted();
+    if (threadPreparation && "kind" in threadPreparation) {
+      return conflict(threadPreparation.message);
+    }
     const prepared = await set(
       prepareWorkflowAttachments$,
       {

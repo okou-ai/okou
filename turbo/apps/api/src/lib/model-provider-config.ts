@@ -141,6 +141,10 @@ export const MODEL_PROVIDER_TYPES = {
     optionalSecretNames: ["ANTIGRAVITY_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.antigravity,
   },
+  grok: {
+    framework: "grok",
+    label: MODEL_PROVIDER_LABELS.grok,
+  },
   "built-in": BUILT_IN_MODEL_PROVIDER_CONFIG,
 } as const satisfies Record<ModelProviderType, unknown>;
 

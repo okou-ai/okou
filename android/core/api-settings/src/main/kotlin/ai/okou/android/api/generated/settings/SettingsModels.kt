@@ -258,6 +258,7 @@ enum class UserModelsModelsItemProvider {
     @SerialName("claude") CLAUDE,
     @SerialName("codex") CODEX,
     @SerialName("antigravity") ANTIGRAVITY,
+    @SerialName("grok") GROK,
 }
 
 @Serializable

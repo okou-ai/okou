@@ -5,8 +5,10 @@ import {
 
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
 import {
+  MODEL_PROVIDER_LABELS,
   getFrameworkForType,
   isBuiltInModelProviderType,
+  isPersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
   resolveRouteReasoningEffort,
@@ -18,7 +20,10 @@ import {
   PROACTIVE_RUN_UPSTREAM_MODEL,
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
-import type { SupportedFramework } from "@okouai/core/frameworks";
+import {
+  isSupportedFramework,
+  type SupportedFramework,
+} from "@okouai/core/frameworks";
 import { piCatalogModel } from "@okouai/core/pi-execution";
 import { computed, type Computed } from "ccstate";
 import {
@@ -52,10 +57,7 @@ import {
   modelCatalogWithAutoPreset,
   type ModelCatalog,
 } from "./model-catalog.service";
-import {
-  isPersonalSubscriptionProviderType,
-  type MemberModelAccountSnapshot,
-} from "./model-provider-account.service";
+import { GROK_ACCOUNT_SECRET_NAMES } from "./model-provider-account.service";
 import {
   prepareManagedModelEnvironment,
   prepareSubscriptionModelEnvironment,
@@ -166,10 +168,7 @@ export function createThreadModelSignals(
     bootstrap,
     selection$,
   );
-  const providerContext$ = createProviderContext(
-    bootstrap,
-    subscriptionSelection$,
-  );
+  const providerContext$ = createProviderContext(subscriptionSelection$);
   const requestedFramework$ = computed(
     async (get): Promise<SupportedFramework | ThreadModelError> => {
       const context = await get(providerContext$);
@@ -463,18 +462,35 @@ function createSubscriptionSelection(
         return selection;
       }
       const providerType = pin.modelProviderType;
-      const candidates = personalSubscriptionAccountCandidates({
-        providerType,
-        modelProviderId: pin.modelProviderId,
-        snapshot: await get(bootstrap.memberModels$),
+      // The queued model points at a logical provider. Only the active account
+      // in this claim's connected member snapshot may supply the execution ID.
+      const member = await get(bootstrap.memberModels$);
+      const account = member.accounts.find((candidate) => {
+        return (
+          candidate.orgId === bootstrap.orgId &&
+          candidate.userId === bootstrap.userId &&
+          candidate.type === providerType &&
+          candidate.modelProviderId === pin.modelProviderId &&
+          candidate.isActive
+        );
       });
-      const account =
-        candidates.find((candidate) => {
-          return candidate.id === pin.modelProviderId;
-        }) ?? candidates[0];
-      if (!account || account.type !== providerType) {
+      if (!account) {
         return conflict(
           "The selected subscription account is unavailable. Reconnect it before starting another run.",
+        );
+      }
+      if (
+        providerType === "grok" &&
+        (account.needsReconnect ||
+          !account.externalAccountId ||
+          !GROK_ACCOUNT_SECRET_NAMES.every((name) => {
+            return member.rows.some((row) => {
+              return row.account.id === account.id && row.secret?.name === name;
+            });
+          }))
+      ) {
+        return conflict(
+          "Reconnect the selected Grok account before starting a run.",
         );
       }
       return {
@@ -487,7 +503,6 @@ function createSubscriptionSelection(
 }
 
 function createProviderContext(
-  bootstrap: AgentRunContextSignals,
   subscriptionSelection$: ThreadModelSignals["subscriptionSelection$"],
 ) {
   const providerContext$ = computed(async (get) => {
@@ -496,6 +511,10 @@ function createProviderContext(
       return selection;
     }
     const framework = getFrameworkForType(selection.pin.modelProviderType);
+    if (!isSupportedFramework(framework)) {
+      const label = MODEL_PROVIDER_LABELS[selection.pin.modelProviderType];
+      return conflict(`${label} execution is not available on this Runner.`);
+    }
     return { selection, framework };
   });
   return providerContext$;
@@ -624,32 +643,6 @@ function unpricedBuiltInModelRejection(
         body: { error: { code: "MODEL_PROVIDER_UNAVAILABLE", message } },
       }
     : undefined;
-}
-
-function personalSubscriptionAccountCandidates(args: {
-  readonly providerType: string;
-  readonly modelProviderId: string | null;
-  readonly snapshot: MemberModelAccountSnapshot;
-}) {
-  const snapshot = args.snapshot;
-  if (!isPersonalSubscriptionProviderType(args.providerType)) {
-    throw new Error(
-      "Subscription account snapshot requires a subscription provider",
-    );
-  }
-  return snapshot.accounts.filter((account) => {
-    if (
-      account.orgId !== snapshot.orgId ||
-      account.userId !== snapshot.userId
-    ) {
-      return false;
-    }
-    const activeType = account.type === args.providerType && account.isActive;
-    return args.modelProviderId === null
-      ? activeType
-      : account.id === args.modelProviderId ||
-          (account.modelProviderId === args.modelProviderId && activeType);
-  });
 }
 
 function piConfigurationRouteError(

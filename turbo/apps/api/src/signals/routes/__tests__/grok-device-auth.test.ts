@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
+import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -16,6 +20,12 @@ import {
 } from "../me-model-providers-list";
 import { createDeferredPromise } from "../../utils";
 import { grokDeviceAuthRoutes } from "../model-provider-device-auth";
+import { modelCatalogRoutes } from "../model-catalog";
+import { modelsV2Routes } from "../models";
+import { runModelsRoutes } from "../run-models";
+import { userModelPreferenceRoutes } from "../user-model-preference";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -191,6 +201,59 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
   });
 });
 
+test("a linked Grok account leaves other subscriptions usable while its route is unavailable", async () => {
+  const fixture = setup();
+  const actor = {
+    ...fixture.member,
+    email: "preview@example.com",
+    orgRole: "org:member" as const,
+  };
+  const existing =
+    await createRunsApi(context).ensurePersonalSubscriptionModel(actor);
+  await fixture.toggle(true);
+  await fixture.connect("preview");
+  const model = "grok-4.7";
+  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
+  const catalog = setupApp({ context, routes: modelCatalogRoutes })(
+    modelCatalogContract,
+  );
+  const runModels = setupApp({ context, routes: runModelsRoutes })(
+    runModelsMainContract,
+  );
+  const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
+    userModelPreferenceContract,
+  );
+  const models = (await accept(v2.list({ headers }), [200])).body;
+  expect(models.preference.selectedModel).toBe(existing.model);
+  expect(models.models).toContainEqual(
+    expect.objectContaining({ id: existing.model, provider: "claude" }),
+  );
+  expect(models.providerClis).not.toHaveProperty("grok");
+  expect(models.models).not.toContainEqual(
+    expect.objectContaining({ provider: "grok" }),
+  );
+  const legacy = (await accept(catalog.get({ headers }), [200])).body;
+  expect(legacy.models).not.toContainEqual(expect.objectContaining({ model }));
+  expect(legacy.routes).not.toContainEqual(expect.objectContaining({ model }));
+  const runs = (await accept(runModels.list({ headers }), [200])).body;
+  expect(runs.models).not.toContainEqual(expect.objectContaining({ model }));
+  await accept(
+    preferences.update({
+      headers,
+      body: { selectedModel: model, serviceTier: null },
+    }),
+    [400],
+  );
+  await createChatFilesBddApi(context).requestCreateThread(
+    actor,
+    { model },
+    [400],
+  );
+  expect(
+    (await accept(v2.list({ headers }), [200])).body.preference.selectedModel,
+  ).toBe(existing.model);
+});
+
 test("grok-device-auth-002 preserves slow_down across polls and ends denied sessions", async () => {
   const fixture = setup();
   await fixture.toggle(true);
@@ -236,6 +299,19 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
   if (!first || !second) {
     throw new Error("Expected two accounts");
   }
+  const { orgId, userId } = fixture.member;
+  for (const other of [
+    { orgId, userId: `user_${randomUUID()}` },
+    { userId, orgId: `org_${randomUUID()}` },
+  ]) {
+    createRouteMocks(context).clerk.session(other.userId, other.orgId);
+    expect((await fixture.list()).grokAccounts).toBeUndefined();
+    await accept(
+      fixture.api.activate({ headers, params: { id: second.id }, body: {} }),
+      [404],
+    );
+  }
+  createRouteMocks(context).clerk.session(userId, orgId);
   await fixture.toggle(false);
   await accept(
     fixture.api.activate({ headers, params: { id: second.id }, body: {} }),

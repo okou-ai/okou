@@ -20,7 +20,7 @@ import {
 } from "./built-in-model-runtime-route.service";
 import {
   disconnectPersonalModelProviderAccounts$,
-  isPersonalSubscriptionProviderType,
+  isRuntimeSubscriptionProviderType,
 } from "./model-provider-account.service";
 
 import type { SupportedFramework } from "@okouai/core/frameworks";
@@ -38,7 +38,7 @@ export const deleteUserModelProvider$ = command(
     },
     signal: AbortSignal,
   ) => {
-    if (!isPersonalSubscriptionProviderType(args.type)) {
+    if (!isRuntimeSubscriptionProviderType(args.type)) {
       return notFound("Resource not found");
     }
     return await set(
@@ -84,7 +84,7 @@ export function prepareSubscriptionModelEnvironment(
   const type = source.configuration.providerType;
   if (
     source.identity.kind !== "member" ||
-    !isPersonalSubscriptionProviderType(type) ||
+    !isRuntimeSubscriptionProviderType(type) ||
     !modelCredentialsAreUsable(source, type)
   ) {
     return null;

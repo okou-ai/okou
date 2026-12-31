@@ -12,8 +12,8 @@ export type LaunchFramework =
  * Antigravity so client contracts stay unchanged, while launch and runtime
  * prompts distinguish the dedicated `agy` harness.
  */
-export function launchFrameworkForProviderType(
-  type: ModelProviderType,
-): LaunchFramework {
+export function launchFrameworkForProviderType<T extends ModelProviderType>(
+  type: T,
+): ReturnType<typeof getFrameworkForType<T>> | "antigravity" {
   return type === "antigravity" ? "antigravity" : getFrameworkForType(type);
 }

@@ -7,7 +7,7 @@ import {
   modelProviderResponseSchema,
   upsertModelProviderRequestSchema,
   upsertModelProviderResponseSchema,
-  modelProviderTypeSchema,
+  publishedModelProviderTypeSchema,
 } from "./model-providers";
 
 const c = initContract();
@@ -81,7 +81,7 @@ export const personalModelProvidersByTypeContract = c.router({
     path: "/api/me/model-providers/:type",
     headers: authHeadersSchema,
     pathParams: object({
-      type: modelProviderTypeSchema,
+      type: publishedModelProviderTypeSchema,
     }),
     responses: {
       204: c.noBody(),
@@ -97,7 +97,7 @@ export const personalModelProvidersByTypeContract = c.router({
     path: "/api/me/model-providers/:type/subscription-reset",
     headers: authHeadersSchema,
     pathParams: object({
-      type: modelProviderTypeSchema,
+      type: publishedModelProviderTypeSchema,
     }),
     body: resetPersonalModelProviderSubscriptionUsageRequestSchema,
     responses: {

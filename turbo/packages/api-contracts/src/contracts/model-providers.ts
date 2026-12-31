@@ -60,13 +60,18 @@ export type ModelProviderCredentialScope = zInfer<
   typeof modelProviderCredentialScopeSchema
 >;
 
-export const modelProviderFrameworkSchema = zEnum(["claude-code", "codex"]);
+export const modelProviderFrameworkSchema = zEnum([
+  "claude-code",
+  "codex",
+  "grok",
+]);
 
 export const MODEL_PROVIDER_LABELS = {
   "claude-code-oauth-token": "Claude Code (OAuth Token)",
   "openrouter-codex": "OpenRouter (Codex)",
   "codex-oauth-token": "ChatGPT (Codex)",
   antigravity: "Google AI",
+  grok: "Grok",
   "built-in": "Built-in model",
 } as const satisfies Record<ModelProviderType, string>;
 
@@ -76,26 +81,21 @@ export function getModelProviderPresentationLabel(
   return MODEL_PROVIDER_LABELS[type];
 }
 
-const MODEL_PROVIDER_FRAMEWORKS: Partial<
-  Record<ModelProviderType, ModelProviderFramework>
-> = {
+const MODEL_PROVIDER_FRAMEWORKS = {
   "claude-code-oauth-token": "claude-code",
   "openrouter-codex": "codex",
   "codex-oauth-token": "codex",
+  // Existing account responses use this value. Launch uses the native agy harness.
+  antigravity: "claude-code",
+  grok: "grok",
   "built-in": "codex",
-};
+} as const satisfies Record<ModelProviderType, ModelProviderFramework>;
 
 /**
  * Get framework for a model provider type
  */
-export function getFrameworkForType(
-  type: ModelProviderType,
-): ModelProviderFramework {
-  // Callers may pass an unvalidated provider string at runtime.
-  if (!(type in MODEL_PROVIDER_FRAMEWORKS)) {
-    return "claude-code";
-  }
-  return MODEL_PROVIDER_FRAMEWORKS[type] ?? "claude-code";
+export function getFrameworkForType<T extends ModelProviderType>(type: T) {
+  return MODEL_PROVIDER_FRAMEWORKS[type];
 }
 
 export const modelProviderSubscriptionUsageWindowSchema = object({
@@ -125,9 +125,12 @@ export const modelProviderSubscriptionCreditsSchema = object({
   unlimited: boolean(),
 });
 
-/**
- * Model provider response
- */
+// Installed clients only understand the original provider enum. Grok identities
+// are exposed through the session-scoped grokAccounts preview.
+export const publishedModelProviderTypeSchema = modelProviderTypeSchema.exclude(
+  ["grok"],
+);
+
 export const modelProviderResponseSchema = object({
   id: uuid(),
   // Present for concrete personal subscription accounts. `id` is the exact
@@ -136,8 +139,8 @@ export const modelProviderResponseSchema = object({
   modelProviderId: uuid().optional(),
   isActive: boolean().optional(),
   hideAccountIdentity: boolean().optional(),
-  type: modelProviderTypeSchema,
-  framework: modelProviderFrameworkSchema,
+  type: publishedModelProviderTypeSchema,
+  framework: modelProviderFrameworkSchema.exclude(["grok"]),
   createdAt: string(),
   updatedAt: string(),
   // OAuth account metadata populated by provider-specific connect flows. Other

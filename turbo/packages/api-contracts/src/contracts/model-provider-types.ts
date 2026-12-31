@@ -5,6 +5,7 @@ export const MODEL_PROVIDER_TYPE_IDS = [
   "openrouter-codex",
   "codex-oauth-token",
   "antigravity",
+  "grok",
   "built-in",
 ] as const;
 
@@ -19,20 +20,21 @@ export function isBuiltInModelProviderType(
   return type === "built-in";
 }
 
-/** A member's own Claude Code, Codex or Google AI (Antigravity) account. */
-export type PersonalSubscriptionProviderType = Extract<
-  ModelProviderType,
-  "claude-code-oauth-token" | "codex-oauth-token" | "antigravity"
->;
+export const PERSONAL_SUBSCRIPTION_PROVIDER_TYPES = [
+  "claude-code-oauth-token",
+  "codex-oauth-token",
+  "antigravity",
+  "grok",
+] as const satisfies readonly ModelProviderType[];
+export type PersonalSubscriptionProviderType =
+  (typeof PERSONAL_SUBSCRIPTION_PROVIDER_TYPES)[number];
 
 export function isPersonalSubscriptionProviderType(
   type: string | null | undefined,
 ): type is PersonalSubscriptionProviderType {
-  return (
-    type === "claude-code-oauth-token" ||
-    type === "codex-oauth-token" ||
-    type === "antigravity"
-  );
+  return PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.some((provider) => {
+    return provider === type;
+  });
 }
 
-export type ModelProviderFramework = "claude-code" | "codex";
+export type ModelProviderFramework = "claude-code" | "codex" | "grok";

@@ -8,8 +8,17 @@ import type { RouteEntry } from "../route-entry";
 const availableRunModels$ = listAvailableRunModels(organizationAuthContext$);
 
 const listRunModels$ = command(async ({ set }, signal: AbortSignal) => {
-  const body = await set(availableRunModels$, signal);
-  return { status: 200 as const, body };
+  const { models } = await set(availableRunModels$, signal);
+  // This route is retained for installed native clients. Selection uses the
+  // full member catalog, including any enabled personal Grok route.
+  return {
+    status: 200 as const,
+    body: {
+      models: models.filter((model) => {
+        return model.memberEffective.providerType !== "grok";
+      }),
+    },
+  };
 });
 
 export const runModelsRoutes: readonly RouteEntry[] = [

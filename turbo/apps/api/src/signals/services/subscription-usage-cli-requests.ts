@@ -19,7 +19,7 @@ export const SUBSCRIPTION_CLIS = {
     version: SANDBOX_CLI_VERSIONS.antigravity,
   },
 } satisfies Record<
-  Exclude<V2ModelProvider, "built-in">,
+  Exclude<V2ModelProvider, "built-in" | "grok">,
   { name: string; version: string }
 >;
 

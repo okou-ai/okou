@@ -1,3 +1,4 @@
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
   reasoningEffortSchema,
   type ReasoningEffort,
@@ -23,7 +24,7 @@ export type MemberSubscriptionModel = Readonly<{
   efforts: readonly ReasoningEffort[];
   serviceTier: string | null;
   ultrafastAvailable?: boolean;
-  providerType: "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
+  providerType: PersonalSubscriptionProviderType;
   providerId: string | null;
   needsReconnect: boolean;
   createdAt: Date;
@@ -189,6 +190,16 @@ export function resetDisconnectedMemberModelSelection(
     const { orgId, userId } = await get(identity$);
     const selectedModel = await get(selectedModel$);
     if (!selectedModel) {
+      return;
+    }
+    // Generic account deletion must not turn a saved Grok choice into Auto
+    // when its preview route is off or the member has lost access.
+    const catalog = await get(modelCatalog$);
+    if (
+      catalog.routes.some((route) => {
+        return route.model === selectedModel && route.providerType === "grok";
+      })
+    ) {
       return;
     }
     const remaining = await get(remaining$);

@@ -30,15 +30,14 @@ export interface WorkflowThreadPreparation {
   readonly modelSettings: ModelSettings;
 }
 
-export const prepareWorkflowUserAutomationThread$ = command(
+type WorkflowThreadDefaults = WorkflowUserAutomationThreadOwner & {
+  readonly workflowTitle: string;
+};
+
+const loadWorkflowThreadDefaults$ = command(
   async (
     { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-      readonly workflowTitle: string;
-    },
+    args: WorkflowThreadDefaults,
     signal: AbortSignal,
   ): Promise<WorkflowThreadPreparation> => {
     const db = set(writeDb$);
@@ -124,8 +123,28 @@ export const loadWorkflowUserAutomationThreadId$ = command(
   },
 );
 
-interface WorkflowThreadOwner extends WorkflowUserAutomationThreadOwner {
-  readonly workflowTitle: string;
+/** Creation and copy must not configure a new thread with an unavailable
+ * default. A workflow with an existing binding keeps its own selection. */
+export const prepareWorkflowUserAutomationThread$ = command(
+  async ({ set }, args: WorkflowThreadDefaults, signal: AbortSignal) => {
+    const defaults = await set(loadWorkflowThreadDefaults$, args, signal);
+    const pin = defaults.initialModel;
+    if (
+      pin.modelProviderCredentialScope === "member" &&
+      pin.modelProviderId === null &&
+      !(await set(loadWorkflowUserAutomationThreadId$, args, signal))
+    ) {
+      return {
+        kind: "conflict" as const,
+        message:
+          "Your default subscription model is unavailable. Select an available model before creating an automation.",
+      };
+    }
+    return defaults;
+  },
+);
+
+interface WorkflowThreadOwner extends WorkflowThreadDefaults {
   readonly currentTime: Date;
 }
 
@@ -159,11 +178,9 @@ export const ensureWorkflowUserAutomationThread$ = command(
     args: WorkflowThreadOwner,
     signal: AbortSignal,
   ): Promise<string> => {
-    const preparation = await set(
-      prepareWorkflowUserAutomationThread$,
-      args,
-      signal,
-    );
+    // Existing triggers retain the saved selection for admission to reject
+    // on loss of access, just like a queued chat input.
+    const preparation = await set(loadWorkflowThreadDefaults$, args, signal);
     const db = set(writeDb$);
     const values = preparedWorkflowThreadValues(
       args,

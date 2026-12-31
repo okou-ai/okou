@@ -12,7 +12,10 @@ export interface ModelProviderPiEndpoint {
   readonly inferenceUrl: string;
 }
 
-type FirewallSupportedProvider = Exclude<ModelProviderType, "built-in">;
+type FirewallSupportedProvider = Exclude<
+  ModelProviderType,
+  "built-in" | "grok"
+>;
 type SingleSecretFirewallProvider = Exclude<
   FirewallSupportedProvider,
   "codex-oauth-token" | "antigravity"

@@ -1,3 +1,8 @@
+import {
+  PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
+  isPersonalSubscriptionProviderType,
+  type PersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { computed, type Computed } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
@@ -7,15 +12,8 @@ import {
   type ModelCatalog,
 } from "./model-catalog.service";
 
-const PERSONAL_TYPES = [
-  "claude-code-oauth-token",
-  "codex-oauth-token",
-  "antigravity",
-] as const;
-type PersonalType = (typeof PERSONAL_TYPES)[number];
-
 interface PersonalCandidate {
-  readonly type: PersonalType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly providerId: string | null;
   readonly needsReconnect: boolean;
 }
@@ -65,11 +63,12 @@ export function isMemberSubscriptionRoute(args: {
   readonly model: string | null | undefined;
   readonly providerType: string | null | undefined;
 }): boolean {
-  const { model } = args;
-  const type = PERSONAL_TYPES.find((candidate) => {
-    return candidate === args.providerType;
-  });
-  if (!model || !type || !isCatalogModelRunnable(args.catalog, model)) {
+  const { model, providerType: type } = args;
+  if (
+    !model ||
+    !isPersonalSubscriptionProviderType(type) ||
+    !isCatalogModelRunnable(args.catalog, model)
+  ) {
     return false;
   }
   return (
@@ -95,19 +94,16 @@ export function memberModelRouteContextFromAccounts(
   }[],
 ): MemberModelRouteContext {
   return {
-    subscriptions: PERSONAL_TYPES.flatMap((type) => {
-      const connected = accounts.filter((account) => {
-        return account.type === type;
+    subscriptions: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.flatMap((type) => {
+      const active = accounts.find((account) => {
+        return account.type === type && account.isActive;
       });
-      const first = connected[0];
-      return first
+      return active
         ? [
             {
               type,
-              providerId: first.providerId,
-              needsReconnect: connected.some((account) => {
-                return account.isActive && account.needsReconnect;
-              }),
+              providerId: active.providerId,
+              needsReconnect: active.needsReconnect,
             },
           ]
         : [];

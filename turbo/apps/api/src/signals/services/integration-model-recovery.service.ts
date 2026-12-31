@@ -18,6 +18,7 @@ import {
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
 import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
+import { SUBSCRIPTION_LABELS } from "./model-selection.service";
 import { catalogDisplayName, loadModelCatalog$ } from "./model-catalog.service";
 import { updateChatThreadMetadata$ } from "./chat-thread-metadata-update.service";
 import {
@@ -232,9 +233,7 @@ export const loadIntegrationModelChoices$ = command(
                 description:
                   subscription.providerType === "codex-oauth-token"
                     ? "Your ChatGPT subscription"
-                    : subscription.providerType === "antigravity"
-                      ? "Your Google AI subscription"
-                      : "Your Claude subscription",
+                    : `Your ${SUBSCRIPTION_LABELS[subscription.providerType]} subscription`,
               };
             });
         }),

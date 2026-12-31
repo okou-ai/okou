@@ -1,4 +1,7 @@
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import {
+  isBuiltInModelProviderType,
+  isPersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
 import {
   AUTO_SELECTED_MODEL,
   autoRunBillingProvider,
@@ -60,6 +63,8 @@ export type ModelCatalog<Model extends CatalogModel = CatalogModel> = Readonly<{
   /** Operator-owned Auto preset; catalog metadata never selects vendors. */
   autoUpstreamModel: string;
   byModel: ReadonlyMap<string, Model>;
+  /** Keep disabled previews addressable for admission, but out of client discovery. */
+  hiddenModels: ReadonlySet<string>;
 }>;
 
 /** Project an Auto preset without mutating the shared catalog. */
@@ -177,8 +182,32 @@ export function validateModelCatalog<Model extends CatalogModel>(
   for (const row of currentModels) {
     followReplacementChain(byModel, row);
   }
+  const hiddenModels = new Set<string>();
   for (const route of routes) {
     validateRoutePricingLink(route);
+    if (route.providerType !== "grok") {
+      continue;
+    }
+    // A saved choice identifies a model, not a provider. A second route
+    // would let a Grok selection move to a different credential source.
+    if (
+      route.subscriptionType !== "grok" ||
+      route.concreteProviderType !== "grok" ||
+      route.serviceTiers.length > 0 ||
+      route.defaultServiceTier !== null ||
+      isAutoSelectedModel(route.model) ||
+      byModel.get(route.model)?.replacedBy !== null ||
+      routes.some((other) => {
+        return other.model === route.model && other !== route;
+      })
+    ) {
+      throw new ModelCatalogInvariantError(
+        `Invalid personal Grok route for ${route.model}`,
+      );
+    }
+    if (!route.enabled) {
+      hiddenModels.add(route.model);
+    }
   }
   return {
     models: currentModels,
@@ -187,6 +216,7 @@ export function validateModelCatalog<Model extends CatalogModel>(
     systemDefaultModel: systemDefault.model,
     autoUpstreamModel: autoRoute.upstreamModel,
     byModel,
+    hiddenModels,
   };
 }
 
@@ -253,13 +283,10 @@ export function catalogBuiltInRoute(
 }
 
 /**
- * Whether code can execute an enabled route. Adapters are keyed by provider,
- * never by model ID: a Built-in route must run on the managed OpenRouter
- * provider, and any other route must be a personal Codex or Claude Code
- * subscription. A model added only as catalog rows on an existing protocol is
- * therefore executable without a code change.
+ * Whether an enabled route can be selected. The claim checks installed
+ * framework support separately, after binding the member account.
  */
-export function isCatalogRouteExecutable(
+function isCatalogRouteSelectable(
   route: Pick<
     CatalogRoute,
     "enabled" | "providerType" | "concreteProviderType"
@@ -271,11 +298,7 @@ export function isCatalogRouteExecutable(
   if (isBuiltInModelProviderType(route.providerType)) {
     return route.concreteProviderType === AUTO_RUN_PROVIDER;
   }
-  return (
-    route.providerType === "codex-oauth-token" ||
-    route.providerType === "claude-code-oauth-token" ||
-    route.providerType === "antigravity"
-  );
+  return isPersonalSubscriptionProviderType(route.providerType);
 }
 
 /**
@@ -306,9 +329,7 @@ export function resolveCatalogModel(
 
 /**
  * The final active model for a stored selection when it is runnable: the
- * catalog resolves it to an active model with at least one enabled route that
- * has a runtime adapter (`isCatalogRouteExecutable`). Route-specific checks
- * (the chosen provider type) happen at route selection.
+ * catalog resolves it to an active model with a selectable route.
  */
 export function resolveCatalogRunModel(
   catalog: ModelCatalog,
@@ -324,7 +345,7 @@ export function resolveCatalogRunModel(
   return catalog.routes.some((route) => {
     return (
       route.model === resolution.resolvedModel &&
-      isCatalogRouteExecutable(route)
+      isCatalogRouteSelectable(route)
     );
   })
     ? resolution.resolvedModel

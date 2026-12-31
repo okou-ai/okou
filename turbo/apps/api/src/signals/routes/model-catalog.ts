@@ -49,12 +49,16 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
           .filter((row) => {
             return row.model !== AUTO_SELECTED_MODEL;
           })
-          .map((row) => {
+          .flatMap((row) => {
             const resolution = resolveCatalogModel(catalog, row.model);
             if (resolution.kind === "unknown") {
               throw new Error(
                 "Catalog row disappeared during metadata projection",
               );
+            }
+            // This legacy response also exposes the target of retired names.
+            if (catalog.hiddenModels.has(resolution.resolvedModel)) {
+              return [];
             }
             return {
               model: row.model,

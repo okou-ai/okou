@@ -15,7 +15,7 @@ import type { BuiltInModelRuntimeRoute } from "./built-in-model-runtime-route.se
 export interface ResolvedModelProviderEnvironment {
   readonly piModelConfig?: PiModelConfig;
   readonly codexMemberDigest?: string;
-  readonly type: ModelProviderType;
+  readonly type: Exclude<ModelProviderType, "grok">;
   readonly concreteType?: ModelProviderType;
   readonly environment: Record<string, string>;
   readonly selectedModel: string;

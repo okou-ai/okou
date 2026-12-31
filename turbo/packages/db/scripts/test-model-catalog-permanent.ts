@@ -193,6 +193,48 @@ export async function validatePermanentModelCatalogConstraints(
         replacementFk,
       );
 
+      const grok = ({
+        concrete = "grok",
+        subscription = "grok",
+        tiers = [],
+      }: {
+        concrete?: string;
+        subscription?: string | null;
+        tiers?: string[];
+      } = {}) => {
+        return [
+          id("c"),
+          "grok",
+          concrete,
+          subscription,
+          0,
+          tiers,
+          null,
+          [],
+          null,
+          null,
+          null,
+        ];
+      };
+      await rejects(insertRoute, grok({ subscription: null }), {
+        code: "23514",
+        constraint: "chk_model_routes_subscription_type",
+      });
+      await rejects(insertRoute, grok({ concrete: "openrouter-codex" }), {
+        code: "23514",
+        constraint: "chk_model_routes_concrete_provider_type",
+      });
+      await rejects(insertRoute, builtIn({ 2: "grok" }), {
+        code: "23514",
+        constraint: "chk_model_routes_concrete_provider_type",
+      });
+      for (const tier of ["priority", "ultrafast"]) {
+        await rejects(insertRoute, grok({ tiers: [tier] }), {
+          code: "23514",
+          constraint: "chk_model_routes_service_tiers",
+        });
+      }
+      await client.query(insertRoute, grok());
       await client.query(insertRoute, builtIn());
       await rejects(insertRoute, builtIn({ 4: 1 }), {
         code: "23505",

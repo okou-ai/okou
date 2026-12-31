@@ -334,8 +334,9 @@ function recoveryFrameworkForProviderType(
     case "codex-oauth-token": {
       return "codex";
     }
-    case "antigravity": {
-      return "antigravity";
+    case "antigravity":
+    case "grok": {
+      return providerType;
     }
   }
 }

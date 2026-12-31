@@ -215,6 +215,12 @@ export const resolveDefaultModelFirstPin$ = command(
       return entry.model === selectedModel;
     });
     if (!personal) {
+      // Keep the saved Grok choice so admission can report lost access
+      // instead of silently starting a metered Auto run.
+      const unavailable = model && unavailablePersonalPin(facts.catalog, model);
+      if (unavailable && unavailable.modelProviderType === "grok") {
+        return { ...unavailable, serviceTier: null };
+      }
       return { ...autoSelectionPin(), serviceTier: null };
     }
     const tier = facts.preference?.serviceTier;
@@ -293,13 +299,12 @@ export const resolveModelSelectionPin$ = command(
     );
   },
 );
-const SUBSCRIPTION_LABELS: Readonly<
-  Record<PersonalSubscriptionProviderType, "Codex" | "Claude" | "Google AI">
-> = {
+export const SUBSCRIPTION_LABELS = {
   "codex-oauth-token": "Codex",
   "claude-code-oauth-token": "Claude",
   antigravity: "Google AI",
-};
+  grok: "Grok",
+} as const satisfies Record<PersonalSubscriptionProviderType, string>;
 /**
  * A replaced selection whose runnable successor is offered only by a personal
  * subscription the member has not connected. A connected account, including one

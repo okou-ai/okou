@@ -11,7 +11,7 @@ import { now } from "../../lib/time";
 import { usageColumns, visibleUsage } from "./subscription-usage-storage";
 import {
   connectedPersonalAccounts,
-  isPersonalSubscriptionProviderType,
+  isRuntimeSubscriptionProviderType,
   personalModelProviderAccountOrder,
 } from "./model-provider-account.service";
 import { subscriptionResponse } from "./subscription-usage-snapshot";
@@ -55,7 +55,7 @@ export const readPersonalSubscriptions$ = command(
       }),
       modelProviders: rows
         .filter(({ account }) => {
-          return isPersonalSubscriptionProviderType(account.type);
+          return isRuntimeSubscriptionProviderType(account.type);
         })
         .map(({ account, shared }) => {
           return subscriptionResponse(account, shared, nowMs);
