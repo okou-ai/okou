@@ -56,7 +56,15 @@ import {
   prepareRecentWorkflowIds$,
   recordRecentWorkflowUse$,
 } from "../okou-page/recent-workflows.ts";
-import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
+import {
+  openSettingsBillingPlansDialog$,
+  settingsActiveSection$,
+} from "../okou-page/settings/settings-dialog.ts";
+import { settingsDialogSessionActive$ } from "../okou-page/settings/settings-dialog-session.ts";
+import {
+  setSettingsSkillsQuery$,
+  settingsSkillsQuery$,
+} from "../okou-page/settings/settings-skills-query.ts";
 
 type WorkflowDetailActionDialog = "copy" | "delete" | null;
 export type WorkflowDetailTab =
@@ -270,9 +278,27 @@ export const setWorkflowDemoteConfirmOpen$ = command(
   },
 );
 
-// The legacy page and the sidebar share list behavior. Only the URL owner
-// changes, so editing a workflow filter never replaces a chat's query.
+const pageDirectoryKeys = {
+  q: "q",
+  filter: "filter",
+  automation: "automation",
+  sort: "sort",
+} as const;
+
+// The legacy page, the sidebar and Settings share list behavior. Only the
+// query owner changes, so editing a workflow filter never replaces a chat's
+// query. Settings covers the other two while it shows the list.
 const directoryQuery$ = computed((get) => {
+  if (
+    get(settingsDialogSessionActive$) &&
+    get(settingsActiveSection$) === "skills"
+  ) {
+    return {
+      params: get(settingsSkillsQuery$),
+      keys: pageDirectoryKeys,
+      replace$: setSettingsSkillsQuery$,
+    };
+  }
   if (get(sidebarSection$) === "workflows") {
     return {
       params: get(sidebarSearchParams$),
@@ -282,7 +308,7 @@ const directoryQuery$ = computed((get) => {
   }
   return {
     params: get(searchParams$),
-    keys: { q: "q", filter: "filter", automation: "automation", sort: "sort" },
+    keys: pageDirectoryKeys,
     replace$: replaceSearchParams$,
   };
 });

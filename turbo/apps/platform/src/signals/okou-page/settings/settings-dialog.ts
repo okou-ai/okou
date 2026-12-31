@@ -9,6 +9,12 @@ import {
   refreshAuditHistory$,
 } from "../../audit-page/audit-page-signals.ts";
 import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
+import { reloadWorkflowData$ } from "../../workflows-page/workflow-reload.ts";
+import {
+  refreshChannels$,
+  watchChannels$,
+} from "../../works-page/channel-connections.ts";
+import { resetSettingsSkillsQuery$ } from "./settings-skills-query.ts";
 import {
   clearBillingEntry$,
   recordBillingEntry$,
@@ -87,6 +93,8 @@ export const SETTINGS_SECTIONS = [
   "invoices",
   "wallet",
   "access-history",
+  "skills",
+  "channels",
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -164,6 +172,11 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   } else if (section === "model") {
     set(observeSubscriptionUsage$, scheduleUsageResets$, sectionSignal);
     set(watchCodexResets$, sectionSignal);
+  } else if (section === "skills") {
+    set(reloadWorkflowData$);
+  } else if (section === "channels") {
+    set(refreshChannels$);
+    return set(watchChannels$, sectionSignal);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
     return set(setupMyInstructions$, sectionSignal);
   }
@@ -291,6 +304,7 @@ export const openSettingsUsagePackUpgrade$ = command(
 
 const releaseSettingsDialogSession$ = command(({ set }) => {
   set(resetShortcutEditor$);
+  set(resetSettingsSkillsQuery$);
   set(resetSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);

@@ -426,13 +426,7 @@ test("Command-Shift-O from Skills starts a fresh chat with the current directory
   serveWorkflows(context, () => {
     return [workflow];
   });
-  await openWorkspace(threadPath + "?settings=preference");
-  const settings = await screen.findByRole("dialog");
-  click(await findFastControl("link", "Skills", settings));
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/?sb_type=workflows");
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
+  await openWorkspace("/?sb_type=workflows");
   click(await findFastControl("link", "Open Sales Research"));
   await waitFor(() => {
     expect(location.pathname).toBe(
@@ -1237,23 +1231,61 @@ test("An artifact renamed while Devices is selected is fresh when returning to A
   expect(queryFastControl("button", "Release.txt")).toBeNull();
 });
 
-test("Settings retains the links to the Skills and Channels directories", async () => {
-  await openWorkspace("/?settings=preference&sb_type=devices");
-  const dialog = await screen.findByRole("dialog");
-  await expect(
-    findFastControl("link", "Skills", dialog),
-  ).resolves.toHaveAttribute("href", "/?sb_type=workflows");
-  const channels = await findFastControl("link", "Channels", dialog);
-  click(channels);
-  await waitFor(() => {
-    return expect(location.pathname).toBe("/works");
+test("Settings shows Skills and Channels in place without leaving the chat", async () => {
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
   });
-  await expect(
-    screen.findByPlaceholderText("Search devices"),
-  ).resolves.toBeInTheDocument();
+  await openWorkspace(threadPath + "?sb_type=devices&settings=preference");
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+
+  click(await findFastControl("button", "Skills", dialog));
+  await within(dialog).findByRole("heading", { name: "Skills" });
+  await findFastControl("link", "Open Sales Research", dialog);
+  await fill(within(dialog).getByRole("searchbox"), "Nothing like this");
+  await within(dialog).findByText("No matching workflows");
+  expect(location.pathname).toBe(threadPath);
+  expect(Object.fromEntries(query())).toStrictEqual({
+    sb_type: "devices",
+    settings: "skills",
+  });
+
+  click(await findFastControl("button", "Channels", dialog));
+  await within(dialog).findByRole("heading", { name: "Channels" });
+  await expect(within(dialog).findByText("Slack")).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
+  expect(Object.fromEntries(query())).toStrictEqual({
+    sb_type: "devices",
+    settings: "channels",
+  });
+
+  click(await findFastControl("button", "Close", dialog));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
+  expect(location.pathname + location.search).toBe(
+    threadPath + "?sb_type=devices",
+  );
+  expect(screen.getByPlaceholderText("Search devices")).toHaveValue("");
+});
+
+test("Closing the skill import returns to the Skills list in Settings", async () => {
+  serveWorkflows(context, () => {
+    return [];
+  });
+  await openWorkspace(threadPath + "?settings=skills");
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click((await screen.findAllByText("Import skills"))[0]!);
+  const importing = await screen.findByRole("dialog", {
+    name: "Import your skills",
+  });
+  expect(queryFastControl("link", "View workflows", importing)).toBeNull();
+  click(within(importing).getAllByText("Close")[0]!);
+  await waitFor(() => {
+    return expect(importing).not.toBeInTheDocument();
+  });
+  expect(settings).toBeInTheDocument();
+  expect(query().get("settings")).toBe("skills");
 });
 
 test("Back restores each sidebar choice with its panel, without restarting the chat", async () => {
