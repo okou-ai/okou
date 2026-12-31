@@ -1,9 +1,12 @@
 package ai.okou.android.chat
 
 import org.commonmark.node.Code
+import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
+import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
+import org.commonmark.node.ThematicBreak
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -86,6 +89,58 @@ class MarkdownDisclosureTest {
             val hit = document.workspaceSearchReadingBlock(offset until offset + word.length)
             assertEquals(word, index.toString(), hit?.first)
         }
+    }
+
+    @Test
+    fun aDividerOrHeadingAfterTheCloserStaysOutsideTheSection() {
+        val section = "<details><summary>Build</summary>\n**Done**</details>\n"
+        for (suffix in listOf("---\nAfter", "After\n---", "After\n===")) {
+            val source = section + suffix
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            val summary = document.firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            val body = summary.next
+            assertTrue(body is Paragraph)
+            assertTrue(body.lastChild is StrongEmphasis)
+            val divider = suffix.startsWith("---")
+            if (divider) assertTrue(body.next is ThematicBreak)
+            val after = document.lastChild
+            if (!divider) assertTrue(after is Heading)
+            assertEquals("After", (after.firstChild as Text).literal)
+            val offset = source.indexOf("After")
+            val hit = document.workspaceSearchReadingBlock(offset until offset + 5)
+            assertEquals(if (divider) "3" else "2", hit?.first)
+        }
+    }
+
+    @Test
+    fun aCompletedSectionStaysFoldableWhileADividerStreamsIn() {
+        val section = "<details><summary>Build</summary>\nDone</details>\n"
+        for (marker in listOf("-", "--", "---", "  ===")) {
+            val source = section + marker
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            val summary = document.firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            val outside = summary.next.next
+            val standalone = parseHistoryMarkdownDocument(marker).firstChild
+            assertEquals(standalone.javaClass, outside.javaClass)
+            assertEquals(section.length, outside.sourceSpans.single().inputIndex)
+            if (outside.firstChild is Text) {
+                val offset = source.indexOf(marker.trim(), section.length)
+                assertEquals(offset, outside.firstChild.sourceSpans.single().inputIndex)
+            }
+        }
+    }
+
+    @Test
+    fun aHeadingCanEndTheBodyWithoutLosingItsLevel() {
+        val source = "<details><summary>Build</summary>\n## Done</details>\nAfter"
+        val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        val heading = summary.next as Heading
+        assertEquals(2, heading.level)
+        assertEquals("Done", (heading.lastChild as Text).literal)
+        assertEquals("After", (heading.next.firstChild as Text).literal)
     }
 
     @Test

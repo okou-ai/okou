@@ -2,10 +2,12 @@ package ai.okou.android.chat
 
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Document
+import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
+import org.commonmark.node.SourceSpan
 import org.commonmark.node.Text
 import org.commonmark.parser.InlineParser
 import org.commonmark.parser.SourceLines
@@ -178,7 +180,7 @@ private class DisclosureResolver(private val source: String) : AbstractVisitor()
         val start = opener ?: return
         val title = header ?: return
         val label = title.label?.takeIf { it.literal.isNotBlank() } ?: return
-        if (end is HtmlInline && !end.finishParagraph()) return
+        if (end is HtmlInline && !end.finishBlock()) return
         val summary =
             MarkdownSummary(label, MarkdownDisclosure(checkNotNull(start.opening), bodySize))
         start.insertBefore(summary)
@@ -188,13 +190,13 @@ private class DisclosureResolver(private val source: String) : AbstractVisitor()
         if (end is DisclosureLine && end !== title) end.unlink()
     }
 
-    // CommonMark can keep the next line in the same paragraph as the closer.
-    // Only a real inline tag at the end of a source line separates the two.
-    private fun HtmlInline.finishParagraph(): Boolean {
-        val body = parent as? Paragraph ?: return false
-        if (body !== firstParagraph && body.parent !is Document) return false
+    // Only a real inline tag at the end of a top-level text line can close the section.
+    private fun HtmlInline.finishBlock(): Boolean {
+        val block = parent
+        if (block !is Paragraph && block !is Heading) return false
+        if (block !== firstParagraph && block.parent !is Document) return false
         val end = sourceSpans.singleOrNull() ?: return false
-        val spans = body.sourceSpans
+        val spans = block.sourceSpans
         val index = spans.indexOfFirst { it.lineIndex == end.lineIndex }
         val line = spans[index]
         if (
@@ -203,20 +205,42 @@ private class DisclosureResolver(private val source: String) : AbstractVisitor()
                 .isNotBlank()
         )
             return false
+
         // Drop trailing spaces and the Markdown line break, which has no source span.
         while (
             next != null &&
                 (next.sourceSpans.firstOrNull()?.lineIndex ?: end.lineIndex) == end.lineIndex
         ) next.unlink()
-        if (next != null) {
-            val after = Paragraph()
-            after.sourceSpans = spans.drop(index + 1)
-            body.insertAfter(after)
-            while (next != null) after.appendChild(next)
-        }
-        body.sourceSpans = spans.take(index) + line.subSpan(0, end.inputIndex - line.inputIndex)
         (previous as? BareConversationLink)?.terminate()
+        val body = if (index == spans.lastIndex) block else splitBeforeCloser(spans.drop(index + 1))
+        body.sourceSpans = spans.take(index) + line.subSpan(0, end.inputIndex - line.inputIndex)
         unlink()
         return true
+    }
+
+    // When a paragraph or Setext heading straddles the boundary, only the prose
+    // before the closer belongs to the section. Keep the original block outside.
+    private fun HtmlInline.splitBeforeCloser(following: List<SourceSpan>): Paragraph {
+        val block = parent
+        val body = Paragraph()
+        block.insertBefore(body)
+        while (block.firstChild !== this) body.appendChild(block.firstChild)
+        if (block is Heading && following.size == 1) {
+            // The underline lost its title. Parse just that line so "-" through "---"
+            // behave exactly as they do after a standalone closer while streaming.
+            val line = following.single()
+            val marker = source.substring(line.inputIndex, line.inputIndex + line.length)
+            val outside = parseWorkspaceSearchMarkdownDocument(marker).firstChild
+            outside.sourceSpans = following
+            // A partial underline can contain a text node or an empty list item.
+            outside.firstChild?.let {
+                val span = it.sourceSpans.single()
+                it.sourceSpans =
+                    listOf(line.subSpan(span.inputIndex, span.inputIndex + span.length))
+            }
+            block.insertAfter(outside)
+            block.unlink()
+        } else block.sourceSpans = following
+        return body
     }
 }
