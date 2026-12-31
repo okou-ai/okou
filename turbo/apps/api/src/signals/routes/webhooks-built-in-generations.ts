@@ -549,6 +549,10 @@ const handleFalImageCompletion$ = command(
         pricing,
         generation,
         generationId: args.job.id,
+        title:
+          typeof args.job.request.title === "string"
+            ? args.job.request.title
+            : undefined,
       },
       signal,
     );

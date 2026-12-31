@@ -367,6 +367,78 @@ function insertPublication(
   return db.with(published, recorded).select().from(published);
 }
 
+export const renameArtifact$ = command(
+  async (
+    { set },
+    args: {
+      readonly artifactId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly title: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const [row] = await set(writeDb$)
+      .update(artifacts)
+      .set({ title: args.title, updatedAt: nowDate() })
+      .where(
+        and(
+          eq(artifacts.id, args.artifactId),
+          eq(artifacts.orgId, args.orgId),
+          artifactCatalogOwnerFilter(args.userId),
+          isNull(artifacts.deletedAt),
+        ),
+      )
+      .returning({
+        id: artifacts.id,
+        chatThreadId: artifacts.chatThreadId,
+        title: artifacts.title,
+        streamSeq: artifactMutation(),
+      });
+    signal.throwIfAborted();
+    if (!row) {
+      return null;
+    }
+    await set(notifyArtifactCatalogChanged$, {
+      ...row,
+      orgId: args.orgId,
+      authorUserId: args.userId,
+    });
+    signal.throwIfAborted();
+    return { title: row.title };
+  },
+);
+
+// An execution ID or the generated image storage key is never a description.
+// Keep meaningful uploaded names (including their extension) as supplied.
+function initialFileTitle(
+  filename: string,
+  category: ArtifactCatalogCategory,
+  createdAt: Date,
+  title?: string,
+) {
+  if (title) {
+    return title;
+  }
+  if (
+    !/^(?:(?:exec-)?[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|image-[a-f0-9]{8})(?:[.][a-z0-9]+)?$/iu.test(
+      filename,
+    )
+  ) {
+    return filename;
+  }
+  const label =
+    category === "other"
+      ? "File"
+      : category.charAt(0).toUpperCase() + category.slice(1);
+  return (
+    label +
+    " · " +
+    createdAt.toISOString().slice(0, 16).replace("T", " ") +
+    " UTC"
+  );
+}
+
 /** Return the new catalog ID only for the first publication, including concurrent completions. */
 export const upsertFileArtifact$ = command(
   async (
@@ -376,6 +448,7 @@ export const upsertFileArtifact$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly filename: string;
+      readonly title?: string;
       readonly contentType: string | null;
       readonly sourceUrl: string;
       readonly runId?: string | null;
@@ -395,11 +468,12 @@ export const upsertFileArtifact$ = command(
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const displayKind: ArtifactCatalogKind = args.filename
-      .toLowerCase()
-      .endsWith(".pptx")
-      ? "presentation"
-      : "file";
+    const displayKind: ArtifactCatalogKind =
+      args.filename.toLowerCase().endsWith(".pptx") ||
+      args.contentType?.split(";")[0]?.trim().toLowerCase() ===
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        ? "presentation"
+        : "file";
     const effectiveContentType =
       args.contentType ?? inferMimetype(args.filename);
     const category = inferFileArtifactCategory(
@@ -416,7 +490,6 @@ export const upsertFileArtifact$ = command(
       entityId: args.fileId,
       sourceUrl: args.sourceUrl,
       aliasUrl: null,
-      title: args.filename,
       thumbnail,
       category,
       updatedAt: nowDate(),
@@ -428,6 +501,7 @@ export const upsertFileArtifact$ = command(
       db,
       {
         ...metadata,
+        title: initialFileTitle(args.filename, category, createdAt, args.title),
         orgId: args.orgId,
         authorUserId: ownership.authorUserId,
         kind: "file",
@@ -479,6 +553,7 @@ export const upsertGeneratedImageArtifact$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly filename: string;
+      readonly title?: string;
       readonly sourceUrl: string;
       readonly model: string | null;
       readonly provider: string | null;
@@ -529,7 +604,7 @@ export const upsertGeneratedImageArtifact$ = command(
         logicalKey,
         chatThreadId: ownership.chatThreadId,
         sourceUrl: args.sourceUrl,
-        title: args.filename,
+        title: initialFileTitle(args.filename, "image", updatedAt, args.title),
         thumbnail: imageCover(args.fileId, args.filename),
         visibility: "private",
         category: "image",
@@ -544,7 +619,6 @@ export const upsertGeneratedImageArtifact$ = command(
           entityId: image.id,
           chatThreadId: sql`COALESCE(${artifacts.chatThreadId}, ${ownership.chatThreadId})`,
           sourceUrl: args.sourceUrl,
-          title: args.filename,
           thumbnail: sql`case when ${artifacts.currentFileId} is null then excluded.thumbnail else ${artifacts.thumbnail} end`,
           category: "image",
           updatedAt,
@@ -606,7 +680,6 @@ export const upsertHostedSiteArtifact$ = command(
         id: artifacts.id,
         authorUserId: artifacts.authorUserId,
         chatThreadId: artifacts.chatThreadId,
-        title: artifacts.title,
         visibility: artifacts.visibility,
         deletedAt: artifacts.deletedAt,
       })
@@ -656,7 +729,7 @@ export const upsertHostedSiteArtifact$ = command(
           .update(artifacts)
           .set({
             ...commonFields,
-            title: existing.deletedAt ? args.title : existing.title,
+            ...(existing.deletedAt ? { title: args.title } : {}),
             ...(args.visibility ? audienceRoleChanges(args.visibility) : {}),
           })
           .where(eq(artifacts.id, existing.id))

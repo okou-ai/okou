@@ -1,3 +1,8 @@
+import { artifactTitles$ } from "../artifacts-page/owned-artifacts.ts";
+import {
+  artifactDisplayTitle,
+  currentCatalogTitle,
+} from "../../views/okou-page/artifact-display.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
@@ -166,6 +171,32 @@ const workflowTitle$ = computed(async (get) => {
   return detail?.displayName ?? detail?.name;
 });
 
+const attachmentTitle$ = computed(async (get) => {
+  const type = get(panelRouter.searchParams$).get("pnl_type");
+  const location = get(imageLocation$);
+  const ref =
+    type === "attachment"
+      ? await get(toolAttachment$)
+      : location
+        ? selectGalleryEntry(await get(imageGallery$), location.imageId).current
+        : undefined;
+  if (!ref) {
+    return undefined;
+  }
+  const detail = ref.artifactReads
+    ? await get(ref.artifactReads.detail$)
+    : null;
+  const artifactId = detail?.owner?.artifactId;
+  return {
+    artifactId,
+    title: artifactDisplayTitle(get(artifactTitles$), ref, {
+      ...detail?.owner,
+      title: detail?.owner?.title ?? detail?.title,
+      filename: detail?.filename,
+    }),
+  };
+});
+
 const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
@@ -174,25 +205,22 @@ const panelTitle$ = computed(async (get) => {
   }
   if (type === "artifact") {
     const tools = get(toolPanel$);
-    return (
-      await get(
-        tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
-          artifactCatalogSidebar.detail$,
-      )
-    )?.title;
+    const detail = await get(
+      tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
+        artifactCatalogSidebar.detail$,
+    );
+    return detail
+      ? {
+          artifactId: detail.id,
+          title: currentCatalogTitle(get(artifactTitles$), detail),
+        }
+      : undefined;
   }
   if (type === "sharedThread") {
     return (await get(sharedThreadPreview$))?.title;
   }
-  if (type === "attachment") {
-    return (await get(toolAttachment$))?.filename;
-  }
-  if (type === "image") {
-    const location = get(imageLocation$);
-    const gallery = await get(imageGallery$);
-    return location && gallery
-      ? selectGalleryEntry(gallery, location.imageId).current?.filename
-      : undefined;
+  if (type === "attachment" || type === "image") {
+    return get(attachmentTitle$);
   }
   if (type === "chat") {
     return get(chatPanelTitle$);
@@ -241,9 +269,43 @@ export const panelTabs$ = computed(async (get) => {
   if (saved.status === "rejected") {
     throw saved.reason;
   }
-  const stored = saved.value.filter((tab) => {
-    return canRestore(tab, main);
-  });
+  const titles = get(artifactTitles$);
+  const stored = saved.value
+    .filter((tab) => {
+      return canRestore(tab, main);
+    })
+    .map((tab) => {
+      if (tab.artifactId) {
+        return {
+          ...tab,
+          title: titles.get(tab.artifactId)?.title ?? panelLabel(tab.icon),
+        };
+      }
+      if (
+        tab.icon !== "attachment" &&
+        tab.icon !== "image" &&
+        tab.icon !== "artifact"
+      ) {
+        return tab;
+      }
+      const params = new URLSearchParams(tab.query);
+      const id = params.get("pnl_artifactId");
+      const ref = params.get("pnl_imageId") ?? params.get("pnl_attachmentId");
+      const hash = ref?.startsWith("ref:")
+        ? ref.slice(4).split(".")[0]
+        : undefined;
+      const title = id
+        ? titles.get(id)?.title
+        : hash
+          ? titles.get("/artifacts/" + hash)?.title
+          : undefined;
+      if (title) {
+        return { ...tab, title };
+      }
+      return hash && tab.title.split(".")[0] === hash
+        ? { ...tab, title: panelLabel(tab.icon) }
+        : tab;
+    });
   // Only saved rows have activity timestamps. The live URL always comes first.
   const recent: PanelTab[] = stored
     .filter((tab) => {
@@ -259,11 +321,12 @@ export const panelTabs$ = computed(async (get) => {
   const index = tabs.findIndex((tab) => {
     return tab.id === current.id;
   });
-  const title =
-    (name.status === "fulfilled" && name.value) ||
-    tabs[index]?.title ||
-    panelLabel(current.icon);
-  const active = { ...current, title, opened: tabs[index]?.opened };
+  const label = name.status === "fulfilled" ? name.value : undefined;
+  const active = {
+    ...current,
+    ...tabLabel(label, tabs[index]?.title ?? panelLabel(current.icon)),
+    opened: tabs[index]?.opened,
+  };
   // The current URL always wins over the stored snapshot, at the same position.
   tabs[index === -1 ? tabs.length : index] = active;
   recent.unshift(active);
@@ -334,18 +397,24 @@ async function saveTab(
   if (!identity) {
     return;
   }
-  const name = title.status === "fulfilled" && title.value;
+  const name = title.status === "fulfilled" ? title.value : undefined;
   await writePanelTab(
     identity,
     id,
-    tab ? { ...tab, title: name || panelLabel(tab.icon) } : null,
+    tab ? { ...tab, ...tabLabel(name, panelLabel(tab.icon)) } : null,
     time,
   );
 }
 
 type Snapshot = Omit<PanelTab, "title"> & {
-  title: Promise<string | null | undefined>;
+  title: ReturnType<typeof panelTitle$.read>;
 };
+
+function tabLabel(label: Awaited<Snapshot["title"]>, fallback: string) {
+  return label && typeof label === "object"
+    ? label
+    : { title: label || fallback };
+}
 
 // Waiting on titles can make several writes land in the same millisecond.
 // Stamp each interaction in order before enqueuing its write.

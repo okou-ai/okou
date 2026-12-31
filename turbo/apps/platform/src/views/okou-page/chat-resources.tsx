@@ -1,3 +1,4 @@
+import { catalogFileName } from "../artifacts-page/artifact-catalog-cover.tsx";
 import { useCatalogAttachmentLink } from "./attachment-link.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
@@ -181,7 +182,7 @@ function ResourceOutputRow({
   const content = (
     <>
       <span className={RESOURCE_GLYPH_CLASS}>
-        <FilePreviewIcon filename={artifact.title} size="sm" />
+        <FilePreviewIcon filename={catalogFileName(artifact)} size="sm" />
       </span>
       <HoverScrollTitle title={artifact.title} />
     </>

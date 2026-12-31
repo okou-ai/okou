@@ -411,6 +411,7 @@ export const readManageableSitePolicy$ = command(
     }
     return {
       siteId: policy.site.id,
+      bannerTitle: policy.bannerTitle,
       artifactId: policy.artifactId,
       visibility: policy.visibility,
       revision: policy.revision,

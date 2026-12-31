@@ -194,7 +194,7 @@ if (args[0] === "stop") {
       manifestPath,
       [
         "hero\tHero dog portrait\t1536x1024",
-        "detail\tDog collar detail\t1024x1024",
+        "detail\tDog collar detail\t1024x1024\tRed collar",
         "retry\tDog running through grass\t1024x1536",
         "team\tFour dogs together",
         "fifth\tDog asleep by a window\t2048x1024",
@@ -276,6 +276,7 @@ if (args[0] === "stop") {
     expect(attempts.get("Dog running through grass")).toBe(2);
     expect(requests.get("Dog collar detail")).toEqual({
       prompt: "Dog collar detail",
+      title: "Red collar",
       size: "1024x1024",
       quality: "low",
       background: "auto",

@@ -34,6 +34,7 @@ const completePublicFile$ = command(
       readonly runId: string | undefined;
       readonly chatThreadId: string | null | undefined;
       readonly filename: string;
+      readonly title?: string;
       readonly contentType: string;
       readonly layout: LinkLayout;
       readonly key: string;
@@ -91,6 +92,7 @@ const completePublicFile$ = command(
           orgId,
           userId,
           filename,
+          title: file.title,
           contentType,
           sourceUrl: url,
           runId,
@@ -165,13 +167,22 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const createdArtifactId = s3Object.isPrivate
     ? await set(
         completePrivateArtifact$,
-        { id, url, contentType, size, runId, chatThreadId },
+        {
+          id,
+          url,
+          contentType,
+          size,
+          runId,
+          chatThreadId,
+          title: body.data.title,
+        },
         signal,
       )
     : await set(
         completePublicFile$,
         {
           ...s3Object,
+          title: body.data.title,
           id,
           contentType,
           runId,

@@ -977,6 +977,7 @@ describe("artifact catalog with dispatched Runs", () => {
       readonly contentType: string;
       readonly size: number;
     },
+    title?: string,
   ) {
     mockMemberships([actor]);
     const tokenHeaders = bearerHeaders(okouToken);
@@ -990,7 +991,7 @@ describe("artifact catalog with dispatched Runs", () => {
     const completed = await accept(
       uploadsApi().complete({
         headers: tokenHeaders,
-        body: { id: prepared.body.id },
+        body: { id: prepared.body.id, title },
       }),
       [200],
     );
@@ -1360,11 +1361,16 @@ describe("artifact catalog with dispatched Runs", () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const run = await launchChatRun("Upload PPTX and PDF deliverables");
 
-      const deckA = await runUploadArtifact(actor, run.okouToken, {
-        filename: "quarterly-review.pptx",
-        contentType: "application/octet-stream",
-        size: 512,
-      });
+      const deckA = await runUploadArtifact(
+        actor,
+        run.okouToken,
+        {
+          filename: "quarterly-review.pptx",
+          contentType: "application/octet-stream",
+          size: 512,
+        },
+        "Quarterly review",
+      );
       const deckB = await runUploadArtifact(actor, run.okouToken, {
         filename: "BOARD-UPDATE.PPTX",
         contentType: "application/octet-stream",
@@ -1388,7 +1394,7 @@ describe("artifact catalog with dispatched Runs", () => {
             return item.title;
           })
           .sort(),
-      ).toStrictEqual(["BOARD-UPDATE.PPTX", "quarterly-review.pptx"]);
+      ).toStrictEqual(["BOARD-UPDATE.PPTX", "Quarterly review"]);
 
       const files = await readPersonalArtifacts(context, signIn(actor), {
         kind: "file",
@@ -1397,7 +1403,7 @@ describe("artifact catalog with dispatched Runs", () => {
       expect(files.artifacts[0]?.title).toBe("supporting-notes.pdf");
 
       const expectedUrlByTitle = new Map<string, string>([
-        ["quarterly-review.pptx", deckA.url],
+        ["Quarterly review", deckA.url],
         ["BOARD-UPDATE.PPTX", deckB.url],
       ]);
 
@@ -1410,7 +1416,11 @@ describe("artifact catalog with dispatched Runs", () => {
         if (detail.body.kind !== "file") {
           throw new Error("Expected file-backed detail for native PPTX");
         }
-        expect(detail.body.file.filename).toBe(item.title);
+        expect(detail.body.file.filename).toBe(
+          item.title === "Quarterly review"
+            ? "quarterly-review.pptx"
+            : "BOARD-UPDATE.PPTX",
+        );
         expect(detail.body.file.url).toBe(expectedUrlByTitle.get(item.title));
 
         await accept(

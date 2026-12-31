@@ -89,10 +89,12 @@ class MessageArtifactCoversTest {
         sizeBytes: Long,
         previewImageUrl: String? = null,
         contentType: String = "application/pdf",
+        title: String? = null,
     ): MockResponse {
         val targetId = UUID.nameUUIDFromBytes(artifactId.encodeToByteArray())
+        val catalog = title?.let { ""","title":"$it"""" }.orEmpty()
         val preview = previewImageUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
-        return """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"$filename","contentType":"$contentType","sizeBytes":$sizeBytes,"artifactId":"$artifactId"$preview,"target":{"kind":"file","id":"$targetId"}}"""
+        return """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"$filename","contentType":"$contentType","sizeBytes":$sizeBytes,"artifactId":"$artifactId"$preview$catalog,"target":{"kind":"file","id":"$targetId"}}"""
             .toJsonResponse()
     }
 
@@ -111,14 +113,16 @@ class MessageArtifactCoversTest {
             val request = MessageCoverRequest("thread-1", "/artifacts/$ref", hasPicture = false)
             val fileUrl = api.server.url("/downloads/report.pdf").toString()
             api.onPath("/api/artifact-references/$ref") {
-                fileResponse(fileUrl, "art-report", "report.pdf", 512L)
+                fileResponse(fileUrl, "art-report", "report.pdf", 512L, title = "Annual report")
             }
             val covers = chat.inlineImages.covers
             covers.observe(request).first { it.filename == "report.pdf" }
             assertEquals("report.pdf", directory.inlineImages.covers.get(request).filename)
+            assertEquals("Annual report", covers.get(request).title)
 
             directory.evictDeniedCatalogs()
             assertNull(covers.get(request).filename)
+            assertNull(covers.get(request).title)
             assertNull(covers.get(request).sizeBytes)
 
             api.onPath("/api/artifact-references/$ref") {

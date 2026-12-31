@@ -37,7 +37,8 @@ export type ChannelSharingResource = {
     readonly userId: string;
   }[];
 } & (
-  { readonly kind: "file" } | { readonly kind: "site"; readonly url: string }
+  | { readonly kind: "file"; readonly filename: string }
+  | { readonly kind: "site"; readonly url: string }
 );
 
 /** Only resolve the display link after access is confirmed for the card recipient. */
@@ -47,7 +48,7 @@ export const channelSharingUrl$ = command(
       ? resource.url
       : set(
           resolvePrivateArtifactUrl$,
-          { id: resource.id, filename: resource.title },
+          { id: resource.id, filename: resource.filename },
           signal,
         );
   },
@@ -109,7 +110,8 @@ const fileChannelSharingResource$ = command(
     );
     return {
       kind: "file",
-      title: file.filename,
+      title: artifact.title,
+      filename: file.filename,
       id: file.id,
       artifactId: artifact.id,
       userId: file.userId,
@@ -177,7 +179,7 @@ export const channelSharingResource$ = command(
     );
     return {
       kind: "site",
-      title: site.publicSlug,
+      title: policy.bannerTitle,
       id: site.id,
       artifactId: policy.artifactId,
       userId: site.userId,

@@ -343,10 +343,37 @@ test("A binary can be downloaded from its preview", async () => {
   });
 });
 
+test("An extensionless catalog title keeps the PDF viewer and original download name", async () => {
+  const summary = artifact({
+    id: REPORT.id,
+    title: "Project brief",
+    sourceUrl: artifactReferencePath(REPORT.id, "brief.pdf"),
+    category: "document",
+  });
+  servePreviewCatalog(summary);
+  const url = serveStoredFile(summary, {
+    filename: "brief.pdf",
+    contentType: "application/pdf",
+  });
+  const browser = context.mocks.browser.blobDownload();
+  await setupArtifactCatalogPage(context, { path: "/artifacts?tab=file" });
+  const preview = await openPreview(summary.title);
+  await expect(
+    within(preview).findByTestId("artifact-sidebar-body-pdf"),
+  ).resolves.toHaveAttribute("src", url + "#navpanes=0");
+  click(getButtonByName("Download artifact", preview));
+  click(await findNamedMenuItem("Download"));
+  await waitFor(() => {
+    expect(browser.downloads).toMatchObject([
+      { filename: "brief.pdf", blob: expect.any(Blob) },
+    ]);
+  });
+});
+
 test("A native PPTX in Presentations keeps its Office preview and original download", async () => {
   const summary = artifact({
     id: "a0000000-0000-4000-a000-000000000d21",
-    title: "quarterly-review.pptx",
+    title: "Quarterly review",
     kind: "presentation",
     category: "presentation",
   });
@@ -360,7 +387,7 @@ test("A native PPTX in Presentations keeps its Office preview and original downl
   await setupArtifactCatalogPage(context, {
     path: "/artifacts?tab=presentation",
   });
-  const preview = await openPreview("quarterly-review.pptx");
+  const preview = await openPreview("Quarterly review");
   await expect(
     within(preview).findByTestId("artifact-sidebar-body-office"),
   ).resolves.toBeInTheDocument();

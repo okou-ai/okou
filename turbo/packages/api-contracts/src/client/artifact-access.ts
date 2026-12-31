@@ -7,6 +7,18 @@ import type { ClientDescriptor } from "./types";
 export const artifactAccessContract: ClientDescriptor<
   typeof OriginalArtifactAccessContract
 > = {
+  rename: {
+    method: "PATCH",
+    path: "/api/artifacts/:artifactId/title",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      500: true,
+    },
+  },
   getEditableContent: {
     method: "GET",
     path: "/api/artifacts/:artifactId/editable-content",

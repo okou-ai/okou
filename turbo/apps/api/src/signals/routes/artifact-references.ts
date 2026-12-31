@@ -78,6 +78,7 @@ function okOrUnavailable<T>(body: T | null) {
 function byUrlPreviewResponse(args: {
   readonly url: string;
   readonly filename: string;
+  readonly title?: string;
   readonly contentType: string;
   readonly size?: number | null;
   readonly previewImageUrl?: string | null;
@@ -88,6 +89,7 @@ function byUrlPreviewResponse(args: {
     body: {
       url: args.url,
       filename: args.filename,
+      ...(args.title ? { title: args.title } : {}),
       contentType: args.contentType,
       ...(typeof args.size === "number" ? { size: args.size } : {}),
       preview: messageArtifactPreview(args),
@@ -177,7 +179,9 @@ const resolveFileReference$ = command(
           contentType: file.contentType,
           ...(sizeBytes !== null ? { sizeBytes } : {}),
           ...(previewImageUrl ? { previewImageUrl } : {}),
-          ...(activeArtifact ? { artifactId: activeArtifact.id } : {}),
+          ...(activeArtifact
+            ? { artifactId: activeArtifact.id, title: activeArtifact.title }
+            : {}),
           target: { kind: "file" as const, id },
         },
       };
@@ -297,6 +301,7 @@ const byUrl$ = command(async ({ get, set }, signal: AbortSignal) => {
       return byUrlPreviewResponse({
         url,
         filename: result.body.filename,
+        title: "title" in result.body ? result.body.title : undefined,
         contentType: result.body.contentType,
         previewImageUrl: result.body.previewImageUrl,
         artifactKind:
@@ -318,6 +323,7 @@ const byUrl$ = command(async ({ get, set }, signal: AbortSignal) => {
       return byUrlPreviewResponse({
         url,
         filename: site.filename,
+        title: site.title,
         contentType: "text/html",
         size: site.size,
         artifactKind: site.artifactKind,

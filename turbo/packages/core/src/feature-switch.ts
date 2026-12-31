@@ -164,6 +164,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Review a batch of files in Chat and save them to one Google Drive folder.",
     enabled: false,
   },
+  [FeatureSwitchKey.ArtifactRename]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Let owners rename an artifact without changing its file or URL.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
     maintainer: "bingjie@okou.ai",
     description:

@@ -1,3 +1,4 @@
+import { artifactTitles$ } from "../../signals/artifacts-page/owned-artifacts.ts";
 import {
   readDeviceReceipt,
   type DeviceReceipt,
@@ -205,7 +206,10 @@ import {
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
 import type enUSCommon from "../../i18n/locales/en-US/common.json";
-import { artifactFallbackSubtitle } from "./artifact-display.ts";
+import {
+  artifactDisplayTitle,
+  artifactFallbackSubtitle,
+} from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { MessageMediaPreview } from "./chat-body-cards.tsx";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
@@ -6810,7 +6814,10 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
     card.signals.previewSupported;
   const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
   const download = useAttachmentLink(previewSupported ? null : display);
-  const name = relatedArtifactDisplayName(card);
+  const name = artifactDisplayTitle(useGet(artifactTitles$), display, {
+    ...display,
+    filename: relatedArtifactDisplayName(card),
+  });
   const host = relatedArtifactHost(card.signals.url);
   const kind = artifactFallbackSubtitle(
     card.signals.kind,

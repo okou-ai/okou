@@ -1,3 +1,4 @@
+import { artifactTitles$ } from "../../signals/artifacts-page/owned-artifacts.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
 import type { ComponentProps, ReactElement } from "react";
 import { Check, Download, ExternalLink, Eye, Link2 } from "lucide-react";
@@ -48,6 +49,7 @@ import {
 } from "./artifact-actions.tsx";
 import {
   artifactCompactSubtitle,
+  artifactDisplayTitle,
   artifactFallbackSubtitle,
   type ArtifactSubtitleFormats,
 } from "./artifact-display.ts";
@@ -411,7 +413,7 @@ function ArtifactLinkHoverCardBody({
   const shareUrl = useLastResolved(signals.shareUrl$);
 
   const filename = item?.file.filename ?? display.filename;
-  const { title, subtitle } = hoverCardIdentity({
+  const { title: initial, subtitle } = hoverCardIdentity({
     kind: display.kind,
     item,
     filename,
@@ -419,6 +421,11 @@ function ArtifactLinkHoverCardBody({
     loading: itemLoadable.state === "loading",
     formats: { bytes: byteFormats, generatedTime: generatedTimeFormat },
   });
+  const title = artifactDisplayTitle(
+    useGet(artifactTitles$),
+    { ...display, filename: initial },
+    item?.file,
+  );
   const contentType = item?.file.contentType ?? display.contentType;
   const artifactKind = item?.file.artifactKind;
   const syncTarget = item

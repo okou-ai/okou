@@ -2106,6 +2106,7 @@ export async function downloadFalImage(
 }
 
 interface RecordGeneratedImageArgs {
+  readonly title?: string;
   readonly orgId: string;
   readonly userId: string;
   readonly runId: string | undefined;
@@ -2162,6 +2163,7 @@ const storeGeneratedImage$ = command(
         orgId: params.orgId,
         userId: params.userId,
         filename,
+        title: params.title,
         sourceUrl: url,
         model: params.generation.model,
         provider: params.generation.provider,

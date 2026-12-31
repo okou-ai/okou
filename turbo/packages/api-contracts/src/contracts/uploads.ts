@@ -1,3 +1,4 @@
+import { artifactTitleSchema } from "../validators/artifact-catalog";
 import { artifactUrlSchema } from "./artifact-references";
 import { presentationOutputSchema } from "./presentation-delivery";
 import {
@@ -92,6 +93,7 @@ const multipartAbortResponseSchema = object({
 const completeRequestSchema = object({
   id: uuid(),
   contentType: string().min(1).max(200).optional(),
+  title: artifactTitleSchema.optional(),
   /** Retained as an optional no-op for older CLI, iOS, and Android clients. */
   presentationOutput: presentationOutputSchema.optional(),
 });

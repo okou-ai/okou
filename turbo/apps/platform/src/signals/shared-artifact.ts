@@ -143,7 +143,7 @@ export const setupSharedArtifact$ = command(
     );
     set(
       updateDocumentTitle$,
-      artifact?.filename ??
+      artifact?.title ??
         i18n.t(($) => {
           return $.artifacts.title;
         }),

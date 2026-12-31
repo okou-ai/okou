@@ -1001,6 +1001,11 @@ export const clientContractImportManifest = [
     contracts: ["hostContract"],
     bindings: [
       {
+        name: "hostedSiteTitleSchema",
+        source: "validators/artifact-catalog",
+        imported: "artifactTitleSchema",
+      },
+      {
         name: "hostedSiteUrlSlugSchema",
         source: "validators/host",
         imported: "hostedSiteUrlSlugSchema",

@@ -14,7 +14,10 @@ import {
   type infer as zInfer,
 } from "zod";
 import { artifactShareEmailSchema } from "../validators/artifact-access";
-import { artifactIdPathParamsSchema } from "../validators/artifact-catalog";
+import {
+  artifactIdPathParamsSchema,
+  artifactTitleSchema,
+} from "../validators/artifact-catalog";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
@@ -154,6 +157,16 @@ export type EditableArtifactContent = zInfer<typeof editableContentSchema>;
  * `artifactId`, independent of file or hosted-site storage.
  */
 export const artifactAccessContract = c.router({
+  rename: {
+    method: "PATCH",
+    path: "/api/artifacts/:artifactId/title",
+    headers: authHeadersSchema,
+    pathParams: artifactIdPathParamsSchema,
+    body: object({ title: artifactTitleSchema }),
+    responses: { 200: object({ title: string() }), ...baseErrors },
+    summary:
+      "Rename an owned catalog entry without changing its content or URL",
+  },
   getEditableContent: {
     method: "GET",
     path: "/api/artifacts/:artifactId/editable-content",

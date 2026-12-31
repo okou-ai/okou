@@ -264,6 +264,9 @@ private fun MessageResult.detail(title: String, cover: MessageArtifactCover?): S
  * reads better.
  */
 internal fun ReplyArtifact.displayTitle(cover: MessageArtifactCover?): String {
+    cover?.title?.let {
+        return it
+    }
     val label = title.trim()
     val written = parseMessageArtifact(link)?.defaultTitle
     val bare =

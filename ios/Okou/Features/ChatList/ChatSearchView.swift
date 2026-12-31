@@ -338,7 +338,10 @@ private struct ChatSearchContent: View {
     case "hosted-site": "globe"
     case "presentation": "presentation"
     case "image", "avatar": "image"
-    default: ChatArtifact(source: .file(item.id), filename: item.title).symbol
+    default:
+      ChatArtifact(
+        source: .file(item.id), filename: item.sourceUrl.flatMap { URL(string: $0)?.lastPathComponent } ?? ""
+      ).symbol
     }
   }
 
@@ -356,17 +359,11 @@ private struct ChatSearchContent: View {
       if let url = page?.url { openURL(url) }
       return
     }
-    // A file keeps its format in its name, so the preview knows what it is; a site's name
-    // comes from its host and has none.
-    var name = item.title
-    let format = (parsed.filename as NSString).pathExtension
-    if item.kind != "hosted-site", !format.isEmpty, (name as NSString).pathExtension.isEmpty {
-      name += "." + format
-    }
     viewer.open(
       ChatArtifact(
-        source: parsed.source, filename: name, contentType: parsed.contentType,
-        artifactKind: item.kind == "presentation" ? "presentation-html" : nil))
+        source: parsed.source, filename: parsed.filename, contentType: parsed.contentType,
+        artifactKind: item.kind == "presentation" && parsed.kind == .html ? "presentation-html" : nil,
+        title: item.title))
   }
 
   /// The page's empty state where a scope has nothing to show yet.

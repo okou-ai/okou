@@ -2565,6 +2565,7 @@ data class ArtifactReference(
     val `sizeBytes`: Long? = null,
     val `previewImageUrl`: String? = null,
     val `artifactId`: String? = null,
+    val `title`: String? = null,
     val `target`: ArtifactReferenceTarget,
 )
 

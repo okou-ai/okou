@@ -800,6 +800,7 @@ object CompleteChatUploadRequestPresentationOutputSerializer :
 data class CompleteChatUploadRequest(
     val `id`: String,
     val `contentType`: String? = null,
+    val `title`: String? = null,
     val `presentationOutput`: CompleteChatUploadRequestPresentationOutput? = null,
 )
 

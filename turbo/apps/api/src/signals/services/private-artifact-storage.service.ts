@@ -453,6 +453,7 @@ export const completePrivateArtifact$ = command(
       readonly runId?: string;
       readonly chatThreadId?: string;
       readonly registerArtifact?: boolean;
+      readonly title?: string;
     },
     signal: AbortSignal,
   ) => {
@@ -494,6 +495,7 @@ export const completePrivateArtifact$ = command(
           orgId: updated.orgId,
           userId: updated.ownerUserId,
           filename: updated.filename ?? "file",
+          title: args.title,
           contentType: updated.contentType,
           sourceUrl: args.url,
           runId: args.runId,

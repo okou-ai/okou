@@ -39,6 +39,7 @@ data class MessageArtifactCover(
     val filename: String? = null,
     val contentType: String? = null,
     val sizeBytes: Long? = null,
+    val title: String? = null,
 )
 
 /**
@@ -390,6 +391,7 @@ internal constructor(
             MessageArtifactCover(
                 MessageCoverStatus.Missing,
                 filename = file?.name ?: info.item.title,
+                title = info.catalogTitle,
                 contentType = file?.type,
                 sizeBytes = file?.sizeBytes ?: info.resolvedAccess?.sizeBytes,
             )

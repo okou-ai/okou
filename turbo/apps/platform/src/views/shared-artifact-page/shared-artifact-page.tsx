@@ -1,3 +1,4 @@
+import { artifactTitles$ } from "../../signals/artifacts-page/owned-artifacts.ts";
 import {
   ArtifactBanner,
   ArtifactBannerActions,
@@ -48,7 +49,10 @@ import {
   artifactFallbackSubtitle,
   artifactSupportsFullscreen,
 } from "../okou-page/artifact-display.ts";
-import { copyAttachmentLinkToClipboard } from "../okou-page/attachment-url.ts";
+import {
+  messageArtifactKey,
+  copyAttachmentLinkToClipboard,
+} from "../okou-page/attachment-url.ts";
 
 function ArtifactViewerActions({
   artifact,
@@ -248,8 +252,12 @@ export function SharedArtifactPage({
   const exitLabel = t(($) => {
     return $.artifacts.actions.exitFullscreen;
   });
+  const titles = useGet(artifactTitles$);
   const title =
-    artifact?.filename ??
+    (artifact && !artifact.sharedThreadSnapshot
+      ? titles.get(messageArtifactKey(artifact.preview.url))?.title
+      : undefined) ??
+    artifact?.title ??
     t(($) => {
       return $.artifacts.title;
     });

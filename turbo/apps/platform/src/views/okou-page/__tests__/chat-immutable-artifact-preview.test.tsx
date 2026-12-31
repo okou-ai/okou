@@ -59,8 +59,6 @@ async function setupPublication(
       : source === "reference"
         ? artifactReferencePath(FILE_ID, FILENAME)
         : BODY_URL;
-  const messageFilename =
-    source === "authenticated" ? FILENAME : url.split("/").at(-1)!;
   const original = artifactFile(FILENAME, {
     id: FILE_ID,
     artifactId: ARTIFACT_ID,
@@ -121,12 +119,15 @@ async function setupPublication(
     return params.artifactId === ARTIFACT_ID
       ? respond(
           200,
-          fileArtifactDetail(summary, {
-            fileId: selectedFile.id,
-            filename: selectedFile.filename,
-            contentType: selectedFile.contentType,
-            url: selectedFile.url,
-          }),
+          fileArtifactDetail(
+            { ...summary, title: selectedFile.title ?? summary.title },
+            {
+              fileId: selectedFile.id,
+              filename: selectedFile.filename,
+              contentType: selectedFile.contentType,
+              url: selectedFile.url,
+            },
+          ),
         )
       : respond(404, {
           error: { code: "ARTIFACT_NOT_FOUND", message: "Artifact not found" },
@@ -185,9 +186,7 @@ async function setupPublication(
         click(await screen.findByText("Read the release plan"));
       } else {
         click(
-          await screen.findByLabelText(
-            `Open markdown preview for ${messageFilename}`,
-          ),
+          await screen.findByLabelText(`Open markdown preview for ${TITLE}`),
         );
       }
       const sidebar = await screen.findByTestId("artifact-sidebar");
@@ -220,7 +219,11 @@ async function setupPublication(
       oldBodyUnavailable = false;
     },
     renameMetadata: async () => {
-      selectedFile = { ...original, filename: RENAMED_FILENAME };
+      selectedFile = {
+        ...original,
+        filename: RENAMED_FILENAME,
+        title: "Reviewed release plan",
+      };
       await act(() => {
         context.mocks.ably.trigger("artifact:changed", {
           artifactId: ARTIFACT_ID,
@@ -337,9 +340,7 @@ test.each([
     if (entry === "catalog") {
       await openResourceArtifact(TITLE);
     } else {
-      click(
-        await screen.findByLabelText(`Open markdown preview for ${FILENAME}`),
-      );
+      click(await screen.findByLabelText(`Open markdown preview for ${TITLE}`));
     }
     const sidebar = await screen.findByTestId("artifact-sidebar");
     await expect(
@@ -378,7 +379,7 @@ test("closing an immutable preview before a failed grant still lets the next ope
       publicUrl: null,
     });
   });
-  click(await screen.findByLabelText("Open markdown preview for " + FILENAME));
+  click(await screen.findByLabelText("Open markdown preview for " + TITLE));
   await started.promise;
   try {
     await closePreview();
@@ -429,7 +430,7 @@ test("A new upload refreshes the chat list without rereading the open Markdown u
   await publication.renameMetadata();
   const sidebar = screen.getByTestId("artifact-sidebar");
   // The changed detail is the global notification's observable completion.
-  await within(sidebar).findByText(RENAMED_FILENAME);
+  await within(sidebar).findByText("Reviewed release plan");
   await expect(
     within(sidebar).findByText(PASSAGE),
   ).resolves.toBeInTheDocument();

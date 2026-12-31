@@ -1,3 +1,5 @@
+import { artifactTitles$ } from "../../signals/artifacts-page/owned-artifacts.ts";
+import { artifactDisplayTitle } from "./artifact-display.ts";
 import { ApprovalCard } from "./approval-card.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
@@ -43,6 +45,7 @@ type ChatImagePreviewLinkProps = {
   attachment: boolean;
   preview: (mode?: "sidebar") => unknown;
   alt: string;
+  filename: string;
   ariaLabel: string;
   load: ImageLoadSignals;
   onPreview: () => void;
@@ -77,6 +80,7 @@ function ChatImagePreviewLink({
   attachment,
   preview,
   alt,
+  filename,
   ariaLabel,
   load,
   onPreview,
@@ -119,7 +123,7 @@ function ChatImagePreviewLink({
         if (!showPlaceholder) {
           menu(event, {
             url,
-            filename: alt,
+            filename,
             image: true,
             preview,
             threadId,
@@ -319,6 +323,7 @@ export function MessageMediaPreview({
   kind,
   signals,
   filename,
+  title,
   attachment = false,
   onPreview,
 }: {
@@ -327,15 +332,23 @@ export function MessageMediaPreview({
   filename: string;
   threadId: string;
   preview?: (mode?: "sidebar") => unknown;
+  title?: string;
   attachment?: boolean;
   onPreview: () => void;
 }) {
   const { t } = useTranslation();
+  const titles = useGet(artifactTitles$);
+  const access = useLastResolved(signals.presignedToken$);
+  const name = artifactDisplayTitle(
+    titles,
+    { filename, kind, url: signals.url },
+    { artifactId: access?.artifactId, title: access?.title ?? title },
+  );
   const ariaLabel = t(
     ($) => {
       return $.chat.attachments.previewFile;
     },
-    { filename },
+    { filename: name },
   );
   if (kind === "image") {
     return (
@@ -343,7 +356,8 @@ export function MessageMediaPreview({
         preview={preview ?? onPreview}
         threadId={threadId}
         attachment={attachment}
-        alt={filename}
+        alt={name}
+        filename={filename}
         ariaLabel={ariaLabel}
         onPreview={onPreview}
         load={signals.previewImageLoad}
@@ -358,7 +372,7 @@ export function MessageMediaPreview({
       signals={signals}
       ariaLabel={ariaLabel}
       compact={attachment}
-      filename={filename}
+      filename={name}
       onPreview={onPreview}
     />
   );
@@ -388,6 +402,10 @@ function ArtifactCardView({
   };
   const menu = useDesktopFileMenu();
   const display = useLastResolved(signals.descriptor$) ?? signals;
+  const title = artifactDisplayTitle(useGet(artifactTitles$), display, {
+    ...display,
+    title: display.title ?? (display.kind === "html" ? label : undefined),
+  });
   const previewSupported =
     useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
   if (display.kind === "image" || display.kind === "video") {
@@ -398,6 +416,7 @@ function ArtifactCardView({
         kind={display.kind}
         signals={signals}
         filename={display.filename}
+        title={title}
         onPreview={openPreview}
       />
     );
@@ -418,8 +437,9 @@ function ArtifactCardView({
       <AttachmentPreview
         preview={signals}
         threadId={threadId}
+        title={title}
         attachment={{
-          filename: display.kind === "html" && label ? label : display.filename,
+          filename: display.filename,
           url: signals.url,
           contentType:
             display.contentType ?? contentTypeForBodyPreviewKind(display.kind),

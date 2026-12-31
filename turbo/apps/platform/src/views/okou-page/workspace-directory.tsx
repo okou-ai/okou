@@ -40,7 +40,7 @@ import {
 import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
+import { ArtifactActionDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
@@ -686,7 +686,7 @@ export function WorkspaceDirectory({
   return (
     <>
       <ArtifactRows key={session} />
-      <ArtifactDeleteDialog origin="workspace" />
+      <ArtifactActionDialog origin="workspace" />
     </>
   );
 }

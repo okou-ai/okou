@@ -128,7 +128,7 @@ private struct ArtifactPreviewContent: View {
 
   var body: some View {
     MessagePreviewSheet(
-      title: artifact.filename, dismiss: viewer.dismiss, imageNavigation: imageNavigation
+      title: artifact.displayName, dismiss: viewer.dismiss, imageNavigation: imageNavigation
     ) {
       VStack(spacing: 0) {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)
