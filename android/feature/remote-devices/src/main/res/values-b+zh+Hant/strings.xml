@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">遠端桌面</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="other">%1$d 部裝置</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="other">%1$d 項權限</item>
-    </plurals>
     <string name="computers_filter">篩選電腦</string>
     <string name="computers_scope_mine">我的電腦</string>
     <string name="computers_connect">連接</string>

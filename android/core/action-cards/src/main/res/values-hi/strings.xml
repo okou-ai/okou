@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">यह कार्रवाई इस चैट से संबंधित नहीं है या अब मान्य नहीं है।</string>
     <string name="chat_remote_authorization_unavailable">यह रिमोट ऐक्सेस लिंक अब मान्य नहीं है। Okou से रिमोट डिवाइस का ऐक्सेस माँगने के लिए कहें।</string>
     <string name="conversation_action_checking">अनुरोध की जाँच हो रही है…</string>
-    <string name="conversation_action_access_followup_failed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश नहीं भेजा जा सका।</string>
     <string name="conversation_action_cancelled">अनुरोध रद्द किया गया</string>
     <string name="conversation_action_check_failed">इस अनुरोध की जाँच नहीं हो सकी।</string>
     <string name="conversation_action_continue">जारी रखें</string>

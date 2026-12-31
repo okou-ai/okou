@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">這個操作不屬於當前對話，或者已經失效。</string>
     <string name="chat_remote_authorization_unavailable">此遠端存取連結已失效。請讓 Okou 重新申請遠端裝置存取權。</string>
     <string name="conversation_action_checking">正在檢查請求…</string>
-    <string name="conversation_action_access_followup_failed">已授權存取。無法傳送後續訊息。</string>
     <string name="conversation_action_cancelled">已取消請求</string>
     <string name="conversation_action_check_failed">無法檢查此請求。</string>
     <string name="conversation_action_continue">繼續</string>

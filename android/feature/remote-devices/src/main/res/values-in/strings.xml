@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">Desktop jarak jauh</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="other">%1$d perangkat</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="other">%1$d izin</item>
-    </plurals>
     <string name="computers_filter">Filter komputer</string>
     <string name="computers_scope_mine">Komputer saya</string>
     <string name="computers_connect">Hubungkan</string>

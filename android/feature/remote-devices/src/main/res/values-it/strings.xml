@@ -1,16 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">Desktop remoto</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d dispositivo</item>
-        <item quantity="many">%1$d dispositivi</item>
-        <item quantity="other">%1$d dispositivi</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d autorizzazione</item>
-        <item quantity="many">%1$d autorizzazioni</item>
-        <item quantity="other">%1$d autorizzazioni</item>
-    </plurals>
     <string name="computers_filter">Filtra computer</string>
     <string name="computers_scope_mine">I miei computer</string>
     <string name="computers_connect">Collega</string>

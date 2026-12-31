@@ -53,7 +53,6 @@
     <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_timezone">Time zone</string>
     <string name="access_duration_hour">1 hour</string>
-    <string name="access_allow">Allow</string>
     <string name="access_deny">Deny</string>
     <string name="okou_action_edit">Edit</string>
     <string name="okou_label_password">Password</string>

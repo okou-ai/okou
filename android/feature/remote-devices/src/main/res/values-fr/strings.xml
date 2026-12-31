@@ -1,16 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">Bureau à distance</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d appareil</item>
-        <item quantity="many">%1$d appareils</item>
-        <item quantity="other">%1$d appareils</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d autorisation</item>
-        <item quantity="many">%1$d autorisations</item>
-        <item quantity="other">%1$d autorisations</item>
-    </plurals>
     <string name="computers_filter">Filtrer les ordinateurs</string>
     <string name="computers_scope_mine">Mes ordinateurs</string>
     <string name="computers_connect">Connecter</string>

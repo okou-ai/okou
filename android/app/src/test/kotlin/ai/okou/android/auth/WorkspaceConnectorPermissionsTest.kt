@@ -35,6 +35,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val second = session.readyWorkspace()
             assertEquals("org-b", second.identity.workspaceId)
+            runStep { second.updates.foreground(true) }
             val nextEditor = second.openPermissions()
             val afterSwitch = api.firewallReads.size
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")

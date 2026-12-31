@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">원격 데스크톱</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="other">기기 %1$d대</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="other">권한 %1$d개</item>
-    </plurals>
     <string name="computers_filter">컴퓨터 필터</string>
     <string name="computers_scope_mine">내 컴퓨터</string>
     <string name="computers_connect">연결</string>

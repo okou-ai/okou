@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
     <string name="chat_remote_authorization_unavailable">このリモートアクセスリンクは無効になりました。リモートデバイスへのアクセスを申請するよう Okou に依頼してください。</string>
     <string name="conversation_action_checking">リクエストを確認中…</string>
-    <string name="conversation_action_access_followup_failed">アクセスを許可しました。フォローアップを送信できませんでした。</string>
     <string name="conversation_action_cancelled">リクエストをキャンセルしました</string>
     <string name="conversation_action_check_failed">リクエストを確認できませんでした。</string>
     <string name="conversation_action_continue">続行</string>

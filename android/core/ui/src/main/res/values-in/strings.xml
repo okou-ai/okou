@@ -51,7 +51,6 @@
     <string name="settings_account_reconnect">Perlu dihubungkan kembali</string>
     <string name="settings_timezone">Zona waktu</string>
     <string name="access_duration_hour">1 jam</string>
-    <string name="access_allow">Izinkan</string>
     <string name="access_deny">Tolak</string>
     <string name="okou_action_edit">Edit</string>
     <string name="okou_label_password">Kata sandi</string>

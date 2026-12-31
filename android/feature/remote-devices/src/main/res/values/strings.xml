@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">Remote desktop</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d device</item>
-        <item quantity="other">%1$d devices</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d permission</item>
-        <item quantity="other">%1$d permissions</item>
-    </plurals>
     <string name="computers_software_version" translatable="false">%1$s %2$s</string>
     <string name="computers_version_upgrade" translatable="false">v%1$s → v%2$s</string>
     <string name="computers_filter">Filter computers</string>

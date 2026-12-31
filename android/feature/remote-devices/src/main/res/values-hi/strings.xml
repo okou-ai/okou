@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_remote_service_desktop">रिमोट डेस्कटॉप</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d डिवाइस</item>
-        <item quantity="other">%1$d डिवाइस</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d अनुमति</item>
-        <item quantity="other">%1$d अनुमतियाँ</item>
-    </plurals>
     <string name="computers_filter">कंप्यूटर फ़िल्टर करें</string>
     <string name="computers_scope_mine">मेरे कंप्यूटर</string>
     <string name="computers_connect">कनेक्ट करें</string>

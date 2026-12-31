@@ -59,10 +59,7 @@ final class AnswerPrivacyTests: XCTestCase {
       "\(http.baseURL.absoluteString)/elicitation/\(service.id)?payload=\(payload)&threadId=\(storeThreadID)"
     let form = try XCTUnwrap(
       ChatElicitation(value: url, webURL: http.baseURL, threadID: storeThreadID))
-    let client = APIClient(
-      baseURL: http.baseURL, clientVersion: http.clientVersion, session: http.session,
-      member: http.client.member, reverify: { service.log.withLock { $0.verified += 1 } },
-      bearerToken: { "local-test-session" })
+    let client = http.client
     let sync = ChatSync(client: client)
     let owner = ApprovalCardRegistry(
       thread: ChatThread(

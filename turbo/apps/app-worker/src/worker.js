@@ -1234,9 +1234,11 @@ function ordinaryChatForm(url) {
       typeof form.message === "string" &&
       form.message.trim().length > 0 &&
       form.requestedSchema?.type === "object" &&
-      Object.keys(form).every((key) =>
-        ["v", "title", "source", "message", "requestedSchema"].includes(key),
-      ) &&
+      Object.keys(form).every((key) => {
+        return ["v", "title", "source", "message", "requestedSchema"].includes(
+          key,
+        );
+      }) &&
       !Array.isArray(fields) &&
       fields &&
       typeof fields === "object" &&
