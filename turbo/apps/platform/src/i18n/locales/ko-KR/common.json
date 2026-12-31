@@ -1647,7 +1647,7 @@
       },
       "capabilities": "Okou로 할 수 있는 일",
       "create": {
-        "challengeTemplates": "공모전 템플릿",
+        "campaign": "캠페인",
         "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
         "documentFormats": "문서 · PDF · 스프레드시트",
         "title": "만들기"

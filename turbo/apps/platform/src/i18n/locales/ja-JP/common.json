@@ -1647,7 +1647,7 @@
       },
       "capabilities": "Okou でできること",
       "create": {
-        "challengeTemplates": "コンテスト用テンプレート",
+        "campaign": "キャンペーン",
         "description": "アイデアを形にして、そのまま共有できます。",
         "documentFormats": "文書 · PDF · スプレッドシート",
         "title": "作成"
