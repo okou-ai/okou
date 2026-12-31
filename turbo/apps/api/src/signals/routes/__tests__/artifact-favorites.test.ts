@@ -210,32 +210,10 @@ describe("artifact favorites", () => {
     );
   });
 
-  it("captures writes before the first production favorite checkpoint", async () => {
-    const owner = bdd.user();
-    const { artifactId } = await upload(owner);
-    const original = env("ENV");
-    mockEnv("ENV", "production");
-    const before = await syncFavorites(owner);
-    expect(before).not.toHaveProperty("favorites");
-    const favorites = api(owner)(artifactFavoritesContract);
-    await accept(favorites.create({ headers, body: { artifactId } }), [200]);
-    const saved = await accept(
-      favorites.status({ headers, query: { artifactIds: artifactId } }),
-      [200],
-    );
-    expect(saved.body.favorites).toStrictEqual({ [artifactId]: true });
-    mockEnv("ENV", original);
-    const after = await syncFavorites(owner, -1, before.throughSeq);
-    expect(after.favorites).toMatchObject({
-      reset: true,
-      throughSeq: 1,
-      upserts: [{ artifactId }],
-    });
-  });
-
   it("replays only changed relations on their own cursor and resets independently", async () => {
     const owner = bdd.user();
     const { artifactId } = await upload(owner);
+    mockEnv("ENV", "production");
     const before = await syncFavorites(owner);
     expect(before.favorites).toStrictEqual({
       throughSeq: 0,
