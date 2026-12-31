@@ -38,6 +38,7 @@ async function checkActivation(bundle, waitingFor) {
     await check("activation", reopen);
     await check("restart", reopen);
     await check("switch", reopen);
+    await check("fullscreen", reopen);
     await check("dock-quit", ["ready"]);
     await check("host-stop", ["ready"]);
     await check("auth", ["ready", "auth-failed"]);
@@ -64,6 +65,21 @@ async function checkActivation(bundle, waitingFor) {
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
+}
+
+async function closeFullScreen(win, reopen) {
+  const entered = once(win, "enter-full-screen");
+  win.setFullScreen(true);
+  await entered;
+
+  const closing = once(win, "close");
+  const left = once(win, "leave-full-screen");
+  win.close();
+  await closing;
+  // macOS still reports a visible window during the exit animation.
+  if (reopen) app.emit("activate", {}, true);
+  await left;
+  assert.equal(win.isFullScreen(), false);
 }
 
 async function checkRefresh(win, setResponse) {
@@ -162,14 +178,29 @@ async function checkReload(win, setStatus, sendThread) {
   };
   const verify = () =>
     contents.executeJavaScript('window.okouDesktop.verify("user","org")');
+  const item = (id) => Menu.getApplicationMenu().getMenuItemById(id);
   const original = win.getWindowButtonPosition();
-  const moved = once(contents.ipc, "chat:workspace-titlebar");
-  await contents.executeJavaScript(
-    "window.okouDesktop.setWorkspaceTitlebar(true)",
-  );
-  await moved;
-  assert.deepEqual(win.getWindowButtonPosition(), { x: 18, y: 17 });
+  const radius = parseInt(process.getSystemVersion(), 10) >= 26 ? 7 : 6;
+  assert.deepEqual(original, { x: 18, y: 24 - radius });
+
+  // A non-default zoom makes even a transient reset to startup geometry visible.
+  item("zoomIn").click({}, win, contents);
+  const zoomed = win.getWindowButtonPosition();
+  assert.ok(contents.zoomFactor > 1);
+  assert.equal(zoomed.y + radius, Math.round(24 * contents.zoomFactor));
   setStatus(200);
+  const started = once(contents, "did-start-navigation");
+  const loaded = once(contents, "did-finish-load");
+  item("refresh").click();
+  await started;
+  assert.deepEqual(win.getWindowButtonPosition(), zoomed);
+  await loaded;
+  assert.deepEqual(win.getWindowButtonPosition(), zoomed);
+  assert.ok(await verify());
+  assert.deepEqual(win.getWindowButtonPosition(), zoomed);
+  item("zoomOut").click({}, win, contents);
+  assert.deepEqual(win.getWindowButtonPosition(), original);
+
   win.close();
   await reload();
   assert.deepEqual(win.getWindowButtonPosition(), original);
@@ -377,7 +408,13 @@ function runChat(scenario) {
         });
       }
       await contents.executeJavaScript("window.draft = 'unsent'");
-      win.close();
+      if (scenario === "fullscreen") {
+        await closeFullScreen(win, true);
+        assert.ok(win.isVisible());
+        await closeFullScreen(win, false);
+      } else {
+        win.close();
+      }
       assert.equal(win.isVisible(), false);
       app.emit("activate", {}, false);
       assert.ok(win.isVisible());

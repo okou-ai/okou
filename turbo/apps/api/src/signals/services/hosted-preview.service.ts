@@ -10,9 +10,9 @@ import {
 
 import {
   deleteS3Objects,
-  downloadS3BufferWithMaxBytes,
+  downloadS3BufferWithMaxBytes$,
   generatePresignedPutUrl,
-  putImmutableS3Object,
+  putImmutableS3Object$,
   isS3NotFoundError,
   S3ObjectSizeLimitError,
 } from "../external/s3";
@@ -228,13 +228,10 @@ export const completeHostedPreview$ = command(
     const key = uploadKey(args.deploymentId, args.preview);
     // Storage/provider failures remain errors; upload integrity failures are 400s.
     const downloaded = await settle(
-      get(
-        downloadS3BufferWithMaxBytes(
-          bucket,
-          key,
-          MAX_HOSTED_PREVIEW_BYTES,
-          signal,
-        ),
+      set(
+        downloadS3BufferWithMaxBytes$,
+        { bucket, key, maxBytes: MAX_HOSTED_PREVIEW_BYTES },
+        signal,
       ),
       signal,
     );
@@ -281,14 +278,16 @@ export const completeHostedPreview$ = command(
     // finish before the cover can become visible.
     const [url] = await joinAll([
       set(allocatePrivateArtifactUrl$, { id, filename }, signal),
-      get(
-        putImmutableS3Object(
+      set(
+        putImmutableS3Object$,
+        {
           bucket,
-          artifact.key,
-          bytes,
-          args.preview.contentType,
-          { signal, metadata: artifact.metadata },
-        ),
+          key: artifact.key,
+          body: bytes,
+          contentType: args.preview.contentType,
+          metadata: artifact.metadata,
+        },
+        signal,
       ),
     ]);
     signal.throwIfAborted();

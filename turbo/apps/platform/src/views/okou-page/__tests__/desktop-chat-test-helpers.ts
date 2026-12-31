@@ -20,7 +20,6 @@ export function desktop(
       return Promise.resolve(true);
     }),
     failed: vi.fn<() => void>(),
-    setWorkspaceTitlebar: vi.fn<(enabled: boolean) => void>(),
     manageAccount: vi.fn<NonNullable<Window["okouDesktop"]>["manageAccount"]>(),
     onWindowVisibilityChange: (listener) => {
       visibility.add(listener);

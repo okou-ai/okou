@@ -8,6 +8,10 @@
 import { command, state } from "ccstate";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/client/push-subscriptions";
 import { apiClient$, type ApiClientFactory } from "../signals/api-client.ts";
+import {
+  authenticatedSessionGuard$,
+  authenticatedSessionKey$,
+} from "../signals/auth.ts";
 import { accept } from "./accept.ts";
 import { bestEffort } from "../signals/utils.ts";
 import { resolvePlatformRuntimeConfig } from "./platform-host.ts";
@@ -45,10 +49,8 @@ export const registerServiceWorker$ = command(
  * Ensure the user has an active push subscription.
  *
  * If permission is "default", requests it. If granted, subscribes and
- * sends the subscription to the backend. Silently no-ops on denial or
- * when push is unsupported. Callers are responsible for detaching the
- * returned promise (e.g. `detach(ensurePushSubscription(pageSignal),
- * Reason.DomCallback)` from a DOM handler).
+ * registers the subscription for the session that started the send.
+ * Callers detach this work so the permission prompt cannot block chat.
  */
 export const ensurePushSubscription$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -56,48 +58,53 @@ export const ensurePushSubscription$ = command(
       return;
     }
     const registration = get(swRegistration$);
-    if (!registration) {
+    if (!registration || !get(authenticatedSessionKey$)) {
       return;
     }
-    set(subscribing$, true);
-    // TODO: The try-catch block here needs to be cleaned up.
-    // eslint-disable-next-line no-restricted-syntax
-    try {
-      const createClient = get(apiClient$);
-      await doSubscribe(registration, createClient, signal);
-      signal.throwIfAborted();
-    } finally {
-      set(subscribing$, false);
+    const vapidPublicKey = resolvePlatformRuntimeConfig().vapidPublicKey;
+    if (!vapidPublicKey) {
+      return;
     }
+    const createClient = get(apiClient$);
+    const sessionGuard = get(authenticatedSessionGuard$);
+    set(subscribing$, true);
+    await doSubscribe(
+      registration,
+      vapidPublicKey,
+      createClient,
+      sessionGuard,
+      signal,
+    ).finally(() => {
+      set(subscribing$, false);
+    });
+    signal.throwIfAborted();
   },
 );
 
 async function doSubscribe(
   registration: ServiceWorkerRegistration,
+  vapidPublicKey: string,
   createClient: ApiClientFactory,
+  sessionGuard: Promise<() => void>,
   signal: AbortSignal,
 ): Promise<void> {
-  const vapidPublicKey = resolvePlatformRuntimeConfig().vapidPublicKey;
-  if (!vapidPublicKey) {
+  // Pin the sender without delaying the permission prompt past the click.
+  const [assertCurrent, permission] = await Promise.all([
+    sessionGuard,
+    Notification.permission === "default"
+      ? Notification.requestPermission()
+      : Notification.permission,
+  ]);
+  signal.throwIfAborted();
+  if (permission !== "granted" || Notification.permission !== "granted") {
     return;
   }
-
-  // Only prompt if user hasn't decided yet
-  if (Notification.permission === "default") {
-    const result = await Notification.requestPermission();
-    signal.throwIfAborted();
-    if (result !== "granted") {
-      return;
-    }
-  }
-
-  if (Notification.permission !== "granted") {
-    return;
-  }
+  assertCurrent();
 
   // Check if already subscribed
   const existingSub = await registration.pushManager.getSubscription();
   signal.throwIfAborted();
+  assertCurrent();
   const subscription =
     existingSub ??
     (await registration.pushManager.subscribe({
@@ -107,7 +114,11 @@ async function doSubscribe(
     }));
   signal.throwIfAborted();
 
-  const client = createClient(pushSubscriptionsContract);
+  const client = createClient(pushSubscriptionsContract, {
+    getTokenGuard: () => {
+      return assertCurrent;
+    },
+  });
   await accept(
     client.register({
       body: {
@@ -121,7 +132,8 @@ async function doSubscribe(
     }),
     [201],
     signal,
-    { showErrorToast: false },
+    // A 401 for the original, still active session must remain observable.
+    { showErrorToast: false, onUnauthorized: assertCurrent },
   );
 }
 

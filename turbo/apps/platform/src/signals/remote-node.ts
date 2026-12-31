@@ -1,12 +1,9 @@
 import { canOpenViewer, thisMac$ } from "./desktop-computer.ts";
 
-import {
-  panelCollapsed$,
-  panelParams,
-  panelSession$,
-} from "./chat-page/panel-location.ts";
+import { panelCollapsed$, panelParams } from "./chat-page/panel-location.ts";
 import { isNodeTool, type NodeTool } from "./panel-routes.ts";
 import {
+  panelRouter,
   panelSearchParams$,
   updatePanelSearchParams$,
   updateSearchParams$,
@@ -290,7 +287,7 @@ const select$ = command(({ get, set }, next: NodeTool, selection?: string) => {
 });
 const mount$ = onRef(
   command(async ({ get, set }, _el: HTMLDivElement, signal: AbortSignal) => {
-    const owner = get(panelSession$)?.signal;
+    const owner = set(panelRouter.readSignal$);
     if (!owner || owner.aborted) {
       return;
     }

@@ -53,14 +53,21 @@ const preferences = {
   webviewTag: false,
   devTools: false,
 };
-// Keep the safe area stable when the workspace sheet takes over the title bar.
+// The 48 CSS px toolbar zooms with the page. The native controls stay
+// 14 pt on macOS Tahoe and later, 12 pt on earlier releases.
+const buttonSize = parseInt(process.getSystemVersion(), 10) >= 26 ? 14 : 12;
+function windowButtonPosition(zoom) {
+  return {
+    x: Math.round(18 * Math.max(1, zoom)),
+    y: Math.max(0, Math.round((48 * zoom - buttonSize) / 2)),
+  };
+}
 const chatTitleBar = {
   titleBarStyle: "hidden",
-  titleBarOverlay: { height: 46 },
-  trafficLightPosition: { x: 10, y: 19 },
+  // Let Electron derive the safe area from the native button margins.
+  titleBarOverlay: true,
+  trafficLightPosition: windowButtonPosition(1),
 };
-// Center the 14 pt buttons in the 48 pt workspace toolbar.
-const workspaceButtons = { x: 18, y: 17 };
 
 function installWindowState(win, trusted, origin, connector, ready) {
   const contents = win.webContents;
@@ -211,15 +218,11 @@ function openChat(config, reply, reportFailure) {
     destroy();
     reply(reason);
   }
-  let workspaceTitlebar = false;
-  function setWorkspaceTitlebar(enabled) {
-    if (enabled === workspaceTitlebar || win.isDestroyed()) return;
-    workspaceTitlebar = enabled;
-    win.setWindowButtonPosition(
-      enabled ? workspaceButtons : chatTitleBar.trafficLightPosition,
-    );
+  function syncWindowButtons() {
+    win.setWindowButtonPosition(windowButtonPosition(contents.zoomFactor));
   }
   let wantsWindow = false;
+  let hideAfterFullScreen = false;
   let wantsSettings = false;
   let pendingThread;
   let deferredFailure;
@@ -240,7 +243,6 @@ function openChat(config, reply, reportFailure) {
     config,
     () => {
       connector.reset();
-      setWorkspaceTitlebar(false);
       setVersion(null);
     },
     (reason, cause, resume) => {
@@ -276,6 +278,7 @@ function openChat(config, reply, reportFailure) {
   );
   const show = () => {
     if (!wantsWindow) return;
+    hideAfterFullScreen = false;
     if (deferredFailure) {
       const reason = deferredFailure;
       deferredFailure = undefined;
@@ -311,6 +314,15 @@ function openChat(config, reply, reportFailure) {
     wantsWindow = false;
     wantsSettings = false;
     pendingThread = undefined;
+    if (hideAfterFullScreen) return;
+    if (!win.isFullScreen()) return win.hide();
+    // Hiding a full-screen window directly leaves a black macOS Space.
+    hideAfterFullScreen = true;
+    win.setFullScreen(false);
+  });
+  win.on("leave-full-screen", () => {
+    if (!hideAfterFullScreen || exiting || win.isDestroyed()) return;
+    hideAfterFullScreen = false;
     win.hide();
   });
   let computer;
@@ -339,6 +351,7 @@ function openChat(config, reply, reportFailure) {
   const updateMenu = installApplicationMenu(win, origin, {
     ready: isReady,
     settings: settingsMenuItem(openSettings),
+    onZoom: syncWindowButtons,
     canRetry,
     retry,
     updates: () => reply('{"action":"updates"}'),
@@ -357,6 +370,8 @@ function openChat(config, reply, reportFailure) {
     sendComputer();
     setVersion(version);
     if (signInOrigin) {
+      // Chromium restores the origin's zoom before the first verified page.
+      if (contents.zoomFactor !== 1) syncWindowButtons();
       signInOrigin = null;
       contents.navigationHistory.clear();
       reply("ready");
@@ -373,10 +388,6 @@ function openChat(config, reply, reportFailure) {
   });
   ipcMain.on("chat:failed", (event, reason) => {
     if (!exiting) page.failed(event, reason);
-  });
-  ipcMain.on("chat:workspace-titlebar", (event, enabled) => {
-    if (isReady() && trusted(event) && typeof enabled === "boolean")
-      setWorkspaceTitlebar(enabled);
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
     if (!isReady() || !trusted(event)) return;
@@ -403,7 +414,7 @@ function openChat(config, reply, reportFailure) {
   navigate().catch((error) => {
     if (signInOrigin && error.code !== "ERR_ABORTED") finish("failed");
   });
-  return { receive, destroy };
+  return { receive, destroy, isHiding: () => hideAfterFullScreen };
 }
 
 async function smokeTest() {
@@ -501,6 +512,8 @@ async function startDesktop(connect) {
   app.on("activate", (_, hasVisibleWindows) => {
     if (
       !hasVisibleWindows ||
+      // A Dock click can arrive while the closing chat is still visible.
+      chat?.isHiding() ||
       BrowserWindow.getAllWindows().some((w) => w.isMinimized())
     )
       reopen();

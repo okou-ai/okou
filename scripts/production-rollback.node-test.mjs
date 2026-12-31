@@ -83,6 +83,11 @@ echo '{"assets":[{"name":"runner-v2.0.0-x86_64-linux"}]}'
   }
   reject(resolve(old), /API target predates/);
   reject(resolve(old, "app"), /App artifact predates/);
+  const artifactPolicy = join(cwd, ".github/rollback-floors/user-artifact-api");
+  reject(resolve(current), /Cannot read the UserArtifact API requirement/);
+  writeFileSync(artifactPolicy, floor + "\n");
+  git("add", artifactPolicy);
+  git("commit", "-qm", "require favorite event capture");
   reject(resolve(staleRunner), /Runner release .* predates/);
   assert.throws(() => readFileSync(output), { code: "ENOENT" });
   for (const target of [floor, current]) {
@@ -91,7 +96,18 @@ echo '{"assets":[{"name":"runner-v2.0.0-x86_64-linux"}]}'
     assert.ok(readFileSync(output, "utf8").includes("target_commit=" + target));
   }
 
+  // A newer API can still use the Runner released at the shared floor.
+  writeFileSync(artifactPolicy, current + "\n");
+  git("commit", "-qam", "require favorite replay");
+  reject(resolve(floor), /API target predates UserArtifact/);
+  const replay = resolve(current);
+  assert.equal(replay.status, 0, replay.stderr);
+  writeFileSync(artifactPolicy, "bad revision\n");
+  git("commit", "-qam", "invalid favorite requirement");
+  reject(resolve(current), /Invalid UserArtifact API requirement/);
+
   // A historical artifact cannot supply its own more permissive policy.
+  writeFileSync(artifactPolicy, current + "\n");
   writeFileSync(policy, "bad revision\n");
   git("commit", "-qam", "invalid current policy");
   reject(resolve(current), /Invalid production rollback floor/);

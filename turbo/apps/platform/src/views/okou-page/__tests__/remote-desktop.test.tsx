@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
@@ -1729,9 +1730,9 @@ function mockDevice(
   discovery?: Promise<void>,
 ) {
   const ids = second ? [connectionId, second] : [connectionId];
-  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+  mockDeviceDirectory(context, async () => {
     await discovery;
-    return respond(200, {
+    return {
       devices: ids.map((id) => {
         const displayName = id === connectionId ? "Build Mac" : "Desk";
         return {
@@ -1756,7 +1757,7 @@ function mockDevice(
           ],
         };
       }),
-    });
+    };
   });
 }
 
@@ -1789,8 +1790,8 @@ test("shared computers use personal recency, then numeric names, and promote a n
       ],
     };
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
@@ -2393,10 +2394,15 @@ test("Home discovers the first and last Agent sessions without listing all devic
   const { id, setActive } = agentComputers([liveAgent("one", "web")]);
   setActive([]);
   let directoryReads = 0;
+  let syncReads = 0;
   let computerChecks = 0;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     directoryReads++;
     return respond(200, { devices: [] });
+  });
+  mockDeviceDirectory(context, () => {
+    syncReads++;
+    return { devices: [] };
   });
   context.mocks.api(
     remoteDevicesContract.hasPersonalComputer,
@@ -2426,6 +2432,7 @@ test("Home discovers the first and last Agent sessions without listing all devic
     ).toBeTruthy();
   });
   const initialChecks = computerChecks;
+  expect(syncReads).toBe(1);
   setActive([id]);
   const row = await findFastControl("button", "one");
   setActive([]);
@@ -2434,6 +2441,7 @@ test("Home discovers the first and last Agent sessions without listing all devic
   });
   expect(computerChecks).toBe(initialChecks);
   expect(directoryReads).toBe(0);
+  expect(syncReads).toBe(1);
 });
 
 test("Agent switches between filtered live instances and retires only the device that lost its last session", async () => {

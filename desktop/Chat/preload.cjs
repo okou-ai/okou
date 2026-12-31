@@ -181,14 +181,19 @@ if (
 
   let menuCommand;
   let newProject = false;
+  let canCloseTab = false;
   let chatList = null;
   const menuState = () =>
-    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList, newProject);
+    ipcRenderer.send(
+      "chat:menu-state",
+      !!menuCommand,
+      chatList,
+      newProject,
+      canCloseTab,
+    );
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
-    setWorkspaceTitlebar: (enabled) =>
-      ipcRenderer.send("chat:workspace-titlebar", enabled),
     onWindowVisibilityChange: (listener) => {
       visibilityListeners.add(listener);
       listener(windowVisible);
@@ -207,6 +212,11 @@ if (
       },
       setChatList: (state) => {
         chatList = state;
+        menuState();
+      },
+      setCanCloseTab: (enabled) => {
+        if (canCloseTab === enabled) return;
+        canCloseTab = enabled;
         menuState();
       },
     },

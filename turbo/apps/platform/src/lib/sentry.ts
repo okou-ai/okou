@@ -87,6 +87,9 @@ function createPlatformSentryOptions(): BrowserOptions {
     // fix cannot be verified against the build that produced the events.
     release: __OKOU_APP_VERSION__,
 
+    // Facebook and Instagram inject scripts under this scheme in their in-app browsers.
+    denyUrls: [/^iabjs:\/\//iu],
+
     // Client-side equivalents of the Sentry project's Custom Inbound Filters
     // (Business-only on the server). Keep Firefox's `NetworkError ...` outside
     // this list so annotated `fetch_failure` diagnostics still report.
