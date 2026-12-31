@@ -72,7 +72,8 @@ const CLAUDE_CODE_TYPE = "claude-code-oauth-token";
 const ANTIGRAVITY_TYPE = "antigravity";
 const GROK_TYPE = "grok";
 // Grok can hold a private identity before it has a runnable model route.
-type StoredAccountType = PersonalSubscriptionProviderType | typeof GROK_TYPE;
+export type StoredAccountType =
+  PersonalSubscriptionProviderType | typeof GROK_TYPE;
 const CODEX_ACCOUNT_ID_SECRET = "CHATGPT_ACCOUNT_ID";
 const ACCOUNT_CONFLICT_MESSAGE =
   "The subscription account changed concurrently. Refresh and try again.";
@@ -1582,7 +1583,11 @@ function personalSubscriptionCiphertextsReadPlan(where: SQL | undefined) {
 /** One non-locking statement for the exact account and its whole ciphertext
  * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
 export function personalSubscriptionAccountCiphertextsReadPlan(
-  args: Omit<PersonalSubscriptionCredentialScope, "featureSwitchContext"> & {
+  args: Pick<
+    PersonalSubscriptionCredentialScope,
+    "orgId" | "userId" | "runId"
+  > & {
+    readonly type: StoredAccountType;
     readonly sourceId: string;
   },
 ) {
@@ -1627,7 +1632,7 @@ export function personalSubscriptionAccountCiphertextsFromRows(
 
 export class SubscriptionCredentialDecryptionError extends Error {
   constructor(
-    readonly providerType: PersonalSubscriptionProviderType,
+    readonly providerType: StoredAccountType,
     cause: unknown,
   ) {
     super("Failed to decrypt personal subscription credentials", { cause });

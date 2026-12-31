@@ -23,7 +23,7 @@ import { settleIncludingAbort } from "../utils";
 import { encryptStoredSecretValue } from "./crypto.utils";
 import {
   personalSubscriptionAccountAccessCondition,
-  type PersonalSubscriptionProviderType,
+  type StoredAccountType,
 } from "./model-provider-account.service";
 
 // Each HTTP request has its own store. A Google credential read or renewal can
@@ -48,7 +48,7 @@ export interface PersonalSubscriptionRefreshScope {
   readonly orgId: string;
   readonly userId: string;
   readonly accountId: string;
-  readonly type: PersonalSubscriptionProviderType;
+  readonly type: StoredAccountType;
   readonly runId?: string;
 }
 

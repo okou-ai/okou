@@ -1,66 +1,17 @@
-import { accept } from "@okouai/connectors/accept";
-import { boolean, number, object, string, url } from "zod";
-
+import {
+  exchangeGrokDeviceCode,
+  readGrokProfile,
+  requestGrokDeviceCode,
+} from "@okouai/connectors/auth-providers/model-providers/grok-oauth/oauth";
 import { deadlineAfter, now } from "../../lib/time";
-import { safeJsonParse } from "../utils";
+import { OAUTH_REFRESH_TIMEOUT_MS } from "./oauth-refresh-failure.service";
 
-const issuer = "https://auth.x.ai/oauth2";
-const seconds = number().int().positive();
-const verificationUrl = url({
-  protocol: /^https$/,
-  hostname: /(^|\.)x\.ai$/u,
-}).refine((value) => {
-  const parsed = new URL(value);
-  return !parsed.username && !parsed.password && !parsed.port;
-});
-
-const approval = object({
-  device_code: string().min(1),
-  user_code: string().min(1),
-  verification_uri: verificationUrl,
-  expires_in: seconds,
-  interval: seconds.default(5),
-});
-const token = object({
-  access_token: string().min(1),
-  refresh_token: string().min(1),
-  expires_in: seconds,
-  scope: string().optional(),
-});
-const profile = object({
-  sub: string().trim().min(1).max(255),
-  email: string().trim().min(1).max(320).nullish(),
-  email_verified: boolean().optional(),
-});
-const oauthFailure = object({ error: string() });
-
-function postForm(
-  path: "/device/code" | "/token",
-  fields: Record<string, string>,
-  signal: AbortSignal,
-) {
-  return fetch(issuer + path, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(fields),
-    redirect: "manual",
-    signal: AbortSignal.any([signal, deadlineAfter(15_000)]),
-  });
+function grokAuthSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, deadlineAfter(OAUTH_REFRESH_TIMEOUT_MS)]);
 }
 
-export async function requestGrokCode(clientId: string, signal: AbortSignal) {
-  const response = await accept(
-    postForm(
-      "/device/code",
-      {
-        client_id: clientId,
-        scope: "openid email offline_access grok-cli:access",
-      },
-      signal,
-    ),
-    [200],
-  );
-  return approval.parse(safeJsonParse(await response.text()));
+export function requestGrokCode(clientId: string, signal: AbortSignal) {
+  return requestGrokDeviceCode(clientId, grokAuthSignal(signal));
 }
 
 export async function pollGrokCode(
@@ -68,22 +19,21 @@ export async function pollGrokCode(
   deviceCode: string,
   signal: AbortSignal,
 ) {
-  const response = await accept(
-    postForm(
-      "/token",
-      {
-        client_id: clientId,
-        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-        device_code: deviceCode,
-      },
-      signal,
-    ),
-    [200, 400],
+  const result = await exchangeGrokDeviceCode(
+    clientId,
+    deviceCode,
+    grokAuthSignal(signal),
   );
-  const body = safeJsonParse(await response.text());
-  if (response.status === 400) {
-    const { error } = oauthFailure.parse(body);
+  if (!result.ok) {
+    const error = result.errorCode;
     switch (error) {
+      case "missing_cli_scope": {
+        return {
+          status: "error",
+          errorKey: "BAD_REQUEST",
+          message: "Grok CLI access was not granted",
+        } as const;
+      }
       case "authorization_pending":
       case "slow_down": {
         return { status: "pending", slowDown: error === "slow_down" } as const;
@@ -112,27 +62,12 @@ export async function pollGrokCode(
     }
   }
 
-  const grant = token.parse(body);
-  if (
-    grant.scope !== undefined &&
-    !grant.scope.split(" ").includes("grok-cli:access")
-  ) {
-    return {
-      status: "error",
-      errorKey: "BAD_REQUEST",
-      message: "Grok CLI access was not granted",
-    } as const;
-  }
+  const { grant } = result;
   const tokenExpiresAt = new Date(now() + grant.expires_in * 1000);
-  const identity = await accept(
-    fetch(issuer + "/userinfo", {
-      headers: { authorization: `Bearer ${grant.access_token}` },
-      redirect: "manual",
-      signal: AbortSignal.any([signal, deadlineAfter(15_000)]),
-    }),
-    [200],
+  const user = await readGrokProfile(
+    grant.access_token,
+    grokAuthSignal(signal),
   );
-  const user = profile.parse(safeJsonParse(await identity.text()));
   return {
     status: "approved",
     secretValues: {

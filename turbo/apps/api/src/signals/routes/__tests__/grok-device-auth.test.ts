@@ -237,6 +237,17 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
     [400],
   );
   expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
+  fixture.upstream.subject = "second ";
+  const padded = await fixture.start(second.id);
+  mockNow(now() + 2000);
+  await accept(
+    fixture.api.complete({
+      headers,
+      body: { sessionToken: padded.sessionToken },
+    }),
+    [503],
+  );
+  expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
   await fixture.connect("second", second.id);
   const publications = captureAblyPublications(context);
   await accept(
@@ -387,4 +398,72 @@ test("grok-device-auth-008 displays the verified subject instead of an unverifie
   expect((await fixture.list()).grokAccounts).toStrictEqual([
     { id: expect.any(String), isActive: true, label: "verified-subject" },
   ]);
+});
+
+test("grok-device-auth-009 isolates an existing grant by member and workspace", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("owner");
+  await fixture.toggle(false);
+  const original = await fixture.list();
+  const account = original.grokAccounts?.[0];
+  if (!account) {
+    throw new Error("Expected the connected Grok account");
+  }
+  const { api, member } = fixture;
+  const { clerk } = createRouteMocks(context);
+  for (const [userId, orgId] of [
+    [`user_${randomUUID()}`, member.orgId],
+    [member.userId, `org_${randomUUID()}`],
+  ] as const) {
+    clerk.session(userId, orgId);
+    await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+    await accept(
+      api.start({
+        headers,
+        body: {
+          scope: "personal",
+          mode: "reconnect",
+          modelProviderId: account.id,
+        },
+      }),
+      [404],
+    );
+    await accept(
+      api.activate({ headers, params: { id: account.id }, body: {} }),
+      [404],
+    );
+    await accept(
+      api.disconnect({ headers, params: { id: account.id } }),
+      [404],
+    );
+  }
+  clerk.session(member.userId, member.orgId);
+  await expect(fixture.list()).resolves.toStrictEqual(original);
+  expect(fixture.requests).toHaveLength(1);
+});
+
+test("grok-device-auth-010 distinguishes malformed scope from missing CLI access", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  for (const [scope, status] of [
+    ["openid\tgrok-cli:access", 503],
+    ["openid email", 400],
+  ] as const) {
+    server.use(
+      http.post(
+        issuer + "/token",
+        () => {
+          return HttpResponse.json({ ...tokens, scope });
+        },
+        { once: true },
+      ),
+    );
+    const { sessionToken, interval } = await fixture.start();
+    mockNow(now() + interval * 1000);
+    await accept(fixture.api.complete({ headers, body: { sessionToken } }), [
+      status,
+    ]);
+  }
+  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
 });
