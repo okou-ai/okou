@@ -6,6 +6,7 @@ import {
   userMessageInputDocumentSchema,
   artifactMentionSchema,
   projectMentionSchema,
+  localAgentMentionSchema,
   remoteDeviceMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
@@ -37,6 +38,7 @@ import { serializeChatThreadMention } from "./chat-thread-suggestion-domain.ts";
 import { generationTemplateKind } from "@okouai/core/generation-template-kind";
 
 export const ARTIFACT_MENTION_NODE_NAME = "artifactMention";
+export const LOCAL_AGENT_MENTION_NODE_NAME = "localAgentMention";
 export const DEVICE_MENTION_NODE_NAME = "deviceMention";
 export const PROJECT_MENTION_NODE_NAME = "projectMention";
 export const WORKSPACE_FILE_MENTION_NODE_NAME = "workspaceFileMention";
@@ -81,6 +83,9 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
   }
   if (part.type === "project") {
     return `project:${part.projectId}`;
+  }
+  if (part.type === "local_agent") {
+    return `local_agent:${part.connectionId}:${part.instanceId}`;
   }
   if (part.type === "remote_device") {
     return `remote_device:${part.deviceId}`;
@@ -246,91 +251,77 @@ function appendParagraphParts(
       appendTextPart(parts, "\n");
       continue;
     }
-    if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
-      const parsed = artifactMentionSchema.safeParse({
-        type: "artifact",
-        artifactId: node.attrs.artifactId,
-        titleSnapshot: node.attrs.title,
-      });
-      if (!parsed.success) {
-        return false;
-      }
-      parts.push(parsed.data);
-      continue;
+    const part = inlineReferencePart(node);
+    if (!part) {
+      return false;
     }
-    if (node.type.name === DEVICE_MENTION_NODE_NAME) {
-      const parsed = remoteDeviceMentionSchema.safeParse({
-        type: "remote_device",
-        deviceId: node.attrs.deviceId,
-        ...(node.attrs.chromeProfiles && {
-          chromeProfiles: node.attrs.chromeProfiles,
-        }),
-        nameSnapshot: node.attrs.nameSnapshot,
-      });
-      if (!parsed.success) {
-        return false;
-      }
-      parts.push(parsed.data);
-      continue;
-    }
-    if (node.type.name === PROJECT_MENTION_NODE_NAME) {
-      const parsed = projectMentionSchema.safeParse({
-        type: "project",
-        projectId: node.attrs.projectId,
-        nameSnapshot: node.attrs.name,
-      });
-      if (!parsed.success) {
-        return false;
-      }
-      parts.push(parsed.data);
-      continue;
-    }
-    if (node.type.name === WORKSPACE_FILE_MENTION_NODE_NAME) {
-      const parsed = workspaceFileMentionSchema.safeParse({
-        type: "workspace_file",
-        workspaceId: node.attrs.workspaceId,
-        path: node.attrs.path,
-        entryKind: node.attrs.entryKind,
-      });
-      if (!parsed.success) {
-        return false;
-      }
-      parts.push(parsed.data);
-      continue;
-    }
-    if (node.type.name === WORKSPACE_SKILL_MENTION_NODE_NAME) {
-      const parsed = workspaceSkillMentionSchema.safeParse({
-        type: "workspace_skill",
-        workspaceId: node.attrs.workspaceId,
-        name: node.attrs.name,
-        path: node.attrs.path,
-        scope: node.attrs.scope,
-      });
-      if (!parsed.success) {
-        return false;
-      }
-      parts.push(parsed.data);
-      continue;
-    }
-    if (node.type.name === CHAT_THREAD_MENTION_NODE_NAME) {
-      const part = chatThreadPart(node);
-      if (!part) {
-        return false;
-      }
-      parts.push(part);
-      continue;
-    }
-    if (node.type.name === INLINE_TEMPLATE_NODE_NAME) {
-      const part = inlineTemplatePart(node);
-      if (!part) {
-        return false;
-      }
-      parts.push(part);
-      continue;
-    }
-    return false;
+    parts.push(part);
   }
   return true;
+}
+
+function inlineReferencePart(node: ProseMirrorNode): UserMessagePart | null {
+  if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
+    const parsed = artifactMentionSchema.safeParse({
+      type: "artifact",
+      artifactId: node.attrs.artifactId,
+      titleSnapshot: node.attrs.title,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
+    const parsed = localAgentMentionSchema.safeParse({
+      type: "local_agent",
+      connectionId: node.attrs.connectionId,
+      instanceId: node.attrs.instanceId,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (node.type.name === DEVICE_MENTION_NODE_NAME) {
+    const parsed = remoteDeviceMentionSchema.safeParse({
+      type: "remote_device",
+      deviceId: node.attrs.deviceId,
+      ...(node.attrs.chromeProfiles && {
+        chromeProfiles: node.attrs.chromeProfiles,
+      }),
+      nameSnapshot: node.attrs.nameSnapshot,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (node.type.name === PROJECT_MENTION_NODE_NAME) {
+    const parsed = projectMentionSchema.safeParse({
+      type: "project",
+      projectId: node.attrs.projectId,
+      nameSnapshot: node.attrs.name,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (node.type.name === WORKSPACE_FILE_MENTION_NODE_NAME) {
+    const parsed = workspaceFileMentionSchema.safeParse({
+      type: "workspace_file",
+      workspaceId: node.attrs.workspaceId,
+      path: node.attrs.path,
+      entryKind: node.attrs.entryKind,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (node.type.name === WORKSPACE_SKILL_MENTION_NODE_NAME) {
+    const parsed = workspaceSkillMentionSchema.safeParse({
+      type: "workspace_skill",
+      workspaceId: node.attrs.workspaceId,
+      name: node.attrs.name,
+      path: node.attrs.path,
+      scope: node.attrs.scope,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (node.type.name === CHAT_THREAD_MENTION_NODE_NAME) {
+    return chatThreadPart(node);
+  }
+  if (node.type.name === INLINE_TEMPLATE_NODE_NAME) {
+    return inlineTemplatePart(node);
+  }
+  return null;
 }
 
 function appendFileParts(
@@ -548,6 +539,7 @@ function feedbackPart(node: ProseMirrorNode): UserMessagePart | null {
         part.type === "text" ||
         part.type === "chat_thread" ||
         part.type === "artifact" ||
+        part.type === "local_agent" ||
         part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "workspace_file" ||
@@ -946,6 +938,9 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
       if (part.type === "chat_thread") {
         return serializeChatThreadMention(part.threadId, part.titleSnapshot);
       }
+      if (part.type === "local_agent") {
+        return "@Agent";
+      }
       if (part.type === "remote_device") {
         return `@${part.nameSnapshot}`;
       }
@@ -990,6 +985,62 @@ function chatRunSourceTitle(
   })?.titleSnapshot;
 }
 
+function restoredInlineReference(
+  part: UserMessagePart,
+): JSONContent | undefined {
+  if (part.type === "chat_thread") {
+    return {
+      type: CHAT_THREAD_MENTION_NODE_NAME,
+      attrs: {
+        threadId: part.threadId,
+        title: part.titleSnapshot,
+      },
+    };
+  }
+  if (part.type === "artifact") {
+    return {
+      type: ARTIFACT_MENTION_NODE_NAME,
+      attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
+    };
+  }
+  if (part.type === "local_agent") {
+    return {
+      type: LOCAL_AGENT_MENTION_NODE_NAME,
+      attrs: { connectionId: part.connectionId, instanceId: part.instanceId },
+    };
+  }
+  if (part.type === "remote_device") {
+    return {
+      type: DEVICE_MENTION_NODE_NAME,
+      attrs: {
+        deviceId: part.deviceId,
+        nameSnapshot: part.nameSnapshot,
+        ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
+      },
+    };
+  }
+  if (part.type === "project") {
+    return {
+      type: PROJECT_MENTION_NODE_NAME,
+      attrs: { projectId: part.projectId, name: part.nameSnapshot },
+    };
+  }
+  if (part.type === "workspace_file" || part.type === "workspace_skill") {
+    const { type, ...attrs } = part;
+    return {
+      type:
+        type === "workspace_file"
+          ? WORKSPACE_FILE_MENTION_NODE_NAME
+          : WORKSPACE_SKILL_MENTION_NODE_NAME,
+      attrs,
+    };
+  }
+  if (part.type === "template") {
+    return templateNode(part);
+  }
+  return undefined;
+}
+
 function restoredContent(input: readonly UserMessagePart[]): JSONContent[] {
   // Remove retired templates before looking up the context adjacent to a quote.
   const parts = input.filter((part) => {
@@ -1032,47 +1083,6 @@ function restoredContent(input: readonly UserMessagePart[]): JSONContent[] {
           current.push({ type: "text", text: line });
         }
       }
-    } else if (part.type === "chat_thread") {
-      paragraph().push({
-        type: CHAT_THREAD_MENTION_NODE_NAME,
-        attrs: {
-          threadId: part.threadId,
-          title: part.titleSnapshot,
-        },
-      });
-    } else if (part.type === "artifact") {
-      paragraph().push({
-        type: ARTIFACT_MENTION_NODE_NAME,
-        attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
-      });
-    } else if (part.type === "remote_device") {
-      paragraph().push({
-        type: DEVICE_MENTION_NODE_NAME,
-        attrs: {
-          deviceId: part.deviceId,
-          nameSnapshot: part.nameSnapshot,
-          ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
-        },
-      });
-    } else if (part.type === "project") {
-      paragraph().push({
-        type: PROJECT_MENTION_NODE_NAME,
-        attrs: { projectId: part.projectId, name: part.nameSnapshot },
-      });
-    } else if (
-      part.type === "workspace_file" ||
-      part.type === "workspace_skill"
-    ) {
-      const { type, ...attrs } = part;
-      paragraph().push({
-        type:
-          type === "workspace_file"
-            ? WORKSPACE_FILE_MENTION_NODE_NAME
-            : WORKSPACE_SKILL_MENTION_NODE_NAME,
-        attrs,
-      });
-    } else if (part.type === "template") {
-      paragraph().push(templateNode(part));
     } else if (part.type === "feedback") {
       flushParagraph();
       feedbackId += 1;
@@ -1095,6 +1105,11 @@ function restoredContent(input: readonly UserMessagePart[]): JSONContent[] {
         },
         content: restoredContent(part.note),
       });
+    } else {
+      const reference = restoredInlineReference(part);
+      if (reference) {
+        paragraph().push(reference);
+      }
     }
   }
 
@@ -1169,6 +1184,8 @@ export function messageDocumentToPrompt(value: unknown): string | null {
       );
     } else if (part.type === "artifact") {
       inlineText += part.titleSnapshot;
+    } else if (part.type === "local_agent") {
+      inlineText += "@Agent";
     } else if (part.type === "remote_device") {
       inlineText += `@${part.nameSnapshot}`;
     } else if (part.type === "project") {
@@ -1203,6 +1220,9 @@ function nonTextInlinePartDisplay(
   }
   if (part.type === "artifact") {
     return part.titleSnapshot;
+  }
+  if (part.type === "local_agent") {
+    return "@Agent";
   }
   if (part.type === "project" || part.type === "remote_device") {
     return part.nameSnapshot;

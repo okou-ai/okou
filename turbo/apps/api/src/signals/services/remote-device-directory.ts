@@ -39,8 +39,6 @@ import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/comput
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
-  NODE_AGENT_CATALOG,
-  NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_AGENT_PTY_CAPABILITY,
   NODE_CHROME_CAPABILITY,
@@ -226,19 +224,13 @@ function sessionFeatures(
   };
 }
 
-function catalogFeatures(
-  capabilities: readonly string[],
-  agentGuard: SQL | undefined,
-  share: unknown,
-) {
-  return !share && !agentGuard && capabilities.includes(NODE_AGENT_CATALOG)
-    ? { supportsAgentCatalog: true }
-    : {};
-}
+// Installed clients use these booleans to offer an entry point. They
+// describe which requests may be attempted, never the host's installed tools.
 function terminalFeatures(
   capabilities: readonly string[],
   agentGuard: SQL | undefined,
   dialer = false,
+  personal = false,
 ) {
   return (!agentGuard ||
     (dialer && capabilities.includes(NODE_AGENT_PTY_CAPABILITY))) &&
@@ -246,9 +238,8 @@ function terminalFeatures(
     capabilities.includes(NODE_TERMINAL_CAPABILITY)
     ? {
         supportsTerminal: true,
-        ...(capabilities.includes(NODE_AGENT_CAPABILITY)
-          ? { supportsAgent: true }
-          : {}),
+        supportsAgent: true,
+        ...(personal && !agentGuard ? { supportsAgentCatalog: true } : {}),
       }
     : {};
 }
@@ -390,8 +381,7 @@ function directoryDevice(
       {
         ...connection,
         supportsRemoteDesktop,
-        ...terminalFeatures(row.capabilities, agentGuard, dialer),
-        ...catalogFeatures(row.capabilities, agentGuard, share),
+        ...terminalFeatures(row.capabilities, agentGuard, dialer, !share),
         ...(dialer
           ? {
               supportsBrowser:

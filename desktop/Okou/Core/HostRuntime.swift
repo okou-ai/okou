@@ -200,6 +200,7 @@ public actor HostRuntime {
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
       "supportedCapabilities": .strings(capabilities),
+      "hasLocalAgentSession": .bool(await node.hasLocalAgentSession),
       "permissions": permissions,
     ]
     if case .object(var transport) = irohTransport {
