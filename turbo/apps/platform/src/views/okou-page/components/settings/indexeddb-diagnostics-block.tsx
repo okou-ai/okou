@@ -260,7 +260,7 @@ function IndexedDbDiagnosticsContent({
           return (
             <div
               key={store.name}
-              className="flex items-center justify-between gap-4 border-t border-t-border py-2 first:border-t-0"
+              className="flex items-center justify-between gap-4 border-t border-t-divider py-2 first:border-t-0"
             >
               <dt className="min-w-0 font-mono break-all text-foreground">
                 {store.name}

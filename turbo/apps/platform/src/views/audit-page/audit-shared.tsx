@@ -38,7 +38,7 @@ import { auditActorText, auditOutcomeText } from "./audit-labels.ts";
 // plain header hover. The hairline takes its 1px whether or not it shows, so
 // opening a row never moves the rows around it.
 export const AUDIT_ROW_CLASS =
-  "rounded-surface-compact transition-colors not-first:before:mx-3 not-first:before:block not-first:before:border-t not-first:before:border-t-border data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
+  "rounded-surface-compact transition-colors not-first:before:mx-3 not-first:before:block not-first:before:border-t not-first:before:border-t-divider data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
 
 export const AUDIT_ROW_TRIGGER_CLASS =
   "group flex w-full items-center gap-3 rounded-surface-compact px-3 py-3 text-left outline-none transition-colors not-data-panel-open:hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
@@ -56,7 +56,7 @@ export function AuditRowsSkeleton({ label }: { readonly label: string }) {
           return (
             <div key={index}>
               {index > 0 ? (
-                <div className="mx-3 border-t border-border" />
+                <div className="mx-3 border-t border-t-divider" />
               ) : null}
               <div className="flex items-center gap-3 px-3 py-3">
                 <Skeleton className="size-8 shrink-0 rounded-lg" />

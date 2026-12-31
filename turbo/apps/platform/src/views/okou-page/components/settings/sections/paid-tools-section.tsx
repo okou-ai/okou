@@ -73,7 +73,7 @@ type ToolToggle = ReturnType<typeof useToolToggle>;
  * also moves anything wider than one mark onto its own line.
  */
 const ROW =
-  "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-t border-t-border py-3 @lg/tools:grid-cols-[minmax(0,1fr)_12rem_auto] @3xl/tools:min-h-11 @3xl/tools:grid-cols-[13.5rem_minmax(0,1fr)_12rem_auto] @3xl/tools:py-1";
+  "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-t border-t-divider py-3 @lg/tools:grid-cols-[minmax(0,1fr)_12rem_auto] @3xl/tools:min-h-11 @3xl/tools:grid-cols-[13.5rem_minmax(0,1fr)_12rem_auto] @3xl/tools:py-1";
 const ROW_NAME = "col-start-1 row-start-1 flex min-w-0 items-center gap-2.5";
 const ROW_DESCRIPTION =
   "col-start-1 row-start-2 mt-0.5 min-w-0 pl-7.5 text-[13px] @3xl/tools:col-start-2 @3xl/tools:row-start-1 @3xl/tools:mt-0 @3xl/tools:pl-0";

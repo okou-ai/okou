@@ -559,7 +559,7 @@ function SettingsSectionPicker({
   });
 
   return (
-    <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-gray-100 dark:bg-gray-0">
+    <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-b-gray-400 bg-background">
       <Select
         items={sectionItems}
         value={resolvedSection}
@@ -619,7 +619,7 @@ function SettingsDialogNavigation({
       />
       <nav
         data-slot="settings-navigation"
-        className="relative isolate hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-gray-100 dark:bg-gray-0 [anchor-scope:--settings-section]"
+        className="relative isolate hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-400 bg-background [anchor-scope:--settings-section]"
       >
         {/* One selection travels between the rows, as it does in Tabs. Without
             anchor positioning the current row keeps its own fill. */}
@@ -767,32 +767,28 @@ function SettingsDialog({
           />
 
           <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
-            <header className="shrink-0 px-4 sm:px-10 pt-6 sm:pt-8 pb-1">
-              {/* On a phone the section picker above already names the page. */}
-              <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
-                {meta.title}
-              </h2>
-              <p className="max-w-3xl sm:mt-1 text-sm text-muted-foreground">
-                {meta.description}
-                {resolvedSection === "tools" && (
-                  <>
-                    {" "}
-                    <ToolUsageLink />
-                  </>
-                )}
-              </p>
-            </header>
-            {/* A new section starts at its own top and arrives with one short
-                entrance. The header stays, so only the page content moves. */}
+            {/* The title leaves with the content, since the navigation already
+                marks the open page. The right gutter clears the close button.
+                A new section starts at its own top with one short entrance. */}
             <div
               key={resolvedSection}
-              className={cn(
-                "motion-safe:animate-template-page-in flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-10 [scrollbar-gutter:stable]",
-                (resolvedSection === "invoices" ||
-                  resolvedSection === "people") &&
-                  "flex min-h-0 flex-col overflow-hidden",
-              )}
+              className="motion-safe:animate-template-page-in flex-1 overflow-y-auto scroll-pt-6 px-4 pt-6 pb-10 [scrollbar-gutter:stable] sm:scroll-pt-8 sm:px-12 sm:pt-8"
             >
+              <header className="pb-5 sm:pb-7">
+                {/* On a phone the section picker above already names the page. */}
+                <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
+                  {meta.title}
+                </h2>
+                <p className="max-w-3xl sm:mt-1 text-sm text-muted-foreground">
+                  {meta.description}
+                  {resolvedSection === "tools" && (
+                    <>
+                      {" "}
+                      <ToolUsageLink />
+                    </>
+                  )}
+                </p>
+              </header>
               <SectionComponent />
             </div>
           </div>

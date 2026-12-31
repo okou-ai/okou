@@ -3,9 +3,10 @@ import type { ComponentPropsWithRef, ComponentType, ReactNode } from "react";
 
 /**
  * The hairline between two rows of one group, inset to the text column. It sits
- * one step lighter than the outline of the surface around it.
+ * two steps lighter than the outline of the surface around it, so it is only just there.
  */
-export const SETTINGS_ROW_DIVIDER = "border-t border-t-border first:border-t-0";
+export const SETTINGS_ROW_DIVIDER =
+  "border-t border-t-divider first:border-t-0";
 
 /**
  * One group on a Settings page: a heading on the page, and one surface that

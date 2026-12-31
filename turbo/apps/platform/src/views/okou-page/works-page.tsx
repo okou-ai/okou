@@ -202,7 +202,7 @@ function PermissionWarning({
   }
 
   return (
-    <div className="mx-5 flex items-start gap-3 border-t border-border py-3">
+    <div className="mx-5 flex items-start gap-3 border-t border-t-divider py-3">
       <AlertTriangle
         size={16}
         className="mx-0.5 my-0.5 shrink-0 text-amber-500"
@@ -420,7 +420,7 @@ function DiscordDmSelection({
     };
   });
   return (
-    <div className="mx-5 flex flex-col gap-2 border-t border-border pb-4 pt-3">
+    <div className="mx-5 flex flex-col gap-2 border-t border-t-divider pb-4 pt-3">
       <label
         htmlFor="discord-workspace"
         className="text-[13px] text-muted-foreground"

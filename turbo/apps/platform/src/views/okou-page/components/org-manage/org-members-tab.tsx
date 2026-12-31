@@ -425,8 +425,8 @@ export function OrgMembersTab() {
     membershipRequests.length === 0;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-      <div className="flex shrink-0 items-center gap-3">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex items-center gap-3">
         <div className="relative min-w-0 flex-1">
           <Search
             size={15}
@@ -468,7 +468,6 @@ export function OrgMembersTab() {
             return $.settings.dialog.sections.people.title;
           })}
           aria-busy={isLoading}
-          containerClassName="min-h-0"
         >
           <MembersTableHeader
             hasRequests={membershipRequests.length > 0}

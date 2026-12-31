@@ -467,7 +467,7 @@ const ACCOUNT_GRID =
   "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @2xl:grid-cols-[minmax(0,1fr)_4.5rem_11rem_7.5rem_2rem]";
 const PERSONAL_ACCOUNT_ROW_CLASS = cn(
   ACCOUNT_GRID,
-  "relative py-3 before:pointer-events-none before:absolute before:top-0 before:right-0 before:left-8 before:border-t before:border-t-border",
+  "relative py-3 before:pointer-events-none before:absolute before:top-0 before:right-0 before:left-8 before:border-t before:border-t-divider",
 );
 const ACCOUNT_IDENTITY_CLASS = "flex min-h-10 min-w-0 items-center gap-3";
 const ACCOUNT_DETAILS_CLASS =
@@ -740,7 +740,7 @@ function AccountUsageDetails({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="space-y-1 border-t border-border pt-2 empty:hidden">
+    <div className="space-y-1 border-t border-t-divider pt-2 empty:hidden">
       {account.globalResetAt && (
         <p className="text-xs text-muted-foreground">
           {t(($) => {

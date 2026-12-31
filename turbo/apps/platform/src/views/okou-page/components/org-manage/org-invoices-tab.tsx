@@ -167,24 +167,21 @@ export function OrgInvoicesTab() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <RecordTable
-        label={t(($) => {
-          return $.settings.dialog.sections.invoices.title;
-        })}
-        recordLabel={t(($) => {
-          return $.billing.invoices.invoice;
-        })}
-        loading={loading}
-        loadingLabel={t(($) => {
-          return $.billing.invoices.loading;
-        })}
-        containerClassName="min-h-0"
-      >
-        {invoices.map((invoice) => {
-          return <InvoiceRow key={invoice.id} invoice={invoice} />;
-        })}
-      </RecordTable>
-    </div>
+    <RecordTable
+      label={t(($) => {
+        return $.settings.dialog.sections.invoices.title;
+      })}
+      recordLabel={t(($) => {
+        return $.billing.invoices.invoice;
+      })}
+      loading={loading}
+      loadingLabel={t(($) => {
+        return $.billing.invoices.loading;
+      })}
+    >
+      {invoices.map((invoice) => {
+        return <InvoiceRow key={invoice.id} invoice={invoice} />;
+      })}
+    </RecordTable>
   );
 }

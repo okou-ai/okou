@@ -62,7 +62,7 @@ export function AuditResourceView({
                     return (
                       <div
                         key={width}
-                        className="flex items-center gap-3 mx-3 border-t border-border py-3"
+                        className="flex items-center gap-3 mx-3 border-t border-t-divider py-3"
                       >
                         <div className="size-8 rounded-lg bg-muted-foreground/20" />
                         <div

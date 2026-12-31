@@ -283,7 +283,7 @@ function SubscriptionTokenUsageSkeleton() {
         </div>
       </div>
       <Skeleton className="h-52 w-full" />
-      <div className="flex flex-wrap gap-3 border-t border-t-border pt-4">
+      <div className="flex flex-wrap gap-3 border-t border-t-divider pt-4">
         <Skeleton className="h-4 w-28 rounded" />
         <Skeleton className="h-4 w-32 rounded" />
         <Skeleton className="h-4 w-24 rounded" />
@@ -592,7 +592,7 @@ function SubscriptionTokenModelList({
   const { t } = useTranslation();
   return (
     <ul
-      className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-t-border pt-4 sm:grid-cols-2"
+      className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-t-divider pt-4 sm:grid-cols-2"
       data-testid="subscription-token-model-list"
     >
       {series.map(({ model, color }) => {
