@@ -36,6 +36,7 @@ import {
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   activatePanelTab$,
+  activePanelTabId$,
   closePanelTab$,
   hiddenPanelCount$,
   panelTabs$,
@@ -118,34 +119,30 @@ function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   );
 }
 
-function TabStrip({
-  tabs,
-  active,
-}: {
-  readonly tabs: readonly PanelTab[];
-  readonly active: PanelTab;
-}) {
+function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   const { t } = useTranslation();
+  const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
   const close = useSet(closePanelTab$);
   const reveal = useSet(revealViewTab$);
-  if (tabs.length < 2) {
+  if (!activeId || tabs.length < 2) {
     return null;
   }
   return (
     <Tabs
-      value={active.id}
+      value={activeId}
       onValueChange={(id) => {
         const next = tabs.find((tab) => {
           return tab.id === id;
         });
-        if (next && next.id !== active.id) {
+        if (next && next.id !== activeId) {
           activate(next);
         }
       }}
-      className="shrink-0 border-b border-border bg-background px-2 py-1.5"
+      className="shrink-0 border-b border-border bg-background px-2"
     >
-      <ScrollArea.Root className="overflow-clip">
+      {/* The Mac window's drag strip covers this row. Exclude the tabs. */}
+      <ScrollArea.Root className="overflow-clip mac-control:[app-region:no-drag]">
         <ScrollArea.Viewport
           focusable={false}
           className="data-has-overflow-x:overscroll-x-contain"
@@ -156,23 +153,23 @@ function TabStrip({
               aria-label={t(($) => {
                 return $.appShell.panelTabs;
               })}
-              className="h-8 w-max justify-start"
+              className="h-11 w-max justify-start"
             >
               {tabs.map((tab, index) => {
                 const neighbor = tabs[index + 1] ?? tabs[index - 1];
                 const pinned =
                   new URLSearchParams(tab.query).get("pnl_pinned") === "1";
-                const selected = tab.id === active.id;
+                const selected = tab.id === activeId;
                 return (
                   <div
                     key={tab.id}
                     ref={selected ? reveal : undefined}
-                    className="group/tab relative h-full min-w-24 max-w-48 shrink"
+                    className="group/tab relative h-full min-w-24 max-w-48 shrink py-1.5"
                   >
                     <TabsTrigger
                       value={tab.id}
                       data-tab-id={tab.id}
-                      className="w-full justify-start px-2 pr-8 text-[13px] focus-visible:ring-inset"
+                      className="w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset"
                       onKeyDown={(event) => {
                         if (event.key === "Delete") {
                           event.preventDefault();
@@ -182,7 +179,7 @@ function TabStrip({
                     >
                       <TabName tab={tab} />
                     </TabsTrigger>
-                    <span className="absolute inset-y-0 right-1 flex items-center">
+                    <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
                       {pinned && (
                         <Pin
                           aria-hidden
@@ -222,8 +219,8 @@ function TabStrip({
 
 function PanelTabList() {
   const result = useLastLoadable(panelTabs$);
-  return result.state === "hasData" && result.data.active ? (
-    <TabStrip active={result.data.active} tabs={result.data.tabs} />
+  return result.state === "hasData" ? (
+    <TabStrip tabs={result.data.tabs} />
   ) : null;
 }
 

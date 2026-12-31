@@ -68,6 +68,12 @@ function useActionLabels(): Record<KeyboardAction, string> {
     togglePanelPin: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanelPin;
     }),
+    switchToPreviousPanel: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
+    }),
+    switchToNextPanel: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
+    }),
     showShortcuts: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
@@ -496,7 +502,7 @@ function ShortcutRow({
 
 function useShortcutGroups() {
   const { t } = useTranslation();
-  const groups: { title: string; actions: KeyboardAction[] }[] = [
+  const groups = [
     {
       title: t(($) => {
         return $.settings.shortcuts.navigation;
@@ -507,6 +513,8 @@ function useShortcutGroups() {
         "toggleChatList",
         "toggleWorkspacePanel",
         "togglePanelPin",
+        "switchToPreviousPanel",
+        "switchToNextPanel",
         "showShortcuts",
       ],
     },
@@ -536,9 +544,14 @@ function useShortcutGroups() {
       }),
       actions: ["moveChatPinUp", "moveChatPinDown"],
     },
-  ];
+  ] satisfies { title: string; actions: KeyboardAction[] }[];
   return groups;
 }
+
+// Every editable action must appear in a settings group.
+type GroupedAction = ReturnType<
+  typeof useShortcutGroups
+>[number]["actions"][number];
 
 function useVisibleShortcuts(labels: Record<KeyboardAction, string>) {
   const platform = useGet(editableShortcutPlatform$);
@@ -546,7 +559,7 @@ function useVisibleShortcuts(labels: Record<KeyboardAction, string>) {
   const shortcuts = useGet(shortcuts$);
   const overrides = useGet(shortcutOverrides$);
   const search = query.trim().toLowerCase();
-  const visible: KeyboardAction[] = shortcutActions.filter((action) => {
+  const visible: GroupedAction[] = shortcutActions.filter((action) => {
     const { binding } = shortcuts[action];
     if (
       (!platform && !binding) ||

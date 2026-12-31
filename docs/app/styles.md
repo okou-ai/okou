@@ -784,6 +784,12 @@ Keep keyboard navigation, selection, focus and dismissal with the owning
 control. Use form submission for forms and Tiptap or ProseMirror hooks for
 editor input. Scope shortcuts to their intended context.
 
+Register app-wide commands by action in `setupGlobalShortcut`. Declare editable
+defaults in `installedShortcutDefaults` and include them in Keyboard settings.
+Use `fixedShortcuts` or `numberedShortcutModifiers` for reserved actions and
+keep the preferences validator aware of their bindings. Resolve help and hints
+from the same definitions. Keep control-local keys with the control.
+
 Preserve modifier-key navigation and native link behavior. Cancel an event
 only where the action is owned. Explain changes to `preventDefault`,
 `stopPropagation`, explicit blur or focus restoration in code or the PR.
@@ -1009,8 +1015,10 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   and collapse, on the capability tray's curve. Over the first switch it
   continues the sheet's left edge, so the sheet drops that corner. Skills has no
   switch, so no tab is drawn.
-  Keep the selected button's 32px icon slot and 10px trailing padding even
-  when the label needs an ellipsis.
+  Keep the selected button's 32px icon slot even when the label needs an
+  ellipsis. End the label 8px plus the switch's own lead from the tab's edge, so
+  it clears that edge by as much as the icon clears the other. Derive it from
+  the lead rather than a fixed padding, because the lead halves below `@3xs`.
   Use the quiet button's hover and press states for the other switches.
 - After a switch the new list fades in from the side the tab moved to. The
   search row stays in place. A link, a reopened sidebar and reduced motion show

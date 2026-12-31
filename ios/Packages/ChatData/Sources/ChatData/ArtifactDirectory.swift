@@ -50,6 +50,8 @@ struct ArtifactDirectory: Codable, Sendable {
     let reset: Bool
     let throughSeq: Int64
     let more: Bool
+    // iOS can require this for opt-in reads after directory-only APIs stop serving
+    // and leave the production rollback set. Stored checkpoints upgrade separately.
     let favorites: FavoritePage?
     let upserts: [Row]
     let deletes: [String]

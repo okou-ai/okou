@@ -47,6 +47,30 @@ handshake deadline expires or a binary frame arrives in place of a reply,
 discard that socket and stop automatic dialing for the failed exchange.
 Fresh demand starts a new handshake with a new challenge and ticket.
 
+When a Control dial fails, the adapter can close the WebSocket with private
+code `4000` and one fixed reason. The browser recognizes the following reasons
+only for the dial exchange. It exposes the reason as the code on
+`LocalBridgeResponseError` and includes it in the error message.
+
+- `invalid_dial` indicates that the adapter could not read a valid dial request.
+  `authorization_timeout` includes time spent waiting for the browser's ticket.
+- `ticket_invalid`, `ticket_expired` and `wrong_audience` come from ticket
+  verification. An unavailable verification key also yields `ticket_invalid`.
+- `bridge_grant_missing`, `nonce_mismatch`, `wrong_service` and `host_changed`
+  identify a failed grant or local identity check.
+- `invalid_target`, `invalid_routes` and `endpoint_setup_failed` identify
+  failures preparing the iroh connection.
+- `connect_start`, `handshake_failed` and `connection_failed` distinguish a
+  failure to start the connection, a failed QUIC handshake and other iroh
+  connection errors. `dial_timeout` covers both an iroh timeout and expiry
+  of the adapter's dial deadline. The adapter can also observe `access_revoked`
+  or `shutdown` while connecting.
+
+Never forward raw errors, credentials, addresses or unknown close text.
+Older browsers ignore the close details. A peer without a recognized reason
+or an abrupt disconnection still produces the generic close error. The
+browser's own handshake deadline and caller cancellation remain local.
+
 The resident node checks Host and Origin. It signs the newline-separated
 values `okou-loopback-v3`, local connection ID, browser challenge and fresh
 node nonce with its registered iroh key. The existing connect request verifies
@@ -1110,6 +1134,7 @@ The sender rejects any non-empty signature whose `basis_size` violates the
 4 KiB or one-quarter cost gate.
 
 Delta instructions use two opcodes:
+
 - `0x01` (`CopyBlocks`): `[start_block: u32][block_count: u32]` (`count > 0`,
   `start + count <= block_count`).
 - `0x02` (`Literal`): `[len: u32][bytes]` (`1 <= len <= 1 MiB`).
@@ -1606,9 +1631,12 @@ retains its meaning even if its code or message matches a transport close.
 After handoff, the publisher can disappear while Web opens the Context
 stream or writes the initial request. Only the exact QUIC application closes
 `(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
-at this stage. Web pauses live updates until the next demand. The same
-two closes during snapshot reads also pause updates quietly. Other
-connection losses remain reportable.
+at this stage. These closes also pause updates quietly during snapshot reads.
+
+After the first body chunk, a QUIC read timeout likewise pauses updates
+without an error report. In each case Web clears stale live statistics and
+waits for the next demand to reconnect. Timeouts before the first chunk
+and other unexpected connection losses remain reportable.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

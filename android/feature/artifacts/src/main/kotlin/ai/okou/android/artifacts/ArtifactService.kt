@@ -401,7 +401,8 @@ class ArtifactService(
         limit: Int = 40,
     ): ArtifactPage {
         val directory = directorySource.read()
-        // Only an older API can omit the relation stream.
+        // Drop Android's list and status reads once directory-only APIs are
+        // neither serving traffic nor retained for production rollback.
         if (query.filter == ArtifactFilter.Favorites && directory.favoriteTimes == null) {
             val page =
                 transport.read(service) {

@@ -114,6 +114,8 @@
         "sendMessage": "Enviar mensagem",
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
+        "switchToNextPanel": "Próximo painel",
+        "switchToPreviousPanel": "Painel anterior",
         "togglePanel": "Mostrar ou ocultar o painel direito",
         "togglePanelPin": "Fixar / desafixar painel",
         "togglePin": "Fixar / desafixar conversa",

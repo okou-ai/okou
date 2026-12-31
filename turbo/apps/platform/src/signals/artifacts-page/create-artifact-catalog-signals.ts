@@ -140,7 +140,8 @@ function createCatalogBatch(
           }),
         );
       }
-      // Compatibility with an API rollback that omits the relation stream.
+      // Drop the Web status and list reads once directory-only APIs are
+      // neither serving traffic nor retained for production rollback.
       get(artifactCatalogReload$);
       get(artifactFavoritesReload$);
       const result = await accept(

@@ -24,6 +24,29 @@ const WINDOW = 16;
 const CHUNK = 64 * 1024;
 const MAX_BUFFERED = WINDOW * CHUNK;
 
+// The local listener controls CloseEvent.reason. Only these protocol codes
+// may reach the caller or its error reports.
+const dialFailures = new Set([
+  "invalid_dial",
+  "ticket_invalid",
+  "ticket_expired",
+  "wrong_audience",
+  "bridge_grant_missing",
+  "nonce_mismatch",
+  "wrong_service",
+  "host_changed",
+  "invalid_target",
+  "invalid_routes",
+  "endpoint_setup_failed",
+  "authorization_timeout",
+  "connect_start",
+  "handshake_failed",
+  "connection_failed",
+  "dial_timeout",
+  "access_revoked",
+  "shutdown",
+]);
+
 export class LocalBridgeResponseError extends NodeTunnelError {
   override name = "LocalBridgeResponseError";
 }
@@ -63,7 +86,12 @@ async function socket(signal: AbortSignal) {
     disconnected = true;
     close();
   }
+  let dialFailure: string | undefined;
   ws.onclose = (event) => {
+    if (closed.aborted) return;
+    if (event.code === 4000 && dialFailures.has(event.reason)) {
+      dialFailure = event.reason;
+    }
     if (event.wasClean) close();
     else disconnect();
   };
@@ -98,13 +126,11 @@ async function socket(signal: AbortSignal) {
     };
   });
   function command(value: unknown) {
-    if (closed.aborted) return;
+    // The peer can start closing while the API grant is pending. Let its
+    // close event deliver the reason before ending the exchange.
+    if (closed.aborted || ws.readyState !== WebSocket.OPEN) return;
     const text = JSON.stringify(value);
-    if (
-      text.length > CHUNK ||
-      ws.readyState !== WebSocket.OPEN ||
-      ws.bufferedAmount > MAX_BUFFERED - CHUNK
-    ) {
+    if (text.length > CHUNK || ws.bufferedAmount > MAX_BUFFERED - CHUNK) {
       disconnect();
       return;
     }
@@ -121,11 +147,17 @@ async function socket(signal: AbortSignal) {
       return disconnected;
     },
     command,
-    async exchange(message: unknown): Promise<unknown> {
+    async exchange(message: object | "stats"): Promise<unknown> {
       command(message);
       const { done, value } = await reader.read();
       if (done) {
         signal.throwIfAborted();
+        if (dialFailure && message !== "stats" && "ticket" in message) {
+          throw new LocalBridgeResponseError(
+            dialFailure,
+            `Local bridge dial failed (${dialFailure})`,
+          );
+        }
         if (deadline.aborted) {
           throw new LocalBridgeResponseError(
             "timeout",

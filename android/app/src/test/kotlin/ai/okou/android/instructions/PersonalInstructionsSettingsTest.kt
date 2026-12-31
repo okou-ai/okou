@@ -26,7 +26,7 @@ class InstructionsApplication : TestOkouApplication() {
     override fun onCreate() {
         fixture = InstructionsApiFixture()
         fixture.beforeRead = { readGate.await() }
-        instructionsService = fixture.service
+        instructionsService = fixture.service.personalInstructions
         draftDirectory = Files.createTempDirectory("instructions-ui-").toFile()
         instructionsStore = PersonalInstructionsDraftStore(this, draftDirectory)
         super.onCreate()

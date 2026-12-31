@@ -437,11 +437,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         node.close("Node offline");
       }
     },
-    withdrawPublication() {
+    closeTransport(cause: "publication_withdrawn" | "timeout") {
       for (const node of active) {
         node.close(
-          "iroh-wasm connection closed: publication_withdrawn",
-          "iroh-wasm stream read error: publication_withdrawn",
+          `iroh-wasm connection closed: ${cause}`,
+          `iroh-wasm stream read error: ${cause}`,
         );
       }
     },

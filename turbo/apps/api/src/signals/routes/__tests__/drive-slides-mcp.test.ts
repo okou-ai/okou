@@ -34,8 +34,7 @@ const mcp = setupApp({ context, routes: mcpConnectorsRoutes })(
 async function driveAccount() {
   const actor = createBddApi(context).user();
   await connectors.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
-    _googleOAuthRemediation: false,
+    _googleOAuthRemediation: true,
   });
   const connectionId = await connectFiles(actor, slug);
   const { id: threadId } = await createChatFilesBddApi(context).createThread(
@@ -84,9 +83,6 @@ async function connectFiles(
 
 test("drive and Slides isolate same-user credentials, permissions and endpoints and stop an active Run on rollback", async () => {
   const { actor, connectionId, threadId } = await driveAccount();
-  await connectors.updateFeatureSwitches(actor, {
-    _googleSlidesOAuthRemediation: true,
-  });
   const slidesId = await connectFiles(actor, slides);
   expect(slidesId).not.toBe(connectionId);
   await createRunConnectorSelectionHelper(context).withThreadRun(
@@ -192,8 +188,7 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         "Allow Google Drive to use share_file",
       );
       await connectors.updateFeatureSwitches(actor, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: false,
+        _googleOAuthRemediation: false,
       });
       await accept(mcp.toolForm({ headers: member, query }), [404]);
       await accept(
@@ -208,24 +203,13 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         }),
         [404],
       );
-      await expect(routes()).resolves.toMatchObject([
-        { slug: slides, connectionId: slidesId },
-      ]);
-      await firewall.requestFirewallAuth(
-        host,
-        access("slides", "https://slidesmcp.googleapis.com/mcp/v1"),
-        [200],
-      );
+      await expect(routes()).resolves.toStrictEqual([]);
       await accept(mcp.tools(write), [404]);
       await firewall.requestFirewallAuth(
         host,
         access("drive", "https://drivemcp.googleapis.com/mcp/v1"),
         [424],
       );
-      await connectors.updateFeatureSwitches(actor, {
-        _googleSlidesOAuthRemediation: false,
-      });
-      await expect(routes()).resolves.toStrictEqual([]);
       await firewall.requestFirewallAuth(
         host,
         access("slides", "https://slidesmcp.googleapis.com/mcp/v1"),
@@ -473,7 +457,7 @@ const editorChanges: readonly {
   {
     server: "slides",
     editor: slides,
-    key: "_googleSlidesOAuthRemediation",
+    key: "_googleOAuthRemediation",
     toolName: "update_presentation",
     args: {
       presentationId: "existing-deck",
@@ -528,7 +512,6 @@ test.each(editorChanges)(
     const actor = createBddApi(context).user();
     await connectors.updateFeatureSwitches(actor, {
       [key]: true,
-      _googleDriveOAuthRemediation: false,
     });
     const connectionId = await connectFiles(actor, editor);
     const { id: threadId } = await createChatFilesBddApi(context).createThread(

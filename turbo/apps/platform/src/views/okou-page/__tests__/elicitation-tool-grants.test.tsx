@@ -161,13 +161,10 @@ test.each([
       path,
       featureSwitches: {
         [FeatureSwitchKey.GoogleOAuthRemediation]:
-          source === "google-gmail-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]:
-          source === "google-drive" || source === "google-workspace-drive-mcp"
-            ? enabled
-            : !enabled,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]:
-          source === "google-workspace-slides-mcp" ? enabled : !enabled,
+          source === "google-workspace-docs-mcp" ||
+          source === "google-workspace-sheets-mcp"
+            ? !enabled
+            : enabled,
         [FeatureSwitchKey.GoogleDocsOAuthRemediation]:
           source === "google-workspace-docs-mcp" ? enabled : !enabled,
         [FeatureSwitchKey.GoogleSheetsOAuthRemediation]:
@@ -274,9 +271,7 @@ test.each([
       host: "app.okou.ai",
       path: toolReview(context, requestId, RUN_THREAD_ID).path,
       featureSwitches: {
-        [source === "google-drive"
-          ? FeatureSwitchKey.GoogleDriveOAuthRemediation
-          : FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");

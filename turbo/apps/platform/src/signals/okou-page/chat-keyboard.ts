@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { workspaceChatComposerSignals$ } from "./workspace-composer-signals.ts";
-import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import {
   FOR_YOU_ENTRY_KEY,
@@ -27,17 +27,16 @@ const setupChatListNavigationShortcuts$ = command(
     }
     setupGlobalShortcut(
       {
-        ...(currentKey === null
-          ? {}
-          : {
-              "mod+shift+arrowup": {
-                allowInEditableTarget: true,
-                run: () => {
-                  return navigate("prev");
-                },
-              },
-            }),
-        "mod+shift+arrowdown": {
+        previousThread: {
+          allowInEditableTarget: true,
+          shouldHandle: () => {
+            return currentKey !== null;
+          },
+          run: () => {
+            return navigate("prev");
+          },
+        },
+        nextThread: {
           allowInEditableTarget: true,
           run: () => {
             return navigate("next");
@@ -45,41 +44,45 @@ const setupChatListNavigationShortcuts$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );
 
-export const setupChatKeyboardShortcuts$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    setupGlobalShortcut(
-      {
-        [COMPOSER_VOICE_INPUT_SHORTCUT]: {
-          allowInEditableTarget: true,
-          run: () => {
-            set(get(workspaceChatComposerSignals$).voice.toggle$);
-          },
+const setupVoiceShortcut$ = command(({ get, set }, signal: AbortSignal) => {
+  setupGlobalShortcut(
+    {
+      voiceInput: {
+        allowInEditableTarget: true,
+        run: () => {
+          set(get(workspaceChatComposerSignals$).voice.toggle$);
         },
       },
-      signal,
-    );
+    },
+    signal,
+    {
+      shortcuts: () => {
+        return get(shortcuts$);
+      },
+    },
+  );
+});
+
+export const setupChatKeyboardShortcuts$ = command(
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(setupVoiceShortcut$, signal);
     set(setupChatListNavigationShortcuts$, NEW_CHAT_ENTRY_KEY, signal);
   },
 );
 
 export const setupProjectPageKeyboardShortcuts$ = command(
-  ({ get, set }, projectId: string, signal: AbortSignal) => {
-    setupGlobalShortcut(
-      {
-        [COMPOSER_VOICE_INPUT_SHORTCUT]: {
-          allowInEditableTarget: true,
-          run: () => {
-            set(get(workspaceChatComposerSignals$).voice.toggle$);
-          },
-        },
-      },
-      signal,
-    );
+  ({ set }, projectId: string, signal: AbortSignal) => {
+    set(setupVoiceShortcut$, signal);
     // A Project page is the Project's own position in the chat list.
     set(setupChatListNavigationShortcuts$, projectRowKey(projectId), signal);
   },

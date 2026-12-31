@@ -49,6 +49,12 @@ const activePanelTab$ = computed((get) => {
   return { id: tabId(params), icon, query: query.toString() };
 });
 
+// The tab strip can still be showing the last saved rows when the user
+// switches back. Base UI ignores clicks on the tab marked as selected.
+export const activePanelTabId$ = computed((get) => {
+  return get(activePanelTab$)?.id;
+});
+
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
     if (isNodeTab(type)) {
@@ -251,6 +257,28 @@ export const beforePanelChange$ = command(
 export const activatePanelTab$ = command(({ set }, tab: PanelTab) => {
   set(panelRouter.navigate$, new URLSearchParams(tab.query), "restore");
 });
+
+export const switchPanelTab$ = command(
+  async ({ get, set }, direction: "prev" | "next", signal: AbortSignal) => {
+    const snapshot = get(panelTabs$);
+    const { active, tabs } = await snapshot;
+    signal.throwIfAborted();
+    // A click or another shortcut can change the list while its saved tabs load.
+    if (get(panelTabs$) !== snapshot || !tabs.length) {
+      return;
+    }
+    if (!active || get(panelCollapsed$)) {
+      const index = direction === "prev" ? 0 : tabs.length - 1;
+      set(activatePanelTab$, tabs[index]);
+      return;
+    }
+    if (tabs.length > 1) {
+      const step = direction === "prev" ? -1 : 1;
+      const index = (tabs.indexOf(active) + step + tabs.length) % tabs.length;
+      set(activatePanelTab$, tabs[index]);
+    }
+  },
+);
 
 export const closePanelTab$ = command(
   ({ get, set }, id: string, neighbor: PanelTab, trigger: HTMLElement) => {

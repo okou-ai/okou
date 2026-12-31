@@ -42,7 +42,13 @@ async function checkActivation(bundle, waitingFor) {
     await check("host-stop", ["ready"]);
     await check("auth", ["ready", "auth-failed"]);
     await check("renderer", ["ready", "failed"]);
-    await check("load", ["ready", "failed"]);
+    await check("refresh", [
+      "ready",
+      "refresh http=503",
+      "offline",
+      "refresh net=-2",
+      "retried",
+    ]);
     await check("script", ["failed"]);
     await check("entry", ["failed"]);
     await check("reload", [
@@ -58,6 +64,93 @@ async function checkActivation(bundle, waitingFor) {
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
+}
+
+async function checkRefresh(win, setResponse) {
+  const contents = win.webContents;
+  const item = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+  const thread = origin + "chats/current?panel=files";
+  await contents.executeJavaScript(
+    'history.pushState({}, "", "/chats/current?panel=files")',
+  );
+  assert.equal(contents.getURL(), thread);
+  assert.equal(
+    await contents.executeJavaScript('fetch("/api/test").then(r => r.status)'),
+    404,
+  );
+
+  async function offline(trigger) {
+    const loaded = new Promise((resolve) => {
+      contents.on("did-finish-load", function finished() {
+        if (!contents.getURL().startsWith("data:")) return;
+        contents.off("did-finish-load", finished);
+        resolve();
+      });
+    });
+    trigger();
+    await loaded;
+    assert.deepEqual(BrowserWindow.getAllWindows(), [win]);
+    assert.ok(win.isVisible());
+    assert.ok(item("refresh").enabled);
+    assert.ok(!item("settings").enabled);
+    assert.equal(
+      await contents.executeJavaScript("typeof window.okouDesktop"),
+      "undefined",
+    );
+    assert.equal(
+      await contents.executeJavaScript(
+        'document.querySelector("button").innerText',
+      ),
+      "Try again",
+    );
+  }
+
+  setResponse(503);
+  assert.equal(item("refresh").accelerator, "Command+R");
+  assert.ok(item("refresh").enabled);
+  await offline(() => item("refresh").click());
+  process.stdout.write("offline\n");
+
+  // Keep the first retry offline, then recover via the shortcut.
+  setResponse("network");
+  const point = await contents.executeJavaScript(`
+    new Promise(resolve => requestAnimationFrame(() => {
+      const rect = document.querySelector("button").getBoundingClientRect();
+      resolve({x: Math.round(rect.x + rect.width/2), y: Math.round(rect.y + rect.height/2)});
+    }))
+  `);
+  await offline(() => {
+    for (const type of ["mouseDown", "mouseUp"])
+      contents.sendInputEvent({
+        ...point,
+        type,
+        button: "left",
+        clickCount: 1,
+      });
+  });
+
+  setResponse(200);
+  const loaded = once(contents, "did-finish-load");
+  item("refresh").click();
+  await loaded;
+  assert.equal(contents.getURL(), thread);
+  const visible = () =>
+    contents.executeJavaScript("document.body.checkVisibility()");
+  assert.equal(await visible(), false);
+  assert.ok(!item("settings").enabled);
+  assert.ok(
+    await contents.executeJavaScript('window.okouDesktop.verify("user","org")'),
+  );
+  assert.ok(await visible());
+  assert.ok(item("settings").enabled);
+  assert.deepEqual(
+    contents.navigationHistory.getAllEntries().map((entry) => entry.url),
+    [origin, thread],
+  );
+  assert.deepEqual(BrowserWindow.getAllWindows(), [win]);
+  assert.ok(win.isVisible());
+  process.stdout.write("retried\n");
+  app.quit();
 }
 
 async function checkReload(win, setStatus, sendThread) {
@@ -117,7 +210,6 @@ async function checkReload(win, setStatus, sendThread) {
 }
 
 function runChat(scenario) {
-  let failLoad = false;
   let reloadStatus;
   const fail = (error) => {
     console.error(error);
@@ -146,6 +238,10 @@ function runChat(scenario) {
     receive = (message) => publish(JSON.stringify(message));
     return (command, payload) => {
       if (command === "reopen") return show();
+      if (command === "chat-navigation-failed") {
+        if (scenario === "refresh") process.stdout.write(payload + "\n");
+        return;
+      }
       if (command === "chat") {
         const reply = JSON.parse(payload);
         assert.equal(reply.id, id);
@@ -187,8 +283,12 @@ function runChat(scenario) {
       // Hold an image open so the host stops us after verification but
       // before loadURL settles. Cancellation must not report a failure.
       if (request.url === origin + "pending") return new Promise(() => {});
-      if (request.url !== origin) return new Response(null, { status: 404 });
-      if (failLoad) return Response.error();
+      if (
+        request.url !== origin &&
+        request.url !== origin + "chats/current?panel=files"
+      )
+        return new Response(null, { status: 404 });
+      if (reloadStatus === "network") return Response.error();
       if (reloadStatus)
         return new Response("<!doctype html>", {
           status: reloadStatus,
@@ -235,10 +335,10 @@ function runChat(scenario) {
         win.webContents.forcefullyCrashRenderer();
         return;
       }
-      if (scenario === "load") {
-        failLoad = true;
-        win.webContents.reload();
-        return;
+      if (scenario === "refresh") {
+        return checkRefresh(win, (status) => {
+          reloadStatus = status;
+        });
       }
       if (scenario === "reload") {
         return checkReload(

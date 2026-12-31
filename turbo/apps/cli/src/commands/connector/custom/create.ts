@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../../lib/approval";
 import { requestChatAction } from "../../../lib/api/domains/chat-actions";
 import { readManagementInput } from "../../../lib/management-input";
 import { readCustomConnectorIcon } from "../../../lib/custom-connector-icon";
@@ -24,6 +26,7 @@ interface CreateOptions {
   readonly file: string;
   readonly icon?: string;
   readonly json?: boolean;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt?: string;
 }
 
@@ -63,6 +66,7 @@ function printCreateResult(
 
 export const createCustomConnectorCommand = new Command()
   .name("create")
+  .addOption(approvalOption("connector.connect"))
   .description("Create a custom HTTP or MCP connector definition from JSON")
   .requiredOption(
     "-f, --file <path|->",
@@ -266,6 +270,7 @@ Notes
           arguments: { connectorSlug: connector.slug },
         },
         callback?.prompt,
+        options.approval,
       );
       printCreateResult(connector, options, connectUrl.toString());
     }),

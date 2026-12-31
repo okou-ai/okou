@@ -4,6 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { browserAuthorizationRequests } from "@okouai/db/schema/browser-authorization-request";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { createChatAction$ } from "./chat-actions";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -152,6 +153,7 @@ export const createBrowserAuthorizationRequest$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId: string;
+      readonly presentation?: ApprovalPresentation;
     },
     signal: AbortSignal,
   ): Promise<CreateBrowserAuthorizationRequestResult> => {
@@ -169,6 +171,7 @@ export const createBrowserAuthorizationRequest$ = command(
       {
         schemaVersion: 1,
         request: { actionType: "browser.authorize", arguments: {} },
+        presentation: args.presentation,
       },
       signal,
     );

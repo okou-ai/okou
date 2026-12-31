@@ -695,12 +695,16 @@ describe("Android FCM push delivery", () => {
       const deviceD = await registerAndroidDevice(actor, {
         fcmToken: "token-d-rev-1",
       });
+      const deviceE = await registerAndroidDevice(actor, {
+        fcmToken: "token-e-rev-1",
+      });
 
       // Run 1:
       // - Device A receives paused 404 UNREGISTERED while client re-registers rev 2.
       // - Device B receives 400 INVALID_ARGUMENT targeting message.token -> disabled.
       // - Device C receives 429 QUOTA_EXCEEDED -> preserved.
       // - Device D receives 404 NOT_FOUND without UNREGISTERED -> preserved.
+      // - Device E has a package error that mentions the token -> preserved.
       fcm.enqueueResponse(deviceA.fcmToken, {
         status: 404,
         pause: true,
@@ -759,6 +763,24 @@ describe("Android FCM push delivery", () => {
           },
         },
       });
+      fcm.enqueueResponse(deviceE.fcmToken, {
+        status: 400,
+        body: {
+          error: {
+            code: 400,
+            status: "INVALID_ARGUMENT",
+            message: "Invalid package name for this registration token",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.BadRequest",
+                fieldViolations: [
+                  { field: "message.android.restricted_package_name" },
+                ],
+              },
+            ],
+          },
+        },
+      });
 
       const first = await launchRun("Run 1 error classification");
       const tokenAArrived = fcm.waitForToken(deviceA.fcmToken);
@@ -785,6 +807,7 @@ describe("Android FCM push delivery", () => {
       // - Device B is skipped (disabled in Run 1).
       // - Device C gets 503 UNAVAILABLE -> preserved.
       // - Device D gets non-token 400 INVALID_ARGUMENT -> preserved.
+      // - Device E gets Firebase's invalid-token response without a field violation -> disabled.
       fcm.enqueueResponse(tokenARev2, {
         status: 404,
         body: {
@@ -806,6 +829,29 @@ describe("Android FCM push delivery", () => {
             code: 400,
             status: "INVALID_ARGUMENT",
             message: "Payload exceeds maximum size",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                errorCode: "INVALID_ARGUMENT",
+              },
+            ],
+          },
+        },
+      });
+      fcm.enqueueResponse(deviceE.fcmToken, {
+        status: 400,
+        body: {
+          error: {
+            code: 400,
+            status: "INVALID_ARGUMENT",
+            message:
+              "The registration token is not a valid FCM registration token",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                errorCode: "INVALID_ARGUMENT",
+              },
+            ],
           },
         },
       });
@@ -820,7 +866,14 @@ describe("Android FCM push delivery", () => {
             return request.body.message.token;
           })
           .sort(),
-      ).toStrictEqual([tokenARev2, deviceC.fcmToken, deviceD.fcmToken].sort());
+      ).toStrictEqual(
+        [
+          tokenARev2,
+          deviceC.fcmToken,
+          deviceD.fcmToken,
+          deviceE.fcmToken,
+        ].sort(),
+      );
 
       // Run 3: Only Device C and Device D remain enabled.
       fcm.fcmRequests.length = 0;

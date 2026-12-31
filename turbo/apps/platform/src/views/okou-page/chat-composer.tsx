@@ -2803,13 +2803,9 @@ function voiceActionFailureMessage(
     return undefined;
   }
   if (action === "starting") {
-    return error instanceof DOMException && error.name === "NotAllowedError"
-      ? i18n.t(($) => {
-          return $.chat.voice.microphoneAccessDenied;
-        })
-      : i18n.t(($) => {
-          return $.chat.voice.startRecordingFailed;
-        });
+    return i18n.t(($) => {
+      return $.chat.voice.startRecordingFailed;
+    });
   }
   return action === "discarding"
     ? i18n.t(($) => {
@@ -2844,9 +2840,13 @@ function VoiceDraftFooter({
   const action = invocation?.action;
   const current = action === "uploading" ? sendOperation : operation;
   const failure =
-    current.state === "hasError"
-      ? voiceActionFailureMessage(action, current.error)
-      : undefined;
+    current.state === "hasData" && current.data?.status === "permission-denied"
+      ? i18n.t(($) => {
+          return $.chat.voice.microphoneAccessDenied;
+        })
+      : current.state === "hasError"
+        ? voiceActionFailureMessage(action, current.error)
+        : undefined;
   const starting = operation.state === "loading" && action === "starting";
   const status =
     sendOperation.state === "loading"

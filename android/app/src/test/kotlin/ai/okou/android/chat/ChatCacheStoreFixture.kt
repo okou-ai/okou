@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ArtifactCatalogCache
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -16,7 +15,7 @@ abstract class ChatCacheStoreFixture : AppFilesFixture() {
     protected val caches = mutableListOf<ChatCacheStore>()
 
     protected fun cache(root: File = temporary.newFolder()) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { caches += it }
+        testChatCacheStore(root).also { caches += it }
 
     @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
 

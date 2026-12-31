@@ -187,6 +187,7 @@ export function documentAction(op, a) {
     return { dispatched: true };
   }
   if (op === "driver.click") {
+    if (a.choice && !activity?.canChoose(this)) return skipEdit();
     const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
     if (
       !this.isConnected ||
