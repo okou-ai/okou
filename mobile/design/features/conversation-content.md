@@ -187,6 +187,11 @@ reveals that section. A match in the summary alone leaves the section as it was.
   with raised or lowered baseline),
   and Medium monospace `<kbd>`. Keep unknown, unsafe, escaped or malformed
   markup and code literal.
+- In Android chat, highlight plain paired `<mark>` text with
+  `TertiaryContainer` behind the original text or link color. Underline
+  `<u>` and `<ins>` text, keeping any strikethrough. Apply the same styles
+  in table cells. Copy and Find use the enclosed text. Keep the Find
+  highlight visible around marked text.
 - Follow a standalone `#RRGGBB` in prose or a single-token inline code span
   with a decorative `0.875em` square, `3` corners, a `1`-unit foreground-tinted
   edge and `0.3em` gap. Exclude link labels, alt text and code blocks.

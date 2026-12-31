@@ -156,6 +156,30 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun copyAndFindKeepHighlightedAndUnderlinedTextInProseAndTables() {
+        val source =
+            "Ship by <mark>Friday</mark>. Review the <u>release notes</u>.\n" +
+                "Updated target: <del>Monday</del> <ins>Tuesday</ins>.\n\n" +
+                "| Date | Change |\n| --- | --- |\n| <mark>**May**</mark> | <u>New</u> |"
+        val prose = "Ship by Friday. Review the release notes. Updated target: Monday Tuesday."
+        assertCopy("$prose\n\nDate\tChange\nMay\tNew", source)
+        assertEquals(listOf(prose, "Date Change May New"), passages(source).map { it.text })
+    }
+
+    @Test
+    fun highlightAndUnderlineExamplesStayLiteral() {
+        val example = "<mark>April</mark> <u>May</u> <ins>June</ins>"
+        val escaped = example.replace("<", "\\<")
+        val literal = "<mark id=x>one</mark> <u>two</ins> <ins>unfinished"
+        val source = "$escaped\n\n`$example`\n\n```html\n$example\n```\n\n$literal"
+        assertCopy("$example\n\n$example\n\n$example\n\n$literal", source)
+        assertEquals(
+            example,
+            optionsPreviewBlocks(example, false).markdownFindPassages().single().text,
+        )
+    }
+
+    @Test
     fun malformedAndUnsafeTagsRemainLiteralWhileValidPairsCanNest() {
         val literal =
             "<b><i>crossed</b></i> <del>unclosed <b id=x>attributed</b> " +
