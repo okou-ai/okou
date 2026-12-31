@@ -6,13 +6,7 @@ import {
 } from "../chat-event-semantics";
 import {
   CHAT_EVENT_TYPES,
-  foldChatRunStates,
-  foldLatestChatUsageByRunId,
-  foldPendingChatQueueEvents,
-  foldRunnableChatQueueEvents,
   isChatEventContentTextType,
-  isChatEventUserMessageTextType,
-  isPendingChatQueueEvent,
   isValidChatEventRevocation,
   revokedChatEventIds,
   terminatedChatRunIds,
@@ -21,9 +15,6 @@ import {
   chatEventResponse,
   chatEventSchema,
   chatEventsContract,
-  parseChatFollowupsContent,
-  resolveChatEventRecommendedFollowups,
-  serializeChatFollowupsContent,
   type ChatEvent,
 } from "../chat-threads";
 
@@ -177,36 +168,6 @@ const chatEvents = [
   },
 ] satisfies ChatEvent[];
 
-const queueFoldFixture = [
-  {
-    id: "automation-oldest",
-    eventType: "input.automation",
-    createdAt: "2026-07-23T00:00:00.000Z",
-  },
-  {
-    id: "prompt-newer",
-    eventType: "input.prompt",
-    createdAt: "2026-07-23T00:01:00.000Z",
-  },
-  {
-    id: "prompt-claimed",
-    eventType: "input.prompt",
-    runId: "run-claimed",
-    createdAt: "2026-07-23T00:00:30.000Z",
-  },
-  {
-    id: "automation-revoked",
-    eventType: "input.automation",
-    createdAt: "2026-07-23T00:00:15.000Z",
-  },
-  {
-    id: "automation-revoker",
-    eventType: "control.revoke",
-    revokesEventId: "automation-revoked",
-    createdAt: "2026-07-23T00:02:00.000Z",
-  },
-] as const;
-
 describe("ChatEvent catalog", () => {
   it("parses exactly one canonical fixture for every catalog leaf", () => {
     expect(
@@ -247,9 +208,6 @@ describe("ChatEvent catalog", () => {
   });
 
   it("classifies only conversation-bearing fields as text", () => {
-    expect(
-      CHAT_EVENT_TYPES.filter(isChatEventUserMessageTextType),
-    ).toStrictEqual(["input.prompt", "input.rejected"]);
     expect(CHAT_EVENT_TYPES.filter(isChatEventContentTextType)).toStrictEqual([
       "output.message",
       "output.error",
@@ -293,50 +251,8 @@ describe("ChatEvent revocation rules", () => {
   });
 });
 
-describe("chat followups content document", () => {
-  const followups = [
-    { prompt: "Save this process as a workflow", kind: "workflow" as const },
-    { prompt: "Notify me when they reply", kind: "email" as const },
-    {
-      prompt: "Generate a launch page",
-      kind: "generate" as const,
-      generationType: "website" as const,
-    },
-  ];
-  const content = JSON.stringify({ version: 1, followups });
-
-  it("strictly parses the version-1 document without losing item fields", () => {
-    expect(serializeChatFollowupsContent(followups)).toBe(content);
-    expect(parseChatFollowupsContent(content)).toStrictEqual({
-      version: 1,
-      followups,
-    });
-    expect(
-      parseChatFollowupsContent(JSON.stringify({ version: 2, followups })),
-    ).toBeNull();
-    expect(
-      parseChatFollowupsContent(
-        JSON.stringify({
-          version: 1,
-          followups: [{ ...followups[0], unsupported: true }],
-        }),
-      ),
-    ).toBeNull();
-    expect(parseChatFollowupsContent("not json")).toBeNull();
-  });
-
-  it("reads only valid v1 content and fails safely otherwise", () => {
-    expect(resolveChatEventRecommendedFollowups({ content })).toStrictEqual(
-      followups,
-    );
-    expect(
-      resolveChatEventRecommendedFollowups({ content: "not json" }),
-    ).toStrictEqual([]);
-  });
-});
-
 describe("ChatEvent folds", () => {
-  it("folds each run to its terminal lifecycle state", () => {
+  it("marks the completed run as terminated", () => {
     const completed = chatEvents.find((event) => {
       return event.eventType === "run.completed";
     });
@@ -344,65 +260,13 @@ describe("ChatEvent folds", () => {
       throw new Error("Missing run fold fixture");
     }
 
-    expect(foldChatRunStates([completed]).get("run-1")).toBe("completed");
     expect(terminatedChatRunIds([completed])).toStrictEqual(new Set(["run-1"]));
-  });
-
-  it("keeps the latest settled usage snapshot for each run", () => {
-    const usage = chatEvents.find((event) => {
-      return event.eventType === "usage.recorded";
-    });
-    if (!usage) {
-      throw new Error("Missing usage fold fixture");
-    }
-    const latest = {
-      ...usage,
-      id: "usage-latest",
-      usage: {
-        ...usage.usage,
-        totalCredits: 8,
-        settledAt: "2026-07-23T00:02:00.000Z",
-      },
-    };
-    const stale = {
-      ...usage,
-      id: "usage-stale",
-      usage: {
-        ...usage.usage,
-        totalCredits: 6,
-        settledAt: "2026-07-23T00:01:00.000Z",
-      },
-    };
-
-    expect(
-      foldLatestChatUsageByRunId([usage, latest, stale]).get("run-1")
-        ?.totalCredits,
-    ).toBe(8);
   });
 
   it("collects immutable revoke relationships without hiding source facts", () => {
     expect(revokedChatEventIds(chatEvents)).toStrictEqual(
       new Set(["input-prompt"]),
     );
-  });
-
-  it("folds pending queue events by class priority, original time, and revoke state", () => {
-    const revoked = revokedChatEventIds(queueFoldFixture);
-    expect(isPendingChatQueueEvent(queueFoldFixture[1], revoked)).toBe(true);
-    expect(isPendingChatQueueEvent(queueFoldFixture[3], revoked)).toBe(false);
-    expect(
-      foldPendingChatQueueEvents(queueFoldFixture).map((event) => {
-        return event.id;
-      }),
-    ).toStrictEqual(["prompt-newer", "automation-oldest"]);
-  });
-
-  it("returns every pending queue event as runnable", () => {
-    expect(
-      foldRunnableChatQueueEvents(queueFoldFixture).map((event) => {
-        return event.id;
-      }),
-    ).toStrictEqual(["prompt-newer", "automation-oldest"]);
   });
 });
 

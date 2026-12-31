@@ -420,7 +420,7 @@ function formatClaudeProviderOverloadedMessage(
   return `${modelLabel} ${CLAUDE_PROVIDER_OVERLOADED_GUIDANCE}`;
 }
 
-export function formatClaudeProviderOverloadedRunError(params: {
+function formatClaudeProviderOverloadedRunError(params: {
   readonly message: string;
   readonly selectedModelLabel?: string | null;
 }): string | undefined {
@@ -605,7 +605,7 @@ function isClaudeCodeLimitError(errorMessage: string): boolean {
   });
 }
 
-export function isClaudeCodeAuthenticationCredentialsError(
+function isClaudeCodeAuthenticationCredentialsError(
   errorMessage: string,
 ): boolean {
   const normalized = errorMessage.toLowerCase();
@@ -745,11 +745,6 @@ function formatAntigravityCredentialRecoveryMessage(
     "Reconnect Google AI",
     modelProvidersUrl,
   );
-}
-
-export function isGenericRunErrorForDisplay(errorMessage: string): boolean {
-  const normalizedErrorMessage = errorMessage.trim() || "Run failed";
-  return !isActionableRunError(normalizedErrorMessage);
 }
 
 type StructuredRunErrorBehavior =

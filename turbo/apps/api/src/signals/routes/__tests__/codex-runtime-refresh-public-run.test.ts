@@ -104,7 +104,6 @@ function listPersonalCodex(actor: ApiTestUser) {
       personalModelProvidersMainContract,
     ).list({
       headers: { authorization: "Bearer clerk-session" },
-      query: {},
     }),
     [200],
   ).then((response) => {

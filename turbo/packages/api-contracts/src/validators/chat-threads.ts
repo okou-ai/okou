@@ -807,60 +807,10 @@ export function readStoredDraftMessage(value: unknown) {
   };
 }
 
-const chatEventRecommendedFollowupShape = {
-  prompt: string(),
-  kind: zEnum(["talk", "generate", "workflow", "email"]),
-  generationType: zEnum([
-    "image",
-    "video",
-    "presentation",
-    "website",
-  ]).optional(),
-};
-
-export const chatFollowupsContentDocumentSchema = object({
-  version: literal(1),
-  followups: array(object(chatEventRecommendedFollowupShape).strict()),
-}).strict();
-
-export type ChatRecommendedFollowup = zInfer<
-  typeof chatFollowupsContentDocumentSchema
->["followups"][number];
-export type ChatFollowupsContentDocument = zInfer<
-  typeof chatFollowupsContentDocumentSchema
->;
-
-export function parseChatFollowupsContent(
-  content: string | null,
-): ChatFollowupsContentDocument | null {
-  if (content === null) {
-    return null;
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(content);
-    const result = chatFollowupsContentDocumentSchema.safeParse(parsed);
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-}
-
-export function resolveChatEventRecommendedFollowups(event: {
-  readonly content: string | null;
-}): readonly ChatRecommendedFollowup[] {
-  const content = parseChatFollowupsContent(event.content);
-  return content?.followups ?? [];
-}
-
-export function serializeChatFollowupsContent(
-  followups: readonly ChatRecommendedFollowup[],
-): string {
-  const content: ChatFollowupsContentDocument = {
-    version: 1,
-    followups: [...followups],
-  };
-  return JSON.stringify(chatFollowupsContentDocumentSchema.parse(content));
+export interface ChatRecommendedFollowup {
+  prompt: string;
+  kind: "talk" | "generate" | "workflow" | "email";
+  generationType?: "image" | "video" | "presentation" | "website";
 }
 
 // Sync metadata travels beside the existing message document on all three clients.

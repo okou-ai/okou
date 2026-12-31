@@ -40,9 +40,6 @@ export const chatEventTypeSchema = zEnum(CHAT_EVENT_TYPES);
 
 export type ChatEventType = zInfer<typeof chatEventTypeSchema>;
 export type ChatEventCompatibilityRole = "user" | "assistant";
-export type ChatEventRunLifecycle = "completed" | "failed" | "cancelled";
-export type ChatRunFoldState = ChatEventRunLifecycle;
-
 export const CHAT_EVENT_USER_MESSAGE_TEXT_TYPES = [
   "input.prompt",
   "input.rejected",
@@ -76,38 +73,12 @@ const VALID_CHAT_EVENT_REVOCATION_TARGETS = {
   "usage.recorded": ["usage.recorded"],
 } satisfies Record<ChatEventType, readonly ChatEventType[]>;
 
-const CHAT_RUN_FOLD_STATES = {
-  "input.prompt": null,
-  "input.automation": null,
-  "input.budget": null,
-  "input.rejected": null,
-  "output.message": null,
-  "output.error": null,
-  "run.completed": "completed",
-  "run.failed": "failed",
-  "run.cancelled": "cancelled",
-  "control.interrupt": null,
-  "control.revoke": null,
-  "usage.recorded": null,
-} satisfies Record<ChatEventType, ChatRunFoldState | null>;
-
 interface ChatEventFoldInput {
   readonly id?: string;
   readonly eventType: ChatEventType;
   readonly runId?: string | null;
   readonly interruptsRunId?: string;
   readonly revokesEventId?: string | null;
-}
-
-export interface ChatQueueFoldInput extends ChatEventFoldInput {
-  readonly id: string;
-  readonly createdAt: string;
-}
-
-interface ChatUsageFoldInput extends ChatEventFoldInput {
-  readonly usage?: {
-    readonly settledAt: string;
-  };
 }
 
 const CHAT_EVENT_COMPATIBILITY_ROLES = {
@@ -163,14 +134,6 @@ export function isChatUserMessageEventType(
   );
 }
 
-export function isChatEventUserMessageTextType(
-  eventType: ChatEventType,
-): eventType is (typeof CHAT_EVENT_USER_MESSAGE_TEXT_TYPES)[number] {
-  return (
-    CHAT_EVENT_USER_MESSAGE_TEXT_TYPES as readonly ChatEventType[]
-  ).includes(eventType);
-}
-
 export function isChatEventContentTextType(
   eventType: ChatEventType,
 ): eventType is (typeof CHAT_EVENT_CONTENT_TEXT_TYPES)[number] {
@@ -220,104 +183,4 @@ export function terminatedChatRunIds(
     }
   }
   return runIds;
-}
-
-export function foldChatRunStates(
-  events: readonly ChatEventFoldInput[],
-): Map<string, ChatRunFoldState> {
-  const states = new Map<string, ChatRunFoldState>();
-  for (const event of events) {
-    if (event.runId === undefined || event.runId === null) {
-      continue;
-    }
-    const state = CHAT_RUN_FOLD_STATES[event.eventType];
-    if (state !== null) {
-      states.set(event.runId, state);
-    }
-  }
-  return states;
-}
-
-export function isPendingChatQueueEvent(
-  event: ChatQueueFoldInput,
-  revokedEventIds: ReadonlySet<string>,
-): boolean {
-  return (
-    (event.eventType === "input.prompt" ||
-      event.eventType === "input.automation") &&
-    (event.runId === undefined || event.runId === null) &&
-    !revokedEventIds.has(event.id)
-  );
-}
-
-function compareChatQueueEvents(
-  left: ChatQueueFoldInput,
-  right: ChatQueueFoldInput,
-): number {
-  const priority = (eventType: ChatEventType): number => {
-    if (eventType === "input.prompt") {
-      return 0;
-    }
-    return 1;
-  };
-  const leftPriority = priority(left.eventType);
-  const rightPriority = priority(right.eventType);
-  if (leftPriority !== rightPriority) {
-    return leftPriority - rightPriority;
-  }
-  if (left.createdAt !== right.createdAt) {
-    return left.createdAt < right.createdAt ? -1 : 1;
-  }
-  if (left.id === right.id) {
-    return 0;
-  }
-  return left.id < right.id ? -1 : 1;
-}
-
-export function foldPendingChatQueueEvents<TEvent extends ChatQueueFoldInput>(
-  events: readonly TEvent[],
-): TEvent[] {
-  const revokedEventIds = revokedChatEventIds(events);
-  return events
-    .filter((event) => {
-      return isPendingChatQueueEvent(event, revokedEventIds);
-    })
-    .sort(compareChatQueueEvents);
-}
-
-export function foldRunnableChatQueueEvents<TEvent extends ChatQueueFoldInput>(
-  events: readonly TEvent[],
-): TEvent[] {
-  return foldPendingChatQueueEvents(events);
-}
-
-export function foldLatestChatUsageByRunId<
-  TUsage extends { readonly settledAt: string },
->(
-  events: readonly (ChatUsageFoldInput & { readonly usage?: TUsage })[],
-): Map<string, TUsage> {
-  const usageByRunId = new Map<string, TUsage>();
-  for (const event of events) {
-    if (
-      event.eventType !== "usage.recorded" ||
-      event.runId === undefined ||
-      event.runId === null ||
-      event.usage === undefined
-    ) {
-      continue;
-    }
-    const existing = usageByRunId.get(event.runId);
-    if (
-      existing === undefined ||
-      chatUsageSettledAtMs(event.usage) >= chatUsageSettledAtMs(existing)
-    ) {
-      usageByRunId.set(event.runId, event.usage);
-    }
-  }
-  return usageByRunId;
-}
-
-function chatUsageSettledAtMs(usage: { readonly settledAt: string }): number {
-  const timestamp = Date.parse(usage.settledAt);
-  return Number.isNaN(timestamp) ? 0 : timestamp;
 }

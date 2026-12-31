@@ -19,7 +19,6 @@ export {
   connectorChangedPayloadSchema,
   userPreferenceChangedPayloadSchema,
   type UserPreferenceKind,
-  userPreferenceKinds,
   foregroundChannelName,
   mailDraftChangedEvent,
 } from "../validators/realtime";
