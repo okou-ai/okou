@@ -67,3 +67,11 @@ the target's reader source with this revision. A new component-specific
 compatibility gate may still be needed between shared releases. The
 [Registry publication check](verify-registry-publisher-cutover.sh) has its
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
+
+The [UserArtifact API requirement](../../rollback-floors/user-artifact-api)
+applies only to the API target. Every favorite change must advance the member's
+event cursor, including after a rollback. The write-only preparation in
+[#61671](https://github.com/okou-ai/okou/pull/61671) satisfies this requirement
+while clients still accept a directory response without favorites. Require a
+released replay-capable API before removing that client compatibility path.
+Retire this check once the shared floor includes the required API.
