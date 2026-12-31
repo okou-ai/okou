@@ -1,3 +1,9 @@
+import {
+  workflowDetailRoutes,
+  workflowDetailTab,
+  type WorkflowDetailTab,
+} from "./workflow-detail-route.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { workflowDirectoryKeys } from "../okou-page/workspace-sidebar-mode.ts";
 import {
   newGmailTrigger,
@@ -33,6 +39,7 @@ import { activeRoute$ } from "../active-route.ts";
 import { locale$ } from "../locale.ts";
 import {
   detachedNavigateTo$,
+  panelSearchParams$,
   pathParams$,
   replacePathSilently$,
   replaceSearchParams$,
@@ -41,11 +48,7 @@ import {
   sidebarSection$,
   updateSidebarSearchParams$,
 } from "../route.ts";
-import {
-  isWorkflowDetailRouteKey,
-  ROUTES,
-  type RouteKey,
-} from "../route-paths.ts";
+import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
 import { ensureDraft$ } from "../chat-page/create-chat-thread.ts";
 import {
   reloadWorkflowData$,
@@ -67,8 +70,6 @@ import {
 } from "../okou-page/settings/settings-skills-query.ts";
 
 type WorkflowDetailActionDialog = "copy" | "delete" | null;
-export type WorkflowDetailTab =
-  "automations" | "visualization" | "instructions" | "info";
 export type WorkflowFilter = "all" | "private" | "public";
 export type WorkflowAutomationFilter = "all" | "automated" | "without";
 export type WorkflowSortMode = "next-run" | "alphabetical" | "created";
@@ -152,24 +153,6 @@ export function isGoogleCalendarWorkflowAutomation(
   );
 }
 
-const WORKFLOW_DETAIL_TAB_ROUTES = {
-  automations: ROUTES.workflowDetailAutomations,
-  visualization: ROUTES.workflowDetailVisualization,
-  instructions: ROUTES.workflowDetailInstructions,
-  info: ROUTES.workflowDetailInfo,
-} as const satisfies Record<WorkflowDetailTab, (typeof ROUTES)[RouteKey]>;
-
-function workflowDetailTabFromRoute(route: RouteKey | null): WorkflowDetailTab {
-  const tabs: Readonly<Partial<Record<RouteKey, WorkflowDetailTab>>> = {
-    workflowDetail: "automations",
-    workflowDetailAutomations: "automations",
-    workflowDetailVisualization: "visualization",
-    workflowDetailInstructions: "instructions",
-    workflowDetailInfo: "info",
-  };
-  return (route ? tabs[route] : undefined) ?? "automations";
-}
-
 export type WorkflowCronFrequency =
   "every_day" | "every_weekday" | "every_week" | "every_month" | "custom";
 
@@ -207,10 +190,17 @@ interface WorkflowMetadataPatch {
   readonly description?: string;
 }
 
-/**
- * The workflow uuid for the active detail route, or null elsewhere.
- */
+export const workflowPanelId$ = computed((get) => {
+  const params = get(panelSearchParams$);
+  return get(workspaceModeEnabled$) && params.get("pnl_type") === "skill"
+    ? params.get("pnl_workflowId")
+    : null;
+});
 export const currentWorkflowId$ = computed((get): string | null => {
+  const panel = get(workflowPanelId$);
+  if (panel) {
+    return panel;
+  }
   const route = get(activeRoute$);
   if (!isWorkflowDetailRouteKey(route)) {
     return null;
@@ -497,7 +487,11 @@ export const setWorkflowRecapStepsExpanded$ = command(
 );
 
 export const workflowDetailActiveTab$ = computed((get) => {
-  return workflowDetailTabFromRoute(get(activeRoute$));
+  if (get(workflowPanelId$)) {
+    return workflowDetailTab(get(panelSearchParams$).get("pnl_tab"));
+  }
+  const route = get(activeRoute$);
+  return workflowDetailTab(route ? ROUTES[route] : null);
 });
 
 export const setWorkflowDetailActiveTab$ = command(
@@ -506,7 +500,7 @@ export const setWorkflowDetailActiveTab$ = command(
     if (!workflowId) {
       return;
     }
-    set(replacePathSilently$, WORKFLOW_DETAIL_TAB_ROUTES[tab], { workflowId });
+    set(replacePathSilently$, workflowDetailRoutes[tab], { workflowId });
   },
 );
 
@@ -651,7 +645,9 @@ export const patchAutomationFormDraft$ = command(
 
 /** The supplementary file selected in the detail viewer, or null. */
 export const selectedWorkflowFilePath$ = computed((get) => {
-  return get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM);
+  return get(workflowPanelId$)
+    ? get(panelSearchParams$).get("pnl_file")
+    : get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM);
 });
 
 const internalWorkflowFileInput$ = state<HTMLInputElement | null>(null);
@@ -670,7 +666,9 @@ export const showWorkflowFilePicker$ = command(({ get }) => {
 });
 
 export const targetedWorkflowAutomationId$ = computed((get) => {
-  return get(searchParams$).get(WORKFLOW_AUTOMATION_TARGET_PARAM);
+  return get(workflowPanelId$)
+    ? get(panelSearchParams$).get("pnl_automationId")
+    : get(searchParams$).get(WORKFLOW_AUTOMATION_TARGET_PARAM);
 });
 
 export const scrollTargetedWorkflowAutomationIntoViewRef$ = onRef(
