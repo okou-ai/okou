@@ -224,6 +224,59 @@ describe("CHAT-02: model-first routing", () => {
     await fixture.completeChatRunOk(runId, sandboxHeaders);
   });
 
+  it("keeps the model and tier from one selection when two sends overlap", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    await fixture.connectCodexSubscription(actor);
+    const astra = "gpt-6-astra";
+    const sonnet = "claude-sonnet-5-5";
+    const { id: threadId } = await fixture.chat.createThread(actor, {
+      model: astra,
+    });
+
+    await Promise.all([
+      fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId,
+          prompt: "Use Astra Ultrafast",
+          model: astra,
+          runOptions: { codexServiceTier: "ultrafast" },
+        },
+        [201],
+      ),
+      fixture.chat.requestSendEvent(
+        actor,
+        { threadId, prompt: "Use Sonnet", model: sonnet },
+        [201],
+      ),
+    ]);
+
+    const { selectedModel, serviceTier } =
+      await fixture.chat.readThreadMetadata(actor, threadId);
+    expect([
+      { selectedModel: astra, serviceTier: "ultrafast" },
+      { selectedModel: sonnet, serviceTier: null },
+    ]).toContainEqual({ selectedModel, serviceTier });
+    const { events } = await threadEvents(actor);
+    const updates = events.filter((event) => {
+      return (
+        event.chatThreadId === threadId &&
+        (event.kind === "model_selection_updated" ||
+          event.kind === "service_tier_updated")
+      );
+    });
+    expect(updates.slice(-2)).toMatchObject([
+      { kind: "model_selection_updated", selectedModel },
+      { kind: "service_tier_updated", serviceTier },
+    ]);
+    await fixture.chat.requestSendEvent(
+      actor,
+      { threadId, prompt: "Continue with the saved selection" },
+      [201],
+    );
+  });
+
   it.each(["priority", "ultrafast"] as const)(
     "keeps %s for an Astra effort change and rejects it when switching to Sonnet",
     async (serviceTier) => {

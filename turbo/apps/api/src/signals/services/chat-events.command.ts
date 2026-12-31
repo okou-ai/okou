@@ -152,6 +152,7 @@ import {
 } from "./chat-input-model.service";
 import type { ResolvedChatModelSettings } from "./chat-reasoning-effort.service";
 import { newChatThreadDefaults } from "./chat-thread-defaults.service";
+import { metadataModelSettingsPatchSql } from "./chat-thread-metadata-write-plan";
 import type { ExecutionMemberPreferences } from "./execution-member-metadata.service";
 import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import { prepareChatThreadInsert } from "./chat-thread-create.service";
@@ -1033,43 +1034,38 @@ function existingSendThreadUpdatePlan(
     return null;
   }
   const { runSettings, current } = thread;
-  const selectedModel = runSettings.selectedModel;
-  const codexServiceTier = runSettings.codexServiceTier;
-  const patch = runSettings.modelSettingsPatch;
-  const modelChanged =
+  const {
+    selectedModel,
+    codexServiceTier,
+    modelSettingsPatch: patch,
+  } = runSettings;
+  const selectionChanged =
     selectedModel !== current.selectedModel ||
-    (patch !== undefined &&
-      current.modelSettings[patch.model]?.effort !== patch.effort);
-  const tierChanged = codexServiceTier !== current.codexServiceTier;
-  if (!modelChanged && !tierChanged) {
+    codexServiceTier !== current.codexServiceTier;
+  const effortChanged =
+    patch !== undefined &&
+    current.modelSettings[patch.model]?.effort !== patch.effort;
+  if (!selectionChanged && !effortChanged) {
     return null;
   }
+  // A model and its tier form one selection. Two overlapping sends can each
+  // change a different half of the same snapshot. Publish the pair together.
   const updatedAt = nowDate();
-  const modelEvents: ThreadListEvent[] = [];
-  if (modelChanged) {
-    modelEvents.push({
+  const modelEvents: ThreadListEvent[] = [
+    {
       kind: "model_selection_updated",
-      modelSettingsPatch: runSettings.modelSettingsPatch,
+      modelSettingsPatch: patch,
       createdAt: updatedAt,
-    });
-  }
-  if (tierChanged) {
+    },
+  ];
+  if (selectionChanged) {
     modelEvents.push({ kind: "service_tier_updated", createdAt: updatedAt });
   }
   const modelValues = {
-    ...(modelChanged ? { selectedModel } : {}),
-    // Merge the effort into the stored settings rather than writing the
-    // snapshot back, so a concurrent send's effort for another model stays.
+    ...(selectionChanged ? { selectedModel, codexServiceTier } : {}),
     ...(patch === undefined
       ? {}
-      : {
-          modelSettings: sql`${chatThreads.modelSettings} || jsonb_build_object(
-            cast(${patch.model} as text),
-            COALESCE(${chatThreads.modelSettings} -> cast(${patch.model} as text), '{}'::jsonb)
-              || jsonb_build_object('effort', cast(${patch.effort} as text))
-          )`,
-        }),
-    ...(tierChanged ? { codexServiceTier } : {}),
+      : { modelSettings: metadataModelSettingsPatchSql(patch) }),
   };
   const replacedModel =
     args.body.model === undefined ? thread.replacedModel : undefined;
