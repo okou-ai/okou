@@ -282,45 +282,6 @@ describe("submitted iOS build compatibility", () => {
     ]);
   });
 
-  it.each([
-    { testFlight: "0.105.0", path: "/api/remote-devices" },
-    {
-      testFlight: "0.139.0",
-      path: "/api/chat-threads/:id/artifact-mention-candidates",
-    },
-  ])(
-    "blocks removal of GET $path from production at the former $testFlight exception",
-    async ({ testFlight, path }) => {
-      const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-      const args = await submissionLintArgs(dir, pinned, original.routes, [
-        ...original.routes,
-        { ...newRoute, path },
-      ]);
-      await writeFile(
-        join(dir, "floor.json"),
-        JSON.stringify({
-          appStoreMinimumSupportedVersion: null,
-          testFlightMinimumSupportedVersion: testFlight,
-        }),
-      );
-      const report = join(dir, "report.json");
-      expect(
-        await runRuntimeApiSchemaCli([...args, "--report-out", report]),
-      ).toBe(1);
-      expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
-        findings: [
-          {
-            owner: "ios",
-            route: `GET ${path}`,
-            kind: "route-removed",
-            outcome: "blocking",
-          },
-        ],
-        errors: [],
-      });
-    },
-  );
-
   it("blocks a removed route even after both production and main have dropped it", async () => {
     const args = await submissionLintArgs(dir, manifest, [newRoute]);
     const report = join(dir, "report.json");

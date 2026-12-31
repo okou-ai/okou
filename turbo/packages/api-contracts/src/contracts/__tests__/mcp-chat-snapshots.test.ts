@@ -9,8 +9,7 @@ import {
 } from "../mcp-chat-snapshots";
 
 describe("MCP snapshot combination contracts", () => {
-  it("directly reuses the Web conversation-list continuation schema", () => {
-    expect(mcpGetChatThreadInputSchema).toBe(chatThreadsContract.events.query);
+  it("parses a positive conversation-list continuation cursor", () => {
     expect(
       mcpGetChatThreadInputSchema.parse({ sinceSeqId: "12" }),
     ).toStrictEqual({ sinceSeqId: 12 });

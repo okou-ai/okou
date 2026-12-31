@@ -72,13 +72,11 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(urlString).toMatch(
       /^https:\/\/app\.okou\.ai\/elicitation\/75000000-0000-4000-8000-000000000001\?payload=[A-Za-z0-9_-]+&threadId=75000000-0000-4000-8000-000000000002$/u,
     );
-    expect(urlString).not.toMatch(/['()!%*+]/u);
 
     const parsed = parseElicitationActionUrlParts(
       new URL(urlString),
       urlString,
     );
-    expect(parsed).not.toBeNull();
     expect(parsed?.requestId).toBe(REQUEST_ID);
     expect(parsed?.threadId).toBe(THREAD_ID);
     expect(parsed?.payload).toEqual(QUESTION);
@@ -337,7 +335,6 @@ describe("mcp-elicitation validators and URL codec", () => {
     }).requestedSchema;
 
     const colorField = schema.properties.color;
-    expect(colorField).toBeDefined();
     expect(colorField ? mcpElicitationFieldOptions(colorField) : null).toEqual([
       { value: "#FF0000", label: "Red" },
       { value: "#00FF00", label: "Green" },
