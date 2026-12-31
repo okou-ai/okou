@@ -1212,8 +1212,10 @@ on a metadata match. Android can upload into a writable local folder with
 a pinned directory. Use the existing version at replacement or exclusive
 creation for a new file. Directory creation and file publication start
 only after the corresponding commit. Preserve unrelated children and set
-file modification times. SAF supplies no portable Unix mode or directory
-time contract. A failed batch can leave already published entries in place.
+file modification times. If the receiver verifies identical content for a
+single-link file, update only its modification time after checking the
+pinned version. SAF supplies no portable Unix mode or directory time
+contract. A failed batch can leave already published entries in place.
 Report the error without replaying the operation.
 
 #### Desktop, standalone and Sandbox storage

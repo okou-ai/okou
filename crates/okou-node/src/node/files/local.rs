@@ -484,7 +484,6 @@ pub(super) fn publish_tree_prepared(
 
 /// Update `mtime` in place on an existing non-hardlinked regular file once its
 /// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
-#[cfg(not(target_os = "android"))]
 pub(super) fn update_tree_mtime(
     directory: BorrowedFd<'_>,
     leaf: &Path,

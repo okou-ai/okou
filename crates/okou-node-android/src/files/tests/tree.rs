@@ -26,7 +26,9 @@ struct Provider {
     stream: Mutex<Option<fs::File>>,
     readable: bool,
     grant: u16,
+    wait_for_listing: Option<Mutex<std::sync::mpsc::Receiver<()>>>,
     basis_opens: Mutex<usize>,
+    stages: Mutex<usize>,
     commits: Mutex<Vec<Value>>,
 }
 
@@ -38,7 +40,9 @@ impl Provider {
             stream: Mutex::default(),
             readable: true,
             grant: 200,
+            wait_for_listing: None,
             basis_opens: Mutex::default(),
+            stages: Mutex::default(),
             commits: Mutex::default(),
         }
     }
@@ -52,7 +56,7 @@ impl Provider {
         let Ok(meta) = self.path.metadata() else {
             return Value::Null;
         };
-        json!({"dev":meta.dev() as i64,"ino":meta.ino() as i64,"size":meta.len(),"mtime":meta.mtime(),"mtime_ns":meta.mtime_nsec(),"ctime":meta.ctime(),"ctime_ns":meta.ctime_nsec(),"readable":self.readable})
+        json!({"dev":meta.dev() as i64,"ino":meta.ino() as i64,"size":meta.len(),"mtime":meta.mtime(),"mtime_ns":meta.mtime_nsec(),"ctime":meta.ctime(),"ctime_ns":meta.ctime_nsec(),"readable":self.readable,"singleLink":meta.nlink()==1})
     }
 }
 
@@ -84,6 +88,10 @@ impl Operation for Provider {
                 None
             }
             "treePrepare" => {
+                if let Some(wait) = &self.wait_for_listing {
+                    self.docs.received.notify_one();
+                    let _ = wait.lock().unwrap().recv();
+                }
                 let versions: Vec<_> = req["entries"]
                     .as_array()
                     .unwrap()
@@ -98,7 +106,10 @@ impl Operation for Provider {
                 *self.basis_opens.lock().unwrap() += 1;
                 Some(json!({"path":self.path}))
             }
-            "treeStage" => None,
+            "treeStage" => {
+                *self.stages.lock().unwrap() += 1;
+                None
+            }
             "treeCommit" => {
                 for copy in req["copies"].as_array().unwrap() {
                     let token = self
@@ -294,6 +305,54 @@ async fn denied_upload_and_unsupported_links_never_publish() {
     assert!(phone.commits.lock().unwrap().is_empty());
 }
 
+async fn start_upload(client: &mut tokio::io::DuplexStream) {
+    use okou_node::node::files::transfer::wire;
+    let body = r#"{"direction":"upload","path":"/f1/note"}"#;
+    let req = format!(
+        "POST /v1/fs/tree HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\nUpgrade: okou-tree/1\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    client.write_all(req.as_bytes()).await.unwrap();
+    let mut reader = BufReader::new(&mut *client);
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    assert!(line.starts_with("HTTP/1.1 101"));
+    loop {
+        line.clear();
+        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+        if line == "\r\n" {
+            break;
+        }
+    }
+    wire::write_manifest(client, br#"[{"file":["",[3,0,0,420]]}]"#)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn disconnect_cancels_an_upload_waiting_for_a_provider_listing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut phone = Provider::new(tmp.path().join("missing"));
+    let (finish, wait) = std::sync::mpsc::channel();
+    phone.wait_for_listing = Some(Mutex::new(wait));
+    let phone = Arc::new(phone);
+    let (mut client, server) = tokio::io::duplex(4096);
+    let owner = phone.clone();
+    let serve = http::serve_once(server, move |req, slot| handle(req, slot, owner, u64::MAX));
+    let peer = async {
+        start_upload(&mut client).await;
+        phone.docs.received.notified().await;
+        client.shutdown().await.unwrap();
+    };
+    let (result, ()) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(serve, peer) })
+            .await
+            .expect("server must finish before the storage call returns");
+    drop(finish);
+    assert!(result.is_err());
+    assert!(phone.commits.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn disconnect_before_commit_leaves_the_batch_unpublished() {
     use okou_node::node::{files::transfer::wire, frame};
@@ -303,26 +362,7 @@ async fn disconnect_before_commit_leaves_the_batch_unpublished() {
     let owner = phone.clone();
     let serve = http::serve_once(server, move |req, slot| handle(req, slot, owner, u64::MAX));
     let peer = async move {
-        let body = r#"{"direction":"upload","path":"/f1/note"}"#;
-        let req = format!(
-            "POST /v1/fs/tree HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\nUpgrade: okou-tree/1\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        client.write_all(req.as_bytes()).await.unwrap();
-        let mut reader = BufReader::new(&mut client);
-        let mut line = String::new();
-        reader.read_line(&mut line).await.unwrap();
-        assert!(line.starts_with("HTTP/1.1 101"));
-        loop {
-            line.clear();
-            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
-            if line == "\r\n" {
-                break;
-            }
-        }
-        wire::write_manifest(&mut client, br#"[{"file":["",[3,0,0,420]]}]"#)
-            .await
-            .unwrap();
+        start_upload(&mut client).await;
         let request: wire::Requests = frame::read_json(&mut client).await.unwrap();
         assert_eq!(request.copy, vec![0]);
         client.write_all(b"new").await.unwrap();
@@ -331,4 +371,36 @@ async fn disconnect_before_commit_leaves_the_batch_unpublished() {
     let (result, ()) = tokio::join!(serve, peer);
     assert!(result.is_err());
     assert!(phone.commits.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn timestamp_only_changes_do_not_stage_or_rewrite_identical_files() {
+    use okou_node::node::files::transfer::touch_basis;
+    let tmp = tempfile::tempdir().unwrap();
+    let local = tmp.path().join("src");
+    for len in [2048, 524288, 8 * 1024 * 1024 + 19] {
+        let phone = Arc::new(Provider::new(tmp.path().join("phone")));
+        let bytes = content(len);
+        save(&local, &bytes, 1725000123);
+        save(&phone.path, &bytes, 1725000000);
+        let initial = phone.path.metadata().unwrap();
+        let version = FileVersion::from(&initial);
+        transfer(phone.clone(), Upload, &local).await.unwrap();
+        let commits = phone.commits.lock().unwrap();
+        assert_eq!(commits[0]["touches"], json!([0]));
+        assert_eq!(commits[0]["copies"], json!([]));
+        assert_eq!(*phone.stages.lock().unwrap(), 0);
+        assert!(phone.docs.written.lock().unwrap().is_empty());
+        touch_basis(&phone.path, &version, 1725000123, 0).unwrap();
+        let touched = phone.path.metadata().unwrap();
+        assert_eq!(
+            (touched.ino(), touched.mtime()),
+            (initial.ino(), 1725000123)
+        );
+        fs::write(&phone.path, b"concurrent").unwrap();
+        assert!(matches!(
+            touch_basis(&phone.path, &FileVersion::from(&touched), 1725000124, 0),
+            Err(Error::PreconditionFailed(_))
+        ));
+    }
 }

@@ -296,6 +296,7 @@ internal class PhoneFileTransfer(
                         .publish(
                             request.getValue("copies").jsonArray,
                             request.getValue("skips").jsonArray,
+                            request.getValue("touches").jsonArray,
                             request.getValue("last").jsonPrimitive.boolean,
                         )
                     reply(200, independentMounts = independentMounts())
@@ -579,9 +580,11 @@ internal class PhoneFileTransfer(
                     input to output
                 }
             try {
-                resources.first.use {
-                    resources.second.use {
-                        source.use { treeTarget?.close() }
+                // Close the input before waiting for a tree walk that can be blocked
+                // measuring that same pipe.
+                source.use {
+                    resources.first.use {
+                        resources.second.use { treeTarget?.close() }
                     }
                 }
             } catch (_: IOException) {

@@ -179,6 +179,22 @@ pub fn open_basis_sync(
     }
 }
 
+/// Publish a verified identity match under a provider-pinned parent.
+pub fn touch_basis(
+    path: &Path,
+    expected: &FileVersion,
+    seconds: i64,
+    nanos: u32,
+) -> super::Result<()> {
+    let modified = Stamp {
+        size: expected.size,
+        mtime: seconds,
+        mtime_ns: nanos,
+    }
+    .modified()?;
+    super::local::update_tree_mtime(rustix::fs::CWD, path, expected, modified)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
     Copy,

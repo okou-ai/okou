@@ -28,6 +28,8 @@ struct Existing {
     #[serde(flatten)]
     version: FileVersion,
     readable: bool,
+    #[serde(rename = "singleLink")]
+    single_link: bool,
 }
 
 struct Target {
@@ -38,6 +40,10 @@ struct Target {
 }
 
 impl Target {
+    fn can_touch(&self) -> bool {
+        self.existing.as_ref().is_some_and(|old| old.single_link)
+    }
+
     fn copy_plan(&self, reuse: bool) -> Plan {
         if reuse
             && self.existing.as_ref().is_some_and(|old| {
@@ -122,7 +128,7 @@ fn prepare_signatures(
 
 fn reconstruct(
     owner: &impl Operation,
-    batch: &[Target],
+    batch: &mut [Target],
     bases: Vec<Basis>,
     size: u64,
     mut cursor: &[u8],
@@ -138,6 +144,7 @@ fn reconstruct(
         let open = || item.basis(owner)?.ok_or_else(changed);
         match delta::parse_packed(&mut cursor, &basis.sig, item.size)? {
             Packed::Literal(bytes) => data.extend_from_slice(bytes),
+            Packed::Unchanged if item.can_touch() => item.plan = Plan::Skip,
             Packed::Unchanged => {
                 if let Some(bytes) = basis.cached {
                     data.extend_from_slice(&bytes);
@@ -186,7 +193,7 @@ impl<T: Operation> Saf<T> {
     ) -> Result<(Vec<Target>, Option<Bytes>), TransferError> {
         let size: u64 = batch.iter().map(|f| f.size).sum();
         if batch.iter().any(|f| f.plan == Plan::Reuse) {
-            let (batch, mut bases, raw) = wire::scan_while_connected(io, async {
+            let (mut batch, mut bases, raw) = wire::scan_while_connected(io, async {
                 let token = CancellationToken::new();
                 let _guard = token.clone().drop_guard();
                 Ok(self
@@ -197,18 +204,24 @@ impl<T: Operation> Saf<T> {
             delta::write_signature_frame(io, &raw, &mut None).await?;
             if size > wire::MAX_BYTES {
                 let basis = bases.pop().ok_or_else(unavailable)?;
-                delta::apply_stream(
+                let item = batch.first_mut().ok_or_else(unavailable)?;
+                let index = item.index;
+                let (_, _, outcome) = delta::apply_stream(
                     io,
                     || async {
-                        self.command(json!({"op":"treeStage","index":batch.first().ok_or_else(unavailable)?.index})).await?;
+                        self.command(json!({"op":"treeStage","index":index}))
+                            .await?;
                         Ok(self)
                     },
                     &basis.sig,
                     basis.stream,
                     size,
-                    false,
+                    item.can_touch(),
                 )
                 .await?;
+                if matches!(outcome, delta::StreamOutcome::Unchanged) {
+                    item.plan = Plan::Skip;
+                }
                 return Ok((batch, None));
             }
             let (raw_len, wire_len) = delta::read_packed_reuse_wire(io, decoder).await?;
@@ -225,7 +238,7 @@ impl<T: Operation> Saf<T> {
                         }
                         &decoded
                     };
-                    let data = reconstruct(file, &batch, bases, size, bytes)?;
+                    let data = reconstruct(file, &mut batch, bases, size, bytes)?;
                     Ok((batch, data, scratch))
                 })
                 .await?;
@@ -249,6 +262,53 @@ impl<T: Operation> Saf<T> {
         }
     }
 
+    async fn prepare(
+        &self,
+        frames: Vec<Vec<Entry>>,
+        reuse: bool,
+    ) -> Result<Vec<Target>, TransferError> {
+        let mut files = Vec::new();
+        for entries in frames {
+            for entry in &entries {
+                match entry {
+                    Entry::Directory(_, offer) | Entry::File(_, offer) => offer.validate()?,
+                    Entry::Link(..) => return Err(Error::Unsupported.into()),
+                    Entry::Leave => {}
+                }
+            }
+            let mut prepared = self
+                .command(json!({"op":"treePrepare","entries":entries}))
+                .await?;
+            let versions: Vec<Option<Existing>> = serde_json::from_value(
+                prepared.get_mut("versions").ok_or_else(unavailable)?.take(),
+            )
+            .map_err(io::Error::from)?;
+            let mut versions = versions.into_iter();
+            for entry in entries {
+                if let Entry::File(_, offer) = entry {
+                    let existing = versions.next().ok_or_else(unavailable)?;
+                    let plan = offer
+                        .stamp
+                        .plan(existing.as_ref().map(|old| Stamp::from(&old.version)));
+                    let mut target = Target {
+                        index: files.len(),
+                        size: offer.stamp.size,
+                        existing,
+                        plan,
+                    };
+                    if plan == Plan::Copy {
+                        target.plan = target.copy_plan(reuse);
+                    }
+                    files.push(target);
+                }
+            }
+            if versions.next().is_some() {
+                return Err(unavailable().into());
+            }
+        }
+        Ok(files)
+    }
+
     pub(super) async fn receive(
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
@@ -259,45 +319,8 @@ impl<T: Operation> Saf<T> {
         let mut depth = 0;
         loop {
             let frames = manifest.window(io, &mut depth).await?;
-            let mut files = Vec::new();
-            for entries in frames {
-                for entry in &entries {
-                    match entry {
-                        Entry::Directory(_, offer) | Entry::File(_, offer) => offer.validate()?,
-                        Entry::Link(..) => return Err(Error::Unsupported.into()),
-                        Entry::Leave => {}
-                    }
-                }
-                let mut prepared = self
-                    .command(json!({"op":"treePrepare","entries":entries}))
-                    .await?;
-                let versions: Vec<Option<Existing>> = serde_json::from_value(
-                    prepared.get_mut("versions").ok_or_else(unavailable)?.take(),
-                )
-                .map_err(io::Error::from)?;
-                let mut versions = versions.into_iter();
-                for entry in entries {
-                    if let Entry::File(_, offer) = entry {
-                        let existing = versions.next().ok_or_else(unavailable)?;
-                        let plan = offer
-                            .stamp
-                            .plan(existing.as_ref().map(|old| Stamp::from(&old.version)));
-                        let mut target = Target {
-                            index: files.len(),
-                            size: offer.stamp.size,
-                            existing,
-                            plan,
-                        };
-                        if plan == Plan::Copy {
-                            target.plan = target.copy_plan(reuse);
-                        }
-                        files.push(target);
-                    }
-                }
-                if versions.next().is_some() {
-                    return Err(unavailable().into());
-                }
-            }
+            // The sender waits for decisions. Cancel a blocked SAF lookup if it leaves.
+            let mut files = wire::scan_while_connected(io, self.prepare(frames, reuse)).await?;
             let requests = decisions(&files);
             frame::write_json(io, &requests).await?;
             if !requests.compare.is_empty() {
@@ -337,18 +360,32 @@ impl<T: Operation> Saf<T> {
                 }
                 let skipped = std::mem::take(&mut skips);
                 self.call(move |file| {
+                    // A copy resolved to an identity match during delta decoding.
+                    // Publish only its timestamp, with the original version check.
+                    let mut touches = Vec::new();
+                    let mut copies = Vec::new();
+                    for target in batch {
+                        if target.plan == Plan::Skip {
+                            touches.push(target.index);
+                        } else {
+                            let token = target.existing.map(|old| old.version.token());
+                            copies.push((target.index, target.size, token));
+                        }
+                    }
                     if let Some(data) = data
-                        && !batch.is_empty()
+                        && !copies.is_empty()
                     {
                         check_status(file.write(&data).map_err(|_| unavailable())?, 200)?;
                     }
-                    let copies: Vec<_> = batch
-                        .into_iter()
-                        .map(|f| (f.index, f.size, f.existing.map(|old| old.version.token())))
-                        .collect();
                     apply_change(
                         file,
-                        json!({"op":"treeCommit","copies":copies,"skips":skipped,"last":last}),
+                        json!({
+                            "op": "treeCommit",
+                            "copies": copies,
+                            "skips": skipped,
+                            "touches": touches,
+                            "last": last,
+                        }),
                     )
                     .map(|_| ())
                 })

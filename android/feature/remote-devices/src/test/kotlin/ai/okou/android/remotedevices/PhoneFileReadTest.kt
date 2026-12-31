@@ -8,6 +8,10 @@ import android.os.ParcelFileDescriptor
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.boolean
@@ -49,6 +53,8 @@ class RevokingDocumentStream {
 class StreamingDocumentResolver : ShadowContentResolver() {
     @RealObject private lateinit var resolver: ContentResolver
     var failure: IOException? = null
+    val readStarted = CompletableDeferred<Unit>()
+    val pipeClosed = CompletableDeferred<Unit>()
 
     @Implementation
     fun openFileDescriptor(
@@ -58,6 +64,11 @@ class StreamingDocumentResolver : ShadowContentResolver() {
     ): ParcelFileDescriptor? {
         val asset = resolver.openAssetFileDescriptor(uri, mode, signal) ?: return null
         return object : ParcelFileDescriptor(asset.parcelFileDescriptor) {
+            override fun close() {
+                pipeClosed.complete(Unit)
+                super.close()
+            }
+
             override fun getStatSize() = -1L
 
             override fun canDetectErrors() = true
@@ -66,6 +77,20 @@ class StreamingDocumentResolver : ShadowContentResolver() {
                 failure?.let { throw it }
             }
         }
+    }
+}
+
+// A provider that stops producing bytes until its descriptor is closed.
+@Implements(ParcelFileDescriptor.AutoCloseInputStream::class)
+class BlockedDocumentStream {
+    @Implementation
+    fun read(data: ByteArray): Int {
+        require(data.isNotEmpty())
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val provider = Shadow.extract<StreamingDocumentResolver>(resolver)
+        provider.readStarted.complete(Unit)
+        runBlocking { provider.pipeClosed.await() }
+        throw IOException("Pipe closed")
     }
 }
 
@@ -164,6 +189,27 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             assertEquals(200, failed.open("treeDownload", path).status)
             assertEquals(500, failed.open("treeNext").status)
         } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    @Config(shadows = [StreamingDocumentResolver::class, BlockedDocumentStream::class])
+    fun cancellationClosesAPipeWhileTheTreeIsMeasuringIt() = runTest {
+        installProvider(listedSize = -1)
+        val phone = PhoneFolders({ context }, "blocked-pipe")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        val provider = Shadow.extract<StreamingDocumentResolver>(phone.resolver)
+        try {
+            val transfer = checkNotNull(phone.session).transfer()
+            assertEquals(200, transfer.open("treeDownload", path).status)
+            val scan = async(Dispatchers.IO) { transfer.open("treeNext").status }
+            provider.readStarted.await()
+            transfer.cancel()
+            assertEquals(500, scan.await())
+        } finally {
+            provider.pipeClosed.complete(Unit)
             phone.deactivate()
         }
     }

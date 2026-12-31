@@ -299,6 +299,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
         open("treeCommit") {
             put("copies", Json.parseToJsonElement(copies))
             put("skips", Json.parseToJsonElement(skips))
+            put("touches", Json.parseToJsonElement("[]"))
             put("last", true)
         }
 

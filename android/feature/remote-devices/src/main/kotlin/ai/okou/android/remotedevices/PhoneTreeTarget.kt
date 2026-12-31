@@ -91,7 +91,11 @@ internal class PhoneTreeTarget(
             tree.checkDestination(doc, target, PhoneMove.Upload(doc != null, null)) ?: return null
         val version = fileVersion(stat) ?: throw FileOperationFailure(501)
         val readBits = OsConstants.S_IRUSR or OsConstants.S_IRGRP or OsConstants.S_IROTH
-        return JsonObject(version + ("readable" to JsonPrimitive(stat.st_mode and readBits != 0)))
+        return buildJsonObject {
+            for ((key, value) in version) put(key, value)
+            put("readable", stat.st_mode and readBits != 0)
+            put("singleLink", stat.st_nlink == 1L)
+        }
     }
 
     // Bind the root identity before waiting for the first offer.
@@ -215,7 +219,7 @@ internal class PhoneTreeTarget(
     }
 
     @Synchronized
-    fun publish(copies: JsonArray, skips: JsonArray, last: Boolean) {
+    fun publish(copies: JsonArray, skips: JsonArray, touches: JsonArray, last: Boolean) {
         checkActive()
         // A skip is valid only while the original local revision is still present.
         for (index in skips) {
@@ -227,6 +231,18 @@ internal class PhoneTreeTarget(
                 throw FileOperationFailure(412)
         }
         createDirectories()
+        for (index in touches) {
+            val target = files[index.jsonPrimitive.int]
+            val parent = pin(target.parent)
+            val path = File(parent.path, target.name).path.encodeToByteArray()
+            val expected = checkNotNull(target.version).toString().encodeToByteArray()
+            val time = target.time.toInstant()
+            commit {
+                parent.verifyLocation()
+                val status = NodeTransport.touchFile(path, expected, time.epochSecond, time.nano)
+                if (status != 204) throw FileOperationFailure(status)
+            }
+        }
         val stage = large
         var offset = 0
         for (copy in copies) {

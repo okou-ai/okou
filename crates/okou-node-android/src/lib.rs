@@ -48,6 +48,35 @@ fn initialize(env: &mut Env, _: JObject, context: JObject) -> Result<()> {
 // Only Kotlin-resolved names under pinned local directories cross this boundary.
 export!(
     "ai.okou.android.remotedevices.NodeTransport",
+    touch_file(path: [jbyte], expected: [jbyte], seconds: jlong, nanos: jint) -> jint
+);
+fn touch_file(
+    env: &mut Env,
+    _: JObject,
+    path: JByteArray,
+    expected: JByteArray,
+    seconds: jlong,
+    nanos: jint,
+) -> Result<jint> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+    let path = env.convert_byte_array(path)?;
+    let Ok(version) = serde_json::from_slice(&env.convert_byte_array(expected)?) else {
+        return Ok(400);
+    };
+    let result = okou_node::node::files::transfer::touch_basis(
+        Path::new(OsStr::from_bytes(&path)),
+        &version,
+        seconds,
+        nanos as u32,
+    );
+    Ok(match result {
+        Ok(()) => 204,
+        Err(err) => err.details().0.as_u16().into(),
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
     move_file(
         source: [jbyte],
         destination: [jbyte],
