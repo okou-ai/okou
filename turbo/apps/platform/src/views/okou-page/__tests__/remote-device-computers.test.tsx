@@ -54,7 +54,7 @@ const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 const { mockResourceHost } = createRemoteDeviceApprovalHelpers(context);
 
-test("personal titles survive a restart, replay renames, and require a current connection", async () => {
+async function savePersonalComputer() {
   const resumed = context.mocks.deferred<void>();
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
@@ -131,7 +131,11 @@ test("personal titles survive a restart, replay renames, and require a current c
   await findFastControl("link", /Studio Mac.*Online/);
   first.dispose();
   cleanup();
+  return { path, requests, resumed };
+}
 
+test("personal titles survive a restart, replay renames, and require a current connection", async () => {
+  const { path, requests, resumed } = await savePersonalComputer();
   await setupPage({ context, path });
   const saved = await screen.findByText("Studio Mac");
   expect(saved.closest("a,button")).toBeNull();
@@ -143,6 +147,53 @@ test("personal titles survive a restart, replay renames, and require a current c
   expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
   expect(requests).toStrictEqual([undefined, 1, 2]);
 });
+
+test.each(["readonly", "readwrite"] as const)(
+  "reconnecting replays the rename after an interrupted %s device transaction",
+  async (mode) => {
+    const interrupted = context.mocks.deferred<void>();
+    const transaction = IDBDatabase.prototype.transaction;
+    let interrupt = false;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+      this: IDBDatabase,
+      ...args
+    ) {
+      const tx = transaction.apply(this, args);
+      if (
+        interrupt &&
+        this.name === "okou-owned-computers" &&
+        tx.mode === mode
+      ) {
+        interrupt = false;
+        queueMicrotask(() => {
+          tx.abort();
+          interrupted.resolve();
+        });
+      }
+      return tx;
+    });
+    const { path, requests, resumed } = await savePersonalComputer();
+    interrupt = true;
+    await setupPage({ context, path });
+    async function reconnect() {
+      await interrupted.promise;
+      fireEvent(window, new Event("online"));
+    }
+    if (mode === "readonly") {
+      await reconnect();
+    }
+    const saved = await screen.findByText("Studio Mac");
+    expect(saved.closest("a,button")).toBeNull();
+    resumed.resolve();
+    if (mode === "readwrite") {
+      await reconnect();
+    }
+    await findFastControl("link", /Office Mac.*Online/);
+    expect(requests).toStrictEqual(
+      mode === "readwrite" ? [undefined, 1, 1] : [undefined, 1],
+    );
+  },
+);
 
 test("a pre-live API keeps saved computers read-only until the legacy directory confirms membership", async () => {
   const pending = context.mocks.deferred<void>();
