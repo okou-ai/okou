@@ -17,9 +17,11 @@ import {
 } from "../../__tests__/helpers/connector-catalog";
 import {
   customConnector,
+  managedCustomConnector,
   stubCustomConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import { server } from "../../../mocks/server";
+import { stubRunConnectorAccountInspection } from "../../__tests__/helpers/run-connector-accounts";
 import { listCommand } from "../list";
 import { RUN_CONNECTOR_ACCOUNT_CONTEXT_MAX_BYTES } from "../run-account-context";
 import { statusCommand } from "../status";
@@ -328,6 +330,49 @@ describe("run connector account inspection", () => {
     expect(output).toContain("metadata unavailable or deleted");
     expect(output).toContain("unavailable for this run");
     expect(output).not.toContain("default");
+  });
+
+  it("omits managed accounts from the run list and keeps their exact status available", async () => {
+    const managed = managedCustomConnector("teams");
+    const ordinary = customConnector();
+    writeContext([
+      {
+        kind: "custom",
+        customConnectorId: managed.id,
+        connectionId: PINNED_CONNECTION_ID,
+      },
+      { kind: "custom", customConnectorId: ordinary.id, connectionId: null },
+    ]);
+    server.use(
+      stubConnectorCatalog([]),
+      stubCustomConnectors([managed, ordinary]),
+      stubRunConnectorAccountInspection([]),
+    );
+    await listCommand.parseAsync(["node", "cli"]);
+    expect(mockConsoleLog.mock.calls.flat()).toEqual([
+      expect.stringContaining("ACCOUNT USED BY THIS RUN"),
+      expect.stringContaining(ordinary.slug),
+    ]);
+
+    mockConsoleLog.mockClear();
+    await listCommand.parseAsync(["node", "cli", "--json"]);
+    expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toMatchObject(
+      {
+        context: "run",
+        connectors: [{ slug: ordinary.slug }],
+      },
+    );
+
+    mockConsoleLog.mockClear();
+    await statusCommand.parseAsync(["node", "cli", managed.slug, "--json"]);
+    expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toMatchObject(
+      {
+        connector: {
+          slug: managed.slug,
+          account: { connectionId: PINNED_CONNECTION_ID },
+        },
+      },
+    );
   });
 
   it("treats an empty run projection as known empty without enrichment", async () => {

@@ -8,6 +8,7 @@ import { server } from "../../../../mocks/server";
 import {
   customConnector,
   customMcpConnector,
+  managedCustomConnector,
   stubCustomConnectors,
 } from "../../../__tests__/helpers/custom-connectors";
 import { customConnectorCommand } from "../index";
@@ -77,10 +78,11 @@ describe("okou connector custom readers", () => {
   it("reports saved-account membership and Chat allowance inside a Run", async () => {
     const connector = customConnector({});
     const mcp = customMcpConnector();
+    const managed = managedCustomConnector("teams");
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     server.use(
-      stubConnectedConnectors([], [connector, mcp]),
-      stubCustomConnectors([connector, mcp]),
+      stubConnectedConnectors([], [connector, managed, mcp]),
+      stubCustomConnectors([connector, managed, mcp]),
       stubRunConnectorAccountInventory({
         accounts: [
           {
@@ -262,18 +264,15 @@ describe("okou connector custom readers", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("renders tagged HTTP connectors in list output", async () => {
-    const connector = customConnector();
+  it("lists user-defined HTTP connectors even with an integration-like slug", async () => {
+    const connector = customConnector({ slug: "_teams-files" });
     server.use(
-      http.get("http://localhost:3000/api/custom-connectors", () => {
-        return HttpResponse.json({
-          connectors: [connector],
-        });
-      }),
+      stubCustomConnectors([managedCustomConnector("feishu"), connector]),
     );
 
     await customConnectorCommand.parseAsync(["node", "okou", "list"]);
 
+    expect(consoleLog.mock.calls).toHaveLength(2);
     const output = consoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("KIND");
     expect(output).toContain("SLUG");

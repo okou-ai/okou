@@ -1,10 +1,7 @@
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import { Command } from "commander";
 import chalk from "chalk";
-import {
-  isIntegrationManagedCustomConnector,
-  type CustomConnectorResponse,
-} from "@okouai/api-contracts/contracts/custom-connectors";
+import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   getCustomConnector,
   listCustomConnectors,
@@ -14,6 +11,7 @@ import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import { getAllowedChatConnectorTargetKeys } from "../../../lib/api/domains/run-connector-accounts";
 import { isRunBoundConnectorContext } from "../run-account-context";
 import { resolveCustomConnectorId } from "../custom-connector-selector";
+import { isListedCustomConnector } from "../discovery";
 import { createCustomConnectorCommand } from "./create";
 import { updateCustomConnectorCommand } from "./update";
 import { connectorInspectionType } from "../inspection";
@@ -63,6 +61,7 @@ const listCommand = new Command()
     "after",
     `
 Lists workspace definitions and your saved accounts, including inside a Run.
+Custom connectors managed by a messaging integration are omitted.
 The Chat allowance column shows whether this Chat allows an account for each
 connector. Use connector list for the exact accounts admitted to the Run.
 UUIDs identify custom status and update targets.
@@ -70,13 +69,14 @@ UUIDs identify custom status and update targets.
   )
   .action(
     withErrorHandler(async (options: { json?: boolean }) => {
-      const [connectors, allowedTargets, connected] = await Promise.all([
+      const [definitions, allowedTargets, connected] = await Promise.all([
         listCustomConnectors(),
         isRunBoundConnectorContext()
           ? getAllowedChatConnectorTargetKeys()
           : null,
         listConnectedConnectors(),
       ]);
+      const connectors = definitions.filter(isListedCustomConnector);
       const isAllowedInChat = (id: string) => {
         return (
           allowedTargets?.has(
@@ -103,8 +103,7 @@ UUIDs identify custom status and update targets.
                   isAllowedInChat(connector.id),
                   {
                     hasSavedAccounts: connectedIds.has(connector.id),
-                    integrationManaged:
-                      isIntegrationManagedCustomConnector(connector),
+                    integrationManaged: false,
                   },
                 );
               }),

@@ -31,6 +31,11 @@ export type ConnectorDiscoveryItem =
       readonly customConnector: CustomConnectorResponse;
     });
 
+/** Managed accounts remain addressable for status and reauthorization. */
+export function isListedCustomConnector(connector: CustomConnectorResponse) {
+  return !isIntegrationManagedCustomConnector(connector);
+}
+
 export function connectorDiscoveryItems(
   catalogConnectors: readonly ConnectorCatalogItem[],
   customConnectors: readonly CustomConnectorResponse[],

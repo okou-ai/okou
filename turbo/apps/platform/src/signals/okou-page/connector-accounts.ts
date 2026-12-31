@@ -30,7 +30,7 @@ export const CONNECTOR_ACCOUNT_SEARCH_THRESHOLD = 6;
 
 export { connectorAccountTargetKey };
 
-/** Saved connector membership only; account facts are loaded for an open target. */
+/** Only include saved targets that have a card in the connector directory. */
 export const connectedConnectorTargetKeys$ = computed(async (get) => {
   const [connected, saved] = await Promise.all([
     get(userConnectedConnectors$),
@@ -40,8 +40,8 @@ export const connectedConnectorTargetKeys$ = computed(async (get) => {
     ...[...saved].map((slug) => {
       return `builtin:${slug}`;
     }),
-    ...connected.customConnectors.map((connector) => {
-      return `custom:${connector.id}`;
+    ...connected.customConnectors.flatMap((connector) => {
+      return connector.integrationManaged ? [] : [`custom:${connector.id}`];
     }),
   ]);
 });
