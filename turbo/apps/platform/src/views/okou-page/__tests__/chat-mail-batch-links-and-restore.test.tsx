@@ -238,12 +238,10 @@ test.each([
       });
       await requested.promise;
       if (restorePanel) {
-        click(await findMailButton("Pin panel"));
         click(await findMailButton("Toggle right panel"));
       }
       const current = new URLSearchParams(location.search);
       expect(current.has("pnl_collapsed")).toBe(restorePanel);
-      expect(current.has("pnl_pinned")).toBe(restorePanel);
       expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
       await screen.findByText("Read this while the batch loads.");
       const loading = await findMailButton("Review batch emails");

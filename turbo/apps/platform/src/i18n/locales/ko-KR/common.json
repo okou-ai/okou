@@ -79,8 +79,8 @@
       "sidebarTitle": "사이드바에서 열기",
       "title": "오른쪽 패널에서 열기"
     },
+    "panelTabClosed": "{{title}} 탭을 닫았습니다",
     "panelTabs": "패널 탭",
-    "pinPanel": "패널 고정",
     "pwaNavigation": {
       "back": "뒤로",
       "backToChats": "채팅 목록으로 돌아가기",
@@ -118,7 +118,6 @@
         "switchToNextPanel": "다음 패널",
         "switchToPreviousPanel": "이전 패널",
         "togglePanel": "오른쪽 패널 표시 전환",
-        "togglePanelPin": "패널 고정 / 고정 해제",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
       },
@@ -176,8 +175,7 @@
         "organizationFallback": "조직",
         "switch": "워크스페이스 전환"
       }
-    },
-    "unpinPanel": "패널 고정 해제"
+    }
   },
   "artifacts": {
     "access": {

@@ -14,12 +14,18 @@ export interface PanelTab {
   readonly query: string;
   readonly icon: PanelType;
   readonly title: string;
+  readonly opened?: number;
 }
 
 interface PanelDatabase extends DBSchema {
   tabs: {
     key: [string, string, string];
-    value: Owner & PanelTab & { opened: number };
+    value: Owner &
+      PanelTab & {
+        opened: number;
+        // The first open is itself the last interaction until a later visit.
+        lastActive?: number;
+      };
     indexes: { byWorkspace: [string, string] };
   };
 }
@@ -91,12 +97,15 @@ export async function writePanelTab(
         return;
       }
       const previous = await track(tx.store.get(key));
+      const opened = previous?.opened ?? tab.opened;
+      const time = now();
       await track(
         tx.store.put({
           ...tab,
           userId,
           orgId,
-          opened: previous?.opened ?? now(),
+          opened: opened ?? time,
+          ...(opened !== undefined && { lastActive: time }),
         }),
       );
     },

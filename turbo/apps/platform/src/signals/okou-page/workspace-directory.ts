@@ -18,8 +18,9 @@ import {
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { activePanelTabId$, panelTabId } from "../chat-page/panel-tabs.ts";
 import type { PanelTab } from "../external/panel-tab-store.ts";
+import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
+import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -31,7 +32,6 @@ import {
 } from "../external/connectors.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import {
-  panelPinned$,
   panelSearchParams$,
   sidebarSection$,
   sidebarSearchParams$,
@@ -391,31 +391,28 @@ export type DirectoryResource =
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: DirectoryResource, tabs?: readonly PanelTab[]) => {
+  ({ get, set }, resource: DirectoryResource, tab?: PanelTab) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    const params = panelParams(resource);
-    // Open the requested view, but keep a matching tab's pin. The current
-    // URL owns changes that have not yet reached the saved tab strip.
-    if (get(desktopWorkspaceMode$)) {
-      const id = panelTabId(params);
-      const pinned =
-        id === get(activePanelTabId$)
-          ? get(panelPinned$)
-          : tabs?.some((tab) => {
-              return (
-                tab.id === id &&
-                new URLSearchParams(tab.query).get("pnl_pinned") === "1"
-              );
-            });
-      if (pinned) {
-        params.set("pnl_pinned", "1");
+    if (resource.type === "dashboard") {
+      if (
+        get(desktopWorkspaceMode$) &&
+        get(panelSearchParams$).get("pnl_connectionId") ===
+          resource.connectionId
+      ) {
+        set(expandWorkspacePanel$);
+        return;
+      }
+      if (tab) {
+        set(prepareNarrowPanelScroll$);
+        set(activatePanelTab$, tab);
+        return;
       }
     }
     set(prepareNarrowPanelScroll$);
-    set(navigatePanel$, params);
+    set(navigatePanel$, panelParams(resource));
   },
 );
 

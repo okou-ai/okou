@@ -79,8 +79,8 @@
       "sidebarTitle": "Über die Seitenleiste öffnen",
       "title": "Im rechten Bereich öffnen"
     },
+    "panelTabClosed": "„{{title}}“ geschlossen",
     "panelTabs": "Panel-Tabs",
-    "pinPanel": "Panel anheften",
     "pwaNavigation": {
       "back": "Zurück",
       "backToChats": "Zurück zu Chats",
@@ -118,7 +118,6 @@
         "switchToNextPanel": "Nächstes Panel",
         "switchToPreviousPanel": "Vorheriges Panel",
         "togglePanel": "Rechten Bereich ein- oder ausblenden",
-        "togglePanelPin": "Panel anheften / lösen",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"
       },
@@ -176,8 +175,7 @@
         "organizationFallback": "Organisation",
         "switch": "Arbeitsbereich wechseln"
       }
-    },
-    "unpinPanel": "Panel lösen"
+    }
   },
   "artifacts": {
     "access": {
