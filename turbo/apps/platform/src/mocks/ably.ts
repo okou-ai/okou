@@ -22,7 +22,6 @@ type AuthCallback = (
 ) => void;
 
 interface MockErrorInfo {
-  readonly cause?: unknown;
   readonly code?: number;
   readonly message?: string;
   readonly statusCode?: number;
@@ -42,7 +41,6 @@ interface MockConnectionStateChange {
   readonly current: MockConnectionState;
   readonly previous: MockConnectionState;
   readonly reason?: MockErrorInfo;
-  readonly retryIn?: number;
 }
 
 type ConnectionEventListener = (stateChange: MockConnectionStateChange) => void;
@@ -439,7 +437,6 @@ export class Realtime {
   transitionTo(
     state: "connected" | "disconnected" | "suspended",
     reason: MockErrorInfo = {},
-    retryIn?: number,
   ): void {
     if (this.connection.state === "closed") {
       return;
@@ -453,7 +450,7 @@ export class Realtime {
         channel.reconnect();
       }
     }
-    this.transition(state, reason, retryIn);
+    this.transition(state, reason);
   }
 
   private connect(): void {
@@ -487,14 +484,10 @@ export class Realtime {
     return channel;
   }
 
-  private transition(
-    state: MockConnectionState,
-    reason?: MockErrorInfo,
-    retryIn?: number,
-  ): void {
+  private transition(state: MockConnectionState, reason?: MockErrorInfo): void {
     const previous = this.connection.state;
     this.connection.state = state;
-    const stateChange = { current: state, previous, reason, retryIn };
+    const stateChange = { current: state, previous, reason };
     for (const listener of this.connectionListeners) {
       listener(stateChange);
     }
@@ -651,10 +644,8 @@ export function triggerAblyConnectionState(
   state: "connected" | "disconnected" | "suspended",
   options: {
     readonly channelName?: string;
-    readonly cause?: unknown;
     readonly code?: number;
     readonly message?: string;
-    readonly retryIn?: number;
     readonly statusCode?: number;
   } = {},
 ): void {
@@ -673,16 +664,11 @@ export function triggerAblyConnectionState(
     }
     activeRealtime = realtime;
   }
-  activeRealtime?.transitionTo(
-    state,
-    {
-      cause: options.cause,
-      code: options.code,
-      message: options.message,
-      statusCode: options.statusCode,
-    },
-    options.retryIn,
-  );
+  activeRealtime?.transitionTo(state, {
+    code: options.code,
+    message: options.message,
+    statusCode: options.statusCode,
+  });
 }
 
 /** Reject every presence write until the returned release is called. */
