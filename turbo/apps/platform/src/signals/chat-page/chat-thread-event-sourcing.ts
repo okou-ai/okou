@@ -158,13 +158,15 @@ const threadEventSession$ = computed((get) => {
   return session;
 });
 
-const optimisticChatThreadCreateIds$ = computed((get): ReadonlySet<string> => {
-  return new Set(
-    get(threadEdits.edits$).flatMap((event) => {
-      return event.kind === "created" ? [event.chatThreadId] : [];
-    }),
-  );
-});
+export const optimisticChatThreadCreateIds$ = computed(
+  (get): ReadonlySet<string> => {
+    return new Set(
+      get(threadEdits.edits$).flatMap((event) => {
+        return event.kind === "created" ? [event.chatThreadId] : [];
+      }),
+    );
+  },
+);
 
 /**
  * The thread field an event sets, keyed by thread. Activity touches, creation

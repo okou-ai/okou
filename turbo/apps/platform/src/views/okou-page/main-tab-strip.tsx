@@ -80,9 +80,10 @@ interface TabProps<T> {
   readonly label: string;
   readonly activate: (tab: T) => void;
   readonly close: (id: string) => void;
-  readonly renderName: (tab: T) => ReactNode;
+  readonly renderName: (tab: T, selected: boolean) => ReactNode;
   readonly move: (from: string, to: string) => void;
-  readonly activeTitle?: ReactNode;
+  readonly iconAction?: ReactNode;
+  readonly rename?: () => void;
 }
 
 export function MainTabStrip<
@@ -95,7 +96,8 @@ export function MainTabStrip<
   close,
   renderName,
   move,
-  activeTitle,
+  iconAction,
+  rename,
 }: TabProps<T>) {
   const reveal = useSet(revealViewTab$);
   return (
@@ -142,10 +144,8 @@ export function MainTabStrip<
                       data-tab-id={tab.id}
                       title={tab.title}
                       aria-label={tab.title}
-                      className={cn(
-                        "w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset",
-                        selected && activeTitle && "absolute inset-x-0 h-8",
-                      )}
+                      className="w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset"
+                      onDoubleClick={selected ? rename : undefined}
                       onKeyDown={(event) => {
                         if (event.key === "Delete") {
                           event.preventDefault();
@@ -154,15 +154,10 @@ export function MainTabStrip<
                         }
                       }}
                     >
-                      {selected && activeTitle ? null : renderName(tab)}
+                      {renderName(tab, selected)}
                     </TabsTrigger>
-                    {selected && activeTitle && (
-                      // The editable chat title owns an emoji button. Keep it
-                      // alongside the tab trigger to avoid nested controls.
-                      <div className="relative flex min-w-0 items-center pl-1 pr-8">
-                        {activeTitle}
-                      </div>
-                    )}
+                    {/* The icon stays inside the tab. Its edit button is a sibling. */}
+                    {selected && iconAction}
                     <TabCloseButton
                       title={tab.title}
                       selected={selected}
