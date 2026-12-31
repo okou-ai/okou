@@ -1,3 +1,4 @@
+import { MainTabs } from "./main-tabs.tsx";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -619,7 +620,13 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
     <>
       <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
         {!side && <SidebarReveal />}
-        <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        {side ? (
+          <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        ) : (
+          <MainTabs>
+            <ChatThreadHeaderTitle thread={thread} />
+          </MainTabs>
+        )}
         {!shareOnly && (
           <SettledChatThreadActions thread={thread}>
             <ChatThreadMutedButton thread={thread} />
@@ -2218,7 +2225,7 @@ function ChatThread({
       tabIndex={-1}
     >
       <ChatResponseFeedbackDialog signals={thread.responseFeedback}>
-        <ChatThreadContent thread={thread} />
+        <ChatThreadContent thread={thread} isMain={isMain} />
       </ChatResponseFeedbackDialog>
       {isMain ? <ChatThreadAppSkeletonHandoff thread={thread} /> : null}
     </Panel>
@@ -2258,7 +2265,7 @@ function ChatThreadPane({
       tabIndex={-1}
     >
       {!isMain && <ThreadPanelHeader title={title} onClose={close} />}
-      {pane && <ChatThreadNotFound />}
+      {pane && <ChatThreadNotFound isMain={isMain} />}
     </Panel>
   );
 }
@@ -2977,9 +2984,10 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
   );
 }
 
-function ChatThreadNotFound() {
+function ChatThreadNotFound({ isMain }: { isMain?: boolean }) {
   const { t } = useTranslation();
-  return (
+  const desktop = useGet(desktopWorkspaceMode$);
+  const message = (
     <main
       data-chat-thread-not-found
       className="flex min-h-0 flex-1 items-center justify-center px-6 py-16 text-center"
@@ -2990,6 +2998,23 @@ function ChatThreadNotFound() {
         })}
       </h1>
     </main>
+  );
+  if (!desktop || !isMain) {
+    return message;
+  }
+  return (
+    <ChatPageLayout
+      header={
+        <>
+          <SidebarReveal />
+          <MainTabs />
+          <ChatPageActions>{null}</ChatPageActions>
+        </>
+      }
+      footer={null}
+    >
+      {message}
+    </ChatPageLayout>
   );
 }
 
@@ -3005,14 +3030,20 @@ export function ChatThreadFeedbackSlot({
   return <ChatFeedbackSelection feedback={thread.feedback} />;
 }
 
-function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
+function ChatThreadContent({
+  thread,
+  isMain,
+}: {
+  thread: ChatPanelSignals;
+  isMain?: boolean;
+}) {
   const exists = useGet(thread.threadExists$);
   const ready = useGet(thread.initialEventsReady$);
   const events = useLoadable(thread.initialEventsRequest$);
   const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
   const { t } = useTranslation();
   if (!exists) {
-    return <ChatThreadNotFound />;
+    return <ChatThreadNotFound isMain={isMain} />;
   }
   // Rows can be ready before the read receipt checks thread indicators.
   // A workspace switch also cancels the old archive while the new draft loads.

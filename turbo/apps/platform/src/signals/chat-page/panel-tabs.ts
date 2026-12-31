@@ -281,23 +281,7 @@ export const switchPanelTab$ = command(
 );
 
 export const closePanelTab$ = command(
-  ({ get, set }, id: string, neighbor: PanelTab, trigger: HTMLElement) => {
-    // When the last pair becomes a single view the entire strip disappears.
-    // Move keyboard focus before React removes its owner.
-    const list = trigger.closest('[role="tablist"]');
-    if (list && trigger.matches(":focus-visible")) {
-      const tabs = Array.from(
-        list.querySelectorAll<HTMLElement>('[role="tab"]'),
-      );
-      const index = tabs.findIndex((item) => {
-        return item.dataset.tabId === id;
-      });
-      const target =
-        tabs.length > 2
-          ? (tabs[index + 1] ?? tabs[index - 1])
-          : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
-      target?.focus({ preventScroll: true });
-    }
+  ({ get, set }, id: string, neighbor: PanelTab) => {
     if (get(activePanelTab$)?.id === id) {
       set(panelRouter.navigate$, new URLSearchParams(neighbor.query), "close");
     } else {

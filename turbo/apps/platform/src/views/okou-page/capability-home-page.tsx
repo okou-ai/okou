@@ -1,3 +1,4 @@
+import { MainTabs } from "./main-tabs.tsx";
 import { SidebarReveal } from "./sidebar.tsx";
 import { HomeAgentSessions } from "./home-agent-sessions.tsx";
 import type { ReactNode } from "react";
@@ -633,6 +634,7 @@ export function CapabilityHomePage({
       header={
         <>
           <SidebarReveal />
+          <MainTabs />
           <ChatPageActions>
             <div className="flex min-w-0 items-center gap-2">
               <ChristmasOfferEntry />

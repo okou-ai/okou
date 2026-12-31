@@ -70,6 +70,9 @@
     "total": "कुल टोकन"
   },
   "appShell": {
+    "closeMainTab": "टैब बंद करें",
+    "homeTab": "होम",
+    "mainTabs": "मुख्य टैब",
     "panelStart": {
       "allArtifacts": "सभी आर्टिफ़ैक्ट",
       "gitChanges": "Git के बदलाव",
@@ -89,6 +92,7 @@
       "me": "मैं",
       "navigation": "मुख्य नेविगेशन"
     },
+    "reopenTab": "बंद किया गया टैब फिर से खोलें",
     "shortcutHelp": {
       "close": "कुंजीपटल शॉर्टकट बंद करें",
       "description": "इस पृष्ठ पर उपलब्ध शॉर्टकट",

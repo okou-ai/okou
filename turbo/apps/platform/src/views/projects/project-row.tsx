@@ -1,3 +1,4 @@
+import { useMainTabLink } from "../okou-page/use-main-tab-link.ts";
 import { ProjectIcon } from "./project-icon.tsx";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -365,6 +366,7 @@ function ProjectActions({
   active: boolean;
 }) {
   const { t } = useTranslation();
+  const openTab = useMainTabLink({ type: "project", projectId: project.id });
   const label = t(
     ($) => {
       return $.projects.openHome;
@@ -382,6 +384,8 @@ function ProjectActions({
         render={
           <Link
             pathname="/projects/:projectId"
+            onClick={openTab}
+            onAuxClick={openTab}
             options={{ pathParams: { projectId: project.id } }}
             aria-label={label}
             aria-current={active ? "page" : undefined}

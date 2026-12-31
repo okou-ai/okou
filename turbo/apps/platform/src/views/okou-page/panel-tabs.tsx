@@ -1,4 +1,4 @@
-import { revealViewTab$ } from "../../signals/view-router.ts";
+import { WorkspaceTabs } from "./workspace-tabs.tsx";
 import { useGet, useLoadable, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,13 +7,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  PanelAction,
-  ScrollArea,
-  ScrollBar,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  cn,
 } from "@okouai/ui";
 import {
   AppWindow,
@@ -28,9 +21,7 @@ import {
   Monitor,
   PanelRight,
   Paperclip,
-  Pin,
   Terminal,
-  X,
   Zap,
 } from "lucide-react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -124,96 +115,26 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
   const close = useSet(closePanelTab$);
-  const reveal = useSet(revealViewTab$);
   if (!activeId || tabs.length < 2) {
     return null;
   }
   return (
-    <Tabs
-      value={activeId}
-      onValueChange={(id) => {
-        const next = tabs.find((tab) => {
-          return tab.id === id;
-        });
-        if (next && next.id !== activeId) {
-          activate(next);
-        }
+    <WorkspaceTabs
+      placement="panel"
+      tabs={tabs}
+      activeId={activeId}
+      label={t(($) => {
+        return $.appShell.panelTabs;
+      })}
+      activate={activate}
+      close={close}
+      renderName={(tab) => {
+        return <TabName tab={tab} />;
       }}
-      className="shrink-0 border-b border-border bg-background px-2"
-    >
-      {/* The Mac window's drag strip covers this row. Exclude the tabs. */}
-      <ScrollArea.Root className="overflow-clip mac-control:[app-region:no-drag]">
-        <ScrollArea.Viewport
-          focusable={false}
-          className="data-has-overflow-x:overscroll-x-contain"
-        >
-          <ScrollArea.Content>
-            <TabsList
-              variant="plain"
-              aria-label={t(($) => {
-                return $.appShell.panelTabs;
-              })}
-              className="h-11 w-max justify-start"
-            >
-              {tabs.map((tab, index) => {
-                const neighbor = tabs[index + 1] ?? tabs[index - 1];
-                const pinned =
-                  new URLSearchParams(tab.query).get("pnl_pinned") === "1";
-                const selected = tab.id === activeId;
-                return (
-                  <div
-                    key={tab.id}
-                    ref={selected ? reveal : undefined}
-                    className="group/tab relative h-full min-w-24 max-w-48 shrink py-1.5"
-                  >
-                    <TabsTrigger
-                      value={tab.id}
-                      data-tab-id={tab.id}
-                      className="w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset"
-                      onKeyDown={(event) => {
-                        if (event.key === "Delete") {
-                          event.preventDefault();
-                          close(tab.id, neighbor, event.currentTarget);
-                        }
-                      }}
-                    >
-                      <TabName tab={tab} />
-                    </TabsTrigger>
-                    <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
-                      {pinned && (
-                        <Pin
-                          aria-hidden
-                          className="pointer-events-none absolute size-3.5 justify-self-center fill-current text-muted-foreground group-focus-within/tab:hidden group-hover/tab:hidden pointer-coarse:hidden left-1"
-                        />
-                      )}
-                      <PanelAction
-                        className={cn(
-                          "size-6 text-muted-foreground hover:text-foreground",
-                          (pinned || !selected) &&
-                            "pointer-fine:opacity-0 pointer-fine:group-hover/tab:opacity-100 pointer-fine:group-focus-within/tab:opacity-100",
-                        )}
-                        aria-label={t(
-                          ($) => {
-                            return $.artifacts.actions.closeNamed;
-                          },
-                          { title: tab.title },
-                        )}
-                        onClick={(event) => {
-                          close(tab.id, neighbor, event.currentTarget);
-                        }}
-                      >
-                        <X />
-                      </PanelAction>
-                    </span>
-                  </div>
-                );
-              })}
-            </TabsList>
-          </ScrollArea.Content>
-        </ScrollArea.Viewport>
-        <ScrollBar orientation="horizontal" />
-      </ScrollArea.Root>
-    </Tabs>
+      pinned={(tab) => {
+        return new URLSearchParams(tab.query).get("pnl_pinned") === "1";
+      }}
+    />
   );
 }
 

@@ -1,3 +1,4 @@
+import { recordMainLocation$ } from "./chat-page/main-tabs.ts";
 import { beforePanelChange$ } from "./chat-page/panel-tabs.ts";
 import { setupActionPage$ } from "./chat-page/action-page.ts";
 import { nodePanel } from "./remote-node.ts";
@@ -212,7 +213,10 @@ const workspacePanelRoute = {
   setupSidebar$: setupWorkspaceSidebar$,
   syncPanel$,
   stopPanel$,
-  recordLocation$: recordLastVisitedChatPage$,
+  recordLocation$: command(({ set }) => {
+    set(recordLastVisitedChatPage$);
+    set(recordMainLocation$);
+  }),
 } as const;
 const ROUTE_CONFIG = [
   {

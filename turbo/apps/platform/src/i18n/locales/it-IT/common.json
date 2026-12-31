@@ -71,6 +71,9 @@
     "total": "Token totali"
   },
   "appShell": {
+    "closeMainTab": "Chiudi scheda",
+    "homeTab": "Home",
+    "mainTabs": "Schede principali",
     "panelStart": {
       "allArtifacts": "Tutti gli artefatti",
       "gitChanges": "Modifiche Git",
@@ -90,6 +93,7 @@
       "me": "Io",
       "navigation": "Navigazione principale"
     },
+    "reopenTab": "Riapri scheda chiusa",
     "shortcutHelp": {
       "close": "Chiudi le scorciatoie da tastiera",
       "description": "Scorciatoie disponibili in questa pagina",

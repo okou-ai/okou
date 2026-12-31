@@ -1,0 +1,292 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, test } from "vitest";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import {
+  continuitySidebarLink,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
+import {
+  createChatRunFixtures,
+  findEnabledButton,
+} from "./chat-run-test-fixtures.ts";
+import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+
+const context = testContext();
+const launch = chatListThread(33, "Launch plan");
+const notes = chatListThread(32, "Release notes");
+const launchPath = "/chats/" + launch.id;
+const notesPath = "/chats/" + notes.id;
+
+function workspace(path: string, enabled = true) {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const threads = [launch, notes];
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 934,
+    threads,
+  });
+  mockSidebarThreadStory(context, threads);
+  return {
+    context,
+    path,
+    ...pageOptions,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: enabled },
+  };
+}
+
+function tab(name: string) {
+  return findFastControl("tab", name);
+}
+
+async function addTab() {
+  click(await findFastControl("button", "New tab"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+}
+
+test("A new tab opens Home and the next chat replaces just that tab", async () => {
+  await setupPage(workspace(launchPath));
+  expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
+  await fill(await findComposerEditor(), "Check the notes");
+  await addTab();
+  click(continuitySidebarLink(notes.id));
+  await expect(tab("Release notes")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(queryFastControl("tab", "Home")).toBeNull();
+  click(await tab("Launch plan"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Check the notes",
+    );
+  });
+  click(continuitySidebarLink(notes.id));
+  await waitFor(() => {
+    return expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  click(await findFastControl("button", "Close Launch plan"));
+  await waitFor(() => {
+    return expect(
+      screen.queryByRole("tablist", { name: "Main tabs" }),
+    ).toBeNull();
+  });
+  expect(location.pathname).toBe(notesPath);
+});
+
+test("A Project survives a reload and closing Home restores the Project without moving the pinned panel", async () => {
+  const projectId = "77777777-0000-4000-8000-000000000031";
+  const path = "/projects/" + projectId;
+  const panel = `?pnl_type=chat&pnl_threadId=${notes.id}&pnl_pinned=1`;
+  const options = workspace(path + panel);
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [
+        {
+          id: projectId,
+          name: "Apollo",
+          createdAt: "2026-06-02T11:30:00Z",
+          updatedAt: "2026-06-02T11:30:00Z",
+        },
+      ],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+  });
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  await setupPage({ ...options, context: first });
+  await addTab();
+  await tab("Apollo");
+  expect(location.search).toBe(panel);
+  first.dispose();
+  cleanup();
+  await setupPage({ ...options, path: "/" + panel });
+  await tab("Apollo");
+  fireEvent.keyDown(await tab("Home"), { key: "Delete" });
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe(path + panel);
+    expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
+  });
+});
+
+test("Dragging a chat changes the order restored on the next visit", async () => {
+  const options = workspace(launchPath);
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  await setupPage({ ...options, context: first });
+  await addTab();
+  click(continuitySidebarLink(notes.id));
+  const source = await tab("Release notes");
+  const target = await tab("Launch plan");
+  const dataTransfer = new DataTransfer();
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, { dataTransfer });
+  const checkOrder = () => {
+    const strip = screen.getByRole("tablist", { name: "Main tabs" });
+    expect(
+      queryAllByRoleFast("tab", strip).map((el) => {
+        return el.getAttribute("aria-label");
+      }),
+    ).toStrictEqual(["Release notes", "Launch plan"]);
+  };
+  await waitFor(checkOrder);
+  first.dispose();
+  cleanup();
+  await setupPage(options);
+  await waitFor(checkOrder);
+  expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("Without workspace mode the current conversation keeps its original header", async () => {
+  await setupPage(workspace(launchPath, false));
+  await screen.findByTestId("chat-thread-header-title");
+  expect(queryFastControl("button", "New tab")).toBeNull();
+});
+
+test("A modified sidebar click opens a second chat and reuses it on the next visit", async () => {
+  await setupPage(workspace(launchPath));
+  await findComposerEditor();
+  fireEvent.click(continuitySidebarLink(notes.id), { metaKey: true });
+  await tab("Launch plan");
+  await tab("Release notes");
+  expect(location.pathname).toBe(notesPath);
+  fireEvent.click(continuitySidebarLink(launch.id), { ctrlKey: true });
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  expect(
+    queryAllByRoleFast(
+      "tab",
+      screen.getByRole("tablist", { name: "Main tabs" }),
+    ),
+  ).toHaveLength(2);
+});
+
+test("A sidebar visit leaves an unfinished message in its own tab", async () => {
+  await setupPage(workspace(launchPath));
+  await fill(await findComposerEditor(), "Follow up");
+  click(continuitySidebarLink(notes.id));
+  await tab("Release notes");
+  click(await tab("Launch plan"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Follow up",
+    );
+  });
+});
+
+test("Sending from Home opens the new conversation in that same slot", async () => {
+  createChatRunFixtures(context).installRunChat();
+  await setupPage(workspace(launchPath));
+  await addTab();
+  await fill(await findComposerEditor(), "Show me the launch checklist");
+  click(await findEnabledButton("Send"));
+  await waitFor(() => {
+    expect(location.pathname).toMatch(/^\/chats\//);
+    expect(location.pathname).not.toBe(launchPath);
+    expect(queryFastControl("tab", "Home")).toBeNull();
+    expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(
+      queryAllByRoleFast(
+        "tab",
+        screen.getByRole("tablist", { name: "Main tabs" }),
+      ),
+    ).toHaveLength(2);
+  });
+});
+
+test("A saved chat that no longer exists can still be closed", async () => {
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  const options = workspace(launchPath);
+  await setupPage({ ...options, context: first });
+  await addTab();
+  first.dispose();
+  cleanup();
+  const second = installContinuityWorkspace(context, {
+    caseId: 934,
+    threads: [notes],
+  });
+  mockSidebarThreadStory(context, [notes]);
+  await setupPage({ ...options, ...second.pageOptions, path: "/" });
+  const list = await screen.findByRole("tablist", { name: "Main tabs" });
+  click(queryAllByRoleFast("tab", list)[0]);
+  await screen.findByText("Chat thread not found");
+  click(await tab("Home"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+});
+
+test("Right-clicking the header restores the most recently closed chat", async () => {
+  await setupPage(workspace(launchPath));
+  await addTab();
+  click(await findFastControl("button", "Close Launch plan"));
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Launch plan")).toBeNull();
+  });
+  fireEvent.contextMenu(await findFastControl("button", "New tab"));
+  click(await findFastControl("menuitem", "Reopen closed tab"));
+  await expect(tab("Launch plan")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(location.pathname).toBe(launchPath);
+});
+
+test("The same user opening a different organization starts with its own tabs", async () => {
+  const options = workspace(launchPath);
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  await setupPage({ ...options, context: first });
+  await addTab();
+  first.dispose();
+  cleanup();
+  const other = { id: "other-org", name: "Other organization" };
+  await setupPage({
+    ...options,
+    path: notesPath,
+    auth: {
+      ...options.auth,
+      organization: { activeOrg: other, memberships: [{ id: other.id }] },
+    },
+  });
+  await addTab();
+  expect(queryFastControl("tab", "Launch plan")).toBeNull();
+  expect(queryFastControl("tab", "Release notes")).toBeInTheDocument();
+});
