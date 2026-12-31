@@ -126,7 +126,7 @@ class MailBatchDetailFreshnessTest {
         completeOnExit(old.release) {
             fixture.beforeRead = { old.hold() }
             step {
-                if (afterBack) model.refresh(firstMailId)
+                if (afterBack) model.onDraftChanged(firstMailId)
                 else model.activate(listOf(firstMailId), reviewing = true)
             }
             old.started.await()
@@ -274,7 +274,7 @@ class MailBatchDetailFreshnessTest {
         withDelayedSummary { release ->
             fixture[firstMailId] = mailDraft("Opened")
             activateReviewing(firstMailId)
-            withHeldRead({ model.refresh(firstMailId) }) {
+            withHeldRead({ model.onDraftChanged(firstMailId) }) {
                 fixture.beforeRead = {}
                 fixture[firstMailId] = mailDraft("Latest")
                 step { release.complete(Unit) }
