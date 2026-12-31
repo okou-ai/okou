@@ -3,12 +3,17 @@ import {
   openCatalogSession$,
   sidebarAgents$,
   pendingAgentHosts$,
-  retryCatalog$,
+  verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
 import { AgentIcon } from "./remote-agent.tsx";
-import { AgentStatus } from "./agent-status.tsx";
+import { useAgentStatusLabel } from "./agent-status.tsx";
+import { AgentRowMenu } from "./agent-session-menu.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
-import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
+import {
+  SIDEBAR_INSET_CLASS,
+  SIDEBAR_ICON_SLOT_CLASS,
+  SIDEBAR_LINE_CLASS,
+} from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
@@ -21,7 +26,14 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, TooltipHint } from "@okouai/ui";
-import { Laptop, LockKeyholeOpen, RotateCw, Smartphone } from "lucide-react";
+import {
+  CircleAlert,
+  Laptop,
+  Loader2,
+  LockKeyholeOpen,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -583,7 +595,8 @@ function AgentRows() {
   const rows = useGet(sidebarAgents$);
   const pending = useGet(pendingAgentHosts$);
   const open = useSet(openCatalogSession$);
-  const retry = useSet(retryCatalog$);
+  const verify = useSet(verifyCatalog$);
+  const statusLabel = useAgentStatusLabel();
   const signal = useViewSignal();
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
@@ -594,7 +607,11 @@ function AgentRows() {
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
       <DirectoryScroll>
         {rows.map((row) => {
-          const details = [row.computer, row.folderLabel]
+          const details = [
+            statusLabel(row.state),
+            row.computer,
+            row.folderLabel,
+          ]
             .filter(Boolean)
             .join(" · ");
           return (
@@ -603,11 +620,11 @@ function AgentRows() {
               icon={<AgentIcon agent={row.agent} />}
               title={row.name}
               description={details}
-              subtitle={
-                <span className="flex items-center gap-1.5">
-                  <AgentStatus session={row} />
-                  <span className="truncate">{details}</span>
-                </span>
+              actions={
+                <AgentRowMenu
+                  session={row}
+                  threadId={params.get("pnl_threadId") ?? undefined}
+                />
               }
               selected={
                 !collapsed &&
@@ -623,31 +640,60 @@ function AgentRows() {
           );
         })}
         {pending.map(({ id, name, reading }) => {
-          const verify = reading === "verify";
-          return (
-            <Button
-              key={id}
-              variant="quiet"
-              size="sm"
-              className="w-full justify-start font-normal"
-              disabled={reading === "subscribing"}
-              onClick={() => {
-                detach(retry(id, verify, signal), Reason.DomCallback);
-              }}
-            >
-              <RotateCw />
-              <span className="truncate">{name}</span>{" "}
-              <span className="ml-auto text-xs text-muted-foreground">
-                {t(($) => {
-                  if (verify) {
+          if (reading === "verify") {
+            return (
+              <Button
+                key={id}
+                variant="quiet"
+                size="sm"
+                className="w-full justify-start gap-0 pl-0 pr-2 font-normal"
+                onClick={() => {
+                  detach(verify(id, signal), Reason.DomCallback);
+                }}
+              >
+                <span className={SIDEBAR_ICON_SLOT_CLASS}>
+                  <ShieldCheck aria-hidden />
+                </span>
+                <span className="truncate">{name}</span>
+                <span className="ml-auto pl-2 text-xs">
+                  {t(($) => {
                     return $.localAgent.home.verify;
-                  }
-                  return reading === "subscribing"
+                  })}
+                </span>
+              </Button>
+            );
+          }
+          const syncing = reading === "subscribing";
+          return (
+            <p
+              key={id}
+              role="status"
+              aria-busy={syncing}
+              className={cn(
+                SIDEBAR_LINE_CLASS,
+                "flex shrink-0 pr-2 text-sm text-nav-copy-muted pointer-coarse:h-11",
+              )}
+            >
+              <span className={SIDEBAR_ICON_SLOT_CLASS}>
+                {syncing ? (
+                  <Loader2
+                    size={16}
+                    className="motion-safe:animate-spin"
+                    aria-hidden
+                  />
+                ) : (
+                  <CircleAlert size={16} aria-hidden />
+                )}
+              </span>
+              <span className="truncate">{name}</span>
+              <span className={syncing ? "sr-only" : "ml-auto pl-2 text-xs"}>
+                {t(($) => {
+                  return syncing
                     ? $.localAgent.home.syncing
-                    : $.localAgent.home.retry;
+                    : $.localAgent.home.failed;
                 })}
               </span>
-            </Button>
+            </p>
           );
         })}
       </DirectoryScroll>

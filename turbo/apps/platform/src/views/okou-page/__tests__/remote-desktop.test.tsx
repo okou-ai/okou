@@ -2149,7 +2149,8 @@ function liveAgent(name: string, folder: string, state = "working") {
 }
 
 function agentComputers(
-  first: ReturnType<typeof liveAgent>[],
+  first:
+    ReturnType<typeof liveAgent>[] | Promise<ReturnType<typeof liveAgent>[]>,
   second?: ReturnType<typeof liveAgent>[],
   respond: typeof replyToAgent = replyToAgent,
 ) {
@@ -2181,7 +2182,7 @@ function agentComputers(
           }),
     });
   });
-  arrangeDesktop({
+  const { disconnect } = arrangeDesktop({
     ids: [],
     requests,
     agent: true,
@@ -2194,7 +2195,7 @@ function agentComputers(
           await publish({
             type: "agents",
             agents: ["codex", "claude"],
-            sessions: host === id ? first : second,
+            sessions: host === id ? await first : second,
           });
         } else {
           await respond(request, publish);
@@ -2206,6 +2207,7 @@ function agentComputers(
     id,
     other,
     requests,
+    disconnect,
     setActive(ids: string[]) {
       active = ids;
       sequence++;
@@ -2513,6 +2515,65 @@ async function openAgentSidebar() {
   click(await findFastControl("button", "Agent"));
 }
 
+test("the Agent sidebar follows the first list and later status on the same subscription", async () => {
+  const list = context.mocks.deferred<ReturnType<typeof liveAgent>[]>();
+  const { status, requests } = agentComputers(list.promise);
+  await openAgentSidebar();
+  const pending = await screen.findByRole("status", { busy: true });
+  expect(pending).toHaveTextContent("Build Mac");
+  list.resolve([liveAgent("atlas", "web", "done")]);
+  const row = await findFastControl("button", "atlas");
+  expect(row).toHaveAccessibleDescription("Ready · Build Mac · web");
+  await status("atlas", "working");
+  await waitFor(() => {
+    expect(row).toHaveAccessibleDescription("Working · Build Mac · web");
+  });
+  expect(requests).toStrictEqual([{ type: "list" }]);
+});
+
+test("the Agent menu opens the correct computer for identically named sessions", async () => {
+  const { other } = agentComputers(
+    [liveAgent("build", "api")],
+    [liveAgent("build", "web", "done")],
+  );
+  await openAgentSidebar();
+  click(await findFastControl("button", "More options for build · Desk"));
+  const menu = await screen.findByRole("menu");
+  expect(menu).toHaveTextContent("Desk");
+  expect(menu).toHaveTextContent("web");
+  expect(menu).toHaveTextContent("Ready");
+  const terminal = await findFastControl("menuitem", "Terminal", menu);
+  expect(queryFastControl("menuitem", "Desktop", menu)).toBeInTheDocument();
+  click(terminal);
+  await waitFor(() => {
+    const params = new URLSearchParams(location.search);
+    expect(params.get("pnl_tool")).toBe("terminal");
+    expect(params.get("pnl_deviceId")).toBe(other);
+  });
+});
+
+test("the Agent menu respects the native Mac's local viewer permissions", async () => {
+  const { id } = agentComputers([liveAgent("build", "api")]);
+  macComputer({ deviceId: id, supportsLocalTerminal: true });
+  await openAgentSidebar();
+  click(await findFastControl("button", "More options for build · Build Mac"));
+  const menu = await screen.findByRole("menu");
+  await findFastControl("menuitem", "Terminal", menu);
+  expect(queryFastControl("menuitem", "Desktop", menu)).toBeNull();
+});
+
+test("a fresh host update restores a disconnected Agent list", async () => {
+  const { id, setActive, disconnect } = agentComputers([
+    liveAgent("build", "api"),
+  ]);
+  await openAgentSidebar();
+  await findFastControl("button", "build");
+  disconnect();
+  await screen.findByText("Not synced");
+  setActive([id]);
+  await expect(findFastControl("button", "build")).resolves.toBeEnabled();
+});
+
 test("Agent sidebar installs on the selected computer and opens only the confirmed session name", async () => {
   const computer = crypto.randomUUID();
   mockDevice(computer, false, true);
@@ -2787,7 +2848,9 @@ test("Agent switches between filtered live sessions and retires only the device 
   });
   await status("one", "blocked");
   await waitFor(() => {
-    expect(row).toHaveTextContent("Needs input");
+    expect(row).toHaveAccessibleDescription(
+      "Needs input · Build Mac · private-source",
+    );
   });
   await fill(search, "");
   setActive([other!]);

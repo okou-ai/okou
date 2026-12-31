@@ -1,15 +1,10 @@
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
-export function AgentStatus({
-  session,
-}: {
-  readonly session: { readonly state: string };
-}) {
+export function useAgentStatusLabel() {
   const { t } = useTranslation();
-  const state = session.state;
-  const label =
-    state === "blocked"
+  return (state: string) => {
+    return state === "blocked"
       ? t(($) => {
           return $.localAgent.blocked;
         })
@@ -30,6 +25,17 @@ export function AgentStatus({
                   return $.localAgent.idle;
                 })
               : null;
+  };
+}
+
+export function AgentStatus({
+  session,
+}: {
+  readonly session: { readonly state: string };
+}) {
+  const state = session.state;
+  const statusLabel = useAgentStatusLabel();
+  const label = statusLabel(state);
   return (
     label && (
       <span
