@@ -5,7 +5,10 @@ import {
   type ConnectorAccountProxyBody,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { CustomConnectorHeaderInjection } from "@okouai/api-contracts/contracts/custom-connectors";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -693,6 +696,12 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
   await accept(read(), [403]);
   expect(provider.refreshBodies).toHaveLength(0);
   await access.applyPermissions(owner, { target, mode: "replace", grants: [] });
+  const driveSwitch = googleRemediationSwitch("google-drive");
+  await updateFeatureSwitchesForUser(context, owner, { [driveSwitch]: true });
+  await accept(read(), [403]);
+  expect(provider.refreshBodies).toHaveLength(0);
+  expect(calls).toStrictEqual([]);
+  await updateFeatureSwitchesForUser(context, owner, { [driveSwitch]: false });
   await accept(read(), [200]);
   expect(provider.refreshBodies).toHaveLength(1);
   expect(calls).toStrictEqual(["Bearer refreshed-provider-token"]);

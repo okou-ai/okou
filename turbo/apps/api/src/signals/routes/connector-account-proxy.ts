@@ -47,7 +47,6 @@ import { isGmailConnector } from "../services/connector-tool-policy";
 import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
-  blocksLegacyFileRoute,
   isLegacyFileConnector,
   workspaceMcpOnly,
 } from "../services/google-workspace-access";
@@ -188,17 +187,16 @@ function accountAllowsApi(
     return true;
   }
   const { connectorSlug, snapshot } = account.selection;
-  return (
-    runnerCredentialsAllowed(snapshot, connectorSlug, {
-      base,
-      routingVariables: account.config.baseUrlVars ?? {},
-    }) &&
-    !(isGmailConnector(connectorSlug) && workspaceMcpOnly(features)) &&
-    !(
-      isLegacyFileConnector(connectorSlug) &&
-      blocksLegacyFileRoute(features, connectorSlug, { connectorSlug, base })
-    )
-  );
+  if (
+    (isGmailConnector(connectorSlug) || isLegacyFileConnector(connectorSlug)) &&
+    workspaceMcpOnly(features, connectorSlug)
+  ) {
+    return false;
+  }
+  return runnerCredentialsAllowed(snapshot, connectorSlug, {
+    base,
+    routingVariables: account.config.baseUrlVars ?? {},
+  });
 }
 
 function policyDue(nextRefreshAt: string | null | undefined) {
