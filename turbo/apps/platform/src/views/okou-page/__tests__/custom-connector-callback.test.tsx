@@ -5,7 +5,6 @@ import { expect, test } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { customConnector } from "./connector-page-test-helpers.ts";
-import { findButton } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
 const iconDataUrl =
@@ -76,10 +75,13 @@ test.each(["success", "error"] as const)(
       "src",
       iconDataUrl,
     );
+    expect(screen.queryByText("Close window")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Reconnect", { selector: "a" })?.getAttribute("href"),
     ).toBe(status === "error" ? "/connectors?scope=custom" : undefined);
-    await expect(findButton("Close window")).resolves.toBeInTheDocument();
+    expect(
+      screen.getByText("Return to Okou", { selector: "a" }),
+    ).toHaveAttribute("href", "/");
   },
 );
 
@@ -113,7 +115,10 @@ test("an unavailable connector leaves the receipt and a generic connector icon u
   expect(
     screen.getByRole("img", { name: "Custom connector" }),
   ).toBeInTheDocument();
-  await expect(findButton("Close window")).resolves.toBeInTheDocument();
+  expect(screen.getByText("Return to Okou", { selector: "a" })).toHaveAttribute(
+    "href",
+    "/",
+  );
 });
 
 test.each(["", `?customConnectorId=${crypto.randomUUID()}`])(
@@ -128,6 +133,8 @@ test.each(["", `?customConnectorId=${crypto.randomUUID()}`])(
     expect(
       screen.getByRole("img", { name: "Custom connector" }),
     ).toBeInTheDocument();
-    await expect(findButton("Close window")).resolves.toBeInTheDocument();
+    expect(
+      screen.getByText("Return to Okou", { selector: "a" }),
+    ).toHaveAttribute("href", "/");
   },
 );

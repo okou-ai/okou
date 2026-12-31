@@ -2,7 +2,7 @@ import { Plug, WalletCards } from "lucide-react";
 import { useLoadable } from "ccstate-react";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { Button, buttonVariants } from "@okouai/ui/components/ui/button";
+import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -136,7 +136,6 @@ export function ConnectorCallbackPage({
               <ConnectorRetryLink slug={connectorSlug} />
             )
           }
-          secondary={status !== "loading" && <CloseWindowButton />}
         />
       )}
       {connectorSlug === "mercury" ? (
@@ -198,20 +197,4 @@ function ConnectorCallbackDescription({
     : t(($) => {
         return $.connectors.callback.connectedDescription;
       });
-}
-
-function CloseWindowButton() {
-  const { t } = useTranslation();
-  return (
-    <Button
-      variant="quiet"
-      onClick={() => {
-        window.close();
-      }}
-    >
-      {t(($) => {
-        return $.connectors.actions.closeWindow;
-      })}
-    </Button>
-  );
 }

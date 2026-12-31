@@ -488,6 +488,11 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
   });
   await page.content;
   await screen.findByRole("heading", { name: "Link connected" });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  expect(screen.queryByText("Close window")).not.toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Link" })).toBeInTheDocument();
 });
 
@@ -517,7 +522,7 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
     path: "/connectors/notion/callback?error=access_denied&state=notion-reply",
   });
   await screen.findByRole("heading", { name: "Couldn’t connect Notion" });
-  await expect(findButton("Close window")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Close window")).not.toBeInTheDocument();
   expect(
     screen.getByText("Connector authorization cancelled"),
   ).toBeInTheDocument();

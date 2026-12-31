@@ -23,9 +23,7 @@ test("banking-connect-return-page-002 confirms the bank connection on the clean 
     "href",
     "/",
   );
-  expect(
-    screen.getByText("Close window", { selector: "button" }),
-  ).toBeEnabled();
+  expect(screen.queryByText("Close window")).not.toBeInTheDocument();
 });
 
 test("a failed bank connection lets the member return without opening the custom connector directory", async () => {
@@ -41,7 +39,5 @@ test("a failed bank connection lets the member return without opening the custom
     "/",
   );
   expect(screen.queryByText("Reconnect", { selector: "a" })).toBeNull();
-  expect(
-    screen.getByText("Close window", { selector: "button" }),
-  ).toBeEnabled();
+  expect(screen.queryByText("Close window")).not.toBeInTheDocument();
 });

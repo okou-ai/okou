@@ -182,16 +182,7 @@ export function ConnectorFlowActions({
   return (
     <ConnectActionGroup
       primary={primary || back}
-      secondary={
-        primary ? (
-          <div className="flex flex-wrap items-center justify-center gap-x-2">
-            {back}
-            {secondary}
-          </div>
-        ) : (
-          secondary
-        )
-      }
+      secondary={primary ? back : secondary}
     />
   );
 }

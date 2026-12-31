@@ -1,15 +1,6 @@
 import type { ChatActionView } from "@okouai/api-contracts/contracts/chat-actions";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  buttonVariants,
-} from "@okouai/ui";
+import { buttonVariants } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { connectorDisplayName } from "../../signals/connectors-page/connector-display-name.ts";
 import { Link } from "../router/link.tsx";
@@ -78,34 +69,6 @@ export function ConnectorRequestPage({
     >
       <ConnectorFlowActions
         threadId={threadId}
-        secondary={
-          request.actionType === "connector.connect" && (
-            <Dialog>
-              <DialogTrigger render={<Button variant="quiet" />}>
-                {t(($) => {
-                  return $.chat.approval.details;
-                })}
-              </DialogTrigger>
-              <DialogContent maxWidth="md">
-                <DialogHeader>
-                  <DialogTitle className="wrap-anywhere">
-                    {dialog.title}
-                  </DialogTitle>
-                  <DialogDescription className="wrap-anywhere">
-                    {dialog.description}
-                  </DialogDescription>
-                </DialogHeader>
-                {dialog.details.map((item) => {
-                  return (
-                    <p key={item} className="text-sm wrap-anywhere">
-                      {item}
-                    </p>
-                  );
-                })}
-              </DialogContent>
-            </Dialog>
-          )
-        }
         primary={
           expired && (slug || custom) && <ConnectorRetryLink slug={slug} />
         }
