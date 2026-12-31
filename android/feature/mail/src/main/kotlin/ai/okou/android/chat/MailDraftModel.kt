@@ -636,6 +636,8 @@ class MailDraftModel(
             val targeted =
                 id in changes.mailDraftIds ||
                     provider != null && provider in changes.mailConnectorSlugs
+            // Keep a real change across pauses until a read settles the previous timeout.
+            if (targeted && !entry.allowsPassiveRefresh) drafts.requestPending(id)
             if (targeted || changes.resync && entry.allowsPassiveRefresh) {
                 readForRefresh(id)?.refresh(targeted)
             } else if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
@@ -2008,7 +2010,7 @@ class MailDraftModel(
             if (
                 (refresh || wasPaused) &&
                     id !in draftReads &&
-                    mutable.value[id].allowsPassiveRefresh
+                    (mutable.value[id].allowsPassiveRefresh || drafts.hasPending(id))
             ) {
                 refresh(id)
             }
@@ -2095,7 +2097,6 @@ class MailDraftModel(
             drafts.requestPending(id)
             return null
         }
-        drafts.clearPending(id)
         return draftReads.getOrPut(id) { DraftRead(id) }
     }
 
@@ -2111,6 +2112,7 @@ class MailDraftModel(
                 read = ::read,
                 onSuccess = ::accept,
                 onFailure = { error ->
+                    drafts.clearPending(id)
                     if (id in gmailReviews.value) cancelGmailRead(id)
                     readFailure(id, error, fromDetailRead = true)
                     if (needsBatchRecheck(id)) {
@@ -2190,6 +2192,7 @@ class MailDraftModel(
             // Neither a draft nor temporary progress can settle a superseded check.
             if (!draft.status.isTerminal && request.pending && conflictsWithBatch(draft)) return
             if (recheckConflictingHeaders(draft)) return
+            drafts.clearPending(id)
             applyDraft(id, draft)
             if (!request.pending) approvalWaiter?.complete(Unit)
         }
@@ -2219,8 +2222,9 @@ class MailDraftModel(
 
     private fun cancelUnobservedRead(id: String) {
         if (observesDraft(id)) return
-        drafts.clearPending(id)
-        draftReads[id]?.request?.cancel(keepScheduledRetry = id in pausedDrafts)
+        val paused = id in pausedDrafts
+        if (!paused) drafts.clearPending(id)
+        draftReads[id]?.request?.cancel(keepScheduledRetry = paused)
     }
 
     private fun cancelRead(id: String) {
