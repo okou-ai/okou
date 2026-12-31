@@ -418,7 +418,11 @@ test("after cancellation only Grok waits for the account refresh before offering
   await menu.findByText("Claude");
   expect(menu.queryByText("Grok")).toBeNull();
   release.resolve();
-  await expect(menu.findByText("Grok")).resolves.toBeVisible();
+  click(await menu.findByText("Grok"));
+  const retry = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await expect(
+    within(retry).findByText(grokSession.verificationCode),
+  ).resolves.toBeInTheDocument();
 });
 
 test.each(["account menu", "Me"])(
