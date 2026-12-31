@@ -331,6 +331,15 @@ The rule is lexical. Dynamically assembled names, standalone SQL, and files
 outside lint scope remain subject to the same policy in review. A lint pass is
 not proof that the final database has no executable advisory acquisition.
 
+## Connector Writes
+
+Use `connectorMutation()` for `connectors` and `connectorPermissionMutation()`
+for `connector_permission_grants` in each write's `RETURNING`. Pass `true` on
+deletion. Shared writers can return either kind of row. The SQL publishers
+exclude custom rows before reserving a sequence. Keep the checkpoint and event
+on the same single-table field allowlist. Never serialize credential material.
+`api/no-direct-connector-write` checks the builders and static SQL.
+
 ## Artifact Writes
 
 Include `artifactMutation()` in the `RETURNING` projection of every insert,

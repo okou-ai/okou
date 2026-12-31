@@ -1,3 +1,5 @@
+import { localConnectorDirectory$ } from "../connector-directory.ts";
+import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
@@ -288,6 +290,24 @@ export const directoryAccounts$ = computed(async (get) => {
       return [connectorAccountTargetKey(target), accounts];
     }),
   );
+});
+
+export const builtinDirectoryAccounts$ = computed(async (get) => {
+  const directory = get(localConnectorDirectory$);
+  if (!directory) {
+    return await get(directoryAccounts$);
+  }
+  const groups = new Map<string, ConnectorDirectoryRow[]>();
+  const rows = [...directory.accounts.upserts].sort((a, b) => {
+    return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  });
+  for (const row of rows) {
+    const key = "builtin:" + row.connectorSlug;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return groups;
 });
 
 export const sidebarBuiltins$ = computed(async (get) => {

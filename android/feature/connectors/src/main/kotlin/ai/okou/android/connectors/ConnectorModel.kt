@@ -76,6 +76,17 @@ class ConnectorModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectorUiState())
     val uiState = mutableState.asStateFlow()
+
+    fun directoryChanged() {
+        if (!authorized()) return
+        mutableState.update { state ->
+            val existing = state.connected
+            val snapshot = service.directory.current
+            if (snapshot == null || existing.confirmedAt != null) state
+            else state.copy(connected = existing.copy(data = snapshot.overview()))
+        }
+    }
+
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
         private set
 

@@ -788,6 +788,7 @@ dependencies {
     implementation(project(":core:action-cards"))
     implementation(project(":core:api"))
     implementation(project(":core:api-artifacts"))
+    implementation(project(":core:api-connectors"))
     implementation(project(":core:auth"))
     implementation(project(":core:chat"))
     implementation(project(":core:database"))

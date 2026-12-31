@@ -1,3 +1,4 @@
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
 import {
   salesWorkflow,
   serveWorkflows,
@@ -1379,6 +1380,71 @@ test("A saved custom connector opens its accounts and keeps sharing and deletion
     within(manager).findByText("Search workspace"),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe(threadPath);
+});
+
+test("The connector sidebar replays saved account names when a workspace reconnects", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors&sb_search=git");
+  let renamed = false;
+  const calls: unknown[] = [];
+  context.mocks.api(connectorSyncContract.read, ({ query, respond }) => {
+    calls.push(query);
+    const changes =
+      query.accountsSince === undefined ||
+      (renamed && Number(query.accountsSince) === 1);
+    return respond(200, {
+      userId: page.auth.user?.id ?? "",
+      orgId: page.auth.organization?.activeOrg?.id ?? "",
+      accounts: {
+        reset: query.accountsSince === undefined,
+        throughSeq: renamed ? 2 : 1,
+        deletes: [],
+        upserts: changes
+          ? [
+              {
+                id: connectionId,
+                connectorSlug: "github",
+                displayName: renamed ? "Work identity" : "Local identity",
+                externalEmail: null,
+                externalUsername: null,
+                externalId: null,
+                authMethod: "oauth",
+                isDefault: true,
+                chatAccessAllowed: true,
+                chatAccessExpiresAt: null,
+                needsReconnect: false,
+                reconnectReason: null,
+                createdAt: "2026-01-01",
+                updatedAt: "2026-01-01",
+              },
+            ]
+          : [],
+      },
+      permissions: {
+        reset: query.permissionsSince === undefined,
+        throughSeq: 0,
+        deletes: [],
+        upserts: [],
+      },
+    });
+  });
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.ConnectorLocalSync]: true,
+    },
+  });
+  const git = await button("GitHub");
+  await waitFor(() => {
+    expect(calls.length).toBeGreaterThan(0);
+  });
+  await expect(
+    within(git).findByText("Local identity"),
+  ).resolves.toBeInTheDocument();
+  renamed = true;
+  window.dispatchEvent(new Event("online"));
+  await expect(screen.findByText("Work identity")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Local identity")).not.toBeInTheDocument();
 });
 
 test("Permissions open from a row and leave the pinned device and sidebar search intact", async () => {

@@ -5391,6 +5391,13 @@
       "when": 1798649070088,
       "tag": "1848_chat_action_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 1849,
+      "version": "7",
+      "when": 1798677071197,
+      "tag": "1849_builtin_connector_events",
+      "breakpoints": true
     }
   ]
 }

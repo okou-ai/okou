@@ -1,3 +1,8 @@
+import {
+  localConnectorDirectory$,
+  localAccountPolicies,
+  refreshConnectorDirectory$,
+} from "../../connector-directory.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
@@ -201,6 +206,12 @@ export function createConnectorAccountAccessSettingsSignals(
         ? builtinConnectorAccountProjectionVersion$
         : customConnectorAccountProjectionVersion$,
     );
+    if (target.kind === "builtin") {
+      const directory = get(localConnectorDirectory$);
+      if (directory) {
+        return localAccountPolicies(directory, target.connectorSlug);
+      }
+    }
     const response = await accept(
       get(apiClient$)(chatConnectorAccessContract).accountPolicies({
         query: target,
@@ -289,6 +300,9 @@ export const renameConnectorAccount$ = command(
       [200],
     );
     signal.throwIfAborted();
+    if (args.target.kind === "builtin") {
+      set(refreshConnectorDirectory$);
+    }
     set(settingsConnectorAccounts.reload$, signal);
   },
 );

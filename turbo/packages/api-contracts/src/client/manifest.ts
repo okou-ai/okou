@@ -244,6 +244,10 @@ export const clientDescriptorManifest = [
     contracts: ["connectorPermissionsContract"],
   },
   {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
+  },
+  {
     module: "connectors-slug-callback",
     contracts: ["builtinConnectorsSlugCallbackContract"],
   },

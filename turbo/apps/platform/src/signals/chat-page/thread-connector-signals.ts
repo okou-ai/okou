@@ -1,3 +1,7 @@
+import {
+  localAccountPolicies,
+  localConnectorDirectory$,
+} from "../connector-directory.ts";
 import { command, computed, state, type State } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
@@ -62,6 +66,18 @@ function createTargetSignals(
   const policies$ = computed(async (get) => {
     get(reloadVersion$);
     get(accessReload$);
+    if (target.kind === "builtin") {
+      const directory = get(localConnectorDirectory$);
+      if (directory) {
+        return new Map(
+          localAccountPolicies(directory, target.connectorSlug).map(
+            (policy) => {
+              return [policy.connectionId, policy.enabled] as const;
+            },
+          ),
+        );
+      }
+    }
     const result = await accept(
       get(apiClient$)(chatConnectorAccessContract).accountPolicies({
         query: target,

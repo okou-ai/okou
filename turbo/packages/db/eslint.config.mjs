@@ -133,6 +133,23 @@ export default [
     ],
     rules: { "api/no-direct-artifact-write": "error" },
   },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    ignores: [
+      "src/migrations/1501_delete_builtin_connector_local_state.sql",
+      "src/migrations/1515_chat_connector_account_access.sql",
+      "src/migrations/1522_repair_deleted_chat_connector_accounts.sql",
+      "src/migrations/1604_member_run_provenance.sql",
+      "src/migrations/1639_connector_account_external_identity.sql",
+      "src/migrations/1663_member_policy_connector_deletion.sql",
+      "src/migrations/1665_retire_legacy_connector_account_eligibility.sql",
+      "src/migrations/1669_decouple_connector_default_eligibility.sql",
+      "src/migrations/1719_unified_access_audit.sql",
+      "src/migrations/1742_require_connector_deletion_audit.sql",
+      "src/migrations/1828_keep_confirmed_gmail_automation_mailbox.sql",
+    ],
+    rules: { "api/no-direct-connector-write": "error" },
+  },
   // Public package entry points may aggregate implementation modules.
   {
     files: ["src/schema/*.ts"],

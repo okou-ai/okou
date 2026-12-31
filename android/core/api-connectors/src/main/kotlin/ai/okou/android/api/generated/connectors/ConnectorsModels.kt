@@ -4439,6 +4439,63 @@ data class ConnectorExternalCompleteRequest(
     val `code`: String,
 )
 
+@Serializable
+data class ConnectorSyncPageAccountsUpsertsItem(
+    val `id`: String,
+    val `connectorSlug`: String,
+    val `displayName`: String?,
+    val `externalEmail`: String?,
+    val `externalUsername`: String?,
+    val `externalId`: String?,
+    val `authMethod`: String,
+    val `isDefault`: Boolean,
+    val `chatAccessAllowed`: Boolean,
+    val `chatAccessExpiresAt`: String?,
+    val `needsReconnect`: Boolean,
+    val `reconnectReason`: String?,
+    val `createdAt`: String,
+    val `updatedAt`: String,
+)
+
+@Serializable
+data class ConnectorSyncPageAccounts(
+    val `throughSeq`: Long,
+    val `reset`: Boolean,
+    val `deletes`: List<String>,
+    val `upserts`: List<ConnectorSyncPageAccountsUpsertsItem>,
+)
+
+@Serializable
+enum class ConnectorSyncPagePermissionsUpsertsItemAction {
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ConnectorSyncPagePermissionsUpsertsItem(
+    val `id`: String,
+    val `connectorSlug`: String,
+    val `permission`: String,
+    val `action`: ConnectorSyncPagePermissionsUpsertsItemAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+data class ConnectorSyncPagePermissions(
+    val `throughSeq`: Long,
+    val `reset`: Boolean,
+    val `deletes`: List<String>,
+    val `upserts`: List<ConnectorSyncPagePermissionsUpsertsItem>,
+)
+
+@Serializable
+data class ConnectorSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `accounts`: ConnectorSyncPageAccounts,
+    val `permissions`: ConnectorSyncPagePermissions,
+)
+
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)
 sealed interface ConnectorAccountPoliciesQuery
 

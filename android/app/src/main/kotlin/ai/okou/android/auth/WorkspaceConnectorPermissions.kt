@@ -28,6 +28,8 @@ internal class WorkspaceConnectorPermissions(
         }
     }
 
+    fun directoryChanged() = publish(ConnectorPermissionInvalidation.Refresh)
+
     fun editorSaved() = publish(ConnectorPermissionInvalidation.EditorSaved)
 
     fun cardApplied(id: String) = publish(ConnectorPermissionInvalidation.CardApplied(id))

@@ -1,3 +1,4 @@
+import { compactConnectorSnapshots$ } from "../services/connector-sync.service";
 import { compactArtifactSnapshots$ } from "../services/artifact-sync.service";
 import { cronCompactChatThreadSnapshotsContract } from "@okouai/api-contracts/contracts/cron";
 import { compactProjectSnapshots$ } from "../services/project-snapshot.service";
@@ -12,6 +13,7 @@ const compactChatThreadSnapshotsRoute$ = cronSuccessRoute(
     const result = await set(compactChatThreadSnapshots$, signal);
     await set(compactProjectSnapshots$, signal);
     await set(compactArtifactSnapshots$, signal);
+    await set(compactConnectorSnapshots$, signal);
     return result;
   }),
 );

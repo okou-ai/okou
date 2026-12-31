@@ -211,6 +211,8 @@ import { connectorOAuthCompletionContract as OriginalConnectorOAuthCompletionCon
 import { connectorOAuthCompletionContract } from "./connector-oauth-completion";
 import { connectorPermissionsContract as OriginalConnectorPermissionsContract } from "../contracts/connector-permissions";
 import { connectorPermissionsContract } from "./connector-permissions";
+import { connectorSyncContract as OriginalConnectorSyncContract } from "../contracts/connector-sync";
+import { connectorSyncContract } from "./connector-sync";
 import { builtinConnectorsSlugCallbackContract as OriginalBuiltinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
 import { builtinConnectorsSlugCallbackContract } from "./connectors-slug-callback";
 import {
@@ -920,6 +922,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [connectorCheckContract, OriginalConnectorCheckContract],
   [connectorOAuthCompletionContract, OriginalConnectorOAuthCompletionContract],
   [connectorPermissionsContract, OriginalConnectorPermissionsContract],
+  [connectorSyncContract, OriginalConnectorSyncContract],
   [
     builtinConnectorsSlugCallbackContract,
     OriginalBuiltinConnectorsSlugCallbackContract,

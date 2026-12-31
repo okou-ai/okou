@@ -66,11 +66,11 @@ enum ChatInvalidation: Hashable, Sendable {
     switch notification {
     // Thread and run changes still publish desktopShellAuthorizationChanged for Cloud Browser.
     case "computerUseHostsChanged", "desktopShellAuthorizationChanged",
-      "browserSessionChanged", "bankingAccessChanged", "wallet:changed",
-      "connectorPermissionUpdated":
+      "browserSessionChanged", "bankingAccessChanged", "wallet:changed":
       self = .computerAccess
     case "artifact:changed": self = .artifactDirectory
-    case "connector:changed": self = .connectorAccounts
+    case "connector:changed", "connectorAccountAccessChanged", "connectorPermissionUpdated":
+      self = .connectorAccounts
     case "runModelsChanged": self = .runModels
     case "remoteDevicesChanged": self = .remoteDevices
     case "userPreferenceChanged": self = .modelPreference

@@ -1248,6 +1248,14 @@ ${artifactMutation}`,
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${usagePackPendingSnapshot}`,
   );
+  const connectorMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/connector-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${connectorMutation}`,
+  );
   const builtinConnectorDeletion = await fs.readFile(
     path.join(
       PACKAGE_DIR,
@@ -1563,6 +1571,46 @@ const EXPECTED_PERMANENT_TRIGGERS: readonly PermanentTrigger[] = [];
 const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   {
     schemaName: "public",
+    functionName: "connector_directory_row",
+    identityArguments: "r connectors",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "002a093d50e016816e8f03722caac986",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_mutation",
+    identityArguments: "r connectors, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "4aaed8f076d47a205094168f6d95f90b",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_permission_directory_row",
+    identityArguments: "r connector_permission_grants",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "e1c4efe893491b6883054dbdebdef511",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_permission_mutation",
+    identityArguments: "r connector_permission_grants, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "1cd591ed74f06583b066998cb355e708",
+  },
+  {
+    schemaName: "public",
     functionName: "artifact_mutation",
     identityArguments: "a artifacts, removed boolean",
     kind: "f",
@@ -1609,7 +1657,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "ca5dcac2141313416c69b4c58eed930b",
+    bodyHash: "1f8539e7f196597946f6111882708c70",
   },
   {
     schemaName: "public",
