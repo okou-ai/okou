@@ -1,7 +1,12 @@
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import {
+  connectorAccountsContract,
+  type ConnectorAccountProxyBody,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import type { CustomConnectorHeaderInjection } from "@okouai/api-contracts/contracts/custom-connectors";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
@@ -15,6 +20,7 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthDeviceApiActions } from "./helpers/api-bdd-auth-device";
 import {
+  awsStsCallerIdentityXml,
   awsVerificationCode,
   createConnectorBddApi,
   manualHttpCustomConnectorCreateBody,
@@ -27,17 +33,16 @@ import {
 } from "./helpers/api-bdd-connectors";
 import { mockNotionConnectorOAuth } from "./helpers/api-bdd-workflows";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+import { seedOrgMembership$ } from "./helpers/org-membership";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 
 const context = testContext();
 const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const access = createChatConnectorAccessApi(context);
-const credentials = createRunExecutionCredentials(context, {
-  preferences: false,
-});
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
@@ -59,6 +64,36 @@ const github = { kind: "builtin", connectorSlug: "github" } as const;
 
 function actor() {
   return { ...bdd.user(), orgId: `org_${randomUUID()}` };
+}
+
+async function workspaceOwner() {
+  const owner = actor();
+  context.mocks.clerk.directoryHttp.mockReturnValue(true);
+  await createStore().set(
+    seedOrgMembership$,
+    { ...owner, role: "admin" },
+    context.signal,
+  );
+  const emailId = `idn_${owner.userId}`;
+  server.use(
+    http.get(`https://api.clerk.com/v1/users/${owner.userId}`, () => {
+      return HttpResponse.json({
+        object: "user",
+        id: owner.userId,
+        created_at: Date.parse("2026-01-01T00:00:00Z"),
+        primary_email_address_id: emailId,
+        email_addresses: [
+          {
+            object: "email_address",
+            id: emailId,
+            email_address: owner.email,
+            linked_to: [],
+          },
+        ],
+      });
+    }),
+  );
+  return owner;
 }
 
 async function enable(owner: ReturnType<typeof actor>, enabled = true) {
@@ -112,7 +147,7 @@ async function cliHeaders(owner: ApiTestUser) {
 }
 
 test("connector-account-proxy-001 checks the switch on every session and CLI request and uses the exact GitHub account", async () => {
-  const owner = actor();
+  const owner = await workspaceOwner();
   await connect(owner, "github");
   await connect(owner, "github", 43);
   const session = bdd.authenticate(owner);
@@ -183,7 +218,7 @@ test("connector-account-proxy-001 checks the switch on every session and CLI req
 test("connector-account-proxy-002 enforces Slack writes up to the exact expiry and observes revocation with the same CLI token", async () => {
   const start = Date.parse("2026-06-01T08:00:00Z");
   mockNow(start);
-  const owner = actor();
+  const owner = await workspaceOwner();
   const { id } = await connect(owner, "slack");
   await enable(owner);
   const headers = await cliHeaders(owner);
@@ -234,7 +269,7 @@ test("connector-account-proxy-002 enforces Slack writes up to the exact expiry a
 });
 
 test("connector-account-proxy-003 rejects mismatched identity, workspace, connector and Runner credentials", async () => {
-  const owner = actor();
+  const owner = await workspaceOwner();
   const { id } = await connect(owner, "github");
   const params = { connectionId: id };
   await enable(owner);
@@ -255,8 +290,16 @@ test("connector-account-proxy-003 rejects mismatched identity, workspace, connec
     accounts.proxy({ params, headers: bdd.authenticate(owner), body: write }),
     [404],
   );
-  const { token, sandboxToken } = await credentials.forActor(owner);
-  for (const value of [token, sandboxToken]) {
+  const chat = await publicChatActor(context, {
+    actor: owner,
+    stripeTransport: "http",
+  });
+  const run = await chat.sendChatRun(owner, { prompt: "List pull requests" });
+  const execution = await chat.executionInput(run.runId);
+  for (const value of [
+    okouTokenFromExecution(execution),
+    execution.sandboxToken,
+  ]) {
     await accept(
       accounts.proxy({
         params,
@@ -431,6 +474,42 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
   expect(attempts).toBe(2);
 });
 
+// The contract test client buffers the entire response before returning it.
+async function proxyStream(
+  owner: ApiTestUser,
+  connectionId: string,
+  body: ConnectorAccountProxyBody,
+) {
+  const response = await createAppWithRoutes({
+    signal: context.signal,
+    routes: connectorAccountRoutes,
+  }).request(`/api/connector-accounts/${connectionId}/proxy`, {
+    method: "POST",
+    headers: { ...bdd.authenticate(owner), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(response.status).toBe(200);
+  return response.body!;
+}
+
+// A provider may send some safe bytes before the stream fails. Keep every
+// byte the caller saw so each case can rule out even a partial credential.
+async function readUntilInterruption(
+  response: Promise<ReadableStream<Uint8Array>>,
+) {
+  const stream = await response;
+  const chunks: Uint8Array[] = [];
+  const reading = stream.pipeTo(
+    new WritableStream({
+      write(chunk) {
+        chunks.push(chunk);
+      },
+    }),
+  );
+  await expect(reading).rejects.toBeInstanceOf(Error);
+  return Buffer.concat(chunks).toString();
+}
+
 function chunkedJson(...parts: string[]) {
   return new HttpResponse(
     new ReadableStream({
@@ -455,13 +534,8 @@ test("connector-account-proxy-008 stops a credential echoed across response chun
       return chunkedJson('{"reflected":"Bearer github-access-', 'code-42"}');
     }),
   );
-  await expect(
-    accounts.proxy({
-      params: { connectionId: id },
-      headers: bdd.authenticate(owner),
-      body: pulls,
-    }),
-  ).rejects.toThrow("Provider echoed protected credentials");
+  const received = await readUntilInterruption(proxyStream(owner, id, pulls));
+  expect('{"reflected":"Bearer '.startsWith(received)).toBeTruthy();
 });
 
 test("connector-account-proxy-009 applies the registered private header and API prefix for a manual account", async () => {
@@ -645,14 +719,20 @@ async function connectSearch(key: string, prefix = searchBase + "/") {
   }
   await enable(owner);
   const selected = account.id;
+  function request(path: string) {
+    return { customConnectorId: custom.id, method: "GET", path } as const;
+  }
   function read(path: string, connectionId = selected) {
     return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId },
-      body: { customConnectorId: custom.id, method: "GET", path },
+      body: request(path),
     });
   }
-  return { read, owner, custom, connectionId: selected };
+  function stream(path: string) {
+    return proxyStream(owner, selected, request(path));
+  }
+  return { read, stream, owner, custom };
 }
 
 test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
@@ -698,6 +778,7 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
   await enable(owner);
   const base = "https://sts.us-east-1.amazonaws.com";
   const dynamo = "https://dynamodb.us-east-1.amazonaws.com";
+  const identity = awsStsCallerIdentityXml();
   let calls = 0;
   server.use(
     http.post(base + "/", ({ request }) => {
@@ -709,7 +790,7 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
         "GetCallerIdentity",
       );
       calls++;
-      return HttpResponse.json({ account: "selected" });
+      return HttpResponse.xml(identity);
     }),
     http.post(dynamo + "/", ({ request }) => {
       expect(request.headers.get("x-amz-target")).toBe(
@@ -751,7 +832,12 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
       },
     });
   }
-  await accept(send(), [200]);
+  const sts = await accept(send(), [200]);
+  expect(sts.headers.get("content-type")).toBe("application/octet-stream");
+  if (!(sts.body instanceof Blob)) {
+    throw new Error("Expected the STS response bytes");
+  }
+  await expect(sts.body.text()).resolves.toBe(identity);
   await accept(send(target), [403]);
   await accept(send({ "x-amz-acl": "private" }), [403]);
   await accept(getItem(), [200]);
@@ -955,7 +1041,7 @@ test.each(["OAuth refresh", "DNS resolution"] as const)(
 );
 
 test("connector-account-proxy-018 stops a provider response containing a query credential in a link or JSON field", async () => {
-  const { read } = await connectSearch('search~"credential');
+  const { stream } = await connectSearch('search~"credential');
   server.use(
     http.get(searchBase + "/page", ({ request }) => {
       return HttpResponse.json({ next: request.url });
@@ -966,12 +1052,10 @@ test("connector-account-proxy-018 stops a provider response containing a query c
       });
     }),
   );
-  await expect(read("/page")).rejects.toThrow(
-    "Provider echoed protected credentials",
-  );
-  await expect(read("/details")).rejects.toThrow(
-    "Provider echoed protected credentials",
-  );
+  const page = await readUntilInterruption(stream("/page"));
+  expect(`{"next":"${searchBase}/page?api_key=`.startsWith(page)).toBeTruthy();
+  const details = await readUntilInterruption(stream("/details"));
+  expect('{"key":"'.startsWith(details)).toBeTruthy();
 });
 
 test.each(["slack", "github"] as const)(
@@ -1209,8 +1293,7 @@ test.each([
 );
 
 test("connector-account-proxy-025 delivers an event before the provider closes the stream", async () => {
-  const { owner, custom, connectionId } =
-    await connectSearch("search-stream-key");
+  const { stream } = await connectSearch("search-stream-key");
   const provider = new TransformStream<Uint8Array, Uint8Array>();
   server.use(
     http.get(searchBase + "/events", () => {
@@ -1220,21 +1303,7 @@ test("connector-account-proxy-025 delivers an event before the provider closes t
     }),
   );
 
-  // The contract test client buffers the body. Read the HTTP stream directly.
-  const response = await createAppWithRoutes({
-    signal: context.signal,
-    routes: connectorAccountRoutes,
-  }).request(`/api/connector-accounts/${connectionId}/proxy`, {
-    method: "POST",
-    headers: { ...bdd.authenticate(owner), "content-type": "application/json" },
-    body: JSON.stringify({
-      customConnectorId: custom.id,
-      method: "GET",
-      path: "/events",
-    }),
-  });
-  expect(response.status).toBe(200);
-  const reader = response.body!.getReader();
+  const reader = (await stream("/events")).getReader();
   const writer = provider.writable.getWriter();
   const event = 'data: {"state":"ready"}\n\n';
   await writer.write(new TextEncoder().encode(event));
@@ -1245,16 +1314,15 @@ test("connector-account-proxy-025 delivers an event before the provider closes t
 });
 
 test("connector-account-proxy-026 stops a credential starting inside an earlier partial match", async () => {
-  const { read } = await connectSearch("key-key-value");
+  const { stream } = await connectSearch("key-key-value");
   server.use(
     http.get(searchBase + "/details", () => {
       // The second "key-" begins the credential. The first is a field prefix.
       return chunkedJson('{"label":"key-key-', 'key-value"}');
     }),
   );
-  await expect(read("/details")).rejects.toThrow(
-    "Provider echoed protected credentials",
-  );
+  const received = await readUntilInterruption(stream("/details"));
+  expect('{"label":"key-'.startsWith(received)).toBeTruthy();
 });
 
 test("connector-account-proxy-027 completes OAuth refresh when the requesting client disconnects", async () => {
