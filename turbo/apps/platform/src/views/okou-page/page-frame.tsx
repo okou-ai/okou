@@ -167,6 +167,8 @@ function LeftResizeSeam() {
   const resizing = useGet(chatListResizing$);
   const handle = useResizeHandle(chatListResizeHandle);
   const hidden = useGet(storedChatListHidden$);
+  const unified = useGet(desktopWorkspaceMode$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   return (
     <ResizeSeam
       {...handle}
@@ -185,7 +187,14 @@ function LeftResizeSeam() {
       // It then spans only that edge's straight run: inset by the sheet's
       // corner radius at both ends, its line and target stop where the
       // corners begin to curve.
-      className="hidden md:block z-1 border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize group-data-[chat-list=collapsed]/workspace-sheet:border-l-0"
+      className={cn(
+        "hidden md:block z-1 group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize",
+        unified && !titlebar
+          ? // Two sheets have a gap instead of a line. The divider rests in
+            // the middle of it and spans the straight run of their edges.
+            "my-(--radius-2xl) -left-1 group-data-[chat-list=collapsed]/workspace-sheet:left-0"
+          : "border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:border-l-0",
+      )}
     />
   );
 }
@@ -308,15 +317,15 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
   // macOS clips the window. A second set of corners would expose the
   // workspace background at the edges, especially in full screen.
   const framed = !titlebar;
-  const narrowCorners =
-    framed && unified && open && "md:max-workspace-wide:rounded-l-2xl";
+  // Beside the workspace sidebar the conversation is a sheet of its own.
+  const separate = framed && unified;
   // The canvas spans both panes, so 100vw - 100cqw is the live sidebar width.
   // Only the leading header needs to clear the Mac buttons as the list folds.
   const canvas = cn(
-    framed && SHEET_PANE_CORNERS,
-    narrowCorners,
+    separate ? "md:rounded-2xl" : framed && SHEET_PANE_CORNERS,
     titlebar && "@container/workspace",
   );
+  const frame = cn(canvas, separate && "md:border md:border-border");
   const panelCorners =
     framed &&
     (unified
@@ -324,16 +333,15 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
       : "md:rounded-2xl xl:rounded-l-none");
   if (!open) {
     return {
-      canvas,
+      frame,
       chat: canvas,
       panel: cn(panelCorners, "pointer-events-none w-0 flex-none basis-0"),
     };
   }
   return {
-    canvas,
+    frame,
     chat: cn(
-      framed && SHEET_PANE_LEADING_CORNERS,
-      narrowCorners,
+      separate ? "md:rounded-l-2xl" : framed && SHEET_PANE_LEADING_CORNERS,
       unified
         ? "hidden min-[838px]:flex min-[838px]:basis-0"
         : "hidden xl:flex xl:basis-0",
@@ -382,7 +390,7 @@ function SplitPane({
   return (
     <div
       // Keep both canvas paints outside cn() so neither displaces the other.
-      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${panes.canvas}`}
+      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${panes.frame}`}
       style={style}
     >
       {header}
@@ -452,8 +460,8 @@ export function PageFrame(props: FrameProps) {
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className={cn(
         !titlebar && [
-          unified && "md:ml-2",
-          "md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border",
+          "md:my-2 md:mr-2",
+          unified ? "md:ml-2" : "md:rounded-2xl md:border md:border-border",
         ],
         // A 32px toggle, 4px gap and 64px create menu stay outside the clipped list.
         // Offset the drag region itself so Electron doesn't swallow their clicks.
