@@ -97,7 +97,7 @@ class CaptureScenario {
                 val row =
                     nav.reveal(
                         chatListRegion(app),
-                        app.pkgText(chat.title),
+                        app.pkgSelector().clickable(true).hasDescendant(app.pkgText(chat.title)),
                         requireFullAction = true,
                     )
                 val target = app.pkgText("Answer ${chat.at}")
