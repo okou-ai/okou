@@ -818,6 +818,53 @@ impl FdPeakSampler {
     }
 }
 
+// Run in the limited-process test so no other transfer uses the pool.
+async fn blocked_reuse_signature_allows_the_previous_commit_to_finish() {
+    use tokio::io::AsyncReadExt;
+
+    let dst = tempfile::tempdir().unwrap();
+    let first = vec![b'x'; 5 * 1024 * 1024];
+    let encoded = zstd::bulk::compress(&first, 1).unwrap();
+    let size = 4 * 1024 * 1024;
+    fs::File::create(dst.path().join("second"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let dest = Target::pin(dst.path().to_path_buf()).await.unwrap();
+    let (mut peer, io) = duplex(16);
+    let sender = async {
+        let entries = [
+            dir(),
+            stamped_file("first", first.len() as u64, 1710000000, 12),
+            stamped_file("second", size, 1710000000, 12),
+            json!("leave"),
+        ];
+        send_entries(&mut peer, &entries).await;
+        let requests: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(requests, json!({"copy":[0],"compare":[],"reuse":[1]}));
+
+        // Make the scan win by delaying publication until the frame is in flight.
+        let (_, lease) = FD_POOL.reuse_workers(transfer_fd_cap() + 1);
+        peer.write_u32(encoded.len() as u32).await.unwrap();
+        peer.write_all(&encoded).await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert!(peer.read_u32().await.unwrap() > 16);
+        let path = dst.path().join("first");
+        assert!(!path.exists());
+        drop(lease);
+        while !path.exists() || FD_POOL.snapshot().1 != 0 {
+            FD_POOL.notify.notified().await;
+        }
+        assert_eq!(fs::read(path).unwrap(), first);
+        drop(peer);
+    };
+    let (result, ()) = tokio::join!(
+        receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+        sender
+    );
+    assert!(result.is_err());
+}
+
 #[tokio::test]
 async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
     use nix::sys::resource::{Resource, setrlimit};
@@ -947,6 +994,13 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         assert_eq!(floor_pub.publications, MIN_PUBLICATIONS);
         drop(floor_pub);
         drop(held);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            blocked_reuse_signature_allows_the_previous_commit_to_finish(),
+        )
+        .await
+        .expect("publication must finish without draining the signature");
         assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
         return;
     }

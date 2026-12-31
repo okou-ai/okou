@@ -1378,8 +1378,9 @@ writing the packed reuse payload while awaiting `"committed"` (streaming
 the sender can read one such packed batch and compute its source SHA-256
 digests while the receiver prepares signatures. The sender still rechecks
 the source versions before committing that batch. The receiver can decode
-or buffer the next block while publishing the previous one. Neither endpoint
-may discard the earlier outcome because the next block failed. At the last
+or buffer the next block while publishing the previous one. A blocked signature
+write must not prevent local publication of the authorized batch. Neither
+endpoint may discard the earlier outcome because the next block failed. At the last
 commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.
 

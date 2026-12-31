@@ -2368,7 +2368,7 @@ impl Prepared {
 
                     // Until we send the signature the sender must wait. Stop the
                     // scan on disconnect without cancelling the authorized commit.
-                    let (mut prepared, pending) = {
+                    let (mut prepared, mut pending) = {
                         let scan =
                             scan_packed_reuse_sigs(io, &next_batch, reuse_budget(), basis_cache);
                         tokio::pin!(scan);
@@ -2380,20 +2380,38 @@ impl Prepared {
                             result = &mut scan => (result, Some(publish)),
                         }
                     };
+                    let sent = if let Ok(sigs) = &mut prepared {
+                        let raw = std::mem::take(&mut sigs.raw_sigs);
+                        let send = delta::write_signature_frame(io, &raw, sig_compressor);
+                        if let Some(publish) = pending.as_mut() {
+                            // A stalled reader must not stall the authorized commit
+                            // or pin its descriptor lease. Finish a started frame
+                            // before reporting a publication failure on this stream.
+                            tokio::pin!(send);
+                            tokio::select! {
+                                result = publish => {
+                                    pending = None;
+                                    let sent = send.await;
+                                    result?;
+                                    sent
+                                }
+                                sent = &mut send => sent,
+                            }
+                        } else {
+                            send.await
+                        }
+                    } else {
+                        Ok(())
+                    };
                     let finish = async {
                         if let Some(publish) = pending {
                             publish.await?;
                         }
                         Ok::<_, TransferError>(())
                     };
-                    if let Ok(sigs) = &mut prepared {
-                        let raw = std::mem::take(&mut sigs.raw_sigs);
-                        if let Err(err) =
-                            delta::write_signature_frame(io, &raw, sig_compressor).await
-                        {
-                            finish.await?;
-                            return Err(err.into());
-                        }
+                    if let Err(err) = sent {
+                        finish.await?;
+                        return Err(err.into());
                     }
 
                     // A failed scan or payload must not supersede the earlier
