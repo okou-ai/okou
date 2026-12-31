@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.7](https://github.com/okou-ai/okou/compare/okou-node-v1.58.6...okou-node-v1.58.7) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** overlap packed source hashing with tree signatures ([#61870](https://github.com/okou-ai/okou/issues/61870)) ([8380bf9](https://github.com/okou-ai/okou/commit/8380bf9b40b232032df759282a378b12e7cf7e7c))
+
 ## [1.58.6](https://github.com/okou-ai/okou/compare/okou-node-v1.58.5...okou-node-v1.58.6) (2026-12-31)
 
 
