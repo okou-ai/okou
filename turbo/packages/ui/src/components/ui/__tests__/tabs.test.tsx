@@ -30,12 +30,16 @@ describe("Tabs", () => {
     );
 
     const list = screen.getByRole("tablist", { name: "Create" });
+    expect(list).toHaveAttribute("data-variant", "title");
+    expect(list).toHaveAttribute("data-indicator", "false");
     expect(list).not.toHaveClass("bg-segment-track");
     expect(
       list.querySelector('[data-slot="tabs-indicator"]'),
     ).not.toBeInTheDocument();
     const active = screen.getByRole("tab", { name: "Presentation" });
-    expect(active).toHaveClass("font-semibold");
+    expect(active).toHaveClass(
+      "group-data-[variant=title]/tabs-list:font-semibold",
+    );
     expect(active).not.toHaveClass("data-active:bg-segment-selected");
   });
 });

@@ -34,17 +34,6 @@ Tabs.displayName = "Tabs";
  */
 type TabsVariant = "default" | "plain" | "title";
 
-interface TabsListContextValue {
-  readonly variant: TabsVariant;
-  /** The selection is drawn once, by the list's indicator, not by each tab. */
-  readonly indicator: boolean;
-}
-
-const TabsVariantContext = React.createContext<TabsListContextValue>({
-  variant: "default",
-  indicator: false,
-});
-
 /**
  * The indicator is one element that travels between tabs, so choosing a tab
  * slides the selection to it instead of cutting it from one tab to the next.
@@ -74,59 +63,56 @@ const TabsList = React.forwardRef<
 >(({ className, variant = "default", indicator, children, ...props }, ref) => {
   const sliding = indicator === true && variant !== "title";
   return (
-    <TabsVariantContext value={{ variant, indicator: sliding }}>
-      <TabsPrimitive.List
-        ref={ref}
-        data-slot="tabs-list"
-        className={cn(
-          // Geometry is shared with SegmentControl: the two patterns differ in
-          // semantics (navigating panels vs picking a value), not in looks, and
-          // letting them drift is what left the product with two skins.
-          "inline-flex h-9 items-center justify-center gap-0.5 rounded-lg text-muted-foreground",
-          variant === "default" && "bg-segment-track p-0.5",
-          variant === "plain" && "p-0",
-          variant === "title" && "gap-5 rounded-none p-0",
-          sliding && "relative isolate",
-          className,
-        )}
-        {...props}
-      >
-        {sliding && (
-          <TabsPrimitive.Indicator
-            data-slot="tabs-indicator"
-            className={cn(INDICATOR_BASE, INDICATOR[variant])}
-          />
-        )}
-        {children}
-      </TabsPrimitive.List>
-    </TabsVariantContext>
+    <TabsPrimitive.List
+      ref={ref}
+      data-slot="tabs-list"
+      data-variant={variant}
+      data-indicator={sliding ? "true" : "false"}
+      className={cn(
+        // Geometry is shared with SegmentControl: the two patterns differ in
+        // semantics (navigating panels vs picking a value), not in looks, and
+        // letting them drift is what left the product with two skins.
+        "group/tabs-list inline-flex h-9 items-center justify-center gap-0.5 rounded-lg text-muted-foreground",
+        variant === "default" && "bg-segment-track p-0.5",
+        variant === "plain" && "p-0",
+        variant === "title" && "gap-5 rounded-none p-0",
+        sliding && "relative isolate",
+        className,
+      )}
+      {...props}
+    >
+      {sliding && (
+        <TabsPrimitive.Indicator
+          data-slot="tabs-indicator"
+          className={cn(INDICATOR_BASE, INDICATOR[variant])}
+        />
+      )}
+      {children}
+    </TabsPrimitive.List>
   );
 });
 TabsList.displayName = "TabsList";
 
 const TabsTrigger = React.forwardRef<HTMLElement, TabsPrimitive.Tab.Props>(
   ({ className, ...props }, ref) => {
-    const { variant, indicator } = React.useContext(TabsVariantContext);
     return (
       <TabsPrimitive.Tab
         ref={ref}
         data-slot="tabs-trigger"
         className={cn(
           "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none transition-colors data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+          // Non-title tabs share the rounded pill geometry and hover layer.
+          "group-data-[variant=default]/tabs-list:rounded-md group-data-[variant=default]/tabs-list:px-3 group-data-[variant=default]/tabs-list:not-data-active:hover:bg-state-hover group-data-[variant=default]/tabs-list:not-data-active:hover:text-foreground",
+          "group-data-[variant=plain]/tabs-list:rounded-md group-data-[variant=plain]/tabs-list:px-3 group-data-[variant=plain]/tabs-list:not-data-active:hover:bg-state-hover group-data-[variant=plain]/tabs-list:not-data-active:hover:text-foreground",
           // A title tab has no box to fill: its label sits on the column's
           // edge at the page title's size and weight, and hover only inks it
           // part of the way to the active tab. A resting tab recedes no
           // further than 80% of muted text, which still clears 4.5:1.
-          variant === "title"
-            ? "rounded-sm px-0 text-[17px] leading-6 font-semibold tracking-[-0.01em] text-muted-foreground/80 duration-200 not-data-active:hover:text-foreground/80"
-            : "rounded-md px-3 not-data-active:hover:bg-state-hover not-data-active:hover:text-foreground",
+          "group-data-[variant=title]/tabs-list:rounded-sm group-data-[variant=title]/tabs-list:px-0 group-data-[variant=title]/tabs-list:text-[17px] group-data-[variant=title]/tabs-list:leading-6 group-data-[variant=title]/tabs-list:font-semibold group-data-[variant=title]/tabs-list:tracking-[-0.01em] group-data-[variant=title]/tabs-list:text-muted-foreground/80 group-data-[variant=title]/tabs-list:duration-200 group-data-[variant=title]/tabs-list:not-data-active:hover:text-foreground/80",
           // Same selected treatment as SegmentControl's `plain` variant, unless
           // the list's indicator draws it or the variant has no fill.
-          !indicator &&
-            variant !== "title" &&
-            (variant === "plain"
-              ? "data-active:bg-state-selected"
-              : "data-active:bg-segment-selected data-active:shadow-segment-selected"),
+          "group-data-[indicator=false]/tabs-list:group-data-[variant=plain]/tabs-list:data-active:bg-state-selected",
+          "group-data-[indicator=false]/tabs-list:group-data-[variant=default]/tabs-list:data-active:bg-segment-selected group-data-[indicator=false]/tabs-list:group-data-[variant=default]/tabs-list:data-active:shadow-segment-selected",
           className,
         )}
         {...props}
