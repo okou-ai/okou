@@ -50,25 +50,27 @@ impl WorkspaceFileIndex {
             return self.invalidate();
         };
         let mut cache = self.cache.blocking_lock();
-        // Only completed snapshots have known dependencies. Fence outstanding
-        // scans even for retained roots, including overlapping cold searches.
+        // Fence overlapping cold scans even for retained roots.
         let next = cache.sequence + 1;
         cache.entries.retain(|root, entry| {
+            // A refresh may have discovered new dependencies. Discard its
+            // expired snapshot too, or repeated uploads can keep it alive.
+            if entry.refreshing || path.starts_with(root) {
+                return false;
+            }
             entry.min_scan = next;
-            entry.refreshing = false;
-            !path.starts_with(root)
-                && entry
-                    .snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.scope.as_ref())
-                    .is_some_and(|scope| {
-                        !destination.starts_with(&scope.root)
-                            && !scope.directories.contains(&parent)
-                            && !scope
-                                .unbound_rules
-                                .iter()
-                                .any(|rule| rule.eq_ignore_ascii_case(name))
-                    })
+            entry
+                .snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.scope.as_ref())
+                .is_some_and(|scope| {
+                    !destination.starts_with(&scope.root)
+                        && !scope.directories.contains(&parent)
+                        && !scope
+                            .unbound_rules
+                            .iter()
+                            .any(|rule| rule.eq_ignore_ascii_case(name))
+                })
         });
     }
 
@@ -431,14 +433,47 @@ mod tests {
     async fn begin_refresh(index: &Arc<WorkspaceFileIndex>, root: &Path) -> u64 {
         std::fs::write(root.join("old.txt"), "").unwrap();
         index.search(root, "", 10).await;
-        let stale = Instant::now() + STALE_AFTER + Duration::from_secs(1);
+        // Keep the entry stale for subsequent real searches as well.
+        let mut cache = index.cache.lock().await;
+        let entry = cache.entries.get_mut(root).unwrap();
+        Arc::get_mut(entry.snapshot.as_mut().unwrap())
+            .unwrap()
+            .built_at -= STALE_AFTER + Duration::from_secs(1);
         let mut refresh = None;
-        index
-            .cache
-            .lock()
-            .await
-            .lookup(root, stale, Some(&mut |id| refresh = Some(id)));
+        cache.lookup(root, Instant::now(), Some(&mut |id| refresh = Some(id)));
         refresh.expect("expected a background refresh")
+    }
+
+    async fn commit_upload(index: &Arc<WorkspaceFileIndex>, dir: &Path, name: &str, text: &str) {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        let meta = dir.metadata().unwrap();
+        let writer = index.clone();
+        tokio::task::spawn_blocking(move || {
+            writer.invalidate_upload(&path, (meta.dev(), meta.ino()))
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn unrelated_uploads_cannot_keep_an_expired_snapshot_alive() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let refresh = begin_refresh(&index, root).await;
+        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+        let fresh = scan(root, index.max_files).await;
+
+        // Each upload can land between a background scan and publication.
+        // If publication is fenced, the next search must get a fresh view.
+        commit_upload(&index, other.path(), "upload", "").await;
+        index.cache.lock().await.publish(root, refresh, fresh);
+        assert_eq!(
+            index.search(root, "", 10).await.items,
+            [item("new.txt", "file")]
+        );
     }
 
     #[tokio::test]
@@ -453,14 +488,7 @@ mod tests {
         std::fs::create_dir(&sub).unwrap();
         std::fs::write(sub.join("note"), "").unwrap();
         let old = scan(root, index.max_files).await;
-        std::fs::write(sub.join(".ignore"), "note").unwrap();
-        let meta = sub.metadata().unwrap();
-        let writer = index.clone();
-        tokio::task::spawn_blocking(move || {
-            writer.invalidate_upload(&sub.join(".ignore"), (meta.dev(), meta.ino()))
-        })
-        .await
-        .unwrap();
+        commit_upload(&index, &sub, ".ignore", "note").await;
         index.cache.lock().await.publish(root, refresh, old);
         assert_eq!(
             index.search(root, "", 10).await.items,
