@@ -63,7 +63,7 @@ export const irohHostTransportSchema = object({
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
 });
 
-export const nodeTunnelV3TargetSchema = object({
+const nodeTunnelV3TargetSchema = object({
   nodeId: string(),
   endpointId: irohEndpointIdSchema,
   relayUrls: array(irohRelayUrlSchema),
@@ -111,7 +111,7 @@ const nodeTunnelServiceSchema = zEnum([
   "tcp",
 ]);
 
-export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
+const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
   .min(1)
   .refine(
     (services) => {

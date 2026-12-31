@@ -10,11 +10,11 @@ const c = initContract();
 
 const jsonErrorSchema = object({ error: string() });
 
-export const slackOauthInstallQuerySchema = object({
+const slackOauthInstallQuerySchema = object({
   connectorState: string().optional(),
 });
 
-export const slackOauthConnectQuerySchema = object({
+const slackOauthConnectQuerySchema = object({
   connectorState: string().optional(),
 });
 

@@ -2,7 +2,7 @@ import { object, enum as zEnum, type infer as zInfer } from "zod";
 
 import { CONNECTOR_CATALOG_VALIDATION_FAILURE_CODES } from "@okouai/connectors/connector-catalog/contracts";
 
-export const connectorCatalogSyncFailureCodeSchema = zEnum([
+const connectorCatalogSyncFailureCodeSchema = zEnum([
   "source-unavailable",
   ...CONNECTOR_CATALOG_VALIDATION_FAILURE_CODES,
 ]);

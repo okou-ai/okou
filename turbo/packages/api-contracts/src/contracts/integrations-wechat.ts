@@ -28,17 +28,17 @@ export const wechatBindingSchema = object({
   workspace: object({ id: string(), name: string() }),
   accountId: string(),
 });
-export const wechatStatusSchema = object({
+const wechatStatusSchema = object({
   configured: boolean(),
   binding: wechatBindingSchema.nullable(),
   status: zEnum(["disconnected", "active", "reconnect_required"]),
 });
-export const wechatAttemptSchema = object({
+const wechatAttemptSchema = object({
   id: uuid(),
   qrContent: string(),
   expiresAt: iso.datetime(),
 });
-export const wechatPollStatusSchema = zEnum([
+const wechatPollStatusSchema = zEnum([
   "waiting",
   "scanned",
   "verification_required",

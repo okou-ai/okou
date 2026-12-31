@@ -36,7 +36,7 @@ export {
 
 const c = initContract();
 
-export const workflowVisibilitySchema = zEnum(["public", "private"]);
+const workflowVisibilitySchema = zEnum(["public", "private"]);
 
 /**
  * Workflow name (slug) validation regex.
@@ -52,13 +52,13 @@ export const workflowNameSchema = string()
  * Reserved file name. `SKILL.md` is synthesized server-side from the workflow's
  * (name, description, instruction); users never author or see it.
  */
-export const RESERVED_SKILL_FILE = "SKILL.md";
+const RESERVED_SKILL_FILE = "SKILL.md";
 
 /**
  * A single attached (supplementary) file. The synthesized SKILL.md is never
  * part of this set — `SKILL.md` is a reserved path and is rejected.
  */
-export const workflowFileEntrySchema = object({
+const workflowFileEntrySchema = object({
   path: string()
     .min(1)
     .max(256)
@@ -89,7 +89,7 @@ const WORKFLOW_FILES_MAX_COUNT = 500;
 /**
  * Attached files (excluding the synthesized SKILL.md). May be empty.
  */
-export const workflowFilesSchema = array(workflowFileEntrySchema)
+const workflowFilesSchema = array(workflowFileEntrySchema)
   .max(
     WORKFLOW_FILES_MAX_COUNT,
     `Maximum ${WORKFLOW_FILES_MAX_COUNT} files allowed`,
@@ -106,12 +106,12 @@ export const workflowFilesSchema = array(workflowFileEntrySchema)
 
 const workflowFilesVersionSchema = string().regex(/^(?:empty|[a-f0-9]{64})$/u);
 
-export const workflowFileMetadataSchema = object({
+const workflowFileMetadataSchema = object({
   path: string(),
   size: number(),
 });
 
-export const workflowInstructionSchema = string().max(WORKFLOW_FILES_MAX_BYTES);
+const workflowInstructionSchema = string().max(WORKFLOW_FILES_MAX_BYTES);
 
 export type WorkflowScheduleType = "cron" | "loop" | "once";
 
@@ -139,7 +139,7 @@ export type WorkflowAutomationEventType = zInfer<
   typeof automationEventTypeSchema
 >;
 
-export const chatRunFinishedRunStatusSchema = zEnum([
+const chatRunFinishedRunStatusSchema = zEnum([
   "completed",
   "failed",
   "cancelled",
@@ -319,7 +319,7 @@ export type GithubDeploymentStatusCreatedEventConfig = zInfer<
   typeof githubDeploymentStatusCreatedEventConfigSchema
 >;
 
-export const githubIssueCommentSubjectFilterSchema = zEnum([
+const githubIssueCommentSubjectFilterSchema = zEnum([
   "both",
   "issues",
   "pull_requests",
@@ -397,7 +397,7 @@ export type GithubPullRequestEventConfig = zInfer<
   typeof githubPullRequestEventConfigSchema
 >;
 
-export const githubAutomationEventConfigSchema = discriminatedUnion("event", [
+const githubAutomationEventConfigSchema = discriminatedUnion("event", [
   githubDeploymentStatusCreatedEventConfigSchema,
   githubIssueCommentCreatedEventConfigSchema,
   githubPullRequestEventConfigSchema,
@@ -427,19 +427,16 @@ export const googleCalendarEventCancelledEventConfigSchema = object({
   calendarId: string().trim().min(1).max(1024).default("primary"),
 }).strict();
 
-export const googleCalendarAutomationEventConfigSchema = discriminatedUnion(
-  "event",
-  [
-    googleCalendarEventCreatedEventConfigSchema,
-    googleCalendarEventUpdatedEventConfigSchema,
-    googleCalendarEventCancelledEventConfigSchema,
-  ],
-);
+const googleCalendarAutomationEventConfigSchema = discriminatedUnion("event", [
+  googleCalendarEventCreatedEventConfigSchema,
+  googleCalendarEventUpdatedEventConfigSchema,
+  googleCalendarEventCancelledEventConfigSchema,
+]);
 export type GoogleCalendarAutomationEventConfig = zInfer<
   typeof googleCalendarAutomationEventConfigSchema
 >;
 
-export const googleCalendarWatchActionRequiredReasonSchema = zEnum([
+const googleCalendarWatchActionRequiredReasonSchema = zEnum([
   "calendar_not_found",
   "reconnect_required",
 ]);
@@ -457,7 +454,7 @@ export const googleMeetTranscriptGeneratedEventConfigSchema = object({
     .default({ type: "organizer_user" }),
 }).strict();
 
-export const googleFormsFormReferenceSchema = object({
+const googleFormsFormReferenceSchema = object({
   id: string().trim().min(1).max(255),
   title: string().trim().min(1).max(512),
   url: url(),
@@ -482,7 +479,7 @@ export type GoogleFormsResponseSubmittedEventCreateConfig = zInfer<
   typeof googleFormsResponseSubmittedEventCreateConfigSchema
 >;
 
-export const notionPageReferenceSchema = object({
+const notionPageReferenceSchema = object({
   id: uuid(),
   url: url(),
   title: string().nullable(),
@@ -490,7 +487,7 @@ export const notionPageReferenceSchema = object({
 }).strict();
 export type NotionPageReference = zInfer<typeof notionPageReferenceSchema>;
 
-export const notionDataSourceReferenceSchema = object({
+const notionDataSourceReferenceSchema = object({
   id: uuid(),
   url: url(),
   title: string().nullable(),
@@ -510,7 +507,7 @@ export type NotionChildPageCreatedEventConfig = zInfer<
   typeof notionChildPageCreatedEventConfigSchema
 >;
 
-export const notionChildPageCreatedEventCreateConfigSchema = object({
+const notionChildPageCreatedEventCreateConfigSchema = object({
   provider: literal("notion"),
   event: literal("child_page_created"),
   parentPageUrl: string().trim().min(1).max(2048),
@@ -529,7 +526,7 @@ export type NotionDatabaseItemCreatedEventConfig = zInfer<
   typeof notionDatabaseItemCreatedEventConfigSchema
 >;
 
-export const notionDatabaseItemCreatedEventCreateConfigSchema = object({
+const notionDatabaseItemCreatedEventCreateConfigSchema = object({
   provider: literal("notion"),
   event: literal("database_item_created"),
   databaseUrl: string().trim().min(1).max(2048),
@@ -538,7 +535,7 @@ export type NotionDatabaseItemCreatedEventCreateConfig = zInfer<
   typeof notionDatabaseItemCreatedEventCreateConfigSchema
 >;
 
-export const notionPageContentUpdatedScopeSchema = discriminatedUnion("type", [
+const notionPageContentUpdatedScopeSchema = discriminatedUnion("type", [
   object({
     type: literal("page"),
     page: notionPageReferenceSchema,
@@ -562,7 +559,7 @@ export type NotionPageContentUpdatedEventConfig = zInfer<
   typeof notionPageContentUpdatedEventConfigSchema
 >;
 
-export const notionPageContentUpdatedEventCreateConfigSchema = object({
+const notionPageContentUpdatedEventCreateConfigSchema = object({
   provider: literal("notion"),
   event: literal("page_content_updated"),
   pageUrl: string().trim().min(1).max(2048).optional(),
@@ -593,7 +590,7 @@ export type NotionAutomationEventConfig =
  * - `loop`: re-scheduled `intervalSeconds` after each completion.
  * - `once`: fires once at `atTime`, then auto-disables.
  */
-export const workflowScheduleSchema = discriminatedUnion("type", [
+const workflowScheduleSchema = discriminatedUnion("type", [
   object({
     type: literal("cron"),
     cronExpression: string().min(1).max(100),
@@ -660,7 +657,7 @@ export const workflowScheduleAutomationSummarySchema =
     lastRunTimeUnknown: boolean().optional(),
   });
 
-export const workflowChatRunFinishedAutomationSummarySchema =
+const workflowChatRunFinishedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("chat-run-finished"),
@@ -669,7 +666,7 @@ export const workflowChatRunFinishedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGmailNewMessageAutomationSummarySchema =
+const workflowGmailNewMessageAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("gmail-new-message"),
@@ -678,7 +675,7 @@ export const workflowGmailNewMessageAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGmailLabelAppliedAutomationSummarySchema =
+const workflowGmailLabelAppliedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("gmail-label-applied"),
@@ -687,7 +684,7 @@ export const workflowGmailLabelAppliedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGithubPullRequestAutomationSummarySchema =
+const workflowGithubPullRequestAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-pull-request"),
@@ -696,7 +693,7 @@ export const workflowGithubPullRequestAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGithubWorkflowRunCompletedAutomationSummarySchema =
+const workflowGithubWorkflowRunCompletedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-workflow-run-completed"),
@@ -705,7 +702,7 @@ export const workflowGithubWorkflowRunCompletedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGithubWorkflowJobCompletedAutomationSummarySchema =
+const workflowGithubWorkflowJobCompletedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-workflow-job-completed"),
@@ -714,7 +711,7 @@ export const workflowGithubWorkflowJobCompletedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGithubPullRequestReviewSubmittedAutomationSummarySchema =
+const workflowGithubPullRequestReviewSubmittedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-pull-request-review-submitted"),
@@ -723,7 +720,7 @@ export const workflowGithubPullRequestReviewSubmittedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGithubDeploymentStatusCreatedAutomationSummarySchema =
+const workflowGithubDeploymentStatusCreatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-deployment-status-created"),
@@ -732,7 +729,7 @@ export const workflowGithubDeploymentStatusCreatedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGithubIssueCommentCreatedAutomationSummarySchema =
+const workflowGithubIssueCommentCreatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-issue-comment-created"),
@@ -741,7 +738,7 @@ export const workflowGithubIssueCommentCreatedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowGoogleCalendarEventCreatedAutomationSummarySchema =
+const workflowGoogleCalendarEventCreatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-calendar-event-created"),
@@ -751,7 +748,7 @@ export const workflowGoogleCalendarEventCreatedAutomationSummarySchema =
     warning: googleCalendarWatchActionRequiredReasonSchema.optional(),
   });
 
-export const workflowGoogleCalendarEventUpdatedAutomationSummarySchema =
+const workflowGoogleCalendarEventUpdatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-calendar-event-updated"),
@@ -761,7 +758,7 @@ export const workflowGoogleCalendarEventUpdatedAutomationSummarySchema =
     warning: googleCalendarWatchActionRequiredReasonSchema.optional(),
   });
 
-export const workflowGoogleCalendarEventCancelledAutomationSummarySchema =
+const workflowGoogleCalendarEventCancelledAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-calendar-event-cancelled"),
@@ -771,7 +768,7 @@ export const workflowGoogleCalendarEventCancelledAutomationSummarySchema =
     warning: googleCalendarWatchActionRequiredReasonSchema.optional(),
   });
 
-export const workflowGoogleFormsResponseSubmittedAutomationSummarySchema =
+const workflowGoogleFormsResponseSubmittedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-forms-response-submitted"),
@@ -781,7 +778,7 @@ export const workflowGoogleFormsResponseSubmittedAutomationSummarySchema =
     warning: string().optional(),
   });
 
-export const workflowGoogleMeetTranscriptGeneratedAutomationSummarySchema =
+const workflowGoogleMeetTranscriptGeneratedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-meet-transcript-generated"),
@@ -790,7 +787,7 @@ export const workflowGoogleMeetTranscriptGeneratedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowNotionChildPageCreatedAutomationSummarySchema =
+const workflowNotionChildPageCreatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("notion-child-page-created"),
@@ -799,7 +796,7 @@ export const workflowNotionChildPageCreatedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowNotionDatabaseItemCreatedAutomationSummarySchema =
+const workflowNotionDatabaseItemCreatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("notion-database-item-created"),
@@ -808,7 +805,7 @@ export const workflowNotionDatabaseItemCreatedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowNotionPageContentUpdatedAutomationSummarySchema =
+const workflowNotionPageContentUpdatedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("notion-page-content-updated"),
@@ -817,7 +814,7 @@ export const workflowNotionPageContentUpdatedAutomationSummarySchema =
     scheduleSummary: zNull(),
   });
 
-export const workflowWebhookReceivedAutomationSummarySchema =
+const workflowWebhookReceivedAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("webhook-received"),
@@ -883,7 +880,7 @@ export const chatThreadWorkflowScheduleAutomationSchema =
     lastRunTimeUnknown: boolean().optional(),
   });
 
-export const chatThreadWorkflowChatRunFinishedAutomationSchema =
+const chatThreadWorkflowChatRunFinishedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("chat-run-finished"),
@@ -892,7 +889,7 @@ export const chatThreadWorkflowChatRunFinishedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGmailNewMessageAutomationSchema =
+const chatThreadWorkflowGmailNewMessageAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("gmail-new-message"),
@@ -901,7 +898,7 @@ export const chatThreadWorkflowGmailNewMessageAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGmailLabelAppliedAutomationSchema =
+const chatThreadWorkflowGmailLabelAppliedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("gmail-label-applied"),
@@ -910,7 +907,7 @@ export const chatThreadWorkflowGmailLabelAppliedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGithubPullRequestAutomationSchema =
+const chatThreadWorkflowGithubPullRequestAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-pull-request"),
@@ -919,7 +916,7 @@ export const chatThreadWorkflowGithubPullRequestAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGithubWorkflowRunCompletedAutomationSchema =
+const chatThreadWorkflowGithubWorkflowRunCompletedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-workflow-run-completed"),
@@ -928,7 +925,7 @@ export const chatThreadWorkflowGithubWorkflowRunCompletedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGithubWorkflowJobCompletedAutomationSchema =
+const chatThreadWorkflowGithubWorkflowJobCompletedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-workflow-job-completed"),
@@ -937,7 +934,7 @@ export const chatThreadWorkflowGithubWorkflowJobCompletedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGithubPullRequestReviewSubmittedAutomationSchema =
+const chatThreadWorkflowGithubPullRequestReviewSubmittedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-pull-request-review-submitted"),
@@ -946,7 +943,7 @@ export const chatThreadWorkflowGithubPullRequestReviewSubmittedAutomationSchema 
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGithubDeploymentStatusCreatedAutomationSchema =
+const chatThreadWorkflowGithubDeploymentStatusCreatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-deployment-status-created"),
@@ -955,7 +952,7 @@ export const chatThreadWorkflowGithubDeploymentStatusCreatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGithubIssueCommentCreatedAutomationSchema =
+const chatThreadWorkflowGithubIssueCommentCreatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("github-issue-comment-created"),
@@ -964,7 +961,7 @@ export const chatThreadWorkflowGithubIssueCommentCreatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGoogleCalendarEventCreatedAutomationSchema =
+const chatThreadWorkflowGoogleCalendarEventCreatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-calendar-event-created"),
@@ -973,7 +970,7 @@ export const chatThreadWorkflowGoogleCalendarEventCreatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGoogleCalendarEventUpdatedAutomationSchema =
+const chatThreadWorkflowGoogleCalendarEventUpdatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-calendar-event-updated"),
@@ -982,7 +979,7 @@ export const chatThreadWorkflowGoogleCalendarEventUpdatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGoogleCalendarEventCancelledAutomationSchema =
+const chatThreadWorkflowGoogleCalendarEventCancelledAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-calendar-event-cancelled"),
@@ -991,7 +988,7 @@ export const chatThreadWorkflowGoogleCalendarEventCancelledAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGoogleFormsResponseSubmittedAutomationSchema =
+const chatThreadWorkflowGoogleFormsResponseSubmittedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-forms-response-submitted"),
@@ -1000,7 +997,7 @@ export const chatThreadWorkflowGoogleFormsResponseSubmittedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowGoogleMeetTranscriptGeneratedAutomationSchema =
+const chatThreadWorkflowGoogleMeetTranscriptGeneratedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("google-meet-transcript-generated"),
@@ -1009,7 +1006,7 @@ export const chatThreadWorkflowGoogleMeetTranscriptGeneratedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowNotionChildPageCreatedAutomationSchema =
+const chatThreadWorkflowNotionChildPageCreatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("notion-child-page-created"),
@@ -1018,7 +1015,7 @@ export const chatThreadWorkflowNotionChildPageCreatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowNotionDatabaseItemCreatedAutomationSchema =
+const chatThreadWorkflowNotionDatabaseItemCreatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("notion-database-item-created"),
@@ -1027,7 +1024,7 @@ export const chatThreadWorkflowNotionDatabaseItemCreatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowNotionPageContentUpdatedAutomationSchema =
+const chatThreadWorkflowNotionPageContentUpdatedAutomationSchema =
   chatThreadWorkflowAutomationBaseSchema.extend({
     kind: literal("event"),
     eventType: literal("notion-page-content-updated"),
@@ -1036,14 +1033,14 @@ export const chatThreadWorkflowNotionPageContentUpdatedAutomationSchema =
     scheduleSummary: zNull(),
   });
 
-export const chatThreadWorkflowWebhookReceivedAutomationSchema =
+const chatThreadWorkflowWebhookReceivedAutomationSchema =
   workflowWebhookReceivedAutomationSummarySchema.extend({
     id: uuid(),
     chatThreadId: string().min(1),
     workflow: chatThreadWorkflowSchema,
   });
 
-export const chatThreadWorkflowAutomationSchema = union([
+const chatThreadWorkflowAutomationSchema = union([
   chatThreadWorkflowScheduleAutomationSchema,
   chatThreadWorkflowChatRunFinishedAutomationSchema,
   chatThreadWorkflowGmailNewMessageAutomationSchema,
@@ -1068,57 +1065,55 @@ export type ChatThreadWorkflowAutomation = zInfer<
   typeof chatThreadWorkflowAutomationSchema
 >;
 
-export const workflowScheduleAutomationCreateRequestSchema = object({
+const workflowScheduleAutomationCreateRequestSchema = object({
   kind: literal("schedule").optional(),
   schedule: workflowScheduleSchema,
   enabled: boolean().optional(),
 });
 
-export const workflowChatRunFinishedAutomationCreateRequestSchema = object({
+const workflowChatRunFinishedAutomationCreateRequestSchema = object({
   kind: literal("event"),
   eventType: literal("chat-run-finished"),
   eventConfig: chatRunFinishedEventConfigSchema,
   enabled: boolean().optional(),
 });
 
-export const workflowGmailNewMessageAutomationCreateRequestSchema = object({
+const workflowGmailNewMessageAutomationCreateRequestSchema = object({
   kind: literal("event"),
   eventType: literal("gmail-new-message"),
   eventConfig: gmailNewMessageEventConfigSchema,
   enabled: boolean().optional(),
 });
 
-export const workflowGmailLabelAppliedAutomationCreateRequestSchema = object({
+const workflowGmailLabelAppliedAutomationCreateRequestSchema = object({
   kind: literal("event"),
   eventType: literal("gmail-label-applied"),
   eventConfig: gmailLabelAppliedEventConfigSchema,
   enabled: boolean().optional(),
 });
 
-export const workflowGithubPullRequestAutomationCreateRequestSchema = object({
+const workflowGithubPullRequestAutomationCreateRequestSchema = object({
   kind: literal("event"),
   eventType: literal("github-pull-request"),
   eventConfig: githubPullRequestEventConfigSchema,
   enabled: boolean().optional(),
 });
 
-export const workflowGithubWorkflowRunCompletedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("github-workflow-run-completed"),
-    eventConfig: githubWorkflowRunCompletedEventConfigSchema,
-    enabled: boolean().optional(),
-  });
+const workflowGithubWorkflowRunCompletedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("github-workflow-run-completed"),
+  eventConfig: githubWorkflowRunCompletedEventConfigSchema,
+  enabled: boolean().optional(),
+});
 
-export const workflowGithubWorkflowJobCompletedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("github-workflow-job-completed"),
-    eventConfig: githubWorkflowJobCompletedEventConfigSchema,
-    enabled: boolean().optional(),
-  });
+const workflowGithubWorkflowJobCompletedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("github-workflow-job-completed"),
+  eventConfig: githubWorkflowJobCompletedEventConfigSchema,
+  enabled: boolean().optional(),
+});
 
-export const workflowGithubPullRequestReviewSubmittedAutomationCreateRequestSchema =
+const workflowGithubPullRequestReviewSubmittedAutomationCreateRequestSchema =
   object({
     kind: literal("event"),
     eventType: literal("github-pull-request-review-submitted"),
@@ -1126,7 +1121,7 @@ export const workflowGithubPullRequestReviewSubmittedAutomationCreateRequestSche
     enabled: boolean().optional(),
   });
 
-export const workflowGithubDeploymentStatusCreatedAutomationCreateRequestSchema =
+const workflowGithubDeploymentStatusCreatedAutomationCreateRequestSchema =
   object({
     kind: literal("event"),
     eventType: literal("github-deployment-status-created"),
@@ -1134,43 +1129,36 @@ export const workflowGithubDeploymentStatusCreatedAutomationCreateRequestSchema 
     enabled: boolean().optional(),
   });
 
-export const workflowGithubIssueCommentCreatedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("github-issue-comment-created"),
-    eventConfig: githubIssueCommentCreatedEventConfigSchema,
-    enabled: boolean().optional(),
-  });
+const workflowGithubIssueCommentCreatedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("github-issue-comment-created"),
+  eventConfig: githubIssueCommentCreatedEventConfigSchema,
+  enabled: boolean().optional(),
+});
 
-export const workflowGoogleCalendarEventCreatedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("google-calendar-event-created"),
-    eventConfig: googleCalendarEventCreatedEventConfigSchema
-      .optional()
-      .default({
-        provider: "google-calendar",
-        event: "event_created",
-        calendarId: "primary",
-      }),
-    enabled: boolean().optional(),
-  });
+const workflowGoogleCalendarEventCreatedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("google-calendar-event-created"),
+  eventConfig: googleCalendarEventCreatedEventConfigSchema.optional().default({
+    provider: "google-calendar",
+    event: "event_created",
+    calendarId: "primary",
+  }),
+  enabled: boolean().optional(),
+});
 
-export const workflowGoogleCalendarEventUpdatedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("google-calendar-event-updated"),
-    eventConfig: googleCalendarEventUpdatedEventConfigSchema
-      .optional()
-      .default({
-        provider: "google-calendar",
-        event: "event_updated",
-        calendarId: "primary",
-      }),
-    enabled: boolean().optional(),
-  });
+const workflowGoogleCalendarEventUpdatedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("google-calendar-event-updated"),
+  eventConfig: googleCalendarEventUpdatedEventConfigSchema.optional().default({
+    provider: "google-calendar",
+    event: "event_updated",
+    calendarId: "primary",
+  }),
+  enabled: boolean().optional(),
+});
 
-export const workflowGoogleCalendarEventCancelledAutomationCreateRequestSchema =
+const workflowGoogleCalendarEventCancelledAutomationCreateRequestSchema =
   object({
     kind: literal("event"),
     eventType: literal("google-calendar-event-cancelled"),
@@ -1184,7 +1172,7 @@ export const workflowGoogleCalendarEventCancelledAutomationCreateRequestSchema =
     enabled: boolean().optional(),
   });
 
-export const workflowGoogleFormsResponseSubmittedAutomationCreateRequestSchema =
+const workflowGoogleFormsResponseSubmittedAutomationCreateRequestSchema =
   object({
     kind: literal("event"),
     eventType: literal("google-forms-response-submitted"),
@@ -1192,7 +1180,7 @@ export const workflowGoogleFormsResponseSubmittedAutomationCreateRequestSchema =
     enabled: boolean().optional(),
   });
 
-export const workflowGoogleMeetTranscriptGeneratedAutomationCreateRequestSchema =
+const workflowGoogleMeetTranscriptGeneratedAutomationCreateRequestSchema =
   object({
     kind: literal("event"),
     eventType: literal("google-meet-transcript-generated"),
@@ -1206,31 +1194,28 @@ export const workflowGoogleMeetTranscriptGeneratedAutomationCreateRequestSchema 
     enabled: boolean().optional(),
   });
 
-export const workflowNotionChildPageCreatedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("notion-child-page-created"),
-    eventConfig: notionChildPageCreatedEventCreateConfigSchema,
-    enabled: boolean().optional(),
-  });
+const workflowNotionChildPageCreatedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("notion-child-page-created"),
+  eventConfig: notionChildPageCreatedEventCreateConfigSchema,
+  enabled: boolean().optional(),
+});
 
-export const workflowNotionDatabaseItemCreatedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("notion-database-item-created"),
-    eventConfig: notionDatabaseItemCreatedEventCreateConfigSchema,
-    enabled: boolean().optional(),
-  });
+const workflowNotionDatabaseItemCreatedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("notion-database-item-created"),
+  eventConfig: notionDatabaseItemCreatedEventCreateConfigSchema,
+  enabled: boolean().optional(),
+});
 
-export const workflowNotionPageContentUpdatedAutomationCreateRequestSchema =
-  object({
-    kind: literal("event"),
-    eventType: literal("notion-page-content-updated"),
-    eventConfig: notionPageContentUpdatedEventCreateConfigSchema,
-    enabled: boolean().optional(),
-  });
+const workflowNotionPageContentUpdatedAutomationCreateRequestSchema = object({
+  kind: literal("event"),
+  eventType: literal("notion-page-content-updated"),
+  eventConfig: notionPageContentUpdatedEventCreateConfigSchema,
+  enabled: boolean().optional(),
+});
 
-export const workflowWebhookReceivedAutomationCreateRequestSchema = object({
+const workflowWebhookReceivedAutomationCreateRequestSchema = object({
   kind: literal("event"),
   eventType: literal("webhook-received"),
   eventConfig: webhookReceivedEventConfigSchema.optional(),
@@ -1262,19 +1247,19 @@ export type WorkflowAutomationCreateRequest = zInfer<
   typeof workflowAutomationCreateRequestSchema
 >;
 
-export const workflowScheduleAutomationUpdateRequestSchema = object({
+const workflowScheduleAutomationUpdateRequestSchema = object({
   schedule: workflowScheduleSchema,
 });
 
-export const workflowGmailEventAutomationUpdateRequestSchema = object({
+const workflowGmailEventAutomationUpdateRequestSchema = object({
   eventConfig: gmailAutomationEventConfigSchema,
 });
 
-export const workflowGithubEventAutomationUpdateRequestSchema = object({
+const workflowGithubEventAutomationUpdateRequestSchema = object({
   eventConfig: githubAutomationEventConfigSchema,
 });
 
-export const workflowGoogleCalendarEventAutomationUpdateRequestSchema = object({
+const workflowGoogleCalendarEventAutomationUpdateRequestSchema = object({
   eventConfig: googleCalendarAutomationEventConfigSchema,
 });
 
@@ -1319,7 +1304,7 @@ export const workflowSummarySchema = object({
   importSource: workflowImportSourceSchema.nullable(),
 });
 
-export const workflowDetailResponseSchema = workflowSummarySchema.extend({
+const workflowDetailResponseSchema = workflowSummarySchema.extend({
   recap: workflowRecapSchema.nullable(),
   createdByUserId: string(),
   updatedByUserId: string(),
@@ -1332,30 +1317,30 @@ export const workflowDetailResponseSchema = workflowSummarySchema.extend({
   automations: array(workflowAutomationSummarySchema),
 });
 
-export const workflowListResponseSchema = array(workflowSummarySchema);
+const workflowListResponseSchema = array(workflowSummarySchema);
 
 /**
  * What the chat composer needs to offer and highlight `/workflow` commands:
  * visible workspace workflows after applying private overrides.
  */
-export const composerWorkflowSchema = workflowSummarySchema.pick({
+const composerWorkflowSchema = workflowSummarySchema.pick({
   id: true,
   name: true,
   displayName: true,
   description: true,
 });
 
-export const composerWorkflowListResponseSchema = array(composerWorkflowSchema);
+const composerWorkflowListResponseSchema = array(composerWorkflowSchema);
 
-export const workflowAutomationsListEntrySchema = object({
+const workflowAutomationsListEntrySchema = object({
   workflow: workflowSummarySchema,
   automation: workflowAutomationSummarySchema,
 });
-export const workflowAutomationsListResponseSchema = array(
+const workflowAutomationsListResponseSchema = array(
   workflowAutomationsListEntrySchema,
 );
 
-export const workflowCreateRequestSchema = object({
+const workflowCreateRequestSchema = object({
   recap: workflowRecapSchema.optional(),
   recapOperationId: uuid().optional(),
   chatThreadId: uuid().optional(),
@@ -1390,16 +1375,16 @@ export const workflowUpdateRequestSchema = object({
   { message: "At least one workflow update is required" },
 );
 
-export const workflowCopyRequestSchema = object({});
+const workflowCopyRequestSchema = object({});
 
-export const workflowRunResponseSchema = object({
+const workflowRunResponseSchema = object({
   chatThreadId: uuid(),
   // Null means the manual invocation is waiting in the chat thread queue and
   // no run has been created for it yet.
   runId: string().nullable(),
 });
 
-export const workflowChatThreadResponseSchema = object({
+const workflowChatThreadResponseSchema = object({
   chatThreadId: uuid(),
   prompt: string(),
 });
@@ -1652,7 +1637,7 @@ export const workflowsDetailContract = c.router({
 });
 
 /** Visibility transitions. */
-export const workflowAccessSchema = object({
+const workflowAccessSchema = object({
   visibility: zEnum(["private", "organization"]),
   organizationRole: zEnum(["viewer", "editor"]),
   canEdit: boolean(),
@@ -1660,7 +1645,7 @@ export const workflowAccessSchema = object({
 });
 export type WorkflowAccess = zInfer<typeof workflowAccessSchema>;
 
-export const workflowAccessUpdateSchema = workflowAccessSchema.pick({
+const workflowAccessUpdateSchema = workflowAccessSchema.pick({
   visibility: true,
   organizationRole: true,
 });
@@ -1733,7 +1718,7 @@ export const workflowVisibilityContract = c.router({
 const automationIdParams = object({ id: uuid() });
 const chatThreadIdParams = object({ threadId: string().min(1) });
 
-export const workflowWebhookSecretResponseSchema = object({
+const workflowWebhookSecretResponseSchema = object({
   webhookUrl: url(),
   webhookSecret: string().min(1),
 });

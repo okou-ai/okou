@@ -15,22 +15,21 @@ import { realtimeSubscriptionSchema } from "./realtime";
 
 const c = initContract();
 
-export const builtInGenerationTypeSchema = zEnum([
+const builtInGenerationTypeSchema = zEnum([
   "image",
   "video",
   "presentation",
   "website",
 ]);
 
-export const builtInGenerationStatusSchema = zEnum([
+const builtInGenerationStatusSchema = zEnum([
   "queued",
   "running",
   "completed",
   "failed",
 ]);
 
-export const builtInGenerationRealtimeSubscriptionSchema =
-  realtimeSubscriptionSchema;
+const builtInGenerationRealtimeSubscriptionSchema = realtimeSubscriptionSchema;
 
 export const builtInGenerationAcceptedResponseSchema = object({
   generationId: uuid(),
@@ -42,7 +41,7 @@ export const builtInGenerationAcceptedResponseSchema = object({
   clientReconciliation: literal(true).optional(),
 });
 
-export const builtInGenerationErrorSchema = object({
+const builtInGenerationErrorSchema = object({
   message: string(),
   code: string(),
 });

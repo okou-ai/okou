@@ -4,7 +4,7 @@ import { initContract } from "./base";
 
 const c = initContract();
 
-export const teamsBrowserConnectQuerySchema = object({
+const teamsBrowserConnectQuerySchema = object({
   tenantId: string().optional(),
   tenantName: string().optional(),
   teamsUserId: string().optional(),

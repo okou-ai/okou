@@ -105,7 +105,7 @@ export type WalletTransactionsQuery = zInfer<
   typeof walletTransactionsQuerySchema
 >;
 
-export const walletTransactionSchema = object({
+const walletTransactionSchema = object({
   id: walletProviderIdSchema,
   sourceId: string().nullable(),
   amount: number().int().safe(),
@@ -118,7 +118,7 @@ export const walletTransactionSchema = object({
 });
 export type WalletTransaction = zInfer<typeof walletTransactionSchema>;
 
-export const walletPaymentMethodSchema = object({
+const walletPaymentMethodSchema = object({
   id: walletProviderIdSchema,
   type: string(),
   name: string(),
@@ -153,7 +153,7 @@ const walletLimitSchema = object({
   used: number().int().optional(),
   remaining: number().int().nullable().optional(),
 });
-export const walletUserInfoSchema = object({
+const walletUserInfoSchema = object({
   id: string().optional(),
   name: string().nullable().optional(),
   email: string().nullable().optional(),

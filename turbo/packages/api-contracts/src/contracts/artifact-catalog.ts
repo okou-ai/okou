@@ -29,7 +29,7 @@ import type {
 
 const c = initContract();
 
-export const ARTIFACT_CATALOG_KINDS = [
+const ARTIFACT_CATALOG_KINDS = [
   "file",
   "hosted-site",
   "image",
@@ -159,13 +159,13 @@ export type ArtifactDetail =
   | PresentationArtifactDetail
   | SharedThreadArtifactDetail;
 
-export interface ArtifactCatalogAuthHeaders {
+interface ArtifactCatalogAuthHeaders {
   readonly authorization?: string;
 }
 
 export type ArtifactCatalogDirection = "asc" | "desc";
 
-export interface ArtifactCatalogGetQuery {
+interface ArtifactCatalogGetQuery {
   /** Resolve an owned shared conversation to its catalog identity. */
   readonly sourceKind?: "shared-thread";
   /** Current-view thread account context; does not change artifact ownership. */
@@ -174,72 +174,72 @@ export interface ArtifactCatalogGetQuery {
   readonly forChat?: "1";
 }
 
-export interface ArtifactCatalogGetClientQuery {
+interface ArtifactCatalogGetClientQuery {
   readonly sourceKind?: "shared-thread";
   /** Current-view thread account context; does not change artifact ownership. */
   readonly chatThreadId?: string;
   readonly forChat?: "1";
 }
 
-export interface ArtifactIdPathParams {
+interface ArtifactIdPathParams {
   readonly artifactId: string;
 }
 
-export interface ArtifactCatalogRequestOptions {
+interface ArtifactCatalogRequestOptions {
   readonly extraHeaders?: Record<string, string>;
   readonly fetchOptions?: RequestInit;
 }
 
-export interface ArtifactCatalogGetServerRequest extends ArtifactCatalogRequestOptions {
+interface ArtifactCatalogGetServerRequest extends ArtifactCatalogRequestOptions {
   readonly headers: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
   readonly query: ArtifactCatalogGetQuery;
 }
 
-export interface ArtifactCatalogGetClientRequest extends ArtifactCatalogRequestOptions {
+interface ArtifactCatalogGetClientRequest extends ArtifactCatalogRequestOptions {
   readonly headers?: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
   readonly query?: ArtifactCatalogGetClientQuery;
 }
 
-export interface ArtifactCatalogPreviewResponse {
+interface ArtifactCatalogPreviewResponse {
   readonly url: string;
   readonly expiresAt: string | null;
   readonly previewImageUrl?: string;
 }
 
-export interface ArtifactCatalogPreviewServerRequest extends ArtifactCatalogRequestOptions {
+interface ArtifactCatalogPreviewServerRequest extends ArtifactCatalogRequestOptions {
   readonly headers: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
 }
 
-export interface ArtifactCatalogPreviewClientRequest extends ArtifactCatalogRequestOptions {
+interface ArtifactCatalogPreviewClientRequest extends ArtifactCatalogRequestOptions {
   readonly headers?: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
 }
 
-export interface ArtifactCatalogDeleteServerRequest extends ArtifactCatalogRequestOptions {
+interface ArtifactCatalogDeleteServerRequest extends ArtifactCatalogRequestOptions {
   readonly headers: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
 }
 
-export interface ArtifactCatalogDeleteClientRequest extends ArtifactCatalogRequestOptions {
+interface ArtifactCatalogDeleteClientRequest extends ArtifactCatalogRequestOptions {
   readonly headers?: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
 }
 
-export type ArtifactCatalogApiErrorRouteResponse<TStatus extends number> = {
+type ArtifactCatalogApiErrorRouteResponse<TStatus extends number> = {
   readonly status: TStatus;
   readonly body: ApiErrorResponse;
 };
 
-export type ArtifactCatalogGetRouteResponse =
+type ArtifactCatalogGetRouteResponse =
   | { readonly status: 200; readonly body: ArtifactDetail }
   | ArtifactCatalogApiErrorRouteResponse<401>
   | ArtifactCatalogApiErrorRouteResponse<403>
   | ArtifactCatalogApiErrorRouteResponse<404>;
 
-export type ArtifactCatalogPreviewRouteResponse =
+type ArtifactCatalogPreviewRouteResponse =
   | { readonly status: 200; readonly body: ArtifactCatalogPreviewResponse }
   | ArtifactCatalogApiErrorRouteResponse<401>
   | ArtifactCatalogApiErrorRouteResponse<403>
@@ -254,19 +254,19 @@ export type ArtifactCatalogDeleteRouteResponse =
   | ArtifactCatalogApiErrorRouteResponse<500>
   | ArtifactCatalogApiErrorRouteResponse<503>;
 
-export interface ArtifactCatalogGetRouteTypes extends AnyRouteTypeSlots {
+interface ArtifactCatalogGetRouteTypes extends AnyRouteTypeSlots {
   readonly serverRequest: ArtifactCatalogGetServerRequest;
   readonly clientRequest: ArtifactCatalogGetClientRequest;
   readonly response: ArtifactCatalogGetRouteResponse;
 }
 
-export interface ArtifactCatalogPreviewRouteTypes extends AnyRouteTypeSlots {
+interface ArtifactCatalogPreviewRouteTypes extends AnyRouteTypeSlots {
   readonly serverRequest: ArtifactCatalogPreviewServerRequest;
   readonly clientRequest: ArtifactCatalogPreviewClientRequest;
   readonly response: ArtifactCatalogPreviewRouteResponse;
 }
 
-export interface ArtifactCatalogDeleteRouteTypes extends AnyRouteTypeSlots {
+interface ArtifactCatalogDeleteRouteTypes extends AnyRouteTypeSlots {
   readonly serverRequest: ArtifactCatalogDeleteServerRequest;
   readonly clientRequest: ArtifactCatalogDeleteClientRequest;
   readonly response: ArtifactCatalogDeleteRouteResponse;
@@ -448,7 +448,7 @@ type ArtifactCatalogResponses<T> = Readonly<Record<number, ZodType>> & {
   readonly 200: ZodType<T>;
 };
 
-export type ArtifactCatalogGetRoute = AppRoute<ArtifactCatalogGetRouteTypes> & {
+type ArtifactCatalogGetRoute = AppRoute<ArtifactCatalogGetRouteTypes> & {
   readonly method: "GET";
   readonly path: "/api/artifacts/catalog/:artifactId";
   readonly body?: never;
@@ -464,7 +464,7 @@ export type ArtifactCatalogGetRoute = AppRoute<ArtifactCatalogGetRouteTypes> & {
   readonly responses: ArtifactCatalogResponses<ArtifactDetail>;
 };
 
-export type ArtifactCatalogPreviewRoute =
+type ArtifactCatalogPreviewRoute =
   AppRoute<ArtifactCatalogPreviewRouteTypes> & {
     readonly method: "GET";
     readonly path: "/api/artifacts/catalog/:artifactId/preview";
@@ -478,7 +478,7 @@ export type ArtifactCatalogPreviewRoute =
     readonly responses: ArtifactCatalogResponses<ArtifactCatalogPreviewResponse>;
   };
 
-export type ArtifactCatalogContract = {
+type ArtifactCatalogContract = {
   readonly get: ArtifactCatalogGetRoute;
   readonly preview: ArtifactCatalogPreviewRoute;
   readonly delete: AppRoute<ArtifactCatalogDeleteRouteTypes> & {

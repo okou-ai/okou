@@ -39,7 +39,7 @@ export type ChatEventContextType = zInfer<typeof chatEventContextTypeSchema>;
 export const chatEventTypeSchema = zEnum(CHAT_EVENT_TYPES);
 
 export type ChatEventType = zInfer<typeof chatEventTypeSchema>;
-export type ChatEventCompatibilityRole = "user" | "assistant";
+type ChatEventCompatibilityRole = "user" | "assistant";
 export const CHAT_EVENT_USER_MESSAGE_TEXT_TYPES = [
   "input.prompt",
   "input.rejected",

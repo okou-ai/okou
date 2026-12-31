@@ -10,7 +10,7 @@ const c = initContract();
 
 const jsonErrorSchema = object({ error: string() });
 
-export const teamsOauthConnectQuerySchema = object({
+const teamsOauthConnectQuerySchema = object({
   connectState: string().optional(),
   flow: zEnum(["connect", "install"]).optional(),
   orgId: string().optional(),

@@ -90,7 +90,7 @@ export const discordInteractionSchema = discriminatedUnion("type", [
   }
 });
 
-export type DiscordInteraction = zInfer<typeof discordInteractionSchema>;
+type DiscordInteraction = zInfer<typeof discordInteractionSchema>;
 export type DiscordCommandInteraction = Extract<
   DiscordInteraction,
   { type: 2 }

@@ -24,9 +24,9 @@ const dateOnlySchema = string().regex(
   "Date must be formatted as YYYY-MM-DD",
 );
 
-export const bankingProviderSchema = literal("finicity");
+const bankingProviderSchema = literal("finicity");
 
-export const bankingAccountSchema = object({
+const bankingAccountSchema = object({
   id: string(),
   name: string().nullable(),
   institutionName: string().nullable(),
@@ -36,7 +36,7 @@ export const bankingAccountSchema = object({
   currency: string().nullable(),
 });
 
-export const bankingBalanceSchema = object({
+const bankingBalanceSchema = object({
   accountId: string(),
   name: string().nullable(),
   type: string().nullable(),
@@ -46,7 +46,7 @@ export const bankingBalanceSchema = object({
   balanceDate: number().nullable(),
 });
 
-export const bankingTransactionSchema = object({
+const bankingTransactionSchema = object({
   id: string(),
   accountId: string(),
   amount: number().nullable(),
@@ -59,39 +59,39 @@ export const bankingTransactionSchema = object({
   merchant: string().nullable(),
 });
 
-export const bankingAccountsResponseSchema = object({
+const bankingAccountsResponseSchema = object({
   operation: literal("accounts"),
   provider: bankingProviderSchema,
   accounts: array(bankingAccountSchema),
 });
 
-export const bankingBalancesRequestSchema = object({
+const bankingBalancesRequestSchema = object({
   accountId: string().trim().min(1),
 });
 
-export const bankingBalancesResponseSchema = object({
+const bankingBalancesResponseSchema = object({
   operation: literal("balances"),
   provider: bankingProviderSchema,
   balance: bankingBalanceSchema,
 });
 
-export const bankingTransactionsRequestSchema = object({
+const bankingTransactionsRequestSchema = object({
   accountId: string().trim().min(1),
   from: dateOnlySchema,
   to: dateOnlySchema,
   limit: number().int().min(1).max(1000).default(100),
 });
 
-export const bankingTransactionsResponseSchema = object({
+const bankingTransactionsResponseSchema = object({
   operation: literal("transactions"),
   provider: bankingProviderSchema,
   accountId: string(),
   transactions: array(bankingTransactionSchema),
 });
 
-export const bankingGrantDurationSchema = zEnum(["1h", "24h", "7d", "30d"]);
+const bankingGrantDurationSchema = zEnum(["1h", "24h", "7d", "30d"]);
 
-export const bankingConnectionAccountSchema = object({
+const bankingConnectionAccountSchema = object({
   id: uuid(),
   name: string().nullable(),
   institutionName: string().nullable(),
@@ -100,7 +100,7 @@ export const bankingConnectionAccountSchema = object({
   repairRequired: boolean(),
 });
 
-export const bankingRepairInstitutionSchema = object({
+const bankingRepairInstitutionSchema = object({
   institutionLoginId: string(),
   institutionName: string().nullable(),
 });
@@ -157,7 +157,7 @@ const validateBankingConnectSession = (
   }
 };
 
-export const bankingConnectSessionResponseSchema = object({
+const bankingConnectSessionResponseSchema = object({
   sessionId: uuid(),
   url: url(),
 });

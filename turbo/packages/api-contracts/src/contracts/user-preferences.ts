@@ -37,7 +37,7 @@ const c = initContract();
 /**
  * User preferences schemas (shared across contracts)
  */
-export const sendModeSchema = zEnum(["enter", "cmd-enter"]);
+const sendModeSchema = zEnum(["enter", "cmd-enter"]);
 export type SendMode = zInfer<typeof sendModeSchema>;
 
 const imagePreviewModeSchema = zEnum(["dialog", "sidebar"]);

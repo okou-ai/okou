@@ -16,8 +16,8 @@ import { modelProviderResponseSchema } from "./model-providers";
 
 const c = initContract();
 
-export const claudeCodeDeviceAuthScopeSchema = literal("personal");
-export const claudeCodeDeviceAuthModeSchema = zEnum(["add", "reconnect"]);
+const claudeCodeDeviceAuthScopeSchema = literal("personal");
+const claudeCodeDeviceAuthModeSchema = zEnum(["add", "reconnect"]);
 
 const claudeCodeDeviceAuthStartResponseSchema = object({
   sessionToken: string(),

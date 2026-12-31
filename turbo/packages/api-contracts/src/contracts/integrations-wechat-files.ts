@@ -20,7 +20,7 @@ export const MAX_WECHAT_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 
 const wechatIdSchema = uuid();
 
-export const wechatFilenameSchema = string()
+const wechatFilenameSchema = string()
   .min(1)
   .max(255)
   .refine((filename) => {

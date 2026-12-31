@@ -19,7 +19,7 @@ export const healthContract = c.router({
   },
 });
 
-export type HealthResponse = zInfer<typeof healthResponseSchema>;
+type HealthResponse = zInfer<typeof healthResponseSchema>;
 export type HealthRouteResponse = {
   readonly status: 200;
   readonly body: HealthResponse;

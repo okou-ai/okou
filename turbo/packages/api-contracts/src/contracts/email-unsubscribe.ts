@@ -4,15 +4,15 @@ import { initContract } from "./base";
 
 const c = initContract();
 
-export const emailUnsubscribeQuerySchema = object({
+const emailUnsubscribeQuerySchema = object({
   token: string().optional(),
 });
 
-export const emailUnsubscribeResponseSchema = object({
+const emailUnsubscribeResponseSchema = object({
   unsubscribed: literal(true),
 });
 
-export const emailUnsubscribeErrorSchema = object({
+const emailUnsubscribeErrorSchema = object({
   error: string(),
 });
 

@@ -97,7 +97,7 @@ const cronCompactChatThreadSnapshotsResponseSchema = object({
   }),
 });
 
-export const cronProjectChatEventSearchResponseSchema = object({
+const cronProjectChatEventSearchResponseSchema = object({
   success: literal(true),
   threads: number(),
   indexedEvents: number(),

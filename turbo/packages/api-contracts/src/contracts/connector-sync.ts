@@ -14,7 +14,7 @@ import { apiErrorSchema } from "./errors";
 
 // Only member-owned display data. Catalog policy and credential material
 // have separate lifetimes and must never enter a checkpoint.
-export const connectorDirectoryRowSchema = object({
+const connectorDirectoryRowSchema = object({
   id: uuid(),
   connectorSlug: string(),
   displayName: string().nullable(),
@@ -30,7 +30,7 @@ export const connectorDirectoryRowSchema = object({
   createdAt: string(),
   updatedAt: string(),
 }).strict();
-export const permissionDirectoryRowSchema = object({
+const permissionDirectoryRowSchema = object({
   id: uuid(),
   connectorSlug: string(),
   permission: string(),

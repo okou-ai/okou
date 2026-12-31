@@ -208,7 +208,7 @@ const connectorCatalogPathParamsSchema = object({
  * cannot drift: a connector the catalog offers as one-click is a connector that
  * earns the reward.
  */
-export const ONE_CLICK_CONNECTOR_GRANT_KINDS = Object.freeze([
+const ONE_CLICK_CONNECTOR_GRANT_KINDS = Object.freeze([
   "auth-code",
   "external-code",
   "device-auth",

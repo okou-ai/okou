@@ -29,7 +29,7 @@ const errors = {
   500: apiErrorSchema,
 };
 
-export const artifactDownloadResponseSchema = discriminatedUnion("kind", [
+const artifactDownloadResponseSchema = discriminatedUnion("kind", [
   object({
     kind: literal("file"),
     url: url(),

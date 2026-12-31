@@ -278,7 +278,7 @@ const connectorCheckUnavailablePolicySchema = object({
   ]),
 }).strict();
 
-export const connectorCheckPolicySchema = discriminatedUnion("outcome", [
+const connectorCheckPolicySchema = discriminatedUnion("outcome", [
   connectorCheckAllowPolicySchema,
   connectorCheckDenyPolicySchema,
   connectorCheckAskPolicySchema,

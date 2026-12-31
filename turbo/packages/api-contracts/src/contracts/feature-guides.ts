@@ -81,7 +81,7 @@ const illustrationSceneSchema = discriminatedUnion("type", [
   }).strict(),
 ]);
 
-export const featureGuideMediaSchema = discriminatedUnion("type", [
+const featureGuideMediaSchema = discriminatedUnion("type", [
   object({
     type: literal("illustration"),
     alt: string().min(1).max(500),
@@ -175,7 +175,7 @@ const featureGuideEditionSchema = object({
 });
 export type FeatureGuideEdition = zInfer<typeof featureGuideEditionSchema>;
 
-export const importFeatureGuideSchema = object({
+const importFeatureGuideSchema = object({
   editionId: editionIdSchema,
   content: featureGuideContentSchema,
   // Omission leaves delivery unrestricted by organization or user.
