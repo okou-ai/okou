@@ -9,8 +9,8 @@ export const christmasOfferHeroImg = platformStaticAssetUrl(
   "views/okou-page/assets/holiday-offer-hero-85807650aee5.webp",
 );
 
-export function isChristmasOfferActive(currentTime: number = now()): boolean {
-  return currentTime < CHRISTMAS_OFFER_END;
+export function isChristmasOfferActive(): boolean {
+  return now() < CHRISTMAS_OFFER_END;
 }
 
 export function christmasOfferUrl(language: string): string {

@@ -121,20 +121,20 @@ function accountDisplayFrom(
 function renderAccountTrigger(
   display: AccountDisplay,
   visible: boolean,
-  avatarShape: "circle" | "square",
   expanded: boolean,
 ) {
   const size = expanded ? "sm" : "md+";
+  // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatar = visible ? (
     <UserAvatar
       imageUrl={display.imageUrl}
       name={display.name}
       initial={display.initial}
       size={size}
-      shape={avatarShape}
+      shape="square"
     />
   ) : (
-    <ThumbnailPlaceholder size={size} shape={avatarShape} />
+    <ThumbnailPlaceholder size={size} shape="square" />
   );
   return (
     <Button
@@ -694,8 +694,6 @@ export function AccountDropdown({
   } = useAccountActions(profile, onAccountAction);
   const refreshAccountMenu = useSet(refreshAccountMenuOnOpen$);
   const viewSignal = useViewSignal();
-  // The account mark aligns with the rounded-square workspace logo in the rail.
-  const avatarShape = "square";
 
   const handleMenuOpenChange = (open: boolean) => {
     if (!open) {
@@ -718,7 +716,6 @@ export function AccountDropdown({
           render={renderAccountTrigger(
             accountDisplay,
             accountVisible,
-            avatarShape,
             expanded,
           )}
         />

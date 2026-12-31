@@ -2302,11 +2302,10 @@ function BuiltInTemplatePreviewDialog({
 function presentationTemplatePreviewSelection(
   item: PresentationTemplateItem,
   themeIdBySlug: Readonly<Record<string, string>>,
-  slideIndex = 0,
 ) {
   if (!hasPresentationTemplateThemes(item)) {
     return {
-      index: Math.max(0, Math.floor(slideIndex)),
+      index: 0,
       item,
       themeCss: "",
       themeId: defaultPresentationTemplateThemeId(item),
@@ -2317,7 +2316,7 @@ function presentationTemplatePreviewSelection(
     themeIdBySlug[item.slug],
   );
   return {
-    index: Math.max(0, Math.floor(slideIndex)),
+    index: 0,
     item,
     themeCss: presentationTemplateThemeCss(selectedTheme),
     themeId: selectedTheme.id,

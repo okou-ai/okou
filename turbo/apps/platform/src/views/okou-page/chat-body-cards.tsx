@@ -21,11 +21,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { AlertCircle, Coins, Image, Loader2, Play } from "lucide-react";
-import type {
-  MouseEvent as ReactMouseEvent,
-  ReactElement,
-  ReactNode,
-} from "react";
+import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMessageAttachment$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { BrowserSessionCard } from "./browser-session-card.tsx";
@@ -268,7 +264,6 @@ export function MarkdownCardView({
   card: MarkdownCardRef;
   occurrence?: object;
   label?: string;
-  children?: ReactNode;
 }) {
   if (card.kind === "artifact") {
     return (

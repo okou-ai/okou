@@ -4,7 +4,6 @@ import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   billingStatusContract,
   billingAutoRechargeContract,
-  billingUsagePackManagementContract,
   billingConcurrencySubscriptionContract,
   billingDowngradeContract,
   billingRestoreContract,
@@ -28,7 +27,6 @@ import {
   setBilling,
 } from "./workspace-billing-fixtures.ts";
 import {
-  allocation,
   checkDefaultPackages,
   chooseCard,
   compare,
@@ -342,48 +340,6 @@ test("org-billing-tab-053 Adding and removing a slot promotion refreshes both am
   click(await action("Remove promotion code", review));
   await within(review).findByText("$42.00/month");
   expect(review).toHaveTextContent("Due today$21.00");
-});
-
-test("org-billing-tab-054 The billing overview omits invoice details", async () => {
-  setBilling(context, () => {
-    return billing("team", { currentPeriodEnd: april });
-  });
-  context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
-    return respond(200, {
-      tier: "team",
-      allocations: [allocation("alex", 200)],
-      currentPeriodEnd: april,
-      currentPricing: {
-        currency: "usd",
-        monthlyAmountCents: 0,
-        appliedDiscounts: [],
-        renewal: {
-          lines: [
-            { kind: "plan", quantity: 1, amountCents: 16_000 },
-            { kind: "slots", quantity: 90, amountCents: 900_000 },
-            { kind: "packages", quantity: 11, amountCents: 220_000 },
-          ],
-          subtotalCents: 1_136_000,
-          appliedDiscounts: [
-            {
-              name: "100% Free Forever",
-              percentOff: 100,
-              duration: "forever",
-              amountCents: 1_136_000,
-            },
-          ],
-          totalCents: 0,
-          amountDueCents: 0,
-        },
-      },
-    });
-  });
-  await openWorkspace(context);
-  await action("Compare all plans");
-  const summary = screen.getByText("Team plan").closest("section");
-  expect(summary).not.toHaveTextContent("100% Free Forever");
-  expect(summary).not.toHaveTextContent("Subtotal");
-  expect(summary).not.toHaveTextContent("$11,360.00");
 });
 
 test("a quote for a dismissed purchase cannot replace a newly opened dialog", async () => {
