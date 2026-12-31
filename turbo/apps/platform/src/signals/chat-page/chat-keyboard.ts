@@ -4,8 +4,6 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-panes.ts";
-import type { createChatListNavigation } from "./chat-list-navigation.ts";
-import { threadRowKey } from "./chat-thread-list-rows.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
@@ -26,8 +24,6 @@ import {
 import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
 import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
-
-type ChatThreadPane = "main" | "side";
 
 export const hasCurrentChatLink$ = computed((get) => {
   const thread = get(currentLeftThread$);
@@ -109,31 +105,12 @@ function containingChatThread(
   return null;
 }
 
-function paneForThread(
-  leftThread: ChatPanelSignals | null,
-  rightThread: ChatPanelSignals | null,
-  thread: ChatPanelSignals | null,
-): ChatThreadPane | null {
-  if (!thread) {
-    return null;
-  }
-  if (thread.threadId === rightThread?.threadId) {
-    return "side";
-  }
-  if (thread.threadId === leftThread?.threadId) {
-    return "main";
-  }
-  return null;
-}
-
 interface ChatPageShortcutActions {
   canCopyLink: (event: KeyboardEvent) => boolean;
   canToggleThreadState: (event: KeyboardEvent) => boolean;
   clearEmoji: () => void | Promise<void>;
   openEmojiMenu: () => void | Promise<void>;
   renameThread: (event: KeyboardEvent) => void | Promise<void>;
-  navigateNext: () => void | Promise<void>;
-  navigatePrev: () => void | Promise<void>;
   scrollBottom: () => void | Promise<void>;
   scrollTop: () => void | Promise<void>;
   setEmoji: (emoji: string) => void | Promise<void>;
@@ -145,7 +122,6 @@ interface ChatPageShortcutActions {
 interface ChatPageShortcutSetup {
   root: HTMLElement;
   focusedThread: () => ChatPanelSignals | null;
-  navigateFocusedThread: (direction: "prev" | "next") => void | Promise<void>;
 }
 
 function menuThreadId(target: EventTarget | null): string | null {
@@ -161,7 +137,7 @@ function menuThreadId(target: EventTarget | null): string | null {
 const setupChatPageShortcutActions$ = command(
   (
     { get, set },
-    { root, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
+    { root, focusedThread }: ChatPageShortcutSetup,
     rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
@@ -207,12 +183,6 @@ const setupChatPageShortcutActions$ = command(
               signal,
             );
           }
-        },
-        navigateNext: () => {
-          return navigateFocusedThread("next");
-        },
-        navigatePrev: () => {
-          return navigateFocusedThread("prev");
         },
         scrollBottom: async () => {
           const thread = focusedThread();
@@ -317,8 +287,6 @@ function createChatPageShortcutBindings({
   clearEmoji,
   openEmojiMenu,
   renameThread,
-  navigateNext,
-  navigatePrev,
   scrollBottom,
   scrollTop,
   setEmoji,
@@ -349,14 +317,6 @@ function createChatPageShortcutBindings({
       shouldHandle: canRenameOrArchiveThread,
       run: renameThread,
     },
-    "mod+shift+arrowup": {
-      allowInEditableTarget: true,
-      run: navigatePrev,
-    },
-    "mod+shift+arrowdown": {
-      allowInEditableTarget: true,
-      run: navigateNext,
-    },
     toggleChatPin: {
       allowInEditableTarget: true,
       shouldHandle: canToggleThreadState,
@@ -383,10 +343,7 @@ function createChatPageShortcutBindings({
   };
 }
 
-export function createChatKeyboardScrollRoot(
-  navigateChatList$: ReturnType<typeof createChatListNavigation>,
-  rootSignal: AbortSignal,
-) {
+export function createChatKeyboardScrollRoot(rootSignal: AbortSignal) {
   return onRef(
     command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
       let activeThreadId: string | null = null;
@@ -408,42 +365,6 @@ export function createChatKeyboardScrollRoot(
       const focusedThread = () => {
         return containingThread(doc.activeElement) ?? get(currentLeftThread$);
       };
-      const navigateAdjacentChatThread = async (
-        pane: ChatThreadPane,
-        direction: "prev" | "next",
-      ) => {
-        const leftThread = get(currentLeftThread$);
-        const rightThread = get(currentRightThread$);
-        const currentId =
-          pane === "main" ? leftThread?.threadId : rightThread?.threadId;
-        if (!currentId) {
-          return;
-        }
-        const otherPaneThreadId =
-          pane === "main" ? rightThread?.threadId : leftThread?.threadId;
-        await set(
-          navigateChatList$,
-          {
-            currentKey: threadRowKey(currentId),
-            direction,
-            pane: pane === "main" ? "main" : "side",
-            excludedThreadId: otherPaneThreadId ?? null,
-          },
-          signal,
-        );
-      };
-      const navigateFocusedThread = (direction: "prev" | "next") => {
-        const pane = paneForThread(
-          get(currentLeftThread$),
-          get(currentRightThread$),
-          focusedThread(),
-        );
-        if (!pane) {
-          return;
-        }
-        return navigateAdjacentChatThread(pane, direction);
-      };
-
       doc.addEventListener("focusin", markActiveThread, { signal });
       doc.addEventListener("pointerdown", markActiveThread, { signal });
       doc.addEventListener("pointerover", markActiveThread, { signal });
@@ -452,7 +373,6 @@ export function createChatKeyboardScrollRoot(
         {
           root: el,
           focusedThread,
-          navigateFocusedThread,
         },
         rootSignal,
         signal,
