@@ -1,4 +1,3 @@
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -795,13 +794,6 @@ describe("chat event snapshots", () => {
     owner: ApiTestUser,
     compact: () => Promise<unknown>,
   ) {
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      {
-        remoteDeviceLocalSync: true,
-      },
-    );
     const devices = createComputerUseBddApi(context);
     const client = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDeviceSyncContract,
@@ -905,25 +897,10 @@ describe("chat event snapshots", () => {
       await expect(read(0)).resolves.toStrictEqual({ ...before, reset: false });
     });
     mockNow(now() + 8 * 24 * 60 * 60 * 1000);
-    // A late commit from an old writer could invalidate a checkpoint taken
-    // during the capture-only release. Keep the event available until then.
     const original = env("ENV");
     mockEnv("ENV", "production");
     await compact();
     mockEnv("ENV", original);
-    const pending = await accept(
-      app(artifactSyncContract).read({
-        headers: signIn(owner),
-        query: { since: before.throughSeq, favoritesSince: 0 },
-      }),
-      [200],
-    );
-    expect(pending.body.favorites).toMatchObject({
-      reset: false,
-      throughSeq: 1,
-      upserts: [{ artifactId }],
-    });
-    await compact();
     clearMockNow();
     const recovered = await accept(
       app(artifactSyncContract).read({

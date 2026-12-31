@@ -252,6 +252,7 @@ async function checkApplicationMenu(win) {
     const onCommand = action => {
       actions.push(action);
       if (action === "toggleChatList") menu.setChatList("hidden");
+      if (action === "closeTab") menu.setCanCloseTab(false);
     };
     void menu.subscribe(onCommand);
   `);
@@ -321,6 +322,26 @@ async function checkApplicationMenu(win) {
   await back;
   assert.equal(wc.getURL(), origin + "/");
   assert.equal(close.label, "Close Window");
+  const tabs = once(wc.ipc, "chat:menu-state");
+  waitingFor("application menu Home with another tab");
+  await wc.executeJavaScript("menu.setCanCloseTab(true)");
+  await tabs;
+  assert.equal(close.label, "Close Tab");
+  const lastTab = once(wc.ipc, "chat:menu-state");
+  waitingFor("Command-W closes a tab on Home");
+  wc.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["meta"] });
+  wc.sendInputEvent({ type: "keyUp", keyCode: "W", modifiers: ["meta"] });
+  await lastTab;
+  assert.deepEqual(await wc.executeJavaScript("actions"), [
+    ...commands,
+    "closeTab",
+  ]);
+  assert.equal(close.label, "Close Window");
+  const closeWindow = once(win, "close");
+  win.once("close", (event) => event.preventDefault());
+  waitingFor("File menu closes the window on the sole Home tab");
+  close.click();
+  await closeWindow;
   waitingFor("application menu draft check");
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
 

@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import {
   hostedSiteOwnerDownloadGrantSchema,
@@ -17,6 +18,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { hostRoutes } from "../host";
@@ -933,6 +935,19 @@ describe("hosted site access", () => {
     const favorite = (favorited: boolean, token = session) => {
       return favoriteSite(site, favorited, token);
     };
+    const sync = async (orgId: string, favoritesSince: number) => {
+      const client = setupApp({ context, routes: artifactCatalogRoutes })(
+        artifactSyncContract,
+      );
+      const { body } = await accept(
+        client.read({
+          headers: signIn({ ...viewer, orgId }),
+          query: { favoritesSince },
+        }),
+        [200],
+      );
+      return body;
+    };
 
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
     const added = await accept(favorite(true), [200]);
@@ -944,9 +959,26 @@ describe("hosted site access", () => {
     await expect(
       favoritedInWorkspace(viewer, openWorkspace, site),
     ).resolves.toBeFalsy();
+    const saved = await sync(siteWorkspace, 0);
+    expect(saved.upserts).toStrictEqual([]);
+    expect(saved.favorites).toStrictEqual({
+      reset: false,
+      more: false,
+      throughSeq: 1,
+      upserts: [
+        { artifactId: expect.any(String), createdAt: expect.any(String) },
+      ],
+      deletes: [],
+    });
+    expect((await sync(openWorkspace, -1)).favorites?.upserts).toStrictEqual(
+      [],
+    );
 
     const removed = await accept(favorite(false), [200]);
     expect(removed.body).toStrictEqual({ favorited: false });
+    expect((await sync(siteWorkspace, 1)).favorites?.deletes).toStrictEqual([
+      saved.favorites?.upserts[0]?.artifactId,
+    ]);
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
     await expect(
       favoritedInWorkspace(viewer, siteWorkspace, site),

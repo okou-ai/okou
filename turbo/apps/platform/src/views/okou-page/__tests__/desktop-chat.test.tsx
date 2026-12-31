@@ -1,5 +1,6 @@
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
   readSingleRichClipboardWrite,
@@ -386,8 +387,8 @@ const localId = "b0000000-0000-4000-8000-000000000002";
 
 function computerWindow(initial: Partial<DesktopComputer> = {}) {
   const bridge = macComputer(initial);
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [localId, deviceId].map((id) => {
         const name = id === localId ? "My laptop" : "Build Mac";
         return {
@@ -411,7 +412,7 @@ function computerWindow(initial: Partial<DesktopComputer> = {}) {
           ],
         };
       }),
-    });
+    };
   });
   return bridge;
 }
@@ -717,8 +718,8 @@ test("Computer use offers only workspace durations and targets this Mac's direct
     settings: macSettings(),
   });
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -743,7 +744,7 @@ test("Computer use offers only workspace durations and targets this Mac's direct
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,

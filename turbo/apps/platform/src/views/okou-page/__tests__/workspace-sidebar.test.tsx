@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   artifactSnapshot,
@@ -182,8 +183,8 @@ function workspacePage(
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [customConnector()] });
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -209,7 +210,7 @@ function workspacePage(
         },
         ...extraDevices,
       ],
-    });
+    };
   });
   const doc = artifact({
     id: documentId,
@@ -1080,8 +1081,8 @@ async function openDeviceUpdates() {
       ],
     };
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
     return respond(200, { desktop: "1.10.0", node: "1.11.0" });
@@ -1492,7 +1493,10 @@ test("A directory link restores the search and filter independently of the fulls
 });
 
 test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  // Show just the unrelated record before loading two pages of matches.
+  const page = workspacePage(
+    threadPath + "?sb_type=artifacts&sb_search=Release",
+  );
   serveArtifactDirectory(context, [
     artifact({
       id: documentId,
@@ -1523,6 +1527,7 @@ test("Artifact search uses the URL keyword on every cursor page and clears old r
   await fill(search, "");
   expect(query().has("sb_search")).toBeFalsy();
   await expect(button("Release.txt")).resolves.toBeInTheDocument();
+  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
 });
 
@@ -3167,8 +3172,19 @@ test("closing two panel tabs in succession skips the just-removed neighbor", asy
 });
 
 test("an unrelated device update preserves a pending rename while details are open", async () => {
-  await openWorkspace(
-    threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
+  const backup = {
+    id: crypto.randomUUID(),
+    displayName: "Backup Mac",
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [],
+  };
+  await setupPage(
+    workspacePage(
+      threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
+      true,
+      [backup],
+    ),
   );
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   click(
@@ -3186,19 +3202,7 @@ test("an unrelated device update preserves a pending rename while details are op
       context.mocks.ably.hasSubscription("remoteDevicesChanged"),
     ).toBeTruthy();
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [spareId, deviceId].map((id) => {
-        return {
-          id,
-          displayName: id === spareId ? "Spare Mac" : "New build machine",
-          accessAllowed: false,
-          accessExpiresAt: null,
-          connections: [],
-        };
-      }),
-    });
-  });
+  backup.displayName = "New build machine";
   context.mocks.ably.trigger("remoteDevicesChanged");
   await screen.findByText("New build machine");
   expect(

@@ -1,4 +1,5 @@
 export type DesktopMenuCommand =
+  | "closeTab"
   | "newChat"
   | "newProject"
   | "toggleChatList"
@@ -11,6 +12,7 @@ export interface DesktopApplicationMenu {
     capabilities: { readonly newProject: boolean },
   ) => () => void;
   readonly setChatList: (state: "shown" | "hidden" | null) => void;
+  readonly setCanCloseTab?: (enabled: boolean) => void;
 }
 
 export interface DesktopMenuChoice {

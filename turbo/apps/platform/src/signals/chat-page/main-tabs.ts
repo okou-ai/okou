@@ -101,6 +101,10 @@ export const mainTabs$ = computed(
   },
 );
 
+export const desktopMenuTabs$ = computed((get) => {
+  return get(desktopWorkspaceMode$) && get(mainPage$) ? get(mainTabs$) : null;
+});
+
 function moveTab(tabs: MainTab[], from: string, to: string) {
   const start = tabs.findIndex((tab) => {
     return tab.id === from;
@@ -250,12 +254,7 @@ export const activateMainTab$ = command(({ get, set }, tab: MainTab) => {
 });
 
 export const closeMainTab$ = command(
-  (
-    { get, set },
-    selection: MainTabSelection,
-    id: string,
-    neighbor?: MainTab,
-  ) => {
+  ({ get, set }, selection: MainTabSelection, id: string) => {
     const session = get(currentSession$);
     if (!session || !get(desktopWorkspaceMode$)) {
       return;
@@ -263,14 +262,17 @@ export const closeMainTab$ = command(
     if (selection.pending !== session.pending) {
       return;
     }
-    const tab = selection.tabs.find((item) => {
+    const { tabs } = selection;
+    const index = tabs.findIndex((item) => {
       return item.id === id;
     });
-    if (!tab) {
+    if (index === -1) {
       return;
     }
+    const tab = tabs[index];
+    const neighbor = tabs[index + 1] ?? tabs[index - 1];
     if (!neighbor) {
-      if (selection.tabs.length === 1 && tab.page.type !== "home") {
+      if (tab.page.type !== "home") {
         const home = { type: "home" } as const;
         set(change$, { type: "visit", page: home }, home, tab.page);
         set(navigate$, home);

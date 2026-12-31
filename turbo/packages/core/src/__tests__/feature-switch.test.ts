@@ -60,7 +60,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
-    FeatureSwitchKey.RemoteDeviceLocalSync,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ArtifactMentionRanking,
     FeatureSwitchKey.ImageModelGuidance,
@@ -95,6 +94,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
+    [FeatureSwitchKey.RemoteDeviceLocalSync, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

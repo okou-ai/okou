@@ -206,11 +206,6 @@ describe("Personal remote device directory", () => {
     await expect(
       hosts(bdd.user({ userId: owner.userId })),
     ).resolves.toMatchObject({ upserts: [] });
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      { remoteDeviceLocalSync: true },
-    );
     const projection = await read(owner, initial.throughSeq);
     expect(projection.upserts).toMatchObject([
       {
@@ -251,19 +246,29 @@ describe("Personal remote device directory", () => {
     });
   });
 
-  it("preserves the chosen name and cursor across disconnect and re-registration, then removes a deleted device", async () => {
+  it("honors an explicit opt-out even when directory sync is generally available", async () => {
     const owner = createBddApi(context).user();
-    const sync = setupApp({ context, routes: remoteDevicesRoutes })(
-      remoteDeviceSyncContract,
-    );
-    await accept(sync.read({ headers: headers(owner), query: {} }), [404]);
+    await expect(read(owner, undefined, "1")).resolves.toMatchObject({
+      reset: true,
+      throughSeq: 0,
+      live: { owned: [], shared: [] },
+    });
     await updateFeatureSwitchesForUser(
       context,
       { ...owner, orgId: requireOrgId(owner) },
-      {
-        remoteDeviceLocalSync: true,
-      },
+      { remoteDeviceLocalSync: false },
     );
+    const sync = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDeviceSyncContract,
+    );
+    await accept(
+      sync.read({ headers: headers(owner), query: { live: "1" } }),
+      [404],
+    );
+  });
+
+  it("preserves the chosen name and cursor across disconnect and re-registration, then removes a deleted device", async () => {
+    const owner = createBddApi(context).user();
     const api = createComputerUseBddApi(context);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -338,13 +343,6 @@ describe("Personal remote device directory", () => {
   it("isolates membership and returns the same directory on a cursor reset as after device software changes", async () => {
     const bdd = createBddApi(context);
     const owner = bdd.user();
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      {
-        remoteDeviceLocalSync: true,
-      },
-    );
     const api = createComputerUseBddApi(context);
     const { connection, hostId } = await api.startComputerUseHost(owner);
     const initial = await read(owner);
@@ -361,13 +359,6 @@ describe("Personal remote device directory", () => {
       bdd.user({ orgId: owner.orgId }),
       bdd.user({ userId: owner.userId }),
     ]) {
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...other, orgId: requireOrgId(other) },
-        {
-          remoteDeviceLocalSync: true,
-        },
-      );
       await expect(read(other)).resolves.toMatchObject({
         throughSeq: 0,
         upserts: [],

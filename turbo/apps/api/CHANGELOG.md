@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.142.0](https://github.com/okou-ai/okou/compare/api-v3.141.0...api-v3.142.0) (2026-12-31)
+
+
+### Features
+
+* enable member favorite replay and snapshots after writer cutover ([#61751](https://github.com/okou-ai/okou/issues/61751)) ([8f39f8a](https://github.com/okou-ai/okou/commit/8f39f8ad10b75b68b274dc55807bd6199f025e8f))
+
+
+### Bug Fixes
+
+* **api:** log expected slack oauth code rejections as warnings ([#61752](https://github.com/okou-ai/okou/issues/61752)) ([a214832](https://github.com/okou-ai/okou/commit/a214832909bb509792630903d490043cab1adde6))
+
+## [3.141.0](https://github.com/okou-ai/okou/compare/api-v3.140.0...api-v3.141.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.137.0
+    * @okouai/connectors bumped to 3.41.0
+    * @okouai/core bumped to 8.1076.0
+    * @okouai/db bumped to 3.66.1
+    * @okouai/pi-agent-runtime bumped to 1.59.119
+
 ## [3.140.0](https://github.com/okou-ai/okou/compare/api-v3.139.0...api-v3.140.0) (2026-12-31)
 
 

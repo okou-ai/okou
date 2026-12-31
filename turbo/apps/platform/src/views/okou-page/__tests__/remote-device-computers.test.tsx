@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { ClerkRuntimeError } from "@clerk/shared/error";
@@ -237,8 +238,8 @@ test("a pre-live API keeps saved computers read-only until the legacy directory 
 });
 
 function mockResourceDirectory(supportsTerminal = true) {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -263,7 +264,7 @@ function mockResourceDirectory(supportsTerminal = true) {
           ],
         },
       ],
-    });
+    };
   });
 }
 
@@ -522,8 +523,8 @@ test("a missing resource endpoint leaves the machine online and management acces
 
 test("opens terminal and desktop beside the directory and returns to the same device list on close", async () => {
   const user = userEvent.setup();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -543,7 +544,7 @@ test("opens terminal and desktop beside the directory and returns to the same de
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(403, {
@@ -690,9 +691,8 @@ async function openConnectionDetails(
   linkKind: string,
 ) {
   const displayName = hostKind === "android" ? "Pixel" : "Build node";
-  const connectionName = hostKind === "android" ? "Pixel 8" : "Linux server";
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -702,20 +702,20 @@ async function openConnectionDetails(
           connections: [
             {
               id: deviceId,
-              displayName: connectionName,
+              displayName,
               kind: hostKind,
               lastSeenAt: "2026-12-08T14:45:00Z",
             },
           ],
         },
       ],
-    });
+    };
   });
   await setupPage({
     context,
     path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${linkKind}:${deviceId}`,
   });
-  return screen.findByRole("dialog", { name: connectionName });
+  return screen.findByRole("dialog", { name: displayName });
 }
 
 test.each(["desktop", "standalone"])(
@@ -870,8 +870,8 @@ test("the device tabs show owner sharing scopes and reveal shared search results
     },
     { ...device("Studio Mac"), sharedWithMe: true },
   ];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   await setupPage({
     context,
@@ -908,8 +908,8 @@ test("the device tabs show owner sharing scopes and reveal shared search results
 });
 
 test("An empty Devices page has one connection action that opens the install dialog", async () => {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [] };
   });
   await setupPage({
     context,
@@ -1096,8 +1096,8 @@ async function openComputerChat() {
       },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   context.mocks.api(
     remoteDevicesContract.setAccess,
@@ -1217,8 +1217,8 @@ async function openSavedComputerReference(
   access: Pick<RemoteDeviceWireItem, "services" | "resourcePolicy"> = {},
   chromeEnabled = false,
 ) {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -1241,7 +1241,7 @@ async function openSavedComputerReference(
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, {
@@ -1465,8 +1465,8 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
 
 test("an Android phone participates in the Computers panel and inline mentions without opening a browser dashboard", async () => {
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -1490,7 +1490,7 @@ test("an Android phone participates in the Computers panel and inline mentions w
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
