@@ -254,7 +254,12 @@ async fn fail_run_socket(
     // SAFETY: the unreaped child owns this PID and the kernel reads a valid limit.
     let result = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut()) };
     assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
-    let _pending = UnixStream::connect(path).await.unwrap();
+    // The failed accept drops the listener. If that wins the race with
+    // Tokio checking the queued connection, the client sees ECONNRESET.
+    let pending = UnixStream::connect(path).await;
+    if let Err(error) = &pending {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+    }
     let reason = conn.closed().await;
     // Either the active endpoint (empty reason) or its session can close first.
     // Neither may claim Guest exit or an independent publisher withdrawal.
