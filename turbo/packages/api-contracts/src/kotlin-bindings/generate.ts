@@ -205,16 +205,6 @@ function renderHttpAnnotation(method: string, path: string) {
     : `@${method}(${quote(path)})`;
 }
 
-function isMultipartRoute(route: KotlinRouteBinding["route"]) {
-  return (
-    route.contentType === "multipart/form-data" &&
-    route.method === "POST" &&
-    route.body !== undefined &&
-    !isNoBody(route.body) &&
-    !("safeParse" in route.body)
-  );
-}
-
 type StreamingMode = "binary" | "ndjson";
 
 function streamingMode(
@@ -279,7 +269,6 @@ function validateRouteBinding(
       : responseType?.schema === success && responseType.direction === "output";
   const validRequest =
     !request ||
-    (request === "MultipartBody" && isMultipartRoute(route)) ||
     (requestType?.schema === route.body && requestType?.direction === "input");
   if (!validResponse || !validRequest) {
     throw new Error(
@@ -350,7 +339,6 @@ function collectRouteImports(
         imports.add("retrofit2.http.Headers");
       }
     }
-    if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
     if (request) imports.add("retrofit2.http.Body");
     if (route.pathParams) imports.add("retrofit2.http.Path");
     const query = queries[index]!;

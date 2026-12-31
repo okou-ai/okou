@@ -5,7 +5,7 @@ import type { ClientResponseTransform } from "../client-transforms/types";
 import { CLIENT_TYPE_IOS } from "../contracts/client-headers";
 import { iosBuildIdentitySchema } from "../contracts/ios-client-compatibility";
 import { compareRuntimeApiSchemas } from "./compat";
-import { iosFloorAbove } from "./ios-policy";
+import { iosFloorAbove, retiredComposerRoutes } from "./ios-policy";
 import {
   readRuntimeApiSchemaDocument,
   type RuntimeApiRouteSnapshot,
@@ -72,7 +72,10 @@ export async function checkIosSubmission(
     }
   }
 
+  const retired = retiredComposerRoutes(build);
   for (const finding of compareRuntimeApiSchemas(snapshot, iosCandidate)) {
+    if (finding.kind === "route-removed" && retired.includes(finding.route))
+      continue;
     // Only a transform selected by the runtime for a known success status
     // can preserve this build's response body.
     if (

@@ -825,18 +825,6 @@ export const clientDescriptorManifest = [
     contracts: ["vncConnectionsContract"],
   },
   {
-    module: "voice-io-polish",
-    contracts: ["voiceIoPolishSegmentsContract"],
-  },
-  {
-    module: "voice-io-quota",
-    contracts: ["voiceIoQuotaContract"],
-  },
-  {
-    module: "voice-io-transcribe",
-    contracts: ["voiceIoTranscribeContract"],
-  },
-  {
     module: "wallet",
     contracts: [
       "walletCallbackContract",

@@ -104,9 +104,6 @@ import { userModelPreferenceContract } from "../contracts/user-model-preference"
 import { vncConnectionsContract } from "../contracts/vnc-connections";
 
 import { webFilesContract } from "../contracts/web-files";
-import { voiceIoQuotaContract } from "../contracts/voice-io-quota";
-import { voiceIoTranscribeContract } from "../contracts/voice-io-transcribe";
-import { voiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
 import {
   workflowAutomationsContract,
   workflowsCollectionContract,
@@ -675,15 +672,6 @@ export const iosClientContracts: readonly {
     route: webFilesContract.continueWithGmailAttachments,
   },
   { id: "ios.webFilesContract.fileUrl", route: webFilesContract.fileUrl },
-  { id: "ios.voiceIoQuotaContract.get", route: voiceIoQuotaContract.get },
-  {
-    id: "ios.voiceIoTranscribeContract.segment",
-    route: voiceIoTranscribeContract.segment,
-  },
-  {
-    id: "ios.voiceIoPolishSegmentsContract.post",
-    route: voiceIoPolishSegmentsContract.post,
-  },
   {
     id: "ios.workflowsCollectionContract.list",
     route: workflowsCollectionContract.list,

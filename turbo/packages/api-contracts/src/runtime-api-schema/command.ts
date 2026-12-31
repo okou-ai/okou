@@ -278,6 +278,7 @@ async function readIosPolicy(
     await json(current),
     await json(base),
     receipt ? await json(receipt) : {},
+    submission ? await json(submission) : undefined,
   );
   return {
     ...policy,

@@ -1,9 +1,11 @@
 import { strictObject } from "zod";
 import {
+  type IosCompatibilityPolicy,
   iosBuildIdentitySchema,
   iosCompatibilityPolicySchema,
 } from "../contracts/ios-client-compatibility";
 import { compareVersions, parseStableVersion } from "./gate";
+import usage435 from "./ios-build-435-usage.json" with { type: "json" };
 
 const availabilitySchema = strictObject({
   "app-store": iosBuildIdentitySchema
@@ -21,10 +23,30 @@ export function iosFloorAbove(floor: string | null, version: string): boolean {
   return compareVersions(minimum, target) > 0;
 }
 
+type Build = ReturnType<typeof iosBuildIdentitySchema.parse>;
+
+// Remove this audit with the 435 pin. Other unreferenced routes stay protected.
+export function retiredComposerRoutes(build: Build): string[] {
+  if (
+    build.build !== usage435.build ||
+    build.version !== usage435.version ||
+    build.commit !== usage435.commit
+  )
+    return [];
+  return [
+    "GET /api/voice-io/quota",
+    "POST /api/voice-io/transcribe/segment",
+    "POST /api/voice-io/polish/segments",
+  ].filter((route) => {
+    return usage435.unreferencedRoutes.includes(route);
+  });
+}
+
 export function iosGatePolicy(
   currentInput: unknown,
   baseInput: unknown,
   availabilityInput: unknown,
+  submissionInput?: unknown,
 ) {
   const current = iosCompatibilityPolicySchema.parse(currentInput);
   const base = iosCompatibilityPolicySchema.parse(baseInput);
@@ -62,6 +84,12 @@ export function iosGatePolicy(
   }
 
   return {
+    iosRetiredComposerRoutes: verifiedComposerRetirements(
+      current,
+      base,
+      available,
+      submissionInput,
+    ),
     iosAppStoreFloor: {
       floor: store,
       baseFloor: base.appStoreMinimumSupportedVersion,
@@ -69,4 +97,24 @@ export function iosGatePolicy(
     iosAppStorePublishedVersion: available["app-store"]?.publishedVersion,
     iosPolicyErrors: errors,
   };
+}
+
+// The 0.153.0 through 0.156.0 clients all upload packets. The minimum must
+// already be deployed before this pre-launch proof can apply.
+function verifiedComposerRetirements(
+  current: IosCompatibilityPolicy,
+  base: IosCompatibilityPolicy,
+  available: ReturnType<typeof availabilitySchema.parse>,
+  submission: unknown,
+): string[] {
+  if (
+    current.appStoreMinimumSupportedVersion !== null ||
+    base.appStoreMinimumSupportedVersion !== null ||
+    available["app-store"] ||
+    current.testFlightMinimumSupportedVersion !== "0.153.0" ||
+    base.testFlightMinimumSupportedVersion !== "0.153.0" ||
+    submission === undefined
+  )
+    return [];
+  return retiredComposerRoutes(iosBuildIdentitySchema.parse(submission));
 }

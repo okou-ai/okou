@@ -20,7 +20,6 @@ import {
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
-import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 import {
   webhookCompleteContract,
   webhookEventsContract,
@@ -55,7 +54,6 @@ import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { sharedThreadRoutes } from "../shared-threads";
-import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
@@ -226,10 +224,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: billingUsagePackCreditsRoutes,
   })(billingUsagePackCreditsContract);
-  const voiceIoQuotaApi = setupApp({
-    context,
-    routes: voiceIoQuotaRoutes,
-  })(voiceIoQuotaContract);
   const workflowAutomationsApi = setupApp({
     context,
     routes: workflowAutomationsRoutes,
@@ -620,17 +614,6 @@ describe("webhooks-callbacks.bdd", () => {
     routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
     const response = await accept(
       billingUsagePackCreditsApi.get({
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
-  async function readVoiceQuota(actor: ApiTestUser) {
-    routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-    const response = await accept(
-      voiceIoQuotaApi.get({
         headers: { authorization: "Bearer clerk-session" },
       }),
       [200],
@@ -2607,13 +2590,11 @@ describe("webhooks-callbacks.bdd", () => {
     const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
 
-    const [billingStatus, voiceQuota, usagePackCredits, runModels] =
-      await Promise.all([
-        billing.readBillingStatus(admin),
-        readVoiceQuota(admin),
-        readUsagePackCredits(admin),
-        readRunModels(admin),
-      ]);
+    const [billingStatus, usagePackCredits, runModels] = await Promise.all([
+      billing.readBillingStatus(admin),
+      readUsagePackCredits(admin),
+      readRunModels(admin),
+    ]);
 
     expect(billingStatus).toMatchObject({
       tier: "limited-free-1",
@@ -2627,11 +2608,6 @@ describe("webhooks-callbacks.bdd", () => {
       restrictedBuiltInModels: true,
       workflowWebhookAutomationAllowed: false,
       concurrencyLimit: 2,
-    });
-    expect(voiceQuota).toMatchObject({
-      allowed: true,
-      count: 0,
-      limit: 10,
     });
     expect(usagePackCredits).toMatchObject({
       bonusCredits: 1000,
@@ -3360,12 +3336,10 @@ describe("webhooks-callbacks.bdd", () => {
       });
 
       signInWithProfile(member);
-      const [billingAfterTeamRes, voiceAfterTeam, queueAfterTeam] =
-        await Promise.all([
-          accept(billingStatusApi.get({ headers: SESSION_HEADERS }), [200]),
-          readVoiceQuota(member),
-          readRunQueue(member),
-        ]);
+      const [billingAfterTeamRes, queueAfterTeam] = await Promise.all([
+        accept(billingStatusApi.get({ headers: SESSION_HEADERS }), [200]),
+        readRunQueue(member),
+      ]);
       const billingAfterTeam = billingAfterTeamRes.body;
       expect(billingAfterTeam).toMatchObject({
         tier: "team",
@@ -3378,7 +3352,6 @@ describe("webhooks-callbacks.bdd", () => {
       expect(billingAfterTeam.creditGrants).toContainEqual(
         expect.objectContaining({ amount: 120_000 }),
       );
-      expect(voiceAfterTeam).toMatchObject({ allowed: true, limit: null });
       expect(runner.acceptedOrder).toHaveLength(4);
       const pickedRunId = runner.acceptedOrder[3];
       if (!pickedRunId) {
@@ -3498,10 +3471,7 @@ describe("webhooks-callbacks.bdd", () => {
           status: "canceled",
         }),
       );
-      const [billingAfterDelete, voiceAfterDelete] = await Promise.all([
-        readFastBilling(),
-        readVoiceQuota(member),
-      ]);
+      const billingAfterDelete = await readFastBilling();
       expect(billingAfterDelete).toMatchObject({
         tier: "limited-free-1",
         subscriptionStatus: "canceled",
@@ -3510,7 +3480,6 @@ describe("webhooks-callbacks.bdd", () => {
         canBuyConcurrency: false,
         concurrencyLimit: 2,
       });
-      expect(voiceAfterDelete).toMatchObject({ limit: 10 });
 
       const allRuns = [
         ...initialRuns.map((entry) => {

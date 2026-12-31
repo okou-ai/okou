@@ -699,12 +699,6 @@ import { userTemplatesContract as OriginalUserTemplatesContract } from "../contr
 import { userTemplatesContract } from "./user-templates";
 import { vncConnectionsContract as OriginalVncConnectionsContract } from "../contracts/vnc-connections";
 import { vncConnectionsContract } from "./vnc-connections";
-import { voiceIoPolishSegmentsContract as OriginalVoiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
-import { voiceIoPolishSegmentsContract } from "./voice-io-polish";
-import { voiceIoQuotaContract as OriginalVoiceIoQuotaContract } from "../contracts/voice-io-quota";
-import { voiceIoQuotaContract } from "./voice-io-quota";
-import { voiceIoTranscribeContract as OriginalVoiceIoTranscribeContract } from "../contracts/voice-io-transcribe";
-import { voiceIoTranscribeContract } from "./voice-io-transcribe";
 import {
   walletCallbackContract as OriginalWalletCallbackContract,
   walletContract as OriginalWalletContract,
@@ -1303,9 +1297,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [userPreferencesContract, OriginalUserPreferencesContract],
   [userTemplatesContract, OriginalUserTemplatesContract],
   [vncConnectionsContract, OriginalVncConnectionsContract],
-  [voiceIoPolishSegmentsContract, OriginalVoiceIoPolishSegmentsContract],
-  [voiceIoQuotaContract, OriginalVoiceIoQuotaContract],
-  [voiceIoTranscribeContract, OriginalVoiceIoTranscribeContract],
   [walletCallbackContract, OriginalWalletCallbackContract],
   [walletContract, OriginalWalletContract],
   [walletUserContract, OriginalWalletUserContract],

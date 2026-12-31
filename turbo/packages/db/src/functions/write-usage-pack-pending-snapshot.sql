@@ -303,9 +303,9 @@ BEGIN
         INSERT INTO public.org_plan_entitlements (
           org_id, plan_key, plan_rank, source, status, base_concurrency_limit,
           can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
-          restricted_built_in_models, workflow_webhook_trigger_allowed, audio_lifetime_limit,
-          audio_daily_rate_limit, audio_daily_duration_seconds, stripe_subscription_id,
-          stripe_price_id, current_period_start, current_period_end, cancel_at, expires_at,
+          restricted_built_in_models, workflow_webhook_trigger_allowed,
+          stripe_subscription_id, stripe_price_id, current_period_start, current_period_end,
+          cancel_at, expires_at,
           source_metadata, updated_at)
         VALUES (
           projected_org, 'limited-free-1', (p_input->'limits'->>'planRank')::integer,
@@ -315,9 +315,6 @@ BEGIN
           (p_input->'limits'->>'autoRechargeAllowed')::boolean,
           (p_input->'limits'->>'restrictedBuiltInModels')::boolean,
           (p_input->'limits'->>'workflowWebhookAutomationAllowed')::boolean,
-          (p_input->'limits'->>'audioLifetimeLimit')::integer,
-          (p_input->'limits'->>'audioDailyRateLimit')::integer,
-          (p_input->'limits'->>'audioDailyDurationSeconds')::integer,
           NULL, NULL, NULL, NULL, NULL, NULL, p_input->'sourceMetadata', at)
         ON CONFLICT (org_id) DO UPDATE SET
           plan_key = EXCLUDED.plan_key, plan_rank = EXCLUDED.plan_rank,
@@ -331,9 +328,6 @@ BEGIN
           reverification_allowed = EXCLUDED.reverification_allowed,
           computer_access_limit_allowed = EXCLUDED.computer_access_limit_allowed,
           cn2_relay_allowed = EXCLUDED.cn2_relay_allowed,
-          audio_lifetime_limit = EXCLUDED.audio_lifetime_limit,
-          audio_daily_rate_limit = EXCLUDED.audio_daily_rate_limit,
-          audio_daily_duration_seconds = EXCLUDED.audio_daily_duration_seconds,
           stripe_subscription_id = EXCLUDED.stripe_subscription_id, stripe_product_id = NULL,
           stripe_price_id = EXCLUDED.stripe_price_id, current_period_start = EXCLUDED.current_period_start,
           current_period_end = EXCLUDED.current_period_end, cancel_at = EXCLUDED.cancel_at,

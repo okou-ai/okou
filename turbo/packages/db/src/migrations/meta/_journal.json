@@ -5447,6 +5447,13 @@
       "when": 1798708546033,
       "tag": "1856_default_chat_images_to_sidebar",
       "breakpoints": true
+    },
+    {
+      "idx": 1857,
+      "version": "7",
+      "when": 1798715321558,
+      "tag": "1857_retire_composer_voice_quota",
+      "breakpoints": true
     }
   ]
 }
