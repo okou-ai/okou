@@ -11,7 +11,7 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
 import { connectorCache } from "./external/connector-idb.ts";
 import { connectorLocalSyncEnabled$ } from "./external/feature-switch.ts";
-import { setAblyInvalidationLoop$ } from "./realtime.ts";
+import { waitAblyInvalidationLoopUntil$ } from "./realtime.ts";
 import {
   createDeferredPromise,
   onDomEventFn,
@@ -71,24 +71,38 @@ export const retireConnectorDirectory$ = command(({ set }) => {
   set(saved$, undefined);
 });
 
-const subscribeConnectorDirectory$ = command(({ set }, signal: AbortSignal) => {
-  for (const topic of [
-    "connector:changed",
-    "connectorPermissionUpdated",
-    "connectorAccountAccessChanged",
-  ]) {
-    set(
-      setAblyInvalidationLoop$,
-      {
-        scope: "member",
-        topic,
-        invalidations: [refreshConnectorDirectory$],
-        reconcile: true,
-      },
-      signal,
+// The authenticated session owns all three subscriptions. A failed realtime
+// startup is reported once, while online and visibility can still wake a read.
+export const runConnectorDirectory$ = command(
+  async ({ set }, member: Promise<boolean>, signal: AbortSignal) => {
+    const authenticated = await member;
+    signal.throwIfAborted();
+    if (!authenticated) {
+      return;
+    }
+    await set(startConnectorDirectory$, signal);
+    signal.throwIfAborted();
+    const topics = [
+      "connector:changed",
+      "connectorPermissionUpdated",
+      "connectorAccountAccessChanged",
+    ];
+    await Promise.all(
+      topics.map((topic) => {
+        return set(
+          waitAblyInvalidationLoopUntil$,
+          {
+            scope: "member",
+            topic,
+            invalidations: [refreshConnectorDirectory$],
+            reconcile: true,
+          },
+          signal,
+        );
+      }),
     );
-  }
-});
+  },
+);
 
 function mergeDirectory(
   base: SavedDirectory | undefined,
@@ -241,7 +255,6 @@ export const startConnectorDirectory$ = command(
       0,
       signal,
     );
-    set(subscribeConnectorDirectory$, signal);
     wake();
   },
 );
