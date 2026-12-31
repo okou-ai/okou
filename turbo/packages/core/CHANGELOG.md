@@ -17,6 +17,26 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1078.0](https://github.com/okou-ai/okou/compare/core-v8.1077.0...core-v8.1078.0) (2026-12-31)
+
+
+### Features
+
+* **api:** proxy permitted http requests for connected accounts ([#61501](https://github.com/okou-ai/okou/issues/61501)) ([ed81a9a](https://github.com/okou-ai/okou/commit/ed81a9a46334fc77d0dee144196ad43b22612957))
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+* use the existing iroh agent stream for session discovery ([#61761](https://github.com/okou-ai/okou/issues/61761)) ([095cc82](https://github.com/okou-ai/okou/commit/095cc8285d8d01d916e69d12e47948bd16c04568))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.0
+
 ## [8.1077.0](https://github.com/okou-ai/okou/compare/core-v8.1076.0...core-v8.1077.0) (2026-12-31)
 
 

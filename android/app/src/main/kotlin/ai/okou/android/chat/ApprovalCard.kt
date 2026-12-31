@@ -220,11 +220,7 @@ internal fun ApprovalCard(
             }
         val loadVisual = LocalConversationActionCards.current?.confirmationVisual
         val visual =
-            if (
-                target != null &&
-                    loadVisual != null &&
-                    LocalDestinationInteractive.current
-            ) {
+            if (target != null && loadVisual != null && LocalDestinationInteractive.current) {
                 key(loadVisual, action, target) {
                     val source = remember { loadVisual(target) }
                     source.collectAsStateWithLifecycle(initialValue = null).value
