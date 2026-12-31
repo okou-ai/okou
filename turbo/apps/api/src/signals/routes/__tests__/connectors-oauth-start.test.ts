@@ -60,12 +60,11 @@ async function requestStart(
   connectorSlug: string,
   options: StartOptions,
   statuses: readonly (200 | 400 | 401 | 403)[],
-  baseUrl = "https://api.okou.ai",
 ) {
   const client = setupApp({
     context,
     routes: builtinConnectorsRoutes,
-    baseUrl,
+    baseUrl: "https://api.okou.ai",
   })(builtinConnectorOauthStartContract);
   return await accept(
     startOAuth(context, ({ extraHeaders, completion }) => {
@@ -88,9 +87,8 @@ async function requestStart(
 async function start(
   connectorSlug: string,
   options: StartOptions = { callbackTarget: "app" },
-  baseUrl?: string,
 ) {
-  const response = await requestStart(connectorSlug, options, [200], baseUrl);
+  const response = await requestStart(connectorSlug, options, [200]);
   if (!("authorizationUrl" in response.body)) {
     throw new Error("Expected an authorization URL");
   }

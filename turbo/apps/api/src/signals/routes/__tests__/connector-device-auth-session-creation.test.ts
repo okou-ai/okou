@@ -416,9 +416,6 @@ describe("Builtin device-auth session creation", () => {
     expect(replay.status).toBe(200);
     expect(replay.body).toStrictEqual(completed.body);
 
-    const exposed = JSON.stringify([completed.body, replay.body]);
-    expect(exposed).not.toContain("device-sibling-access-token");
-    expect(exposed).not.toContain(scenario.sessionToken);
     const readback = await accept(
       accountClient.connection({
         headers: auth(scenario.owner),

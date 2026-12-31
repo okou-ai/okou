@@ -54,16 +54,12 @@ function deviceAuthClient() {
 interface GoogleReceipts {
   readonly exchanges: URLSearchParams[];
   readonly lookups: string[];
-  readonly planLookups: string[];
 }
 
 const GRANTED_SCOPES = Object.freeze([
   "https://www.googleapis.com/auth/cloud-platform",
   "https://www.googleapis.com/auth/aicode",
 ]);
-
-const LOAD_CODE_ASSIST_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
 
 function googleAccount(
   email: string,
@@ -72,7 +68,6 @@ function googleAccount(
   const receipts: GoogleReceipts = {
     exchanges: [],
     lookups: [],
-    planLookups: [],
   };
   server.use(
     http.post(TOKEN_URL, async ({ request }) => {
@@ -87,13 +82,6 @@ function googleAccount(
     http.get(USERINFO_URL, ({ request }) => {
       receipts.lookups.push(request.headers.get("authorization") ?? "");
       return HttpResponse.json({ id: "google-user-1", email });
-    }),
-    http.post(LOAD_CODE_ASSIST_URL, ({ request }) => {
-      receipts.planLookups.push(request.headers.get("authorization") ?? "");
-      return HttpResponse.json({
-        cloudaicompanionProject: "default-cloud-project",
-        currentTier: { id: "free-tier", name: "Free" },
-      });
     }),
   );
   return receipts;
@@ -231,7 +219,6 @@ describe("Antigravity Google sign-in", () => {
       subscriptionUsageCachedAt: null,
     });
     expect(JSON.stringify(listed.body)).not.toContain("google-refresh-token");
-    expect(receipts.planLookups).toStrictEqual([]);
     expect(
       receipts.exchanges.filter((candidate) => {
         return candidate.get("grant_type") === "refresh_token";

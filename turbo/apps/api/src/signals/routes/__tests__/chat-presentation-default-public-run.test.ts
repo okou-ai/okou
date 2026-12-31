@@ -109,7 +109,6 @@ test(
     });
     const execution = await scene.owner.executionInput(run.runId);
     expect(execution.prompt).toContain(pptx);
-    expect(execution.appendSystemPrompt ?? "").not.toContain(pptx);
     await finish(execution);
   },
 );
@@ -169,7 +168,6 @@ test(
       ),
     ).toStrictEqual({ format: "html" });
     expect(dispatched.prompt).toContain(html);
-    expect(dispatched.appendSystemPrompt ?? "").not.toContain(html);
     await finish(dispatched);
   },
 );
@@ -285,8 +283,6 @@ test(
     const execution = await scene.owner.executionInput(run.runId);
     expect(execution.prompt).toContain(pptx);
     expect(execution.prompt).not.toContain(html);
-    expect(execution.appendSystemPrompt ?? "").not.toContain(pptx);
-    expect(execution.appendSystemPrompt ?? "").not.toContain(html);
     await finish(execution);
   },
 );

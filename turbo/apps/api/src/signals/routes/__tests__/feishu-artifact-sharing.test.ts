@@ -416,12 +416,11 @@ async function click(
   options: {
     readonly audience?: string;
     readonly openId?: string;
-    readonly chatId?: string;
   } = {},
 ) {
   const response = await f.event("card.action.trigger", {
     operator: { open_id: options.openId ?? f.ownerOpenId },
-    context: { open_chat_id: options.chatId ?? f.chatId },
+    context: { open_chat_id: f.chatId },
     token: "card_update_token",
     action: { value: shareValue(f, options.audience) },
   });

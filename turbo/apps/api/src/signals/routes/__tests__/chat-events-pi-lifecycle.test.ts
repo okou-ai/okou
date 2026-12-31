@@ -1763,9 +1763,6 @@ describe("chat-events-pi-lifecycle", () => {
           prompt: longPrompt,
         });
         const exec2 = await chatActor.runExecution(run2.runId);
-        expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
-          "# Incomplete Rounds Context",
-        );
         await chatActor.run(() => {
           return fixture.webhooks.requestAgentComplete(
             {

@@ -186,12 +186,9 @@ function installMultiActorSessionAuth(actors: readonly ApiTestUser[]): void {
   );
 }
 
-function sessionHeaders(
-  actor: ApiTestUser,
-  directory: readonly ApiTestUser[] = [actor],
-) {
+function sessionHeaders(actor: ApiTestUser) {
   routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-  configureClerkDirectory(directory);
+  configureClerkDirectory([actor]);
   return SESSION_HEADERS;
 }
 

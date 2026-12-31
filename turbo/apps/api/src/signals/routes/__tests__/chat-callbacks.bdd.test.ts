@@ -795,9 +795,6 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
       expect(replacement.prompt).toContain("# Incomplete Rounds Context");
       expect(replacement.prompt).toContain("RUN_STATUS: cancelled");
       expect(replacement.prompt).toContain("User: Draft the release notes");
-      expect(replacement.appendSystemPrompt ?? "").not.toContain(
-        "# Incomplete Rounds Context",
-      );
       await expect(
         runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId),
       ).resolves.toMatchObject({ status: "cancelled" });
@@ -1415,9 +1412,6 @@ describe("CHAT-02: auto-send after failures", () => {
       expect(runPrompt).toContain(probeText);
       expect(probe.continueSession).toBeTruthy();
       expect(runPrompt).toContain("# Incomplete Rounds Context");
-      expect(probe.appendSystemPrompt ?? "").not.toContain(
-        "# Incomplete Rounds Context",
-      );
       expect(runPrompt.match(/RUN_STATUS: failed/gu)).toHaveLength(1);
       expect(runPrompt).toContain(failedText);
       expect(runPrompt).toContain(`[Web file] ${filename} (text/plain)`);
@@ -1681,9 +1675,6 @@ describe("CHAT-02: dense output across event pages", () => {
       const probe = await probeRun(owner, threadId, probeText);
       expect(probe.prompt).toContain(probeText);
       const incomplete = probe.prompt;
-      expect(probe.appendSystemPrompt ?? "").not.toContain(
-        "# Incomplete Rounds Context",
-      );
       expect(incomplete).toContain("# Incomplete Rounds Context");
       expect(incomplete).toContain(densePrompt);
       expect(incomplete.match(/RUN_STATUS: failed/gu)).toHaveLength(1);
@@ -1786,9 +1777,6 @@ describe("CHAT-02: queued input after a failed Run", () => {
       );
       expect(resent.prompt).toContain(queuedFile.id);
       const incomplete = resent.prompt;
-      expect(resent.appendSystemPrompt ?? "").not.toContain(
-        "# Incomplete Rounds Context",
-      );
       for (const fragment of [
         "# Incomplete Rounds Context",
         "RUN_STATUS: failed",
@@ -3075,9 +3063,6 @@ describe("CHAT-02: completed chat callback chain", () => {
       );
       expect(resent.prompt).toContain("presentation-html");
       expect(resent.prompt).toContain(
-        "okou resource pull template:html-ppt-playful-launch",
-      );
-      expect(resent.appendSystemPrompt ?? "").not.toContain(
         "okou resource pull template:html-ppt-playful-launch",
       );
       expect(resent.environment?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBeDefined();

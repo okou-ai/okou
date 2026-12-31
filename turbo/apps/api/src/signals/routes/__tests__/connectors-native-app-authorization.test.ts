@@ -124,8 +124,6 @@ async function startConnector(
 async function startStrava(
   member: Member,
   options: {
-    readonly callbackTarget?: "app";
-    readonly nativeCallback?: "ios-https" | "android-https";
     readonly nativeAppAuthorization?: "ios" | "android";
     readonly account?: ConnectorAccountMutationIntent;
   } = {},

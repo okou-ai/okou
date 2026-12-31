@@ -72,11 +72,11 @@ function manualGrant(
   });
 }
 
-async function addOpenAi(member: Member, displayName?: string) {
+async function addOpenAi(member: Member) {
   const response = await accept(
     manualGrant(member, "openai", {
       authMethod: "api-token",
-      account: displayName ? { intent: "add", displayName } : { intent: "add" },
+      account: { intent: "add" },
       values: { apiKey: `sk-${randomUUID()}` },
     }),
     [200],
