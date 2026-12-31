@@ -755,7 +755,6 @@ export interface DraftSignals {
   addQuotedMedia$: Command<void, [MediaQuote]>;
   removeQuotedMedia$: Command<void, [string]>;
   voiceClipIds$: Computed<readonly string[]>;
-  appendVoiceClip$: Command<void, [string]>;
   appendVoiceClips$: Command<void, [readonly string[]]>;
   clearVoiceClips$: Command<void, []>;
   dragOver$: Computed<boolean>;
@@ -1373,9 +1372,6 @@ function createDraftVoiceClipSignals(
       return [...prev, ...fileIds];
     });
   });
-  const appendVoiceClip$ = command(({ set }, fileId: string) => {
-    set(appendVoiceClips$, [fileId]);
-  });
   const clearVoiceClips$ = command(({ get, set }) => {
     if (get(internalVoiceClipIds$).length > 0) {
       set(internalVoiceClipIds$, []);
@@ -1383,7 +1379,6 @@ function createDraftVoiceClipSignals(
   });
   return {
     voiceClipIds$,
-    appendVoiceClip$,
     appendVoiceClips$,
     clearVoiceClips$,
   };

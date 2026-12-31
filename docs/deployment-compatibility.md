@@ -443,6 +443,9 @@ body transform. The same two-proof policy applies independently to iOS:
 
 TestFlight may have a higher minimum. Both floors only move up, with separate
 [protected availability checks](../ios/TESTFLIGHT.md#verify-a-build-for-a-compatibility-policy-change).
+To raise the TestFlight minimum, one build at or above that version must be
+available to both internal and external testers. PRs and merge groups require
+a fresh receipt covering the full supported set of TestFlight groups.
 If the online iOS inventory is unavailable, the check uses the base branch
 contract when available. A TestFlight check or floor increase never proves an API contraction. Without
 public evidence, an unbounded response transform can still preserve compatibility.

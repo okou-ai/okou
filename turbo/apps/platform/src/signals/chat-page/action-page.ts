@@ -55,6 +55,21 @@ function reviewContext(view: ChatActionView, request: ChatAction | undefined) {
     : null;
 }
 
+function backToChat(threadId: string) {
+  return createElement(
+    "a",
+    {
+      href: "/chats/" + threadId,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      className: "inline-block text-sm underline",
+    },
+    i18n.t(($) => {
+      return $.chat.approval.backToChat;
+    }),
+  );
+}
+
 export const setupActionPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const originalUrl = get(pathname$);
@@ -89,6 +104,7 @@ export const setupActionPage$ = command(
     if (request?.actionType === "connector.authorize") {
       await set(
         setupConnectorAuthorizationPage$,
+        id,
         request.arguments.attemptId,
         view.threadId,
         signal,
@@ -167,18 +183,7 @@ export const setupActionPage$ = command(
             { className: "mx-auto w-full max-w-3xl space-y-4 px-4 py-8" },
             context,
             content,
-            view.threadId
-              ? createElement(
-                  "a",
-                  {
-                    href: "/chats/" + view.threadId,
-                    className: "inline-block text-sm underline",
-                  },
-                  i18n.t(($) => {
-                    return $.chat.approval.backToChat;
-                  }),
-                )
-              : null,
+            view.threadId ? backToChat(view.threadId) : null,
           ),
       "standalone",
     );

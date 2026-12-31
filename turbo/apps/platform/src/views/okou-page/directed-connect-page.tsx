@@ -287,7 +287,12 @@ function DirectedConnectFallback({
         threadId={action?.threadId ?? null}
         primary={
           !loading && (
-            <Link pathname="/connectors" className={buttonVariants()}>
+            <Link
+              target="_blank"
+              rel="noopener noreferrer"
+              pathname="/connectors"
+              className={buttonVariants()}
+            >
               {t(($) => {
                 return $.connectors.accounts.manage;
               })}

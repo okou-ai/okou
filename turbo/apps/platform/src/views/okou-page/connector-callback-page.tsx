@@ -122,6 +122,8 @@ export function ConnectorCallbackPage({
         <a
           className={buttonVariants({ className: "w-full" })}
           href={nativeReturnUrl}
+          target="_blank"
+          rel="noopener noreferrer"
         >
           {t(($) => {
             return $.connectors.actions.returnToOkou;

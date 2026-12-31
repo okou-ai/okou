@@ -26,10 +26,11 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
 1. Confirm the explicit `ai.okou.ios` identifier and create its iOS App Store
    Connect record if necessary. Resolve any pending developer agreements with
    the Account Holder.
-2. Create an internal group (for example, `Internal`), add at least one eligible
+2. Create the `Internal` group, add at least one eligible
    App Store Connect user, and have testers accept their invitations. Enable
    automatic distribution in App Store Connect for this group to receive new
    builds automatically. Otherwise, assign each build manually after processing.
+   Use the `Public Beta` external group for public TestFlight distribution.
 3. Provision an **Apple Distribution** certificate and its private key, plus
    separate **App Store Connect** distribution profiles for `ai.okou.ios`,
    `ai.okou.ios.notifications`, `ai.okou.ios.widgets` and `ai.okou.ios.share`. Register all three
@@ -61,8 +62,10 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    strong random password is compatible. Delete the disposable keychain after
    verification.
 
-4. Set the production environment variable `IOS_INTERNAL_GROUP_NAME` to the exact
-   internal group name.
+4. Set the production environment variable `IOS_INTERNAL_GROUP_NAME` to `Internal`.
+   To require additional external groups, set the repository variable
+   `IOS_EXTERNAL_GROUP_NAMES` to their names, one per line. Keep any production
+   environment override in sync so the Apple check and PRs use the same groups.
 5. Create a dedicated team API key with the **App Manager** role for iOS and
    store it in the same production environment:
 
@@ -196,9 +199,14 @@ same batch, verification uses the `ios-release-mapping-<release SHA>` artifact
 to find the publishing run. GitHub retains it for 90 days. The receipt always
 identifies the tagged release commit.
 
-- For TestFlight, the build must be valid, unexpired and in testing for
-  `IOS_INTERNAL_GROUP_NAME` and each group in the optional newline-separated
-  `IOS_EXTERNAL_GROUP_NAMES` production variable.
+- For TestFlight, select a valid, unexpired build at or above the proposed
+  minimum. Wait for external review and verify that Apple lists the same build
+  as `IN_BETA_TESTING` for both internal and external testing. It must be
+  assigned to `Internal`, `Public Beta` and any additional external groups.
+  The [protected reader](../.github/scripts/checks/read-ios-availability.mjs)
+  requires both default groups even when `IOS_EXTERNAL_GROUP_NAMES` is empty.
+  A different group list invalidates the receipt. Run verification again after
+  changing the audience.
 - For App Store, set the repository variable `IOS_APP_STORE_STOREFRONTS` to
   the complete list of supported storefronts (comma-separated two-letter
   country codes). Use `XK` for Kosovo, which App Store Connect identifies as

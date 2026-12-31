@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">Arbeitsbereich konnte nicht erstellt werden.</string>
     <string name="settings_sign_out_title">Von Okou abmelden?</string>
     <string name="settings_sign_out_body">Du meldest dich auf diesem Gerät nur vom aktuellen Konto ab. Entwürfe bleiben bei diesem Konto.</string>
-    <string name="authenticated_web_loading">Seite wird geladen…</string>
-    <string name="authenticated_web_load_failed">Seite konnte nicht geladen werden</string>
     <string name="auth_restoring_session">Ihre Sitzung wird wiederhergestellt…</string>
     <string name="auth_choose_workspace_detail">Fahren Sie mit einem Ihrer Arbeitsbereiche fort.</string>
     <string name="auth_unavailable_detail">Es wird automatisch erneut versucht. Prüfen Sie Ihre Verbindung.</string>

@@ -19,7 +19,7 @@ import { apiErrorSchema } from "./errors";
 import {
   chatThreadEventIdSchema,
   chatThreadWorkspacePathSchema,
-  userMessageDocumentSchema,
+  messageSendDocumentSchema,
 } from "../validators/chat-threads";
 import { projectSchema } from "../validators/projects";
 
@@ -50,7 +50,7 @@ export const chatNormalSendBodyShape = {
    */
   model: selectedModelRequestSchema.nullable().optional(),
   runOptions: chatRunOptionsRequestSchema.optional(),
-  userMessage: userMessageDocumentSchema,
+  userMessage: messageSendDocumentSchema,
   computerUseHostId: uuid().nullable().optional(),
   cloudBrowserEnabled: boolean().optional(),
   hasTextContent: boolean(),

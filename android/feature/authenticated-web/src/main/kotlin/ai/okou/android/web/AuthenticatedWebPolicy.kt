@@ -62,21 +62,22 @@ internal fun extractClerkFrontendApiHost(publishableKey: String): String? {
     return parsed.host.lowercase(Locale.ROOT)
 }
 
-internal data class AuthenticatedWebPolicy(
-    val webOrigin: HttpUrl,
-    val clerkFrontendApiHost: String?,
+class AuthenticatedWebPolicy
+internal constructor(
+    webOrigin: HttpUrl,
+    clerkFrontendApiHost: String?,
 ) {
     private val normalizedWebOriginKey: String = TrustedPlatformUrls.originKey(webOrigin)
     private val normalizedClerkHost: String? =
         clerkFrontendApiHost?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
 
-    fun isSameWebOrigin(url: HttpUrl): Boolean =
+    internal fun isSameWebOrigin(url: HttpUrl): Boolean =
         (url.scheme == "https" || url.scheme == "http") &&
             url.username.isEmpty() &&
             url.password.isEmpty() &&
             TrustedPlatformUrls.originKey(url) == normalizedWebOriginKey
 
-    fun isClerkFrontendApiOrigin(url: HttpUrl): Boolean =
+    internal fun isClerkFrontendApiOrigin(url: HttpUrl): Boolean =
         normalizedClerkHost != null &&
             url.scheme == "https" &&
             url.port == 443 &&
@@ -104,7 +105,7 @@ internal data class AuthenticatedWebPolicy(
         return builder.build()
     }
 
-    fun isSafeDisplayTitle(rawTitle: String?): Boolean {
+    internal fun isSafeDisplayTitle(rawTitle: String?): Boolean {
         val title = rawTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val lower = title.lowercase(Locale.ROOT)
         if (lower == "about:blank") return false
@@ -113,7 +114,7 @@ internal data class AuthenticatedWebPolicy(
         return true
     }
 
-    fun decideMainFrameNavigation(rawUrl: String): AuthenticatedWebNavigationDecision {
+    internal fun decideMainFrameNavigation(rawUrl: String): AuthenticatedWebNavigationDecision {
         val parsed = rawUrl.toHttpUrlOrNull()
         if (parsed == null) {
             val mailto = parseMailtoUri(rawUrl)
@@ -144,7 +145,7 @@ internal data class AuthenticatedWebPolicy(
         return AuthenticatedWebNavigationDecision.OpenExternal(stripClerkQueryParams(parsed))
     }
 
-    fun decidePopupNavigation(rawUrl: String): AuthenticatedWebPopupDecision {
+    internal fun decidePopupNavigation(rawUrl: String): AuthenticatedWebPopupDecision {
         val parsed = rawUrl.toHttpUrlOrNull()
         if (parsed == null) {
             val mailto = parseMailtoUri(rawUrl)

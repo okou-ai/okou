@@ -2772,6 +2772,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IOS_APP_STORE_STOREFRONTS: ${{ vars.IOS_APP_STORE_STOREFRONTS }}
+          IOS_EXTERNAL_GROUP_NAMES: ${{ vars.IOS_EXTERNAL_GROUP_NAMES }}
         run: |
           set -euo pipefail
           schema_dir=/tmp/runtime-api-schema

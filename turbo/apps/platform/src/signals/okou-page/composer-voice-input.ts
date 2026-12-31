@@ -1,5 +1,9 @@
 import { command, computed, state, type Command } from "ccstate";
-import { startVoiceUpload } from "../voice-io/voice-upload.ts";
+import {
+  MAX_STREAM_SAMPLES,
+  startVoiceUpload,
+} from "../voice-io/voice-upload.ts";
+import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { apiClient$ } from "../api-client.ts";
 import { uploadFileToStorage$ } from "./chat-draft.ts";
 import {
@@ -11,7 +15,7 @@ import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import {
   readVoiceDraftRecording,
   readVoiceDraftAudio,
-  MAX_VOICE_MESSAGE_SAMPLES,
+  MAX_WAV_SAMPLES,
   createVoiceDraftRecording,
   appendVoiceDraftSamples,
   deleteVoiceDraftRecording,
@@ -25,7 +29,10 @@ export type ComposerVoiceInputStatus =
 export type ComposerVoicePendingAction =
   "starting" | "uploading" | "discarding";
 type ComposerVoiceAction = "toggle" | "finish-voice" | "discard";
-type DeliverVoiceInputCommand = Command<Promise<void>, [string, AbortSignal]>;
+type DeliverVoiceInputCommand = Command<
+  Promise<void>,
+  [readonly string[], AbortSignal]
+>;
 interface ComposerVoiceInputState {
   readonly status: "idle" | "recording" | "recorded";
   readonly recording: VoiceDraftRecordingRecord | null;
@@ -79,9 +86,14 @@ function createVoiceDraftData(draftTarget: string) {
   const upload$ = state<Awaited<ReturnType<typeof startVoiceUpload>>>(null);
   const resetUpload$ = resetSignal();
   const startUpload$ = command(
-    async ({ get, set }, id: string, parentSignal: AbortSignal) => {
+    async (
+      { get, set },
+      key: string,
+      id: string,
+      parentSignal: AbortSignal,
+    ) => {
       const signal = set(resetUpload$, parentSignal);
-      const upload = await startVoiceUpload(id, get(apiClient$), signal);
+      const upload = await startVoiceUpload(key, id, get(apiClient$), signal);
       signal.throwIfAborted();
       set(upload$, upload);
       return upload;
@@ -143,13 +155,13 @@ function createVoiceDraftData(draftTarget: string) {
 
 type VoiceDraftData = ReturnType<typeof createVoiceDraftData>;
 type DeliverVoiceDraftCommand = Command<
-  Promise<string | undefined>,
+  Promise<readonly string[] | undefined>,
   [AbortSignal]
 >;
 
 function createVoiceDraftDelivery(
   data: VoiceDraftData,
-  deliverClip$: DeliverVoiceInputCommand,
+  deliverClips$: DeliverVoiceInputCommand,
 ) {
   const { recording$, storageKey$ } = data;
   return command(async ({ get, set }, signal: AbortSignal) => {
@@ -160,15 +172,22 @@ function createVoiceDraftDelivery(
     }
     const key = await get(storageKey$);
     signal.throwIfAborted();
-    let clipId: string | undefined;
     const upload = get(data.currentUpload$);
-    if (upload?.recordingId === recording.id) {
-      clipId = await upload.finish(recording.sampleCount, signal);
+    let clipIds =
+      upload?.recordingId === recording.id
+        ? await upload.finish(recording, signal)
+        : undefined;
+    signal.throwIfAborted();
+    // Long drafts cannot be sent as a single WAV. After a reload or an
+    // expired upload, rebuild the clips from IndexedDB on explicit Send.
+    if (!clipIds && recording.sampleCount > MAX_WAV_SAMPLES) {
+      const restored = await set(data.startUpload$, key, recording.id, signal);
+      signal.throwIfAborted();
+      clipIds = await restored?.finish(recording, signal);
       signal.throwIfAborted();
     }
-    // Restored drafts and browsers without an Opus encoder own only PCM.
-    if (!clipId) {
-      const blob = await readVoiceDraftAudio(key, recording.id);
+    if (!clipIds) {
+      const blob = await readVoiceDraftAudio(key, recording, signal);
       signal.throwIfAborted();
       const file = new File([blob], "Voice recording.wav", {
         type: blob.type,
@@ -181,15 +200,15 @@ function createVoiceDraftDelivery(
         signal,
       );
       signal.throwIfAborted();
-      clipId = uploaded.id;
+      clipIds = [uploaded.id];
     }
-    await set(deliverClip$, clipId, signal);
+    await set(deliverClips$, clipIds, signal);
     signal.throwIfAborted();
     // Once the draft accepts this clip, a failed cleanup must not duplicate it.
     set(data.releaseRecording$, key);
     await deleteVoiceDraftRecording(key, recording.id);
     signal.throwIfAborted();
-    return clipId;
+    return clipIds;
   });
 }
 
@@ -225,7 +244,8 @@ function createVoiceDraftMutations(
     if (recording.id !== id) {
       return;
     }
-    const upload = await set(data.startUpload$, id, signal);
+    const upload = await set(data.startUpload$, key, id, signal);
+    const sampleLimit = upload ? MAX_STREAM_SAMPLES : MAX_WAV_SAMPLES;
     signal.throwIfAborted();
     // The encoder is allocated before permission and device setup can fail.
     using pendingUpload = {
@@ -240,16 +260,17 @@ function createVoiceDraftMutations(
       capture.start$,
       {
         append: async (samples, sequence) => {
-          const appended = await appendVoiceDraftSamples(
+          const { recording: appended, batch } = await appendVoiceDraftSamples(
             key,
             id,
             sequence,
             samples,
+            sampleLimit,
           );
-          set(data.samplesAppended$, key, id, appended);
-          upload?.push(samples, appended.sampleCount);
           signal.throwIfAborted();
-          if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
+          set(data.samplesAppended$, key, id, appended);
+          upload?.push(batch, appended.chunkCount);
+          if (appended.sampleCount >= sampleLimit) {
             set(capture.cancel$);
           }
         },
@@ -260,11 +281,22 @@ function createVoiceDraftMutations(
     pendingUpload.started = result?.status !== "permission-denied";
     return result;
   });
-  const finish$ = command(async ({ set }, signal: AbortSignal) => {
-    await set(capture.finish$, signal);
+  const finish$ = command(async ({ get, set }, signal: AbortSignal) => {
+    // Flush the microphone independently of the outstanding PATCH. Only a
+    // lost response can be replayed on Send. Surface a server rejection.
+    const [captured, staged] = await Promise.allSettled([
+      set(capture.finish$, signal),
+      get(data.currentUpload$)?.takePending(),
+    ]);
     signal.throwIfAborted();
-    const clipId = await set(deliver$, signal);
-    return clipId ? ({ status: "delivered", clipId } as const) : undefined;
+    if (captured.status === "rejected") {
+      throw captured.reason;
+    }
+    if (staged.status === "rejected" && !isNetworkRequestError(staged.reason)) {
+      throw staged.reason;
+    }
+    const clipIds = await set(deliver$, signal);
+    return clipIds ? ({ status: "delivered", clipIds } as const) : undefined;
   });
   return { start$, finish$, discard$ };
 }
@@ -423,11 +455,11 @@ function createVoiceActionBindings(
 }
 
 export function createComposerVoiceInputSignals(
-  deliverClip$: DeliverVoiceInputCommand,
+  deliverClips$: DeliverVoiceInputCommand,
   draftTarget: string,
 ) {
   const data = createVoiceDraftData(draftTarget);
-  const deliver$ = createVoiceDraftDelivery(data, deliverClip$);
+  const deliver$ = createVoiceDraftDelivery(data, deliverClips$);
   const actions = createVoiceActionBindings(
     data,
     createVoiceDraftMutations(data, deliver$),
@@ -438,6 +470,9 @@ export function createComposerVoiceInputSignals(
     ...actions,
     state$: data.state$,
     capture$: data.capture.capture$,
+    sampleLimit$: computed((get) => {
+      return get(data.currentUpload$) ? MAX_STREAM_SAMPLES : MAX_WAV_SAMPLES;
+    }),
     captureStarting$: data.capture.starting$,
     voiceLevelSamples$: data.capture.voiceLevelSamples$,
   };

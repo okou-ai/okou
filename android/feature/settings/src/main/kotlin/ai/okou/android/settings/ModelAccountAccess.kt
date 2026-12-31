@@ -18,11 +18,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal sealed interface AccountPrompt {
     val account: ModelAccountSubscription?
 
-    // Each opening is distinct, even when a refresh restores the same account before the next
-    // frame.
+    // A reset or disconnect can reopen for the same account before the next frame.
     class Reset(override val account: ModelAccountSubscription) : AccountPrompt
 
-    data class Disconnect(
+    class Disconnect(
         override val account: ModelAccountSubscription,
         val pending: Boolean = false,
         val failed: Boolean = false,
@@ -247,29 +246,34 @@ internal class ModelAccountAccess(
         mutable.value = AccountPrompt.Disconnect(account)
     }
 
-    fun disconnect() {
+    fun dismissDisconnect(reviewed: AccountPrompt.Disconnect) {
+        if (!reviewed.pending && mutable.value === reviewed) dismiss()
+    }
+
+    fun disconnect(reviewed: AccountPrompt.Disconnect) {
+        if (reviewed.pending || mutable.value !== reviewed) return
         reconcileAccounts()
-        val request = mutable.value as? AccountPrompt.Disconnect ?: return
-        if (request.pending || !available()) return
-        val id = request.account.id
-        mutable.value = request.copy(pending = true, failed = false)
+        if (!available()) return
+        val account = reviewed.account
+        val pending = AccountPrompt.Disconnect(account, pending = true)
+        if (!mutable.compareAndSet(reviewed, pending)) return
         work = scope.launch {
             try {
                 confirmChange { beforeWrite ->
-                    service.disconnect(id, beforeWrite)
+                    service.disconnect(account.id, beforeWrite)
                     true
                 }
                 currentCoroutineContext().ensureActive()
                 if (authorized()) {
                     mutable.value = null
-                    onChanged(id)
+                    onChanged(account.id)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 onFailure(error)
-                if (authorized()) mutable.value = request.copy(failed = true)
+                if (authorized()) mutable.value = AccountPrompt.Disconnect(account, failed = true)
             }
         }
     }

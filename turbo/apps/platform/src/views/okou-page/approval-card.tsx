@@ -272,6 +272,8 @@ function ReviewLink({ signals }: { signals: ChatActionSignals }) {
     <a
       className={buttonVariants()}
       href={signals.originalUrl}
+      target="_blank"
+      rel="noopener noreferrer"
       onClick={() => {
         watchReturn(signal);
       }}
@@ -446,9 +448,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
         return action.id === "approve";
       });
   const canDeny = permitsDenial(dialog);
-  const handoff = dialog?.actions.some((item) => {
-    return item.id === "open";
-  });
+  const handoff = hasDirectHandoff(view);
   const durations = approve?.id === "approve" ? approve.durations : [];
   const duration =
     selected && durations.includes(selected) ? selected : durations[0];
@@ -540,6 +540,16 @@ function useApprovalError(
               return $.chat.approval.changed;
             })
           : undefined;
+}
+
+function hasDirectHandoff(view: ChatActionView | null) {
+  // Delegated authorization must show the connector review page first.
+  return (
+    view?.request.actionType !== "connector.authorize" &&
+    view?.dialog.actions.some((item) => {
+      return item.id === "open";
+    })
+  );
 }
 
 function permitsDenial(

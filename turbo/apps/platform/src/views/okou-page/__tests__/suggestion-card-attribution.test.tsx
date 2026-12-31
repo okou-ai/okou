@@ -504,7 +504,7 @@ test("A saved suggestion keeps its attribution when the reloaded composer joins 
   context.mocks.api(chatThreadByIdContract.patch, ({ body, respond }) => {
     saved = {
       ...body,
-      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
+      ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     };
     return respond(204);

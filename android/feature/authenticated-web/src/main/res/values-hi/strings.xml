@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authenticated_web_loading">पेज लोड हो रहा है…</string>
+    <string name="authenticated_web_load_failed">पेज लोड नहीं हो सका</string>
+</resources>

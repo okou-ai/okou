@@ -4,6 +4,8 @@ import {
 } from "../services/drive-upload-action";
 import { reviewAccess } from "../services/workspace-review";
 import { approveWorkspace$ } from "../services/workspace-decision";
+import { submitAttachments$ } from "./gmail-run-attachments";
+import { openConnectorAction$ } from "./chat-action-connector";
 import { openChannelAction$ } from "../services/chat-action-channels";
 import { dispatchChatAction$ } from "../services/dispatch-chat-action";
 import {
@@ -45,7 +47,7 @@ import {
   type ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { conflict, notFound } from "../../lib/error";
+import { conflict, httpError, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { checkReverification$ } from "../auth/reverification";
@@ -61,6 +63,7 @@ import {
   createChatAction$,
   loadChatAction$,
   type ActionReview,
+  type LoadedChatAction,
 } from "../services/chat-actions";
 import { commitConnectorGrant$ } from "../services/chat-action-grants";
 import { approveRemoteBatch$ } from "../services/remote-batch-approval";
@@ -149,7 +152,7 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
   return actionResponse(result);
 });
 
-function actionResponse(result: { view: ActionReview } | undefined) {
+function actionResponse(result: LoadedChatAction | undefined) {
   return result
     ? { status: 200 as const, body: publicView(result.view) }
     : missing;
@@ -187,6 +190,9 @@ function validChoice(view: ActionReview, decision: ChatActionDecision) {
   });
   if (!option) {
     return false;
+  }
+  if (decision.choice === "continue" && decision.authorizedConnectionId) {
+    return view.request.actionType === "gmail.attachment";
   }
   if (option.id === "approve" && decision.choice === "approve") {
     return decision.duration
@@ -374,11 +380,25 @@ const checkApproval$ = command(
 const openAction$ = command(
   async (
     { get, set },
-    row: ActionRow,
-    view: ActionReview,
+    { row, view, authorization }: LoadedChatAction,
     signal: AbortSignal,
   ) => {
     const owner = get(organizationAuthContext$);
+    if (view.request.actionType === "connector.authorize") {
+      if (!authorization) {
+        return changed;
+      }
+      const result = await set(
+        openConnectorAction$,
+        view.request.arguments.attemptId,
+        authorization,
+        signal,
+      );
+      signal.throwIfAborted();
+      return result.status === 200
+        ? { status: 202 as const, body: { url: result.body.authorizationUrl } }
+        : result;
+    }
     if (view.request.actionType === "channel.connect") {
       const url = await set(
         openChannelAction$,
@@ -497,7 +517,7 @@ const respondAction$ = command(
 const submitBatch$ = command(
   async (
     { set },
-    current: { row: ActionRow; view: ActionReview },
+    current: LoadedChatAction,
     decision: Extract<ChatActionDecision, { choice: "respond" }>,
     signal: AbortSignal,
   ) => {
@@ -514,6 +534,65 @@ const submitBatch$ = command(
     );
     signal.throwIfAborted();
     return actionResponse(accepted);
+  },
+);
+
+const continueAttachmentAction$ = command(
+  async (
+    { set },
+    row: ActionRow,
+    authorizedConnectionId: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (!row.chatThreadId) {
+      return changed;
+    }
+    const result = await set(
+      submitAttachments$,
+      { threadId: row.chatThreadId, sourceEventId: row.id },
+      { authorizedConnectionId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === 200) {
+      // Reading the requested message may reveal that consent was revoked.
+      return httpError(
+        409,
+        "GMAIL_CONNECTION_REQUIRED",
+        "Connect the requested Gmail account to continue.",
+      );
+    }
+    // The installed decision clients support permission and conflict errors.
+    // Preserve the cause without expanding their set of response statuses.
+    if (result.status === 402 || result.status === 503) {
+      const { code, message } = result.body.error;
+      return httpError(result.status === 402 ? 403 : 409, code, message);
+    }
+    if (result.status !== 201) {
+      return result;
+    }
+    // The attachment service already committed and dispatched the file input.
+    const saved = await set(loadChatAction$, row, row.id, signal);
+    return saved?.view.status === "approved"
+      ? { status: 200 as const, body: publicView(saved.view) }
+      : changed;
+  },
+);
+
+const publishDecision$ = command(
+  async ({ set }, { row, view }: LoadedChatAction, signal: AbortSignal) => {
+    if (!row.chatThreadId) {
+      return;
+    }
+    if (view.continued) {
+      await set(dispatchChatAction$, row.orgId, row.chatThreadId, signal);
+      signal.throwIfAborted();
+    }
+    if (row.actionType === "drive.upload") {
+      await set(notifyDriveUpload$, row, row.id);
+    } else {
+      await set(publishChatThreadDetailChangedSafely$, row, row.chatThreadId);
+    }
   },
 );
 
@@ -547,7 +626,18 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
   if (decision.choice === "open") {
-    return set(openAction$, row, view, signal);
+    return set(openAction$, current, signal);
+  }
+  if (
+    decision.choice === "continue" &&
+    view.request.actionType === "gmail.attachment"
+  ) {
+    return set(
+      continueAttachmentAction$,
+      row,
+      decision.authorizedConnectionId,
+      signal,
+    );
   }
   if (decision.choice === "respond" && row.actionType === "drive.upload") {
     return set(submitBatch$, current, decision, signal);
@@ -574,16 +664,8 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!final?.row.outcome) {
     return changed;
   }
-  if (won && row.chatThreadId) {
-    if (final.view.continued) {
-      await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
-      signal.throwIfAborted();
-    }
-    if (row.actionType === "drive.upload") {
-      await set(notifyDriveUpload$, owner, actionId);
-    } else {
-      await set(publishChatThreadDetailChangedSafely$, owner, row.chatThreadId);
-    }
+  if (won) {
+    await set(publishDecision$, final, signal);
   }
   return { status: 200 as const, body: publicView(final.view) };
 });

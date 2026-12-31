@@ -5,7 +5,7 @@ import { encodeVoiceDraftPcmWav } from "../voice-io/voice-draft-pcm.ts";
 import { runIndexedDbTransaction } from "./indexeddb-client.ts";
 
 // Each mono PCM WAV has a 44-byte header and two bytes per sample.
-export const MAX_VOICE_MESSAGE_SAMPLES = (MAX_TOTAL_AUDIO_BYTES - 44) / 2;
+export const MAX_WAV_SAMPLES = (MAX_TOTAL_AUDIO_BYTES - 44) / 2;
 
 export interface VoiceDraftRecordingRecord {
   readonly id: string;
@@ -115,7 +115,8 @@ export async function appendVoiceDraftSamples(
   id: string,
   sequence: number,
   samples: Float32Array,
-): Promise<VoiceDraftRecordingRecord> {
+  sampleLimit: number,
+) {
   const database = await openVoiceDraftRecordingDatabase();
   const appended = await runIndexedDbTransaction(
     {
@@ -132,10 +133,8 @@ export async function appendVoiceDraftSamples(
       if (recording?.id !== id || recording.chunkCount !== sequence) {
         throw new Error("Voice recording ownership or chunk sequence changed");
       }
-      const batch = samples.slice(
-        0,
-        MAX_VOICE_MESSAGE_SAMPLES - recording.sampleCount,
-      );
+      const remaining = sampleLimit - recording.sampleCount;
+      const batch = samples.slice(0, remaining);
       await track(
         transaction
           .objectStore("chunks")
@@ -147,47 +146,78 @@ export async function appendVoiceDraftSamples(
         sampleCount: recording.sampleCount + batch.length,
       };
       await track(drafts.put(appended, key));
-      return appended;
+      return { recording: appended, batch };
     },
   );
   database.close();
   return appended;
 }
 
-export async function readVoiceDraftAudio(
+// Page reads so that a slow connection or a restored draft never requires
+// fetching the entire recording into memory to resume encoding.
+export async function readVoiceDraftChunks(
   key: string,
   id: string,
-): Promise<Blob> {
+  first: number,
+  end: number,
+): Promise<ArrayBuffer[]> {
   const database = await openVoiceDraftRecordingDatabase();
-  const audio = await runIndexedDbTransaction(
+  using _connection = {
+    [Symbol.dispose]: () => {
+      return database.close();
+    },
+  };
+  return await runIndexedDbTransaction(
     {
       database: "voice_drafts",
       template: "voice_drafts.audio",
       transaction_mode: "readonly",
     },
     () => {
-      return database.transaction(["drafts", "chunks"], "readonly");
+      return database.transaction("chunks", "readonly");
     },
     async (transaction, track) => {
-      const recording = await track(transaction.objectStore("drafts").get(key));
-      if (recording?.id !== id) {
-        throw new Error("Voice recording has no saved audio");
-      }
+      const last = Math.min(first + 32, end) - 1;
       const chunks = await track(
-        transaction.objectStore("chunks").getAll(chunkRange(key, id)),
+        transaction.store.getAll(
+          IDBKeyRange.bound([key, id, first], [key, id, last]),
+        ),
       );
-      const samples = new Float32Array(recording.sampleCount);
-      let offset = 0;
-      for (const chunk of chunks) {
-        const batch = new Float32Array(chunk);
-        samples.set(batch, offset);
-        offset += batch.length;
+      if (chunks.length !== last - first + 1) {
+        throw new Error("Voice recording has missing audio");
       }
-      return encodeVoiceDraftPcmWav(samples);
+      return chunks;
     },
   );
-  database.close();
-  return audio;
+}
+
+export async function readVoiceDraftAudio(
+  key: string,
+  recording: VoiceDraftRecordingRecord,
+  signal: AbortSignal,
+): Promise<Blob> {
+  if (recording.sampleCount > MAX_WAV_SAMPLES) {
+    throw new Error("The full recording requires Opus upload");
+  }
+  const samples = new Float32Array(recording.sampleCount);
+  let offset = 0;
+  let first = 0;
+  while (first < recording.chunkCount) {
+    const chunks = await readVoiceDraftChunks(
+      key,
+      recording.id,
+      first,
+      recording.chunkCount,
+    );
+    signal.throwIfAborted();
+    for (const chunk of chunks) {
+      const batch = new Float32Array(chunk);
+      samples.set(batch, offset);
+      offset += batch.length;
+    }
+    first += chunks.length;
+  }
+  return encodeVoiceDraftPcmWav(samples);
 }
 
 export async function deleteVoiceDraftRecording(

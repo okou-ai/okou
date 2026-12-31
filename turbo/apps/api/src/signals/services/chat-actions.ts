@@ -9,6 +9,7 @@ import { approvalCopy, type ApprovalCopy } from "./chat-action-copy";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { workspaceReview$, admittedWorkspaceAction$ } from "./workspace-review";
+import type { PendingConnectorAuthorization } from "@okouai/api-contracts/contracts/connector-accounts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -326,32 +327,22 @@ const emailReviewDialog$ = command(
   },
 );
 
-const connectorAuthorizeDialog$ = command(
-  async (
-    { set },
-    attemptId: string,
-    signal: AbortSignal,
-  ): Promise<ChatActionDialog | undefined> => {
-    // Resolve the same user, workspace, target and version as the confirmation
-    // page. Neither message text nor an existing account identifies an attempt.
-    const pending = await set(
-      previewConnectorAuthorization$,
-      attemptId,
-      signal,
-    );
-    signal.throwIfAborted();
-    return pending
-      ? {
-          ...review(
-            "Connect account",
-            "Verify the account and requested scopes before continuing.",
-          ),
-          connectorTarget: pending.target,
-          details: [pending.connector, ...pending.scopes],
-        }
-      : undefined;
-  },
-);
+function connectorAuthorizeDialog(
+  pending?: PendingConnectorAuthorization,
+): ChatActionDialog | undefined {
+  if (!pending) {
+    return;
+  }
+  return {
+    ...review(
+      "Connect account",
+      "Verify the account and requested scopes before continuing.",
+    ),
+    connectorTarget: pending.target,
+    details: [pending.connector, ...pending.scopes],
+    actions: [{ id: "open" }],
+  };
+}
 
 const connectorConnectDialog$ = command(
   async (
@@ -595,11 +586,18 @@ function threadDialog(
         return;
       }
       const { filenames, sender } = request.arguments;
+      const dialog: ChatActionDialog = {
+        ...review(
+          "Review Gmail attachments",
+          grouped ? "From " + sender : filenames.join(", "),
+        ),
+        actions: [{ id: "continue" }],
+      };
       if (!grouped) {
-        return review("Review Gmail attachments", filenames.join(", "));
+        return dialog;
       }
       return {
-        ...review("Review Gmail attachments", "From " + sender),
+        ...dialog,
         groups: [
           {
             type: "group",
@@ -647,7 +645,13 @@ export const actionDialog$ = command(
       threadId,
       grouped,
       copy,
-    }: { threadId: string | null; grouped?: boolean; copy?: ApprovalCopy },
+      authorization,
+    }: {
+      threadId: string | null;
+      grouped?: boolean;
+      copy?: ApprovalCopy;
+      authorization?: PendingConnectorAuthorization;
+    },
     signal: AbortSignal,
   ): Promise<ChatActionDialog | undefined> => {
     switch (request.actionType) {
@@ -693,11 +697,7 @@ export const actionDialog$ = command(
         return mail?.dialog;
       }
       case "connector.authorize": {
-        return set(
-          connectorAuthorizeDialog$,
-          request.arguments.attemptId,
-          signal,
-        );
+        return connectorAuthorizeDialog(authorization);
       }
       case "connector.connect": {
         return set(connectorConnectDialog$, owner, request, signal);
@@ -1182,6 +1182,11 @@ const receiptForDisplay$ = command(
     return { ...row, result: { receipt: spend.status } };
   },
 );
+export interface LoadedChatAction {
+  readonly row: ActionRow;
+  readonly view: ActionReview;
+  readonly authorization?: PendingConnectorAuthorization;
+}
 
 export type ActionReview = Omit<ChatActionView, "request" | "dialog"> & {
   request: ChatAction;
@@ -1195,7 +1200,7 @@ export const loadChatAction$ = command(
     id: string,
     signal: AbortSignal,
     grouped?: boolean,
-  ): Promise<{ row: ActionRow; view: ActionReview } | undefined> => {
+  ): Promise<LoadedChatAction | undefined> => {
     const [loaded] = await get(db$)
       .select({ action: actions, locale: orgMembersMetadata.locale })
       .from(actions)
@@ -1208,11 +1213,11 @@ export const loadChatAction$ = command(
       )
       .where(ownerCondition(owner, id));
     signal.throwIfAborted();
-    const row = loaded?.action;
-    const copy = approvalCopy(loaded?.locale);
-    if (!row || row.schemaVersion !== 1) {
+    if (!loaded || loaded.action.schemaVersion !== 1) {
       return;
     }
+    const row = loaded.action;
+    const copy = approvalCopy(loaded.locale);
     const parsed = parseIssuedAction(row);
     if (!parsed) {
       return;
@@ -1235,6 +1240,17 @@ export const loadChatAction$ = command(
     }
     const status =
       row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
+    // Keep the verified attempt on the server for the decision. Only the
+    // display target belongs in the public dialog.
+    const authorization =
+      status === "pending" && request.actionType === "connector.authorize"
+        ? await set(
+            previewConnectorAuthorization$,
+            request.arguments.attemptId,
+            signal,
+          )
+        : undefined;
+    signal.throwIfAborted();
     let dialog = issued;
     let closed = false;
     if (request.actionType === "drive.upload") {
@@ -1268,6 +1284,7 @@ export const loadChatAction$ = command(
             threadId: row.chatThreadId,
             grouped: grouped || request.actionType === "remote.access",
             copy,
+            authorization,
           },
           signal,
         );
@@ -1292,6 +1309,7 @@ export const loadChatAction$ = command(
     }
     return {
       row,
+      authorization,
       view: {
         actionId: id,
         request,

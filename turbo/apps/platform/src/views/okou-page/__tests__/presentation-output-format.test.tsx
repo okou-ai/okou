@@ -316,7 +316,7 @@ test("Returning from the slide count upgrade restores the unsent draft and previ
   let draftUserMessage: ComposerDraftRequest["draftUserMessage"] = null;
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, {
-      draftUserMessage: readStoredDraftMessage(draftUserMessage),
+      ...readStoredDraftMessage(draftUserMessage),
       draftAttachments: null,
     });
   });

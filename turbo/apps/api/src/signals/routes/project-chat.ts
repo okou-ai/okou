@@ -48,7 +48,7 @@ const saveDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
       threadId: id,
       orgId: get(organizationAuthContext$).orgId,
       userId: get(organizationAuthContext$).userId,
-      draftUserMessage: restoreDraftMessage(body.data.draftUserMessage),
+      draftUserMessage: restoreDraftMessage(body.data),
       draftAttachments: body.data.draftAttachments,
     },
     signal,

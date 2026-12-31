@@ -84,25 +84,18 @@ export function createArtifactSuggestions(
   });
 }
 
-// Index once per catalog update. No catalog read for an inactive @ range.
-export const agentReferences$ = computed((get) => {
-  return new Map(
-    get(localAgents$).map((row) => {
-      return [
-        row.key,
-        {
-          kind: "local_agent" as const,
-          id: row.key,
-          title: row.name,
-          connectionId: row.host,
-          instanceId: row.instanceId,
-          computer: row.computer,
-          provider: agentNames[row.agent],
-          searchText: agentSearchText(row),
-        },
-      ];
-    }),
-  );
+const agentSuggestions$ = computed((get) => {
+  return get(localAgents$).map((row) => {
+    return {
+      kind: "local_agent" as const,
+      id: row.key,
+      title: row.name,
+      deviceId: row.host,
+      computer: row.computer,
+      provider: agentNames[row.agent],
+      searchText: agentSearchText(row),
+    };
+  });
 });
 
 export function createLocalAgentSuggestions(
@@ -113,7 +106,7 @@ export function createLocalAgentSuggestions(
     if (!range) {
       return [];
     }
-    const agents = get(agentReferences$).values();
+    const agents = get(agentSuggestions$);
     return rankMentionMatches(agents, range.query, SUGGESTIONS_PER_SOURCE);
   });
 }

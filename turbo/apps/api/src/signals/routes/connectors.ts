@@ -19,7 +19,7 @@ import { contentBundleKey } from "@okouai/core/content-bundle";
 import { customSearchCandidates } from "../services/connector-search";
 import { signPresignedGetUrl$ } from "../external/s3";
 import type { infer as zInfer } from "zod";
-import { command, computed, type Computed } from "ccstate";
+import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import {
   connectorOauthStartIosTransforms,
@@ -593,11 +593,8 @@ const checkStartAccount$ = command(
   },
 );
 
-function authorizationPolicy(
-  params$: Computed<{ readonly connectorSlug: string }>,
-) {
-  return computed(async (get) => {
-    const { connectorSlug } = get(params$);
+export const readAuthorizationPolicy$ = command(
+  async ({ get }, connectorSlug: string) => {
     const workspace = workspaceMcpService(connectorSlug);
     const gmail = isGmailConnector(connectorSlug);
     if (!workspace && !gmail && !isGoogleUserConnector(connectorSlug)) {
@@ -614,8 +611,8 @@ function authorizationPolicy(
       requestFilters:
         gmail && isFeatureEnabled(FeatureSwitchKey.GmailFilterScope, features),
     };
-  });
-}
+  },
+);
 
 function startBuiltinConnectorAuthorization(
   expectedGrantKind: BuiltinGrantKind,
@@ -625,7 +622,6 @@ function startBuiltinConnectorAuthorization(
       ? builtinConnectorOauthStartContract.start
       : builtinConnectorOpenIdStartContract.start;
   const params$ = pathParamsOf(route);
-  const policy$ = authorizationPolicy(params$);
   const body$ = bodyResultOf(route);
   return command(async ({ get, set }, signal: AbortSignal) => {
     const { connectorSlug } = get(params$);
@@ -634,7 +630,7 @@ function startBuiltinConnectorAuthorization(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const policy = await get(policy$);
+    const policy = await set(readAuthorizationPolicy$, connectorSlug);
     signal.throwIfAborted();
     if ("status" in policy) {
       return policy;

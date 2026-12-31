@@ -575,7 +575,7 @@ async function newChat() {
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     server = {
-      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
+      ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     };
     return respond(204);
@@ -735,7 +735,7 @@ test("The member workspace saves a blank draft after whitespace-only input", asy
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     saved.resolve({
-      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
+      ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     });
     return respond(204);

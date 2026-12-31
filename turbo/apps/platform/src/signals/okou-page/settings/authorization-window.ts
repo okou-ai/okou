@@ -1,3 +1,4 @@
+import { isChatActionLocation } from "../../integration-continuation.ts";
 import type { ConnectorAccountIdentityFields } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { openIsolatedWindowAt } from "@okouai/ui";
@@ -86,7 +87,10 @@ export const requestAuthorizationWindow$ = command(
       }
     });
     signal.throwIfAborted();
-    if (outcome.kind === "blocked" && !request.standalone) {
+    if (
+      outcome.kind === "blocked" &&
+      (!request.standalone || isChatActionLocation(window.location))
+    ) {
       toast.warning(
         i18n.t(($) => {
           return $.connectors.authorizationWindow.blocked;

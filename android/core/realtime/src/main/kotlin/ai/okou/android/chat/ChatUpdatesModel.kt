@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterDeadline
@@ -12,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -23,9 +23,12 @@ class ChatUpdatesModel(
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
-    private val output: RunOutputModel? = null,
-    private val foregroundChanged: (Boolean) -> Unit = {},
-    private val clock: TimeSource = MemorySnapshotClock,
+    private val outputTarget: StateFlow<RunOutputTarget?>,
+    private val onOutput: (RunOutputTarget, RunOutputSignal) -> Unit,
+    private val onTransport: (RealtimePhase) -> Unit,
+    private val foregroundChanged: (Boolean) -> Unit,
+    private val clock: TimeSource,
+    private val retryDelayMillis: (Exception, Int) -> Long?,
     private val invalidate: (ChatChanges) -> Unit,
 ) : RealtimeForegroundController, AutoCloseable {
     private val mutable = MutableStateFlow(RealtimePhase.Stopped)
@@ -36,7 +39,6 @@ class ChatUpdatesModel(
     private var observation: Job? = null
     private var serverRetryAt: TimeMark? = null
     private val connection = Mutex()
-    private val noOutput = MutableStateFlow<RunOutputTarget?>(null)
 
     override fun foreground(value: Boolean) {
         if (closed || foreground == value) return
@@ -71,8 +73,8 @@ class ChatUpdatesModel(
             }
             try {
                 service.observeRealtime(
-                    output?.target ?: noOutput,
-                    { target, signal -> if (current(ticket)) output?.receive(target, signal) },
+                    outputTarget,
+                    { target, signal -> if (current(ticket)) onOutput(target, signal) },
                 ) { next ->
                     if (!current(ticket)) return@observeRealtime
                     if (next.phase == RealtimePhase.Connected) retryIndex = 0
@@ -85,7 +87,7 @@ class ChatUpdatesModel(
             } catch (error: Exception) {
                 // Cleanup can outlast a foreground transition. Pass the deadline to the next
                 // job under the connection lock even when this job can no longer publish.
-                val retryDelay = dependencyRetryDelayMillis(error, retryIndex)
+                val retryDelay = retryDelayMillis(error, retryIndex)
                 val retryAfter = retryDelay?.let { error.retryAfterSeconds() }
                 serverRetryAt = clock.retryAfterDeadline(retryAfter)
                 if (!current(ticket)) return
@@ -100,7 +102,7 @@ class ChatUpdatesModel(
 
     private fun publishPhase(phase: RealtimePhase) {
         mutable.value = phase
-        output?.transport(phase)
+        onTransport(phase)
     }
 
     private fun current(ticket: Long) =
