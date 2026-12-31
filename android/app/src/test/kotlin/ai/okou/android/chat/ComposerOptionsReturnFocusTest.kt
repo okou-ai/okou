@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -28,6 +30,64 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     @Test
     @KeyboardInput
     fun composerOptionsReturnPreservesEditorFocusSelectionAndImeInBothModes() {
+        checkEditorReturn(listOf(InputMode.Touch, InputMode.Keyboard))
+    }
+
+    @Test
+    fun reopeningBeforeFocusReturnsPreservesSelectionAndRestoresTheImeOnce() {
+        checkEditorReturn(listOf(InputMode.Touch)) {
+            dispatchActivityIme(visible = false)
+            compose.runWithManualClock {
+                dismissByDragHandle()
+                // Reopen on the first frame without the dialog, before the editor regains focus.
+                compose.mainClock.advanceTimeUntil(1_000) { !hasAny(hasTestTag("connector-sheet")) }
+                tag("message_input").assertIsNotFocused()
+                clickBeforeNextFrame(tag("chat-options-button"))
+            }
+            waitTag("connector-sheet")
+        }
+    }
+
+    @Test
+    fun pendingDismissalWaitsForTheActiveComposerAndLeavesTheNextVisitAlone() {
+        withDraftComposer { model ->
+            var interactive by mutableStateOf(true)
+            var dismiss by mutableStateOf(false)
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    ChatComposerField(
+                        model,
+                        target,
+                        dismissChatOptions = dismiss,
+                        onChatOptionsDismissed = { dismiss = false },
+                    )
+                }
+            }
+            waitExists(hasTestTag("message_input") and isEnabled())
+            val editor = tag("message_input")
+            editor.performClick().assertIsFocused().performTextInput("Release checklist")
+            val plus = tag("chat-options-button")
+            plus.clickAndExpect { waitTag("connector-sheet") }
+            compose.runOnIdle {
+                interactive = false
+                dismiss = true
+            }
+            waitGone(hasTestTag("connector-sheet"))
+            compose.runOnIdle {
+                assertTrue(dismiss)
+                interactive = true
+            }
+            compose.runOnIdle { assertFalse(dismiss) }
+            tag("connector-sheet").assertDoesNotExist()
+            editor.assertTextContains("Release checklist").assertIsNotFocused()
+            plus.clickAndExpect { waitTag("connector-sheet") }
+            dismissByDragHandle()
+            waitGone(hasTestTag("connector-sheet"))
+        }
+    }
+
+    private fun checkEditorReturn(modes: List<InputMode>, beforeDismiss: () -> Unit = {}) {
         withDraftComposer { model ->
             var mode by mutableStateOf(InputMode.Touch)
             var keyboardShows = 0
@@ -58,10 +118,12 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
             editor.performTextInputSelection(TextRange(3, 10))
             dispatchActivityIme(visible = true)
 
-            for (returnMode in listOf(InputMode.Touch, InputMode.Keyboard)) {
+            for (returnMode in modes) {
                 val showsBefore = keyboardShows
                 tag("chat-options-button").clickAndExpect { waitTag("connector-sheet") }
                 compose.runOnIdle { mode = returnMode }
+                beforeDismiss()
+                assertEquals(showsBefore, keyboardShows)
                 dismissByDragHandle()
                 waitGone(hasTestTag("connector-sheet"))
                 compose.waitForIdle()
