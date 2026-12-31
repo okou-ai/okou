@@ -218,6 +218,13 @@ private class OkouNavLayerState<T : Any>(
     }
 
     fun retainSettledScene(settledKey: OkouSceneKey) {
+        settledSceneKey = settledKey
+        clearPreviewState()
+        slideOverTopSceneKey = null
+        slideOverUnderlaySceneKey = null
+        transitionFromSceneKey = null
+        handingOffSceneKey = null
+        routesBySceneKey.keys.retainAll(setOfNotNull(settledKey, previousSceneKey))
         val settledZ = zIndexFor(settledKey)
         sceneZIndices.clear()
         sceneZIndices[settledKey] = settledZ
@@ -354,33 +361,6 @@ private class OkouDecoratedScene<T : Any>(
         val previewActive =
             layerState.dragging || layerState.previewSceneKey == layerState.currentSceneKey
         val isUnderlay = isPrevious && previewActive
-        // SeekableTransitionState.snapTo(currentScene) invokes onTransitionEnd() before the
-        // following composition updates the child transition target from PostExit back to Visible,
-        // leaving navTransition at PostExit -> Visible while settled on currentScene.
-        val snappedBackToSettled =
-            navTransition.currentState == EnterExitState.PostExit &&
-                layerState.settledSceneKey == sceneKey
-        val transitionSettled =
-            navTransition.currentState == EnterExitState.Visible || snappedBackToSettled
-        if (
-            isCurrent &&
-                !layerState.dragging &&
-                navTransition.targetState == EnterExitState.Visible &&
-                transitionSettled
-        ) {
-            SideEffect {
-                layerState.settledSceneKey = sceneKey
-                layerState.retainSettledScene(sceneKey)
-                layerState.clearPreviewState()
-                layerState.slideOverTopSceneKey = null
-                layerState.slideOverUnderlaySceneKey = null
-                layerState.transitionFromSceneKey = null
-                layerState.handingOffSceneKey = null
-                layerState.routesBySceneKey.keys.retainAll(
-                    setOfNotNull(layerState.currentSceneKey, layerState.previousSceneKey),
-                )
-            }
-        }
         val isSupersededExiting =
             !isCurrent &&
                 !isUnderlay &&
@@ -388,16 +368,12 @@ private class OkouDecoratedScene<T : Any>(
                     (sceneKey != layerState.transitionFromSceneKey &&
                         !(previewActive && sceneKey == layerState.previewTargetSceneKey)))
         val isExiting = !isCurrent && !isUnderlay && !isSupersededExiting
-        // Drive predictive slide-over, underlay parallax, and scrim as eager transition animations
-        // with edge-invariant targets so seeking never hits DeferredAnimation delay
-        // desynchronization on edge changes or repeat drags after cancel. Gate on
-        // targetState == PostExit so a post-snapTo PostExit -> Visible child transition never
-        // seeds animateFloat at 1f before NavDisplay's seekTo/animateTo flips it to
-        // Visible -> PostExit.
+        // Seek predictive motion with eager, edge-independent targets. After snapTo, the
+        // child can still report PostExit -> Visible on a settled page. Only an actual
+        // exit should use PostExit as the page's displaced position.
+        val targetsPostExit = navTransition.targetState == EnterExitState.PostExit
         val predictiveTop =
-            layerState.animate &&
-                layerState.previewSceneKey == sceneKey &&
-                navTransition.targetState == EnterExitState.PostExit
+            layerState.animate && layerState.previewSceneKey == sceneKey && targetsPostExit
         val predictiveUnderlay = layerState.animate && layerState.previewTargetSceneKey == sceneKey
         val standardSlideTop =
             !predictiveTop &&
@@ -438,12 +414,14 @@ private class OkouDecoratedScene<T : Any>(
         // Motion and decoration read the same value without placing the page on every frame.
         val standardSlideOffset =
             if (standardSlideTop || standardSlideUnderlay) {
+                val awayState =
+                    if (targetsPostExit) EnterExitState.PostExit else EnterExitState.PreEnter
                 navTransition.animateFloat(
                     transitionSpec = { OkouMotion.page() },
                     label = "standardSlideOffset",
                 ) { state ->
                     when {
-                        state == EnterExitState.Visible -> 0f
+                        state != awayState -> 0f
                         standardSlideTop -> 1f
                         else -> -SlideOverUnderlayParallaxFraction
                     }
@@ -975,6 +953,15 @@ fun <T : Any> OkouNavDisplay(
 
     val transitionState = remember { SeekableTransitionState(currentScene) }
     val sceneTransition = rememberTransition(transitionState, label = "OkouNavDisplay")
+    // A reversed push can finish on the original page before its child leaves PostExit.
+    // Use the host's actual destination to restore the next back gesture.
+    if (
+        backEvent == null &&
+            transitionState.currentState == currentScene &&
+            transitionState.targetState == currentScene
+    ) {
+        SideEffect { layerState.retainSettledScene(currentSceneKey) }
+    }
     if (backEvent != null && previousScene != null) {
         val progress = backEvent.progress.coerceIn(0f, 1f)
         LaunchedEffect(previousScene.rawSceneKey(), progress) {
