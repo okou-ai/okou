@@ -254,6 +254,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
     // flush with output finalization. The EOF-consuming final flush runs below,
     // after background producers stop, so `/complete` logs still upload without
     // racing metrics or heartbeat writes.
+    let mut node_shutdown = cli::SandboxNodeShutdown::default();
     let (exit_code, hints) = execute(
         start,
         Some(heartbeat_status_rx),
@@ -262,6 +263,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
             active_input: active_input.into_writer(),
             cli_cancellation,
         },
+        &mut node_shutdown,
         &runtime,
     )
     .await;
@@ -274,6 +276,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
         telemetry,
     )
     .await;
+    node_shutdown.reap(hints.completion_acknowledged).await;
 
     if exit_code == 0 {
         log_info!(LOG_TAG, "✓ Sandbox finished successfully");
@@ -297,6 +300,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
 struct TerminalHints {
     memory_published: bool,
     owner: Option<CompletionOwner>,
+    completion_acknowledged: bool,
 }
 
 struct ExecutionControls {
@@ -322,6 +326,7 @@ async fn execute(
     heartbeat_monitor: cli::HeartbeatMonitor,
     telemetry: &Telemetry,
     controls: ExecutionControls,
+    node_shutdown: &mut cli::SandboxNodeShutdown,
     runtime: &GuestRuntime,
 ) -> (i32, TerminalHints) {
     let ExecutionControls {
@@ -410,6 +415,7 @@ async fn execute(
         cli::CliExecutionControls::new(active_input, cli_cancellation, codex_startup.as_ref())
             .with_pi_startup(pi_startup.as_ref())
             .with_workload_containment(runtime.workload_containment.as_ref())
+            .with_node_shutdown(node_shutdown)
             .with_session_metadata_store(session_metadata.clone()),
         config,
         runtime_paths,
@@ -772,6 +778,8 @@ async fn complete_execution(
     let hints = TerminalHints {
         owner,
         memory_published: published && result.is_ok(),
+        // Successful staging still needs the Runner to send /complete.
+        completion_acknowledged: owner != Some(CompletionOwner::Runner) && result.is_ok(),
     };
 
     match result {

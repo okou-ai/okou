@@ -327,13 +327,15 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         Err(_) => SandboxStop::HostFailure,
     });
     node.shutdown.cancel();
-    // The Guest waits two seconds. Run finalization clears any remaining transport.
+    // The Guest can reap us as soon as finalization finishes. Retire the
+    // local socket before waiting for remote peers or the unregister response.
+    drop(listener);
+    let _ = tokio::fs::remove_file(&path).await;
     let _ = timeout(Duration::from_secs(1), async {
         while clients.join_next().await.is_some() {}
     })
     .await;
     clients.shutdown().await;
-    let _ = tokio::fs::remove_file(&path).await;
     result.map_err(String::from)
 }
 

@@ -699,6 +699,7 @@ async fn assert_deferred_without_writeback(
         .await;
         assert_eq!(exit, expected_exit);
         assert_eq!(hints.owner, Some(CompletionOwner::Runner));
+        assert!(!hints.completion_acknowledged);
         let staged = DeferredCompletion::decode(
             &std::fs::read(result_path())?,
             &config.run_id,

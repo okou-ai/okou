@@ -1605,9 +1605,11 @@ and output. Local machine access is not a credential isolation boundary.
 ## Sandbox nodes
 
 For interactive Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
-its stdin and process handle. CLI exit or cancellation closes the pipe. The
-Sandbox node stops accepting connections and drains existing work for up
-to one second. Already accepted QUIC handshakes can finish during this
+its stdin and process handle. CLI exit or cancellation closes the pipe.
+The Guest immediately prepares the Run result and either reports it through
+`/complete` or stages it for the Runner. In parallel, the Sandbox node
+stops accepting connections, removes local sockets and drains existing work
+for up to one second. Already accepted QUIC handshakes can finish during this
 window so the node can send `(403, shutdown)` before serving any requests.
 This also covers connections on a listener retired during relay credential
 renewal. If the host fails while the Run is still active, pending QUIC
@@ -1616,8 +1618,13 @@ when host teardown also withdraws the publisher. If the Run socket
 fails to accept a connection, the node exits with an error after cleanup
 without waiting for the Guest to close the control pipe.
 
-The Guest kills the child if it has not exited after two seconds. A fresh instance
-and socket are created for every eligible Run, including reuse of a warm Guest.
+The Guest enforces a two-second child exit limit starting at pipe closure.
+After the API acknowledges completion the child can use the remaining time.
+If the Runner must report or retry completion, the Guest kills any remaining
+child as soon as final telemetry finishes. This can cut a pending handshake
+short so the Runner can proceed. The Guest reaps the child before exit.
+A fresh instance and socket are created for every eligible Run, including reuse
+of a warm Guest.
 Proactive Runs and scheduled or event-driven automations receive no node
 capabilities and start no Sandbox node. For an agent-initiated prompt, the API
 records the verified source Run's eligibility with the queue entry. A child

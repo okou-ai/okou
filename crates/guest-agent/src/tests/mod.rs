@@ -1146,7 +1146,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let runtime = test_guest_runtime(config, http);
     let session_metadata =
         session_metadata::CapturedSessionMetadata::for_test("combined-failure-session");
-    let (exit_code, _) = complete_execution(
+    let (exit_code, hints) = complete_execution(
         0,
         0,
         Duration::ZERO,
@@ -1164,6 +1164,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     telemetry.shutdown().await;
 
     assert_eq!(exit_code, 1);
+    assert!(!hints.completion_acknowledged);
     complete_mock.assert_calls_async(3).await;
     let report = guest_contracts::failure_report::GuestFailureReport::decode(
         &std::fs::read(guest_paths.failure_report_file()).unwrap(),
@@ -1230,6 +1231,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
 
     assert_eq!(exit_code, 0);
     assert!(!hints.memory_published);
+    assert!(hints.completion_acknowledged);
     assert_eq!(complete_mock.calls_async().await, 1);
 
     for path in cleanup_paths {
