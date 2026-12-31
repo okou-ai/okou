@@ -35,7 +35,7 @@ async fn cancellation_fallback_posts_full_payload_when_metadata_present() {
     });
 
     let runtime = finalization_runtime().unwrap();
-    guest_agent::complete::report_user_cancellation_for_run(&runtime, Some(7)).await;
+    assert!(guest_agent::complete::report_user_cancellation_for_run(&runtime, Some(7)).await);
 
     mock.assert_calls_async(1).await;
 }
@@ -60,7 +60,7 @@ async fn cancellation_fallback_omits_metadata_when_env_absent() {
 
     let mut runtime = finalization_runtime().unwrap();
     runtime.config.sandbox_id.clear();
-    guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await;
+    assert!(guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await);
 
     mock.assert_calls_async(1).await;
 }
@@ -75,10 +75,9 @@ async fn cancellation_fallback_swallows_server_error() {
         then.status(500);
     });
 
-    // 1 attempt — no retry, no panic. Fire-and-forget semantics mean the
-    // runner fallback is the correctness guarantee.
+    // Make one attempt and leave any retry to the Runner.
     let runtime = finalization_runtime().unwrap();
-    guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await;
+    assert!(!guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await);
 
     mock.assert_calls_async(1).await;
 }
@@ -101,7 +100,7 @@ async fn cancellation_fallback_swallows_4xx_auth_error() {
     });
 
     let runtime = finalization_runtime().unwrap();
-    guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await;
+    assert!(!guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await);
 
     mock.assert_calls_async(1).await;
 }

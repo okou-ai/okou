@@ -76,21 +76,20 @@ async fn finish_while_node_drains(
     runtime: &GuestRuntime,
     completion: RunCompletion,
     dir: &std::path::Path,
-) -> (Option<CompletionOwner>, Result<(), AgentError>) {
+) -> CompletionOutcome {
     let node = stalled_node().await;
     let prepared = crate::finalization::prepare_recovery_finalization_for_runtime(runtime).await;
-    let result = finish_run_in_dir(runtime, completion, prepared, dir).await;
+    let outcome = finish_run_in_dir(runtime, completion, prepared, dir).await;
     assert!(
         waitpid(Some(node.pid), WaitOptions::NOHANG)
             .unwrap()
             .is_none()
     );
-    let acknowledged = result.0 != Some(CompletionOwner::Runner) && result.1.is_ok();
-    if acknowledged {
+    if outcome.acknowledged {
         raw_http_test_support::clock::advance_timer_phase(Duration::from_secs(2)).await;
     }
-    node.reap(acknowledged).await;
-    result
+    node.reap(outcome.acknowledged).await;
+    outcome
 }
 
 #[test]
@@ -189,7 +188,7 @@ async fn finish_run_defers_to_runner_for_host_classification_while_node_drains()
         let stage_dir = dir.path().join("shm");
         std::fs::create_dir_all(&stage_dir).unwrap();
 
-        let (owner, result) = finish_while_node_drains(
+        let outcome = finish_while_node_drains(
             &runtime,
             RunCompletion {
                 exit_code: 1,
@@ -202,11 +201,9 @@ async fn finish_run_defers_to_runner_for_host_classification_while_node_drains()
         )
         .await;
 
-        assert!(
-            result.is_ok(),
-            "defer_on_home_pressure={defer_on_home_pressure}: {result:?}"
-        );
-        assert_eq!(owner, Some(CompletionOwner::Runner));
+        outcome.finalization.unwrap();
+        assert_eq!(outcome.owner, Some(CompletionOwner::Runner));
+        assert!(!outcome.acknowledged);
         let staged_bytes = std::fs::read(stage_dir.join(RESULT_FILE)).unwrap();
         let Some(DeferredCompletion::Guest {
             exit_code,
@@ -278,7 +275,7 @@ async fn finish_run_defers_for_host_classification_even_when_recovery_finalizati
     let stage_dir = dir.path().join("shm");
     std::fs::create_dir_all(&stage_dir).unwrap();
 
-    let (owner, result) = finish_run_in_dir(
+    let outcome = finish_run_in_dir(
         &runtime,
         RunCompletion {
             exit_code: 1,
@@ -292,8 +289,9 @@ async fn finish_run_defers_for_host_classification_even_when_recovery_finalizati
     )
     .await;
 
-    assert!(result.is_err());
-    assert_eq!(owner, Some(CompletionOwner::Runner));
+    assert!(outcome.finalization.is_err());
+    assert_eq!(outcome.owner, Some(CompletionOwner::Runner));
+    assert!(!outcome.acknowledged);
     let staged_bytes = std::fs::read(stage_dir.join(RESULT_FILE)).unwrap();
     let Some(DeferredCompletion::Guest {
         exit_code,
@@ -389,7 +387,7 @@ async fn finish_run_posts_complete_directly_while_node_drains() {
     let stage_dir = dir.path().join("shm");
     std::fs::create_dir_all(&stage_dir).unwrap();
 
-    let (owner, result) = finish_while_node_drains(
+    let outcome = finish_while_node_drains(
         &runtime,
         RunCompletion {
             exit_code: 1,
@@ -402,8 +400,9 @@ async fn finish_run_posts_complete_directly_while_node_drains() {
     )
     .await;
 
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(owner, None);
+    outcome.finalization.unwrap();
+    assert_eq!(outcome.owner, None);
+    assert!(outcome.acknowledged);
     assert!(!stage_dir.join(RESULT_FILE).exists());
     complete_mock.assert_calls_async(1).await;
     tokio::time::timeout(Duration::from_secs(3), received.notified())

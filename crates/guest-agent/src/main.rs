@@ -760,7 +760,7 @@ async fn complete_execution(
         state.failure_diagnostic.as_ref(),
         failure_message,
     );
-    let (owner, result) = complete::finish_run(
+    let outcome = complete::finish_run(
         runtime,
         complete::RunCompletion {
             exit_code,
@@ -776,13 +776,12 @@ async fn complete_execution(
     )
     .await;
     let hints = TerminalHints {
-        owner,
-        memory_published: published && result.is_ok(),
-        // Successful staging still needs the Runner to send /complete.
-        completion_acknowledged: owner != Some(CompletionOwner::Runner) && result.is_ok(),
+        owner: outcome.owner,
+        memory_published: published && outcome.finalization.is_ok(),
+        completion_acknowledged: outcome.acknowledged,
     };
 
-    match result {
+    match outcome.finalization {
         Ok(()) => {
             if success {
                 log_info!(
