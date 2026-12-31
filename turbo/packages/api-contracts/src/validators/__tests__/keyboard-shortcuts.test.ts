@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { shortcutUpdateSchema } from "../keyboard-shortcuts";
+import {
+  currentShortcutOverrides,
+  shortcutUpdateSchema,
+} from "../keyboard-shortcuts";
 
 test.each([
   { rename: "x" },
@@ -62,4 +65,22 @@ test("tab shortcuts can be reassigned to panels and other actions", () => {
     },
   };
   expect(shortcutUpdateSchema.parse(update)).toStrictEqual(update);
+});
+
+test("saved bindings take priority over new panel defaults and remain editable", () => {
+  const overrides = currentShortcutOverrides({
+    rename: "mod+alt+[",
+    newChat: "mod+shift+w",
+    switchToNextPanel: null,
+  });
+  expect(overrides).toStrictEqual({
+    rename: "mod+alt+[",
+    newChat: "mod+shift+w",
+    switchToPreviousPanel: null,
+    switchToNextPanel: null,
+    closePanelTab: null,
+  });
+  expect(
+    shortcutUpdateSchema.safeParse({ platform: "mac", overrides }).success,
+  ).toBe(true);
 });

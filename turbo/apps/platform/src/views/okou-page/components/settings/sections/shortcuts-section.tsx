@@ -491,6 +491,7 @@ function useShortcutGroups() {
         "switchToNextTab",
         "switchToPreviousPanel",
         "switchToNextPanel",
+        "closePanelTab",
         "showShortcuts",
       ],
     },

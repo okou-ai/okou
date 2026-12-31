@@ -130,12 +130,26 @@ function eventDigit(e: KeyboardEventLike): string | null {
   return null;
 }
 
+// macOS Option can emit quotation marks for the bracket keys. Recording
+// and dispatch must agree even when the produced character changes.
+export function shortcutEventKey(e: KeyboardEventLike) {
+  if (e.altKey && isMacKeyboard()) {
+    if (e.code === "BracketLeft") {
+      return "[";
+    }
+    if (e.code === "BracketRight") {
+      return "]";
+    }
+  }
+  return e.key.toLowerCase();
+}
+
 function matchesShortcutKey(parsed: ParsedShortcut, e: KeyboardEventLike) {
   // Option, like Shift, can turn a digit into a symbol (e.g. Option+2 → ™).
   if ((parsed.shift || parsed.alt) && /^[0-9]$/.test(parsed.key)) {
     return eventDigit(e) === parsed.key;
   }
-  const eventKey = e.key.toLowerCase();
+  const eventKey = shortcutEventKey(e);
   // Option may produce a symbol (Option+S → ß). Keep Ctrl+Alt
   // character-based so AltGr input on other platforms stays native.
   if (

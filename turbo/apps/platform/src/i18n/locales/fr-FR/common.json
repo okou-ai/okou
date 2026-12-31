@@ -107,6 +107,7 @@
         "blurComposer": "Retirer le focus de la zone de saisie",
         "changeIcon": "Changer d'icône",
         "clearIcon": "Effacer l'icône",
+        "closePanelTab": "Fermer l’onglet actif du panneau",
         "collapseProject": "Replier le projet",
         "expandProject": "Déplier le projet",
         "newChat": "Nouvelle discussion",

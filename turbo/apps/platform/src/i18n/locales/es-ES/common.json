@@ -107,6 +107,7 @@
         "blurComposer": "Quitar el foco del editor",
         "changeIcon": "Cambiar icono",
         "clearIcon": "Quitar icono",
+        "closePanelTab": "Cerrar la pestaña actual del panel",
         "collapseProject": "Contraer proyecto",
         "expandProject": "Expandir proyecto",
         "newChat": "Nuevo chat",

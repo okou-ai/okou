@@ -2846,6 +2846,68 @@ test("Command-Shift brackets switch the main tab while two panels stay open", as
   );
 });
 
+test("Command-Option brackets switch panels and Command-Shift-W closes only the active panel in Desktop", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this draft");
+  editor.focus();
+  fireEvent.keyDown(editor, {
+    key: "“",
+    code: "BracketLeft",
+    metaKey: true,
+    altKey: true,
+  });
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  fireEvent.keyDown(editor, {
+    key: "‘",
+    code: "BracketRight",
+    metaKey: true,
+    altKey: true,
+  });
+  await within(panel()).findByText("Ship the build");
+  fireEvent.keyDown(editor, { key: "W", metaKey: true, shiftKey: true });
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveTextContent("Keep this draft");
+  expect(location.pathname).toBe(threadPath);
+  click(await button("Undo"));
+  await within(panel()).findByText("Ship the build");
+});
+
+test("Only the standalone app takes the close shortcut for a visible panel", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const media = context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage(page);
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  const close = { key: "W", ctrlKey: true, shiftKey: true };
+  expect(fireEvent.keyDown(document, close)).toBeTruthy();
+  act(() => {
+    media.setMatches((query) => {
+      return (
+        query.includes("min-width") || query === "(display-mode: standalone)"
+      );
+    });
+  });
+  click(await button("Toggle right panel"));
+  await button("Panel tabs");
+  expect(fireEvent.keyDown(document, close)).toBeTruthy();
+  click(await button("Toggle right panel"));
+  await within(panel()).findByText("Ship the build");
+  expect(fireEvent.keyDown(document, close)).toBeFalsy();
+  await screen.findByText("Closed Release.txt");
+  expect(query().has("pnl_type")).toBeFalsy();
+  expect(location.pathname).toBe(threadPath);
+});
+
 test("Saved panel shortcuts still cycle panels and open the ends of the folded list", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
@@ -2918,7 +2980,7 @@ test("Keyboard edits can move a tab shortcut to panels and update help immediate
   const view = within(settings);
   const previous = await view.findByText("Previous tab");
   expect(view.getByText("Previous panel").closest("button")).toHaveTextContent(
-    "Unassigned",
+    "⌘⌥[",
   );
   expect(previous.closest("button")).toHaveTextContent("⌘⇧[");
   expect(view.getByText("Next tab").closest("button")).toHaveTextContent("⌘⇧]");
@@ -2927,6 +2989,15 @@ test("Keyboard edits can move a tab shortcut to panels and update help immediate
   const recorder = await screen.findByRole("textbox", {
     name: "Press a new shortcut",
   });
+  fireEvent.keyDown(recorder, {
+    key: "‘",
+    code: "BracketRight",
+    metaKey: true,
+    altKey: true,
+  });
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "Next panel",
+  );
   const left = { key: "{", metaKey: true, shiftKey: true };
   const right = { key: "}", metaKey: true, shiftKey: true };
   fireEvent.keyDown(recorder, right);
@@ -2944,10 +3015,10 @@ test("Keyboard edits can move a tab shortcut to panels and update help immediate
     left,
   );
   click(await button("Save"));
-  click(await view.findByLabelText(/Reset Next panel to Unassigned/));
+  click(await view.findByLabelText(/Reset Next panel to ⌘⌥\]/));
   await waitFor(() => {
     expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
-      "Unassigned",
+      "⌘⌥]",
     );
   });
   click(view.getByText("Next tab"));
@@ -2972,7 +3043,10 @@ test("Keyboard edits can move a tab shortcut to panels and update help immediate
   );
   expect(help.getByText("Previous tab").parentElement).toHaveTextContent("⌘j");
   expect(help.queryByText("Next tab")).toBeNull();
-  expect(help.queryByText("Next panel")).toBeNull();
+  expect(help.getByText("Next panel").parentElement).toHaveTextContent("⌘⌥]");
+  expect(
+    help.getByText("Close current panel tab").parentElement,
+  ).toHaveTextContent("⌘⇧w");
 });
 
 test("Ctrl-Shift-] leaves the folded panel alone and switches tabs after help closes", async () => {

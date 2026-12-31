@@ -32,6 +32,9 @@ export function shortcutActionLabels(
     switchToNextPanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
     }),
+    closePanelTab: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.closePanelTab;
+    }),
     showShortcuts: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),

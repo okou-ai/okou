@@ -106,6 +106,7 @@
         "blurComposer": "退出输入框",
         "changeIcon": "更换图标",
         "clearIcon": "清除图标",
+        "closePanelTab": "关闭当前面板标签页",
         "collapseProject": "收起项目",
         "expandProject": "展开项目",
         "newChat": "新建聊天",
