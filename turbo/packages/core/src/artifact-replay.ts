@@ -25,18 +25,17 @@ export function replayArtifactPage(
   ) {
     throw new Error("Artifact sync scope changed");
   }
-  if (
-    !page.reset &&
-    (!current ||
-      page.throughSeq < current.throughSeq ||
-      (page.throughSeq === current.throughSeq &&
-        (page.more || page.upserts.length || page.deletes.length)))
-  ) {
-    throw new Error("Invalid artifact cursor");
-  }
-  // A member favorite may advance while every directory row stays unchanged.
-  if (!page.reset && current?.throughSeq === page.throughSeq) {
-    return current;
+  if (!page.reset) {
+    if (!current || page.throughSeq < current.throughSeq) {
+      throw new Error("Invalid artifact cursor");
+    }
+    if (page.throughSeq === current.throughSeq) {
+      if (page.more || page.upserts.length || page.deletes.length) {
+        throw new Error("Invalid artifact cursor");
+      }
+      // A favorite can advance while every directory row stays unchanged.
+      return current;
+    }
   }
   const rows = new Map(
     (page.reset ? [] : (current?.rows ?? [])).map((row) => {

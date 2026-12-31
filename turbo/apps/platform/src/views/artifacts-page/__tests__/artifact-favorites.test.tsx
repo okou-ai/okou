@@ -1,3 +1,4 @@
+import { artifactCache } from "../../../signals/external/artifact-idb.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   artifactSnapshot,
@@ -207,6 +208,66 @@ test.each(["Grid view", "List view"])(
     }
   },
 );
+
+test("A restart shows cached personal favorites before the first response and hides a removed target on replay", async () => {
+  const document = artifact({ id: OWN_ID, title: "Travel plan.txt" });
+  const other = artifact({ id: UNAVAILABLE_ID, title: "Not starred.txt" });
+  const page = artifactSnapshot([document, other]);
+  const { userId, orgId, throughSeq } = page;
+  const cache = artifactCache({ userId, orgId }, context.signal);
+  await cache.save(undefined, {
+    userId,
+    orgId,
+    throughSeq,
+    rows: page.upserts,
+  });
+  const when = "2026-12-01T10:10:10.000000Z";
+  await cache.saveFavorites(undefined, {
+    throughSeq: 7,
+    rows: new Map([
+      [OWN_ID, when],
+      [SHARED_ID, when],
+    ]),
+  });
+  await cache.close();
+
+  const release = context.mocks.deferred<void>();
+  const reads: string[] = [];
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    reads.push("list");
+    return respond(200, { favorites: [], nextCursor: null });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+    reads.push("status");
+    return respond(200, { favorites: {} });
+  });
+  context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
+    await release.promise;
+    return respond(200, {
+      ...page,
+      reset: false,
+      throughSeq: 3,
+      upserts: [],
+      deletes: query.since === 2 ? [OWN_ID] : [],
+      favorites: {
+        reset: false,
+        throughSeq: 7,
+        more: false,
+        upserts: [],
+        deletes: [],
+      },
+    });
+  });
+  await setupPage({ context, path: "/artifacts?collection=favorites" });
+  await findArtifactAction(document.title);
+  expect(within(getCatalogViewport()).getAllByRole("article")).toHaveLength(1);
+  expect(getCatalogMain()).not.toHaveTextContent(other.title);
+  release.resolve();
+  await waitFor(() => {
+    expect(getCatalogMain()).not.toHaveTextContent(document.title);
+  });
+  expect(reads).toStrictEqual([]);
+});
 
 test("Favorites joins only owned rows, sorts by saved time and id, and replays changes on reconnect", async () => {
   const another = "a0000000-0000-4000-a000-000000000004";

@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -86,6 +87,34 @@ class ArtifactDirectoryReadTest {
             assertEquals(true, service.favoriteStatus(listOf(id))[id])
             assertEquals(id, service.page(query, null).items.single().id)
             assertEquals(3, api.server.requestCount)
+
+            // A confirmed write requests a delta even when realtime delivery is unavailable.
+            val change =
+                async(start = CoroutineStart.UNDISPATCHED) { service.favoriteChanges.first() }
+            api.commandResponse = { request ->
+                check(request.method == "DELETE")
+                check(request.requestUrl?.encodedPath == "/api/artifact-favorites/$id")
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"artifactId":"$id","favorited":false}""")
+            }
+            service.setFavorite(id, false)
+            change.await()
+            api.commandResponse = { request ->
+                val url = checkNotNull(request.requestUrl)
+                check(url.encodedPath == "/api/artifacts/sync")
+                check(url.queryParameter("favoritesSince") == "2")
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"userId":"me","orgId":"org","reset":false,"more":false,"throughSeq":1,"upserts":[],"deletes":[],
+                        "favorites":{"reset":false,"more":false,"throughSeq":3,"upserts":[],"deletes":["$id"]}}""",
+                    )
+            }
+            service.refreshDirectory("me", "org")
+            assertTrue(service.page(query, null).items.isEmpty())
+            assertEquals(false, service.favoriteStatus(listOf(id))[id])
+            assertEquals(5, api.server.requestCount)
         }
     }
 
