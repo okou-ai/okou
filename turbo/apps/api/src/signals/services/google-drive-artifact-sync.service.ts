@@ -108,7 +108,6 @@ import type {
   DriveUploadApproval,
   DriveUploadAnswer,
 } from "@okouai/api-contracts/contracts/artifact-google-drive";
-import { MCP_UPLOAD_MAX_BYTES } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
   driveMcpStatus,
   saveDriveMcp$,
@@ -119,6 +118,9 @@ import { DRIVE_MCP } from "./google-workspace-access";
 
 const log = logger("api:google-drive-artifact-sync");
 
+// Manual saves switch to the member-approved resumable flow independently
+// of the CLI's streaming upload budget.
+const MAX_INLINE_ARTIFACT_BYTES = 4 * 1024 * 1024;
 const GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
 const GOOGLE_DRIVE_UPLOAD_URL =
   "https://www.googleapis.com/upload/drive/v3/files";
@@ -2246,7 +2248,7 @@ const uploadResolvedArtifact$ = command(
     };
     const request = { args, upload, tokens, featureSwitchContext };
     if (tokens.connection.connectorSlug === DRIVE_MCP) {
-      return upload.file.byteLength <= MCP_UPLOAD_MAX_BYTES
+      return upload.file.byteLength <= MAX_INLINE_ARTIFACT_BYTES
         ? set(uploadMemberMcp$, request, signal)
         : set(uploadLargeCopy$, request, signal);
     }

@@ -14,7 +14,7 @@ _TOOLS = frozenset(("create_file", "upload_file_revision"))
 _FILE_HEADER = "X-Okou-Mcp-File"
 
 
-def _post(real_flow, tool="create_file", data=None):
+def _post(real_flow, tool="create_file", data=None, title="report.bin"):
     flow = real_flow(host="drivemcp.googleapis.com", port=443, path="/mcp/v1", method="POST")
     flow.request.headers["Content-Type"] = "application/json"
     flow.request.headers["Mcp-Method"] = "tools/call"
@@ -23,7 +23,7 @@ def _post(real_flow, tool="create_file", data=None):
     params = {
         "name": tool,
         "arguments": {
-            "title": "report.bin",
+            "title": title,
             "contentMimeType": "application/octet-stream",
             "base64Content": data
             if data is not None
@@ -33,7 +33,8 @@ def _post(real_flow, tool="create_file", data=None):
         "requestState": "state",
     }
     flow.request.content = json.dumps(
-        {"id": 1, "method": "tools/call", "jsonrpc": "2.0", "params": params}
+        {"id": 1, "method": "tools/call", "jsonrpc": "2.0", "params": params},
+        ensure_ascii=False,
     ).encode()
     return flow
 
@@ -93,5 +94,58 @@ def test_only_the_file_bytes_are_exempt_from_the_normal_limit(real_flow):
         mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
     flow = _post(real_flow)
     flow.request.headers[_FILE_HEADER] = "upload_file_revision"
+    with pytest.raises(mcp_firewall.InvalidMcpRequestError):
+        mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
+
+
+def test_maximum_size_upload_binds_every_block_and_preserves_unicode_metadata(real_flow):
+    contents = bytes(range(256)) * (8 * 1024 * 1024 // 256)
+    title = "成片🎞.mp4"
+    flow = _post(real_flow, data=base64.b64encode(contents).decode(), title=title)
+    wire = flow.request.content
+    confirmation = mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
+    assert confirmation is not None
+    assert confirmation["arguments"]["title"] == title
+    assert confirmation["arguments"]["base64Content"] == {
+        "byteLength": len(contents),
+        "sha256": hashlib.sha256(contents).hexdigest(),
+    }
+    assert flow.request.content == wire
+
+
+def test_reject_oversize_data_even_when_the_encoded_lengths_match(real_flow):
+    excess = b"x" * (8 * 1024 * 1024 + 1)
+    flow = _post(real_flow, data=base64.b64encode(excess).decode())
+    with pytest.raises(mcp_firewall.InvalidMcpRequestError):
+        mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
+
+
+def test_large_payload_must_be_the_file_argument(real_flow):
+    # A large string in a sibling field must not replace the approved file.
+    flow = _post(real_flow, data="0", title="A" * 800_000)
+    with pytest.raises(mcp_firewall.InvalidMcpRequestError):
+        mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
+
+
+@pytest.mark.parametrize(
+    ("before", "invalid", "after"),
+    [
+        (800_000, "AB==", 0),
+        (64 * 1024 - 2, "==", 800_000),
+        (400_000, "!", 399_999),
+    ],
+    ids=["padding-bits", "interior-padding", "invalid-character"],
+)
+def test_reject_noncanonical_content_in_large_uploads(real_flow, before, invalid, after):
+    bad_data = "A" * before + invalid + "A" * after
+    with pytest.raises(mcp_firewall.InvalidMcpRequestError):
+        mcp_firewall.authorize(_post(real_flow, data=bad_data), _ENDPOINT, _CONNECTOR, _TOOLS)
+
+
+def test_large_upload_requires_unambiguous_arguments(real_flow):
+    flow = _post(real_flow, data="A" * 800_000)
+    flow.request.content = flow.request.content.replace(
+        b'"base64Content":', b'"base64Content":"AAAA","base64Content":'
+    )
     with pytest.raises(mcp_firewall.InvalidMcpRequestError):
         mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)

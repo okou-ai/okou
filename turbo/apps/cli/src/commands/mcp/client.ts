@@ -1,5 +1,6 @@
 import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { isDeepStrictEqual } from "node:util";
+import { streamUpload, type McpUpload } from "./file-transfer";
 import { formatLinkInstruction } from "../shared/action-link-instruction";
 
 import {
@@ -351,14 +352,13 @@ function createMcpFetch(
   deadlineSignal: AbortSignal,
   http: McpHttpContext,
   confirmationId?: string,
-  fileTool?: string,
+  file?: RunMcpOperationOptions["file"],
 ): FetchLike {
   return async (url: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set(CONNECTOR_INTENT_HEADER, connectorId);
-    const hasFile =
-      fileTool !== undefined && headers.get("Mcp-Method") === "tools/call";
-    if (hasFile) headers.set("X-Okou-Mcp-File", fileTool);
+    const hasFile = file && headers.get("Mcp-Method") === "tools/call";
+    if (hasFile) headers.set("X-Okou-Mcp-File", file.tool);
     const hasOneTimeConfirmation = Boolean(
       confirmationId && headers.get("Mcp-Method") === "tools/call",
     );
@@ -368,6 +368,9 @@ function createMcpFetch(
     const buildRequest = () => {
       return new Request(url, {
         ...init,
+        ...(hasFile
+          ? streamUpload(init?.body, file.upload, headers, deadlineSignal)
+          : {}),
         headers: new Headers(headers),
       });
     };
@@ -609,7 +612,7 @@ async function safeMcpError(
 }
 
 interface RunMcpOperationOptions {
-  readonly fileTool?: string;
+  readonly file?: { readonly tool: string; readonly upload: McpUpload };
   readonly confirmationId?: string;
   readonly capabilities?: ClientCapabilities;
 }
@@ -644,7 +647,7 @@ async function runMcpOperation<T>(
       signal,
       http,
       options.confirmationId,
-      options.fileTool,
+      options.file,
     ),
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
@@ -956,7 +959,7 @@ export async function callMcpTool(
   deadline: McpDeadline,
   confirmationId: string | undefined,
   signal: AbortSignal,
-  upload = false,
+  upload?: McpUpload,
 ): Promise<McpOperationResult<McpToolCallOutcome>> {
   return runMcpOperation(
     connector,
@@ -1004,7 +1007,7 @@ export async function callMcpTool(
     {
       capabilities: { elicitation: { form: {} } },
       confirmationId,
-      fileTool: upload ? toolName : undefined,
+      file: upload ? { tool: toolName, upload } : undefined,
     },
     signal,
   );
