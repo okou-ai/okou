@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.57.6](https://github.com/okou-ai/okou/compare/okou-node-v1.57.5...okou-node-v1.57.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **node:** report local bridge dial failures to the browser ([#61651](https://github.com/okou-ai/okou/issues/61651)) ([12f412b](https://github.com/okou-ai/okou/commit/12f412b1167c4f65b7aa33bcda4282291d1a19b4))
+
+
+### Performance Improvements
+
+* **okou-node:** reduce macos peak and post-transfer retained memory in svc:fs ([#61707](https://github.com/okou-ai/okou/issues/61707)) ([7b151db](https://github.com/okou-ai/okou/commit/7b151dbeb29529e22e89f5bd26784aa36a6198f2))
+
 ## [1.57.5](https://github.com/okou-ai/okou/compare/okou-node-v1.57.4...okou-node-v1.57.5) (2026-12-31)
 
 
